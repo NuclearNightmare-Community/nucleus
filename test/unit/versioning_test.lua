@@ -159,10 +159,17 @@ local want = {
     "ui.text",
     "ui.text.align", "ui.text.minWidth", -- Mod Manager v2 story 9
     "ui.text.setTooltip",
+    "ui.text.wrap", -- core story 47
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.29.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.30.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+-- Core story 47: a 0.29.0 core's list answers false for ui.text.wrap; this one true.
+do
+    local old = {}
+    for _, n in ipairs(want) do if n ~= "ui.text.wrap" then old[#old + 1] = n end end
+    ok(F.set(old)["ui.text.wrap"] == nil and F.set(declared)["ui.text.wrap"] == true, "0.30.0: core.has('ui.text.wrap') is true, a 0.29.0 core's false")
+end
 -- Core story 46: a 0.28.0 core's list answers false for ui.screen.over; this one true.
 do
     local old = {}
