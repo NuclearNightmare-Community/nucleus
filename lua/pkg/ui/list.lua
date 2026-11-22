@@ -24,8 +24,9 @@
 --
 -- Mod Manager v2 story 9 (0.28.0, UI-18): create{ ..., onFocus = <function(list, row)|nil>, side = <panel handle|nil> }.
 -- onFocus runs once each time the window's focus moves into a different row of the list (keys, hover, core.ui.focus,
--- a click, a window opening or returning), never for a move within the row and never re-entrantly, through
--- C.callDependent (a throw is logged once per list). side names a panel on the same window, inside nothing: Right on the
+-- a click, a fresh window open), never for a move within the row (a window returning to the row it left is no move)
+-- and never re-entrantly, through C.callDependent (a throw is logged once per list), under the hook constraints as a
+-- control's onChange (cached assets and widget classes only, no hook registered). side names a panel on the same window, inside nothing: Right on the
 -- last focusable of one of the list's rows moves to the panel's first visible focusable line, and Left on the first
 -- element of a line in the panel returns to the row that last held focus (else the first row) (focus.lua). Re-creating
 -- the list with the same id replaces or clears both.
@@ -49,6 +50,9 @@ local function validSide(h, host, pre)
     if not el then C.fail("%s: side is not an element handle of this mod (use the handle that panel.create returned)", pre) end
     if el.kind ~= "panel" then C.fail("%s: side '%s' is %s, not a panel", pre, el.id, C.ARTICLE[el.kind] or el.kind) end
     if el.panel then C.fail("%s: side panel '%s' sits inside %s '%s' (it must sit on the window, inside nothing)", pre, el.id, el.panel.kind, el.panel.id) end
+    if C.hostKind(host) ~= "screen" then
+        C.fail("%s: side needs the list on a window (a screen host), got '%s'", pre, tostring(host))
+    end
     if el.place.host ~= host then
         C.fail("%s: side panel '%s' is on host '%s', not on the list's ('%s')", pre, el.id, tostring(el.place.host), tostring(host))
     end
