@@ -151,7 +151,9 @@ local want = {
     "ui.screen",
     "ui.screen.actions", -- Mod Manager v2 story 9
     -- core story 27 (0.12.0): the window card, keys and focus
-    "ui.screen.focus", "ui.screen.panel",
+    "ui.screen.focus",
+    "ui.screen.over", -- core story 46
+    "ui.screen.panel",
     "ui.slider", "ui.slider.create", "ui.slider.get", "ui.slider.isShown", "ui.slider.remove", "ui.slider.set", "ui.slider.setDefault", "ui.slider.setEnabled",
     "ui.slider.setTooltip", "ui.slider.setVisible",
     "ui.text",
@@ -160,7 +162,13 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.28.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.29.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+-- Core story 46: a 0.28.0 core's list answers false for ui.screen.over; this one true.
+do
+    local old = {}
+    for _, n in ipairs(want) do if n ~= "ui.screen.over" then old[#old + 1] = n end end
+    ok(F.set(old)["ui.screen.over"] == nil and F.set(declared)["ui.screen.over"] == true, "0.29.0: core.has('ui.screen.over') is true, a 0.28.0 core's false")
+end
 -- Mod Manager v2 story 9 (UI-18): a 0.27.x core's list answers false for the new names; this one true.
 do
     local new = { ["ui.focus"] = true, ["ui.list.onFocus"] = true, ["ui.list.side"] = true, ["ui.screen.actions"] = true,

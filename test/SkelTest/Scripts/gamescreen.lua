@@ -97,7 +97,46 @@ return function(X)
             end
             case(P .. "has", "core.has('ui.game.createServer'), core.has('ui.game')", function() return core().has("ui.game.createServer"), core().has("ui.game") end,
                 E.ret("true, true", function(r) return r[1] == true and r[2] == true end))
+            GS.overCases(phase, false)
         end)
+    end
+
+    -- Core story 46: screen.open's over and returnTo with bad values (nothing is opened). screenOpen: the createServer
+    -- screen is open now (the createserver scenario's OV steps); else it isn't, and over = 'createServer' raises the
+    -- host's text at the title menu, the title menu's text without it (bad-input's worlds). Ids <phase>.ui-screen-*.
+    function GS.overCases(phase, screenOpen)
+        local U = core().ui
+        local P = phase .. ".ui-screen-"
+        local SO = LOWER .. ".ui.screen.open: "
+        local f = function(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
+        local open = U.screen.open
+        case(P .. "open-unknown46", "ui.screen.open{ id = 'ovx', modal = true }", f(open, { id = "ovx", modal = true }),
+            E.err(SO .. "unknown key 'modal' (valid: actions, close, id, over, returnTo)"))
+        local OVER = SO .. "over must be a game screen name or nil (valid: createServer), got "
+        case(P .. "over-num", "ui.screen.open{ id = 'ovx', over = 1 }", f(open, { id = "ovx", over = 1 }), E.err(OVER .. "1"))
+        case(P .. "over-menu", "ui.screen.open{ id = 'ovx', over = 'menu' }", f(open, { id = "ovx", over = "menu" }), E.err(OVER .. "'menu'"))
+        case(P .. "over-pause", "ui.screen.open{ id = 'ovx', over = 'pause' }", f(open, { id = "ovx", over = "pause" }), E.err(OVER .. "'pause'"))
+        -- returnTo: the GameplayStatics CDO (live, not a widget) and a StaticFindObject miss (a UObject value, no live object)
+        local cdo = StaticFindObject("/Script/Engine.Default__GameplayStatics")
+        local deadObj = StaticFindObject("/Script/Engine.Default__NucleusNoSuchObject46")
+        case(P .. "ret-noover", "ui.screen.open{ id = 'ovx', returnTo = <widget> } [no over]", f(open, { id = "ovx", returnTo = cdo }),
+            E.err(SO .. "returnTo needs over (a window over a game screen)"))
+        case(P .. "ret-table", "ui.screen.open{ id = 'ovx', over = 'createServer', returnTo = {} }", f(open, { id = "ovx", over = HOST, returnTo = {} }),
+            E.err(SO .. "returnTo must be a widget or nil, got table"))
+        case(P .. "ret-num", "ui.screen.open{ id = 'ovx', over = 'createServer', returnTo = 5 }", f(open, { id = "ovx", over = HOST, returnTo = 5 }),
+            E.err(SO .. "returnTo must be a widget or nil, got 5"))
+        case(P .. "ret-dead", "ui.screen.open{ id = 'ovx', over = 'createServer', returnTo = <a StaticFindObject miss> }", f(open, { id = "ovx", over = HOST, returnTo = deadObj }),
+            E.err(SO .. "returnTo is not a live object"))
+        case(P .. "ret-cdo", "ui.screen.open{ id = 'ovx', over = 'createServer', returnTo = <GameplayStatics CDO> }", f(open, { id = "ovx", over = HOST, returnTo = cdo }),
+            E.err(SO .. "returnTo is not a widget"))
+        if not screenOpen then
+            local menuOpen = U.menu.isOpen()
+            case(P .. "over-closed", "ui.screen.open{ id = 'ovx', over = 'createServer' } [the screen not open; title menu " .. (menuOpen and "open" or "not open") .. "]",
+                f(open, { id = "ovx", over = HOST }),
+                E.err(menuOpen and (SO .. "the createServer screen is not open (a window over it opens only while it is)")
+                    or (SO .. "the title-screen menu is not open (windows open only over it)")))
+        end
+        case(P .. "over-has", "core.has('ui.screen.over')", function() return core().has("ui.screen.over") end, E.ret("true", function(r) return r[1] == true end))
     end
 
     function GS.offThread(P)
@@ -267,8 +306,10 @@ return function(X)
         GS.cases("menu1")
         GS.offThreadStep("menu1")
 
+        GS.overSteps(S, { openOnce = openOnce, clickOn = clickOn, shot = shot, screen = screen, count = count, n = OPENS + 1 })
+
         -- Create: a friends-only session only (a private Steam lobby; AGENTS.md "Networking"), then the map change.
-        openOnce("create", OPENS + 1)
+        openOnce("create", OPENS + 2)
         step("create: friends-only", function()
             local s = screen()
             local box = prop(s, "MultipleSelectBox_4")
@@ -286,7 +327,7 @@ return function(X)
                 tostring(fo), tostring(shown()), clicks) then S.abort = true end
         end)
         step("create: click Create", function()
-            S.preCreate, S.createPath = #S.ev, S.opens[OPENS + 1]
+            S.preCreate, S.createPath = #S.ev, S.opens[OPENS + 2]
             if S.abort then check(false, "CSCREATE Create not clicked: the screen is not Friends-Only (a public session is never made)") return end
             -- the screen clicked is read again right before the click: never Create unless it says Friends-Only now
             local s = screen()
@@ -352,7 +393,7 @@ return function(X)
         X.waitWorld("menu2", "NewMainMenu", 150)
         step("menu2: menu", function() return function() return liveOf(MENU_SHORT) ~= nil end, 60, "menu2 menu" end)
         step("menu2: settle", function() S.closed2 = count("closed") return msAfter(3), 6 end)
-        openOnce("menu2", OPENS + 2)
+        openOnce("menu2", OPENS + 3)
         shot("cs-menu2")
         clickOn("menu2 Back", function() return prop(screen(), "Back") end)
         step("cs: menu2 closed", function()
@@ -360,9 +401,175 @@ return function(X)
         end)
         step("cs: menu2 closed check", function()
             local e = S.ev[#S.ev]
-            check(e ~= nil and e.event == "closed" and e.path == S.opens[OPENS + 2] and not core().ui.game.isOpen(HOST),
-                "CSMENU2 closed path=%s (opened %s)", tostring(e and e.path), tostring(S.opens[OPENS + 2]))
+            check(e ~= nil and e.event == "closed" and e.path == S.opens[OPENS + 3] and not core().ui.game.isOpen(HOST),
+                "CSMENU2 closed path=%s (opened %s)", tostring(e and e.path), tostring(S.opens[OPENS + 3]))
             pcall(core().ui.game.unwatch, S.tok)
+        end)
+    end
+
+    -- Core story 46: a window over the create-server screen (screen.open{ over, returnTo }), on one open (the n-th) of
+    -- the createserver scenario, VM at 1280x720. OVOPEN: opened over the screen with the stalker card as returnTo and
+    -- one core checkbox, top and focused (shot cs-over). OVESC: Escape closes it (close); keyboard focus on the card,
+    -- not on the hidden menu's DiscordButton_2; Enter toggles the card's Available, a second Enter restores it. OVBACK:
+    -- the same with a real click on BACK. OVNONE: no returnTo, screen.close: the screen gets focus. OVPARENT: the
+    -- screen's own Back (its click handler, called from Lua: the window's hit-testable backdrop covers the screen, so no
+    -- pointer reaches the game's Back while a window is open) closes the window with reason parent within 2 s, and
+    -- focus goes to the menu. The card is left as found. Only paths and values are kept between steps.
+    local BACK_FN = "BndEvt__CreateServer_Back_K2Node_ComponentBoundEvent_2_OnButtonClickedEvent__DelegateSignature"
+    local SCREEN_SHORT = "WBP_" .. CORE .. "Screen_C"
+    function GS.overSteps(S, H)
+        local W = { ev = {} }
+        local function stalker()
+            local s = H.screen()
+            local arr = s and try(function() return s.EnemySlotButtons end)
+            local n = arr and (try(function() return arr:GetArrayNum() end) or 0) or 0
+            for i = 1, n do
+                local c = try(function() return arr[i] end)
+                if v(c) and try(function() return c.EnemyType end) == 0 then return c end
+            end
+            return nil
+        end
+        local function available() local c = stalker() return c and try(function() return c.Available end) end
+        local function focusOn(w)
+            return v(w) and (try(function() return w:HasKeyboardFocus() end) == true or try(function() return w:HasFocusedDescendants() end) == true)
+        end
+        local function discordFocused() return focusOn(prop(liveOf(MENU_SHORT), "DiscordButton_2")) end
+        local function ui() return core().ui end
+        local function stats() return require(LOWER .. ".ui.screen").stats() end -- diagnostic copy, not on core.ui
+        local function returned() return stats().returned end
+        local function lastEv() return W.ev[#W.ev] or {} end
+        local function open(withReturn)
+            local o = { id = "OV", over = HOST }
+            if withReturn then o.returnTo = stalker() end
+            local ok, h = pcall(ui().screen.open, o)
+            if not ok then check(false, "OVOPEN screen.open over createServer raised: %s", firstLine(h)) return nil end
+            W.h = h
+            return h
+        end
+        local function closedWait(label, since)
+            return function()
+                for i = since + 1, #W.ev do if W.ev[i].event == "closed" and W.ev[i].id == "OV" then return true end end
+                return false
+            end, 5, label
+        end
+        -- Escape or BACK closed it: reason close, focus on the card (itself or its Button), not on the hidden menu.
+        local function focusCheck(tag, reason)
+            local c = stalker()
+            local function kb(w) return tostring(v(w) and try(function() return w:HasKeyboardFocus() end)) end
+            say("OVFOCUS %s card kb=%s Button_48 kb=%s screen desc=%s menu desc=%s", tag, kb(c), kb(prop(c, "Button_48")),
+                tostring(focusOn(H.screen())), tostring(focusOn(liveOf(MENU_SHORT))))
+            local e = lastEv()
+            local r = returned()
+            local onCard, onDiscord = focusOn(stalker()), discordFocused()
+            check(e.event == "closed" and e.reason == reason and (r == "returnTo" or r == "returnTo-button") and onCard and not onDiscord
+                and not ui().screen.isOpen(W.h),
+                "%s closed reason=%s returned=%s card focused=%s DiscordButton_2 focused=%s", tag, tostring(e.reason), tostring(r), tostring(onCard), tostring(onDiscord))
+        end
+
+        H.openOnce("over", H.n)
+        -- the enemy cards sit in the world settings (CONFIGURE), below the fold at 720p: a real click on CONFIGURE, then
+        -- the stalker card scrolled into view (a card off screen can't take keyboard focus)
+        H.clickOn("over CONFIGURE", function() return prop(H.screen(), "Button_216") end)
+        step("over: configure settle", function() return msAfter(1.5), 4 end)
+        step("over: card into view", function()
+            local sb, c = prop(H.screen(), "ScrollBox_54"), stalker()
+            local ok = sb ~= nil and c ~= nil and pcall(function() sb:ScrollWidgetIntoView(c, false, 0, 0) end)
+            check(ok, "OVVIEW the stalker card scrolled into view (ScrollBox_54 %s, card %s)", tostring(sb ~= nil), tostring(c ~= nil))
+            return msAfter(0.8), 3
+        end)
+        step("over: setup", function()
+            W.tok = ui().screen.watch(function(_, info)
+                W.ev[#W.ev + 1] = { event = info.event, id = info.id, reason = info.reason }
+                say("OVEVENT %d %s id=%s reason=%s", #W.ev, tostring(info.event), tostring(info.id), tostring(info.reason))
+            end)
+            local c = stalker()
+            W.cardPath, W.av0 = pathOf(c), available()
+            check(c ~= nil and type(W.av0) == "boolean", "OVCARD the stalker card %s found (Available=%s)", tostring(W.cardPath), tostring(W.av0))
+        end)
+        -- The returnTo cases again with the screen open (only the returnTo check can fail now).
+        step("over: cases", function() GS.overCases("over", true) end)
+        step("over: open", function()
+            local h = open(true)
+            if not h then return end
+            if not W.check then
+                W.check = ui().checkbox.create{ id = "ov-check", place = { screen = h, corner = "top-left" }, onChange = function() end }
+            end
+            return msAfter(1.5), 4
+        end)
+        step("over: open check", function()
+            local st = stats()
+            local top = ui().screen.top()
+            check(W.h ~= nil and ui().screen.isOpen(W.h) and top == W.h and st.focus == "ov-check" and liveOf(SCREEN_SHORT) ~= nil,
+                "OVOPEN window OV over createServer open, top=%s, focus=%s", tostring(top and top.id), tostring(st.focus))
+        end)
+        H.shot("cs-over")
+        step("over: escape", function() W.n0 = #W.ev return X.request("key ESCAPE"), 30, "key ESCAPE" end)
+        step("over: escape closed", function() return closedWait("OV closed by Escape", W.n0) end)
+        step("over: escape settle", function() return msAfter(0.6), 3 end)
+        step("over: escape check", function() focusCheck("OVESC", "close") end)
+        step("over: enter", function() W.avA = available() return X.request("key ENTER"), 30, "key ENTER" end)
+        step("over: enter settle", function() return msAfter(0.8), 3 end)
+        step("over: enter check", function()
+            W.avB = available()
+            check(type(W.avA) == "boolean" and W.avB == not W.avA and not discordFocused(),
+                "OVENTER Enter on the focused card toggled its Available %s -> %s (DiscordButton_2 focused=%s)", tostring(W.avA), tostring(W.avB), tostring(discordFocused()))
+        end)
+        step("over: enter again", function() return X.request("key ENTER"), 30, "key ENTER" end)
+        step("over: enter again settle", function() return msAfter(0.8), 3 end)
+        step("over: enter again check", function()
+            local av = available()
+            check(av == W.av0, "OVRESTORE a second Enter restored the card's Available to %s (now %s)", tostring(W.av0), tostring(av))
+        end)
+        -- BACK: a real click on the window's BACK
+        step("over: reopen for BACK", function()
+            if not open(true) then return end
+            return msAfter(1.2), 4
+        end)
+        H.clickOn("over BACK", function()
+            local sw = liveOf(SCREEN_SHORT)
+            local canvas = prop(sw, "Canvas")
+            W.n0 = #W.ev
+            return canvas and (X.taggedIn(canvas, "#close:OV")) or nil
+        end)
+        step("over: back closed", function() return closedWait("OV closed by BACK", W.n0) end)
+        step("over: back settle", function() return msAfter(0.6), 3 end)
+        step("over: back check", function() focusCheck("OVBACK", "close") end)
+        -- No returnTo: screen.close gives the screen focus.
+        step("over: none", function()
+            if not open(false) then return end
+            return msAfter(1.0), 3
+        end)
+        step("over: none close", function()
+            local n0 = #W.ev
+            pcall(ui().screen.close, W.h)
+            local e = W.ev[#W.ev] or {}
+            check(#W.ev == n0 + 1 and e.event == "closed" and e.reason == "api" and returned() == "screen" and not discordFocused(),
+                "OVNONE screen.close without returnTo: reason=%s returned=%s DiscordButton_2 focused=%s", tostring(e.reason), tostring(returned()), tostring(discordFocused()))
+        end)
+        -- The screen's own Back with the window open: closed with reason parent, focus to the menu.
+        step("over: parent open", function()
+            if not open(true) then return end
+            return msAfter(1.2), 4
+        end)
+        step("over: parent back", function()
+            W.n0, W.closed0 = #W.ev, H.count("closed")
+            local s = H.screen()
+            local ok, err = pcall(function() s[BACK_FN](s) end)
+            W.t0 = os.clock()
+            check(ok, "OVBACKFN the screen's Back handler ran (%s)", ok and "ok" or firstLine(err))
+            return function()
+                for i = W.n0 + 1, #W.ev do if W.ev[i].event == "closed" and W.ev[i].id == "OV" then W.dt = os.clock() - W.t0 return true end end
+                return false
+            end, 5, "OV closed with the screen"
+        end)
+        step("over: parent screen closed", function() return function() return H.count("closed") > W.closed0 end, 5, "the screen's closed" end)
+        step("over: parent check", function()
+            local e = lastEv()
+            check(e.event == "closed" and e.reason == "parent" and W.dt ~= nil and W.dt <= 2 and not ui().screen.isOpen(W.h) and returned() == "menu"
+                and ui().game.isOpen(HOST) == false,
+                "OVPARENT the screen's Back closed the window: reason=%s after %.2f s, isOpen=%s, returned=%s",
+                tostring(e.reason), W.dt or -1, tostring(ui().screen.isOpen(W.h)), tostring(returned()))
+            pcall(ui().screen.unwatch, W.tok)
         end)
     end
 

@@ -990,6 +990,12 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $gameCaseIds) { $badInput += "\[$T\] OK CASE $p\.ui-game-$id " }
     foreach ($id in 'watch', 'unwatch', 'isopen') { $badInput += "\[$T\] OK CASE $p\.off-ui-game-$id " }
 }
+# Core story 46 (core 0.29.0): screen.open's over and returnTo with bad values (gamescreen.lua GS.overCases), in the
+# game group's worlds; over-closed only where the create-server screen isn't open.
+$overCaseIds = @('open-unknown46', 'over-num', 'over-menu', 'over-pause', 'ret-noover', 'ret-table', 'ret-num', 'ret-dead', 'ret-cdo', 'over-has')
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $overCaseIds + 'over-closed') { $badInput += "\[$T\] OK CASE $p\.ui-screen-$id " }
+}
 # Core story 32 (UI-14, core 0.14.0): the game-container intent's bad-input group (gameinsert.lua), in both worlds.
 $insCaseIds = @('cont-num', 'cont-empty', 'cont-65', 'cont-path', 'cont-digit', 'anchor-num', 'anchor-empty', 'anchor-65', 'anchor-name',
                 'anchor-table', 'two', 'two-at', 'none', 'index-0', 'index-frac', 'index-257', 'index-nan', 'index-str', 'at-start', 'corner',
@@ -1251,7 +1257,21 @@ $createServer = $started + @(
     # Poll-first (story 34): no hook on the screen's class.
     "!Registered script hook .*CreateServer_C"
     # AC 2: Create (friends-only only), the map change: closed or lost, no error after it; the next menu works.
-    "\[$T\] OK CSOPENED 11 create: "
+    # Core story 46: a window over the screen (the 11th open). Escape, BACK and screen.close hand focus back (the card,
+    # then the screen); Enter then toggles the card, a second Enter restores it; the screen's Back closes it (parent).
+    "\[$T\] OK CSOPENED 11 over: "
+    "\[$T\] OK OVVIEW the stalker card scrolled into view"
+    "\[$T\] OK OVCARD the stalker card "
+    "\[$T\] OK OVOPEN window OV over createServer open, top=OV, focus=ov-check"
+    "\[$T\] OK OVESC closed reason=close returned=returnTo(-button)? card focused=true DiscordButton_2 focused=false"
+    "\[$T\] OK OVENTER Enter on the focused card toggled its Available (true -> false|false -> true) \(DiscordButton_2 focused=false\)"
+    "\[$T\] OK OVRESTORE a second Enter restored "
+    "\[$T\] OK OVBACK closed reason=close returned=returnTo(-button)? card focused=true DiscordButton_2 focused=false"
+    "\[$T\] OK OVNONE screen.close without returnTo: reason=api returned=screen DiscordButton_2 focused=false"
+    "\[$T\] OK OVBACKFN the screen's Back handler ran"
+    "\[$T\] OK OVPARENT the screen's Back closed the window: reason=parent after [0-9.]+ s, isOpen=false, returned=menu"
+    "!\[$T\] FAIL OV"
+    "\[$T\] OK CSOPENED 12 create: "
     "\[$T\] OK CSFRIENDS the screen is set to Friends-Only \(FriendsOnly=true, "
     "\[$T\] WORLD match "
     "\[$T\] OK CSCREATE after Create and the map change: (closed|lost) for the screen "
@@ -1259,7 +1279,7 @@ $createServer = $started + @(
     "\[$T\] CSMATCH window 1 "
     "\[$T\] CSMATCH end "
     "\[$T\] WORLD menu2 "
-    "\[$T\] OK CSOPENED 12 menu2: "
+    "\[$T\] OK CSOPENED 13 menu2: "
     "\[$T\] OK CSMENU2 closed "
     # AC 4: the bad-input group (before connect, on the game thread, off it).
     "\[$T\] OK CASES game before-connect recorded=3"
@@ -1271,6 +1291,8 @@ $createServer = $started + @(
 foreach ($id in 'pre-game-watch', 'pre-game-unwatch', 'pre-game-isopen') { $createServer += "\[$T\] OK CASE $id " }
 foreach ($id in $gameCaseIds) { $createServer += "\[$T\] OK CASE menu1\.ui-game-$id " }
 foreach ($id in 'watch', 'unwatch', 'isopen') { $createServer += "\[$T\] OK CASE menu1\.off-ui-game-$id " }
+foreach ($id in $overCaseIds + 'over-closed') { $createServer += "\[$T\] OK CASE menu1\.ui-screen-$id " }   # core story 46
+foreach ($id in $overCaseIds) { $createServer += "\[$T\] OK CASE over\.ui-screen-$id " }
 # Core story 32: elements inside the create-server screen's settings list (VerticalBox_202), one launch written for the
 # VM at 1280x720 (run.ps1 -Scenario gameinsert -Target vm). END result=PASS already means every check the test made
 # passed; these name the ones the acceptance criteria rest on. No session is made (Create is never clicked).
