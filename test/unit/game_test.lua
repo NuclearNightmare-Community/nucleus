@@ -856,5 +856,263 @@ end
 local FE = require("nucleus.features")
 ok(FE.set(FE.declared())["ui.game"] and FE.set(FE.declared())["ui.game.createServer"], "features: ui.game and ui.game.createServer")
 
+-- ---------------------------------------------------------------- core story 46: windows over a game screen
+-- screen.open{ over = "createServer", returnTo = <widget> }: the I/O matrix without the game. A function of its own
+-- (this chunk is near Lua's 200-locals limit). The in-game proof is run.ps1 -Scenario createserver (the OV* steps).
+function T.overTests()
+    local SW = "nucleus.ui.screen.open: "
+    -- every screen so far leaves the viewport; a live title-screen menu
+    for _, s in ipairs(F.screens) do s.inViewport = false end
+    tick(); tick()
+    local menu = build(46)
+    tick(); tick()
+    ok(M.isOpen() == true and G.isOpen(CSH) == false, "over: setup: the menu is open, no create-server screen")
+    -- UMG classes for IsA, and the fakes core checks returnTo with
+    local WIDGET = cls("/Script/UMG.Widget", "Widget")
+    local USERW = cls("/Script/UMG.UserWidget", "UserWidget")
+    local BUTTON = cls("/Script/UMG.Button", "Button")
+    local isUObject, cref = C.isUObject, C.ref
+    C.isUObject = function(v) return type(v) == "table" and v.__addr ~= nil end
+    C.ref = function(o) if type(o) ~= "table" or not o.__alive then error("ref: address is not a live UObject", 0) end return ref(o) end
+    local function focusable(o, is)
+        function o:IsA(c) return c ~= nil and is[c.__isClass] == true end
+        function o:SetKeyboardFocus() if self.takesFocus ~= false then F.focus = self end end
+        function o:HasKeyboardFocus() return F.focus == self end
+        return o
+    end
+    -- An enemy card: a UserWidget whose own focus may fail (takesFocus = false), its WidgetTree an overlay holding an
+    -- image and the focusable inner Button_48.
+    local function card(n)
+        local c = focusable(obj({ __class = "EnemySlot_Button_C" }, "/Engine/Transient.CreateServer_C.EnemySlot_Button_C_" .. n), { Widget = true, UserWidget = true })
+        local btn = focusable(obj({ __class = "Button", IsFocusable = true }, c.__path .. ".WidgetTree.Button_48"), { Widget = true, Button = true })
+        local img = focusable(obj({ __class = "Image" }, c.__path .. ".WidgetTree.Image_1"), { Widget = true })
+        img.takesFocus = false
+        local ov = focusable(obj({ __class = "Overlay" }, c.__path .. ".WidgetTree.Overlay_0"), { Widget = true })
+        ov.kids = { img, btn }
+        function ov:GetChildrenCount() return #self.kids end
+        function ov:GetChildAt(i) return self.kids[i + 1] end
+        c.WidgetTree = { RootWidget = ov }
+        c.btn = btn
+        function c:HasFocusedDescendants() return F.focus == self.btn end
+        return c
+    end
+    local cdo = obj({ __class = "GameplayStatics", IsA = function() return false end }, "/Script/Engine.Default__GameplayStatics_46")
+    local dead = card(0)
+    kill(dead)
+    local c1 = card(1)
+    local function count() local n = 0 for _ in pairs(C.windows) do n = n + 1 end return n end
+    local nWin = count()
+
+    -- ---- bad input at the title menu (no create-server screen): the texts, in the contract's order, nothing made
+    raises(function() SC.open{ id = "ov", modal = true } end, SW .. "unknown key 'modal' (valid: actions, close, id, over, returnTo)", "over: unknown key lists over and returnTo")
+    for _, bad in ipairs({ { 1, "1" }, { "menu", "'menu'" }, { "pause", "'pause'" }, { "settings", "'settings'" } }) do
+        raises(function() SC.open{ id = "ov", over = bad[1] } end, SW .. "over must be a game screen name or nil (valid: createServer), got " .. bad[2], "over: bad over " .. bad[2])
+    end
+    raises(function() SC.open{ id = "ov", over = CSH } end, SW .. "the createServer screen is not open (a window over it opens only while it is)", "over: host not open")
+    raises(function() SC.open{ id = "ov", returnTo = c1 } end, SW .. "returnTo needs over (a window over a game screen)", "returnTo: no over")
+    raises(function() SC.open{ id = "ov", over = CSH, returnTo = {} } end, SW .. "returnTo must be a widget or nil, got table", "returnTo: a table")
+    raises(function() SC.open{ id = "ov", over = CSH, returnTo = 5 } end, SW .. "returnTo must be a widget or nil, got 5", "returnTo: a number")
+    raises(function() SC.open{ id = "ov", over = CSH, returnTo = dead } end, SW .. "returnTo is not a live object", "returnTo: a dead object")
+    raises(function() SC.open{ id = "ov", over = CSH, returnTo = cdo } end, SW .. "returnTo is not a widget", "returnTo: a non-widget CDO")
+    -- order: a bad over wins over a bad returnTo; a bad returnTo over the closed host
+    raises(function() SC.open{ id = "ov", over = "pause", returnTo = 5 } end, "over must be a game screen name", "order: over before returnTo")
+    raises(function() SC.open{ id = "ov", over = CSH, returnTo = 5 } end, "returnTo must be a widget", "order: returnTo before the host check")
+    ok(count() == nWin and C.windows.ov == nil and #SC._order() == 0, "bad input: no record and no window made")
+
+    -- ---- a no-over window while nothing is over: closes to the menu, as 0.28.0
+    local s = T.open(4600)
+    tick()
+    ok(G.isOpen(CSH) == true, "over: the create-server screen is open")
+    local P = SC.open{ id = "plain" }
+    F.focus = nil
+    SC.close(P)
+    ok(F.focus == menu and SC.stats().returned == "menu" and F.inputModes[#F.inputModes].w == menu, "no over (createServer open): focus to the menu, as before",
+        tostring(SC.stats().returned))
+
+    -- ---- open over with returnTo: a weak handle on the record; Escape / B / BACK (reason close): focus on the card
+    local events = {}
+    local wt = SC.watch(function(h, info) events[#events + 1] = { id = info.id, event = info.event, reason = info.reason } end)
+    local function lastEvent() return events[#events] or {} end
+    local OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    local rec = C.windows.ov
+    ok(SC.isOpen(OV) and rec.over == CSH and rec.returnRef ~= nil and handles[rec.returnRef] == c1, "open over: the window open, over and a weak handle to returnTo")
+    local h1 = rec.returnRef
+    -- already open: the same handle; returnTo unchanged
+    local c2 = card(2)
+    ok(rawequal(SC.open{ id = "ov", over = CSH, returnTo = c2 }, OV) and rec.returnRef == h1 and handles[h1] == c1, "already open: same handle, returnTo unchanged")
+    raises(function() SC.open{ id = "ov", over = CSH, returnTo = cdo } end, "returnTo is not a widget", "already open: still validated")
+    local modes = #F.inputModes
+    F.focus = nil; SC._closeById("ov", "close")
+    ok(lastEvent().event == "closed" and lastEvent().reason == "close", "Escape / B / BACK: closed, reason close")
+    ok(F.focus == c1 and SC.stats().returned == "returnTo", "Escape: keyboard focus on the card (returnTo)", tostring(SC.stats().returned))
+    ok(#F.inputModes == modes + 1 and F.inputModes[#F.inputModes].w == s, "Escape: input mode UI-only on the create-server screen")
+    ok(rec.returnRef == nil and handles[h1] == nil, "Escape: the returnTo handle freed")
+
+    -- ---- the UserWidget can't take focus: its first focusable Button does (returnTo-button)
+    c1.takesFocus = false
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    local h2 = C.windows.ov.returnRef
+    F.focus = nil; SC.close(OV)
+    ok(lastEvent().reason == "api" and F.focus == c1.btn and SC.stats().returned == "returnTo-button", "screen.close: reason api, focus on the card's Button (returnTo-button)",
+        tostring(SC.stats().returned))
+    ok(handles[h2] == nil and C.windows.ov.returnRef == nil, "screen.close: the handle freed")
+    -- a non-focusable Button is skipped: nothing takes focus -> the screen, one WARN
+    c1.btn.IsFocusable = false
+    s.SetKeyboardFocus = function(self) F.focus = self end
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    F.focus = nil; SC.close(OV)
+    ok(F.focus == s and SC.stats().returned == "screen", "returnTo and its Buttons can't take focus: the screen", tostring(SC.stats().returned))
+    ok(countLogs("WARN window 'ov': returnTo did not take focus; focus went to the createServer screen") == 1, "returnTo didn't take focus: one WARN")
+    c1.btn.IsFocusable, c1.takesFocus = true, nil
+
+    -- ---- no returnTo: focus on the screen, no WARN
+    local O3 = SC.open{ id = "ov3", over = CSH }
+    SC.close(O3)
+    ok(F.focus == s and SC.stats().returned == "screen" and countLogs("window 'ov3': returnTo") == 0, "no returnTo: focus on the screen, no WARN", tostring(SC.stats().returned))
+
+    -- ---- returnTo gone (the card destroyed before the close): the screen, one WARN per window id
+    for i = 1, 2 do
+        local cg = card(10 + i)
+        local O4 = SC.open{ id = "ov4", over = CSH, returnTo = cg }
+        kill(cg)
+        SC.close(O4)
+        ok(F.focus == s and SC.stats().returned == "screen", "returnTo gone (" .. i .. "): focus on the screen")
+    end
+    ok(countLogs("WARN window 'ov4': returnTo did not take focus; focus went to the createServer screen") == 1, "returnTo gone: one WARN per window id")
+
+    -- ---- two windows: ov2 over ov; closing ov2 focuses ov (window); closing ov gives the card
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    local O2 = SC.open{ id = "ov2", over = CSH, returnTo = c2 }
+    local h22 = C.windows.ov2.returnRef
+    SC._closeById("ov2", "close")
+    ok(SC.stats().returned == "window" and SC.isOpen(OV) and handles[h22] == nil, "two windows: closing the top one focuses the one below (window), its handle freed",
+        tostring(SC.stats().returned))
+    F.focus = nil; SC._closeById("ov", "close")
+    ok(F.focus == c1 and SC.stats().returned == "returnTo", "two windows: closing the last one focuses its card")
+    -- closing the lower one closes the upper with reason parent; focus to the lower one's returnTo
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    O2 = SC.open{ id = "ov2", over = CSH, returnTo = c2 }
+    h22 = C.windows.ov2.returnRef
+    local nE = #events
+    F.focus = nil; SC.close(OV)
+    ok(#events == nE + 2 and events[nE + 1].id == "ov2" and events[nE + 1].reason == "parent" and events[nE + 2].id == "ov" and events[nE + 2].reason == "api",
+        "close the lower: the upper closes first (parent), then it (api)")
+    ok(handles[h22] == nil and F.focus == c1 and SC.stats().returned == "returnTo", "close the lower: both handles freed, focus to its card")
+
+    -- ---- the screen's Back: windows over it close (parent), lowest first; a no-over window below stays; focus
+    P = SC.open{ id = "plain" }
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    O2 = SC.open{ id = "ov2", over = CSH, returnTo = c2 }
+    local hA, hB = C.windows.ov.returnRef, C.windows.ov2.returnRef
+    nE = #events
+    s:RemoveFromParent()
+    tick()
+    ok(not SC.isOpen(OV) and not SC.isOpen(O2) and SC.isOpen(P), "screen Back: the windows over it closed, the plain one stays")
+    ok(#events == nE + 2 and events[nE + 1].id == "ov2" and events[nE + 1].reason == "parent" and events[nE + 1].event == "closed"
+        and events[nE + 2].id == "ov" and events[nE + 2].reason == "parent", "screen Back: closed with reason parent, the upper one first")
+    ok(handles[hA] == nil and handles[hB] == nil, "screen Back: the returnTo handles freed")
+    ok(SC.stats().returned == "window", "screen Back: focus to this mod's next window down (window)", tostring(SC.stats().returned))
+    SC.close(P)
+    -- alone over the screen: focus to the menu
+    s = T.open(4601)
+    tick()
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    s:RemoveFromParent()
+    tick()
+    ok(not SC.isOpen(OV) and lastEvent().reason == "parent" and SC.stats().returned == "menu" and F.focus == menu, "screen Back alone: parent, focus to the menu (menu)",
+        tostring(SC.stats().returned))
+    tick()
+    ok(lastEvent().reason == "parent" and #SC._order() == 0, "screen Back: nothing more on the next tick")
+    -- the screen object gone (lost) while the menu stays: parent too
+    s = T.open(4602)
+    tick()
+    OV = SC.open{ id = "ov", over = CSH }
+    kill(s)
+    tick()
+    ok(not SC.isOpen(OV) and lastEvent().event == "closed" and lastEvent().reason == "parent", "screen lost (menu still there): closed, parent")
+    -- another mod's window on top (a z in the shared list): focus unchanged (its tick takes it)
+    s = T.open(4603)
+    tick()
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    local zs = ModRef:GetSharedVariable(SC._OPEN_Z_KEY)
+    ModRef:SetSharedVariable(SC._OPEN_Z_KEY, zs .. ",999999")
+    F.focus = nil
+    F.focus = nil; SC.close(OV)
+    ok(F.focus == nil and SC.stats().returned == nil and C.windows.ov.returnRef == nil, "another mod's window open: focus unchanged (nil), the handle freed")
+    ModRef:SetSharedVariable(SC._OPEN_Z_KEY, "")
+
+    -- ---- a failing hand-back: one WARN, the window closed anyway, focus to the menu
+    local savedPoll = G._poll
+    OV = SC.open{ id = "ov5", over = CSH, returnTo = c1 }
+    local h5 = C.windows.ov5.returnRef
+    G._poll = function() error("boom poll", 0) end
+    F.focus = nil; SC.close(OV)
+    G._poll = savedPoll
+    ok(not SC.isOpen(OV) and handles[h5] == nil and SC.stats().returned == "menu" and countLogs("WARN window 'ov5': handing focus back failed: boom poll") == 1,
+        "a failing hand-back: closed, handle freed, focus to the menu, one WARN")
+
+    -- ---- the window widget gone (another mod removed it): lost, the handle freed, the hand-back runs
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    local h6 = C.windows.ov.returnRef
+    kill(T.screenW("ov"))
+    tick()
+    ok(lastEvent().event == "lost" and handles[h6] == nil and F.focus == c1 and SC.stats().returned == "returnTo", "widget gone: lost, handle freed, focus to the card",
+        tostring(SC.stats().returned))
+
+    -- ---- with the game-thread scheduler: the input mode now, the focus on a later frame; a window opened before that
+    -- frame keeps it (no hand-back), and the handle is freed either way
+    do
+        local later = {}
+        ExecuteInGameThreadWithDelay = function(ms, fn) if ms == 100 then later[#later + 1] = { ms = ms, fn = fn } else fn() end end
+        OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+        local hd = C.windows.ov.returnRef
+        local modes0 = #F.inputModes
+        F.focus = nil; SC.close(OV)
+        ok(#later == 1 and later[1].ms == 100 and #F.inputModes == modes0 + 1 and F.inputModes[#F.inputModes].w == s and F.focus == c1
+            and SC.stats().returned == nil and handles[hd] == c1, "scheduled: input mode and the focus request now, the outcome pending, handle held", tostring(SC.stats().returned))
+        later[1].fn()
+        ok(F.focus == c1 and SC.stats().returned == "returnTo" and handles[hd] == nil, "scheduled: the later frame reads the card's focus (returnTo) and frees the handle")
+        OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+        hd = C.windows.ov.returnRef
+        SC.close(OV)
+        local other = SC.open{ id = "other" }
+        local fo = F.focus
+        later[2].fn()
+        ok(#later == 2 and F.focus == fo and handles[hd] == nil and SC.isOpen(other), "scheduled: a window opened before the frame keeps focus; the handle freed")
+        SC.close(other)
+        -- the card itself takes no focus: its Button is asked on the next frame and read on the one after
+        c1.takesFocus = false
+        OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+        hd = C.windows.ov.returnRef
+        F.focus = nil; SC.close(OV)
+        later[3].fn()
+        ok(#later == 4 and SC.stats().returned == nil and F.focus == c1.btn and handles[hd] == c1, "scheduled: no focus on the card; its Button asked, read a frame later")
+        later[4].fn()
+        ok(SC.stats().returned == "returnTo-button" and handles[hd] == nil, "scheduled: the Button holds focus (returnTo-button), the handle freed")
+        c1.takesFocus = nil
+        ExecuteInGameThreadWithDelay = nil
+    end
+
+    -- ---- a map change: the menu's loss closes them (lost), not the screen's (parent)
+    OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+    local h7 = C.windows.ov.returnRef
+    kill(menu); kill(s)
+    tick(); tick()
+    ok(not SC.isOpen(OV) and lastEvent().event == "lost" and handles[h7] == nil, "map change: lost (the menu's loss), the handle freed", lastEvent().event .. "/" .. tostring(lastEvent().reason))
+    local nLost = 0
+    for _, e in ipairs(events) do if e.id == "ov" and e.event == "lost" then nLost = nLost + 1 end end
+    ok(nLost == 2, "lost events for the window: the widget gone and the map change", nLost)
+    SC.unwatch(wt)
+    C.isUObject, C.ref = isUObject, cref
+end
+-- The window widget of a window id (its tag), or nil.
+function T.screenW(id)
+    for _, o in pairs(handles) do
+        if type(o) == "table" and o.__class == "WBP_NucleusScreen_C" and o.__alive and o.tag:find("#screen:" .. id, 1, true) then return o end
+    end
+    return nil
+end
+T.overTests()
+
 print(string.format("game_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

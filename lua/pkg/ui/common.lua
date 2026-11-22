@@ -202,6 +202,8 @@ function C.valid(o)
     local ok, yes = pcall(isValidOf, o)
     return ok and yes == true
 end
+-- Core story 46: whether v is a UObject value (UE4SS userdata); unit tests replace it for their table fakes.
+function C.isUObject(v) return type(v) == "userdata" end
 function C.call0(o, name) return o[name](o) end   -- pcall(C.call0, o, "Fn") calls o:Fn() without a closure
 function C.prop(o, name) return o[name] end
 function C.found(path)

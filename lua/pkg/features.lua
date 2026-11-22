@@ -64,6 +64,8 @@ M.HAND = {
     -- (ui.focus, a function on ui, is listed by the rule)
     "ui.list.onFocus", "ui.list.side", "ui.screen.actions", "ui.button.selected", "ui.button.setSelected",
     "ui.text.minWidth", "ui.text.align", "ui.panel.row",
+    -- core story 46 (0.29.0): screen.open{ over, returnTo }, a window over a game screen
+    "ui.screen.over",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).

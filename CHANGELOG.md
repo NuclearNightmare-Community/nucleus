@@ -2,6 +2,27 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [0.29.0] - 2026-11-22
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: a mod's window over the Create World screen now hands focus back to it.
+
+### Added
+
+- Core story 46: windows over a game screen. `screen.open{ id, close, over = "createServer", returnTo = <widget> }` (feature `ui.screen.over`; `returnTo` needs `over`; both apply to a fresh open only: an already-open id returns its handle unchanged):
+  - The window opens only while that game screen is open for the local player (`the createServer screen is not open (a window over it opens only while it is)`).
+  - `returnTo` is kept as a weak handle and freed at every close (any reason).
+  - When it closes and no window is open anywhere: with the screen still open, input mode UI-only on the screen and keyboard focus on `returnTo`; if neither it nor a descendant then holds focus and it is a UserWidget, its first focusable `Button` (at most 64 widgets walked); else the screen itself, with one `WARN` per window id when `returnTo` was given. Each focus is read a game-thread frame (100 ms) after it is asked for, so the outcome is known within about 200 ms; a widget scrolled out of view takes no focus. With the screen gone, the menu as before. This mod's next window down, or another mod's open window, takes focus as before.
+  - The screen's `closed` or `lost` (the game's Back) closes the mod's windows over it, lowest first, reason `parent`, within about a second; a map change still gives `lost` (the menu's loss).
+  - `screen.stats().returned`: the last close's focus outcome (`window`, `returnTo`, `returnTo-button`, `screen`, `menu`, or nil).
+  - New errors: `over must be a game screen name or nil (valid: createServer), got <x>`, `returnTo needs over (a window over a game screen)`, `returnTo must be a widget or nil, got <x>`, `returnTo is not a live object`, `returnTo is not a widget`.
+  - The `createserver` scenario's `OV*` steps and the `ui-screen-*` bad-input cases; `game_test.lua` covers every row of the story's matrix.
+
+### Changed
+
+- `screen.open`'s unknown-key text lists `over` and `returnTo`: `(valid: actions, close, id, over, returnTo)`. Windows opened without `over` behave as in 0.28.0.
+
 ## [0.28.0] - 2026-11-21
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

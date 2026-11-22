@@ -39,6 +39,19 @@
 -- * Keys and focus: focus.lua. Opening a window focuses its first focusable element; Escape and the gamepad's B close
 --   the top window (reason "close") when it was opened with close = true; after a close the next window down gets its
 --   last-focused element back.
+--
+-- Core story 46 (core 0.29.0, feature ui.screen.over): windows over a game screen. open{ ..., over = <game screen name>
+-- (C.GAME_SCREENS: "createServer"), returnTo = <widget> } (returnTo needs over; both apply to a fresh open only, an
+-- already-open id returns its handle unchanged). Such a window opens only while that screen is open for the local
+-- player. returnTo is kept as a weak handle (C.ref), freed at every close; the screen is re-found with G._poll each
+-- time. When it closes and no window is open anywhere: with its screen still open, input mode UI-only on the screen
+-- and keyboard focus on returnTo; if, read a game-thread frame later (100 ms: UMG may apply a focus request later
+-- in the frame), neither it nor a descendant holds focus and it is a UserWidget, its first focusable Button (at most 64
+-- widgets walked; read a frame later again), else the screen itself (one WARN per window id when returnTo was given).
+-- A widget scrolled out of view takes no focus. With the screen gone, the menu as before. stats().returned names the last close's outcome (window, returnTo,
+-- returnTo-button, screen, menu, or nil). The screen's closed or lost (one internal game watcher per screen and Lua
+-- state) closes this mod's windows over it, lowest first, reason "parent"; a lost that comes with the menu's own loss
+-- is left to the menu (event lost). Windows opened without over are unchanged.
 local BASE = (...):gsub("%.ui%.screen$", "")
 local C = require(BASE .. ".ui.common")
 local M = require(BASE .. ".ui.menu")
@@ -48,6 +61,7 @@ local S = require(BASE .. ".ui.strings")
 local A = require(BASE .. ".ui.assets")
 local P = require(BASE .. ".ui.place")
 local F = require(BASE .. ".ui.focus")
+local G = require(BASE .. ".ui.game")
 local theme = require(BASE .. ".ui.theme")
 
 local SC = {}
@@ -97,8 +111,13 @@ SC._openZs, SC._OPEN_Z_KEY = openZs, OPEN_Z_KEY -- unit tests
 local WLL = "/Script/UMG.Default__WidgetLayoutLibrary"
 local INPUT_DO_NOT_LOCK = 0          -- EMouseLockMode::DoNotLock
 
+local WIDGET_CLASS = "/Script/UMG.Widget"          -- core story 46: returnTo's class check
+local USERWIDGET_CLASS = "/Script/UMG.UserWidget"
+local BUTTON_CLASS = "/Script/UMG.Button"
+local MAX_WALK = 64                                -- widgets walked for returnTo's first focusable Button
+
 local order = {}                     -- open window ids of this dependent, bottom first
-local T = { opens = 0, closes = 0, lost = 0 }
+local T = { opens = 0, closes = 0, lost = 0, returned = nil }
 
 -- ---------------------------------------------------------------- helpers (game thread)
 
@@ -151,6 +170,146 @@ local function focusMenu()
     local pc = ownerOf(mm)
     if pc then pcall(function() wbl():SetInputMode_UIOnlyEx(pc, mm, INPUT_DO_NOT_LOCK, true) end) end
     pcall(C.call0, mm, "SetKeyboardFocus")
+end
+
+-- ---------------------------------------------------------------- core story 46: the hand-back over a game screen
+
+local function isA(o, path)
+    local cls = C.found(path) -- a hash hit; never kept
+    if not cls then return false end
+    local ok, yes = pcall(function() return o:IsA(cls) end)
+    return ok and yes == true
+end
+
+-- Whether w or a widget inside it holds keyboard focus.
+local function focusedIn(w)
+    local okK, k = pcall(C.call0, w, "HasKeyboardFocus")
+    if okK and k == true then return true end
+    local okD, d = pcall(C.call0, w, "HasFocusedDescendants")
+    return okD and d == true
+end
+
+-- A Button's IsFocusable (the property; the getter when the property can't be read).
+local function buttonFocusable(b)
+    local ok, v = pcall(C.prop, b, "IsFocusable")
+    if ok and type(v) == "boolean" then return v end
+    local okG, g = pcall(C.call0, b, "GetIsFocusable")
+    return okG and g == true
+end
+
+-- The first Button (breadth first, at most MAX_WALK widgets) in a UserWidget's tree whose IsFocusable is true, or nil.
+-- Valid only in this call.
+local function firstFocusableButton(uw)
+    local okT, root = pcall(function() return uw.WidgetTree.RootWidget end)
+    if not (okT and C.valid(root)) then return nil end
+    local queue, head, walked = { root }, 1, 0
+    while queue[head] and walked < MAX_WALK do
+        local w = queue[head]
+        queue[head] = nil
+        head = head + 1
+        walked = walked + 1
+        if isA(w, BUTTON_CLASS) and buttonFocusable(w) then return w end
+        local okN, n = pcall(C.call0, w, "GetChildrenCount")
+        if okN and math.type(n) == "integer" then
+            for i = 0, math.min(n, MAX_WALK) - 1 do
+                local okC, c = pcall(function() return w:GetChildAt(i) end)
+                if okC and C.valid(c) then queue[#queue + 1] = c end
+            end
+        end
+    end
+    return nil
+end
+
+-- Focus after the last window over a game screen closed (closed: its record; ret: its returnTo handle or nil, owned and
+-- freed here). With the screen gone: the menu ("menu"). Else, now: the input mode UI-only on the screen and
+-- SetKeyboardFocus on returnTo. UMG queues a focus request Slate can't apply at once (UWidget::SetKeyboardFocus falls back
+-- to the local player's Slate operations, applied later in the frame), so whether it held is read on a later
+-- game-thread frame (HANDBACK_MS, scheduled from the game thread; at once without the scheduler): returnTo or a
+-- descendant focused -> "returnTo"; else, a UserWidget's first focusable Button gets SetKeyboardFocus and is read a
+-- frame later -> "returnTo-button"; else the screen ("screen", one WARN per window id when returnTo was given).
+-- Returns "menu", or nil while the outcome is pending (T.returned gets it). One DEBUG line per hand-back.
+local HANDBACK_MS = 100
+local function handBack(closed, ret)
+    local screen = G._poll(closed.over)
+    if not screen then
+        if ret then pcall(C.free, ret) end
+        focusMenu()
+        return "menu"
+    end
+    local tr = {}
+    local id, over = closed.id, closed.over
+    local finished = false
+    local function done(outcome)
+        if finished then return end
+        finished = true
+        T.returned = outcome
+        if ret then pcall(C.free, ret) end
+        if C.debugOn() then C.log.debug("window '%s' hand-back over %s: %s -> %s", id, over, table.concat(tr, ", "), tostring(outcome)) end
+    end
+    local function fail(err)
+        C.warnOnce("over hand-back " .. id, "window '%s': handing focus back failed: %s; focus went to the menu", id, tostring(err):match("^[^\n]*"))
+        focusMenu()
+        done("menu")
+    end
+    -- fn on a later game-thread frame (or now without the scheduler), under pcall
+    local function later(fn)
+        local function run() local ok, err = pcall(fn) if not ok then fail(err) end end
+        local sched = ExecuteInGameThreadWithDelay
+        if type(sched) ~= "function" or C.offGameThread() or not pcall(sched, HANDBACK_MS, run) then run() end
+    end
+    -- the state a later frame still needs: no window open anywhere (one that opened takes focus itself), the screen
+    -- open, returnTo live; returns the screen and returnTo, or nil after finishing
+    local function still()
+        if #order > 0 or #openZs() > 0 then tr[#tr + 1] = "a window opened meanwhile" done(nil) return nil end
+        local s = G._poll(over)
+        if not s then tr[#tr + 1] = "the screen went meanwhile" focusMenu() done("menu") return nil end
+        local target = nil
+        if ret then
+            local okD, w = pcall(C.deref, ret)
+            target = okD and w or nil
+        end
+        return s, target
+    end
+    local function toScreen(s)
+        pcall(C.call0, s, "SetKeyboardFocus")
+        if ret then C.warnOnce("over return " .. id, "window '%s': returnTo did not take focus; focus went to the %s screen", id, over) end
+        done("screen")
+    end
+    local pc = ownerOf(screen)
+    if pc then
+        local okI, errI = pcall(function() wbl():SetInputMode_UIOnlyEx(pc, screen, INPUT_DO_NOT_LOCK, true) end)
+        if not okI then C.warnOnce("over input " .. id, "window '%s': the input mode on the %s screen failed: %s", id, over, tostring(errI):match("^[^\n]*")) end
+        tr[#tr + 1] = "input mode " .. tostring(okI)
+    else
+        tr[#tr + 1] = "no player controller"
+    end
+    local target0 = nil
+    if ret then
+        local okD, w = pcall(C.deref, ret)
+        target0 = okD and w or nil
+    end
+    tr[#tr + 1] = "returnTo " .. (ret == nil and "none" or (target0 and "live" or "gone"))
+    if not target0 then toScreen(screen) return T.returned end
+    tr[#tr + 1] = "focus on it " .. tostring((pcall(C.call0, target0, "SetKeyboardFocus")))
+    later(function()
+        local s, target = still()
+        if not s then return end
+        if not target then tr[#tr + 1] = "returnTo gone" toScreen(s) return end
+        if focusedIn(target) then tr[#tr + 1] = "it holds focus" done("returnTo") return end
+        local b = isA(target, USERWIDGET_CLASS) and firstFocusableButton(target) or nil
+        if not b then tr[#tr + 1] = "no focus, no focusable Button" toScreen(s) return end
+        local okN, nm = pcall(function() return b:GetFName():ToString() end)
+        tr[#tr + 1] = string.format("no focus; focus on its Button %s %s", okN and tostring(nm) or "?", tostring((pcall(C.call0, b, "SetKeyboardFocus"))))
+        later(function()
+            local s2, target2 = still()
+            if not s2 then return end
+            if target2 and focusedIn(target2) then tr[#tr + 1] = "its Button holds focus" done("returnTo-button") return end
+            tr[#tr + 1] = "its Button took no focus"
+            toScreen(s2)
+        end)
+    end)
+    if finished then return T.returned end
+    return nil
 end
 
 -- ---------------------------------------------------------------- watchers
@@ -351,6 +510,8 @@ local function closeOne(rec, reason, event)
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
     rec.lookId, rec.lookRowId = nil, nil -- core story 28: the focus look went with the widgets; nothing stays recorded
+    if rec.returnRef then pcall(C.free, rec.returnRef) end -- core story 46: freed at every close (a hand-back took it first)
+    rec.returnRef = nil
     removeOpenZ(rec.z)
     if event == "lost" then T.lost = T.lost + 1 else T.closes = T.closes + 1 end
     dispatch(rec, { event = event or "closed", id = rec.id, reason = reason })
@@ -360,11 +521,48 @@ end
 -- else to the menu.
 -- After a close: this mod's next window takes input; it takes focus only when it is the global top. With no window
 -- open anywhere, the menu takes it; with another mod's window on top, that window's UI tick does.
-local function focusAfterClose()
+-- Core story 46: closed (the window that closed) and ret (its returnTo handle, taken off the record before the close;
+-- freed here): with no window open anywhere, a window over a game screen hands focus back (handBack). T.returned:
+-- the outcome, nil when nothing was focused here.
+local function focusAfterClose(closed, ret)
     local top = order[#order] and C.windows[order[#order]] or nil
+    local returned = nil
     if top then setTop(top, true) end
-    if top and isGlobalTop(top) then focusWindow(top)
-    elseif #openZs() == 0 then focusMenu() end
+    if top and isGlobalTop(top) then focusWindow(top) returned = "window"
+    elseif not top and #openZs() == 0 then
+        if closed and closed.over then
+            T.returned = nil
+            local owned = ret
+            ret = nil -- handBack frees it (now, or after its later frame)
+            local ok, r = pcall(handBack, closed, owned)
+            if ok then
+                if r == nil then return end -- pending: the later frame sets T.returned
+                returned = r
+            else
+                pcall(C.free, owned)
+                C.warnOnce("over hand-back " .. closed.id, "window '%s': handing focus back failed: %s; focus went to the menu", closed.id, tostring(r):match("^[^\n]*"))
+                focusMenu()
+                returned = "menu"
+            end
+        else
+            focusMenu()
+            returned = "menu"
+        end
+    elseif #openZs() == 0 then focusMenu() returned = "menu" end
+    if ret then pcall(C.free, ret) end
+    T.returned = returned
+end
+
+-- Core story 46: closes rec (closeOne) and runs focusAfterClose with its returnTo handle, which closeOne would free.
+local function closeAndFocus(rec, reason, event)
+    local ret = rec.returnRef
+    rec.returnRef = nil
+    local ok, err = pcall(closeOne, rec, reason, event)
+    if not ok then
+        if ret then pcall(C.free, ret) end
+        error(err, 0)
+    end
+    focusAfterClose(rec, ret)
 end
 
 local function closeRec(rec, reason)
@@ -374,8 +572,7 @@ local function closeRec(rec, reason)
         local above = C.windows[order[i]]
         if above then closeOne(above, "parent") end
     end
-    closeOne(rec, reason)
-    focusAfterClose()
+    closeAndFocus(rec, reason)
 end
 closeById = function(id, reason)
     local rec = C.windows[id]
@@ -428,11 +625,39 @@ local function ensureMenu()
                         if not okB then C.warnOnce("focus blur", "window '%s': clearing its focus look failed: %s", rec.id, tostring(errB):match("^[^\n]*")) end
                     end
                 else
-                    closeOne(rec, "its widget is gone", "lost")
-                    focusAfterClose()
+                    closeAndFocus(rec, "its widget is gone", "lost")
                 end
             end
         end
+    end)
+end
+
+-- Core story 46: one internal watcher per game screen and Lua state, added at the first open over it. The screen's
+-- closed or lost closes this mod's windows over it, lowest first (closeRec: those above go with reason "parent" too),
+-- reason "parent". A lost while the menu itself is gone is left to the menu's loss (event lost, as before).
+local overWatched = {}
+local function closeOver(host, info)
+    if info.event ~= "closed" and info.event ~= "lost" then return end
+    if info.event == "lost" and not M._poll() then return end
+    local list = {}
+    for _, id in ipairs(order) do list[#list + 1] = id end
+    for _, id in ipairs(list) do
+        local rec = C.windows[id]
+        if rec and rec.open and rec.over == host then
+            local ok, err = pcall(closeRec, rec, "parent")
+            if not ok then
+                C.warnOnce("over close " .. id, "window '%s': closing it with the %s screen failed: %s", id, host, tostring(err):match("^[^\n]*"))
+                if rec.open then pcall(closeOne, rec, "parent") end -- never left half-closed
+            end
+        end
+    end
+end
+local function ensureOver(host)
+    if overWatched[host] then return end
+    overWatched[host] = true
+    G._watch(host, function(_, info)
+        local ok, err = pcall(closeOver, host, info)
+        if not ok then C.warnOnce("over watch " .. host, "closing the windows over the %s screen failed: %s", host, tostring(err):match("^[^\n]*")) end
     end)
 end
 
@@ -445,7 +670,7 @@ local function newHandle(id)
     })
 end
 
-local OPEN_KEYS = { id = true, close = true, actions = true }
+local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true }
 local ACTION_KEYS = { x = true, y = true, lb = true, rb = true } -- UI-18
 
 -- UI-18: actions -> a copy (only the four keys, each a function), or nil. Raises.
@@ -461,21 +686,45 @@ local function validActions(v, pre)
     return out
 end
 
+-- Core story 46: over -> a game screen name or nil; returnTo checked (a widget, live now; the handle is freed again:
+-- a fresh open takes its own). Raises.
+local function validOver(v, pre)
+    if v == nil then return nil end
+    if not C.gameScreen(v) then
+        C.fail("%s: over must be a game screen name or nil (valid: %s), got %s", pre, C.GAME_SCREEN_NAMES, C.describe(v))
+    end
+    return v
+end
+local function checkReturnTo(v, over, pre)
+    if v == nil then return end
+    if over == nil then C.fail("%s: returnTo needs over (a window over a game screen)", pre) end
+    if not C.isUObject(v) then C.fail("%s: returnTo must be a widget or nil, got %s", pre, C.describe(v)) end
+    local ok, h = pcall(C.ref, v)
+    if not ok or h == nil then C.fail("%s: returnTo is not a live object", pre) end
+    pcall(C.free, h)
+    if not isA(v, WIDGET_CLASS) then C.fail("%s: returnTo is not a widget", pre) end
+end
+
 function SC.open(opts, ...)
     C.enter("screen.open")
     local pre = C.UI .. ".screen.open"
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., close = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, id)", pre, C.describe(k)) end
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, id, over, returnTo)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "screen.open")
     if opts.close ~= nil and type(opts.close) ~= "boolean" then C.fail("%s: close must be a boolean or nil, got %s", pre, C.describe(opts.close)) end
     local actions = validActions(opts.actions, pre)
+    local over = validOver(opts.over, pre) -- core story 46
+    checkReturnTo(opts.returnTo, over, pre)
     if M._inHook then C.fail("%s: called inside the menu's Construct", pre) end
     ensureMenu()
     local mm = M._poll()
     if not mm then C.fail("%s: the title-screen menu is not open (windows open only over it)", pre) end
+    if over and not G._poll(over) then
+        C.fail("%s: the %s screen is not open (a window over it opens only while it is)", pre, over)
+    end
     local rec = C.windows[id]
     if rec and rec.open then
         if widgetOf(rec) then rec.actions = actions return rec.handle end -- UI-18: each open sets or replaces them
@@ -514,6 +763,15 @@ function SC.open(opts, ...)
     w:AddToViewport(rec.z)
     rec.ref = C.ref(w)
     rec.open = true
+    -- core story 46: a fresh open sets over and returnTo (a weak handle; the previous one went at the last close)
+    rec.over = over
+    if rec.returnRef then pcall(C.free, rec.returnRef) end
+    rec.returnRef = nil
+    if opts.returnTo ~= nil then
+        local okR, h = pcall(C.ref, opts.returnTo)
+        if okR then rec.returnRef = h end
+    end
+    if over then ensureOver(over) end
     for _, oid in ipairs(order) do
         local below = C.windows[oid]
         setTop(below, false)
@@ -601,6 +859,7 @@ function SC.stats()
     local top = order[#order] and C.windows[order[#order]] or nil
     local card = top and top.card or nil
     return { open = #order, opens = T.opens, closes = T.closes, lost = T.lost, focus = top and top.focusId or nil,
+        returned = T.returned, -- core story 46: the last close's focus outcome
         card = card and { w = card.w, h = card.h, contentW = card.contentW, contentH = card.contentH, clamped = card.clamped } or nil,
         nav = F.stats() }
 end
