@@ -47,6 +47,7 @@ namespace catalog
         const char* const k_forbidden_hosts[] = {"api.github.com", "raw.githubusercontent.com"};
         constexpr int64_t k_screenshot_max = 6;
         constexpr int64_t k_caption_max = 80;
+        constexpr int64_t k_icon_max_bytes = 262144; // $ModIconMaxBytes
         constexpr int64_t k_ticks_per_day = 864000000000LL;
 
         template <size_t N>
@@ -647,6 +648,27 @@ namespace catalog
             }
             return std::nullopt;
         }
+
+        // Test-ModIcon: an object with url (non-empty string), sha256 (64 hex) and size (1..$ModIconMaxBytes); other
+        // fields ignored. The url rule is checked in step 5.
+        std::optional<std::string> icon_problem(const Value* v)
+        {
+            if (!v || !v->is_obj()) return std::string{"icon: not an object"};
+            for (const char* f : {"url", "sha256", "size"})
+            {
+                if (!v->has(f)) return std::string{"icon."} + f + ": missing";
+            }
+            const Value* url = v->get("url");
+            if (!is_str(url) || url->s.empty()) return std::string{"icon.url: not a non-empty string"};
+            const Value* sha = v->get("sha256");
+            if (!is_str(sha) || !is_sha256(sha->s)) return std::string{"icon.sha256: not 64 hex digits"};
+            const Value* size = v->get("size");
+            if (!is_int(size) || size->i < 1 || size->i > k_icon_max_bytes)
+            {
+                return "icon.size: not an integer from 1 to " + std::to_string(k_icon_max_bytes);
+            }
+            return std::nullopt;
+        }
     } // namespace modid
 
     // ---------------------------------------------------------------- trust
@@ -1171,6 +1193,11 @@ namespace catalog
                 {
                     if (auto ss = modid::screenshots_problem(v.get("screenshots"))) fail("invalid-index", "field " + vat + "." + *ss);
                 }
+                // Icon (any kind, any schema): checked whenever present; its url in step 5.
+                if (v.has("icon"))
+                {
+                    if (auto ie = modid::icon_problem(v.get("icon"))) fail("invalid-index", "field " + vat + "." + *ie);
+                }
             }
         }
 
@@ -1214,6 +1241,16 @@ namespace catalog
                             fail("url-not-allowed", sat + ": url file " + m->file + " is not a .png, .jpg or .jpeg");
                         }
                     }
+                }
+                if (const Value* icon = v.get("icon"))
+                {
+                    const std::string iat = where + " icon";
+                    const std::string& iu = icon->get("url")->s;
+                    m = match_url(iu);
+                    if (!m) fail("url-not-allowed", iat + ": url is not https://github.com/<repo>/releases/download/v<version>/<file>: " + iu);
+                    if (m->repo != repo) fail("url-not-allowed", iat + ": url repo " + m->repo + " is not the package repo " + repo);
+                    if (m->tag != "v" + version) fail("url-not-allowed", iat + ": url tag " + m->tag + " is not v" + version);
+                    if (!text::iends(m->file, ".png")) fail("url-not-allowed", iat + ": url file " + m->file + " is not a .png");
                 }
             }
         }

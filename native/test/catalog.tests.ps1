@@ -17,11 +17,13 @@
     - bounds: an index nested 65 deep is invalid-index; an unpinned certificate (the fixture server's, without
       -PinCert, so Windows' own checks apply) makes every base unreachable
   Prints ok:/FAIL: lines and exits 1 on any failure. Needs minisign on PATH (winget install jedisct1.minisign) and this
-  workspace; under NN_CI=1 it skips (the CI has neither the build nor the workspace).
+  workspace; under NN_CI=1 it skips (the CI has neither the build nor the workspace). -Workspace names the workspace
+  checkout to take the runners and fixtures from (for example a worktree of it); by default the first folder above this
+  repo that has tools/launch.ps1.
 .EXAMPLE
   pwsh -NoProfile -File native/test/catalog.tests.ps1
 #>
-param([string] $TestExe, [string] $Minisign)
+param([string] $TestExe, [string] $Minisign, [string] $Workspace)
 $ErrorActionPreference = 'Stop'
 if ($env:NN_CI -eq '1') { Write-Host 'SKIP: catalog.tests.ps1 needs the native build and the workspace (NN_CI=1)'; exit 0 }
 $repo = Split-Path (Split-Path $PSScriptRoot)
@@ -29,7 +31,7 @@ $name = (Get-Content (Join-Path $repo 'mod.json') -Raw | ConvertFrom-Json).name
 if (-not $TestExe) { $TestExe = Join-Path $repo "build\native-out\test\$($name)CatalogTest.exe" }
 if (-not (Test-Path -LiteralPath $TestExe)) { Write-Host "FAIL: $TestExe not found; run build.ps1 -Steps native first"; exit 1 }
 $TestExe = (Resolve-Path -LiteralPath $TestExe).Path
-$ws = $repo
+$ws = if ($Workspace) { (Resolve-Path -LiteralPath $Workspace).Path } else { $repo }
 while ($ws -and -not (Test-Path (Join-Path $ws 'tools\launch.ps1'))) { $ws = Split-Path $ws }
 if (-not $ws) { Write-Host 'FAIL: the workspace (with tools/launch.ps1) was not found above this repo'; exit 1 }
 $tests = Join-Path $ws 'tools\release\tests'
