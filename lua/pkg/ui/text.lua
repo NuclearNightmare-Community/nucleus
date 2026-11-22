@@ -267,10 +267,10 @@ function X._wrapWrite(el, w)
     if not el.wrap then el.appliedWrap = 0 return end -- the default: no write
     el.appliedWrap = nil
     local ok, err = pcall(function() C.count(); w.Text.WrapTextAt = el.wrap end)
-    if ok then el.appliedWrap = el.wrap
+    if ok then el.appliedWrap, el.wrapFailed = el.wrap, nil
     else
         el.wrapFailed = true
-        warnFirst("wrap:" .. el.id, "text '%s': wrap %s not applied; it shows unwrapped: %s", err, el.id, tostring(el.wrap))
+        warnFirst("wrap:" .. el.id, "text '%s': wrap %s not applied; it shows unwrapped: %s", err, el.id, X._fmtWrap(el.wrap))
     end
 end
 -- Whether a widget about to be reused has another WrapTextAt than the element's (it is then replaced by a fresh one).
@@ -429,7 +429,8 @@ local function cut(s, cap)
         -- the bound may have split the last character: drop up to 3 trailing continuation bytes and try again
         local h = head
         for _ = 1, 3 do
-            if h:byte(-1) and h:byte(-1) >= 0x80 then h = h:sub(1, -2) end
+            if not (h:byte(-1) and h:byte(-1) >= 0x80) then break end -- nothing to strip: not a split character
+            h = h:sub(1, -2)
             okL, n = pcall(utf8.len, h)
             if okL and n then head = h break end
         end
@@ -2805,8 +2806,9 @@ function X.create(opts)
         if el.wrap ~= wrap then
             C.fail("%s.text.create: text '%s' has wrap %s; remove it first to change wrap", C.UI, id, el.wrap and X._fmtWrap(el.wrap) or "none")
         end
-        -- Same id: the new text, intent and style, as set, place and setStyle would apply them; visible unchanged.
-        X.set(el.handle, text)
+        -- Same id: the new text, intent and style, as set, place and setStyle would apply them; visible unchanged. The raw
+        -- text, so set cuts it with the element's cap (the same as this create's) and WARNs once if it is too long.
+        X.set(el.handle, opts.text)
         X.setStyle(el.handle, opts.style)
         P.place(el.handle, opts.place or { corner = "top-right" })
         return el.handle

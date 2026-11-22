@@ -21,7 +21,8 @@ For players: mods can show long descriptions wrapped over several lines.
 
 ### Changed
 
-- `text.create`'s unknown-key text lists `wrap`: `(valid: id, text, place, style, wrap)`. Texts without `wrap` behave as in 0.29.0.
+- `text.create`'s unknown-key text lists `wrap`: `(valid: id, text, place, style, wrap)`.
+- The bounded `cap * 4`-byte prefix applies to texts without `wrap` too: a text whose only invalid UTF-8 byte lies past its first 1,024 bytes is now cut in characters, not bytes. Otherwise texts without `wrap` behave as in 0.29.0.
 
 ## [0.29.0] - 2026-11-22
 
