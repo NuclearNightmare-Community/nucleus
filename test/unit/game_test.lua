@@ -1090,7 +1090,63 @@ function T.overTests()
         later[4].fn()
         ok(SC.stats().returned == "returnTo-button" and handles[hd] == nil, "scheduled: the Button holds focus (returnTo-button), the handle freed")
         c1.takesFocus = nil
+        -- the screen closes between the close and the later frame: the menu, the handle freed
+        OV = SC.open{ id = "ov", over = CSH, returnTo = c1 }
+        hd = C.windows.ov.returnRef
+        F.focus = nil; SC.close(OV)
+        s:RemoveFromParent()
+        later[5].fn()
+        ok(#later == 5 and F.focus == menu and SC.stats().returned == "menu" and handles[hd] == nil, "scheduled: the screen gone before the frame: focus to the menu, handle freed",
+            tostring(SC.stats().returned))
+        s = T.open(4604)
+        tick()
+        s.SetKeyboardFocus = function(self) F.focus = self end
+        -- the card dies between the close and the later frame: the screen, the handle freed, one WARN
+        local cd = card(20)
+        OV = SC.open{ id = "ovd", over = CSH, returnTo = cd }
+        hd = C.windows.ovd.returnRef
+        F.focus = nil; SC.close(OV)
+        kill(cd)
+        later[6].fn()
+        ok(#later == 6 and F.focus == s and SC.stats().returned == "screen" and handles[hd] == nil
+            and countLogs("WARN window 'ovd': returnTo did not take focus; focus went to the createServer screen") == 1,
+            "scheduled: the card gone before the frame: focus to the screen, handle freed, one WARN", tostring(SC.stats().returned))
         ExecuteInGameThreadWithDelay = nil
+    end
+
+    -- ---- a card wider than MAX_WALK whose Button lies past the limit: never reached, the screen (and few calls)
+    do
+        local cw = card(30)
+        cw.takesFocus = false
+        local root = cw.WidgetTree.RootWidget
+        local calls = 0
+        root.kids = {}
+        for i = 1, 70 do
+            local im = obj({ __class = "Image", IsA = function(_, c) return c ~= nil and c.__isClass == "Widget" end }, cw.__path .. ".WidgetTree.Img_" .. i)
+            root.kids[i] = im
+        end
+        root.kids[71] = cw.btn
+        local get = root.GetChildAt
+        root.GetChildAt = function(self, i) calls = calls + 1 return get(self, i) end
+        OV = SC.open{ id = "ovw", over = CSH, returnTo = cw }
+        F.focus = nil; SC.close(OV)
+        ok(F.focus == s and SC.stats().returned == "screen" and calls < 64, "a card wider than 64 with its Button past the limit: the screen, under 64 GetChildAt calls",
+            tostring(SC.stats().returned) .. "/" .. calls)
+    end
+
+    -- ---- an id opened over the screen, then reopened without over: not over any more (stays at the screen's Back),
+    -- its own close gives the menu focus
+    do
+        local X1 = SC.open{ id = "x", over = CSH }
+        SC.close(X1)
+        X1 = SC.open{ id = "x" }
+        s:RemoveFromParent()
+        tick()
+        ok(SC.isOpen(X1) and C.windows.x.over == nil, "reopened without over: stays open at the screen's Back")
+        F.focus = nil; SC.close(X1)
+        ok(F.focus == menu and SC.stats().returned == "menu", "reopened without over: its close focuses the menu", tostring(SC.stats().returned))
+        s = T.open(4605)
+        tick()
     end
 
     -- ---- a map change: the menu's loss closes them (lost), not the screen's (parent)
