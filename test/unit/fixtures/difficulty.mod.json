@@ -1,6 +1,6 @@
 {
-  "id": "nuclearnightmare-community.custom-difficulty",
-  "name": "CustomDifficulty",
+  "id": "nuclearnightmare-community.custom-game-settings",
+  "name": "CustomGameSettings",
   "version": "0.1.0",
   "scope": "host-plus",
   "game": { "version": "V8.2.3", "build": "26601774" },
