@@ -2,6 +2,27 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.30.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: mods can show long descriptions wrapped over several lines.
+
+### Added
+
+- Core story 47: wrapped long text. `text.create{ ..., wrap = <width> }` (feature `ui.text.wrap`):
+  - `wrap` is a width in canvas units, a finite number from 32 to 4096; the text breaks into lines at that width, in its own style (the game look and its fonts where the host has them). Every host and container that takes a text takes a wrapped one; the width is the text's own and doesn't follow its slot.
+  - A wrapped text holds up to 1,024 characters (256 without `wrap`, as before), counted in UTF-8 characters, in bytes when the text is not valid UTF-8; a longer one shows the first 1,024 with one `WARN` per element (`text '<id>': text is longer than 1024 characters; showing the first 1024`), on `create` and on `set`. Only the first `cap * 4` bytes of a text are looked at, so an oversized input costs bounded work.
+  - The width is the TextBlock's `WrapTextAt`, written on a fresh widget before it joins its container, so Slate measures it wrapped on the first layout pass (a window hugs it from its first frame). A widget reused from before a hot reload at another width is replaced by a fresh one. If the write fails, one `WARN` names the element and the text shows unwrapped.
+  - The width is fixed per element: a re-create with the same id and another `wrap` (nil counts as no wrap) raises `<core>.ui.text.create: text '<id>' has wrap <old>; remove it first to change wrap` (`<old>` is `none` for an unwrapped text) and changes nothing.
+  - `wrap` and `style.overflow` exclude each other: `text.create` with both, or `text.setStyle` with `overflow` on a wrapped text, raises `<core>.ui.text: style key overflow can't be used with wrap`.
+  - New error: `<core>.ui.text.create: wrap must be a number from 32 to 4096 (canvas units), got <x>`.
+  - The `menu` scenario's wrapped 420-character text on window `IC` (`MEASURE wrap`, `LOOK wrap`, `ICWRAP2`) and the `ui-wrap-*` bad-input cases.
+
+### Changed
+
+- `text.create`'s unknown-key text lists `wrap`: `(valid: id, text, place, style, wrap)`. Texts without `wrap` behave as in 0.29.0.
+
 ## [0.29.0] - 2026-11-22
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

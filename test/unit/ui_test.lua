@@ -396,6 +396,37 @@ t = X._validText(12.5, "text.set")
 ok(t == "12.5", "text: numbers")
 ok(X._validText(nil, "x") == "", "text: nil is empty")
 raises(function() X._validText({}, "text.set") end, "nucleus.ui.text.set: text must be a string, a number or nil, got table", "text: table")
+-- Core story 47: wrap widths, and the 1,024-character cap of a wrapped text (characters; bytes when not UTF-8)
+for _, bad in ipairs({ { "360", "'360'" }, { 0, "0" }, { 31, "31" }, { 4097, "4097" }, { 0 / 0, "" }, { math.huge, "" }, { -math.huge, "" }, { {}, "table" }, { true, "" } }) do
+    raises(function() X._validWrap(bad[1]) end, "nucleus.ui.text.create: wrap must be a number from 32 to 4096 (canvas units), got " .. bad[2], "wrap: " .. tostring(bad[1]))
+end
+ok(X._validWrap(nil) == nil and X._validWrap(32) == 32 and X._validWrap(4096) == 4096 and X._validWrap(360.5) == 360.5 and math.type(X._validWrap(360)) == "float", "wrap: nil, 32, 4096, 360.5 accepted")
+ok(X._CAPS.text == 256 and X._CAPS.wrapped == 1024, "caps: 256 and 1,024")
+t, long = X._validText(string.rep("a", 1100), "text.set", 1024)
+ok(#t == 1024 and long, "wrapped text: cut at 1,024")
+t, long = X._validText(string.rep("a", 1024), "text.set", 1024)
+ok(#t == 1024 and not long, "wrapped text: 1,024 kept whole")
+t, long = X._validText(string.rep("\195\169", 1100), "text.set", 1024)
+ok(utf8.len(t) == 1024 and #t == 2048 and long, "wrapped text: cut at 1,024 characters, not bytes")
+t, long = X._validText(string.rep("\195\169", 1000), "text.set", 1024)
+ok(utf8.len(t) == 1000 and not long, "wrapped text: 1,000 two-byte characters (2,000 bytes) kept whole")
+t, long = X._validText("\255" .. string.rep("a", 1100), "text.set", 1024)
+ok(#t == 1024 and long, "wrapped text: not UTF-8, cut at 1,024 bytes")
+t, long = X._validText(string.rep("a", 300), "text.set", 1024)
+ok(#t == 300 and not long, "wrapped text: 300 characters kept whole (the 256 cap is for unwrapped texts)")
+-- the bounded prefix: only cap * 4 bytes are looked at
+t, long = X._validText(string.rep("a", 1000000), "text.set", 1024)
+ok(#t == 1024 and long, "bounded: a 1 MB text is cut at 1,024")
+t, long = X._validText(string.rep("\195\169", 3000) .. "\255", "text.set", 1024)
+ok(utf8.len(t) == 1024 and long, "bounded: a bad byte past cap * 4 bytes is never looked at (characters, not bytes)")
+t, long = X._validText("ab" .. string.rep("\226\130\172", 2000), "text.set", 1024)
+ok(utf8.len(t) == 1024 and long, "bounded: a character split by the bound is dropped, the rest counted in characters")
+t, long = X._validText(string.rep("\240\159\152\128", 1100), "text.set", 1024)
+ok(utf8.len(t) == 1024 and #t == 4096 and long, "bounded: 1,100 four-byte characters cut at 1,024")
+t, long = X._validText(string.rep("\240\159\152\128", 1024), "text.set", 1024)
+ok(utf8.len(t) == 1024 and not long, "bounded: exactly 1,024 four-byte characters kept whole")
+t, long = X._validText(string.rep("\240\159\152\128", 300), "text.set")
+ok(utf8.len(t) == 256 and long, "bounded: unwrapped four-byte characters still cut at 256")
 
 -- ---------------------------------------------------------------- layout math
 local st = P.stack("top-right", {
@@ -471,6 +502,78 @@ ok(C.stats.uobjectCalls == c0, "set: same text makes no UObject call")
 X.set(h, string.rep("x", 300)); X.set(h, string.rep("y", 300))
 ok(#w.text == 256 and countLogs("longer than 256") == 1, "set: long text cut, one WARN")
 X.set(h, "a")
+
+-- Core story 47: wrapped texts on the HUD
+do
+    local function widgetTagged(id)
+        for _, ch in ipairs(canvas.children) do if ch.tip == "nucleus:TestMod:" .. id then return ch end end
+    end
+    raises(function() X.create{ id = "wk", bogus = 1 } end, "nucleus.ui.text.create: unknown key 'bogus' (valid: id, text, place, style, wrap)", "wrap: unknown key lists wrap")
+    raises(function() X.create{ id = "wk", text = "x", wrap = 31 } end, "nucleus.ui.text.create: wrap must be a number from 32 to 4096 (canvas units), got 31", "wrap: 31 raises")
+    raises(function() X.create{ id = "wk", text = "x", wrap = 360, style = { overflow = "clip" } } end, "nucleus.ui.text: style key overflow can't be used with wrap", "wrap: create with overflow raises")
+    ok(C.els.wk == nil, "wrap: nothing created by a refused create")
+    -- the width is written before the widget joins the canvas
+    local addWrap, addCanvas = "unset", canvas.AddChildToCanvas
+    canvas.AddChildToCanvas = function(self, cw) addWrap = cw.Text.WrapTextAt; return addCanvas(self, cw) end
+    local long1100 = string.rep("w", 1100)
+    local hw = X.create{ id = "wr", text = long1100, wrap = 360 }
+    canvas.AddChildToCanvas = addCanvas
+    local ww = widgetTagged("wr")
+    ok(ww and ww.Text.WrapTextAt == 360 and addWrap == 360, "wrap: WrapTextAt 360, written before the add", addWrap)
+    ok(#ww.text == 1024 and countLogs("^WARN text 'wr': text is longer than 1024 characters; showing the first 1024$") == 1, "wrap: 1,100 characters show 1,024, one WARN")
+    X.set(hw, long1100)
+    ok(#ww.text == 1024 and countLogs("text 'wr': text is longer than") == 1, "wrap: set with the same text, still one WARN")
+    X.set(hw, string.rep("v", 1100))
+    ok(countLogs("text 'wr': text is longer than") == 1, "wrap: set with another long text, still one WARN for the element")
+    -- an unwrapped text gets no write
+    local hu = X.create{ id = "wu", text = "plain" }
+    local wu = widgetTagged("wu")
+    ok(wu and wu.Text.WrapTextAt == nil, "wrap: no WrapTextAt write without wrap")
+    -- the width is fixed per element
+    local before = ww.text
+    raises(function() X.create{ id = "wr", text = "x", wrap = 400 } end, "nucleus.ui.text.create: text 'wr' has wrap 360; remove it first to change wrap", "wrap: 360 -> 400 raises")
+    raises(function() X.create{ id = "wr", text = "x" } end, "nucleus.ui.text.create: text 'wr' has wrap 360; remove it first to change wrap", "wrap: 360 -> nil raises")
+    raises(function() X.create{ id = "wu", text = "x", wrap = 360 } end, "nucleus.ui.text.create: text 'wu' has wrap none; remove it first to change wrap", "wrap: nil -> 360 raises")
+    ok(ww.text == before and wu.text == "plain" and ww.parent == canvas, "wrap: a refused re-create changes nothing")
+    -- overflow on a wrapped text
+    raises(function() X.setStyle(hw, { overflow = "clip" }) end, "nucleus.ui.text: style key overflow can't be used with wrap", "wrap: setStyle overflow raises")
+    ok(C.els.wr.style.overflow == nil, "wrap: the refused setStyle changed nothing")
+    X.setStyle(hw, { background = "dim" })
+    X.setStyle(hu, { overflow = "clip" })
+    ok(C.els.wr.style.a > 0 and C.els.wu.style.overflow == "clip", "wrap: other style keys on a wrapped text, overflow on an unwrapped one")
+    -- same width again: an ordinary re-create (same handle, same widget, the new text)
+    local hw2 = X.create{ id = "wr", text = "short", wrap = 360.0 }
+    ok(rawequal(hw, hw2) and ww.text == "short" and ww.parent == canvas, "wrap: a re-create with the same width updates the text")
+    -- a tagged widget from before a hot reload: another width is replaced by a fresh widget, the same width reused
+    local stale = newText(PC); canvas:AddChildToCanvas(stale); stale.tip = "nucleus:TestMod:wr2"; stale.Text.WrapTextAt = 400.0
+    local h2w = X.create{ id = "wr2", text = "two", wrap = 360 }
+    local fresh2 = widgetTagged("wr2")
+    ok(stale.parent == nil and fresh2 and fresh2 ~= stale and fresh2.Text.WrapTextAt == 360 and fresh2.text == "two", "wrap: a reused widget at another width is replaced")
+    local same = newText(PC); canvas:AddChildToCanvas(same); same.tip = "nucleus:TestMod:wr3"; same.Text.WrapTextAt = 360.0
+    local h3w = X.create{ id = "wr3", text = "three", wrap = 360 }
+    ok(same.parent == canvas and same.text == "three", "wrap: a reused widget at the same width is kept")
+    local wide = newText(PC); canvas:AddChildToCanvas(wide); wide.tip = "nucleus:TestMod:wu2"; wide.Text.WrapTextAt = 300.0
+    local hu2 = X.create{ id = "wu2", text = "four" }
+    ok(wide.parent == nil and widgetTagged("wu2") ~= nil, "wrap: a reused wrapped widget for an unwrapped text is replaced")
+    -- a HUD rebuild reuses the element's own widget
+    hud1.inViewport = false; tick(); hud1.inViewport = true; tick(); tick()
+    ok(ww.parent == canvas and fresh2.parent == canvas and same.parent == canvas, "wrap: own widgets reused over a rebuild")
+    -- a failed write: one WARN, shown unwrapped, the attach goes on
+    local create = WBL.Create
+    WBL.Create = function(...)
+        local cw = create(...)
+        cw.Text = setmetatable({}, { __index = cw.Text, __newindex = function() error("no such property") end })
+        return cw
+    end
+    local hf = X.create{ id = "wf", text = "fail", wrap = 360 }
+    WBL.Create = create
+    ok(X.isShown(hf) and widgetTagged("wf") ~= nil and countLogs("^WARN text 'wf': wrap 360.0 not applied; it shows unwrapped: .*no such property") == 1, "wrap: a failed write logs one WARN and the text still shows")
+    local wf = widgetTagged("wf")
+    hud1.inViewport = false; tick(); hud1.inViewport = true; tick(); tick()
+    ok(countLogs("text 'wf': wrap") == 1 and wf.parent == canvas, "wrap: still one WARN after a rebuild, the widget kept")
+    for _, hh in ipairs({ hw, hu, h2w, h3w, hu2, hf }) do X.remove(hh) end
+    tick() -- the HUD shown again, as before this block
+end
 
 -- stack of three, hide, remove
 local b = X.create{ id = "b", text = "bbbb" }
@@ -1281,6 +1384,16 @@ ok(wpv.vis == 1 and not PN.isShown(pv) and not X.isShown(pv1) and not X.isShown(
 PN.setVisible(pv, true)
 ok(X.isShown(pv1) and X.isShown(pv3), "panel: showing it shows them again")
 raises(function() PN.setVisible(pv, "yes") end, "nucleus.ui.panel.setVisible: visible must be a boolean, got string", "panel: setVisible('yes')")
+-- core story 47: a wrapped text in a panel gets its width before it joins the panel's box (any container takes one)
+do
+    local addW, add = "unset", wpv.VBox.AddChild
+    wpv.VBox.AddChild = function(self, cw) addW = cw.Text.WrapTextAt; return add(self, cw) end
+    local pw = X.create{ id = "pvw", text = string.rep("p", 300), wrap = 120, place = { panel = pv } }
+    wpv.VBox.AddChild = add
+    ok(addW == 120 and widgetOfId("pvw").Text.WrapTextAt == 120 and #widgetOfId("pvw").text == 300, "wrap: a panel child is wrapped before it joins the box, 300 characters kept", addW)
+    X.remove(pw)
+    ok(boxIds(wpv.VBox) == "pv1,pv2,pv3", "wrap: the panel as before", boxIds(wpv.VBox))
+end
 
 -- bad place intents with panels (AC 5)
 local PLC = "nucleus.ui.place: "

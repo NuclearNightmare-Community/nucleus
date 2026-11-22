@@ -2,7 +2,7 @@
 -- engine every kind shares: panels (story 14, panel.lua) and buttons (story 15, button.lua) attach, re-attach, place and
 -- remove through the functions here.
 -- Exposed as core.ui.text on the connect API:
---   create{ id = <string>, text = <string|number|nil>, place = <intent|nil>, style = <style|nil> } -> handle
+--   create{ id = <string>, text = <string|number|nil>, place = <intent|nil>, style = <style|nil>, wrap = <width|nil> } -> handle
 --   set(handle, text)            setStyle(handle, style)        setVisible(handle, visible)
 --   remove(handle)               isShown(handle) -> boolean     stats() -> table (diagnostic copy, not semver API)
 -- and core.ui.place(handle, intent) (UI-3, place.lua; any kind).
@@ -45,6 +45,13 @@
 -- Core story 32 (core 0.14.0): on a game screen an element can also sit inside one of the game's own boxes, at a
 -- position among the game's children (place { container = <name>, after | before | index | at }); the insert pass
 -- (below ensureMenu) attaches it there and rebuilds the box once per open.
+--
+-- Core story 47 (core 0.30.0): create's wrap = <width> (32..4096 canvas units) breaks a text into lines at that width,
+-- in its own style, and lets it hold 1,024 characters (256 without wrap). The width is the TextBlock's WrapTextAt,
+-- which has no UFunction setter and reaches Slate only when the widget is built, so it is written as a property on a
+-- fresh widget before it joins its container (Slate then measures it wrapped on the first layout pass); a reused widget
+-- at another width is replaced by a fresh one. It is fixed per element (a re-create with another wrap raises), and a
+-- wrapped text has no style.overflow.
 local BASE = (...):gsub("%.ui%.text$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -124,7 +131,9 @@ local function hostA(host)
 end
 X._hostA = hostA
 local MAX_ID = 64
-local MAX_TEXT = 256
+-- Characters a text shows (core story 47: 1,024 for a wrapped one) and the range of a wrap width (canvas units). One
+-- table: the main chunk is at Lua's 200-local limit.
+local CAPS = { text = 256, wrapped = 1024, wrapMin = 32, wrapMax = 4096 }
 local MAX_CHILDREN = 32          -- story 14: children per panel
 local CHILD_CAP = { panel = 32, list = 256, row = 16 } -- story 21: children per container
 -- UI-18: one table (the main chunk is at Lua's 200-local limit): ETextJustify by align name, minWidth's maximum, a row
@@ -249,6 +258,33 @@ end
 -- Story 24: a text's overflow. TextBlock overflow policy (ETextOverflowPolicy: Clip 0, Ellipsis 1) and clipping
 -- (EWidgetClipping: Inherit 0, ClipToBounds 1) on its "Text"; nil is the engine's defaults (Clip, Inherit), which a
 -- fresh widget already has, so no call. el.appliedOverflow: what the widget has now (nil: the defaults).
+-- Core story 47: a wrapped text's width, TextBlock WrapTextAt (canvas units; 0, the generator's, is no wrap). It has no
+-- UFunction setter on UE 5.6 and reaches Slate only when the widget is built (SynchronizeProperties, on joining a live
+-- parent), so it is written as a property on a fresh widget before it joins its container, never later.
+-- el.appliedWrap: what the element's own widget has (nil: unknown); el.wrapFailed: the write failed (one WARN; the
+-- text shows unwrapped, and a reused widget is kept as it is rather than made again on every attach).
+function X._wrapWrite(el, w)
+    if not el.wrap then el.appliedWrap = 0 return end -- the default: no write
+    el.appliedWrap = nil
+    local ok, err = pcall(function() C.count(); w.Text.WrapTextAt = el.wrap end)
+    if ok then el.appliedWrap = el.wrap
+    else
+        el.wrapFailed = true
+        warnFirst("wrap:" .. el.id, "text '%s': wrap %s not applied; it shows unwrapped: %s", err, el.id, tostring(el.wrap))
+    end
+end
+-- Whether a widget about to be reused has another WrapTextAt than the element's (it is then replaced by a fresh one).
+-- own: it is the element's own widget, whose width this Lua state wrote (no read when that is known). A failed read
+-- keeps the widget.
+function X._wrapStale(el, w, own)
+    local want = el.wrap or 0
+    if el.wrapFailed or (own and el.appliedWrap == want) then return false end
+    local ok, v = pcall(function() C.count(); return w.Text.WrapTextAt end)
+    if not ok or type(v) ~= "number" then return false end
+    if math.abs(v - want) <= 0.01 then el.appliedWrap = want return false end
+    return true
+end
+
 local OVERFLOW = { ellipsis = { policy = 1, clip = 1 }, clip = { policy = 0, clip = 1 }, none = { policy = 0, clip = 0 } }
 local function overflowStyle(el, w, fresh)
     if fresh then el.appliedOverflow = nil end
@@ -382,23 +418,48 @@ local function validId(id, fn)
     return id
 end
 
--- Text to show: strings and numbers (tostring); nil is "". Returns the text and whether it was cut.
-local function cut(s)
-    if #s <= MAX_TEXT then return s, false end
-    local okL, n = pcall(utf8.len, s)
-    if okL and n then
-        if n <= MAX_TEXT then return s, false end
-        return s:sub(1, utf8.offset(s, MAX_TEXT + 1) - 1), true
+-- Text to show: strings and numbers (tostring); nil is "". Returns the text and whether it was cut. cap (default
+-- CAPS.text): characters, counted in UTF-8, in bytes when the text is not valid UTF-8. Core story 47: only the first
+-- cap * 4 bytes are inspected (a character is at most 4 bytes), so an oversized input costs bounded work.
+local function cut(s, cap)
+    if #s <= cap then return s, false end
+    local head = #s > cap * 4 and s:sub(1, cap * 4) or s
+    local okL, n = pcall(utf8.len, head)
+    if not (okL and n) and head ~= s then
+        -- the bound may have split the last character: drop up to 3 trailing continuation bytes and try again
+        local h = head
+        for _ = 1, 3 do
+            if h:byte(-1) and h:byte(-1) >= 0x80 then h = h:sub(1, -2) end
+            okL, n = pcall(utf8.len, h)
+            if okL and n then head = h break end
+        end
     end
-    return s:sub(1, MAX_TEXT), true -- not valid UTF-8: bytes
+    if okL and n then
+        if head == s and n <= cap then return s, false end
+        if n > cap then return head:sub(1, utf8.offset(head, cap + 1) - 1), true end
+        -- head ~= s: cap * 4 bytes hold at most cap characters only when every one is 4 bytes long; the rest is cut
+        return head, true
+    end
+    return s:sub(1, cap), true -- not valid UTF-8: bytes
 end
-local function validText(text, fn)
+local function validText(text, fn, cap)
+    cap = cap or CAPS.text
     local t = type(text)
     if text == nil then return "", false end
-    if t == "string" then return cut(text) end
-    if t == "number" then return cut(tostring(text)) end
+    if t == "string" then return cut(text, cap) end
+    if t == "number" then return cut(tostring(text), cap) end
     C.fail("%s.%s: text must be a string, a number or nil, got %s", C.UI, fn, t)
 end
+-- Core story 47: a wrap width, nil (no wrap) or a finite number from CAPS.wrapMin to CAPS.wrapMax canvas units (a
+-- field, not a local: the main chunk is at Lua's 200-local limit).
+function X._validWrap(wrap)
+    if wrap == nil then return nil end
+    if type(wrap) ~= "number" or wrap ~= wrap or wrap < CAPS.wrapMin or wrap > CAPS.wrapMax then
+        C.fail("%s.text.create: wrap must be a number from %d to %d (canvas units), got %s", C.UI, CAPS.wrapMin, CAPS.wrapMax, C.describe(wrap))
+    end
+    return wrap + 0.0
+end
+function X._fmtWrap(v) return string.format("%g", v) end
 
 local function unit(v, what, pre)
     if type(v) ~= "number" or v ~= v or v < 0 or v > 1 then
@@ -821,6 +882,7 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
     local t = C.pt()
     local live = liveIn(container)
     local w = live(el)
+    local own = w ~= nil -- core story 47: the element's own widget (its wrap was written by this Lua state)
     local tagged = byId[el.id] or {}
     local how = "reused"
     if not w and #tagged > 0 then w = tagged[1] end
@@ -831,6 +893,12 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
         for _, d in ipairs(tagged) do
             if d:GetAddress() ~= keep then removeWidget(d); extra = extra + 1 end
         end
+    end
+    -- Core story 47: a reused text widget wrapped at another width (a hot reload, a changed mod) can't be rewrapped (the
+    -- width reaches Slate only when the widget is built), so it goes and a fresh one is made.
+    if w and el.kind == "text" and X._wrapStale(el, w, own) then
+        removeWidget(w)
+        w = nil
     end
     C.pa("attach.find", t)
     if extra > 0 then
@@ -874,6 +942,7 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
         el.appliedVis = nil
         t = C.pt()
         P.applyVisibility(el, w) -- before it joins the container, so a hidden element never flashes
+        if el.kind == "text" then X._wrapWrite(el, w) end -- core story 47: before it joins, so Slate builds it wrapped
         C.pa("attach.vis", t)
         t = C.pt()
         -- Core story 32: an element in a game container joins it in the insert pass, at its position (never appended here).
@@ -2697,6 +2766,8 @@ local function sameFull(a, b)
     return a.hover == nil or (sameStyle(a.hover, b.hover) and sameStyle(a.pressed, b.pressed))
 end
 function X._setStyle(el, s)
+    -- core story 47: a wrapped text has no overflow (a multi-line ellipsis is unverified)
+    if el.wrap and s.overflow ~= nil then C.fail("%s.text: style key overflow can't be used with wrap", C.UI) end
     if sameFull(s, el.style) and s.look == el.style.look and s.font == el.style.font and s.explicitBg == el.style.explicitBg
         and s.overflow == el.style.overflow and s.minWidth == el.style.minWidth and s.align == el.style.align then return end
     el.style = s
@@ -2710,23 +2781,30 @@ end
 
 -- ---------------------------------------------------------------- public: text
 
-local CREATE_KEYS = { id = true, text = true, place = true, style = true }
+local CREATE_KEYS = { id = true, text = true, place = true, style = true, wrap = true } -- core story 47: wrap
 
 function X.create(opts)
     C.enter("text.create")
     if type(opts) ~= "table" then C.fail("%s.text.create: expected a table { id = ..., text = ..., place = ..., style = ... }, got %s", C.UI, C.describe(opts)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s.text.create: unknown key %s (valid: id, text, place, style)", C.UI, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s.text.create: unknown key %s (valid: id, text, place, style, wrap)", C.UI, C.describe(k)) end
     end
     local id = validId(opts.id, "text.create")
-    local text, long = validText(opts.text, "text.create")
+    local wrap = X._validWrap(opts.wrap) -- core story 47
+    local cap = wrap and CAPS.wrapped or CAPS.text
+    local text, long = validText(opts.text, "text.create", cap)
     if opts.place ~= nil and type(opts.place) ~= "table" then
         C.fail("%s.text.create: place must be a table or nil, got %s", C.UI, C.describe(opts.place))
     end
     local place = opts.place ~= nil and P.validate(opts.place) or P.validate({ corner = "top-right" })
     local style = X.resolveStyle(opts.style)
+    if wrap and style.overflow ~= nil then C.fail("%s.text: style key overflow can't be used with wrap", C.UI) end
     local el = X._existing(id, "text", "text.create")
     if el then
+        -- Core story 47: the width is fixed per element (a built TextBlock can't be rewrapped from Lua).
+        if el.wrap ~= wrap then
+            C.fail("%s.text.create: text '%s' has wrap %s; remove it first to change wrap", C.UI, id, el.wrap and X._fmtWrap(el.wrap) or "none")
+        end
         -- Same id: the new text, intent and style, as set, place and setStyle would apply them; visible unchanged.
         X.set(el.handle, text)
         X.setStyle(el.handle, opts.style)
@@ -2734,18 +2812,19 @@ function X.create(opts)
         return el.handle
     end
     if place.panelEl then checkJoin(place.panelEl, "text", "text.create") end
-    el = X._new("text", id, { text = text, style = style, warnedLong = long }, place)
-    if long then C.log.warn("text '%s': text is longer than %d characters; showing the first %d", id, MAX_TEXT, MAX_TEXT) end
+    el = X._new("text", id, { text = text, style = style, warnedLong = long, wrap = wrap }, place)
+    if long then C.log.warn("text '%s': text is longer than %d characters; showing the first %d", id, cap, cap) end
     return el.handle
 end
 
 function X.set(h, text, ...)
     C.enter("text.set")
     local el = C.element(h, "text.set", "text")
-    local t, long = validText(text, "text.set")
+    local cap = el.wrap and CAPS.wrapped or CAPS.text -- core story 47
+    local t, long = validText(text, "text.set", cap)
     if long and not el.warnedLong then
         el.warnedLong = true
-        C.log.warn("text '%s': text is longer than %d characters; showing the first %d", el.id, MAX_TEXT, MAX_TEXT)
+        C.log.warn("text '%s': text is longer than %d characters; showing the first %d", el.id, cap, cap)
     end
     if t == el.text then return end -- no UObject call: what keeps a once-a-second clock cheap
     el.text = t
@@ -2909,4 +2988,5 @@ end
 X._validId, X._validText, X._sameStyle, X._sameFull = validId, validText, sameStyle, sameFull
 X._liveWidget, X._applyGaps, X._ensureOrder = liveWidget, applyGaps, ensureOrder
 X._MAX_CHILDREN = MAX_CHILDREN
+X._CAPS = CAPS -- core story 47
 return X

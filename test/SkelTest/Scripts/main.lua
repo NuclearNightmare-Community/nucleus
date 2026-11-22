@@ -1153,7 +1153,7 @@ local function uiCases(phase)
     case(P .. "create-text-func", "ui.text.create{ id = 'bi', text = print }", f(T.create, { id = "bi", text = print }), E.err(CR .. "text must be a string, a number or nil, got function"))
     case(P .. "create-place-str", "ui.text.create{ id = 'bi', place = 'top-right' }", f(T.create, { id = "bi", place = "top-right" }), E.err(CR .. "place must be a table or nil, got 'top-right'"))
     case(P .. "create-place-bad", "ui.text.create{ id = 'bi', place = { corner = 'middle' } }", f(T.create, { id = "bi", place = { corner = "middle" } }), E.err(UI .. ".place: unknown corner 'middle'"))
-    case(P .. "create-unknown", "ui.text.create{ id = 'bi', txt = 'x' }", f(T.create, { id = "bi", txt = "x" }), E.err(CR .. "unknown key 'txt' (valid: id, text, place, style)"))
+    case(P .. "create-unknown", "ui.text.create{ id = 'bi', txt = 'x' }", f(T.create, { id = "bi", txt = "x" }), E.err(CR .. "unknown key 'txt' (valid: id, text, place, style, wrap)"))
     -- style (story 8 AC 12)
     local ST = UI .. ".text: "
     case(P .. "style-str", "create{ style = 'dim' }", f(T.create, { id = "bi", style = "dim" }), E.err(ST .. "style must be a table"))
@@ -1168,6 +1168,27 @@ local function uiCases(phase)
     case(P .. "style-pad5", "create{ style = { padding = 5 } }", f(T.create, { id = "bi", style = { padding = 5 } }), E.err(ST .. "unknown padding 5 (valid: none, tight, normal, loose)"))
     case(P .. "style-padhuge", "create{ style = { padding = 'huge' } }", f(T.create, { id = "bi", style = { padding = "huge" } }), E.err(ST .. "unknown padding 'huge'"))
     case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
+    -- core story 47: wrap (bad widths, a changed width, overflow with wrap both ways)
+    local WR = CR .. "wrap must be a number from 32 to 4096 (canvas units), got "
+    for _, b in ipairs({ { "str", "'360'", "360", "'360'" }, { "0", "0", 0, "0" }, { "31", "31", 31, "31" }, { "4097", "4097", 4097, "4097" },
+            { "nan", "0/0", 0 / 0, "NaN" }, { "inf", "1/0", 1 / 0, "inf" }, { "table", "{}", {}, "table" } }) do
+        case(P .. "wrap-" .. b[1], "ui.text.create{ id = 'bw', wrap = " .. b[2] .. " }", f(T.create, { id = "bw", text = "x", wrap = b[3] }), E.err(WR .. b[4]))
+    end
+    case(P .. "wrap-overflow", "ui.text.create{ wrap = 360, style = { overflow = 'clip' } }", f(T.create, { id = "bw", text = "x", wrap = 360, style = { overflow = "clip" } }),
+        E.err(ST .. "style key overflow can't be used with wrap"))
+    local bw
+    case(P .. "wrap-ok", "ui.text.create{ id = 'bw', wrap = 360 } [control]", function()
+        bw = T.create{ id = "bw", text = "wrapped bad-input", wrap = 360, place = { absolute = { anchor = "center", x = 0, y = 200 } } }
+        return bw
+    end, E.ret("a handle { id = 'bw' }", function(r) return type(r[1]) == "table" and r[1].id == "bw" end))
+    if bw then
+        case(P .. "wrap-change", "ui.text.create{ id = 'bw', wrap = 400 } [was 360]", f(T.create, { id = "bw", text = "x", wrap = 400 }), E.err(CR .. "text 'bw' has wrap 360; remove it first to change wrap"))
+        case(P .. "wrap-drop", "ui.text.create{ id = 'bw' } [was wrap 360]", f(T.create, { id = "bw", text = "x" }), E.err(CR .. "text 'bw' has wrap 360; remove it first to change wrap"))
+        case(P .. "wrap-setstyle", "ui.text.setStyle(<wrapped>, { overflow = 'clip' })", f(T.setStyle, bw, { overflow = "clip" }), E.err(ST .. "style key overflow can't be used with wrap"))
+        case(P .. "wrap-same", "ui.text.create{ id = 'bw', wrap = 360 } [control: the same width again]", f(T.create, { id = "bw", text = "again", wrap = 360, place = { absolute = { anchor = "center", x = 0, y = 200 } } }),
+            E.ret("the same handle", function(r) return rawequal(r[1], bw) end))
+        T.remove(bw)
+    end
 
     -- A real element for the handle cases (out of the way: absolute, below the centre).
     local h
@@ -4309,6 +4330,10 @@ local function buildMenu()
             { "g5", "/Game/HexTree/Textures/T_Question.T_Question", "T_Question" },
         }
         local DIM = { 0.36, 0.41, 0.43, 0.55 }
+        -- core story 47: our own long texts (short words, so Slate has places to break)
+        local WORDS = "Skel wraps this long line of its own words to test core text that runs over many lines in a window. "
+        local WRAP420 = string.rep(WORDS, 6):sub(1, 420)
+        local WRAP1100 = string.rep(WORDS, 12):sub(1, 1100)
         local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
         local function icase(id, desc, fn, expect) IC.cases = IC.cases + 1; case("menu3.ic-" .. id, desc, fn, expect) end
         local function col4(c) if not c then return "?" end return string.format("%.2f,%.2f,%.2f,%.2f", c.R, c.G, c.B, c.A) end
@@ -4337,6 +4362,11 @@ local function buildMenu()
             IC.row3 = UI.row.create{ id = "ic.row3", place = { list = IC.list } }
             IC.dis = UI.button.create{ id = "ic.dis", label = "RESET", place = { row = IC.row3 }, icon = { icon = "restart" }, enabled = false,
                 tooltip = "DISABLED TIP", onClick = function() say("ICCLICK disabled") end }
+            -- core story 47: a one-line body text and a wrapped 420-character one under it, top-right below the list (offset
+            -- 320: clear of the rows, so the earlier shots read as before), both in the game look's body font
+            local below = { screen = IC.W, corner = "top-right", offset = { x = 0, y = 320 } }
+            IC.body1 = UI.text.create{ id = "ic.body1", text = "SKEL ONE BODY LINE", place = below, style = { font = "body" } }
+            IC.wrap = UI.text.create{ id = "ic.wrap", text = WRAP420, wrap = 360, place = below, style = { font = "body" } }
             check(UI.screen.isOpen(IC.W), "ICWIN window IC open with the icon rows")
             return msAfter(1.5), 4
         end)
@@ -4476,7 +4506,7 @@ local function buildMenu()
         end)
         step("ic: features", function()
             check(core.has("ui.image.create") and core.has("ui.overflow") and core.has("ui.button.icon") and core.has("ui.image")
-                and core.has("ui.text.setTooltip") and core.has("ui.button.setTooltip"), "ICHAS core.has: ui.image.create, ui.overflow, ui.button.icon, ui.image, ui.text.setTooltip, ui.button.setTooltip")
+                and core.has("ui.text.setTooltip") and core.has("ui.button.setTooltip") and core.has("ui.text.wrap"), "ICHAS core.has: ui.image.create, ui.overflow, ui.button.icon, ui.image, ui.text.setTooltip, ui.button.setTooltip, ui.text.wrap")
             return msAfter(1), 3
         end)
 
@@ -4535,6 +4565,32 @@ local function buildMenu()
             check(tip(prop(dw, "Btn")) == "DISABLED TIP" and resName(prop(dw, "Icon")) == "T_Restart" and math.abs((try(function() return dw:GetRenderOpacity() end) or 0) - 0.45) < 0.01,
                 "TIP ic.dis disabled button: tooltip %s, icon %s, opacity %.2f", tostring(tip(prop(dw, "Btn"))), resName(prop(dw, "Icon")), try(function() return dw:GetRenderOpacity() end) or -1)
         end)
+        -- ---- core story 47: the wrapped text as Slate measured it on its own (no prepass here), its look, and the card's hug
+        step("ic: wrap", function()
+            local sc = scale(menu())
+            local s = screenWith("ic.title")
+            local c = icWin()
+            local ww, bw = childTagged(c, "ic.wrap"), childTagged(c, "ic.body1")
+            if not check(ww and bw, "ICWRAP the wrapped text and the one-line body text are on window IC") then return end
+            local wat = try(function() return ww.Text.WrapTextAt end)
+            check(tonumber(wat) ~= nil and math.abs(wat - 360) < 0.01, "MEASURE wrap WrapTextAt=%s (360)", tostring(wat))
+            local ds, bs = try(function() return ww.Text:GetDesiredSize() end), try(function() return bw.Text:GetDesiredSize() end)
+            local dw, dh, bh = ds and ds.X or -1, ds and ds.Y or -1, bs and bs.Y or -1
+            -- Slate fits a wrapped line by its width without trailing whitespace but reports the line with it (one space
+            -- hangs past the wrap width), plus the 1-unit shadow offset: 364.9 measured on the first VM run, so the bound is
+            -- the width plus one body-font space (about 5) and the shadow; one line unwrapped would be about 4,000.
+            check(dw > 0 and dw <= 368, "MEASURE wrap desired width %.1f units (at most 368: 360, a hanging space and the shadow)", dw)
+            check(bh > 0 and dh >= 3 * bh, "MEASURE wrap desired height %.1f units, one body line %.1f (%.1f lines, at least 3)", dh, bh, bh > 0 and dh / bh or -1)
+            local inner, wr = absR(prop(s, "Inner")), absR(ww)
+            IC.innerH = inner and (inner.b - inner.t) / sc or -1
+            check(inner and wr and wr.t >= inner.t - sc and wr.b <= inner.b + sc and (wr.b - wr.t) / sc >= dh - 1,
+                "MEASURE wrap hug: the text %s (%.1f units tall) inside Inner %s (%.1f units tall)", rsA(wr), wr and (wr.b - wr.t) / sc or -1, rsA(inner), IC.innerH)
+            local function fontOf(w) return try(function() local fi = w.Text.Font return string.format("%s/%s/%s", oname(fi.FontObject), fi.TypefaceFontName:ToString(), tostring(fi.Size)) end) or "?" end
+            local function colOf(w) return try(function() return col(w.Text.ColorAndOpacity.SpecifiedColor) end) or "?" end
+            local wf, bf, wc, bc = fontOf(ww), fontOf(bw), colOf(ww), colOf(bw)
+            check(wf == bf and wf ~= "?" and wc == bc and wc ~= "?", "LOOK wrap font %s colour %s; body line font %s colour %s", wf, wc, bf, bc)
+            return msAfter(1), 3
+        end)
         moveTo("ic gear", widgetPoint(function() return cell(1, "ic.cfg") end))
         step("ic: tooltip wait", function() return msAfter(1.5), 4 end)
         shot("ic-tooltip")
@@ -4544,6 +4600,21 @@ local function buildMenu()
         step("ic: disabled tooltip", function() say("ICDISABLED hovered the disabled button with a tooltip; see sp-ic-tooltip-disabled.png (recorded, not judged)") end)
         moveTo("ic away", neutral)
         shot("ic-row")
+        -- core story 47: the card kept its first size (no later resize); a wrapped text of 1,100 characters shows 1,024 and
+        -- WARNs once, also after a set with the same text
+        step("ic: wrap steady", function()
+            local sc = scale(menu())
+            local inner = absR(prop(screenWith("ic.title"), "Inner"))
+            local h = inner and (inner.b - inner.t) / sc or -1
+            check(IC.innerH and IC.innerH > 0 and math.abs(h - IC.innerH) < 0.5, "MEASURE wrap no later resize: Inner %.1f units tall, as at the first read (%.1f)", h, IC.innerH or -1)
+            local h2 = UI.text.create{ id = "ic.wrap2", text = WRAP1100, wrap = 360, place = { screen = IC.W, corner = "bottom-right" }, style = { font = "small" } }
+            UI.text.set(h2, WRAP1100)
+            local w2 = childTagged(icWin(), "ic.wrap2")
+            local shown = w2 and try(function() return w2.Text:GetText():ToString() end)
+            check(shown and #shown == 1024 and shown == WRAP1100:sub(1, 1024), "ICWRAP2 a 1,100-character wrapped text shows %d characters (1024)", shown and #shown or -1)
+            UI.text.remove(h2)
+            return msAfter(0.5), 3
+        end)
         clickAt("ic gear", widgetPoint(function() return cell(1, "ic.cfg") end))
         step("ic: gear clicked", function()
             check(IC.hits == 1, "ICCLICK the dimmed gear's real click ran onClick exactly once (%d)", IC.hits)

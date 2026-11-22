@@ -66,6 +66,8 @@ M.HAND = {
     "ui.text.minWidth", "ui.text.align", "ui.panel.row",
     -- core story 46 (0.29.0): screen.open{ over, returnTo }, a window over a game screen
     "ui.screen.over",
+    -- core story 47 (0.30.0): text.create{ wrap = <width> }, a wrapped text of up to 1,024 characters
+    "ui.text.wrap",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).

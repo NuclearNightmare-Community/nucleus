@@ -143,7 +143,11 @@ foreach ($p in 'menu1', 'match1') {
                     'ui-find-ok', 'ui-isvisible-arg', 'ui-watch-ok', 'ui-elements-ok', 'ui-elements-arg', 'ui-create-none', 'ui-create-noid',
                     'ui-create-emptyid', 'ui-create-numid', 'ui-create-65', 'ui-create-space', 'ui-create-text-table', 'ui-create-text-bool',
                     'ui-create-text-func', 'ui-create-place-str', 'ui-create-unknown', 'ui-style-str', 'ui-style-purple', 'ui-style-r-neg',
-                    'ui-style-r-2', 'ui-style-r-str', 'ui-style-pad5', 'ui-style-bg', 'ui-create-ok', 'ui-create-64', 'ui-create-num',
+                    'ui-style-r-2', 'ui-style-r-str', 'ui-style-pad5', 'ui-style-bg',
+                    # core story 47: wrap
+                    'ui-wrap-str', 'ui-wrap-0', 'ui-wrap-31', 'ui-wrap-4097', 'ui-wrap-nan', 'ui-wrap-inf', 'ui-wrap-table',
+                    'ui-wrap-overflow', 'ui-wrap-ok', 'ui-wrap-change', 'ui-wrap-drop', 'ui-wrap-setstyle', 'ui-wrap-same',
+                    'ui-create-ok', 'ui-create-64', 'ui-create-num',
                     'ui-handle-write', 'ui-set-text-table', 'ui-setvis-none', 'ui-setvis-yes', 'ui-setvis-1', 'ui-set-h-forged',
                     'ui-setvis-h-table', 'ui-remove-h-nil', 'ui-isshown-h-num', 'ui-place-h-str', 'ui-place-str', 'ui-place-empty',
                     'ui-place-corner-abs', 'ui-place-typo', 'ui-place-corner-bad', 'ui-place-gap-bad', 'ui-place-off-a', 'ui-place-off-huge',
@@ -715,6 +719,20 @@ $menuChecks = $started + @(
     "!\[$T\] ICCLICK disabled"
     "\[$T\] OK ICCLOSE window IC closed"
     "!\[$T\] WARN .*(texture|icon|tooltip|overflow)"
+    # Core story 47 (core 0.30.0): a wrapped 420-character body text on window IC, measured as Slate laid it out (wrapped at
+    # 360, at least three body lines, inside the card, no later resize, the same font and colour as a one-line body text),
+    # and a 1,100-character wrapped text cut at 1,024 with exactly one WARN (a create and a set with the same text).
+    "\[$T\] OK ICHAS core\.has: .*ui\.text\.wrap"
+    "\[$T\] OK ICWRAP the wrapped text and the one-line body text are on window IC"
+    "\[$T\] OK MEASURE wrap WrapTextAt=360(\.0)? \(360\)"
+    "\[$T\] OK MEASURE wrap desired width "
+    "\[$T\] OK MEASURE wrap desired height "
+    "\[$T\] OK MEASURE wrap hug: "
+    "\[$T\] OK LOOK wrap font "
+    "\[$T\] OK MEASURE wrap no later resize: "
+    "\[$T\] OK ICWRAP2 a 1,100-character wrapped text shows 1024 characters"
+    "#1|\[$T\] WARN text 'ic\.wrap2': text is longer than 1024 characters; showing the first 1024"
+    "!\[$T\] WARN text '[^']*': wrap .* not applied"
     # Mod Manager story 4 (core 0.10.0, UI-11): checkbox, choice and slider-with-number controls on window CT over the
     # third menu, driven by real clicks, a drag and typing (the I/O matrix rows), then SkelPeer's checkbox on the menu.
     "\[$T\] OK CTWIN window CT open with the controls"
