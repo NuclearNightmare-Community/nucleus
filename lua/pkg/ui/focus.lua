@@ -93,16 +93,19 @@
 -- Typing and committing move the model to the text box (look, band, focusId) without moving keyboard focus.
 -- Mod Manager v2 story 9 (0.28.0, UI-18):
 -- * onFocus: a list's onFocus(list, row) runs once each time the focused element moves into a different row of that
---   list, by any route (keys, a hover, core.ui.focus, a click, a window opening or returning; one place: focusEl and the
---   model following Slate's focus), never for a move within the row and never re-entrantly (a move made inside the
---   callback is reported after it returns). The list remembers that row (list.focusRowId); a fresh open forgets it.
+--   list, by any route (keys, a hover, core.ui.focus, a click, a fresh window open; one place: focusEl and the model
+--   following Slate's focus), never for a move within the row (a window returning to the row it left is no move) and
+--   never re-entrantly (a move made inside the callback is reported after it returns). The list remembers that row
+--   (list.focusRowId); a fresh open forgets it. It runs as a dependent callback under the hook constraints (cached
+--   assets and widget classes only, no hook registered; as a control's onChange), like the window actions below.
 -- * side: Right on the last focusable of a row of a list with side = <panel> goes to the panel's first visible focusable
 --   line; Left on the first element of a line inside that panel returns to the list row that last held focus (else
 --   the list's first row). No visible focusable there: nothing moves.
 -- * actions: the window's NavKey (WBP_<Core>Screen: 1 X / FaceButton_Left, 2 Y / FaceButton_Top, 3 Q / LeftShoulder,
 --   4 E / RightShoulder, else 0) runs the window's action (screen.open's actions) through C.callDependent, Handled; left
 --   to the widget while a text box (or anything else in the window that isn't an element) holds keyboard focus, and not
---   run during a carry or a drag. A key without an action is ignored as before.
+--   run during a carry or a drag. A key without an action is ignored as before, and counts as a keys input only when
+--   the window has that action and no text box types. An open without actions clears the window's actions.
 -- * F.focusOn(el): core.ui.focus (screen.lua).
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
@@ -500,8 +503,17 @@ end
 F._listRowOf = listRowOf
 -- Lists whose focused row changed and whose onFocus hasn't heard it yet; drained once, never re-entrantly.
 local focusQueue, firing = {}, false
+local drainBody
 local function drainFocus()
     firing = true
+    local ok, err = pcall(drainBody)
+    firing = false -- on every exit path
+    if not ok then
+        focusQueue = {}
+        error(err, 0)
+    end
+end
+drainBody = function()
     local guard = 0
     while #focusQueue > 0 and guard < 64 do
         guard = guard + 1
@@ -520,8 +532,10 @@ local function drainFocus()
             end
         end
     end
+    if #focusQueue > 0 then
+        C.warnOnce("onFocus guard", "list onFocus: %d queued notification(s) dropped after 64 in one move (a callback keeps moving focus)", #focusQueue)
+    end
     focusQueue = {}
-    firing = false
 end
 -- The focus model is on el now: its list's onFocus when it moved into another row of that list.
 local function noteRow(el)
@@ -1272,7 +1286,14 @@ local function navBody(ctx)
     -- moves to gets its look in keys mode at once, and the current look is re-applied after (a key that moves nothing,
     -- at the end of a line, brings the chip back too).
     local changed = false
-    if validDir(math.tointeger(tonumber(dir) or -1)) or validAct(math.tointeger(tonumber(act) or -1)) or validKey(key) then
+    -- An action key counts as a keys input only when this window has that action and no text box types (a letter
+    -- typed into a box is the box's, and a window without actions ignores the key).
+    local actKey = validKey(key) and type(rec.actions) == "table" and type(rec.actions[F.KEYS[key]]) == "function"
+    if actKey then
+        local okT, tb = pcall(typingIn, F.lines(C.windowHost(rec.id), backIdOf(rec)))
+        if okT and tb then actKey = false end
+    end
+    if validDir(math.tointeger(tonumber(dir) or -1)) or validAct(math.tointeger(tonumber(act) or -1)) or actKey then
         acceptKey = nil
         changed = mode ~= "keys"
         mode = "keys"

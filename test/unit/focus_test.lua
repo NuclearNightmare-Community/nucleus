@@ -3200,5 +3200,98 @@ do
     SC.close(W)
 end
 
+-- ---------------------------------------------------------------- UI-18 review: more refusals, keys during a carry and a drag,
+-- the selected look's other branches, the input mode for an action key
+do
+    local PN = require("nucleus.ui.panel")
+    local TBm = require("nucleus.ui.textbox")
+    local function akey(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        T.fireExact(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    local runs = 0
+    local W = SC.open{ id = "U18c", actions = { x = function() runs = runs + 1 end, lb = function() runs = runs + 1 end } }
+    local wk = T.screenOf("U18c")
+    local PC, ST, LC = "nucleus.ui.panel.create: ", "nucleus.ui.text: ", "nucleus.ui.list.create: "
+    -- side on a list that isn't on a window
+    local mp = PN.create{ id = "u18cmp", place = { host = "menu", corner = "top-left" } }
+    T.bad(function() LS.create{ id = "u18cml", place = { host = "menu", corner = "top-left" }, size = { 100, 100 }, side = mp } end,
+        LC .. "side needs the list on a window (a screen host), got 'menu'", "UI-18 bad: side on a menu list")
+    PN.remove(mp)
+    -- align on a non-text, align not a string
+    T.bad(function() PN.create{ id = "u18cbp", place = { screen = W, corner = "top-left" }, style = { align = "left" } } end,
+        "nucleus.ui.panel: style key align is available on text only", "UI-18 bad: align on a panel")
+    T.bad(function() X.create{ id = "u18cbt", text = "x", place = { screen = W, corner = "top-left" }, style = { align = 5 } } end,
+        ST .. "unknown align 5 (valid: left, center, right)", "UI-18 bad: align = 5")
+    -- a panel into a game-style row (the like flag set by hand: game rows need a game screen)
+    local L = LS.create{ id = "u18cl", place = { screen = W, corner = "top-left" }, size = { 600, 300 }, reorderable = true }
+    local rows = {}
+    for i = 1, 3 do
+        rows[i] = RS.create{ id = "u18cr" .. i, place = { list = L } }
+        B.create{ id = "u18cb" .. i, label = "GO", place = { row = rows[i] }, onClick = T.rec("u18cb" .. i) }
+    end
+    C.els["u18cr1"].like = "Overlay_28"
+    T.bad(function() PN.create{ id = "u18cbp", place = { row = rows[1] }, layout = "vertical" } end,
+        PC .. "a panel can't go inside a game-style row", "UI-18 bad: a panel into a game-style row")
+    C.els["u18cr1"].like = nil
+    -- an existing top-level panel holding a button, and one holding 9 texts, re-created into a row
+    local pb = PN.create{ id = "u18cpb", place = { screen = W, corner = "top-right" }, layout = "vertical" }
+    B.create{ id = "u18cpbb", label = "X", place = { panel = pb }, onClick = function() end }
+    raises(function() PN.create{ id = "u18cpb", place = { row = rows[2] }, layout = "vertical" } end,
+        PC .. "panel 'u18cpb' holds a button; a panel inside a row holds only text and images", "UI-18 bad: a panel holding a button re-created into a row")
+    ok(C.els["u18cpb"].panel == nil and C.els["u18cpb"].layout == "vertical", "UI-18 bad: it stays where it was")
+    local p9 = PN.create{ id = "u18cp9", place = { screen = W, corner = "top-right" }, layout = "horizontal" }
+    for i = 1, 9 do X.create{ id = "u18cp9t" .. i, text = "t", place = { panel = p9 } } end
+    raises(function() PN.create{ id = "u18cp9", place = { row = rows[2] }, layout = "vertical" } end,
+        PC .. "panel 'u18cp9' holds 9 children; a panel inside a row holds at most 8", "UI-18 bad: a panel holding 9 texts re-created into a row")
+    ok(C.els["u18cp9"].panel == nil and C.els["u18cp9"].layout == "horizontal", "UI-18 bad: it stays where it was, horizontal")
+    tick(); tick()
+    -- an action key during a carry and during a drag: no action, the carry / drag goes on
+    local RO = require("nucleus.ui.reorder")
+    for _ = 1, 8 do if T.agree("u18cb2") then break end T.key(wk, D.down, INV_ACT) end
+    T.key(wk, INV_DIR, A.accept)
+    clock = clock + 450000
+    T.roTick()
+    ok(FO._carry() ~= nil, "UI-18 carry setup: a row is picked up")
+    local r0 = runs
+    akey(wk, 1)
+    ok(runs == r0 and FO._carry() ~= nil, "UI-18 actions: X during a carry runs no action, the carry goes on")
+    T.keyUp(wk, A.accept)
+    ok(FO._carry() == nil, "UI-18 carry: dropped")
+    local okD = T.dragStart("u18cr3")
+    ok(okD and RO.dragging(), "UI-18 drag setup: a drag runs")
+    akey(wk, 3)
+    ok(runs == r0 and RO.dragging(), "UI-18 actions: LB during a drag runs no action, the drag goes on")
+    T.dragCancel("u18cr3")
+    -- the input mode: a letter typed into a clicked text box, and a key without an action, leave it unchanged
+    local tb = TBm.create{ id = "u18cq", place = { screen = W, corner = "bottom-right" }, hint = "SEARCH" }
+    tick()
+    local tw = T.tagged("u18cq")
+    FO._input("mouse")
+    F.focus = tw.Box -- a click into the box: it types
+    ok(akey(wk, 3) == false and FO._mode() == "mouse" and runs == r0, "UI-18 mode: typing q into a clicked text box leaves the mode (and runs nothing)", FO._mode())
+    F.focus = T.btn("u18cb1")
+    ok(akey(wk, 2) == false and FO._mode() == "mouse", "UI-18 mode: Y without an action leaves the mode", FO._mode())
+    ok(akey(wk, 1) == true and FO._mode() == "keys" and runs == r0 + 1, "UI-18 mode: X with an action is the keys' input")
+    TBm.remove(tb)
+    -- the selected look: a plain button (hover colours, then its own), an icon-only game one (no padding)
+    local pl = B.create{ id = "u18cpl", label = "TAB", place = { screen = W, corner = "bottom-left" }, style = { look = "plain" }, selected = true, onClick = function() end }
+    local io = B.create{ id = "u18cio", place = { screen = W, corner = "bottom-left" }, icon = { icon = "gear" }, selected = true, onClick = function() end }
+    tick()
+    local plw, iow, ple = T.tagged("u18cpl"), T.tagged("u18cio"), C.els["u18cpl"]
+    local h, s = ple.style.hover, ple.style
+    ok(plw.colors and T.near(plw.colors[1], h.r) and T.near(plw.colors[2], h.g) and T.near(plw.colors[3], h.b) and T.near(plw.colors[4], h.a),
+        "UI-18 selected plain: its normal colour is the hover colour")
+    B.setSelected(pl, false)
+    ok(T.near(plw.colors[1], s.r) and T.near(plw.colors[2], s.g) and T.near(plw.colors[3], s.b) and T.near(plw.colors[4], s.a),
+        "UI-18 selected plain: setSelected(false) brings its own colour back")
+    local m = iow.mats
+    ok(m and m[1] == T.SEL and m[2] == T.SEL and m[7] == 0 and m[8] == 0 and m[9] == 0 and m[10] == 0 and m[11] == 0,
+        "UI-18 selected icon-only game button: the selection material with no padding and no minimum height")
+    SC.close(W)
+end
+
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

@@ -4598,7 +4598,8 @@ local function buildMenu()
         end
         step("lr: window", function()
             LR.f0 = FO.stats()
-            LR.W = UI.screen.open{ id = "LR", close = true, actions = { x = function() hit("x") end, y = function() hit("y") end } }
+            LR.W = UI.screen.open{ id = "LR", close = true, actions = { x = function() hit("x") end, y = function() hit("y") end,
+                lb = function() hit("lb") end, rb = function() hit("rb") end } }
             UI.text.create{ id = "lr.title", text = "SKEL LAYOUT D", place = { screen = LR.W, corner = "top-left" }, style = { font = "title" } }
             LR.dp = UI.panel.create{ id = "lr.dp", place = { screen = LR.W, corner = "top-right" }, layout = "vertical" }
             UI.text.create{ id = "lr.dpt", text = "DETAILS", place = { panel = LR.dp }, style = { font = "heading", minWidth = 300 } }
@@ -4642,6 +4643,9 @@ local function buildMenu()
         lkey("X", "x", function()
             check(n("x") == 1 and UI.screen.isOpen(LR.W) and focusOn("lr.b2"), "LRACTX key X: action x once (%d), the window open, focus kept", n("x"))
         end)
+        lkey("Y", "y", function() check(n("y") == 1 and n("x") == 1 and focusOn("lr.b2"), "LRACTY key Y: action y once (%d)", n("y")) end)
+        lkey("Q", "q", function() check(n("lb") == 1 and n("rb") == 0, "LRACTQ key Q: action lb once (%d)", n("lb")) end)
+        lkey("E", "e", function() check(n("rb") == 1 and n("lb") == 1 and UI.screen.isOpen(LR.W), "LRACTE key E: action rb once (%d)", n("rb")) end)
         step("lr: focus the box", function()
             local r = UI.focus(LR.q)
             check(r == true and focusOn("lr.q"), "LRAPI core.ui.focus(text box): %s, focus %s", tostring(r), tostring(SCR.stats().focus))
@@ -4938,6 +4942,12 @@ local function buildMenu()
                 ccase("lr-actions-z", "ui.screen.open{ actions = { z = fn } }", so({ z = nop }), E.err(SO .. "unknown action 'z' (valid: lb, rb, x, y)"))
                 ccase("lr-actions-x1", "ui.screen.open{ actions = { x = 1 } }", so({ x = 1 }), E.err(SO .. "actions.x must be a function, got 1"))
                 ccase("lr-actions-5", "ui.screen.open{ actions = 5 }", so(5), E.err(SO .. "actions must be a table"))
+                ccase("lr-actions-list", "ui.screen.open{ actions = { fn } }", so({ nop }), E.err(SO .. "unknown action 1 (valid: lb, rb, x, y)"))
+                ccase("lr-side-menu", "ui.list.create{ place = <menu>, side = <a menu panel> } [not a window]", lc({ place = { host = "menu", corner = "top-left" }, side = lrMenu }),
+                    E.err(LC .. "side needs the list on a window (a screen host), got 'menu'"))
+                ccase("lr-align-panel", "ui.panel.create{ style = { align = 'left' } }", f(UI.panel.create, { id = "ct.lrbad", place = { screen = CT.W, corner = "top-left" }, style = { align = "left" } }),
+                    E.err(UIP .. ".panel: style key align is available on text only"))
+                ccase("lr-align-num", "ui.text.create{ style = { align = 5 } }", tx({ align = 5 }), E.err(TX .. "unknown align 5 (valid: left, center, right)"))
                 ccase("lr-focus-str", "ui.focus('x')", f(UI.focus, "x"), E.err(UIP .. ".focus: expected an element handle, got 'x'"))
                 ccase("lr-focus-forged", "ui.focus({ id = 'ct.cb' }) [forged]", f(UI.focus, { id = "ct.cb" }), E.err(UIP .. ".focus: not an element handle"))
                 ccase("lr-focus-args", "ui.focus(h, 2)", f(UI.focus, lrBtn, 2), E.err(UIP .. ".focus: expected 1 argument (handle), got 2"))
@@ -4959,6 +4969,16 @@ local function buildMenu()
                 ccase("lr-rp-list", "ui.panel.create{ place = { list = l } }", f(UI.panel.create, { id = "ct.lrbad", place = { list = CT.list } }), E.err(PC .. "a panel can't go inside a list (only a vertical one inside a row)"))
                 for i = 2, 8 do UI.text.create{ id = "ct.lrf" .. i, text = "f", place = { panel = lrTx } } end
                 ccase("lr-rp-9th", "ui.text.create{ place = { panel = <a row's panel with 8> } }", f(UI.text.create, { id = "ct.lrf9", text = "f", place = { panel = lrTx } }), E.err("already has 8 children (at most 8)"))
+                -- an existing top-level panel holding a button, or 9 texts, re-created into a row: refused, unchanged
+                local lrPb = UI.panel.create{ id = "ct.lrpb", place = { screen = CT.W, corner = "top-right" }, layout = "vertical" }
+                UI.button.create{ id = "ct.lrpbb", label = "X", place = { panel = lrPb }, onClick = nop }
+                ccase("lr-rp-holds-button", "ui.panel.create{ id = <a panel holding a button>, place = { row = r } }", f(UI.panel.create, { id = "ct.lrpb", place = { row = lrRow }, layout = "vertical" }),
+                    E.err(PC .. "panel 'ct.lrpb' holds a button; a panel inside a row holds only text and images"))
+                local lrP9 = UI.panel.create{ id = "ct.lrp9", place = { screen = CT.W, corner = "top-right" }, layout = "vertical" }
+                for i = 1, 9 do UI.text.create{ id = "ct.lrp9t" .. i, text = "t", place = { panel = lrP9 } } end
+                ccase("lr-rp-holds-9", "ui.panel.create{ id = <a panel holding 9 texts>, place = { row = r } }", f(UI.panel.create, { id = "ct.lrp9", place = { row = lrRow }, layout = "vertical" }),
+                    E.err(PC .. "panel 'ct.lrp9' holds 9 children; a panel inside a row holds at most 8"))
+                UI.panel.remove(lrPb); UI.panel.remove(lrP9)
                 ccase("lr-ok", "list onFocus + side, a row's panel with text, a tile, a selected tab, actions [control]", function()
                     local l = UI.list.create{ id = "ct.lrok", place = { screen = CT.W, corner = "top-left" }, size = { w = 200, h = 100 }, onFocus = nop, side = lrSide }
                     local b = UI.button.create{ id = "ct.lrsel", label = "TAB", place = { screen = CT.W, corner = "top-right" }, onClick = nop, selected = true }

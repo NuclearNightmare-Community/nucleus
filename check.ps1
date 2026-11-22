@@ -719,7 +719,8 @@ $menuChecks = $started + @(
     # third menu, driven by real clicks, a drag and typing (the I/O matrix rows), then SkelPeer's checkbox on the menu.
     "\[$T\] OK CTWIN window CT open with the controls"
     # Mod Manager v2 story 4 (core 0.25.0): 26 tb-* cases (the text box's bad input) join the 85. Mod Manager v2 story 9
-    # (core 0.28.0, UI-18): 36 lr-* cases (30 bad inputs and a control, 6 off the game thread) join the 111.
+    # (core 0.28.0, UI-18): 36 lr-* cases (35 bad inputs and the lr-ok control) join the 111; CTCASES is logged at the end of
+    # "ct: cases", so the 6 lr-off-* cases (off the game thread, in the next step) are not in it.
     "\[$T\] OK CTCASES ran 147 cases"
     "\[$T\] OK CTHAS core\.has: ui\.slider\.create, ui\.choice\.range, ui\.checkbox\.create"
     "\[$T\] OK CTHAS core\.has: ui\.textbox, ui\.textbox\.create, ui\.textbox\.set"
@@ -734,6 +735,10 @@ $menuChecks = $started + @(
     "\[$T\] OK LRSIDE RIGHT on the row's last focusable: the side panel's first action \(focus lr\.p1\), no onFocus \(2\)"
     "\[$T\] OK LRBACK LEFT on the panel's first action: back to row 2 \(focus lr\.b2\), no onFocus \(2\)"
     "\[$T\] OK LRACTX key X: action x once \(1\), the window open, focus kept"
+    # The Blueprint's NavKey end to end for the other three keys: Y, Q (LB) and E (RB).
+    "\[$T\] OK LRACTY key Y: action y once \(1\)"
+    "\[$T\] OK LRACTQ key Q: action lb once \(1\)"
+    "\[$T\] OK LRACTE key E: action rb once \(1\)"
     "\[$T\] OK LRAPI core\.ui\.focus\(text box\): true, focus lr\.q"
     "\[$T\] OK LRTYPE typing x into the box: the letter goes in \(x\), action x not run \(1\)"
     "\[$T\] OK LRESC ESCAPE leaves the box"
