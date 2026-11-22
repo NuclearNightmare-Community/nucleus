@@ -2,7 +2,7 @@
 -- (values file, atomic write, .bak recovery, windows, the channel ops) on real files in build/unit-settings/, and
 -- core.settings in two dependent states (two copies of the client module) through nucleus.client's call and a fake
 -- class default object that routes to core's handler. Every row of the story's I/O matrix; I/O failures by stubbing
--- io.open and os.rename. CustomDifficulty's real mod.json is the fixture test/unit/fixtures/difficulty.mod.json.
+-- io.open and os.rename. CustomGameSettings' real mod.json is the fixture test/unit/fixtures/difficulty.mod.json.
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  texlua test/unit/settings_test.lua
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
 local VERSION = { name = "Nucleus", version = "0.9.0", floor = "0.1.0" }
@@ -74,7 +74,7 @@ local SKEL = [[{
 modDir("HudClock", CLOCK)
 modDir("Waypoints", WAYPOINTS)
 modDir("NucleusSkelTest", SKEL)
-modDir("CustomDifficulty", assert(read(ROOT .. "/test/unit/fixtures/difficulty.mod.json")))
+modDir("CustomGameSettings", assert(read(ROOT .. "/test/unit/fixtures/difficulty.mod.json")))
 modDir("Plain", '{ "id": "plain", "name": "Plain" }')
 modDir("Broken", '{ "id": "broken", ')
 modDir("NoManifest", nil)
@@ -97,16 +97,16 @@ do
     eq(m.byKey["test.count"].label, "test.count", "label defaults to the key")
     ok(m.byKey["test.preset"].readOnly and m.byKey["test.preset"].default == nil, "source: read-only, null default allowed")
     eq(#m.problems, 0, "no problems")
-    -- CustomDifficulty's real mod.json: 19 read-only settings in declaration order
+    -- CustomGameSettings' real mod.json: 19 read-only settings in declaration order
     local text = read(ROOT .. "/test/unit/fixtures/difficulty.mod.json")
-    m = schema.parse(text, "CustomDifficulty")
-    eq(#m.settings, 19, "CustomDifficulty: 19 settings")
+    m = schema.parse(text, "CustomGameSettings")
+    eq(#m.settings, 19, "CustomGameSettings: 19 settings")
     local all = true
     for _, d in ipairs(m.settings) do if not (d.readOnly and d.source == "presets" and d.type == "number") then all = false end end
-    ok(all, "CustomDifficulty: all read-only number settings from presets")
-    eq(m.settings[1].key, "enemyDamage", "CustomDifficulty: first in declaration order")
-    eq(m.settings[19].key, text:match('.*\n%s*"([%w%.]+)": {'), "CustomDifficulty: last in declaration order")
-    eq(#m.problems, 0, "CustomDifficulty: no problems")
+    ok(all, "CustomGameSettings: all read-only number settings from presets")
+    eq(m.settings[1].key, "enemyDamage", "CustomGameSettings: first in declaration order")
+    eq(m.settings[19].key, text:match('.*\n%s*"([%w%.]+)": {'), "CustomGameSettings: last in declaration order")
+    eq(#m.problems, 0, "CustomGameSettings: no problems")
 
     -- bad entries: each dropped with one problem naming folder and key; the rest kept
     local function one(entry, key)
@@ -223,14 +223,14 @@ do -- Restart-only: saved; the value stays the session's; pendingRestart until a
     ok(e.value == 42 and e.pendingRestart == false and e.saved == nil, "restart: the next session uses it")
 end
 
-do -- Read-only: CustomDifficulty describe and set
-    local d = decoded(desc("CustomDifficulty"))
-    eq(#d.settings, 19, "CustomDifficulty: 19 entries")
+do -- Read-only: CustomGameSettings describe and set
+    local d = decoded(desc("CustomGameSettings"))
+    eq(#d.settings, 19, "CustomGameSettings: 19 entries")
     local all = true
     for _, e in ipairs(d.settings) do if not (e.readOnly == true and e.value == nil and e.source == "presets") then all = false end end
-    ok(all, "CustomDifficulty: all readOnly, value absent")
-    eq(store.op("settings-set", '{"mod":"CustomDifficulty","key":"dmg.husk","value":10}'), "err:read-only dmg.husk comes from presets", "CustomDifficulty set refused read-only")
-    ok(not exists(file("CustomDifficulty")) and not exists(file("CustomDifficulty", "settings.json.tmp")), "CustomDifficulty: no file written")
+    ok(all, "CustomGameSettings: all readOnly, value absent")
+    eq(store.op("settings-set", '{"mod":"CustomGameSettings","key":"dmg.husk","value":10}'), "err:read-only dmg.husk comes from presets", "CustomGameSettings set refused read-only")
+    ok(not exists(file("CustomGameSettings")) and not exists(file("CustomGameSettings", "settings.json.tmp")), "CustomGameSettings: no file written")
 end
 
 do -- Windows: menu outside the title screen and lobby are locked; anytime works anywhere
@@ -492,17 +492,17 @@ do -- watchers: called by the poll for changes by anyone; the poll runs only whi
     ok(K.set("test.count", 9) == true and ks[1] == "test.count", "anytime: the own watcher sees it")
 end
 
-do -- Read-only CustomDifficulty through the client: describe and setFor
-    local d = M.describe("CustomDifficulty")
-    eq(#d.settings, 19, "describe('CustomDifficulty'): 19 entries")
+do -- Read-only CustomGameSettings through the client: describe and setFor
+    local d = M.describe("CustomGameSettings")
+    eq(#d.settings, 19, "describe('CustomGameSettings'): 19 entries")
     local all = true
     for i, e in ipairs(d.settings) do if not (e.readOnly == true and e.value == nil) then all = false end end
-    ok(all, "describe('CustomDifficulty'): all readOnly, value absent")
+    ok(all, "describe('CustomGameSettings'): all readOnly, value absent")
     eq(d.settings[1].key, "enemyDamage", "declaration order")
     ok(getmetatable(d.settings) == nil, "plain Lua tables")
-    local okS, why = M.setFor("CustomDifficulty", "dmg.husk", 10)
-    ok(okS == false and why:find("^read%-only "), "setFor CustomDifficulty: false, 'read-only ...'", why)
-    ok(not exists(file("CustomDifficulty")), "no file touched")
+    local okS, why = M.setFor("CustomGameSettings", "dmg.husk", 10)
+    ok(okS == false and why:find("^read%-only "), "setFor CustomGameSettings: false, 'read-only ...'", why)
+    ok(not exists(file("CustomGameSettings")), "no file touched")
 end
 
 do -- Refusals by state return false; caller bugs raise
