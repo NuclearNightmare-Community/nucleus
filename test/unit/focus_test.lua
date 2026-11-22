@@ -3104,7 +3104,25 @@ do
     ok(akey(wk, 1) == false and akey(wk, 2) == true and acts[#acts].name == "y", "UI-18 actions: open again replaces them (x gone, y set)")
     SC.open{ id = "U18", actions = { x = function() error("act boom") end, y = act("y") } }
     ok(akey(wk, 1) == true and FO.stats().actionThrows >= 1 and countLogs("action x") == 1 and C.inDispatch == 0, "UI-18 actions: a throwing action is logged once, still Handled")
+    -- an open without actions clears them
+    local nClr = #acts
+    SC.open{ id = "U18" }
+    ok(akey(wk, 1) == false and #acts == nClr and C.windows["U18"].actions == nil, "UI-18 actions: an open without actions clears them (X unhandled, nothing run)", #acts - nClr)
     SC.open{ id = "U18", actions = { x = act("x"), y = act("y"), lb = act("lb"), rb = act("rb") } }
+    -- a fresh open forgets the list's row: focus on row 1, close, open again: onFocus once more for row 1
+    ok(T.agree("u18a1"), "UI-18 onFocus: focus on row 1 before the close")
+    local nOpen = #seen
+    SC.close(W)
+    W = SC.open{ id = "U18", actions = { x = act("x"), y = act("y"), lb = act("lb"), rb = act("rb") } }
+    wk = T.screenOf("U18")
+    tick()
+    ok(T.agree("u18a1") and #seen == nOpen + 1 and seen[#seen].row == "u18r1", "UI-18 onFocus: a fresh open fires onFocus once more for row 1 (the rows forgotten)", #seen - nOpen)
+    -- Slate moved focus straight to row 3's button (the analog stick, a click): the next key adopts it, onFocus once
+    local nSlate = #seen
+    F.focus = T.tagged("u18a3").Btn
+    ok(akey(wk, 2) == true and T.agree("u18a3") and #seen == nSlate + 1 and seen[#seen].row == "u18r3", "UI-18 onFocus: focus moved by Slate to row 3, the next key (Y): onFocus once with row 3", #seen - nSlate)
+    akey(wk, 2)
+    ok(#seen == nSlate + 1, "UI-18 onFocus: the key after it: no second onFocus")
     -- a text box typing: the key is the box's
     local tb = TBm.create{ id = "u18q", place = { screen = W, corner = "top-left" }, hint = "SEARCH" }
     tick()
