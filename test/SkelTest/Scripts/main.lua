@@ -4576,9 +4576,10 @@ local function buildMenu()
             check(tonumber(wat) ~= nil and math.abs(wat - 360) < 0.01, "MEASURE wrap WrapTextAt=%s (360)", tostring(wat))
             local ds, bs = try(function() return ww.Text:GetDesiredSize() end), try(function() return bw.Text:GetDesiredSize() end)
             local dw, dh, bh = ds and ds.X or -1, ds and ds.Y or -1, bs and bs.Y or -1
-            -- Slate fits a wrapped line by its width without trailing whitespace but reports the line with it (one space
-            -- hangs past the wrap width), plus the 1-unit shadow offset: 364.9 measured on the first VM run, so the bound is
-            -- the width plus one body-font space (about 5) and the shadow; one line unwrapped would be about 4,000.
+            -- UE 5.6 Slate TextLayout.cpp FlowLineLayout (lines ~751-757) adds the first trailing whitespace character to a
+            -- wrapped line's width (WrappedLineWidth += TrimmedWidth + FirstTrailingWhitespaceCharWidth), and the text has a
+            -- 1-unit shadow: the bound is 368 (360, one body-font space, the shadow); 364.9 measured in the VM, and one
+            -- unwrapped line would be about 4,000.
             check(dw > 0 and dw <= 368, "MEASURE wrap desired width %.1f units (at most 368: 360, a hanging space and the shadow)", dw)
             check(bh > 0 and dh >= 3 * bh, "MEASURE wrap desired height %.1f units, one body line %.1f (%.1f lines, at least 3)", dh, bh, bh > 0 and dh / bh or -1)
             local inner, wr = absR(prop(s, "Inner")), absR(ww)

@@ -544,6 +544,15 @@ do
     -- same width again: an ordinary re-create (same handle, same widget, the new text)
     local hw2 = X.create{ id = "wr", text = "short", wrap = 360.0 }
     ok(rawequal(hw, hw2) and ww.text == "short" and ww.parent == canvas, "wrap: a re-create with the same width updates the text")
+    -- a re-create with an over-long text is cut with its one WARN, unwrapped (256) and wrapped (1,024)
+    local hl = X.create{ id = "wl", text = "short" }
+    X.create{ id = "wl", text = string.rep("l", 300) }
+    X.create{ id = "wl", text = string.rep("m", 300) }
+    ok(#widgetTagged("wl").text == 256 and countLogs("^WARN text 'wl': text is longer than 256 characters; showing the first 256$") == 1, "wrap: a re-create with a long text WARNs once (256)")
+    local hl2 = X.create{ id = "wl2", text = "short", wrap = 200 }
+    X.create{ id = "wl2", text = string.rep("n", 1100), wrap = 200 }
+    ok(#widgetTagged("wl2").text == 1024 and countLogs("^WARN text 'wl2': text is longer than 1024 characters; showing the first 1024$") == 1, "wrap: a wrapped re-create with a long text WARNs once (1,024)")
+    X.remove(hl); X.remove(hl2)
     -- a tagged widget from before a hot reload: another width is replaced by a fresh widget, the same width reused
     local stale = newText(PC); canvas:AddChildToCanvas(stale); stale.tip = "nucleus:TestMod:wr2"; stale.Text.WrapTextAt = 400.0
     local h2w = X.create{ id = "wr2", text = "two", wrap = 360 }
@@ -567,7 +576,7 @@ do
     end
     local hf = X.create{ id = "wf", text = "fail", wrap = 360 }
     WBL.Create = create
-    ok(X.isShown(hf) and widgetTagged("wf") ~= nil and countLogs("^WARN text 'wf': wrap 360.0 not applied; it shows unwrapped: .*no such property") == 1, "wrap: a failed write logs one WARN and the text still shows")
+    ok(X.isShown(hf) and widgetTagged("wf") ~= nil and countLogs("^WARN text 'wf': wrap 360 not applied; it shows unwrapped: .*no such property") == 1, "wrap: a failed write logs one WARN and the text still shows")
     local wf = widgetTagged("wf")
     hud1.inViewport = false; tick(); hud1.inViewport = true; tick(); tick()
     ok(countLogs("text 'wf': wrap") == 1 and wf.parent == canvas, "wrap: still one WARN after a rebuild, the widget kept")
