@@ -21,6 +21,14 @@
 -- only); the dependent decides what the order means and saves it. panel.setOrder / move never call it. reorderable
 -- works only while the list sits in the mod's top open window (a screen host); elsewhere it has no effect.
 -- onReorder needs reorderable = true.
+--
+-- Mod Manager v2 story 9 (0.28.0, UI-18): create{ ..., onFocus = <function(list, row)|nil>, side = <panel handle|nil> }.
+-- onFocus runs once each time the window's focus moves into a different row of the list (keys, hover, core.ui.focus,
+-- a click, a window opening or returning), never for a move within the row and never re-entrantly, through
+-- C.callDependent (a throw is logged once per list). side names a panel on the same window, inside nothing: Right on the
+-- last focusable of one of the list's rows moves to the panel's first visible focusable line, and Left on the first
+-- element of a line in the panel returns to the row that last held focus (else the first row) (focus.lua). Re-creating
+-- the list with the same id replaces or clears both.
 local BASE = (...):gsub("%.ui%.list$", "")
 local C = require(BASE .. ".ui.common")
 local P = require(BASE .. ".ui.place")
@@ -28,7 +36,24 @@ local X = require(BASE .. ".ui.text")
 
 local L = {}
 local SIZE_MIN, SIZE_MAX = 32, 4096
-local CREATE_KEYS = { id = true, place = true, size = true, style = true, gap = true, reorderable = true, onReorder = true }
+local CREATE_KEYS = { id = true, place = true, size = true, style = true, gap = true, reorderable = true, onReorder = true,
+    onFocus = true, side = true } -- UI-18
+local VALID_KEYS = "gap, id, onFocus, onReorder, place, reorderable, side, size, style"
+
+-- UI-18: side is a live panel handle of this mod, on host (the list's), inside nothing. Returns the panel element.
+local function validSide(h, host, pre)
+    if type(h) ~= "table" then C.fail("%s: side must be a panel handle or nil, got %s", pre, C.describe(h)) end
+    local rid = C.removedHandle[h]
+    if rid then C.fail("%s: side handle '%s' was removed", pre, rid) end
+    local el = C.handleOf[h]
+    if not el then C.fail("%s: side is not an element handle of this mod (use the handle that panel.create returned)", pre) end
+    if el.kind ~= "panel" then C.fail("%s: side '%s' is %s, not a panel", pre, el.id, C.ARTICLE[el.kind] or el.kind) end
+    if el.panel then C.fail("%s: side panel '%s' sits inside %s '%s' (it must sit on the window, inside nothing)", pre, el.id, el.panel.kind, el.panel.id) end
+    if el.place.host ~= host then
+        C.fail("%s: side panel '%s' is on host '%s', not on the list's ('%s')", pre, el.id, tostring(el.place.host), tostring(host))
+    end
+    return el
+end
 
 local function validSize(v)
     local pre = C.UI .. ".list.create"
@@ -59,7 +84,7 @@ function L.create(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., place = ..., size = { w, h }, style = ..., gap = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: gap, id, onReorder, place, reorderable, size, style)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: %s)", pre, C.describe(k), VALID_KEYS) end
     end
     -- Core story 38: reorderable and onReorder.
     if opts.reorderable ~= nil and type(opts.reorderable) ~= "boolean" then
@@ -69,6 +94,10 @@ function L.create(opts, ...)
         C.fail("%s: onReorder must be a function or nil, got %s", pre, C.describe(opts.onReorder))
     end
     if opts.onReorder ~= nil and opts.reorderable ~= true then C.fail("%s: onReorder needs reorderable = true", pre) end
+    -- UI-18: onFocus.
+    if opts.onFocus ~= nil and type(opts.onFocus) ~= "function" then
+        C.fail("%s: onFocus must be a function or nil, got %s", pre, C.describe(opts.onFocus))
+    end
     local reorderable = opts.reorderable == true
     local id = X._validId(opts.id, "list.create")
     if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place)) end
@@ -77,6 +106,7 @@ function L.create(opts, ...)
     local place = P.validate(intent)
     if place.panelEl then X._checkJoin(place.panelEl, "list", "list.create") end -- raises: a list goes inside nothing
     X.checkHost("list", place.host, "list.create")
+    local side = opts.side ~= nil and validSide(opts.side, place.host, pre) or nil -- UI-18
     local style = X.resolveStyle(opts.style, "list")
     local gap = validGap(opts.gap)
     local el = X._existing(id, "list", "list.create")
@@ -85,6 +115,7 @@ function L.create(opts, ...)
         -- reorderable and onReorder (a change of reorderable cancels a drag or a carry in it).
         if el.reorderable ~= reorderable then C.listChanged(el) end
         el.reorderable, el.onReorder = reorderable, opts.onReorder
+        el.onFocus, el.sideId = opts.onFocus, side and side.id or nil -- UI-18: replaced or cleared
         el.size = size
         local w = X._liveWidget(el)
         if w then pcall(X.KIND.list.content, el, w, false); X._resized(el) end
@@ -94,7 +125,7 @@ function L.create(opts, ...)
         return el.handle
     end
     el = X._new("list", id, { style = style, layout = "vertical", gap = gap, gapUnits = P._LIST_GAP[gap], size = size, children = {},
-        reorderable = reorderable, onReorder = opts.onReorder }, place)
+        reorderable = reorderable, onReorder = opts.onReorder, onFocus = opts.onFocus, sideId = side and side.id or nil }, place)
     return el.handle
 end
 

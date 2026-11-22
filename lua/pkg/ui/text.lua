@@ -127,6 +127,10 @@ local MAX_ID = 64
 local MAX_TEXT = 256
 local MAX_CHILDREN = 32          -- story 14: children per panel
 local CHILD_CAP = { panel = 32, list = 256, row = 16 } -- story 21: children per container
+-- UI-18: one table (the main chunk is at Lua's 200-local limit): ETextJustify by align name, minWidth's maximum, a row
+-- panel's child cap and kinds.
+local U18 = { ALIGNS = { left = 0, center = 1, right = 2 }, MIN_WIDTH_MAX = 1024, ROW_PANEL_CAP = 8,
+    ROW_PANEL_KINDS = { text = true, image = true } }
 local RETRY_TICKS = 10           -- a failed attach is retried every 10 ticks (5 s), not every tick
 local TAG_PREFIX = C.LOWER .. ":" -- full tag: <core>:<modTag>:<id>
 
@@ -260,6 +264,23 @@ local function overflowStyle(el, w, fresh)
     else warnFirst("overflow:" .. el.id, "text '%s': overflow %s not applied: %s", err, el.id, tostring(want)) end
 end
 
+-- UI-18: a text's minimum width (UTextBlock:SetMinDesiredWidth) and justification (SetJustification, ETextJustify Left
+-- 0, Center 1, Right 2) on its "Text"; nil is the engine's defaults (0, Left), which a fresh widget already has, so no
+-- call. el.appliedLayout: what the widget has now ("<minWidth>/<align>").
+function U18.layoutStyle(el, w, fresh)
+    if fresh then el.appliedLayout = "0/left" end
+    local mw, al = el.style.minWidth or 0, el.style.align or "left"
+    local key = mw .. "/" .. al
+    if key == (el.appliedLayout or "0/left") then return end
+    local ok, err = pcall(function()
+        local t = w.Text
+        C.count(); t:SetMinDesiredWidth(mw + 0.0)
+        C.count(); t:SetJustification(U18.ALIGNS[al])
+    end)
+    if ok then el.appliedLayout = key
+    else warnFirst("layout:" .. el.id, "text '%s': minWidth or align not applied (is %s's pak current?): %s", err, el.id, C.NAME) end
+end
+
 -- Story 24: the tooltip on an element's inner widget, in the current language (picked on every apply). el.appliedTip:
 -- the string the widget shows now (nil: none, as a fresh widget). The inner widget is hit-testable only while it has
 -- one (top of this file).
@@ -302,6 +323,7 @@ local KIND = {
             backgroundStyle(el, w, fresh)
             textLook(el, w, fresh)
             overflowStyle(el, w, fresh)
+            U18.layoutStyle(el, w, fresh) -- UI-18
         end,
     },
     panel = {
@@ -389,7 +411,8 @@ end
 -- error prefix and the defaults: text has no box, a panel is dim with normal padding (story 14), a button is the
 -- theme's face with its hover and pressed colours (story 15).
 local LOOKS = { game = true, plain = true }
-local STYLE_KEYS = { background = true, padding = true, look = true, font = true, overflow = true }
+local STYLE_KEYS = { background = true, padding = true, look = true, font = true, overflow = true,
+    minWidth = true, align = true } -- UI-18 (Mod Manager v2 story 9): a text's minimum width and justification
 local OVERFLOWS = { ellipsis = true, clip = true }
 function X.resolveStyle(style, kind)
     kind = kind or "text"
@@ -402,7 +425,19 @@ function X.resolveStyle(style, kind)
     end
     if type(style) ~= "table" then C.fail("%s: style must be a table { background = ..., padding = ... }, got %s", pre, C.describe(style)) end
     for k in pairs(style) do
-        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: background, font, look, overflow, padding)", pre, C.describe(k)) end
+        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, look, minWidth, overflow, padding)", pre, C.describe(k)) end
+    end
+    -- UI-18: minWidth (an integer 0..1024, canvas units) and align (left, center, right), on a text only.
+    local minWidth, align = style.minWidth, style.align
+    if minWidth ~= nil then
+        if kind ~= "text" then C.fail("%s: style key minWidth is available on text only", pre) end
+        if math.type(minWidth) ~= "integer" or minWidth < 0 or minWidth > U18.MIN_WIDTH_MAX then
+            C.fail("%s: minWidth must be an integer from 0 to %d, got %s", pre, U18.MIN_WIDTH_MAX, C.describe(minWidth))
+        end
+    end
+    if align ~= nil then
+        if kind ~= "text" then C.fail("%s: style key align is available on text only", pre) end
+        if type(align) ~= "string" or U18.ALIGNS[align] == nil then C.fail("%s: unknown align %s (valid: left, center, right)", pre, C.describe(align)) end
     end
     -- Story 24: overflow, on a text only (it fits a text to its box: a row column with fill, a fixed-size parent).
     local overflow = style.overflow
@@ -445,6 +480,7 @@ function X.resolveStyle(style, kind)
     end
     col.pad = theme.padding[pad]
     col.look, col.font, col.explicitBg, col.overflow = look, font, style.background ~= nil, overflow
+    col.minWidth, col.align = minWidth, align -- UI-18
     if kind == "button" then
         local h, q = theme.buttonHover, theme.buttonPressed
         col.hover = { r = h.r, g = h.g, b = h.b, a = h.a }
@@ -2453,16 +2489,36 @@ end
 -- Story 21 nesting: a panel takes text, buttons and rows; a list takes text, buttons and rows; a row takes text and
 -- buttons. A list goes inside nothing; a panel inside no container. Story 24: images go where text goes (panel, list,
 -- row); el (an existing element) or hasTip (a new one's): a tooltip can't join a container on the HUD.
-local function checkJoin(p, kind, fn, el, hasTip)
+-- UI-18 (Mod Manager v2 story 9): a vertical panel may join a row (one of its 16 children; layout: the joining panel's,
+-- el's when it exists); such a panel (in a row) takes only text and images, at most ROW_PANEL_CAP, and is never a
+-- focus stop (focus.lua walks a row's own children only).
+function U18.inRow(p) return p.kind == "panel" and p.panel ~= nil and p.panel.kind == "row" end
+X._inRowPanel = U18.inRow
+local function checkJoin(p, kind, fn, el, hasTip, layout)
     if kind == "list" then C.fail("%s.%s: a list can't go inside a panel, list or row", C.UI, fn) end
     if kind == "panel" then
         if p.kind == "panel" then C.fail("%s.%s: a panel can't go inside a panel (one level only)", C.UI, fn) end
-        C.fail("%s.%s: a panel can't go inside a list or row", C.UI, fn)
+        if p.kind ~= "row" then C.fail("%s.%s: a panel can't go inside a list (only a vertical one inside a row)", C.UI, fn) end
+        if p.like then C.fail("%s.%s: a panel can't go inside a game-style row", C.UI, fn) end
+        if (el and el.layout or layout) ~= "vertical" then C.fail("%s.%s: a panel inside a row must have layout = 'vertical'", C.UI, fn) end
+        if el then
+            local n = 0
+            for _, ch in ipairs(el.children) do
+                if not ch.removed then
+                    n = n + 1
+                    if not U18.ROW_PANEL_KINDS[ch.kind] then C.fail("%s.%s: panel '%s' holds %s; a panel inside a row holds only text and images", C.UI, fn, el.id, C.ARTICLE[ch.kind] or ch.kind) end
+                end
+            end
+            if n > U18.ROW_PANEL_CAP then C.fail("%s.%s: panel '%s' holds %d children; a panel inside a row holds at most %d", C.UI, fn, el.id, n, U18.ROW_PANEL_CAP) end
+        end
     end
     if kind == "row" and p.kind == "row" then C.fail("%s.%s: a row can't go inside a row", C.UI, fn) end
+    if U18.inRow(p) and not U18.ROW_PANEL_KINDS[kind] then
+        C.fail("%s.%s: panel '%s' sits in a row and holds only text and images, not %s", C.UI, fn, p.id, C.ARTICLE[kind] or kind)
+    end
     local n = 0
     for _, ch in ipairs(p.children) do if not ch.removed then n = n + 1 end end
-    local cap = CHILD_CAP[p.kind] or MAX_CHILDREN
+    local cap = U18.inRow(p) and U18.ROW_PANEL_CAP or CHILD_CAP[p.kind] or MAX_CHILDREN
     if n >= cap then C.fail("%s.place: %s '%s' already has %d children (at most %d)", C.UI, p.kind, p.id, n, cap) end
     if X.checkHost then X.checkHost(kind, C.hostOf(p), fn) end
     X._checkTipHost(kind, C.hostOf(p), hasTip or (el ~= nil and holdsTip(el)))
@@ -2642,7 +2698,7 @@ local function sameFull(a, b)
 end
 function X._setStyle(el, s)
     if sameFull(s, el.style) and s.look == el.style.look and s.font == el.style.font and s.explicitBg == el.style.explicitBg
-        and s.overflow == el.style.overflow then return end
+        and s.overflow == el.style.overflow and s.minWidth == el.style.minWidth and s.align == el.style.align then return end
     el.style = s
     local w = liveWidget(el)
     if w then

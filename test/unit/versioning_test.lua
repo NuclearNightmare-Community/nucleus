@@ -120,21 +120,28 @@ local want = {
     "ref",
     -- core story 45 (0.20.0): core.restart, a module (mode, start)
     "restart",
-    "settings", "ui", "ui.button", "ui.button.icon", "ui.button.setTooltip",
+    "settings", "ui", "ui.button", "ui.button.icon",
+    "ui.button.selected", "ui.button.setSelected", -- Mod Manager v2 story 9 (0.28.0)
+    "ui.button.setTooltip",
     -- Mod Manager story 4 (0.10.0): the controls, every function hand-named
     "ui.checkbox", "ui.checkbox.create", "ui.checkbox.get", "ui.checkbox.isShown", "ui.checkbox.remove", "ui.checkbox.set", "ui.checkbox.setEnabled",
     "ui.checkbox.setTooltip", "ui.checkbox.setVisible",
     "ui.choice", "ui.choice.create", "ui.choice.game", "ui.choice.get", "ui.choice.isShown", "ui.choice.range", "ui.choice.remove", "ui.choice.set", "ui.choice.setEnabled",
     "ui.choice.setTooltip", "ui.choice.setVisible",
     "ui.debug", "ui.elements",
+    "ui.focus", -- Mod Manager v2 story 9 (0.28.0): core.ui.focus, by the rule
     -- core story 31 (0.13.0): the game screens as hosts (ui.game by the rule, its first host hand-named)
     "ui.game", "ui.game.createServer",
     "ui.gap.compact", "ui.hud",
     "ui.image", "ui.image.create", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
     "ui.journal", "ui.journal.regions", "ui.list",
     -- core story 38 (0.16.0): drag to reorder rows in a list
+    "ui.list.onFocus", -- Mod Manager v2 story 9 (0.28.0)
     "ui.list.reorderable",
-    "ui.look", "ui.menu", "ui.overflow", "ui.panel", "ui.place",
+    "ui.list.side", -- Mod Manager v2 story 9
+    "ui.look", "ui.menu", "ui.overflow", "ui.panel",
+    "ui.panel.row", -- Mod Manager v2 story 9
+    "ui.place",
     -- core story 32 (0.14.0): game containers
     "ui.place.container",
     "ui.row",
@@ -142,15 +149,29 @@ local want = {
     "ui.row.like", "ui.row.setHelp", "ui.row.setLabel",
     "ui.row.setLocked", -- core story 38
     "ui.screen",
+    "ui.screen.actions", -- Mod Manager v2 story 9
     -- core story 27 (0.12.0): the window card, keys and focus
     "ui.screen.focus", "ui.screen.panel",
     "ui.slider", "ui.slider.create", "ui.slider.get", "ui.slider.isShown", "ui.slider.remove", "ui.slider.set", "ui.slider.setDefault", "ui.slider.setEnabled",
     "ui.slider.setTooltip", "ui.slider.setVisible",
-    "ui.text", "ui.text.setTooltip",
+    "ui.text",
+    "ui.text.align", "ui.text.minWidth", -- Mod Manager v2 story 9
+    "ui.text.setTooltip",
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.25.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's and v2 story 4's names hand-named; settings, net, fn, restart, input, catalog, apply), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.28.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+-- Mod Manager v2 story 9 (UI-18): a 0.27.x core's list answers false for the new names; this one true.
+do
+    local new = { ["ui.focus"] = true, ["ui.list.onFocus"] = true, ["ui.list.side"] = true, ["ui.screen.actions"] = true,
+        ["ui.button.selected"] = true, ["ui.button.setSelected"] = true, ["ui.text.minWidth"] = true, ["ui.text.align"] = true,
+        ["ui.panel.row"] = true }
+    local old = {}
+    for _, n in ipairs(want) do if not new[n] then old[#old + 1] = n end end
+    for n in pairs(new) do
+        ok(F.set(old)[n] == nil and F.set(declared)[n] == true, "0.28.0: core.has('" .. n .. "') is true, a 0.27.x core's false")
+    end
+end
 -- Mod Manager v2 story 4: a 0.24.x core's list answers false for ui.textbox and its functions; this one true.
 do
     local old = {}

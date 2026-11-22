@@ -718,10 +718,30 @@ $menuChecks = $started + @(
     # Mod Manager story 4 (core 0.10.0, UI-11): checkbox, choice and slider-with-number controls on window CT over the
     # third menu, driven by real clicks, a drag and typing (the I/O matrix rows), then SkelPeer's checkbox on the menu.
     "\[$T\] OK CTWIN window CT open with the controls"
-    # Mod Manager v2 story 4 (core 0.25.0): 26 tb-* cases (the text box's bad input) join the 85.
-    "\[$T\] OK CTCASES ran 111 cases"
+    # Mod Manager v2 story 4 (core 0.25.0): 26 tb-* cases (the text box's bad input) join the 85. Mod Manager v2 story 9
+    # (core 0.28.0, UI-18): 36 lr-* cases (30 bad inputs and a control, 6 off the game thread) join the 111.
+    "\[$T\] OK CTCASES ran 147 cases"
     "\[$T\] OK CTHAS core\.has: ui\.slider\.create, ui\.choice\.range, ui\.checkbox\.create"
     "\[$T\] OK CTHAS core\.has: ui\.textbox, ui\.textbox\.create, ui\.textbox\.set"
+    "\[$T\] OK CTHAS core\.has: ui\.focus, ui\.list\.onFocus, ui\.list\.side, ui\.screen\.actions, ui\.button\.selected, ui\.button\.setSelected, ui\.text\.minWidth, ui\.text\.align, ui\.panel\.row"
+    # Mod Manager v2 story 9 (UI-18) round trips on window LR: a tile at least 56 wide, the row's vertical panel, onFocus
+    # on open and on DOWN (once each), RIGHT into the side panel and LEFT back (no onFocus), key X runs the action, typing
+    # x into the text box doesn't, core.ui.focus on the box and on row 3 (onFocus once), no new fault.
+    "\[$T\] OK LRTILE a tile with minWidth 56 measures "
+    "\[$T\] OK LRPANEL row 1 holds its vertical panel with the name and the description"
+    "\[$T\] OK LROPEN open: onFocus once with lr\.r1 \(1, lr\.r1\), lr\.b1 focused"
+    "\[$T\] OK LRFOCUS DOWN: onFocus once more with lr\.r2 \(2, lr\.r2\), lr\.b2 focused"
+    "\[$T\] OK LRSIDE RIGHT on the row's last focusable: the side panel's first action \(focus lr\.p1\), no onFocus \(2\)"
+    "\[$T\] OK LRBACK LEFT on the panel's first action: back to row 2 \(focus lr\.b2\), no onFocus \(2\)"
+    "\[$T\] OK LRACTX key X: action x once \(1\), the window open, focus kept"
+    "\[$T\] OK LRAPI core\.ui\.focus\(text box\): true, focus lr\.q"
+    "\[$T\] OK LRTYPE typing x into the box: the letter goes in \(x\), action x not run \(1\)"
+    "\[$T\] OK LRESC ESCAPE leaves the box"
+    "\[$T\] OK LRAPI core\.ui\.focus\(row 3\): true, focus lr\.b3, onFocus 3 with lr\.r3"
+    "\[$T\] OK LRAPI core\.ui\.focus\(a text\): nil, not focusable"
+    "\[$T\] OK LRSTATS no new fault \(faults 0, onFocus throws 0, action throws 0; "
+    "#1|\[$T\] LRCB x 1"
+    "!\[$T\] LRCB x 2"
     "\[$T\] OK CTROW every control is in its row"
     "\[$T\] OK CTCLASS checkbox WBP_${N}Button_C, choice WBP_${N}Choice_C, slider WBP_${N}Slider_C"
     "\[$T\] OK CT checkbox unchecked shows checkbox_unticked"

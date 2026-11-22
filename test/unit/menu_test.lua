@@ -692,7 +692,7 @@ local r2 = RS.create{ id = "rr", place = { list = l2 } }
 raises(function() LS.create{ id = "l3", place = { row = r2 }, size = { 100, 100 } } end, "nucleus.ui.list.create: a list can't go inside a panel, list or row", "list in a row")
 raises(function() LS.create{ id = "l3", place = { panel = pnl }, size = { 100, 100 } } end, "nucleus.ui.list.create: a list can't go inside a panel, list or row", "list in a panel")
 raises(function() RS.create{ id = "r3", place = { row = r2 } } end, "nucleus.ui.row.create: a row can't go inside a row", "row in a row")
-raises(function() require("nucleus.ui.panel").create{ id = "p3", place = { list = l2 } } end, "nucleus.ui.panel.create: a panel can't go inside a list or row", "panel in a list")
+raises(function() require("nucleus.ui.panel").create{ id = "p3", place = { list = l2 } } end, "nucleus.ui.panel.create: a panel can't go inside a list (only a vertical one inside a row)", "panel in a list")
 raises(function() LS.create{ id = "l3", place = { host = "hud", corner = "top-left" }, size = { 100, 100 } } end, "nucleus.ui.list.create: lists need a host with a cursor (journal, menu, screen)", "list on hud")
 raises(function() RS.create{ id = "r3", place = { host = "hud", corner = "top-left" } } end, "nucleus.ui.row.create: rows need a host with a cursor (journal, menu, screen)", "row on hud")
 raises(function() LS.create{ id = "l3", place = { host = "journal", corner = "top-left" }, size = { 31, 100 } } end, "nucleus.ui.list.create: size.w must be a number from 32 to 4096, got 31", "size out of range")
@@ -1031,7 +1031,7 @@ ok(hookCount("MainMenu_C:Construct") == 1, "pop-in: no new Construct hook (only 
     raises(lc({ reorderable = true, onReorder = "f" }), LC .. "onReorder must be a function or nil, got 'f'", "38 onReorder: a string")
     raises(lc({ onReorder = function() end }), LC .. "onReorder needs reorderable = true", "38 onReorder without reorderable")
     raises(lc({ reorderable = false, onReorder = function() end }), LC .. "onReorder needs reorderable = true", "38 onReorder with reorderable = false")
-    raises(lc({ order = true }), LC .. "unknown key 'order' (valid: gap, id, onReorder, place, reorderable, size, style)", "38 list: the valid keys list the new ones")
+    raises(lc({ order = true }), LC .. "unknown key 'order' (valid: gap, id, onFocus, onReorder, place, reorderable, side, size, style)", "38 list: the valid keys list the new ones")
     ok(C.els["l38"] == nil, "38 list: a bad create makes nothing")
     local f = function() end
     local l38 = lc({ reorderable = true, onReorder = f })()

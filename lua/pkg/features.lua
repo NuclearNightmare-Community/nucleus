@@ -59,6 +59,11 @@ M.HAND = {
     -- by hand; the rule lists "ui.textbox" itself)
     "ui.textbox.create", "ui.textbox.set", "ui.textbox.get", "ui.textbox.setEnabled", "ui.textbox.setVisible",
     "ui.textbox.remove", "ui.textbox.isShown", "ui.textbox.setTooltip",
+    -- Mod Manager v2 story 9 (0.28.0, UI-18): a list's onFocus and side, a window's actions, a button's selected look
+    -- (and button.setSelected: ui.button is a module), a text's style.minWidth and style.align, a vertical panel in a row
+    -- (ui.focus, a function on ui, is listed by the rule)
+    "ui.list.onFocus", "ui.list.side", "ui.screen.actions", "ui.button.selected", "ui.button.setSelected",
+    "ui.text.minWidth", "ui.text.align", "ui.panel.row",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -81,11 +86,13 @@ M.UI = {
     { "button.setVisible", "button", "setVisible" }, { "button.remove", "button", "remove" }, { "button.isShown", "button", "isShown" },
     { "button.stats", "button", "stats" },
     { "button.setTooltip", "button", "setTooltip" }, -- story 24
+    { "button.setSelected", "button", "setSelected" }, -- Mod Manager v2 story 9 (UI-18)
     -- story 21 (core 0.7.0, Mod Manager story 2): the title-screen menu (host and entry), windows, lists and rows
     { "menu.entry", "entry", "entry" }, { "menu.removeEntry", "entry", "removeEntry" },
     { "menu.isOpen", "menu", "isOpen" }, { "menu.watch", "menu", "watch" }, { "menu.unwatch", "menu", "unwatch" },
     { "screen.open", "screen", "open" }, { "screen.close", "screen", "close" }, { "screen.isOpen", "screen", "isOpen" },
     { "screen.top", "screen", "top" }, { "screen.watch", "screen", "watch" }, { "screen.unwatch", "screen", "unwatch" },
+    { "focus", "screen", "focus" }, -- Mod Manager v2 story 9 (UI-18): core.ui.focus
     { "list.create", "list", "create" }, { "list.setStyle", "list", "setStyle" }, { "list.setVisible", "list", "setVisible" },
     { "list.remove", "list", "remove" }, { "list.isShown", "list", "isShown" },
     { "row.create", "row", "create" }, { "row.setStyle", "row", "setStyle" }, { "row.setVisible", "row", "setVisible" },
