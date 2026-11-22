@@ -50,7 +50,7 @@
 -- widgets walked; read a frame later again), else the screen itself (one WARN per window id when returnTo was given).
 -- A widget scrolled out of view takes no focus. With the screen gone, the menu as before. stats().returned names the last close's outcome (window, returnTo,
 -- returnTo-button, screen, menu, or nil). The screen's closed or lost (one internal game watcher per screen and Lua
--- state) closes this mod's windows over it, lowest first, reason "parent"; a lost that comes with the menu's own loss
+-- state) closes this mod's windows over it, reason "parent" (the upper ones' closed first); a lost that comes with the menu's own loss
 -- is left to the menu (event lost). Windows opened without over are unchanged.
 local BASE = (...):gsub("%.ui%.screen$", "")
 local C = require(BASE .. ".ui.common")
@@ -202,18 +202,18 @@ end
 local function firstFocusableButton(uw)
     local okT, root = pcall(function() return uw.WidgetTree.RootWidget end)
     if not (okT and C.valid(root)) then return nil end
-    local queue, head, walked = { root }, 1, 0
-    while queue[head] and walked < MAX_WALK do
+    local queue, head, queued = { root }, 1, 1 -- at most MAX_WALK widgets are ever queued (and so walked)
+    while queue[head] do
         local w = queue[head]
         queue[head] = nil
         head = head + 1
-        walked = walked + 1
         if isA(w, BUTTON_CLASS) and buttonFocusable(w) then return w end
         local okN, n = pcall(C.call0, w, "GetChildrenCount")
         if okN and math.type(n) == "integer" then
-            for i = 0, math.min(n, MAX_WALK) - 1 do
+            for i = 0, n - 1 do
+                if queued >= MAX_WALK then break end
                 local okC, c = pcall(function() return w:GetChildAt(i) end)
-                if okC and C.valid(c) then queue[#queue + 1] = c end
+                if okC and C.valid(c) then queued = queued + 1; queue[queued] = c end
             end
         end
     end
@@ -654,11 +654,12 @@ local function closeOver(host, info)
 end
 local function ensureOver(host)
     if overWatched[host] then return end
-    overWatched[host] = true
-    G._watch(host, function(_, info)
-        local ok, err = pcall(closeOver, host, info)
-        if not ok then C.warnOnce("over watch " .. host, "closing the windows over the %s screen failed: %s", host, tostring(err):match("^[^\n]*")) end
+    local ok, err = pcall(G._watch, host, function(_, info)
+        local okC, errC = pcall(closeOver, host, info)
+        if not okC then C.warnOnce("over watch " .. host, "closing the windows over the %s screen failed: %s", host, tostring(errC):match("^[^\n]*")) end
     end)
+    if ok then overWatched[host] = true
+    else C.warnOnce("over watch add " .. host, "watching the %s screen failed: %s; windows over it won't close with it until a later open succeeds", host, tostring(err):match("^[^\n]*")) end
 end
 
 local function newHandle(id)

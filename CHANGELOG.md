@@ -14,8 +14,8 @@ For players: a mod's window over the Create World screen now hands focus back to
   - The window opens only while that game screen is open for the local player (`the createServer screen is not open (a window over it opens only while it is)`).
   - `returnTo` is kept as a weak handle and freed at every close (any reason).
   - When it closes and no window is open anywhere: with the screen still open, input mode UI-only on the screen and keyboard focus on `returnTo`; if neither it nor a descendant then holds focus and it is a UserWidget, its first focusable `Button` (at most 64 widgets walked); else the screen itself, with one `WARN` per window id when `returnTo` was given. Each focus is read a game-thread frame (100 ms) after it is asked for, so the outcome is known within about 200 ms; a widget scrolled out of view takes no focus. With the screen gone, the menu as before. This mod's next window down, or another mod's open window, takes focus as before.
-  - The screen's `closed` or `lost` (the game's Back) closes the mod's windows over it, lowest first, reason `parent`, within about a second; a map change still gives `lost` (the menu's loss).
-  - `screen.stats().returned`: the last close's focus outcome (`window`, `returnTo`, `returnTo-button`, `screen`, `menu`, or nil).
+  - The screen's `closed` or `lost` (the game's Back) closes the mod's windows over it with reason `parent` (a watcher hears the upper windows' `closed` first), within about a second; a map change still gives `lost` (the menu's loss).
+  - Internal diagnostic, not dependent API (`screen.stats` isn't on `core.ui`; core's tests and scenarios read it): `screen.stats().returned`, the last close's focus outcome (`window`, `returnTo`, `returnTo-button`, `screen`, `menu`, or nil).
   - New errors: `over must be a game screen name or nil (valid: createServer), got <x>`, `returnTo needs over (a window over a game screen)`, `returnTo must be a widget or nil, got <x>`, `returnTo is not a live object`, `returnTo is not a widget`.
   - The `createserver` scenario's `OV*` steps and the `ui-screen-*` bad-input cases; `game_test.lua` covers every row of the story's matrix.
 
