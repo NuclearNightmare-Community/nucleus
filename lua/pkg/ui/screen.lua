@@ -7,6 +7,11 @@
 --                                reason: "close" (its Close button), "api" (screen.close), "parent" (a window below it
 --                                closed); lost: the menu went (a map change)
 --   unwatch(token)
+-- Mod Manager v2 story 9 (0.28.0, UI-18): open{ ..., actions = { x = fn, y = fn, lb = fn, rb = fn } } (any subset; nil
+-- clears): the gamepad's X, Y, LB and RB (and the keys X, Y, Q and E) on the window run fn(window), Handled; while a
+-- text box in the window types, the key is the box's (focus.lua). Each open sets or replaces them, also on a window
+-- already open. core.ui.focus(handle) -> true | nil, reason (SC.focus): focus to an element (a row: its first focusable)
+-- on this mod's top open window; reasons "not on top window" and "not focusable"; a bad handle raises.
 -- Elements go on a window with place = { screen = <window>, corner | absolute }.
 --
 -- A window is a core-generated WBP_<Core>Screen added to the viewport above everything open: a hit-testable dark
@@ -440,7 +445,21 @@ local function newHandle(id)
     })
 end
 
-local OPEN_KEYS = { id = true, close = true }
+local OPEN_KEYS = { id = true, close = true, actions = true }
+local ACTION_KEYS = { x = true, y = true, lb = true, rb = true } -- UI-18
+
+-- UI-18: actions -> a copy (only the four keys, each a function), or nil. Raises.
+local function validActions(v, pre)
+    if v == nil then return nil end
+    if type(v) ~= "table" then C.fail("%s: actions must be a table { x = fn, y = fn, lb = fn, rb = fn } or nil, got %s", pre, C.describe(v)) end
+    local out = {}
+    for k, f in pairs(v) do
+        if type(k) ~= "string" or not ACTION_KEYS[k] then C.fail("%s: unknown action %s (valid: lb, rb, x, y)", pre, C.describe(k)) end
+        if type(f) ~= "function" then C.fail("%s: actions.%s must be a function, got %s", pre, k, C.describe(f)) end
+        out[k] = f
+    end
+    return out
+end
 
 function SC.open(opts, ...)
     C.enter("screen.open")
@@ -448,17 +467,18 @@ function SC.open(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., close = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: close, id)", pre, C.describe(k)) end
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, id)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "screen.open")
     if opts.close ~= nil and type(opts.close) ~= "boolean" then C.fail("%s: close must be a boolean or nil, got %s", pre, C.describe(opts.close)) end
+    local actions = validActions(opts.actions, pre)
     if M._inHook then C.fail("%s: called inside the menu's Construct", pre) end
     ensureMenu()
     local mm = M._poll()
     if not mm then C.fail("%s: the title-screen menu is not open (windows open only over it)", pre) end
     local rec = C.windows[id]
     if rec and rec.open then
-        if widgetOf(rec) then return rec.handle end
+        if widgetOf(rec) then rec.actions = actions return rec.handle end -- UI-18: each open sets or replaces them
         closeOne(rec, "its widget is gone", "lost") -- before the UI tick saw it: its z and its place in the order go
     end
     -- Core story 37: inside a control's callback the class comes from the cache only (the UI tick reloads it while
@@ -477,6 +497,7 @@ function SC.open(opts, ...)
         C.windowOf[rec.handle] = rec
     end
     rec.close = opts.close ~= false
+    rec.actions = actions -- UI-18
     local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
     if not okB then C.warnOnce("back button", "window '%s': its BACK button failed: %s", id, tostring(errB):match("^[^\n]*")) end
     if not cls then C.fail("%s: %s is not loaded (is Content/Paks/LogicMods/%s.pak installed?)", pre, C.SCREEN_CLASS, C.NAME) end
@@ -563,6 +584,15 @@ function SC.unwatch(token, ...)
     if not issued[token] then C.fail("%s.screen.unwatch: unknown token %d (not one screen.watch returned)", C.UI, token) end
     for _, w in ipairs(watchers) do if w.token == token then w.dead = true end end
     for i = #watchers, 1, -1 do if watchers[i].dead then table.remove(watchers, i) end end
+end
+
+-- UI-18: core.ui.focus(handle) -> true | nil, reason.
+function SC.focus(h, ...)
+    C.enter("focus")
+    local n = 1 + select("#", ...)
+    if n ~= 1 then C.fail("%s.focus: expected 1 argument (handle), got %d", C.UI, n) end
+    local el = C.element(h, "focus")
+    return F.focusOn(el)
 end
 
 -- Diagnostic copy, not semver API. Core story 27: focus = the id of the element the top window's focus model holds,

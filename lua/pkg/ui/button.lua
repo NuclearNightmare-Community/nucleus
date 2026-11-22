@@ -31,6 +31,11 @@
 -- the dispatch routes by the element's kind (B._kindDispatch), with the same tag, live-widget, enabled, visibility and
 -- debounce rules; the class-to-kind lookups compare classes (text.lua, sameClass).
 --
+-- Mod Manager v2 story 9 (0.28.0, UI-18): create{ ..., selected = <boolean|nil> } and setSelected(handle, selected): a
+-- selected button (a tab) keeps the selection material face (the game look; a plain one its hover colours) until it is
+-- unselected, as story 28's focus face does while focused. It changes neither focusability nor clicks. The UI tick and
+-- every re-style keep it (its own style draws it).
+--
 -- Where: only on hosts where the game shows a cursor ("journal", story 13), directly or in a panel there. On the HUD
 -- the game's input is game-only and clicks never reach a widget (docs/blueprint-mods.md Q3): host = "hud" raises until
 -- story 16 (input mode) lands.
@@ -49,7 +54,8 @@ local MAX_LABEL = 64
 local DEBOUNCE_US = 250000
 local S = { clicks = 0, dropped = 0, debounced = 0, ignored = 0, throws = 0, hooked = false, hookTries = 0, hookId = nil }
 local CREATE_KEYS = { id = true, label = true, place = true, style = true, onClick = true, enabled = true,
-    icon = true, iconSize = true, dimmed = true, tooltip = true } -- story 24: icon, iconSize, dimmed, tooltip
+    icon = true, iconSize = true, dimmed = true, tooltip = true, -- story 24: icon, iconSize, dimmed, tooltip
+    selected = true } -- UI-18
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
@@ -289,7 +295,38 @@ X.KIND.button = {
     style = function(el, w, fresh) style(el, w, fresh) end,
 }
 
+local styleBase -- below
+-- UI-18: a selected button's face: the selection material in both states (the game look; an icon-only game one too),
+-- else its hover colours as its normal ones. Raises on a failed widget call.
+local function selectedFace(el, w)
+    local g = theme.game
+    if el.gameLook or (el.gameFace and el.styledIconOnly) then
+        local sel = A.get("mat:selection")
+        if not sel then return false end
+        local t = g.buttonTint
+        if el.styledIconOnly then
+            C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, 0, 0, 0, 0, 0)
+        else
+            local pd = g.buttonPadding
+            C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+        end
+    else
+        local h, p = el.style.hover, el.style.pressed
+        C.count(); w:SetColors(h.r, h.g, h.b, h.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a, el.styledIconOnly and 0 or el.style.pad)
+    end
+    el.selOn = true
+    return true
+end
+B._selectedFace = selectedFace
 style = function(el, w, fresh)
+    el.selOn = nil
+    styleBase(el, w, fresh)
+    if el.selected then
+        local ok, err = pcall(selectedFace, el, w)
+        if not ok then C.warnOnce("selected:" .. el.id, "button '%s': its selected look failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
+    end
+end
+styleBase = function(el, w, fresh)
     if fresh then el.colorKey = "plain" end -- the generator's white label
     el.faceOn = nil -- core story 28: a re-style draws the button's own look (the UI tick puts a focus face back)
     -- Core story 39: and no focus chip (its render scales back to 1; the UI tick puts the chip back while it is wanted).
@@ -487,7 +524,7 @@ function B.create(opts)
     local pre = C.UI .. ".button.create"
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., label = ..., place = ..., onClick = ... }, got %s", pre, C.describe(opts)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, style, tooltip)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "button.create")
     local label = validLabel(opts.label, "button.create")
@@ -498,6 +535,7 @@ function B.create(opts)
     if opts.iconSize ~= nil and not icon then C.fail("%s: iconSize needs an icon", pre) end
     local iconSize = I._validSize(opts.iconSize, pre, "iconSize", theme.iconSize)
     local dimmed = I._validBool(opts.dimmed, pre, "dimmed")
+    local selected = I._validBool(opts.selected, pre, "selected") -- UI-18
     local tooltip = St.validateTooltip(opts.tooltip, pre)
     if opts.place ~= nil and type(opts.place) ~= "table" then
         C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place))
@@ -512,8 +550,8 @@ function B.create(opts)
         -- Same id: the new label, callback, enabled state, icon, dimmed, tooltip, style and intent.
         el.onClick = opts.onClick
         local iconChanged = not I._sameSource(el.icon, icon) or el.iconSize.w ~= iconSize.w or el.iconSize.h ~= iconSize.h
-        local restyle = el.dimmed ~= dimmed
-        el.icon, el.iconSize, el.dimmed, el.tooltip = icon, iconSize, dimmed, tooltip
+        local restyle = el.dimmed ~= dimmed or (el.selected == true) ~= selected
+        el.icon, el.iconSize, el.dimmed, el.tooltip, el.selected = icon, iconSize, dimmed, tooltip, selected
         if icon then A.ensureLoadMapHook() end
         local w = X._liveWidget(el)
         if w then
@@ -538,7 +576,7 @@ function B.create(opts)
     ensureHook()
     if icon then A.ensureLoadMapHook() end -- story 24: textures in use are preloaded after every map load
     el = X._new("button", id, { label = label, style = resolved, onClick = opts.onClick, enabled = enabled,
-        icon = icon, iconSize = iconSize, dimmed = dimmed, tooltip = tooltip }, place)
+        icon = icon, iconSize = iconSize, dimmed = dimmed, tooltip = tooltip, selected = selected }, place)
     return el.handle
 end
 
@@ -577,6 +615,24 @@ function B.setEnabled(h, enabled)
         if not ok then C.warnOnce("enabled:" .. el.id, "button '%s': SetEnabledState failed: %s", el.id, firstLine(err)) end
     end
     X._hostChanged(C.hostOf(el)) -- core story 27: a disabled focused element hands keyboard focus on
+end
+
+-- UI-18: a tab's selected look on or off (no UObject call when unchanged).
+function B.setSelected(h, ...)
+    C.enter("button.setSelected")
+    local el = C.element(h, "button.setSelected", "button")
+    local n = 1 + select("#", ...)
+    if n ~= 2 then C.fail("%s.button.setSelected: expected 2 arguments (handle, selected), got %d", C.UI, n) end
+    local v = (...)
+    if type(v) ~= "boolean" then C.fail("%s.button.setSelected: selected must be a boolean, got %s", C.UI, C.describe(v)) end
+    if (el.selected == true) == v then return end
+    el.selected = v
+    local w = X._liveWidget(el)
+    if w then
+        local ok, err = pcall(style, el, w, false)
+        if not ok then C.warnOnce("selected:" .. el.id, "button '%s': its selected look failed: %s", el.id, firstLine(err)) end
+        X._resized(el) -- the UI tick puts a focus look back on (a re-style turns it off)
+    end
 end
 
 function B.setVisible(h, visible)

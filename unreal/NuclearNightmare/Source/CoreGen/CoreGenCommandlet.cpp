@@ -744,7 +744,8 @@ namespace
 	/**
 	 * The window's key override, UUserWidget::OnPreviewKeyDown (a BlueprintImplementableEvent with a return value, so a
 	 * function graph): NavDir and NavAction from the key event (as ints), Escape and Gamepad_FaceButton_Right always
-	 * Back, NavHandled = false, then NavFn() (the hookable counter), then Handled iff NavHandled.
+	 * Back, NavKey (UI-18: the window's action key, 1-4 for X, Y, LB, RB or the keys X, Y, Q, E, else 0),
+	 * NavHandled = false, then NavFn() (the hookable counter), then Handled iff NavHandled.
 	 * Core story 27, measured in the VM: OnKeyDown never sees the arrow keys. SWidget::OnKeyDown of any focusable widget
 	 * (the focused Button) answers a navigation key with Handled plus Slate's own navigation request, so nothing bubbles
 	 * to the window. The preview pass tunnels from the window down to the focused widget first; Lua leaves a key it
@@ -794,13 +795,35 @@ namespace
 		G.Link(Or, PN_Ret, Sel, TEXT("bPickA"));
 		UK2Node_VariableSet* SetAct = G.Set(TEXT("NavAction"));
 		G.Link(Sel, PN_Ret, SetAct, TEXT("NavAction"));
+		// Mod Manager v2 story 9 (UI-18): NavKey, the window's action key: 1 Gamepad_FaceButton_Left or X, 2
+		// Gamepad_FaceButton_Top or Y, 3 Gamepad_LeftShoulder or Q, 4 Gamepad_RightShoulder or E, else 0. A chain of
+		// SelectInt from the last code inwards (Select(4 if RB/E else 0), then Select(3 if LB/Q else that), ...).
+		const FKey PadKeys[4] = {EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder};
+		const FKey BoardKeys[4] = {EKeys::X, EKeys::Y, EKeys::Q, EKeys::E};
+		UK2Node_CallFunction* KeySel = nullptr;
+		for (int32 I = 3; I >= 0; --I)
+		{
+			UK2Node_CallFunction* IsPad = KeyIs(G, G.Pin(Key, PN_Ret), PadKeys[I]);
+			UK2Node_CallFunction* IsBoard = KeyIs(G, G.Pin(Key, PN_Ret), BoardKeys[I]);
+			UK2Node_CallFunction* Either = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR));
+			G.Link(IsPad, PN_Ret, Either, TEXT("A"));
+			G.Link(IsBoard, PN_Ret, Either, TEXT("B"));
+			UK2Node_CallFunction* Pick = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, SelectInt));
+			G.Default(Pick, TEXT("A"), FString::FromInt(I + 1));
+			if (KeySel) G.Link(KeySel, PN_Ret, Pick, TEXT("B"));
+			else G.Default(Pick, TEXT("B"), TEXT("0"));
+			G.Link(Either, PN_Ret, Pick, TEXT("bPickA"));
+			KeySel = Pick;
+		}
+		UK2Node_VariableSet* SetKey = G.Set(TEXT("NavKey"));
+		G.Link(KeySel, PN_Ret, SetKey, TEXT("NavKey"));
 		UK2Node_VariableSet* SetH = G.Set(TEXT("NavHandled"));
 		G.Default(SetH, TEXT("NavHandled"), TEXT("false"));
 		UK2Node_CallFunction* Call = G.CallSelf(NavFn);
 		UK2Node_VariableGet* GetH = G.Get(TEXT("NavHandled"));
 		UK2Node_IfThenElse* Br = G.Branch();
 		G.Link(GetH, TEXT("NavHandled"), Br, UEdGraphSchema_K2::PN_Condition);
-		G.Chain({Entry, SetDir, SetAct, SetH, Call, Br});
+		G.Chain({Entry, SetDir, SetAct, SetKey, SetH, Call, Br});
 		UK2Node_CallFunction* H = G.Call(UWidgetBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintLibrary, Handled));
 		G.Link(Br, UEdGraphSchema_K2::PN_Then, Yes, PN_Exec);
 		G.Link(H, PN_Ret, Yes, PN_Ret);
@@ -1890,7 +1913,9 @@ namespace
 	 *   OnPreviewKeyDown (override)         NavDir = Key_GetNavigationDirectionFromKey (EUINavigation as an int: Left 0,
 	 *                                       Right 1, Up 2, Down 3, Next 4, Previous 5, Invalid 7), NavAction =
 	 *                                       Key_GetNavigationActionFromKey (Accept 0, Back 1, Invalid 3), Escape and
-	 *                                       Gamepad_FaceButton_Right always Back; NavHandled = false; <Core>_OnNav();
+	 *                                       Gamepad_FaceButton_Right always Back; NavKey (UI-18: 1 FaceButton_Left or
+	 *                                       X, 2 FaceButton_Top or Y, 3 LeftShoulder or Q, 4 RightShoulder or E, else
+	 *                                       0); NavHandled = false; <Core>_OnNav();
 	 *                                       Handled when NavHandled, else Unhandled
 	 *   <Core>_OnNavUp()                    NavUpCount += 1 (core story 38)
 	 *   OnKeyUp (override)                  the same as OnPreviewKeyDown, calling <Core>_OnNavUp: a key's release that
@@ -1949,6 +1974,7 @@ namespace
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavDir"), IntT(), TEXT("7"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavAction"), IntT(), TEXT("3"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavHandled"), BoolT(), TEXT("false"));
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavKey"), IntT(), TEXT("0")); // UI-18: the window's action key
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavCount"), IntT(), TEXT("0"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavUpCount"), IntT(), TEXT("0"));
 

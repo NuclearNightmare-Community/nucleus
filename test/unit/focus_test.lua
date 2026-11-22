@@ -383,6 +383,9 @@ function T.inner(vis)
     function i:SetToolTipText(t) self.tip = t.s; self.calls = self.calls + 1 end
     function i:SetTextOverflowPolicy(p) self.policy = p; self.calls = self.calls + 1 end
     function i:SetClipping(c) self.clip = c; self.calls = self.calls + 1 end
+    -- Mod Manager v2 story 9 (UI-18): a text's minimum width and justification
+    function i:SetMinDesiredWidth(v) self.minW = v; self.calls = self.calls + 1 end
+    function i:SetJustification(j) self.just = j; self.calls = self.calls + 1 end
     function i:SetWidthOverride(v) self.wo = v end
     function i:SetHeightOverride(v) self.ho = v end
     function i:ClearWidthOverride() self.wo = nil end
@@ -2967,6 +2970,234 @@ do
     end
     ExecuteInGameThreadWithDelay = nil
     ok(FO.stats().faults == faults0 and C.inDispatch == 0, "v2 story 4: no fault")
+end
+
+-- ---------------------------------------------------------------- Mod Manager v2 story 9 (0.28.0, UI-18)
+-- A list's onFocus and side, a window's actions (NavKey), core.ui.focus, a button's selected look, a text's minWidth and
+-- align, a vertical panel inside a row: every core row of the story's I/O matrix on the fake engine.
+do
+    local PN = require("nucleus.ui.panel")
+    local TBm = require("nucleus.ui.textbox")
+    local faults0 = FO.stats().faults
+    -- A window action key: the Blueprint sets NavDir 7, NavAction 3, NavKey 1..4 (X, Y, LB, RB and their twins).
+    local function akey(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        fireHook(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    local acts = {}
+    local function act(name) return function(win) acts[#acts + 1] = { name = name, win = win } end end
+    local W = SC.open{ id = "U18", actions = { x = act("x"), lb = act("lb") } }
+    local wk = T.screenOf("U18")
+    local seen = {}
+    local function onF(list, row) seen[#seen + 1] = { list = list, row = row.id } end
+    local dp = PN.create{ id = "u18dp", place = { screen = W, corner = "top-right" }, layout = "vertical" }
+    X.create{ id = "u18dpt", text = "TITLE", place = { panel = dp }, style = { font = "heading", minWidth = 520 } }
+    local acts1 = RS.create{ id = "u18dpa", place = { panel = dp } }
+    B.create{ id = "u18in", label = "INSTALL", place = { row = acts1 }, onClick = T.rec("u18in") }
+    B.create{ id = "u18un", label = "UNINSTALL", place = { row = acts1 }, onClick = T.rec("u18un") }
+    local L = LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, onFocus = onF, side = dp }
+    local rows = {}
+    for i = 1, 4 do
+        rows[i] = RS.create{ id = "u18r" .. i, place = { list = L } }
+        X.create{ id = "u18ic" .. i, text = "M", place = { row = rows[i] }, style = { font = "heading", minWidth = 56, align = "center", background = { r = 0.2, g = 0.1, b = 0.1 } } }
+        local tx = PN.create{ id = "u18tx" .. i, place = { row = rows[i], fill = 1 }, layout = "vertical", style = { background = "none", padding = "none" } }
+        X.create{ id = "u18nm" .. i, text = "MOD " .. i, place = { panel = tx } }
+        X.create{ id = "u18ds" .. i, text = "desc", place = { panel = tx }, style = { font = "small", overflow = "ellipsis" } }
+        B.create{ id = "u18a" .. i, label = "INSTALL", place = { row = rows[i] }, onClick = T.rec("u18a" .. i) }
+    end
+    -- row 2 has a second focusable (a gear) so Right / Left move inside a row
+    B.create{ id = "u18g2", label = "G", place = { row = rows[2] }, onClick = T.rec("u18g2") }
+    tick()
+    local lines = FO.lines(C.windowHost("U18"), "#close:U18")
+    ok(ids(lines[1]) == "u18a1" and ids(lines[2]) == "u18a2|u18g2" and ids(lines[5]) == "u18in|u18un",
+        "UI-18 panel in a row: focus never walks into it (one stop per row), then the side panel's row", ids(lines[1]) .. " / " .. ids(lines[5]))
+    -- the row's panel and its texts are attached inside the row
+    local txw, rw = T.tagged("u18tx1"), T.tagged("u18r1")
+    ok(txw ~= nil and txw.parent == rw.HBox and T.tagged("u18nm1").parent == txw.VBox and T.tagged("u18ds1").parent == txw.VBox,
+        "UI-18 panel in a row: the panel sits in the row's box, its texts in the panel's vertical box")
+    ok(txw.Slot and txw.Slot.Size.SizeRule == 1 and txw.Slot.Size.Value == 1, "UI-18 panel in a row: fill gives it a Fill slot", txw.Slot and txw.Slot.Size.SizeRule)
+    -- minWidth and align
+    local ic = T.tagged("u18ic1")
+    ok(ic.Text.minW == 56 and ic.Text.just == 1, "UI-18 text: minWidth 56 (SetMinDesiredWidth) and align center (SetJustification 1)", tostring(ic.Text.minW) .. "/" .. tostring(ic.Text.just))
+    ok(T.tagged("u18nm1").Text.minW == nil, "UI-18 text: no minWidth, no call")
+    local c0 = T.calls()
+    X.setStyle(C.els["u18ic1"].handle, { font = "heading", minWidth = 56, align = "center", background = { r = 0.2, g = 0.1, b = 0.1 } })
+    ok(T.calls() == c0, "UI-18 text: the same style again makes no UObject call", T.calls() - c0)
+    X.setStyle(C.els["u18ic1"].handle, { font = "heading", minWidth = 60, align = "right", background = { r = 0.2, g = 0.1, b = 0.1 } })
+    ok(ic.Text.minW == 60 and ic.Text.just == 2, "UI-18 text: a new minWidth and align are applied")
+    -- onFocus on open: the first row
+    ok(T.agree("u18a1") and #seen == 1 and seen[1].row == "u18r1" and seen[1].list == L, "UI-18 onFocus: opening the window focuses row 1, onFocus(list, row 1) once", #seen)
+    -- DOWN: once
+    ok(T.key(wk, D.down, INV_ACT) and T.agree("u18a2") and #seen == 2 and seen[2].row == "u18r2", "UI-18 onFocus: DOWN into row 2, onFocus once", #seen)
+    -- Right / Left within the row: none
+    ok(T.key(wk, D.right, INV_ACT) and T.agree("u18g2") and T.key(wk, D.left, INV_ACT) and T.agree("u18a2") and #seen == 2,
+        "UI-18 onFocus: Right / Left within the row: no onFocus", #seen)
+    -- side: Right on the row's last focusable goes to the panel's first visible focusable line; Left comes back
+    T.key(wk, D.right, INV_ACT)
+    local sides0 = FO.stats().sides
+    ok(T.key(wk, D.right, INV_ACT) and T.agree("u18in") and FO.stats().sides == sides0 + 1 and #seen == 2,
+        "UI-18 side: RIGHT on the row's last focusable reaches the panel's first action; no onFocus", SC.stats().focus)
+    ok(T.key(wk, D.right, INV_ACT) and T.agree("u18un"), "UI-18 side: Right inside the panel's row as before")
+    ok(T.key(wk, D.left, INV_ACT) and T.agree("u18in"), "UI-18 side: Left inside the panel's row as before")
+    ok(T.key(wk, D.left, INV_ACT) and T.agree("u18a2") and #seen == 2, "UI-18 side: LEFT on the panel's first action returns to row 2 (the row that last held focus), no onFocus", SC.stats().focus)
+    -- the panel hidden: Right stays (no visible focusable there)
+    PN.setVisible(dp, false)
+    T.key(wk, D.right, INV_ACT)
+    ok(T.key(wk, D.right, INV_ACT) and T.agree("u18g2"), "UI-18 side: the panel hidden, RIGHT at the row's end stays")
+    PN.setVisible(dp, true)
+    T.key(wk, D.left, INV_ACT)
+    -- hover into row 4: once; hover again: none
+    T.move()
+    T.hover(T.tagged("u18r4"))
+    ok(T.agree("u18a4") and #seen == 3 and seen[3].row == "u18r4", "UI-18 onFocus: a hover into row 4, onFocus once", #seen)
+    T.move()
+    T.hover(T.tagged("u18r4"))
+    ok(#seen == 3, "UI-18 onFocus: hovering the same row again: none")
+    -- core.ui.focus: a row moves focus to its first focusable; onFocus once
+    ok(SC.focus(rows[3]) == true and T.agree("u18a3") and #seen == 4 and seen[4].row == "u18r3", "UI-18 focus(row): its first focusable, onFocus once", SC.stats().focus)
+    ok(SC.focus(C.els["u18a3"].handle) == true and #seen == 4, "UI-18 focus: the same row again: no onFocus")
+    ok(SC.focus(C.els["u18un"].handle) == true and T.agree("u18un") and #seen == 4, "UI-18 focus: a panel button (not a list row): no onFocus")
+    ok(T.key(wk, D.left, INV_ACT) and T.key(wk, D.left, INV_ACT) and T.agree("u18a3"), "UI-18 side: after focus() into the panel, LEFT twice returns to row 3")
+    -- focus refused
+    B.setVisible(C.els["u18a4"].handle, false)
+    local r1, why1 = SC.focus(C.els["u18a4"].handle)
+    local r2, why2 = SC.focus(rows[4])
+    ok(r1 == nil and why1 == "not focusable" and r2 == nil and why2 == "not focusable", "UI-18 focus: a hidden button, a row with nothing focusable: nil, 'not focusable'", tostring(why1) .. "/" .. tostring(why2))
+    B.setVisible(C.els["u18a4"].handle, true)
+    B.setEnabled(C.els["u18a4"].handle, false)
+    ok(select(2, SC.focus(C.els["u18a4"].handle)) == "not focusable", "UI-18 focus: a disabled button: 'not focusable'")
+    B.setEnabled(C.els["u18a4"].handle, true)
+    ok(select(2, SC.focus(C.els["u18nm1"].handle)) == "not focusable", "UI-18 focus: a text: 'not focusable'")
+    ok(select(2, SC.focus(mt)) == "not on top window", "UI-18 focus: an element on the menu: 'not on top window'")
+    -- onFocus is never re-entrant: a focus() inside the callback is reported after it returns
+    local depth, maxDepth, order = 0, 0, {}
+    LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp,
+        onFocus = function(_, row)
+            depth = depth + 1
+            maxDepth = math.max(maxDepth, depth)
+            order[#order + 1] = row.id
+            if row.id == "u18r1" then SC.focus(rows[2]) end
+            depth = depth - 1
+        end }
+    SC.focus(rows[1])
+    ok(maxDepth == 1 and table.concat(order, ",") == "u18r1,u18r2" and T.agree("u18a2"), "UI-18 onFocus: never re-entrant; a move inside it is reported after it returns", table.concat(order, ","))
+    -- a throwing callback: logged once, focus still moves
+    local w0 = countLogs("list 'u18l' onFocus")
+    LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp, onFocus = function() error("boom") end }
+    SC.focus(rows[3]); SC.focus(rows[4])
+    ok(T.agree("u18a4") and countLogs("list 'u18l' onFocus") == w0 + 1 and C.inDispatch == 0, "UI-18 onFocus: a throw is logged once per list; focus still moves")
+    -- re-created without onFocus: cleared
+    LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp }
+    local n0 = #seen
+    SC.focus(rows[1])
+    ok(#seen == n0 and T.agree("u18a1"), "UI-18 onFocus: re-created without it: cleared")
+    LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp, onFocus = onF }
+    -- actions: X runs x(window), Handled; Y has no action: unhandled; each open replaces them
+    acts = {}
+    ok(akey(wk, 1) == true and #acts == 1 and acts[1].name == "x" and acts[1].win == W, "UI-18 actions: X runs x(window), Handled", #acts)
+    ok(akey(wk, 3) == true and acts[2].name == "lb", "UI-18 actions: Q / LB runs lb")
+    ok(akey(wk, 2) == false and #acts == 2, "UI-18 actions: Y without an action: unhandled, as before")
+    ok(akey(wk, 9) == false and #acts == 2, "UI-18 actions: an out-of-range NavKey: ignored")
+    SC.open{ id = "U18", actions = { y = act("y") } }
+    ok(akey(wk, 1) == false and akey(wk, 2) == true and acts[#acts].name == "y", "UI-18 actions: open again replaces them (x gone, y set)")
+    SC.open{ id = "U18", actions = { x = function() error("act boom") end, y = act("y") } }
+    ok(akey(wk, 1) == true and FO.stats().actionThrows >= 1 and countLogs("action x") == 1 and C.inDispatch == 0, "UI-18 actions: a throwing action is logged once, still Handled")
+    SC.open{ id = "U18", actions = { x = act("x"), y = act("y"), lb = act("lb"), rb = act("rb") } }
+    -- a text box typing: the key is the box's
+    local tb = TBm.create{ id = "u18q", place = { screen = W, corner = "top-left" }, hint = "SEARCH" }
+    tick()
+    local tw = T.tagged("u18q")
+    ok(SC.focus(tb) == true and T.agree("u18q"), "UI-18 focus: a text box's field")
+    local na = #acts
+    ok(akey(wk, 1) == true and #acts == na + 1, "UI-18 actions: X on the text box's field (not typing): the action")
+    ok(T.key(wk, INV_DIR, A.accept) == true and F.focus == tw.Box, "UI-18 actions: Accept starts typing")
+    ok(akey(wk, 1) == false and #acts == na + 1, "UI-18 actions: X while typing is left to the box (the letter goes in)")
+    ok(T.key(wk, INV_DIR, A.back) == true and F.focus == tw, "UI-18 actions: Escape leaves the box")
+    -- another window on top: focus refused, its keys are its own
+    local W2 = SC.open{ id = "U18b" }
+    ok(select(2, SC.focus(rows[1])) == "not on top window", "UI-18 focus: another window on top: 'not on top window'")
+    SC.close(W2)
+    -- selected: a tab keeps the selection face
+    local tabs = RS.create{ id = "u18tabs", place = { screen = W, corner = "top-left" } }
+    local t1 = B.create{ id = "u18t1", label = "INSTALLED", place = { row = tabs }, selected = true, onClick = function() end }
+    local t2 = B.create{ id = "u18t2", label = "BROWSE", place = { row = tabs }, onClick = function() end }
+    tick()
+    local w1, w2 = T.tagged("u18t1"), T.tagged("u18t2")
+    ok(w1.mats and w1.mats[1] == T.SEL and w1.mats[2] == T.SEL, "UI-18 selected: a selected game-look button shows the selection material", w1.mats and tostring(w1.mats[1]))
+    ok(w2.mats and w2.mats[1] == T.STRIP, "UI-18 selected: an unselected one its own strip")
+    B.setSelected(t2, true); B.setSelected(t1, false)
+    ok(w2.mats[1] == T.SEL and w1.mats[1] == T.STRIP and C.els["u18t2"].selected == true, "UI-18 setSelected: the look moves")
+    local c1 = T.calls()
+    B.setSelected(t2, true)
+    ok(T.calls() == c1, "UI-18 setSelected: unchanged, no UObject call")
+    ok(SC.focus(t2) == true and T.agree("u18t2"), "UI-18 selected: still focusable")
+    SC.focus(t1)
+    ok(w2.mats[1] == T.SEL, "UI-18 selected: focus leaving keeps the selected face")
+    B.create{ id = "u18t2", label = "BROWSE", place = { row = tabs }, onClick = function() end }
+    ok(w2.mats[1] == T.STRIP and C.els["u18t2"].selected == false, "UI-18 selected: re-created without it: its own look")
+    -- bad input: raises <Core>.ui.<fn>: ..., nothing created or changed
+    local LC, PC, BC2, SO, ST = "nucleus.ui.list.create: ", "nucleus.ui.panel.create: ", "nucleus.ui.button.", "nucleus.ui.screen.open: ", "nucleus.ui.text: "
+    local function lc(extra)
+        return function()
+            local o = { id = "u18bad", place = { screen = W, corner = "top-left" }, size = { 100, 100 } }
+            for k, v in pairs(extra) do o[k] = v end
+            return LS.create(o)
+        end
+    end
+    T.bad(lc({ onFocus = 1 }), LC .. "onFocus must be a function or nil, got 1", "UI-18 bad: onFocus = 1")
+    T.bad(lc({ side = L }), LC .. "side 'u18l' is a list, not a panel", "UI-18 bad: side = a list")
+    T.bad(lc({ side = 5 }), LC .. "side must be a panel handle or nil, got 5", "UI-18 bad: side = 5")
+    local other = PN.create{ id = "u18other", place = { host = "menu", corner = "top-left" } }
+    T.bad(lc({ side = other }), LC .. "side panel 'u18other' is on host 'menu'", "UI-18 bad: side = another host's panel")
+    PN.remove(other)
+    T.bad(lc({ side = other }), LC .. "side handle 'u18other' was removed", "UI-18 bad: side = a removed panel")
+    T.bad(lc({ side = C.els["u18tx1"].handle }), LC .. "side panel 'u18tx1' sits inside row 'u18r1'", "UI-18 bad: side = a panel inside a row")
+    local L0 = C.els["u18l"]
+    local onF0, side0 = L0.onFocus, L0.sideId
+    raises(function() LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, onFocus = "x" } end, LC .. "onFocus must be a function", "UI-18 bad: re-create with onFocus = 'x'")
+    ok(L0.onFocus == onF0 and L0.sideId == side0, "UI-18 bad: a refused re-create changes nothing")
+    local function so(extra) return function() local o = { id = "U18" } for k, v in pairs(extra) do o[k] = v end return SC.open(o) end end
+    local acts0 = C.windows["U18"].actions
+    raises(so({ actions = { z = function() end } }), SO .. "unknown action 'z' (valid: lb, rb, x, y)", "UI-18 bad: actions = { z = fn }")
+    raises(so({ actions = { x = 1 } }), SO .. "actions.x must be a function, got 1", "UI-18 bad: actions = { x = 1 }")
+    raises(so({ actions = 5 }), SO .. "actions must be a table", "UI-18 bad: actions = 5")
+    raises(so({ actions = { [1] = function() end } }), SO .. "unknown action 1", "UI-18 bad: actions = { fn }")
+    ok(C.windows["U18"].actions == acts0, "UI-18 bad: a refused open keeps the window's actions")
+    raises(function() SC.focus("x") end, "nucleus.ui.focus: expected an element handle, got 'x'", "UI-18 bad: focus('x')")
+    raises(function() SC.focus({}) end, "nucleus.ui.focus: not an element handle", "UI-18 bad: focus({})")
+    raises(function() SC.focus(W) end, "nucleus.ui.focus: not an element handle", "UI-18 bad: focus(window)")
+    raises(function() SC.focus(rows[1], 2) end, "nucleus.ui.focus: expected 1 argument (handle), got 2", "UI-18 bad: focus(h, 2)")
+    raises(function() SC.focus(other) end, "nucleus.ui.panel: handle 'u18other' was removed", "UI-18 bad: focus(removed)")
+    T.bad(function() B.create{ id = "u18bb", label = "X", place = { row = tabs }, onClick = function() end, selected = 1 } end, BC2 .. "create: selected must be a boolean or nil, got 1", "UI-18 bad: selected = 1")
+    raises(function() B.setSelected(t1, 1) end, BC2 .. "setSelected: selected must be a boolean, got 1", "UI-18 bad: setSelected(h, 1)")
+    raises(function() B.setSelected(t1) end, BC2 .. "setSelected: expected 2 arguments (handle, selected), got 1", "UI-18 bad: setSelected(h)")
+    raises(function() B.setSelected(rows[1], true) end, BC2 .. "setSelected: not a button handle", "UI-18 bad: setSelected(row, true)")
+    local function tc(st) return function() return X.create{ id = "u18bt", text = "x", place = { screen = W, corner = "top-left" }, style = st } end end
+    T.bad(tc({ minWidth = -1 }), ST .. "minWidth must be an integer from 0 to 1024, got -1", "UI-18 bad: minWidth = -1")
+    T.bad(tc({ minWidth = 2000 }), ST .. "minWidth must be an integer from 0 to 1024, got 2000", "UI-18 bad: minWidth = 2000")
+    T.bad(tc({ minWidth = 1.5 }), ST .. "minWidth must be an integer from 0 to 1024, got 1.5", "UI-18 bad: minWidth = 1.5")
+    T.bad(tc({ align = "up" }), ST .. "unknown align 'up' (valid: left, center, right)", "UI-18 bad: align = 'up'")
+    T.bad(function() PN.create{ id = "u18bp", place = { screen = W, corner = "top-left" }, style = { minWidth = 5 } } end, "nucleus.ui.panel: style key minWidth is available on text only", "UI-18 bad: minWidth on a panel")
+    local tx1 = C.els["u18tx1"].handle
+    T.bad(function() B.create{ id = "u18bb", label = "X", place = { panel = tx1 }, onClick = function() end } end, "panel 'u18tx1' sits in a row and holds only text and images, not a button", "UI-18 bad: a button in a row's panel")
+    T.bad(function() RS.create{ id = "u18br", place = { panel = tx1 } } end, "holds only text and images, not a row", "UI-18 bad: a row in a row's panel")
+    T.bad(function() PN.create{ id = "u18bp", place = { row = rows[1] }, layout = "horizontal" } end, PC .. "a panel inside a row must have layout = 'vertical'", "UI-18 bad: a horizontal panel in a row")
+    T.bad(function() PN.create{ id = "u18bp", place = { list = L } } end, PC .. "a panel can't go inside a list (only a vertical one inside a row)", "UI-18 bad: a panel in a list")
+    raises(function() PN.create{ id = "u18tx1", place = { row = rows[1], fill = 1 }, layout = "horizontal" } end, PC .. "a panel inside a row must have layout = 'vertical'", "UI-18 bad: re-create a row's panel horizontal")
+    ok(C.els["u18tx1"].layout == "vertical", "UI-18 bad: the refused re-create kept it vertical")
+    for i = 3, 8 do X.create{ id = "u18f" .. i, text = "f", place = { panel = tx1 } } end
+    T.bad(function() X.create{ id = "u18f9", text = "f", place = { panel = tx1 } } end, "already has 8 children (at most 8)", "UI-18 bad: a 9th child in a row's panel")
+    -- off the game thread: each new entry point raises
+    local savedDeref = _G.Nucleus_Deref
+    _G.Nucleus_Deref = function() error("Nucleus_Deref refused: called off the game thread") end
+    raises(function() SC.focus(rows[1]) end, "nucleus.ui.focus called off the game thread", "UI-18 bad: focus off the thread")
+    raises(function() B.setSelected(t1, true) end, "nucleus.ui.button.setSelected called off the game thread", "UI-18 bad: setSelected off the thread")
+    raises(lc({ onFocus = onF }), "nucleus.ui.list.create called off the game thread", "UI-18 bad: list.create{ onFocus } off the thread")
+    _G.Nucleus_Deref = savedDeref
+    ok(FO.stats().faults == faults0 and C.inDispatch == 0, "UI-18: no fault", FO.stats().faults - faults0)
+    SC.close(W)
 end
 
 print(string.format("focus_test: %d passed, %d failed", pass, failN))

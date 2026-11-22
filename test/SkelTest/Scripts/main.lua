@@ -801,7 +801,7 @@ buttonCases = function(P, f)
     local jp = { host = "journal", corner = "top-left" }
     local nop = function() end
     case(P .. "button-create-none", "ui.button.create()", f(B.create), E.err(BC .. "expected a table"))
-    case(P .. "button-create-unknown", "ui.button.create{ ..., colour = 1 }", f(B.create, { id = "bb", onClick = nop, place = jp, colour = 1 }), E.err(BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, style, tooltip)"))
+    case(P .. "button-create-unknown", "ui.button.create{ ..., colour = 1 }", f(B.create, { id = "bb", onClick = nop, place = jp, colour = 1 }), E.err(BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)"))
     case(P .. "button-create-noid", "ui.button.create{ onClick = fn }", f(B.create, { onClick = nop, place = jp }), E.err(BC .. "id must be a string, got nil"))
     case(P .. "button-onclick-missing", "ui.button.create{ id, label, place } [no onClick]", f(B.create, { id = "bb", label = "x", place = jp }), E.err(BC .. "onClick must be a function, got nil"))
     case(P .. "button-onclick-str", "ui.button.create{ onClick = 'f' }", f(B.create, { id = "bb", label = "x", place = jp, onClick = "f" }), E.err(BC .. "onClick must be a function, got 'f'"))
@@ -989,7 +989,7 @@ local function mmCases(P, f)
     local jp = { host = "journal", corner = "top-left" }
     local sz = { w = 400, h = 300 }
     mcase("mm-list-none", "ui.list.create()", f(LS.create), E.err(LC .. "expected a table"))
-    mcase("mm-list-unknown", "ui.list.create{ ..., rows = 3 }", f(LS.create, { id = "bl", place = jp, size = sz, rows = 3 }), E.err(LC .. "unknown key 'rows' (valid: gap, id, onReorder, place, reorderable, size, style)"))
+    mcase("mm-list-unknown", "ui.list.create{ ..., rows = 3 }", f(LS.create, { id = "bl", place = jp, size = sz, rows = 3 }), E.err(LC .. "unknown key 'rows' (valid: gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
     mcase("mm-list-size-nil", "ui.list.create{ no size }", f(LS.create, { id = "bl", place = jp }), E.err(LC .. "size must be a table { w = 32..4096, h = 32..4096 }, got nil"))
     mcase("mm-list-size-str", "ui.list.create{ size = '400x300' }", f(LS.create, { id = "bl", place = jp, size = "400x300" }), E.err(LC .. "size must be a table { w = 32..4096, h = 32..4096 }, got '400x300'"))
     mcase("mm-list-size-w31", "ui.list.create{ size = { w = 31, h = 300 } }", f(LS.create, { id = "bl", place = jp, size = { w = 31, h = 300 } }), E.err(LC .. "size.w must be a number from 32 to 4096, got 31"))
@@ -1167,7 +1167,7 @@ local function uiCases(phase)
     case(P .. "style-bgbool", "create{ style = { background = true } }", f(T.create, { id = "bi", style = { background = true } }), E.err(ST .. "background must be a preset name or a colour table, got boolean"))
     case(P .. "style-pad5", "create{ style = { padding = 5 } }", f(T.create, { id = "bi", style = { padding = 5 } }), E.err(ST .. "unknown padding 5 (valid: none, tight, normal, loose)"))
     case(P .. "style-padhuge", "create{ style = { padding = 'huge' } }", f(T.create, { id = "bi", style = { padding = "huge" } }), E.err(ST .. "unknown padding 'huge'"))
-    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: background, font, look, overflow, padding)"))
+    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
 
     -- A real element for the handle cases (out of the way: absolute, below the centre).
     local h
@@ -4352,7 +4352,7 @@ local function buildMenu()
             local function btn(o) o.id = o.id or "ic.badb"; o.place = o.place or rp; o.onClick = o.onClick or nop return f(B.create, o) end
             local TH = "tooltip needs a host with a cursor (journal, menu, screen), got 'hud'"
             -- text style: overflow
-            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: background, font, look, overflow, padding)"))
+            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
             icase("overflow-bad", "ui.text.setStyle(t, { overflow = 'fade' })", f(T.setStyle, IC.ver, { overflow = "fade" }), E.err(ST .. "unknown overflow 'fade' (valid: ellipsis, clip)"))
             icase("overflow-num", "ui.text.setStyle(t, { overflow = 1 })", f(T.setStyle, IC.ver, { overflow = 1 }), E.err(ST .. "unknown overflow 1 (valid: ellipsis, clip)"))
             icase("overflow-button", "ui.button.create{ style = { overflow = 'clip' } }", btn({ label = "x", style = { overflow = "clip" } }), E.err(UIP .. ".button: style key overflow is available on text only"))
@@ -4440,7 +4440,7 @@ local function buildMenu()
             icase("btn-iconsize-noicon", "ui.button.create{ iconSize = 28 } [no icon]", btn({ iconSize = 28 }), E.err(BC .. "iconSize needs an icon"))
             icase("btn-dimmed", "ui.button.create{ dimmed = 1 }", btn({ dimmed = 1 }), E.err(BC .. "dimmed must be a boolean or nil, got 1"))
             icase("btn-tip-empty", "ui.button.create{ tooltip = '' }", btn({ tooltip = "" }), E.err(BC .. "tooltip must be a string of 1 to 512 bytes, got 0 bytes"))
-            icase("btn-size", "ui.button.create{ size = 28 } [no size on buttons]", btn({ size = 28 }), E.err(BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, style, tooltip)"))
+            icase("btn-size", "ui.button.create{ size = 28 } [no size on buttons]", btn({ size = 28 }), E.err(BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)"))
             icase("btn-icon-ok", "ui.button.create{ icon = { game = <reset-icon> }, label = 'X' } then remove [control]", function()
                 local b = B.create{ id = "ic.okb", label = "X", place = rp, icon = { game = GAME[4][2] }, onClick = nop }
                 B.remove(b)
@@ -4562,6 +4562,111 @@ local function buildMenu()
     -- abc, empty; 2.3 on the 0.5-step slider), the disabled row (clicks, a drag and typing do nothing), a reopen of the
     -- window (values and enabled state kept), and SkelPeer's checkbox on the menu (each mod gets only its own callbacks).
     -- CT lines are checks (value and callback count); shots ct-hover and ct-controls.
+    -- ---- Mod Manager v2 story 9 (0.28.0, UI-18): round trips on window LR. Four list rows (a letter tile, a vertical panel
+    -- with two texts, one button) with onFocus and a side panel (a row of two buttons), a text box, actions x and y.
+    -- Real keys: DOWN fires onFocus once (LRFOCUS); RIGHT reaches the side panel and LEFT returns (LRSIDE, LRBACK); key X
+    -- runs x (LRACTX); core.ui.focus on the text box, ENTER, "type x": the letter goes into the box, x doesn't run
+    -- (LRTYPE); core.ui.focus(row 3) fires onFocus (LRAPI); the tile measures at least 56 units wide (LRTILE).
+    MM.lrSteps = function()
+        local LR = { n = {}, rows = {} }
+        local LO = CORE:lower()
+        local FO = require(LO .. ".ui.focus")
+        local CC = require(LO .. ".ui.common")
+        local SCR = require(LO .. ".ui.screen")
+        local function hit(id) LR.n[id] = (LR.n[id] or 0) + 1 say("LRCB %s %d", id, LR.n[id]) end
+        local function n(id) return LR.n[id] or 0 end
+        local function focusOn(id)
+            local el = CC.els[id]
+            local t = el and FO._targetOf(el)
+            return SCR.stats().focus == id and t ~= nil and FO._hasFocus(t)
+        end
+        local function lrWin() local _, c = screenWith("lr.title") return c end
+        local function lrRowW(i) return childTagged(prop(childTagged(lrWin(), "lr.list"), "VBox"), "lr.r" .. i) end
+        local function lkey(k, label, after)
+            step("lr: key " .. label, function()
+                local done = request("key " .. k)
+                local t
+                return function()
+                    if not done() then return false end
+                    t = t or os.clock() + 0.8
+                    if os.clock() < t then return false end
+                    local ok, err = pcall(after)
+                    if not ok then check(false, "LRSTEP %s threw: %s", label, firstLine(err)) end
+                    return true
+                end, 30, "key " .. label
+            end)
+        end
+        step("lr: window", function()
+            LR.f0 = FO.stats()
+            LR.W = UI.screen.open{ id = "LR", close = true, actions = { x = function() hit("x") end, y = function() hit("y") end } }
+            UI.text.create{ id = "lr.title", text = "SKEL LAYOUT D", place = { screen = LR.W, corner = "top-left" }, style = { font = "title" } }
+            LR.dp = UI.panel.create{ id = "lr.dp", place = { screen = LR.W, corner = "top-right" }, layout = "vertical" }
+            UI.text.create{ id = "lr.dpt", text = "DETAILS", place = { panel = LR.dp }, style = { font = "heading", minWidth = 300 } }
+            local acts = UI.row.create{ id = "lr.acts", place = { panel = LR.dp } }
+            UI.button.create{ id = "lr.p1", label = "INSTALL", place = { row = acts }, onClick = function() hit("p1") end }
+            UI.button.create{ id = "lr.p2", label = "UNINSTALL", place = { row = acts }, onClick = function() hit("p2") end }
+            LR.list = UI.list.create{ id = "lr.list", place = { screen = LR.W, corner = "top-left" }, size = { w = 600, h = 360 }, side = LR.dp,
+                onFocus = function(_, row) LR.lastRow = row.id hit("focus") end }
+            for i = 1, 4 do
+                local r = UI.row.create{ id = "lr.r" .. i, place = { list = LR.list } }
+                LR.rows[i] = r
+                UI.text.create{ id = "lr.ic" .. i, text = string.char(64 + i), place = { row = r }, style = { font = "heading", minWidth = 56, align = "center", background = { r = 0.2, g = 0.12, b = 0.1 } } }
+                local tx = UI.panel.create{ id = "lr.tx" .. i, place = { row = r, fill = 1 }, layout = "vertical", style = { background = "none", padding = "none" } }
+                UI.text.create{ id = "lr.nm" .. i, text = "MOD " .. i .. " 1.0.0", place = { panel = tx } }
+                UI.text.create{ id = "lr.ds" .. i, text = "A one-line description of mod " .. i, place = { panel = tx }, style = { font = "small", overflow = "ellipsis" } }
+                UI.button.create{ id = "lr.b" .. i, label = "INSTALL", place = { row = r }, onClick = function() hit("b" .. i) end }
+            end
+            LR.q = UI.textbox.create{ id = "lr.q", place = { screen = LR.W, corner = "top-left" }, hint = "SEARCH", width = 300 }
+            return msAfter(2), 5
+        end)
+        step("lr: open", function()
+            local tile = childTagged(prop(lrRowW(1), "HBox"), "lr.ic1")
+            local tw = try(function() tile:ForceLayoutPrepass() return tile:GetDesiredSize().X end) or -1
+            local tt = try(function() return tile.Text:GetDesiredSize().X end) or -1
+            check(tile ~= nil and tw >= 56 and tt >= 56, "LRTILE a tile with minWidth 56 measures %.1f wide (its text %.1f)", tw, tt)
+            local txw = childTagged(prop(lrRowW(1), "HBox"), "lr.tx1")
+            check(txw ~= nil and childTagged(prop(txw, "VBox"), "lr.nm1") ~= nil and childTagged(prop(txw, "VBox"), "lr.ds1") ~= nil,
+                "LRPANEL row 1 holds its vertical panel with the name and the description")
+            check(n("focus") == 1 and LR.lastRow == "lr.r1" and focusOn("lr.b1"), "LROPEN open: onFocus once with lr.r1 (%d, %s), lr.b1 focused", n("focus"), tostring(LR.lastRow))
+        end)
+        shot("lr-open")
+        lkey("DOWN", "down", function()
+            check(n("focus") == 2 and LR.lastRow == "lr.r2" and focusOn("lr.b2"), "LRFOCUS DOWN: onFocus once more with lr.r2 (%d, %s), lr.b2 focused", n("focus"), tostring(LR.lastRow))
+        end)
+        lkey("RIGHT", "right", function()
+            check(focusOn("lr.p1") and n("focus") == 2, "LRSIDE RIGHT on the row's last focusable: the side panel's first action (focus %s), no onFocus (%d)", tostring(SCR.stats().focus), n("focus"))
+        end)
+        lkey("LEFT", "left", function()
+            check(focusOn("lr.b2") and n("focus") == 2, "LRBACK LEFT on the panel's first action: back to row 2 (focus %s), no onFocus (%d)", tostring(SCR.stats().focus), n("focus"))
+        end)
+        lkey("X", "x", function()
+            check(n("x") == 1 and UI.screen.isOpen(LR.W) and focusOn("lr.b2"), "LRACTX key X: action x once (%d), the window open, focus kept", n("x"))
+        end)
+        step("lr: focus the box", function()
+            local r = UI.focus(LR.q)
+            check(r == true and focusOn("lr.q"), "LRAPI core.ui.focus(text box): %s, focus %s", tostring(r), tostring(SCR.stats().focus))
+        end)
+        lkey("ENTER", "enter", function() end)
+        step("lr: type x", function() return request("type x"), 30, "type x" end)
+        step("lr: typed", function() return msAfter(0.8), 3 end)
+        step("lr: typed x", function()
+            check(UI.textbox.get(LR.q) == "x" and n("x") == 1, "LRTYPE typing x into the box: the letter goes in (%s), action x not run (%d)", tostring(UI.textbox.get(LR.q)), n("x"))
+        end)
+        lkey("ESCAPE", "escape", function() check(UI.screen.isOpen(LR.W), "LRESC ESCAPE leaves the box, the window stays open") end)
+        step("lr: focus row 3", function()
+            local r = UI.focus(LR.rows[3])
+            check(r == true and focusOn("lr.b3") and n("focus") == 3 and LR.lastRow == "lr.r3", "LRAPI core.ui.focus(row 3): %s, focus %s, onFocus %d with %s", tostring(r), tostring(SCR.stats().focus), n("focus"), tostring(LR.lastRow))
+            local r2, why = UI.focus(UI.text.create{ id = "lr.lone", text = "x", place = { screen = LR.W, corner = "bottom-right" } })
+            check(r2 == nil and why == "not focusable", "LRAPI core.ui.focus(a text): nil, %s", tostring(why))
+            local st = FO.stats()
+            local f0 = LR.f0 or st
+            check(st.faults == f0.faults and st.rowFocusThrows == f0.rowFocusThrows and st.actionThrows == f0.actionThrows and st.sides > f0.sides and st.actions > f0.actions,
+                "LRSTATS no new fault (faults %d, onFocus throws %d, action throws %d; sides %d, actions %d, rowFocus %d)",
+                st.faults - f0.faults, st.rowFocusThrows - f0.rowFocusThrows, st.actionThrows - f0.actionThrows, st.sides - f0.sides, st.actions - f0.actions, st.rowFocus - f0.rowFocus)
+            UI.screen.close(LR.W)
+        end)
+    end
+
     MM.controlSteps = function()
         local CT = { n = {}, last = {}, cases = 0 }
         local UIP = CORE:lower() .. ".ui"
@@ -4810,6 +4915,62 @@ local function buildMenu()
                 CHx.remove(h)
                 return CHx.get(h)
             end, E.err(UIP .. ".choice: handle 'ct.gone' was removed"))
+            -- Mod Manager v2 story 9 (0.28.0, UI-18): the lr-* group. A list's onFocus and side, a window's actions,
+            -- core.ui.focus, a button's selected, a text's minWidth and align, a vertical panel inside a row.
+            do
+                local LC, PC, SO, BC, TX = UIP .. ".list.create: ", UIP .. ".panel.create: ", UIP .. ".screen.open: ", UIP .. ".button.", UIP .. ".text: "
+                local lrRow = UI.row.create{ id = "ct.lrrow", place = { list = CT.list } }
+                local lrTx = UI.panel.create{ id = "ct.lrtx", place = { row = lrRow, fill = 1 }, layout = "vertical", style = { background = "none", padding = "none" } }
+                local lrSide = UI.panel.create{ id = "ct.lrdp", place = { screen = CT.W, corner = "top-right" }, layout = "vertical" }
+                local lrMenu = UI.panel.create{ id = "ct.lrmenu", place = { host = "menu", corner = "top-left" } }
+                local lrGone = UI.panel.create{ id = "ct.lrgone", place = { screen = CT.W, corner = "top-right" } }
+                UI.panel.remove(lrGone)
+                local lrBtn = UI.button.create{ id = "ct.lrb", label = "TAB", place = { row = lrRow }, onClick = nop }
+                local function lc(o) o.id = o.id or "ct.lrbad"; o.place = o.place or { screen = CT.W, corner = "top-left" }; o.size = o.size or { w = 100, h = 100 } return f(UI.list.create, o) end
+                local function so(a) return f(UI.screen.open, { id = "CT", close = true, actions = a }) end
+                local function tx(st) return f(UI.text.create, { id = "ct.lrbt", text = "x", place = { screen = CT.W, corner = "top-left" }, style = st }) end
+                ccase("lr-onfocus", "ui.list.create{ onFocus = 1 }", lc({ onFocus = 1 }), E.err(LC .. "onFocus must be a function or nil, got 1"))
+                ccase("lr-side-list", "ui.list.create{ side = <a list> }", lc({ side = CT.list }), E.err(LC .. "side 'ct.list' is a list, not a panel"))
+                ccase("lr-side-num", "ui.list.create{ side = 5 }", lc({ side = 5 }), E.err(LC .. "side must be a panel handle or nil, got 5"))
+                ccase("lr-side-host", "ui.list.create{ side = <a menu panel> } [another host]", lc({ side = lrMenu }), E.err(LC .. "side panel 'ct.lrmenu' is on host 'menu'"))
+                ccase("lr-side-gone", "ui.list.create{ side = <a removed panel> }", lc({ side = lrGone }), E.err(LC .. "side handle 'ct.lrgone' was removed"))
+                ccase("lr-side-inrow", "ui.list.create{ side = <a panel in a row> }", lc({ side = lrTx }), E.err(LC .. "side panel 'ct.lrtx' sits inside row 'ct.lrrow'"))
+                ccase("lr-actions-z", "ui.screen.open{ actions = { z = fn } }", so({ z = nop }), E.err(SO .. "unknown action 'z' (valid: lb, rb, x, y)"))
+                ccase("lr-actions-x1", "ui.screen.open{ actions = { x = 1 } }", so({ x = 1 }), E.err(SO .. "actions.x must be a function, got 1"))
+                ccase("lr-actions-5", "ui.screen.open{ actions = 5 }", so(5), E.err(SO .. "actions must be a table"))
+                ccase("lr-focus-str", "ui.focus('x')", f(UI.focus, "x"), E.err(UIP .. ".focus: expected an element handle, got 'x'"))
+                ccase("lr-focus-forged", "ui.focus({ id = 'ct.cb' }) [forged]", f(UI.focus, { id = "ct.cb" }), E.err(UIP .. ".focus: not an element handle"))
+                ccase("lr-focus-args", "ui.focus(h, 2)", f(UI.focus, lrBtn, 2), E.err(UIP .. ".focus: expected 1 argument (handle), got 2"))
+                ccase("lr-focus-window", "ui.focus(<window handle>)", f(UI.focus, CT.W), E.err(UIP .. ".focus: not an element handle"))
+                ccase("lr-focus-menu", "ui.focus(<a menu panel>) [not on the top window]", f(UI.focus, lrMenu), E.ret("nil, 'not on top window'", function(r) return r[1] == nil and r[2] == "not on top window" end))
+                ccase("lr-focus-text", "ui.focus(<a text>) [not focusable]", f(UI.focus, UI.text.create{ id = "ct.lrt", text = "x", place = { panel = lrTx } }), E.ret("nil, 'not focusable'", function(r) return r[1] == nil and r[2] == "not focusable" end))
+                ccase("lr-selected", "ui.button.create{ selected = 1 }", f(UI.button.create, { id = "ct.lrbad", label = "X", place = { row = lrRow }, onClick = nop, selected = 1 }), E.err(BC .. "create: selected must be a boolean or nil, got 1"))
+                ccase("lr-setsel-num", "ui.button.setSelected(b, 1)", f(UI.button.setSelected, lrBtn, 1), E.err(BC .. "setSelected: selected must be a boolean, got 1"))
+                ccase("lr-setsel-noarg", "ui.button.setSelected(b)", f(UI.button.setSelected, lrBtn), E.err(BC .. "setSelected: expected 2 arguments (handle, selected), got 1"))
+                ccase("lr-setsel-row", "ui.button.setSelected(<a row>, true)", f(UI.button.setSelected, lrRow, true), E.err(BC .. "setSelected: not a button handle"))
+                ccase("lr-minw-neg", "ui.text.create{ style = { minWidth = -1 } }", tx({ minWidth = -1 }), E.err(TX .. "minWidth must be an integer from 0 to 1024, got -1"))
+                ccase("lr-minw-2000", "ui.text.create{ style = { minWidth = 2000 } }", tx({ minWidth = 2000 }), E.err(TX .. "minWidth must be an integer from 0 to 1024, got 2000"))
+                ccase("lr-minw-float", "ui.text.create{ style = { minWidth = 1.5 } }", tx({ minWidth = 1.5 }), E.err(TX .. "minWidth must be an integer from 0 to 1024, got 1.5"))
+                ccase("lr-align-up", "ui.text.create{ style = { align = 'up' } }", tx({ align = "up" }), E.err(TX .. "unknown align 'up' (valid: left, center, right)"))
+                ccase("lr-minw-panel", "ui.panel.create{ style = { minWidth = 5 } }", f(UI.panel.create, { id = "ct.lrbad", place = { screen = CT.W, corner = "top-left" }, style = { minWidth = 5 } }), E.err(UIP .. ".panel: style key minWidth is available on text only"))
+                ccase("lr-rp-button", "ui.button.create{ place = { panel = <a row's panel> } }", f(UI.button.create, { id = "ct.lrbad", label = "X", place = { panel = lrTx }, onClick = nop }), E.err("panel 'ct.lrtx' sits in a row and holds only text and images, not a button"))
+                ccase("lr-rp-row", "ui.row.create{ place = { panel = <a row's panel> } }", f(UI.row.create, { id = "ct.lrbad", place = { panel = lrTx } }), E.err("holds only text and images, not a row"))
+                ccase("lr-rp-horiz", "ui.panel.create{ place = { row = r }, layout = 'horizontal' }", f(UI.panel.create, { id = "ct.lrbad", place = { row = lrRow }, layout = "horizontal" }), E.err(PC .. "a panel inside a row must have layout = 'vertical'"))
+                ccase("lr-rp-list", "ui.panel.create{ place = { list = l } }", f(UI.panel.create, { id = "ct.lrbad", place = { list = CT.list } }), E.err(PC .. "a panel can't go inside a list (only a vertical one inside a row)"))
+                for i = 2, 8 do UI.text.create{ id = "ct.lrf" .. i, text = "f", place = { panel = lrTx } } end
+                ccase("lr-rp-9th", "ui.text.create{ place = { panel = <a row's panel with 8> } }", f(UI.text.create, { id = "ct.lrf9", text = "f", place = { panel = lrTx } }), E.err("already has 8 children (at most 8)"))
+                ccase("lr-ok", "list onFocus + side, a row's panel with text, a tile, a selected tab, actions [control]", function()
+                    local l = UI.list.create{ id = "ct.lrok", place = { screen = CT.W, corner = "top-left" }, size = { w = 200, h = 100 }, onFocus = nop, side = lrSide }
+                    local b = UI.button.create{ id = "ct.lrsel", label = "TAB", place = { screen = CT.W, corner = "top-right" }, onClick = nop, selected = true }
+                    UI.button.setSelected(b, false)
+                    local t = UI.text.create{ id = "ct.lrtile", text = "M", place = { screen = CT.W, corner = "top-right" }, style = { font = "heading", minWidth = 56, align = "center" } }
+                    local w = UI.screen.open{ id = "CT", close = true, actions = { x = nop } }
+                    UI.screen.open{ id = "CT", close = true }
+                    UI.list.remove(l); UI.button.remove(b); UI.text.remove(t)
+                    return w == CT.W
+                end, E.ret("true", function(r) return r[1] == true end))
+                UI.row.remove(lrRow); UI.panel.remove(lrSide); UI.panel.remove(lrMenu)
+            end
             check(true, "CTCASES ran %d cases", CT.cases)
         end)
         step("ct: off-thread", function()
@@ -4855,6 +5016,13 @@ local function buildMenu()
                     off("tb-remove", "textbox.remove", UI.textbox.remove, {})
                     off("tb-isshown", "textbox.isShown", UI.textbox.isShown, {})
                     off("tb-settip", "textbox.setTooltip", UI.textbox.setTooltip, {}, "x")
+                    -- Mod Manager v2 story 9 (UI-18): every new entry point
+                    off("lr-focus", "focus", UI.focus, {})
+                    off("lr-setsel", "button.setSelected", UI.button.setSelected, {}, true)
+                    off("lr-list", "list.create", UI.list.create, { id = "off", onFocus = function() end })
+                    off("lr-open", "screen.open", UI.screen.open, { id = "off", actions = {} })
+                    off("lr-panel", "panel.create", UI.panel.create, { id = "off", layout = "vertical" })
+                    off("lr-text", "text.create", UI.text.create, { id = "off", style = { minWidth = 56 } })
                 end)
                 if not ok then check(false, "CASE menu3.ct-off block threw: %s", firstLine(err)) end
                 done = true
@@ -4866,6 +5034,10 @@ local function buildMenu()
             check(core.has("ui.slider.create") and core.has("ui.choice.range") and core.has("ui.checkbox.create") and core.has("ui.slider.setDefault"),
                 "CTHAS core.has: ui.slider.create, ui.choice.range, ui.checkbox.create, ui.slider.setDefault")
             check(core.has("ui.textbox") and core.has("ui.textbox.create") and core.has("ui.textbox.set"), "CTHAS core.has: ui.textbox, ui.textbox.create, ui.textbox.set")
+            local lr = { "ui.focus", "ui.list.onFocus", "ui.list.side", "ui.screen.actions", "ui.button.selected", "ui.button.setSelected", "ui.text.minWidth", "ui.text.align", "ui.panel.row" }
+            local all = true
+            for _, n in ipairs(lr) do all = all and core.has(n) end
+            check(all, "CTHAS core.has: %s", table.concat(lr, ", "))
         end)
 
         -- ---- the controls as created, read from the live widgets
@@ -5067,6 +5239,7 @@ local function buildMenu()
         end)
     end
     MM.controlSteps()
+    MM.lrSteps()
     -- ---- core story 27 (UI-12): the card, BACK, the "compact" gap and keyboard / gamepad focus, over the third menu.
     -- The kb-* bad-input group (gap values and texts, every hook-noise row, an off-thread nav call, focus with nothing
     -- focusable), then a key walk on window KB (12 rows TOGGLE | name | gear in a 300-high list, a choice and a slider)
@@ -5627,7 +5800,7 @@ local function buildMenu()
             rcase("onreorder-noflag", "ui.list.create{ onReorder = fn }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, onReorder = function() end }),
                 E.err(LC .. "onReorder needs reorderable = true"))
             rcase("list-key", "ui.list.create{ order = 1 }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, order = 1 }),
-                E.err(LC .. "unknown key 'order' (valid: gap, id, onReorder, place, reorderable, size, style)"))
+                E.err(LC .. "unknown key 'order' (valid: gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
             local L = UI.list.create{ id = "ro.x2", place = P, size = { w = 100, h = 60 }, reorderable = true }
             rcase("locked-str", "ui.row.create{ locked = 'no' }", f(UI.row.create, { id = "ro.x3", place = { list = L }, locked = "no" }),
                 E.err(RC .. "locked must be a boolean or nil, got 'no'"))

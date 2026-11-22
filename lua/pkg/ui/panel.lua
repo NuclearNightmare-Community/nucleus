@@ -17,6 +17,10 @@
 -- the box once on the game thread with the same widgets (box panels only append: InsertChildAt isn't reflected,
 -- docs/blueprint-mods.md Q4); an unchanged order makes no UObject call. The order survives every re-attach (UI-4) and
 -- every Journal open (story 13): children are attached in it.
+--
+-- Mod Manager v2 story 9 (0.28.0, UI-18): a panel with layout = "vertical" may sit in a row (place = { row = h, fill =
+-- n }), as one of the row's 16 children: a stack of text and images (at most 8) inside a row. Focus never walks into it.
+-- Every other rule stands: no panel inside a panel or a list, no button, control, row or list inside a row's panel.
 local BASE = (...):gsub("%.ui%.panel$", "")
 local C = require(BASE .. ".ui.common")
 local P = require(BASE .. ".ui.place")
@@ -59,12 +63,26 @@ function PN.create(opts)
     if opts.place ~= nil and opts.place.panel ~= nil then C.fail("%s.panel.create: a panel can't go inside a panel (one level only)", C.UI) end
     local intent = opts.place or { corner = "top-right" }
     local place = P.validate(intent)
-    -- Story 21: nor inside a list or a row (checkJoin raises for every container).
-    if place.panelEl then X._checkJoin(place.panelEl, "panel", "panel.create") end
     local style = X.resolveStyle(opts.style, "panel")
     local layout = validLayout(opts.layout, "panel.create")
     local gap = validGap(opts.gap, "panel.create")
     local el = X._existing(id, "panel", "panel.create")
+    -- Story 21: nor inside a list or a row (checkJoin raises for every container); UI-18: a vertical one inside a row.
+    -- An existing panel is checked with the new layout (its children too), so nothing changes when it is refused.
+    if place.panelEl then
+        if el and place.panelEl == el.panel then
+            -- staying in its row: only the layout rule (the row's child count already holds it)
+            if layout ~= "vertical" then C.fail("%s.panel.create: a panel inside a row must have layout = 'vertical'", C.UI) end
+        elseif el then
+            local cur = el.layout
+            el.layout = layout
+            local ok, err = pcall(X._checkJoin, place.panelEl, "panel", "panel.create", el)
+            el.layout = cur
+            if not ok then error(err, 0) end
+        else
+            X._checkJoin(place.panelEl, "panel", "panel.create", nil, nil, layout)
+        end
+    end
     if X.checkHost then X.checkHost("panel", place.host, "panel.create", el) end
     if el then
         -- Same id: the new style, layout, gap and intent; children, order and visibility unchanged.

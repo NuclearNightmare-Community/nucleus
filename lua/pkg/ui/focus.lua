@@ -91,6 +91,19 @@
 -- the box: it commits, and the commit hook hands focus back to the field 50 ms later (ExecuteInGameThreadWithDelay from
 -- the game thread; the UI tick too) unless the window went, the model moved on or an element of the window holds focus.
 -- Typing and committing move the model to the text box (look, band, focusId) without moving keyboard focus.
+-- Mod Manager v2 story 9 (0.28.0, UI-18):
+-- * onFocus: a list's onFocus(list, row) runs once each time the focused element moves into a different row of that
+--   list, by any route (keys, a hover, core.ui.focus, a click, a window opening or returning; one place: focusEl and the
+--   model following Slate's focus), never for a move within the row and never re-entrantly (a move made inside the
+--   callback is reported after it returns). The list remembers that row (list.focusRowId); a fresh open forgets it.
+-- * side: Right on the last focusable of a row of a list with side = <panel> goes to the panel's first visible focusable
+--   line; Left on the first element of a line inside that panel returns to the list row that last held focus (else
+--   the list's first row). No visible focusable there: nothing moves.
+-- * actions: the window's NavKey (WBP_<Core>Screen: 1 X / FaceButton_Left, 2 Y / FaceButton_Top, 3 Q / LeftShoulder,
+--   4 E / RightShoulder, else 0) runs the window's action (screen.open's actions) through C.callDependent, Handled; left
+--   to the widget while a text box (or anything else in the window that isn't an element) holds keyboard focus, and not
+--   run during a carry or a drag. A key without an action is ignored as before.
+-- * F.focusOn(el): core.ui.focus (screen.lua).
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -115,7 +128,8 @@ local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0
     chips = 0, chipFaults = 0, -- story 39
     holds = 0, taps = 0, pickups = 0, carryMoves = 0, carryEdges = 0, drops = 0, carryCancels = 0, carryRefocus = 0,
     ups = 0, upHooked = false, upOk = false, upTries = 0, -- story 38
-    types = 0, leaves = 0, handBacks = 0 } -- Mod Manager v2 story 4: the text box
+    types = 0, leaves = 0, handBacks = 0, -- Mod Manager v2 story 4: the text box
+    rowFocus = 0, rowFocusThrows = 0, sides = 0, actions = 0, actionThrows = 0, apiFocus = 0 } -- v2 story 9 (UI-18)
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
@@ -475,6 +489,57 @@ local function setRow(rec, el)
 end
 F._setRow = setRow
 
+-- ---------------------------------------------------------------- UI-18: a list's onFocus
+-- The list row an element sits in (a row placed in a list) and that list; nil otherwise.
+local function listRowOf(el)
+    local row = rowOf(el)
+    local list = row and row.panel
+    if list and list.kind == "list" and not list.removed then return row, list end
+    return nil
+end
+F._listRowOf = listRowOf
+-- Lists whose focused row changed and whose onFocus hasn't heard it yet; drained once, never re-entrantly.
+local focusQueue, firing = {}, false
+local function drainFocus()
+    firing = true
+    local guard = 0
+    while #focusQueue > 0 and guard < 64 do
+        guard = guard + 1
+        local list = table.remove(focusQueue, 1)
+        local row = list.focusRowId and C.els[list.focusRowId] or nil
+        if type(list.onFocus) == "function" and not list.removed and row and not row.removed and list.firedRowId ~= row.id then
+            list.firedRowId = row.id
+            S.rowFocus = S.rowFocus + 1
+            local ok, err = C.callDependent(list.onFocus, list.handle, row.handle)
+            if not ok then
+                S.rowFocusThrows = S.rowFocusThrows + 1
+                if not list.warnedFocus then
+                    list.warnedFocus = true
+                    C.log.warn("list '%s' onFocus: %s", list.id, firstLine(err))
+                end
+            end
+        end
+    end
+    focusQueue = {}
+    firing = false
+end
+-- The focus model is on el now: its list's onFocus when it moved into another row of that list.
+local function noteRow(el)
+    local row, list = listRowOf(el)
+    if not row or list.focusRowId == row.id then return end
+    list.focusRowId = row.id
+    if type(list.onFocus) ~= "function" then list.firedRowId = row.id return end
+    focusQueue[#focusQueue + 1] = list
+    if not firing then drainFocus() end
+end
+F._noteRow = noteRow
+-- A fresh open: the window's lists forget their focused row (the first focus there is a move into a row).
+local function forgetRows(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "list" and not el.removed and not el.panel and el.place.host == host then el.focusRowId, el.firedRowId = nil, nil end
+    end
+end
+
 -- Core story 28: the window no longer holds focus (another window covers it, or it closed): its focused element and
 -- row go back to their own look; the model keeps the element (focusId) for the return.
 local windowGone -- core story 38, below
@@ -538,6 +603,7 @@ local function focusEl(rec, el, lines, mode, noScroll)
     rec.focusPos = li and { li = li, ci = ci, owner = lines[li].owner } or rec.focusPos
     if not noScroll then scrollIntoView(el) end
     S.moves = S.moves + 1
+    noteRow(el) -- UI-18: last, so the dependent sees the move done
     return true
 end
 
@@ -582,6 +648,7 @@ local function focusedIn(rec, lines)
                 rec.focusId = e.id
                 local li, ci = F.find(lines, e)
                 rec.focusPos = { li = li, ci = ci, owner = l.owner }
+                noteRow(e) -- UI-18
                 return e
             end
         end
@@ -908,7 +975,10 @@ end
 function F.focusWindow(rec, fresh)
     rememberPointer() -- story 36: a window opening under a still pointer doesn't take the band
     local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
-    if fresh then rec.focusId, rec.focusPos, rec.lookId, rec.lookRowId = nil, nil, nil, nil end
+    if fresh then
+        rec.focusId, rec.focusPos, rec.lookId, rec.lookRowId = nil, nil, nil, nil
+        forgetRows(C.windowHost(rec.id)) -- UI-18: the first focus in a fresh window is a move into a row
+    end
     -- A dependent opens a window, then builds it: until the next UI tick (or the first key or click) focus follows the
     -- window's first element as elements arrive (F.changed).
     rec.openFresh = fresh == true
@@ -1006,13 +1076,69 @@ end
 
 local function validDir(d) return math.type(d) == "integer" and d >= 0 and d <= 5 end
 local function validAct(a) return math.type(a) == "integer" and (a == 0 or a == 1) end
+-- UI-18: the window's NavKey (WBP_<Core>Screen) -> the action's name in screen.open's actions.
+F.KEYS = { "x", "y", "lb", "rb" }
+local function validKey(k) return math.type(k) == "integer" and k >= 1 and k <= 4 end
+
+-- UI-18: the side panel of a list on host (list.create's side): a live, visible panel on the same window, inside nothing.
+local function sideOf(list, host)
+    local p = list.sideId and C.els[list.sideId] or nil
+    if not (p and not p.removed and p.kind == "panel" and not p.panel and p.place.host == host and p.visible) then return nil end
+    return p
+end
+-- Whether el sits inside panel p (directly, or in a row of it).
+local function insidePanel(el, p)
+    local up, n = el.panel, 0
+    while up and n < 3 do
+        if up == p then return true end
+        up, n = up.panel, n + 1
+    end
+    return false
+end
+-- Right on the last focusable of a list row: the side panel's first visible focusable line. Left on the first element
+-- of a side-panel line: back to the list row that last held focus (else the list's first row). nil: no such move.
+local function sideMove(lines, host, el, li, ci, dir)
+    if dir == F.DIR.right then
+        if ci ~= #lines[li].els then return nil end
+        local _, list = listRowOf(el)
+        local side = list and sideOf(list, host)
+        if not side then return nil end
+        for _, l in ipairs(lines) do
+            if insidePanel(l.els[1], side) then return l.els[1] end
+        end
+        return nil
+    end
+    if ci ~= 1 then return nil end
+    for _, list in ipairs(C.order) do
+        if list.kind == "list" and not list.removed and list.visible and not list.panel and list.place.host == host then
+            local side = sideOf(list, host)
+            if side and insidePanel(el, side) then
+                local first = nil
+                for _, l in ipairs(lines) do
+                    local row = l.owner and C.els[l.owner]
+                    if row and row.kind == "row" and row.panel == list then
+                        if row.id == list.focusRowId then return l.els[1] end
+                        first = first or l.els[1]
+                    end
+                end
+                return first
+            end
+        end
+    end
+    return nil
+end
+F._sideMove = sideMove
 
 -- nav(rec, dir, act) -> handled. rec is this mod's open window that received the key.
-function F.nav(rec, dir, act)
+function F.nav(rec, dir, act, key)
     dir = math.tointeger(tonumber(dir) or -1)
     act = math.tointeger(tonumber(act) or -1)
+    key = math.tointeger(tonumber(key) or 0) or 0
     local dOk, aOk = validDir(dir), validAct(act)
-    if not dOk and not aOk then S.ignored = S.ignored + 1 return false end
+    -- UI-18: a window action key (X, Y, LB, RB and their keyboard twins) with an action on this window
+    local actFn = validKey(key) and type(rec.actions) == "table" and rec.actions[F.KEYS[key]] or nil
+    if type(actFn) ~= "function" then actFn = nil end
+    if not dOk and not aOk and not actFn then S.ignored = S.ignored + 1 return false end
     S.navs = S.navs + 1
     if cb.isTop and not cb.isTop(rec) then
         -- A window below the top one holds focus (a stale focus): give it back to the top one.
@@ -1034,6 +1160,17 @@ function F.nav(rec, dir, act)
     local host = C.windowHost(rec.id)
     local lines = F.lines(host, backIdOf(rec))
     local el = focusedIn(rec, lines)
+    if actFn and not dOk and not aOk then
+        -- UI-18: left to the widget while a text box types (or anything else in the window holds keyboard focus)
+        if el == nil or typingIn(lines) then return false end
+        S.actions = S.actions + 1
+        local ok, err = C.callDependent(actFn, rec.handle)
+        if not ok then
+            S.actionThrows = S.actionThrows + 1
+            C.warnOnce("window action " .. rec.id .. " " .. F.KEYS[key], "window '%s' action %s: %s", rec.id, F.KEYS[key], firstLine(err))
+        end
+        return true
+    end
     if el == nil then
         -- Focus is on something else in the window (the slider's number box, a text box's box): the key is its own.
         -- Mod Manager v2 story 4: Escape (B) while typing in a text box leaves the box for its field and keeps the text
@@ -1099,6 +1236,14 @@ function F.nav(rec, dir, act)
     end
     local li, ci = F.find(lines, el)
     if not li then return true end
+    if dir == F.DIR.left or dir == F.DIR.right then
+        local to = sideMove(lines, host, el, li, ci, dir) -- UI-18: a list row and its side panel
+        if to and to ~= el then
+            S.sides = S.sides + 1
+            focusEl(rec, to, lines, false)
+            return true
+        end
+    end
     local nli, nci = F.move(lines, li, ci, dir)
     local to = lines[nli].els[nci]
     if to ~= el or not hasFocus(targetOf(el)) then focusEl(rec, to, lines, false) end
@@ -1120,11 +1265,14 @@ local function navBody(ctx)
     if not live or live:GetAddress() ~= w:GetAddress() then S.ignored = S.ignored + 1 return end -- not its live widget
     local okV, dir, act = pcall(function() return w.NavDir, w.NavAction end)
     if not okV then S.ignored = S.ignored + 1 return end
+    -- UI-18: the action key (0 on a pak older than 0.28.0, which has no NavKey)
+    local okK, key = pcall(function() return w.NavKey end)
+    key = okK and math.tointeger(tonumber(key) or 0) or 0
     -- Story 39: a navigation key is an input of the keys (handled or left to the focused widget); an element the key
     -- moves to gets its look in keys mode at once, and the current look is re-applied after (a key that moves nothing,
     -- at the end of a line, brings the chip back too).
     local changed = false
-    if validDir(math.tointeger(tonumber(dir) or -1)) or validAct(math.tointeger(tonumber(act) or -1)) then
+    if validDir(math.tointeger(tonumber(dir) or -1)) or validAct(math.tointeger(tonumber(act) or -1)) or validKey(key) then
         acceptKey = nil
         changed = mode ~= "keys"
         mode = "keys"
@@ -1133,7 +1281,7 @@ local function navBody(ctx)
         rememberPointer()
     end
     navDepth = navDepth + 1
-    local okN, handled = pcall(F.nav, rec, dir, act)
+    local okN, handled = pcall(F.nav, rec, dir, act, key)
     navDepth = navDepth - 1
     if changed then reapply() end
     if not okN then error(handled, 0) end
@@ -1300,6 +1448,7 @@ local function modelTo(rec, host, el)
     rec.lookId, rec.focusId = el.id, el.id
     rec.focusPos = { li = li, ci = ci, owner = lines[li].owner }
     rec.openFresh = false
+    noteRow(el) -- UI-18
 end
 
 local function typedIn(el)
@@ -1342,6 +1491,37 @@ TB.cb.committed = function(el)
         if not okH then C.warnOnce("textbox hand back", "text box: handing focus back to the field failed: %s", firstLine(errH)) end
     end)
     if not ok then C.warnOnce("textbox hand back schedule", "text box: handing focus back could not be scheduled: %s", firstLine(err)) end
+end
+
+-- ---------------------------------------------------------------- UI-18: core.ui.focus
+-- Focus to el (an element of this mod; a row: its first focusable) on this mod's top open window, with the current
+-- input mode's looks. true, or nil and "not on top window" (not on a window, a window below the top, another mod's window
+-- on top) or "not focusable" (hidden, disabled, not attached, a row without a focusable).
+function F.focusOn(el)
+    local host = C.hostOf(el)
+    if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return nil, "not on top window" end
+    local rec = C.windows[host:sub(8)]
+    local top = cb.top and cb.top()
+    if not (rec and rec.open and top == rec and globalTop(rec)) then return nil, "not on top window" end
+    local lines = F.lines(host, backIdOf(rec))
+    local target = nil
+    if el.kind == "row" then
+        for _, l in ipairs(lines) do if l.owner == el.id then target = l.els[1] break end end
+    elseif F.find(lines, el) then
+        target = el
+    end
+    if not target then return nil, "not focusable" end
+    if carry then cancelCarry(true) end
+    hold = nil
+    rec.openFresh = false
+    local inside = C.inDispatch > 0 and 1 or 0 -- inside a dependent's callback from a hook: cached assets only
+    hookDepth = hookDepth + inside
+    local ok, res = pcall(focusEl, rec, target, lines, false)
+    hookDepth = hookDepth - inside
+    if not ok then error(res, 0) end
+    if not res then return nil, "not focusable" end
+    S.apiFocus = S.apiFocus + 1
+    return true
 end
 
 RO.cb.globalTop = globalTop
