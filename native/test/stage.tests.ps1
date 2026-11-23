@@ -710,10 +710,14 @@ try {
     $dels = DeleteLines
     Ok ((Outcome) -eq 'outcome: ok' -and ($dels | Where-Object { $_ -like "delete`tWhistleMute`t*`tNuclearNightmare\Content\Paks\LogicMods\WhistleMute.pak.disabled" }) -and $dels.Count -eq 3) 'uninstall while paused: the .disabled pak gets its delete line' "$(Shown); deletes: $($dels -join ' / ')"
     $applied = Apply
-    $rec = [IO.File]::ReadAllText((Join-Path $data 'paused.txt'))
     Ok (-not (Test-Path -LiteralPath $pakOff) -and -not (Test-Path -LiteralPath (Join-Path $mods 'WhistleMute')) -and -not [IO.File]::ReadAllText($modsTxt).Contains('WhistleMute') -and
-        $rec -ceq "nucleus-paused`t1`n") 'uninstall while paused applied: files, pak and line gone, the record without it' "helper: $applied; record: $rec"
-    # Install while paused: HudClock staged and applied; its line is 0, the record has it.
+        -not (Test-Path -LiteralPath (Join-Path $data 'paused.txt'))) 'uninstall while paused applied: files, pak and line gone; its last mod gone, paused.txt deleted' "helper: $applied"
+    # Install while paused: paused again (WhistleMute put back on by hand, -Pause, applied), then HudClock staged and
+    # applied; its line is 0, the record has it.
+    Install-Zip 'wm-0.2.1.zip' 'WhistleMute'
+    Run-Exe -Pause 'WhistleMute' -Root $root
+    $applied = Apply
+    Ok ((Test-Path -LiteralPath $pakOff) -and (Test-Path -LiteralPath (Join-Path $data 'paused.txt'))) 'paused again for the install' "helper: $applied"
     Stage $HC, '0.3.0'
     $applied = Apply
     $rec = [IO.File]::ReadAllText((Join-Path $data 'paused.txt'))
