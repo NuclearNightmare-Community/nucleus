@@ -90,6 +90,7 @@ namespace catalog
         std::optional<std::string> description_problem(const json::Value* v);
         std::optional<std::string> categories_problem(const json::Value* v);
         std::optional<std::string> screenshots_problem(const json::Value* v);
+        std::optional<std::string> icon_problem(const json::Value* v); // Test-ModIcon
     } // namespace modid
 
     bool is_semver(std::string_view s);
