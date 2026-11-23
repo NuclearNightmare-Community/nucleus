@@ -45,7 +45,9 @@ return function(X)
         case(P .. "pause-stage-path", nS .. "(\"..\\\\x\")" .. t, f(Sg, "..\\x"), E.err(nS .. ": argument 1 is not a mod name: '..\\x'"))
         case(P .. "pause-stage-empty", nS .. "(\"\")" .. t, f(Sg, ""), E.err(nS .. ": argument 1 is not a mod name: ''"))
         case(P .. "pause-stage-digit", nS .. "(\"1Mod\")" .. t, f(Sg, "1Mod"), E.err(nS .. ": argument 1 is not a mod name: '1Mod'"))
-        case(P .. "pause-stage-nul", nS .. "(\"A<NUL>\")" .. t, f(Sg, "A\0"), E.err(nS .. ": argument 1 is not a mod name: 'A?'"))
+        -- The native reads a string up to its first NUL byte (LuaMadeSimple hands C strings): "<NUL>A" is "", refused;
+        -- core.pause refuses any NUL before the native (pause-wrap-nul).
+        case(P .. "pause-stage-nul", nS .. "(\"<NUL>A\")" .. t, f(Sg, "\0A"), E.err(nS .. ": argument 1 is not a mod name: ''"))
         case(P .. "pause-stage-long", nS .. "(<65 bytes>)" .. t, f(Sg, ("a"):rep(65)), E.err(nS .. ": argument 1 is not a mod name: '" .. ("a"):rep(64) .. "...'"))
         case(P .. "pause-stage-stock", nS .. "(\"Keybinds\")" .. t, f(Sg, "Keybinds"), E.err(nS .. ": argument 1 (Keybinds) is a stock UE4SS mod"))
         case(P .. "pause-stage-core", nS .. "(\"" .. CORE:lower() .. "\")" .. t, f(Sg, CORE:lower()), E.err(nS .. ": argument 1 (" .. CORE:lower() .. ") is never paused"))
@@ -70,6 +72,7 @@ return function(X)
         case(P .. "pause-wrap-257", "core.pause.stage(<257 names>)", function() return pz().stage(many(257)) end, badNames())
         case(P .. "pause-wrap-hole", "core.pause.stage({\"A\", nil, \"C\"})", function() return pz().stage({ "A", nil, "C" }) end, badNames())
         case(P .. "pause-wrap-path", "core.pause.stage({\"..\\\\x\"})", function() return pz().stage({ "..\\x" }) end, badNames())
+        case(P .. "pause-wrap-nul", "core.pause.stage({\"A<NUL>\"})", function() return pz().stage({ "A\0" }) end, badNames())
         case(P .. "pause-wrap-twice", "core.pause.stage({\"A\", \"a\"})", function() return pz().stage({ "A", "a" }) end, badNames())
         case(P .. "pause-wrap-stock", "core.pause.stage({\"Keybinds\"})", function() return pz().stage({ "Keybinds" }) end,
             errReason(nS .. ": argument 1 (Keybinds) is a stock UE4SS mod"))
