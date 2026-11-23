@@ -75,8 +75,10 @@ namespace core_stage::install
         std::vector<std::string> details; // one line each, for the test exe and core's log
     };
 
-    // "applying" (apply.lock held), "interrupted" (a journal without "done"), or "" (stageable now).
+    // "applying" (apply.lock held), "interrupted" (a journal without "done"), "switch-staged" (story 11: a staged
+    // DISABLE MODS / ENABLE MODS, never merged with anything), or "" (stageable now).
     std::string blocked(const Layout& l);
+    std::string blocked_message(const std::string& b);
 
     // The whole stage (above). state_file: story 2's state.json, for download back-off (may be empty). precheck false
     // (the test exe's -NoPrecheck only) skips the applying/interrupted check before the downloads, so the checks made

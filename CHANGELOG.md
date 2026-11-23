@@ -2,6 +2,24 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.34.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: the Mod Manager can turn every mod off for the next start (DISABLE MODS) and put back exactly the same set later (ENABLE MODS). Blueprint mods (paks) are switched too, by core's helper after the game has closed.
+
+### Added
+
+- Mod Manager v2 story 11: pausing mods (feature `pause`, README "Pausing mods"):
+  - Natives `<name>_PauseStage(name, ...)`, `<name>_PauseEnable()` and `<name>_PauseStatus()` (any thread) and `core.pause.stage(names)`, `enable()` and `status()` (never raise).
+  - Switch plans for the apply helper: a `kind<TAB>switch<TAB>pause|enable` line and the operations `modstxt <Name> off`, `rename <pak> <pak>.disabled` (or `enabled.txt`, either way) and `pauserec <sha256> <size>|-`. The pause record `<name>Data/paused.txt` is written or deleted in the same transaction as the files, so a failure rolls the record back too.
+  - Install, update and uninstall while paused: the helper keeps the new files of a paused mod off (a `0` line, `.disabled` names), adds them to the record so ENABLE MODS turns them on, and removes a paused mod's files under their `.disabled` names. `installed.txt` keeps the plain names.
+  - Tests: `native/test/pause.cases.ps1` (in `apply.tests.ps1`; `-OnlyPause`), the catalog test exe's `-Pause`, `-Enable` and `-PauseStatus`, new `stage.tests.ps1` cases, `test/unit/pause_test.lua`, the `pause-*` bad-input cases.
+
+### Changed
+
+- A staged pause or enable refuses installs, updates and uninstalls (`switch-staged`) until the restart; `modstxt` also takes `off`; the plan's pak targets also take a `.disabled` name.
+
 ## [Unreleased] - 0.33.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

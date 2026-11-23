@@ -118,6 +118,8 @@ local want = {
     -- core story 22 (0.11.0): core.net, a module, its functions hand-named; core story 23 (0.12.0): presence, netCompat
     "net", "net.compatible", "net.presence", "net.publish", "net.read", "net.role", "net.unwatch", "net.versionsCompatible", "net.watch",
     "net.watchPresence",
+    -- Mod Manager v2 story 11 (0.34.0): core.pause, a module (stage, enable, status)
+    "pause",
     "ref",
     -- core story 45 (0.20.0): core.restart, a module (mode, start)
     "restart",
@@ -165,7 +167,13 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.33.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.34.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus), sorted")
+-- Mod Manager v2 story 11: a 0.33.0 core's list answers false for pause; this one true.
+do
+    local old = {}
+    for _, n in ipairs(want) do if n ~= "pause" then old[#old + 1] = n end end
+    ok(F.set(old)["pause"] == nil and F.set(declared)["pause"] == true, "0.34.0: pause is a feature, a 0.33.0 core's list has none")
+end
 -- Mod Manager v2 story 12: a 0.32.0 core's list answers false for catalog.icon; this one true.
 do
     local old = {}

@@ -1204,6 +1204,17 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $applyCaseIds) { $badInput += "\[$T\] OK CASE $p\.apply-$id "; $badInput += "\[$T\] OK CASE $p\.off-apply-$id " }
     foreach ($id in 'has', 'wrap-status', 'wrap-start', 'wrap-ack-bad', 'wrap-ack') { $badInput += "\[$T\] OK CASE $p\.apply-$id " }
 }
+# Mod Manager v2 story 11 (core 0.34.0): the pause natives' argument checks and their answers on the dev copy (not paused,
+# nothing staged; a stage of a name that doesn't exist is "nothing to pause"), in both worlds and off the game thread, and
+# the core.pause wrappers (test/SkelTest/Scripts/pause.lua).
+$pauseCaseIds = @('status', 'enable', 'stage', 'stage-none', 'stage-257', 'stage-nil', 'stage-int', 'stage-table', 'stage-second', 'stage-path', 'stage-empty',
+                  'stage-digit', 'stage-nul', 'stage-long', 'stage-stock', 'stage-core', 'stage-mm', 'stage-twice')
+foreach ($b in '1', 'nil', 'str', 'table', 'true', 'two') { $pauseCaseIds += "status-$b"; $pauseCaseIds += "enable-$b" }
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $pauseCaseIds) { $badInput += "\[$T\] OK CASE $p\.pause-$id "; $badInput += "\[$T\] OK CASE $p\.off-pause-$id " }
+    foreach ($id in 'has', 'wrap-status', 'wrap-enable', 'wrap-stage', 'wrap-str', 'wrap-nil', 'wrap-empty', 'wrap-257', 'wrap-hole', 'wrap-path', 'wrap-twice',
+                    'wrap-stock', 'wrap-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
+}
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
 # native and image.status off the game thread. The image scenario runs the same group at menu1.
 $imgCaseIds = @('file-num', 'cache-bool', 'file-cache', 'file-icon', 'bytes-0', 'bytes-big', 'bytes-frac', 'maxpx-4096', 'minpx-0', 'min-above-max',
