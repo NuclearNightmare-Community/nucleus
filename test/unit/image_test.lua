@@ -619,6 +619,11 @@ ok(ms.tex and ms.tex.__asset == "T_Gear" and ms.size[1] == 30, "missing texture:
 ok(mq.tex == nil and mq.size[1] == 30 and mq.tint[4] == 0, "missing texture without a core icon: nothing, same size")
 ok(countLogs("WARN the game texture T_Settings (") == 1 and countLogs("show Nucleus's gear icon instead") == 1, "missing texture: one WARN per texture", countLogs("WARN the game texture T_Settings"))
 ok(countLogs("WARN the game texture T_Question (") == 1, "missing texture: T_Question's own WARN")
+do -- core story 50: status of a missing game texture
+    local st, why = IM.status(C.els["m.q"].handle)
+    ok(st == "failed" and why == "the texture could not be loaded", "missing texture without a core icon: status failed, the texture could not be loaded", tostring(st) .. " " .. tostring(why))
+    ok(IM.status(C.els["m.set"].handle) == "ok", "missing texture with core's fallback icon shown: status ok")
+end
 F.missing[T.GAME.settings], F.missing[T.GAME.question] = nil, nil
 
 -- ---------------------------------------------------------------- dimmed and set
@@ -852,6 +857,9 @@ do
     raises(btn({ icon = { file = "img/ok-64.png" } }), BC .. "icon: file and cache images are available on image only", "story 50 shape: a button's icon can't be a file")
     raises(btn({ icon = { cache = string.rep("a", 64) } }), BC .. "icon: file and cache images are available on image only", "story 50 shape: a button's icon can't be a cache image")
     raises(btn({ icon = { icon = "gear", game = T.GAME.ticked } }), BC .. "icon must have exactly one key, icon or game (got icon and game)", "story 50 shape: a button's icon keeps its 0.8.0 text")
+    raises(btn({ icon = { icon = "gear", maxPx = 64 } }), BC .. "unknown key 'maxPx' in icon (valid: game, icon)", "story 50 shape: a button's icon: a bound is an unknown key (0.8.0 text)")
+    raises(btn({ icon = { icon = "gear", minBytes = 1 } }), BC .. "unknown key 'minBytes' in icon (valid: game, icon)", "story 50 shape: a button's icon: the 0.8.0 unknown-key list")
+    raises(btn({ icon = { maxBytes = 1, file = "a.png" } }), BC .. "unknown key 'maxBytes' in icon (valid: game, icon)", "story 50 shape: a button's icon: a bound with file is still unknown there")
     ok(C.els.bad == nil and C.els.bb == nil and T.ncalls() == n0 and T.FT.count() == 0, "story 50 shape: nothing created, nothing checked")
     local h = IM.create{ id = "s50", place = { list = T.list }, image = { icon = "gear" } }
     raises(function() IM.set(h, { image = { file = "a.png", maxPx = 0 } }) end, "nucleus.ui.image.set: image.maxPx must be an integer from 1 to 2048, got 0", "story 50 shape: set raises too")
@@ -922,6 +930,36 @@ do
     local b3 = IM.create{ id = "badcrc3", place = { list = T.list }, image = { file = "img/bad-crc.png" } }
     ok(T.ncalls() == n1 + 1 and IM.status(b3) == "ok", "story 50 retry: checked again once no element used it")
     IM.remove(b3); IM.remove(j)
+end
+
+-- the native gets the caller's spelling (the cache key is lower case); long paths warn by their full key
+do
+    local h = IM.create{ id = "case50", place = { list = T.list }, image = { file = "Img\\Case-One.PNG" } }
+    local c = T.F50.calls[#T.F50.calls]
+    ok(c.name == "Img/Case-One.PNG", "story 50: the native gets the caller's segments as written, joined with /", c.name)
+    IM.remove(h)
+    local long = "img/" .. string.rep("a", 70)
+    T.F50.results[long .. "1.png"] = "not found"
+    T.F50.results[long .. "2.png"] = "not found"
+    local h1 = IM.create{ id = "long1", place = { list = T.list }, image = { file = long .. "1.png" } }
+    local h2 = IM.create{ id = "long2", place = { list = T.list }, image = { file = long .. "2.png" } }
+    ok(countLogs("WARN image 'long1'") == 1 and countLogs("WARN image 'long2'") == 1, "story 50: two long paths with one 64-character prefix and reason warn once each")
+    IM.remove(h1); IM.remove(h2)
+end
+
+-- the texture's weak handle derefs to nil while an image still uses it: imported again
+do
+    local h = IM.create{ id = "dead50", place = { list = T.list }, image = { file = "img/dead.png" } }
+    local w = T.tagged("dead50")
+    local old = w.tex
+    local oldRef = T.FT.entryOf(C.els.dead50).ref
+    local g0 = T.F50.imports
+    old.__alive = nil
+    IM.create{ id = "dead50", place = { list = T.list }, image = { file = "img/dead.png" }, size = 40 }
+    ok(T.F50.imports == g0 + 1, "story 50 re-import: one more import once the texture is gone", T.F50.imports - g0)
+    ok(w.tex ~= nil and w.tex ~= old and w.tex.__alive == true and IM.status(h) == "ok", "story 50 re-import: a new texture on the widget, status ok")
+    ok(handles[oldRef] == nil, "story 50 re-import: the old handle is freed")
+    IM.remove(h)
 end
 
 -- the engine can't decode it; the cache; no folder; status of other sources

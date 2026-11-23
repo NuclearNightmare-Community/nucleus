@@ -11,7 +11,7 @@
   2097152, 2.5 MiB), bad files (not a PNG, truncated, bad CRC, bad zlib, short data, bad filter, data after the stream,
   data after IEND, unknown critical chunk, IDAT not consecutive, PLTE in grey, palette without PLTE, bad depth), path
   escapes, a folder, a junction, a file symlink (skipped when Windows doesn't permit one), hard links, the cache (ok,
-  upper case, mismatch, not hex, missing) and staging (emptied on the first call, one copy per content, the file cap,
+  upper case, mismatch, not hex, missing) and staging (emptied on the first call, one copy per content, the file and byte caps,
   the staged copy checks again to itself and decodes with System.Drawing).
   Prints ok:/FAIL:/SKIP: lines and exits 1 on any failure. Under NN_CI=1 it skips (the CI has no native build).
 .EXAMPLE
@@ -165,6 +165,11 @@ try {
     # ---------------------------------------------------------------- staging caps (one session)
     $s = Img @('img/ok-64.png', 'img/pal-64.png', 'img/grey-64.png', 'img/ok-64.png') 'ImgMod' @('--max-files', '2')
     Ok ($s.Count -eq 4 -and $s[0] -like 'ok *' -and $s[1] -like 'ok *' -and $s[2] -eq 'fail too many images this session' -and $s[3] -like 'ok *') 'staging: the file cap; a copy already written still works' ($s -join ' | ')
+    # The byte cap: just above one ok-64 canonical copy; a second distinct file passes it.
+    Img @('img/ok-64.png') 'ImgMod' | Out-Null
+    $okCopy = (Get-ChildItem -LiteralPath $images -File | Select-Object -First 1).Length
+    $s = Img @('img/ok-64.png', 'img/pal-64.png', 'img/ok-64.png') 'ImgMod' @('--max-stage-bytes', "$($okCopy + 1)")
+    Ok ($s.Count -eq 3 -and $s[0] -like 'ok *' -and $s[1] -eq 'fail too many images this session' -and $s[2] -like 'ok *') "staging: the byte cap ($($okCopy + 1) bytes); a copy already written still works" ($s -join ' | ')
     $s = Img @('img/ok-64.png', 'img/meta-64.png', 'img/split-64.png') 'ImgMod'
     Ok ($s.Count -eq 3 -and (@($s | ForEach-Object { ($_ -split ' ')[3] } | Select-Object -Unique)).Count -eq 1) 'staging: one copy for the same pixels in one session' ($s -join ' | ')
     Ok (@(Get-ChildItem -LiteralPath $images -File).Count -eq 1) 'staging: the folder holds that one copy' ((Get-ChildItem -LiteralPath $images -File).Name -join ', ')

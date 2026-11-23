@@ -4,6 +4,7 @@
 //                           staging: <root>\<Core>Data\images
 //   --where <folder|:cache> --name <n> (repeatable: one session, in order) --max-bytes --min-px --max-px
 //   --max-files <n>         a lower staging file cap (default 512), to reach "too many images this session"
+//   --max-stage-bytes <n>   a lower staging byte cap (default 64 MiB), likewise
 // Prints one line per name: "ok <w> <h> <staged file name>" or "fail <reason>". Exit 0 when the arguments were usable, 2
 // otherwise.
 #include <cstdio>
@@ -52,6 +53,7 @@ int wmain(int argc, wchar_t** argv)
     std::wstring root, where;
     std::vector<std::string> names;
     long long max_bytes = 262144, min_px = 64, max_px = 512, max_files = static_cast<long long>(core_image::k_stage_files);
+    long long max_stage_bytes = static_cast<long long>(core_image::k_stage_bytes);
     for (int i = 1; i < argc; ++i)
     {
         const std::wstring a = argv[i];
@@ -64,6 +66,7 @@ int wmain(int argc, wchar_t** argv)
         else if (a == L"--min-px") { if (!to_int(v, min_px)) return usage("--min-px"); }
         else if (a == L"--max-px") { if (!to_int(v, max_px)) return usage("--max-px"); }
         else if (a == L"--max-files") { if (!to_int(v, max_files)) return usage("--max-files"); }
+        else if (a == L"--max-stage-bytes") { if (!to_int(v, max_stage_bytes)) return usage("--max-stage-bytes"); }
         else return usage("unknown option");
     }
     if (root.empty() || where.empty() || names.empty()) return usage("--root, --where and --name are required");
@@ -72,7 +75,7 @@ int wmain(int argc, wchar_t** argv)
     const bool cache = where == L":cache";
     if (!cache && !core_image::valid_where(core_image::narrow(where))) return usage("--where is not a folder name");
     const std::wstring data = root + L"\\" + core_image::widen(std::string{CORE_NAME} + "Data");
-    core_image::Stager stager{data + L"\\images", static_cast<size_t>(max_files)};
+    core_image::Stager stager{data + L"\\images", static_cast<size_t>(max_files), static_cast<uint64_t>(max_stage_bytes)};
     for (const auto& n : names)
     {
         core_image::Request req;
