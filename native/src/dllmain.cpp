@@ -7,7 +7,8 @@
 // <Core>_RestartStart, which start the relaunch helper bin/<Core>Restart.exe) and the catalog natives (catalog.cpp, Mod Manager
 // v2 story 2: <Core>_CatalogRefresh, <Core>_CatalogDownload, <Core>_CatalogPoll, run on a background worker; story 5:
 // <Core>_CatalogStage) and the staged-change
-// natives (apply.cpp, Mod Manager v2 story 3: <Core>_ApplyStatus, <Core>_ApplyStart, <Core>_ApplyAck) into every Lua
+// natives (apply.cpp, Mod Manager v2 story 3: <Core>_ApplyStatus, <Core>_ApplyStart, <Core>_ApplyAck) and the image file native (image.cpp, core story 50:
+// <Core>_ImageFile) into every Lua
 // mod's state in on_lua_start, before that mod's main.lua runs. <Core> is CORE_NAME (core_config.hpp, generated from mod.json
 // "name"); nothing here spells the name. Weak handles are FWeakObjectPtr (GUObjectArray index + serial number), so a
 // handle never resolves to an object that took over a freed object's slot or address.
@@ -44,6 +45,7 @@
 #include "catalog.hpp"
 #include "core_shared.hpp"
 #include "core_config.hpp"
+#include "image.hpp"
 #include "intercept.hpp"
 #include "objectives.hpp"
 #include "restart.hpp"
@@ -325,6 +327,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(apply::g_fn_status.c_str(), &apply::l_status);
                 lua.register_function(apply::g_fn_start.c_str(), &apply::l_start);
                 lua.register_function(apply::g_fn_ack.c_str(), &apply::l_ack);
+                lua.register_function(image::g_fn_file.c_str(), &image::l_file); // core story 50
             }
             catch (const std::exception& e)
             {

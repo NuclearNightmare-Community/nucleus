@@ -33,6 +33,9 @@
   put back as it was afterwards. It never builds and never touches the host's game copy or a host game, so it can run
   while someone plays on the host. The log is kept as <scenario>.vm.log and judged with check.ps1 -Target vm. soak
   (timing) is host-only.
+  image (core story 50): in the VM the run also moves the copy's ue4ss\<name>Data aside and installs the stage's (the
+  download-cache fixtures; -DataDirs), and makes the link fixtures inside the VM after publish (test/SkelTest/img/
+  links.ps1 through -AfterPublish: links don't survive the copy); the restore puts <name>Data back.
   controls and controls-restart (core story 44) run in that order: before controls the copy's
   EnhancedInputUserSettings.sav is moved into _userdir\Saved\_nucleus-controls-<stamp>-before\, and after
   controls-restart the run's .sav into _userdir\Saved\_nucleus-controls-<stamp>-after\ (nothing is deleted).
@@ -42,7 +45,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak')]
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 900 s for ui (it travels four times and waits for layout), menu (about 40 requests and three map loads), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -88,8 +91,18 @@ if ($Target -eq 'vm') {
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $vmUserDir = (Get-NNBCopyPaths (Get-NNBSpCopyName $inst)).UserDir
     # A refusal of the guard (the VM copy's mods.txt, in the stage) ends the run before anything is installed there.
+    # Core story 50: the image scenario's <name>Data (cache fixtures) and its links, made in the VM after publish.
+    $imageArgs = @{}
+    if ($Scenario -eq 'image') {
+        $linksSb = [scriptblock]::Create((Get-Content -Raw (Join-Path $here 'test\SkelTest\img\links.ps1')))
+        $coreName = $name
+        $imageArgs = @{ DataDirs = @("$($name)Data"); AfterPublish = {
+            param($copy, $session, $paths)
+            Invoke-NNB -Session $session -ScriptBlock $linksSb -ArgumentList $paths.UE4SS, $coreName | Write-Host
+        } }
+    }
     try {
-        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $name, $testName, "${name}SkelPeer", "${name}SkelNative" -Paks "$name.pak" `
+        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $name, $testName, "${name}SkelPeer", "${name}SkelNative" -Paks "$name.pak" @imageArgs `
             -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm

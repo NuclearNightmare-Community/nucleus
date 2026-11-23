@@ -299,7 +299,9 @@ function C.connect(opts)
             if #missing > 0 then log.error("%s's UI helpers lack %s; those calls are not available.", NAME, table.concat(missing, ", ")) end
             api.ui = ui
             -- The UI helpers run in this mod's state with its logger; until now they refuse every call ("before connect").
-            U.common.bind{ mod = mod, log = log, ref = refm.ref, deref = refm.deref, free = refm.free, micros = clockm.micros }
+            -- Core story 50: folder is the dependent's own Mods/<folder> (its { file = ... } images come only from there).
+            U.common.bind{ mod = mod, log = log, ref = refm.ref, deref = refm.deref, free = refm.free, micros = clockm.micros,
+                folder = netFolder or ownFolder }
             -- One timing summary line when this mod unloads, chained in front of any OnUnload already set.
             pcall(function()
                 local prev = ModRef.OnUnload

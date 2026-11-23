@@ -2685,6 +2685,9 @@ local function removeEl(el, underRemovedPanel)
     if w and not underRemovedPanel then removeWidget(w) end -- a child goes with its panel's widget
     freeRef(el); dropParts(el)
     el.removed, el.attached = true, false
+    -- Core story 50: a kind's own clean-up for a removed element (an image drops its file's use), never raising.
+    local kd = KIND[el.kind]
+    if kd and kd.removed then pcall(kd.removed, el) end
     C.els[el.id] = nil
     for i, e in ipairs(C.order) do if e == el then table.remove(C.order, i) break end end
     C.handleOf[el.handle] = nil

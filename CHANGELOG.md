@@ -6,9 +6,21 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
+For players: mods can show their own pictures (PNG files from their own folder, checked by core before the game sees them), and the Mod Manager can later show mod icons.
+
 ### Added
 
+- Core story 50 (UI-19, CAP-15): images from files (features `ui.image.file`, `ui.image.status`):
+  - `core.ui.image` sources `{ file = <path in the mod's own folder> }` and `{ cache = <sha256> }` (core's download cache, `<name>Data/downloads/<sha256>.png`), each with optional `maxBytes` (1..2097152, default 262144), `minPx` and `maxPx` (1..2048; `maxPx` default 512, `minPx` default `min(64, maxPx)`). Shape errors raise; a file problem shows a placeholder (core's `warning` icon, dimmed, at the image's size), `status` says why and one `WARN` per file and reason is logged. A file image tints and dims like an icon.
+  - `core.ui.image.status(h)`: `"ok"`, `"pending"`, `"none"` or `"failed", reason`.
+  - Native `<Core>_ImageFile(where, name, maxBytes, minPx, maxPx)` (any thread): the path rule, the final path under the folder's (links out refused), no folder or hard-linked file, the size before reading, the cache file's SHA-256, a strict PNG check (miniz inflate to exactly the scanline bytes), and a canonical copy in `<name>Data/images/` (emptied per session, at most 512 files and 64 MiB). Only that copy is imported (`KismetRenderingLibrary:ImportFileAsTexture2D`), never inside a hook. One texture per file and bounds per Lua state, released when no image uses it.
+  - Tests: `native/test/image.tests.ps1` and the test exe `<name>ImageTest.exe` (built by `build.ps1`'s native step, never packaged); `test/SkelTest/img/make.ps1` (generated PNG fixtures, never committed) and `links.ps1`; the `img-*` bad-input group; the `image` scenario (VM).
 - Mod Manager v2 story 10: the catalog verifier checks each version's optional icon (`icon = { url, sha256, size }`: a release URL of a `.png` file, a 64-hex SHA-256 and a size of 1 to 262144 bytes); a bad shape is `invalid-index`, a URL outside the release rule `url-not-allowed`.
+
+### Changed
+
+- `image.create`/`image.set`'s source errors name the new keys: `image must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }`, `image must have exactly one of icon, game, file or cache (got ...)`, `unknown key ... in image (valid: cache, file, game, icon, maxBytes, maxPx, minPx)`. A button's `icon` keeps its 0.8.0 texts and refuses `file` and `cache` (`icon: file and cache images are available on image only`).
+- Removing an element runs its kind's own clean-up (an image drops its file's use), also when its container is removed.
 
 ## [Unreleased] - 0.32.0
 

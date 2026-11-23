@@ -562,10 +562,10 @@ local function img(o) o.id = o.id or "bad"; o.place = o.place or { row = T.row }
 local GAMES = table.concat(theme.gameTextureNames, ", ")
 raises(img({ image = { game = "/Game/Foo.Foo" } }), IC .. "game texture '/Game/Foo.Foo' is not allow-listed (valid: " .. GAMES .. ")", "source: a path not on the list")
 raises(img({ image = { icon = "star" } }), IC .. "unknown icon 'star' (valid: checkbox-off, checkbox-on, gear, lock, restart, scope-both, scope-client, scope-host, scope-host-plus, scope-unknown, warning)", "source: an unknown icon")
-raises(img({ image = { icon = "gear", game = T.GAME.ticked } }), IC .. "image must have exactly one key, icon or game (got icon and game)", "source: two keys")
-raises(img({ image = {} }), IC .. "image must have exactly one key, icon or game (got none)", "source: no key")
-raises(img({ image = "gear" }), IC .. "image must be { icon = <key> } or { game = <path> }, got 'gear'", "source: a string")
-raises(img({ image = { path = "x" } }), IC .. "unknown key 'path' in image (valid: game, icon)", "source: an unknown key")
+raises(img({ image = { icon = "gear", game = T.GAME.ticked } }), IC .. "image must have exactly one of icon, game, file or cache (got icon and game)", "source: two keys")
+raises(img({ image = {} }), IC .. "image must have exactly one of icon, game, file or cache (got none)", "source: no key")
+raises(img({ image = "gear" }), IC .. "image must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }, got 'gear'", "source: a string")
+raises(img({ image = { path = "x" } }), IC .. "unknown key 'path' in image (valid: cache, file, game, icon, maxBytes, maxPx, minPx)", "source: an unknown key")
 do
     local long = "/Game/" .. string.rep("a", 200) .. ".x"
     local okL, e = pcall(img({ image = { game = long } }))
@@ -803,6 +803,232 @@ do
     C.bound = true
 end
 ok(IM.isShown(box), "the image survived the refused calls")
+
+-- ---------------------------------------------------------------- core story 50: images from files (PNG)
+-- A fake <Core>_ImageFile (by name: ok with a size, or a reason) and the engine's ImportFileAsTexture2D.
+T.FT = IM._files
+T.F50 = { calls = {}, imports = 0, results = {}, undecodable = {} }
+function T.F50.native(where, name, maxBytes, minPx, maxPx)
+    T.F50.calls[#T.F50.calls + 1] = { where = where, name = name, maxBytes = maxBytes, minPx = minPx, maxPx = maxPx }
+    local r = T.F50.results[name]
+    if r == nil then return true, "C:/staged/" .. name:gsub("[/\\]", "_"), 64, 64 end
+    if type(r) == "string" then return nil, r end
+    return true, "C:/staged/" .. name:gsub("[/\\]", "_"), r[1], r[2]
+end
+_G.Nucleus_ImageFile = function(...) return T.F50.native(...) end
+obj({ ImportFileAsTexture2D = function(_, world, path)
+    T.F50.imports = T.F50.imports + 1
+    T.F50.world = world
+    if T.F50.undecodable[path] then return INVALID end
+    return obj({ __asset = "file:" .. path, __class = "Texture2D" }, "/Engine/Transient.Texture2D_" .. (F.addr + 0x100))
+end }, "/Script/Engine.Default__KismetRenderingLibrary")
+C.bind{ mod = "TestMod", log = L, ref = ref, deref = deref, free = free, micros = micros, folder = "TestMod" }
+ok(C.folder == "TestMod", "story 50: bind keeps the dependent's folder")
+C.bind{ mod = "TestMod", log = L, ref = ref, deref = deref, free = free, micros = micros, folder = "../x" }
+ok(C.folder == nil, "story 50: a folder that isn't a plain name is not kept")
+C.bind{ mod = "TestMod", log = L, ref = ref, deref = deref, free = free, micros = micros, folder = "TestMod" }
+T.ncalls = function() return #T.F50.calls end
+T.isPlaceholder = function(w) return w and w.tex and w.tex.__asset == "T_Warning" and T.tintIs(w.tint, T.DIM) end
+
+-- shape errors raise, nothing changes, the native is not called
+do
+    local n0 = T.ncalls()
+    raises(img({ image = { file = 5 } }), IC .. "image.file must be a string (a path inside your mod folder), got 5", "story 50 shape: file = 5")
+    raises(img({ image = { cache = true } }), IC .. "image.cache must be a string (64 hex digits), got boolean", "story 50 shape: cache = true")
+    raises(img({ image = { file = "img/ok-64.png", cache = string.rep("a", 64) } }), IC .. "image must have exactly one of icon, game, file or cache (got file and cache)", "story 50 shape: file and cache")
+    raises(img({ image = { file = "img/ok-64.png", icon = "gear" } }), IC .. "image must have exactly one of icon, game, file or cache (got icon and file)", "story 50 shape: file and icon")
+    raises(img({ image = { file = "a.png", maxBytes = 0 } }), IC .. "image.maxBytes must be an integer from 1 to 2097152, got 0", "story 50 shape: maxBytes = 0")
+    raises(img({ image = { file = "a.png", maxBytes = 2097153 } }), IC .. "image.maxBytes must be an integer from 1 to 2097152, got 2097153", "story 50 shape: maxBytes = 2097153")
+    raises(img({ image = { file = "a.png", maxBytes = 1.5 } }), IC .. "image.maxBytes must be an integer from 1 to 2097152, got 1.5", "story 50 shape: maxBytes = 1.5")
+    raises(img({ image = { file = "a.png", maxBytes = "1" } }), IC .. "image.maxBytes must be an integer from 1 to 2097152, got '1'", "story 50 shape: maxBytes a string")
+    raises(img({ image = { file = "a.png", maxPx = 4096 } }), IC .. "image.maxPx must be an integer from 1 to 2048, got 4096", "story 50 shape: maxPx = 4096")
+    raises(img({ image = { file = "a.png", minPx = 0 } }), IC .. "image.minPx must be an integer from 1 to 2048, got 0", "story 50 shape: minPx = 0")
+    raises(img({ image = { file = "a.png", minPx = 100, maxPx = 50 } }), IC .. "image.minPx (100) is above maxPx (50)", "story 50 shape: minPx > maxPx")
+    raises(img({ image = { file = "a.png", minPx = 600 } }), IC .. "image.minPx (600) is above maxPx (512)", "story 50 shape: minPx above the default maxPx")
+    raises(img({ image = { icon = "gear", maxPx = 64 } }), IC .. "image.maxPx goes only with file or cache, not icon", "story 50 shape: maxPx with icon")
+    raises(img({ image = { game = T.GAME.ticked, maxBytes = 64 } }), IC .. "image.maxBytes goes only with file or cache, not game", "story 50 shape: maxBytes with game")
+    raises(img({ image = { minPx = 16 } }), IC .. "image must have exactly one of icon, game, file or cache (got none)", "story 50 shape: bounds alone")
+    raises(img({ image = { file = "a.png", size = 3 } }), IC .. "unknown key 'size' in image (valid: cache, file, game, icon, maxBytes, maxPx, minPx)", "story 50 shape: the unknown-key list")
+    raises(btn({ icon = { file = "img/ok-64.png" } }), BC .. "icon: file and cache images are available on image only", "story 50 shape: a button's icon can't be a file")
+    raises(btn({ icon = { cache = string.rep("a", 64) } }), BC .. "icon: file and cache images are available on image only", "story 50 shape: a button's icon can't be a cache image")
+    raises(btn({ icon = { icon = "gear", game = T.GAME.ticked } }), BC .. "icon must have exactly one key, icon or game (got icon and game)", "story 50 shape: a button's icon keeps its 0.8.0 text")
+    ok(C.els.bad == nil and C.els.bb == nil and T.ncalls() == n0 and T.FT.count() == 0, "story 50 shape: nothing created, nothing checked")
+    local h = IM.create{ id = "s50", place = { list = T.list }, image = { icon = "gear" } }
+    raises(function() IM.set(h, { image = { file = "a.png", maxPx = 0 } }) end, "nucleus.ui.image.set: image.maxPx must be an integer from 1 to 2048, got 0", "story 50 shape: set raises too")
+    ok(T.tagged("s50").tex.__asset == "T_Gear" and T.FT.count() == 0, "story 50 shape: set left the image as it was")
+    IM.remove(h)
+end
+
+-- own icon in a list row, a big picture, a shared file
+do
+    T.r50 = RS.create{ id = "r50", place = { list = T.list } }
+    local g0 = T.F50.imports
+    T.own = IM.create{ id = "own", place = { row = T.r50 }, image = { file = "img/ok-64.png" }, size = 48 }
+    local w = T.tagged("own")
+    local c = T.F50.calls[#T.F50.calls]
+    ok(c and c.where == "TestMod" and c.name == "img/ok-64.png" and c.maxBytes == 262144 and c.minPx == 64 and c.maxPx == 512, "story 50 own icon: the native checks the file in the dependent's folder with the default bounds", c and (c.where .. " " .. c.name))
+    ok(w and w.tex and w.tex.__asset == "file:C:/staged/img_ok-64.png" and w.size[1] == 48 and T.tintIs(w.tint, theme.imageTint), "story 50 own icon: the staged copy's texture, at 48x48, untinted")
+    ok(T.F50.imports == g0 + 1 and T.F50.world == w, "story 50 own icon: one import, the widget as world context")
+    ok(IM.status(T.own) == "ok", "story 50 own icon: status ok")
+    T.own2 = IM.create{ id = "own2", place = { row = T.r50 }, image = { file = "IMG\\ok-64.png" }, size = 32 }
+    ok(T.F50.imports == g0 + 1 and T.tagged("own2").tex == w.tex and T.FT.count() == 1, "story 50 shared: the same file (other case and separator) shares one import and one texture")
+    ok(T.FT.list()[1].users == 2, "story 50 shared: two users")
+    T.wide = IM.create{ id = "wide", place = { screen = T.W, corner = "top-left" }, image = { file = "img/wide-256x128.png", maxPx = 1024 }, size = { 256, 128 } }
+    c = T.F50.calls[#T.F50.calls]
+    ok(c.maxPx == 1024 and c.minPx == 64 and IM.status(T.wide) == "ok", "story 50 big picture: maxPx 1024 passed on, shown")
+    local small = IM.create{ id = "small", place = { list = T.list }, image = { file = "img/small-16.png", maxPx = 32 } }
+    c = T.F50.calls[#T.F50.calls]
+    ok(c.minPx == 32 and c.maxPx == 32, "story 50 bounds: minPx defaults to min(64, maxPx)")
+    IM.remove(small)
+    local dim = IM.create{ id = "dim50", place = { list = T.list }, image = { file = "img/ok-64.png" }, dimmed = true, style = { tint = { r = 1, g = 0, b = 0 } } }
+    ok(T.tintIs(T.tagged("dim50").tint, T.DIM), "story 50: a file image dims like an icon")
+    IM.set(dim, { dimmed = false })
+    ok(T.tintIs(T.tagged("dim50").tint, { r = 1, g = 0, b = 0, a = 1 }), "story 50: a file image tints like an icon")
+    IM.remove(dim)
+end
+
+-- path escapes: the placeholder, failed, one WARN per file and reason, no native call
+do
+    local n0 = T.ncalls()
+    local bad = { "../NucleusSkelPeer/x.png", "img/../img/ok-64.png", "C:\\x\\ok.png", "\\\\srv\\x.png", "/img/ok-64.png", "img/a.png:s",
+        "img/CON.png", "img//a.png", "img/ok.png.", "img/ok.png ", "img/ok.txt", "", string.rep("a", 237) .. ".png", "a/b/c/d/e/f/g/h/i.png", "img/\195\169.png" }
+    for i, p in ipairs(bad) do
+        local h = IM.create{ id = "esc" .. i, place = { list = T.list }, image = { file = p }, size = 20 }
+        local st, why = IM.status(h)
+        ok(T.isPlaceholder(T.tagged("esc" .. i)) and T.tagged("esc" .. i).size[1] == 20, "story 50 escape " .. i .. ": the placeholder at its size", p)
+        ok(st == "failed" and why == "not a relative path inside your mod folder", "story 50 escape " .. i .. ": failed with the reason", tostring(st) .. " " .. tostring(why))
+    end
+    ok(T.ncalls() == n0, "story 50 escapes: the native was never asked")
+    ok(countLogs("WARN image 'esc1': file '../NucleusSkelPeer/x.png' can't be shown (not a relative path inside your mod folder); showing a placeholder") == 1, "story 50 escapes: the WARN text")
+    IM.create{ id = "escB", place = { list = T.list }, image = { file = "../NucleusSkelPeer/x.png" } }
+    ok(countLogs("file '../NucleusSkelPeer/x.png' can't be shown") == 1, "story 50 escapes: one WARN per file and reason (a second element on it adds none)")
+    for i = 1, #bad do IM.remove(C.els["esc" .. i].handle) end
+    IM.remove(C.els.escB.handle)
+    ok(T.FT.count() == 2, "story 50 escapes: their entries are gone after remove (ok-64 and wide are left)", T.FT.count())
+    -- a path the native refuses (a link) and a damaged file
+    T.F50.results["img/junc/x.png"] = "outside its folder (a link?)"
+    T.F50.results["img/bad-crc.png"] = "damaged PNG: bad CRC in IDAT"
+    local j = IM.create{ id = "junc", place = { list = T.list }, image = { file = "img/junc/x.png" } }
+    local b = IM.create{ id = "badcrc", place = { list = T.list }, image = { file = "img/bad-crc.png" } }
+    ok(select(2, IM.status(j)) == "outside its folder (a link?)" and select(2, IM.status(b)) == "damaged PNG: bad CRC in IDAT", "story 50 native refusals: failed with the native's reason")
+    ok(T.isPlaceholder(T.tagged("junc")) and T.isPlaceholder(T.tagged("badcrc")), "story 50 native refusals: the placeholder")
+    ok(countLogs("file 'img/bad-crc.png' can't be shown (damaged PNG: bad CRC in IDAT)") == 1, "story 50 native refusals: one WARN")
+    -- retried only once no element uses it
+    T.F50.results["img/bad-crc.png"] = nil
+    local n1 = T.ncalls()
+    local b2 = IM.create{ id = "badcrc2", place = { list = T.list }, image = { file = "img/bad-crc.png" } }
+    ok(T.ncalls() == n1 and IM.status(b2) == "failed", "story 50 retry: not checked again while an element uses the failed file")
+    IM.remove(b); IM.remove(b2)
+    local b3 = IM.create{ id = "badcrc3", place = { list = T.list }, image = { file = "img/bad-crc.png" } }
+    ok(T.ncalls() == n1 + 1 and IM.status(b3) == "ok", "story 50 retry: checked again once no element used it")
+    IM.remove(b3); IM.remove(j)
+end
+
+-- the engine can't decode it; the cache; no folder; status of other sources
+do
+    T.F50.undecodable["C:/staged/img_odd.png"] = true
+    local h = IM.create{ id = "odd", place = { list = T.list }, image = { file = "img/odd.png" } }
+    local st, why = IM.status(h)
+    ok(st == "failed" and why == "the engine could not decode it" and T.isPlaceholder(T.tagged("odd")), "story 50 decode: a nil import is failed, the placeholder")
+    ok(countLogs("file 'img/odd.png' can't be shown (the engine could not decode it)") == 1, "story 50 decode: one WARN")
+    IM.remove(h)
+    local sha = string.rep("AB", 32)
+    local ch = IM.create{ id = "cache", place = { list = T.list }, image = { cache = sha } }
+    local c = T.F50.calls[#T.F50.calls]
+    ok(c.where == ":cache" and c.name == string.rep("ab", 32) and IM.status(ch) == "ok", "story 50 cache: asked as ':cache' with the lower-case name, shown")
+    local bc = IM.create{ id = "cacheBad", place = { list = T.list }, image = { cache = "abc" } }
+    ok(select(2, IM.status(bc)) == "not a cache name (64 hex digits)" and countLogs("cache 'abc' can't be shown (not a cache name (64 hex digits))") == 1, "story 50 cache: a name that isn't 64 hex digits fails")
+    IM.remove(ch); IM.remove(bc)
+    C.folder = nil
+    local nf = IM.create{ id = "nofolder", place = { list = T.list }, image = { file = "img/x.png" } }
+    ok(select(2, IM.status(nf)) == "your mod folder is unknown", "story 50: no own folder known: failed")
+    IM.remove(nf)
+    C.folder = "TestMod"
+    local sp = IM.create{ id = "sp50", place = { list = T.list }, size = 20 }
+    ok(IM.status(sp) == "none", "story 50 status: a spacer is none")
+    IM.set(sp, { image = { icon = "lock" } })
+    ok(IM.status(sp) == "ok", "story 50 status: an icon is ok")
+    IM.remove(sp)
+    raises(function() IM.status(sp) end, "nucleus.ui.image: handle 'sp50' was removed", "story 50 status: a removed handle")
+    raises(function() IM.status(T.own, 1) end, "nucleus.ui.image.status: expected 1 argument (handle), got 2", "story 50 status: two arguments")
+    raises(function() IM.status(T.r50) end, "nucleus.ui.image.status: not an image handle ('r50' is a row)", "story 50 status: a row handle")
+end
+
+-- inside a hook: checked, not imported; imported on the next UI tick
+do
+    local g0 = T.F50.imports
+    M._inHook = true
+    local h = IM.create{ id = "hook50", place = { list = T.list }, image = { file = "img/hook.png" } }
+    M._inHook = nil
+    ok(T.F50.imports == g0 and T.tagged("hook50").tex == nil and IM.status(h) == "pending", "story 50 hook: no import inside a hook, pending")
+    tick()
+    ok(T.F50.imports == g0 + 1 and T.tagged("hook50").tex.__asset == "file:C:/staged/img_hook.png" and IM.status(h) == "ok", "story 50 hook: imported and shown on the next tick")
+    -- a dependent's callback (core's dispatch) is a hook too
+    C.callDependent(function() IM.set(h, { image = { file = "img/hook2.png" } }) end)
+    ok(T.F50.imports == g0 + 1 and IM.status(h) == "pending", "story 50 hook: a set inside a dependent's callback waits too")
+    tick()
+    ok(IM.status(h) == "ok" and T.FT.count() == 3, "story 50 hook: shown on the next tick; the old file's entry dropped", T.FT.count())
+    IM.remove(h)
+end
+
+-- release: set to another file, false, remove, and removal with a container
+do
+    local n = T.FT.count()
+    local h = IM.create{ id = "rel", place = { list = T.list }, image = { file = "img/a.png" } }
+    ok(T.FT.count() == n + 1, "story 50 release: a new file adds an entry")
+    IM.set(h, { image = { file = "img/b.png" } })
+    ok(T.FT.count() == n + 1, "story 50 release: set to another file drops the old one")
+    IM.set(h, { image = false })
+    ok(T.FT.count() == n and T.tagged("rel").tex == nil, "story 50 release: set image = false drops it")
+    IM.set(h, { image = { file = "img/a.png" } })
+    IM.create{ id = "rel", place = { list = T.list }, image = { icon = "gear" } }
+    ok(T.FT.count() == n, "story 50 release: a same-id create with an icon drops it")
+    IM.remove(h)
+    local row = RS.create{ id = "relrow", place = { list = T.list } }
+    IM.create{ id = "relimg", place = { row = row }, image = { file = "img/c.png" } }
+    ok(T.FT.count() == n + 1, "story 50 release: an image in a row")
+    LS.remove(T.list)
+    ok(T.FT.count() == 1, "story 50 release: removing the list drops every file its rows' images used (the window's wide picture is left)", T.FT.count())
+    T.list = LS.create{ id = "lst", place = { screen = T.W, absolute = { anchor = "center", x = 0, y = 0 } }, size = { 500, 400 } }
+    IM.remove(T.wide)
+end
+
+-- churn: 200 create/set/remove over 3 files, then a collection; the cache empties, the handles are freed
+do
+    local files = { "img/one.png", "img/two.png", "img/three.png" }
+    local refs0 = 0
+    for _ in pairs(handles) do refs0 = refs0 + 1 end
+    local took = {}
+    for i = 1, 200 do
+        local id = "ch" .. (i % 7)
+        local h = IM.create{ id = id, place = { list = T.list }, image = { file = files[i % 3 + 1] } }
+        if i % 3 == 0 then IM.set(h, { image = { file = files[(i + 1) % 3 + 1] } }) end
+        local e = T.FT.entryOf(C.els[id])
+        if e and e.ref then took[e.ref] = true end
+        if i % 5 == 0 then IM.remove(h) end
+    end
+    for i = 0, 6 do if C.els["ch" .. i] then IM.remove(C.els["ch" .. i].handle) end end
+    ok(T.FT.count() == 0, "story 50 churn: the cache is empty", T.FT.count())
+    local live = 0
+    for r in pairs(took) do if handles[r] ~= nil then live = live + 1 end end
+    ok(next(took) ~= nil and live == 0, "story 50 churn: every texture handle taken is freed", live)
+    local refs1 = 0
+    for _ in pairs(handles) do refs1 = refs1 + 1 end
+    ok(refs1 <= refs0, "story 50 churn: no handle left behind", refs1 - refs0)
+end
+IM.remove(T.own); IM.remove(T.own2)
+ok(T.FT.count() == 0, "story 50: every file's entry dropped at the end")
+
+-- off the game thread and before connect
+do
+    local saved = _G.Nucleus_Deref
+    _G.Nucleus_Deref = function() error("Nucleus_Deref refused: called off the game thread") end
+    raises(function() IM.status(box) end, "nucleus.ui.image.status called off the game thread", "off thread: image.status")
+    _G.Nucleus_Deref = saved
+    C.bound = false
+    raises(function() IM.status(box) end, "nucleus.ui: image.status called before connect", "before connect: image.status")
+    C.bound = true
+end
 
 print(string.format("image_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

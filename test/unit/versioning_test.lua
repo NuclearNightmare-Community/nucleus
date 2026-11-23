@@ -133,7 +133,8 @@ local want = {
     -- core story 31 (0.13.0): the game screens as hosts (ui.game by the rule, its first host hand-named)
     "ui.game", "ui.game.createServer",
     "ui.gap.compact", "ui.hud",
-    "ui.image", "ui.image.create", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
+    "ui.image", "ui.image.create", "ui.image.file", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
+    "ui.image.status", -- core story 50 (0.33.0): ui.image.file, ui.image.status
     "ui.journal", "ui.journal.regions", "ui.list",
     -- core story 38 (0.16.0): drag to reorder rows in a list
     "ui.list.onFocus", -- Mod Manager v2 story 9 (0.28.0)
@@ -163,7 +164,14 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.31.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.33.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+-- Core story 50: a 0.32.0 core's list answers false for ui.image.file and ui.image.status; this one true.
+do
+    local old = {}
+    for _, n in ipairs(want) do if n ~= "ui.image.file" and n ~= "ui.image.status" then old[#old + 1] = n end end
+    local o, d = F.set(old), F.set(declared)
+    ok(o["ui.image.file"] == nil and o["ui.image.status"] == nil and d["ui.image.file"] == true and d["ui.image.status"] == true, "0.33.0: core.has('ui.image.file') and core.has('ui.image.status') are true, a 0.32.0 core's false")
+end
 -- Core story 48: a 0.30.0 core's list answers false for fn.enemyTooltip; this one true.
 do
     local old = {}

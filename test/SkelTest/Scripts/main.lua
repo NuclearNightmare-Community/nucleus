@@ -676,6 +676,7 @@ local function offThreadCases(phase)
                 SETS.CT.offThread(P) -- core story 44
                 SETS.CAT.offThread(P) -- Mod Manager v2 story 2
                 SETS.AP.offThread(P) -- Mod Manager v2 story 3
+                SETS.IMG.offThread(P) -- core story 50
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true
@@ -2054,6 +2055,7 @@ local function badInputCases(phase)
     SETS.CT.badInput(phase) -- core story 44
     SETS.CAT.badInput(phase) -- Mod Manager v2 story 2
     SETS.AP.badInput(phase) -- Mod Manager v2 story 3
+    SETS.IMG.cases(phase) -- core story 50
     offThreadCases(phase)
 end
 
@@ -4399,10 +4401,10 @@ local function buildMenu()
             icase("img-src-path", "ui.image.create{ image = { game = '/Game/Foo.Foo' } }", img({ image = { game = "/Game/Foo.Foo" } }), E.err(IMC .. "game texture '/Game/Foo.Foo' is not allow-listed (valid: /Game/Graphics/MainMenu/Textures/checkbox_ticked.checkbox_ticked, "))
             icase("img-src-long", "ui.image.create{ image = { game = <200 characters> } }", img({ image = { game = "/Game/" .. string.rep("a", 200) } }), E.err(IMC .. "game texture '/Game/" .. string.rep("a", 58) .. "'... is not allow-listed"))
             icase("img-src-icon", "ui.image.create{ image = { icon = 'star' } }", img({ image = { icon = "star" } }), E.err(IMC .. "unknown icon 'star' (valid: checkbox-off, checkbox-on, gear, lock, restart, scope-both, scope-client, scope-host, scope-host-plus, scope-unknown, warning)"))
-            icase("img-src-two", "ui.image.create{ image = { icon = 'gear', game = <path> } }", img({ image = { icon = "gear", game = GAME[1][2] } }), E.err(IMC .. "image must have exactly one key, icon or game (got icon and game)"))
-            icase("img-src-empty", "ui.image.create{ image = {} }", img({ image = {} }), E.err(IMC .. "image must have exactly one key, icon or game (got none)"))
-            icase("img-src-str", "ui.image.create{ image = 'gear' }", img({ image = "gear" }), E.err(IMC .. "image must be { icon = <key> } or { game = <path> }, got 'gear'"))
-            icase("img-src-key", "ui.image.create{ image = { path = 'x' } }", img({ image = { path = "x" } }), E.err(IMC .. "unknown key 'path' in image (valid: game, icon)"))
+            icase("img-src-two", "ui.image.create{ image = { icon = 'gear', game = <path> } }", img({ image = { icon = "gear", game = GAME[1][2] } }), E.err(IMC .. "image must have exactly one of icon, game, file or cache (got icon and game)"))
+            icase("img-src-empty", "ui.image.create{ image = {} }", img({ image = {} }), E.err(IMC .. "image must have exactly one of icon, game, file or cache (got none)"))
+            icase("img-src-str", "ui.image.create{ image = 'gear' }", img({ image = "gear" }), E.err(IMC .. "image must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }, got 'gear'"))
+            icase("img-src-key", "ui.image.create{ image = { path = 'x' } }", img({ image = { path = "x" } }), E.err(IMC .. "unknown key 'path' in image (valid: cache, file, game, icon, maxBytes, maxPx, minPx)"))
             local SZ = IMC .. "size must be a number from 4 to 512, or { w, h } with each from 4 to 512 "
             icase("img-size-3", "ui.image.create{ size = 3 }", img({ size = 3 }), E.err(SZ .. "(got 3)"))
             icase("img-size-600", "ui.image.create{ size = { w = 600 } }", img({ size = { w = 600 } }), E.err(SZ .. "(w is 600)"))
@@ -6200,6 +6202,10 @@ SETS.AP = dofile(scriptDir .. "\\apply.lua")({ case = case, E = E, step = step, 
 SETS.CT = dofile(scriptDir .. "\\controls.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, MATCH_MAP = MATCH_MAP, scriptDir = scriptDir })
 
+-- Core story 50: images from files (image.lua): the img-* cases (bad-input and image) and the image scenario.
+SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, after = after, WLL = WLL, scriptDir = scriptDir })
+
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).
 -- At the title screen (role not host) the peer must stay dormant (no onReady; core logs its one CONNECT dormant line);
@@ -6438,6 +6444,8 @@ client.connect{
             SETS.FN.build()
         elseif SCENARIO == "controls" or SCENARIO == "controls-restart" then
             SETS.CT.build(SCENARIO) -- core story 44: mod controls in the game's Controls menu
+        elseif SCENARIO == "image" then
+            SETS.IMG.build() -- core story 50: images from files at the title screen
         elseif SCENARIO == "scope-host" then
             SETS.SCOPE() -- distribution story 14: the host gate on SkelPeer
         elseif SCENARIO == "journal" then

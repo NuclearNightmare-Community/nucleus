@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
@@ -1201,6 +1201,18 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $applyCaseIds) { $badInput += "\[$T\] OK CASE $p\.apply-$id "; $badInput += "\[$T\] OK CASE $p\.off-apply-$id " }
     foreach ($id in 'has', 'wrap-status', 'wrap-start', 'wrap-ack-bad', 'wrap-ack') { $badInput += "\[$T\] OK CASE $p\.apply-$id " }
 }
+# Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
+# native and image.status off the game thread. The image scenario runs the same group at menu1.
+$imgCaseIds = @('file-num', 'cache-bool', 'file-cache', 'file-icon', 'bytes-0', 'bytes-big', 'bytes-frac', 'maxpx-4096', 'minpx-0', 'min-above-max',
+                'maxpx-icon', 'bytes-game', 'unknown', 'none-made', 'btn-file', 'btn-cache', 'nat-none', 'nat-six', 'nat-where-int', 'nat-name-nil',
+                'nat-bytes-float', 'nat-bytes-0', 'nat-bytes-big', 'nat-min-str', 'nat-max-2049', 'nat-min-max', 'nat-where-dots', 'nat-where-slash',
+                'nat-where-empty', 'nat-missing', 'nat-nofolder', 'nat-cache-short', 'nat-cache-path', 'nat-cache-missing', 'status-escape',
+                'status-removed', 'status-two', 'status-text', 'has')
+foreach ($i in 1..10) { $imgCaseIds += "nat-path-$i" }
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $imgCaseIds) { $badInput += "\[$T\] OK CASE $p\.img-$id " }
+    foreach ($id in 'nat-path', 'nat-args', 'status') { $badInput += "\[$T\] OK CASE $p\.off-img-$id " }
+}
 foreach ($id in 'dl-unverified', 'refresh', 'refresh-busy', 'dl-busy', 'wrap-refresh-busy', 'poll-gap', 'poll-done', 'wrap-poll-done', 'dl-after', 'poll-again',
                 'stage-unverified', 'stage-busy', 'stage-after', 'unstage-unverified', 'unstage-busy', 'unstage-after') {
     $badInput += "\[$T\] OK CASE menu1\.cat-$id "
@@ -1278,6 +1290,63 @@ $controlsRestart = $started + @(
 # Core story 31: the create-server screen as a host, one launch written for the VM at 1280x720 (run.ps1 -Scenario
 # createserver -Target vm). END result=PASS already means every check the test made passed; these name the ones the
 # acceptance criteria rest on.
+# Core story 50 (core 0.33.0): images from files at the title screen (image.lua's build). The good images: a Texture2D of
+# the file's size, the box its requested size, status ok; one texture for one file; the bad rows: the placeholder,
+# failed with the reason, one WARN per file and reason (the group's escape image at menu1 shares e1's file and reason, so
+# that line may name either); the cache empty after removal and after 200 cycles; the churn's textures gone after a GC.
+$image = $started + @(
+    "\[$T\] SCENARIO image "
+    "\[$T\] OK IMGFIX cache\.txt names the cache fixtures"
+    "\[$T\] IMGLINKS junc=true .* hard=true"
+    "\[$T\] OK IMGSHARED "
+    "\[$T\] OK IMGIMPORTS 5 imports for 6 images over 5 files"
+    "\[$T\] OK IMGHAS "
+    "\[$T\] OK IMGEMPTY after removing every image the file cache holds 0 entries"
+    "\[$T\] OK IMGCHURN 200 cycles: the file cache holds 0 entries"
+    "\[$T\] OK IMGSTAGED the churn's three files staged as [1-3] canonical copies"
+    "\[$T\] OK IMGGC after a garbage collection 0 of the churn's \d+ textures are still alive"
+    "\[$T\] OK IMGGC the file cache is empty"
+    "!\[$T\] OK IMGBAD .* status ok"
+    "\[$T\] END result=PASS"
+)
+foreach ($id in $imgCaseIds) { $image += "\[$T\] OK CASE menu1\.img-$id " }
+foreach ($id in 'img\.a ok-64', 'img\.b pal-64', 'img\.a2 ok-64 \(shared\)', 'img\.wide wide-256x128', 'img\.cache cache [0-9a-f]{64}', 'img\.small small-16 \(minPx 16\)') {
+    $image += "\[$T\] OK IMGOK $id`: brush Texture2D "
+}
+$rel = 'not a relative path inside your mod folder'
+$imgBad = @(
+    , @('e1', "../$($name)SkelPeer/x.png", $rel)
+    , @('e1b', "../$($name)SkelPeer/x.png", $rel)
+    , @('e2', 'img/../img/ok-64.png', $rel)
+    , @('e3', 'C:\Windows\x.png', $rel)
+    , @('e4', '\\srv\x.png', $rel)
+    , @('e5', '/img/ok-64.png', $rel)
+    , @('e6', 'img/a.png:s', $rel)
+    , @('e7', 'img/CON.png', $rel)
+    , @('e8', 'img//a.png', $rel)
+    , @('l1', 'img/junc/x.png', 'outside its folder (a link?)')
+    , @('l3', 'img/hard.png', 'a file with more than one hard link')
+    , @('b1', 'img/missing.png', 'not found')
+    , @('b2', 'img/not-png.png', 'not a PNG')
+    , @('b3', 'img/truncated.png', 'damaged PNG: truncated (a chunk longer than the file)')
+    , @('b4', 'img/bad-crc.png', 'damaged PNG: bad CRC in IDAT')
+    , @('b5', 'img/bad-zlib.png', 'damaged PNG: bad zlib data')
+    , @('b6', 'img/short-data.png', 'damaged PNG: less image data than its size needs')
+    , @('b7', 'img/bad-filter.png', 'damaged PNG: a scanline has a filter byte above 4')
+    , @('b8', 'img/big-300k.png', 'larger than 262144 bytes')
+    , @('b9', 'img/huge-2_5m.png', 'larger than 2097152 bytes')
+    , @('b10', 'img/px-4096.png', '4096x4096 pixels, outside 64 to 512')
+    , @('b11', 'img/small-16.png', '16x16 pixels, outside 64 to 512')
+)
+foreach ($b in $imgBad) {
+    $image += "\[$T\] OK IMGBAD $($b[0]) $([regex]::Escape($b[1])): placeholder T_Warning "
+    if ($b[0] -ne 'e1b') { $image += "#1|\[$T\] WARN image '[^']+': file '$([regex]::Escape($b[1]))' can't be shown \($([regex]::Escape($b[2]))\); showing a placeholder" }
+}
+# The file symlink needs Windows' permission to make one (soft); the cache name mismatch (the name is generated).
+$image += "?\[$T\] OK IMGBAD l2 img/sym\.png: placeholder T_Warning "
+$image += "\[$T\] OK IMGBAD b12 cache [0-9a-f]+: placeholder T_Warning "
+$image += "#1|\[$T\] WARN image 'img\.b12': cache '[0-9a-f]{64}' can't be shown \(not the file its name says\); showing a placeholder"
+
 $createServer = $started + @(
     "\[$T\] SCENARIO createserver "
     "\[$T\] OK CSSETUP watcher, text and checkbox on host createServer before any key"
@@ -1559,6 +1628,7 @@ $expect = @{
     'intercept' = $intercept
     'controls' = $controls
     'controls-restart' = $controlsRestart
+    'image'     = $image
     'soak'      = $soak
     'manual'    = $manual
     'bad-input' = $badInput
