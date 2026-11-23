@@ -2,6 +2,22 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.35.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For map makers: buildings that count as indoors, so players stop freezing inside them.
+
+### Added
+
+- Core story 52: the map marker kind `BP_Marker_Inside` (`Heated`, a boolean, default true), appended to the frozen layout (`unreal/map-markers.layout` gains its block; every existing line is unchanged). Its box is a translucent 100 uu cube resting on the marker (`Preview_S0`, the engine's `M_SimpleTranslucent`, editor-only), sized by the marker actor's scale: Scale X/Y/Z is the room in metres. On the host, one `BP_Inside_C` (the game's indoor volume) per marker, centred on the box (the marker's location + its up vector x 50 x Scale Z) with the marker's full rotation and actor scale 1. In one call: `NoHeater` = not `Heated`, then `NearbyInside` (the box itself first, then every box it overlaps or touches, with up to 50 uu between them: an oriented-box separating-axis test, symmetric, pairwise), then `Box:SetBoxExtent(50 x scale, true)` last. `OK WIRE inside <marker> heated=<bool> nearby=<n> extent=<x,y,z>` and `OK POS BP_Inside_C ...`. A scale axis that is 0 or less or not finite, a half extent over 25,000 uu, or a `Heated` that isn't a boolean is one `FAIL WIRE inside <marker>: ...; skipped` line. Not replicated (stock boxes are level actors; the host runs the overlaps for every pawn).
+  - The `map_setup` unit cases: the box's centre and extent, every bad size, the links (touching, a 40 and a 60 uu gap, rotated boxes, bounds that overlap while the boxes don't, pairwise only), the write order, a bad `Heated`, a refused `SetBoxExtent`, the BeginPlay deferral, the missing class, a client.
+
+### Changed
+
+- The `ORDER game state BeginPlay` line's section list names `inside` too; the preload loads 15 game classes.
+- `build.ps1`'s blueprint step expects 17 map files (16 markers and `E_MarkerItem`); the pack guard also refuses a cooked marker that names `EngineDebugMaterials`.
+
 ## [Unreleased] - 0.34.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

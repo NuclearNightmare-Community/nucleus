@@ -47,6 +47,13 @@
 -- Helicopter_BP_Showcase_Landing_C, made to replicate so the game state's UpdateHeliVis(Heli) multicast resolves on
 -- clients (the game pans to the one nearest player 0, 5 s after the match start). On a client, lever-only areas get their
 -- Area Name like intel areas (M.leverGroups replays the host's checks).
+-- Core story 52: Inside, the game's indoor volume (BP_Inside_C: while a pawn overlaps its Box, the host sets the
+-- character's IsInInside, or InsideEnoughToStopFreezing when NoHeater, and the cold stops). The marker's box is a 100 uu
+-- cube resting on its origin, sized by the marker actor's scale. The host spawns one BP_Inside_C per valid marker at the
+-- box's centre with the marker's full rotation and actor scale 1, then, in this order: NoHeater = not Heated,
+-- NearbyInside (the box itself first, then every box it overlaps or touches within M.INSIDE_GAP: M.insideLinks), and
+-- Box:SetBoxExtent(half extent, true) last, so a pawn already standing there gets the right flags. Not replicated
+-- (stock boxes are level actors; their overlaps run on the host for every pawn).
 local BASE = (...):gsub("%.map%.setup$", "")
 local V = require(BASE .. ".version")
 local REF = require(BASE .. ".ref")
@@ -73,9 +80,11 @@ M.GAME = {
     classified = { "/Game/Models/lever/Lever_Classified", "Lever_Classified_C" },
     door = { "/Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice", "DoorOffice_C" },
     showcase = { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
+    -- core story 52
+    inside = { "/Game/Gameplay/FrostbiteSystem/BP_Inside", "BP_Inside_C" },
 }
 M.GAME_ORDER = { "service", "Painkillers", "Flashlight", "manager", "intel", "radio", "generator", "lever", "spawner", "waypoint", "sky",
-    "classified", "door", "showcase" }
+    "classified", "door", "showcase", "inside" }
 -- E_MarkerItem (core's golden layout, add-only): value -> GAME key.
 M.ITEM = { [0] = "Painkillers", [1] = "Flashlight" }
 -- GameStartService_C's ten start arrays; all ten must be filled.
@@ -84,7 +93,11 @@ M.STARTS = { "BaseCampStarts", "ResearchCenterStarts", "AirportStarts", "Slaught
 M.CORRECTIVE = "Corrective"
 M.MIN_STARTS = 20
 -- Caps on what a level may hold (every marker value is checked before use; map-setup.md "bad-input cases").
-M.LIMIT = { markers = 256, starts = 1024, equipment = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64 }
+M.LIMIT = { markers = 256, starts = 1024, equipment = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
+    insideExtent = 25000 } -- core story 52: an Inside box's half extent per axis, uu (the stock maximum is about 14,261)
+-- Core story 52: Inside boxes this close (uu) or closer are linked through NearbyInside (overlapping, touching, or a
+-- wall up to this thick between them).
+M.INSIDE_GAP = 50
 -- Position check tolerance: the float round trip of a spawn transform.
 M.EPS = 0.01
 
@@ -342,6 +355,76 @@ function M.areaFor(d, idArea)
     return area
 end
 
+-- ---------------------------------------------------------------- core story 52: Inside boxes (pure)
+local function finite(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+local function finiteVec(v) return type(v) == "table" and finite(v.X) and finite(v.Y) and finite(v.Z) end
+local function dot3(a, b) return a.X * b.X + a.Y * b.Y + a.Z * b.Z end
+local function cross3(a, b) return { X = a.Y * b.Z - a.Z * b.Y, Y = a.Z * b.X - a.X * b.Z, Z = a.X * b.Y - a.Y * b.X } end
+local function numText(v)
+    if type(v) ~= "number" then return type(v) end
+    if v ~= v then return "nan" end -- not the C library's spelling ("-nan(ind)" on Windows)
+    return string.format("%g", v)
+end
+-- An Inside marker's box: loc (its location), scale (GetActorScale3D) and axes { forward, right, up } (its unit
+-- vectors), each { X, Y, Z }. The marker's box is a 100 uu cube resting on its origin, so the half extent is
+-- 50 * |scale| per axis and the centre is loc + up * 50 * scale.Z. Returns { c, h, ax }, or nil and why: a scale axis
+-- <= 0 or not finite, a half extent over M.LIMIT.insideExtent, an unreadable location or rotation.
+function M.insideBox(loc, scale, axes)
+    if type(scale) ~= "table" then return nil, "scale unreadable" end
+    for _, k in ipairs({ "X", "Y", "Z" }) do
+        local v = scale[k]
+        if not finite(v) or v <= 0 then return nil, string.format("scale %s=%s (each axis must be a number over 0)", k, numText(v)) end
+    end
+    local h = { X = 50 * math.abs(scale.X), Y = 50 * math.abs(scale.Y), Z = 50 * math.abs(scale.Z) }
+    for _, k in ipairs({ "X", "Y", "Z" }) do
+        if h[k] > M.LIMIT.insideExtent then return nil, string.format("half extent %s=%g uu, cap %d", k, h[k], M.LIMIT.insideExtent) end
+    end
+    if not finiteVec(loc) then return nil, "location unreadable" end
+    if type(axes) ~= "table" or not (finiteVec(axes[1]) and finiteVec(axes[2]) and finiteVec(axes[3])) then return nil, "rotation unreadable" end
+    local up = axes[3]
+    return { c = { X = loc.X + up.X * h.Z, Y = loc.Y + up.Y * h.Z, Z = loc.Z + up.Z * h.Z }, h = h, ax = { axes[1], axes[2], axes[3] } }
+end
+-- Whether two Inside boxes (M.insideBox) intersect once a's half extents grow by gap: the separating-axis test for
+-- oriented boxes (the 3 + 3 face normals and the 9 edge cross products; a near-zero cross product, from parallel
+-- edges, is skipped). Touching counts (a small tolerance for the float round trip).
+function M.insideTouch(a, b, gap)
+    local ha = { a.h.X + gap, a.h.Y + gap, a.h.Z + gap }
+    local hb = { b.h.X, b.h.Y, b.h.Z }
+    local t = { X = b.c.X - a.c.X, Y = b.c.Y - a.c.Y, Z = b.c.Z - a.c.Z }
+    local axes = { a.ax[1], a.ax[2], a.ax[3], b.ax[1], b.ax[2], b.ax[3] }
+    for i = 1, 3 do for j = 1, 3 do axes[#axes + 1] = cross3(a.ax[i], b.ax[j]) end end
+    for _, l in ipairs(axes) do
+        local len = math.sqrt(dot3(l, l))
+        if len > 1e-6 then
+            local n = { X = l.X / len, Y = l.Y / len, Z = l.Z / len }
+            local ra, rb = 0, 0
+            for i = 1, 3 do
+                ra = ra + ha[i] * math.abs(dot3(a.ax[i], n))
+                rb = rb + hb[i] * math.abs(dot3(b.ax[i], n))
+            end
+            if math.abs(dot3(t, n)) > ra + rb + 1e-3 then return false end
+        end
+    end
+    return true
+end
+-- Each box's NearbyInside as indexes into boxes: itself first (as every stock tagged box), then the boxes it links with
+-- (M.insideTouch with gap, default M.INSIDE_GAP) in list order. Pairwise and symmetric: each pair is tested once and
+-- the answer goes to both; no transitive closure.
+function M.insideLinks(boxes, gap)
+    gap = gap or M.INSIDE_GAP
+    local out = {}
+    for i = 1, #boxes do out[i] = { i } end
+    for i = 1, #boxes do
+        for j = i + 1, #boxes do
+            if M.insideTouch(boxes[i], boxes[j], gap) then
+                out[i][#out[i] + 1] = j
+                out[j][#out[j] + 1] = i
+            end
+        end
+    end
+    return out
+end
+
 -- Yaw difference in degrees, normalized to [-180, 180).
 function M.yawDiff(a, b)
     local d = (a - b) % 360
@@ -503,9 +586,10 @@ local function kindOf(a)
     return k
 end
 
--- Spawns cls at the marker's own transform (or at its location with rotation r0); nil (and one FAIL line) when it fails.
-local function spawnAt(world, cls, m, what, r0)
-    local at, r = xyz(m:K2_GetActorLocation()), r0 or rot(m:K2_GetActorRotation())
+-- Spawns cls at the marker's own transform (or with rotation r0, and core story 52: at location at0, when given); nil
+-- (and one FAIL line) when it fails.
+local function spawnAt(world, cls, m, what, r0, at0)
+    local at, r = at0 or xyz(m:K2_GetActorLocation()), r0 or rot(m:K2_GetActorRotation())
     local okS, a = pcall(function() return world:SpawnActor(cls, at, r) end)
     if not okS or not alive(a) then
         fail("WIRE %s marker=%s: spawn at %s failed (%s)", what, fname(m), vec(at), okS and "no actor" or firstLine(a))
@@ -595,7 +679,7 @@ end
 -- section whose 4th element is "loadmap" runs in the LoadMap phase only: the BeginPlay phase skips it without deferring.
 local SECTIONS = {} -- { name, keys, fn [, "loadmap"] }
 local KIND_SECTION = { Item = "items", Intel = "intel", Computer = "computer", Lever = "lever", EnemySpawner = "spawner", EnemyWaypoint = "waypoints", Generator = "generator",
-    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase" }
+    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase", Inside = "inside" }
 
 SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     local list, over = {}, false
@@ -886,6 +970,57 @@ SECTIONS[#SECTIONS + 1] = { "showcase", { "showcase" }, function(world, cls)
             else fail("WIRE showcase %s marker=%s at %s: bReplicates=%s", M.GAME.showcase[2], fname(m), vec(at), tostring(rep2)) end
             posCheck(h, at, r, M.GAME.showcase[2], m)
         end
+    end
+end }
+
+-- Core story 52: the indoor volumes (BP_Inside_C), host only, never made to replicate. All in this one call, in this
+-- order: spawn every valid Inside at its box's centre (the marker's full rotation, actor scale 1), set every NoHeater,
+-- set every NearbyInside, then every Box:SetBoxExtent(half extent, true) last (it updates overlaps, so a pawn already
+-- standing there gets the right flags). Then the readback: one OK|FAIL WIRE and one POS line per box.
+local function extText(v) return string.format("%.0f,%.0f,%.0f", v.X, v.Y, v.Z) end
+SECTIONS[#SECTIONS + 1] = { "inside", { "inside" }, function(world, cls)
+    local list = {}
+    for _, m in ipairs(markersOf("Inside", W.world)) do
+        local heated = try(function() return m.Heated end)
+        local box, why = M.insideBox(try(function() return xyz(m:K2_GetActorLocation()) end), try(function() return xyz(m:GetActorScale3D()) end),
+            try(function() return { xyz(m:GetActorForwardVector()), xyz(m:GetActorRightVector()), xyz(m:GetActorUpVector()) } end))
+        if type(heated) ~= "boolean" then fail("WIRE inside %s: Heated is %s, not a boolean; skipped", fname(m), quote(heated == nil and "unreadable" or type(heated)))
+        elseif not box then fail("WIRE inside %s: bad size (%s); skipped", fname(m), why)
+        else
+            local r = rot(m:K2_GetActorRotation())
+            local a, at = spawnAt(world, cls.inside, m, M.GAME.inside[2], r, box.c)
+            if a then
+                W.spawned[pathOf(m)] = pathOf(a)
+                list[#list + 1] = { m = m, a = a, at = at, r = r, box = box, heated = heated }
+            end
+        end
+    end
+    for _, e in ipairs(list) do pcall(function() e.a.NoHeater = not e.heated end) end
+    local boxes = {}
+    for i, e in ipairs(list) do boxes[i] = e.box end
+    local links = M.insideLinks(boxes)
+    for i, e in ipairs(list) do
+        local objs = {}
+        for _, j in ipairs(links[i]) do objs[#objs + 1] = list[j].a end
+        e.want = #objs
+        e.nearby = setArray(e.a, "NearbyInside", objs)
+    end
+    for _, e in ipairs(list) do
+        local h = e.box.h
+        e.okE, e.errE = pcall(function() e.a.Box:SetBoxExtent({ X = h.X, Y = h.Y, Z = h.Z }, true) end)
+    end
+    for _, e in ipairs(list) do
+        local noHeater = try(function() return e.a.NoHeater end)
+        local got = try(function() return xyz(e.a.Box.BoxExtent) end)
+        local h = e.box.h
+        local extOk = e.okE and type(got) == "table" and finiteVec(got) and math.abs(got.X - h.X) <= M.EPS and math.abs(got.Y - h.Y) <= M.EPS and math.abs(got.Z - h.Z) <= M.EPS
+        if noHeater == not e.heated and e.nearby == e.want and extOk then
+            ok("WIRE inside %s heated=%s nearby=%d extent=%s", fname(e.m), tostring(e.heated), e.nearby, extText(got))
+        else
+            fail("WIRE inside %s %s: NoHeater=%s (want %s) nearby=%s (want %d) extent=%s (want %s)%s", fname(e.m), M.GAME.inside[2], tostring(noHeater), tostring(not e.heated),
+                tostring(e.nearby), e.want, finiteVec(got) and extText(got) or "unreadable", extText(h), e.okE and "" or (" SetBoxExtent: " .. firstLine(e.errE)))
+        end
+        posCheck(e.a, e.at, e.r, M.GAME.inside[2], e.m)
     end
 end }
 
