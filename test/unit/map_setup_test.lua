@@ -105,6 +105,7 @@ local GAMECLASSES = {
     { "/Game/Models/lever/Lever_Classified", "Lever_Classified_C" },
     { "/Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice", "DoorOffice_C" },
     { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
+    { "/Game/Gameplay/FrostbiteSystem/BP_Inside", "BP_Inside_C" },
 }
 local unloadable = {}  -- class name -> true: GetAsset fails
 local getAssets = 0
@@ -123,7 +124,7 @@ local function dropClass(name) local full = SHORT[name] if full and objects[full
 newObj("/Game/Mods/Nucleus/Map/BP_Marker_Start.BP_Marker_Start_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 newObj("/Game/FirstPerson/Blueprints/BP_FirstPersonGameState.BP_FirstPersonGameState_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 for _, k in ipairs({ "Start", "Item", "Intel", "Computer", "Generator", "Lever", "EnemySpawner", "EnemyWaypoint", "Landing", "Map", "Location", "Sky",
-    "ClassifiedLever", "Door", "ShowcaseHelicopter" }) do
+    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside" }) do
     defClass("/Game/Mods/Nucleus/Map/BP_Marker_" .. k, "BP_Marker_" .. k .. "_C")
 end
 defClass("/Script/Engine.PlayerStart", "PlayerStart")
@@ -150,6 +151,8 @@ local spawnRefuse = nil
 -- and the game's own grounding (Ground UDS Actor moves a fresh sky to a trace hit + 90 Z: groundDz, and groundDx for a
 -- sky that ends off its marker in X)
 local SKY = { calls = 0, throwWrite = false, readOffset = 0, failSpawn = false, groundDz = 0, groundDx = 0 }
+-- core story 52: the Inside boxes' writes in order, SetReplicates calls on them, a SetBoxExtent that throws
+local INSIDE = { events = {}, setReplicates = 0, throwExtent = false }
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
     IsStandalone = function() return NET.standalone end,
@@ -179,6 +182,29 @@ local function newWorld(path)
         -- the lever, the classified lever and the showcase helicopter don't replicate as spawned (V8.2.3 class defaults)
         a.bReplicates = name ~= "Lever_Actor_C" and name ~= "Lever_Classified_C" and name ~= "Helicopter_BP_Showcase_Landing_C"
         if name == "DoorOffice_C" then a["Locked?"] = false end
+        -- core story 52: BP_Inside_C doesn't replicate (level actors); its Box (default extent 32) and the order of the
+        -- writes the setup makes (INSIDE.events: "noheater|nearby|extent <actor>")
+        if name == "BP_Inside_C" then
+            a.bReplicates = false
+            a.__meta.SetReplicates = function() INSIDE.setReplicates = INSIDE.setReplicates + 1 end
+            local an = a.__meta.GetFName():ToString()
+            local box = { BoxExtent = { X = 32, Y = 32, Z = 32 } }
+            function box.SetBoxExtent(self, v, update)
+                INSIDE.events[#INSIDE.events + 1] = "extent " .. an
+                if INSIDE.throwExtent then error("SetBoxExtent refused (test)", 0) end
+                self.BoxExtent = { X = v.X, Y = v.Y, Z = v.Z }
+                self.updated = update
+            end
+            a.Box = box
+            a.NoHeater = false
+            local mt = getmetatable(a)
+            local nidx = mt.__newindex
+            mt.__newindex = function(t, k, v)
+                if k == "NoHeater" then INSIDE.events[#INSIDE.events + 1] = "noheater " .. an end
+                if k == "NearbyInside" then INSIDE.events[#INSIDE.events + 1] = "nearby " .. an end
+                nidx(t, k, v)
+            end
+        end
         if name == "Ultra_Dynamic_Sky_C" then
             local tod = 600
             a["Animate Time of Day"], a["Time Speed"] = false, 0.0
@@ -517,7 +543,7 @@ local intelBefore
 load(w2, s2, { beforeLoadMap = function() intelBefore = count('^OK WIRE intel ') end })
 ok(intelBefore == 0, "deferred: no intel at BeginPlay")
 ok(count("deferred until the map has loaded %(classes not in memory%): intel") == 1, "deferred: logged")
-ok(count("^ORDER .*present=true spawned before it: computer,door,generator,items,lever,service,showcase,spawner,waypoints") == 1, "deferred: ORDER names what was there first")
+ok(count("^ORDER .*present=true spawned before it: computer,door,generator,inside,items,lever,service,showcase,spawner,waypoints") == 1, "deferred: ORDER names what was there first")
 ok(count('^OK WIRE intel BP_CM_V4_C ') == 2 and count("^FAIL") == 0, "deferred: intel spawned in the LoadMap post-hook")
 
 -- the generator waits for a deferred kind it lists
@@ -1147,7 +1173,7 @@ do
     unloadable.Ultra_Dynamic_Sky_C = nil
     ok(okL and count("^FAIL WIRE sky: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky%.Ultra_Dynamic_Sky_C did not load") == 1 and count("^FAIL") == 1, "sky class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1, "sky class missing: no sky, the rest wired")
-    ok(count("MAPSETUP preload: 13 of 14 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
+    ok(count("MAPSETUP preload: 14 of 15 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
 end
 
 -- a client and a standalone game: no sky
@@ -1594,6 +1620,223 @@ do
     ok(looks == 0, "client relay: done once the three areas are set", looks)
     ok(ofClass(w, "Lever_Classified_C") == 0 and count("WIRE") == 0, "client relay: nothing spawned")
     MS.stop()
+    NET.server, NET.standalone = true, false
+end
+
+-- ================================================================ core story 52: Inside (BP_Inside_C, the game's indoor volume)
+NET.server, NET.standalone = true, false
+-- UE's rotator to unit axes (FRotationMatrix rows: forward, right, up), degrees.
+local function axesOf(r)
+    local p, y, rl = math.rad(r.Pitch), math.rad(r.Yaw), math.rad(r.Roll)
+    local sp, cp, sy, cy, sr, cr = math.sin(p), math.cos(p), math.sin(y), math.cos(y), math.sin(rl), math.cos(rl)
+    return { X = cp * cy, Y = cp * sy, Z = sp }, { X = sr * sp * cy - cr * sy, Y = sr * sp * sy + cr * cy, Z = -sr * cp },
+        { X = -(cr * sp * cy + sr * sy), Y = cy * sr - cr * sp * sy, Z = cr * cp }
+end
+-- An Inside marker: at { x, y, z }, scale { x, y, z }, rotation { Pitch, Yaw, Roll } (default 0), Heated (default true;
+-- pass opts.heated = "nil" for an unset value).
+local function insideMarker(w, name, at, scale, r, heated)
+    local h = heated
+    if h == nil then h = true elseif h == "nil" then h = nil end
+    local m = marker(w, "Inside", name, at, 0, { Heated = h })
+    local rr = r or { Pitch = 0, Yaw = 0, Roll = 0 }
+    local f, rt, u = axesOf(rr)
+    m.__meta.K2_GetActorRotation = function() return { Pitch = rr.Pitch, Yaw = rr.Yaw, Roll = rr.Roll } end
+    m.__meta.GetActorScale3D = function() return { X = scale[1], Y = scale[2], Z = scale[3] } end
+    m.__meta.GetActorForwardVector = function() return f end
+    m.__meta.GetActorRightVector = function() return rt end
+    m.__meta.GetActorUpVector = function() return u end
+    return m
+end
+-- The kit's demo: a heated box, a cold one and a pair sharing the face Y = 3000 (all scale (8, 8, 3), base at Z 0).
+local function insideLevel(path, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    insideMarker(w, "DM_InsideHeated", { -4800, 2000, 0 }, { 8, 8, 3 })
+    insideMarker(w, "DM_InsideCold", { -4800, 4000, 0 }, { 8, 8, 3 }, nil, false)
+    insideMarker(w, "DM_InsidePairA", { -3200, 2600, 0 }, { 8, 8, 3 })
+    insideMarker(w, "DM_InsidePairB", { -3200, 3400, 0 }, { 8, 8, 3 })
+    if opts.extra then opts.extra(w) end
+    return w, s
+end
+local function near(a, b) return math.abs(a - b) < 1e-6 end
+local function idx(list) return table.concat(list, ",") end
+
+-- pure: the box (centre, half extent) and the bad sizes
+do
+    local X, Y, Z = axesOf({ Pitch = 0, Yaw = 0, Roll = 0 })
+    local b, why = MS.insideBox({ X = 100, Y = 200, Z = 0 }, { X = 8, Y = 8, Z = 3 }, { X, Y, Z })
+    ok(b and near(b.c.X, 100) and near(b.c.Y, 200) and near(b.c.Z, 150) and b.h.X == 400 and b.h.Y == 400 and b.h.Z == 150, "inside box: (8,8,3) at Z 0 -> centre 150 up, extent (400,400,150)", why)
+    -- pitched 90 degrees: the box's up is world -X... its centre moves along the marker's up vector, not world Z
+    local f, r, u = axesOf({ Pitch = 90, Yaw = 0, Roll = 0 })
+    b = MS.insideBox({ X = 0, Y = 0, Z = 0 }, { X = 2, Y = 4, Z = 6 }, { f, r, u })
+    ok(b and near(b.c.X, -300) and math.abs(b.c.Y) < 1e-6 and math.abs(b.c.Z) < 1e-6 and b.h.X == 100 and b.h.Y == 200 and b.h.Z == 300, "inside box: centre along the marker's up vector (pitch 90)", b and (b.c.X .. "," .. b.c.Z))
+    ok(MS.insideBox({ X = 0, Y = 0, Z = 0 }, { X = 500, Y = 1, Z = 1 }, { X, Y, Z }) ~= nil, "inside box: half extent 25000 is the cap, allowed")
+    for _, c in ipairs({
+        { { X = 0, Y = 8, Z = 3 }, "scale X=0 (each axis must be a number over 0)" },
+        { { X = 8, Y = -1, Z = 3 }, "scale Y=-1 (each axis must be a number over 0)" },
+        { { X = 8, Y = 8, Z = 0 / 0 }, "scale Z=nan (each axis must be a number over 0)" },
+        { { X = math.huge, Y = 8, Z = 3 }, "scale X=inf (each axis must be a number over 0)" },
+        { { X = 8, Y = 8 }, "scale Z=nil (each axis must be a number over 0)" },
+        { { X = 8, Y = 500.5, Z = 3 }, "half extent Y=25025 uu, cap 25000" },
+        { nil, "scale unreadable" },
+    }) do
+        local got, w2 = MS.insideBox({ X = 0, Y = 0, Z = 0 }, c[1], { X, Y, Z })
+        ok(got == nil and w2 == c[2], "inside box: refused " .. c[2], w2)
+    end
+    local got, w3 = MS.insideBox(nil, { X = 1, Y = 1, Z = 1 }, { X, Y, Z })
+    ok(got == nil and w3 == "location unreadable", "inside box: no location", w3)
+    got, w3 = MS.insideBox({ X = 0, Y = 0, Z = 0 }, { X = 1, Y = 1, Z = 1 }, nil)
+    ok(got == nil and w3 == "rotation unreadable", "inside box: no rotation", w3)
+end
+
+-- pure: the links (SAT, the gap, symmetric, self first, pairwise)
+do
+    local function B(x, y, z, sx, sy, sz, yaw, pitch)
+        local f, r, u = axesOf({ Pitch = pitch or 0, Yaw = yaw or 0, Roll = 0 })
+        return (MS.insideBox({ X = x, Y = y, Z = z }, { X = sx, Y = sy, Z = sz }, { f, r, u }))
+    end
+    -- the demo pair: Y 2200..3000 and 3000..3800 share the face Y = 3000
+    local l = MS.insideLinks({ B(-3200, 2600, 0, 8, 8, 3), B(-3200, 3400, 0, 8, 8, 3) })
+    ok(idx(l[1]) == "1,2" and idx(l[2]) == "2,1", "links: a touching pair lists [self, other] both ways", idx(l[1]) .. " / " .. idx(l[2]))
+    -- faces 40 uu apart (linked) and 60 uu apart (not)
+    l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2), B(240, 0, 0, 2, 2, 2) })
+    ok(idx(l[1]) == "1,2" and idx(l[2]) == "2,1", "links: a 40 uu gap is linked")
+    l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2), B(260, 0, 0, 2, 2, 2) })
+    ok(idx(l[1]) == "1" and idx(l[2]) == "2", "links: a 60 uu gap is not")
+    -- exactly 50 uu apart: linked (touching after the inflation)
+    l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2), B(250, 0, 0, 2, 2, 2) })
+    ok(idx(l[1]) == "1,2", "links: exactly 50 uu is linked")
+    -- overlapping
+    l = MS.insideLinks({ B(0, 0, 0, 4, 4, 4), B(100, 100, 0, 4, 4, 4) })
+    ok(idx(l[1]) == "1,2" and idx(l[2]) == "2,1", "links: overlapping boxes")
+    -- one above the other (the upper one's base on the lower one's top): linked
+    l = MS.insideLinks({ B(0, 0, 0, 4, 4, 3), B(0, 0, 300, 4, 4, 3) })
+    ok(idx(l[1]) == "1,2", "links: stacked boxes touch")
+    -- yaw 45: two 200 uu cubes whose corners overlap (centres 270 apart on the diagonal's axis: corner reach 141 each)
+    l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2, 45), B(270, 0, 0, 2, 2, 2, 45) }, 0)
+    ok(idx(l[1]) == "1,2", "links: rotated boxes whose corners overlap (gap 0)")
+    -- not AABB: their axis-aligned bounds (half 141) overlap at 300 apart diagonally... a yaw-45 box and an aligned one
+    -- whose bounds overlap but whose shapes are 60+ uu apart along the diagonal face
+    local a, b = B(0, 0, 0, 2, 2, 2, 45), B(200, 200, 0, 2, 2, 2, 0)
+    l = MS.insideLinks({ a, b }, 0)
+    ok(idx(l[1]) == "1", "links: bounds overlap, the shapes don't (SAT, not AABB)")
+    -- symmetric whichever box is inflated, and pairwise only: A-B and B-C linked, A-C not
+    l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2), B(200, 0, 0, 2, 2, 2), B(400, 0, 0, 2, 2, 2) })
+    ok(idx(l[1]) == "1,2" and idx(l[2]) == "2,1,3" and idx(l[3]) == "3,2", "links: pairwise, no transitive closure, in list order", idx(l[1]) .. " / " .. idx(l[2]) .. " / " .. idx(l[3]))
+    l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2, 30), B(230, 40, 0, 1, 3, 2, 70) })
+    local l2 = MS.insideLinks({ B(230, 40, 0, 1, 3, 2, 70), B(0, 0, 0, 2, 2, 2, 30) })
+    ok(#l[1] == #l2[2] and #l[2] == #l2[1], "links: the same answer in either order")
+    ok(#MS.insideLinks({}) == 0, "links: no boxes")
+end
+
+-- the demo's four boxes: spawned at their centres, NoHeater, NearbyInside self first, the extents last, OK lines
+do
+    local wp = "/Game/Mods/DemoMap/Maps/L_Inside.L_Inside"
+    local w, s = insideLevel(wp)
+    INSIDE.events, INSIDE.setReplicates = {}, 0
+    spawnedCount = 0
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "inside: no Lua error escapes", errL)
+    ok(count("^FAIL") == 0, "inside: no FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count("^OK WIRE inside DM_InsideHeated heated=true nearby=1 extent=400,400,150$") == 1, "inside: the heated box", table.concat(lines("inside"), " | "))
+    ok(count("^OK WIRE inside DM_InsideCold heated=false nearby=1 extent=400,400,150$") == 1, "inside: the cold box")
+    ok(count("^OK WIRE inside DM_InsidePairA heated=true nearby=2 extent=400,400,150$") == 1 and count("^OK WIRE inside DM_InsidePairB heated=true nearby=2 extent=400,400,150$") == 1, "inside: the pair, nearby=2 each")
+    for _, n in ipairs({ "DM_InsideHeated", "DM_InsideCold", "DM_InsidePairA", "DM_InsidePairB" }) do
+        ok(count("^OK POS BP_Inside_C marker=" .. n .. " distance=0%.000 yaw=0%.000$") == 1, "inside: OK POS " .. n)
+    end
+    local heated, cold, pa, pb = spawnedOf(w, "DM_InsideHeated"), spawnedOf(w, "DM_InsideCold"), spawnedOf(w, "DM_InsidePairA"), spawnedOf(w, "DM_InsidePairB")
+    ok(heated and cold and pa and pb, "inside: W.spawned holds all four")
+    local hl = heated and heated:K2_GetActorLocation()
+    ok(hl and hl.X == -4800 and hl.Y == 2000 and hl.Z == 150, "inside: centred 150 uu up", hl and (hl.X .. "," .. hl.Y .. "," .. hl.Z))
+    ok(heated and heated.NoHeater == false and cold and cold.NoHeater == true, "inside: NoHeater = not Heated")
+    ok(heated and heated.NearbyInside:GetArrayNum() == 1 and heated.NearbyInside[1] == heated, "inside: a lone box lists itself")
+    ok(pa and pb and pa.NearbyInside[1] == pa and pa.NearbyInside[2] == pb and pb.NearbyInside[1] == pb and pb.NearbyInside[2] == pa, "inside: the pair, self first, symmetric")
+    ok(heated and heated.Box.BoxExtent.X == 400 and heated.Box.BoxExtent.Z == 150 and heated.Box.updated == true, "inside: SetBoxExtent(extent, true)")
+    -- the order: every NoHeater, then every NearbyInside, then every SetBoxExtent
+    local firstExtent, lastOther = math.huge, 0
+    for i, e in ipairs(INSIDE.events) do
+        if e:find("^extent") then firstExtent = math.min(firstExtent, i) else lastOther = i end
+    end
+    ok(#INSIDE.events == 12 and lastOther < firstExtent and INSIDE.events[1]:find("^noheater") and INSIDE.events[5]:find("^nearby"), "inside: NoHeater, NearbyInside, then SetBoxExtent", table.concat(INSIDE.events, " | "))
+    ok(INSIDE.setReplicates == 0 and heated and heated.bReplicates == false, "inside: not made to replicate")
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "inside: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,service,showcase,spawner,waypoints") == 1, "inside: ORDER lists the inside section", table.concat(lines("^ORDER"), " | "))
+    ok(MS.signal() == "done " .. wp, "inside: signal done", MS.signal())
+end
+
+-- a rotated box (yaw 45, pitch 10): spawned at the centre along its up vector with the marker's rotation
+do
+    local w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_InsideRot.L_InsideRot")
+    insideMarker(w, "DM_InsideTilted", { 1000, 1000, 0 }, { 4, 6, 2 }, { Pitch = 10, Yaw = 45, Roll = 5 })
+    load(w, s)
+    local a = spawnedOf(w, "DM_InsideTilted")
+    local _, _, u = axesOf({ Pitch = 10, Yaw = 45, Roll = 5 })
+    local at = a and a:K2_GetActorLocation()
+    local r = a and a:K2_GetActorRotation()
+    ok(at and near(at.X, 1000 + u.X * 100) and near(at.Y, 1000 + u.Y * 100) and near(at.Z, u.Z * 100), "inside rotated: centre along the up vector")
+    ok(r and r.Pitch == 10 and r.Yaw == 45 and r.Roll == 5, "inside rotated: the marker's full rotation")
+    ok(count("^OK WIRE inside DM_InsideTilted heated=true nearby=1 extent=200,300,100$") == 1 and count("^OK POS BP_Inside_C marker=DM_InsideTilted distance=0%.000 yaw=0%.000$") == 1, "inside rotated: OK WIRE and POS", table.concat(lines("Tilted"), " | "))
+end
+
+-- bad sizes and a bad Heated: that marker skipped; the others still spawn and link
+for i, c in ipairs({
+    { "zero scale", { 0, 8, 3 }, true, "^FAIL WIRE inside DM_InsideBad: bad size %(scale X=0 %(each axis must be a number over 0%)%); skipped$" },
+    { "negative scale", { 8, 8, -1 }, true, "^FAIL WIRE inside DM_InsideBad: bad size %(scale Z=%-1 %(each axis must be a number over 0%)%); skipped$" },
+    { "NaN scale", { 8, 0 / 0, 3 }, true, "^FAIL WIRE inside DM_InsideBad: bad size %(scale Y=nan %(each axis must be a number over 0%)%); skipped$" },
+    { "oversized", { 501, 8, 3 }, true, "^FAIL WIRE inside DM_InsideBad: bad size %(half extent X=25050 uu, cap 25000%); skipped$" },
+    { "Heated a number", { 8, 8, 3 }, 1, "^FAIL WIRE inside DM_InsideBad: Heated is number, not a boolean; skipped$" },
+    { "Heated unset", { 8, 8, 3 }, "nil", "^FAIL WIRE inside DM_InsideBad: Heated is unreadable, not a boolean; skipped$" },
+}) do
+    local wp = "/Game/Mods/DemoMap/Maps/L_InsideBad" .. i .. ".L_InsideBad" .. i
+    -- the bad box overlaps the pair, so a spawned one would change their nearby count
+    local w, s = insideLevel(wp, { extra = function(lw) insideMarker(lw, "DM_InsideBad", { -3200, 3000, 0 }, c[2], nil, c[3]) end })
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "inside " .. c[1] .. ": no Lua error escapes", errL)
+    ok(count(c[4]) == 1 and count("^FAIL") == 1, "inside " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(spawnedOf(w, "DM_InsideBad") == nil and ofClass(w, "BP_Inside_C") == 4, "inside " .. c[1] .. ": skipped, the four others spawned", ofClass(w, "BP_Inside_C"))
+    ok(count("^OK WIRE inside DM_InsidePairA heated=true nearby=2 ") == 1 and count("^OK WIRE inside DM_InsideHeated heated=true nearby=1 ") == 1, "inside " .. c[1] .. ": the others linked as before")
+    restWired("inside " .. c[1])
+    ok(MS.signal() == "failed 1 " .. wp, "inside " .. c[1] .. ": signal failed 1", MS.signal())
+end
+
+-- SetBoxExtent throws: that box's FAIL line names it; the rest stays wired
+do
+    INSIDE.throwExtent = true
+    local w, s = insideLevel("/Game/Mods/DemoMap/Maps/L_InsideExtent.L_InsideExtent")
+    local okL, errL = pcall(load, w, s)
+    INSIDE.throwExtent = false
+    ok(okL, "inside extent refused: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE inside DM_InsideHeated BP_Inside_C: NoHeater=false %(want false%) nearby=1 %(want 1%) extent=32,32,32 %(want 400,400,150%) SetBoxExtent: SetBoxExtent refused %(test%)$") == 1
+        and count("^FAIL WIRE inside ") == 4 and count("^FAIL") == 4, "inside extent refused: a FAIL line per box", table.concat(lines("^FAIL"), " | "))
+    restWired("inside extent refused")
+end
+
+-- the class: not in memory at BeginPlay (deferred, wired after the map load); missing for good (only inside fails)
+do
+    local w, s = insideLevel("/Game/Mods/DemoMap/Maps/L_InsideDefer.L_InsideDefer")
+    dropClass("BP_Inside_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("^OK WIRE inside ") end })
+    ok(before == 0 and count("deferred until the map has loaded %(classes not in memory%): inside") == 1, "inside deferred: waits at BeginPlay", table.concat(lines("MAPSETUP"), " | "))
+    ok(count("^FAIL") == 0 and count("^OK WIRE inside ") == 4 and count("^OK POS BP_Inside_C ") == 4, "inside deferred: wired after the map load", table.concat(lines("^FAIL"), " | "))
+end
+do
+    dropClass("BP_Inside_C") unloadable.BP_Inside_C = true
+    local w, s = insideLevel("/Game/Mods/DemoMap/Maps/L_InsideClass.L_InsideClass")
+    local okL, errL = pcall(load, w, s)
+    unloadable.BP_Inside_C = nil
+    ok(okL, "inside class missing: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE inside: class /Game/Gameplay/FrostbiteSystem/BP_Inside%.BP_Inside_C did not load %(not found%); nothing of it spawned$") == 1 and count("^FAIL") == 1, "inside class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "BP_Inside_C") == 0 and count('^OK WIRE intel BP_CM_V4_C ') == 2, "inside class missing: none spawned, intel wired")
+    restWired("inside class missing")
+end
+
+-- a client spawns no box
+do
+    NET.server, NET.standalone = false, false
+    local w, s = insideLevel("/Game/Mods/DemoMap/Maps/L_InsideClient.L_InsideClient")
+    load(w, s)
+    ok(ofClass(w, "BP_Inside_C") == 0 and count("WIRE inside") == 0, "inside client: nothing spawned")
     NET.server, NET.standalone = true, false
 end
 

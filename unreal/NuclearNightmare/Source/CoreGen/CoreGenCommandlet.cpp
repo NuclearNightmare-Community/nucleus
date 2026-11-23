@@ -2935,14 +2935,20 @@ namespace
 	constexpr int32 NumSkeletalSlots = 2;
 	const TCHAR* BoxMeshPath = TEXT("/Engine/BasicShapes/Cube.Cube");
 	const TCHAR* BoxMaterialPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
+	/**
+	 * Core story 52: Inside's box is a room, so it is see-through. An engine material whose blend mode is Translucent and
+	 * that renders without parameters (its one vector parameter, Color, has a default). Editor-only like every slot: the
+	 * cook strips it, so it is never shipped.
+	 */
+	const TCHAR* TranslucentBoxMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent");
 
 	/**
-	 * The fifteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
-	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky.
+	 * The sixteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
+	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside.
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
-		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter") };
+		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter"), TEXT("Inside") };
 
 	/** E_MarkerItem's values, in order (the byte value is the index). Only ever appended; the map service maps each to the game's item class. */
 	const TCHAR* const MarkerItems[] = { TEXT("Painkillers"), TEXT("Flashlight") };
@@ -2999,6 +3005,8 @@ namespace
 		/** Set in the level by the author (instance-editable). False: runtime-only (not editable, transient). */
 		bool bEditable = true;
 		double Min = 0, Max = 0; // ClampMin/ClampMax when Min < Max
+		/** A boolean setting whose class default is true (set on the CDO after compile, so the golden layout shows it). */
+		bool bDefaultTrue = false;
 	};
 
 	struct FMarkerKind
@@ -3010,6 +3018,8 @@ namespace
 		const TCHAR* Icon = nullptr;
 		TArray<FMarkerVar> Vars;
 		bool bBeginPlay = false;
+		/** Preview_S0's material; null: BoxMaterialPath (core story 52: Inside's is translucent). */
+		const TCHAR* BoxMaterial = nullptr;
 	};
 
 	/** No collision, no navigation effect, no shadow, editor-only: the cook strips it, so no cooked marker names its mesh. */
@@ -3050,7 +3060,7 @@ namespace
 	/**
 	 * /Game/Mods/<Core>/Map/BP_Marker_<Kind>: an Actor with DefaultSceneRoot, then Preview_S0..S7 (StaticMeshComponent) and
 	 * Preview_K0..K1 (SkeletalMeshComponent), all editor-only and empty except Preview_S0's box on kinds with a visible
-	 * mesh, then an editor-only billboard Icon (every kind, so all fifteen share one component list). Then the kind's
+	 * mesh, then an editor-only billboard Icon (every kind, so all sixteen share one component list). Then the kind's
 	 * instance-editable settings. No logic: only Start has an (empty) enabled ReceiveBeginPlay, which the map service hooks.
 	 */
 	UBlueprint* BuildMarker(const FString& MapDir, const FMarkerKind& K)
@@ -3066,8 +3076,10 @@ namespace
 			if (I == 0 && !K.Box.IsZero())
 			{
 				UStaticMesh* Box = LoadObject<UStaticMesh>(nullptr, BoxMeshPath);
-				UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, BoxMaterialPath);
-				checkf(Box && Mat, TEXT("Engine basic shapes missing (%s)"), BoxMeshPath);
+				const TCHAR* MatPath = K.BoxMaterial ? K.BoxMaterial : BoxMaterialPath;
+				UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, MatPath);
+				checkf(Box && Mat, TEXT("Engine basic shapes or box material missing (%s, %s)"), BoxMeshPath, MatPath);
+				if (K.BoxMaterial) checkf(Mat->GetBlendMode() == BLEND_Translucent, TEXT("%s is not translucent"), MatPath);
 				C->SetStaticMesh(Box);
 				C->SetMaterial(0, Mat);
 				// The cube is 100 uu, centred: scale it to the box and rest it on the marker's origin.
@@ -3111,6 +3123,16 @@ namespace
 		}
 		if (!Compile(BP)) return nullptr;
 		UClass* C = BP->GeneratedClass;
+		// Core story 52: boolean defaults on the class default object (the CDO isn't initialized, so through the property,
+		// as for NetCore's bReplicates). An unset placed marker then reads true.
+		for (const FMarkerVar& V : K.Vars)
+		{
+			if (!V.bDefaultTrue) continue;
+			FBoolProperty* P = FindFProperty<FBoolProperty>(C, FName(V.Name));
+			checkf(P, TEXT("%s: %s is not a boolean"), *Name, V.Name);
+			P->SetPropertyValue_InContainer(C->GetDefaultObject(), true);
+			UE_LOG(LogCoreGen, Display, TEXT("MARKER %s default %s=%d"), *Name, V.Name, P->GetPropertyValue_InContainer(C->GetDefaultObject()) ? 1 : 0);
+		}
 		const bool bOwnBegin = C->FindFunctionByName(TEXT("ReceiveBeginPlay"), EIncludeSuperFlag::ExcludeSuper) != nullptr;
 		if (bOwnBegin != K.bBeginPlay)
 		{
@@ -3127,7 +3149,7 @@ namespace
 		return Save(BP) ? BP : nullptr;
 	}
 
-	/** The fifteen markers and E_MarkerItem under /Game/Mods/<Core>/Map/ (the settings' types follow the demo's BP_DM_*Marker). */
+	/** The sixteen markers and E_MarkerItem under /Game/Mods/<Core>/Map/ (the settings' types follow the demo's BP_DM_*Marker). */
 	bool BuildMarkers(const FString& Dir)
 	{
 		const FString MapDir = Dir / TEXT("Map");
@@ -3166,6 +3188,10 @@ namespace
 			// The parked helicopter the game pans the camera to at the match start (Helicopter_BP_Showcase_Landing_C); invisible
 			// until then, so an icon kind.
 			{ TEXT("ShowcaseHelicopter"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_SceneCaptureIcon.S_SceneCaptureIcon"), {} },
+			// Core story 52. An indoor volume (BP_Inside_C): the box is a 100 uu cube resting on the marker, sized by the actor's
+			// scale (Scale X/Y/Z = the room in metres). Heated (default true) is the game's NoHeater inverted.
+			{ TEXT("Inside"), FVector(100, 100, 100), TEXT("/Engine/EditorResources/S_Emitter.S_Emitter"), { { TEXT("Heated"), BoolT(), true, 0.0, 0.0, true } }, false,
+				TranslucentBoxMaterialPath },
 		};
 		check(Kinds.Num() == UE_ARRAY_COUNT(MarkerKinds));
 		for (int32 I = 0; I < Kinds.Num(); ++I)

@@ -20,14 +20,18 @@ set_target_properties(CoreMonocypherMT PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThr
 # unmodified miniz.c with its archive, stdio, time and zlib-name parts compiled out.
 set(MINIZ_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/miniz-3.0.2)
 set(MINIZ_DEFS MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_ARCHIVE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
+# Core story 52: NDEBUG for miniz.c only, so its assert()s are compiled out: each embedded the build folder's path
+# (__FILE__, with the Windows user name) in main.dll, and the map kit's zip guard refuses a base pack carrying it.
 add_library(CoreMiniz STATIC ${MINIZ_DIR}/miniz.c)
 target_include_directories(CoreMiniz PUBLIC ${MINIZ_DIR})
 target_compile_definitions(CoreMiniz PUBLIC ${MINIZ_DEFS})
+target_compile_definitions(CoreMiniz PRIVATE NDEBUG)
 target_compile_options(CoreMiniz PRIVATE /O2 /W3)
 set_target_properties(CoreMiniz PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 add_library(CoreMinizMT STATIC ${MINIZ_DIR}/miniz.c)
 target_include_directories(CoreMinizMT PUBLIC ${MINIZ_DIR})
 target_compile_definitions(CoreMinizMT PUBLIC ${MINIZ_DEFS})
+target_compile_definitions(CoreMinizMT PRIVATE NDEBUG)
 target_compile_options(CoreMinizMT PRIVATE /O2 /W3)
 set_target_properties(CoreMinizMT PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # The catalog's code (JSON, minisign, the verify.ps1 port, fetching), shared by core's DLL and the test exe.

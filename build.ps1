@@ -16,22 +16,22 @@
                -DisableRemediation; exit 2, a threat, refuses the build; build/logs/defender.txt records each result).
     blueprint  UE 5.6 (-Engine): compile the editor-only generator, run -run=CoreGen -CoreName=<name>, cook,
                repak pack --version V11 (uncompressed) /Game/Mods/<name>/ as <name>.pak.
-               Map markers (map service story 4): CoreGen also writes /Game/Mods/<name>/Map/ (the fifteen
+               Map markers (map service story 4): CoreGen also writes /Game/Mods/<name>/Map/ (the sixteen
                BP_Marker_<Kind> and E_MarkerItem) and their layout (-Layout=build/logs/layout-generated.txt): per
                marker its components, its properties in order with their types, its functions, and the enum's
                entries. That layout must equal the committed golden file unreal/map-markers.layout line for line: the
                layout is frozen (cooked levels store a placed marker's values by position), so any difference fails.
                Author template (-Template, default the workspace's mods/map-spike/unreal/NuclearNightmare): it carries
-               committed copies of the 16 uncooked files at Content/Mods/<name>/Map/. -RefreshTemplate rewrites them
+               committed copies of the 17 uncooked files at Content/Mods/<name>/Map/. -RefreshTemplate rewrites them
                from this build; without it they are left alone. Either way their layout is read back (CoreGen
                -LayoutOnly on the copies, swapped in for the generated files and swapped back) and must equal the
                golden file too; uncooked packages aren't byte-identical across runs, so layout, not bytes.
                Icons (core story 24): CoreGen imports art/icons/*.png (-IconDir) as /Game/Mods/<name>/Icons/T_<Key>;
                the pak must hold every icon ($iconAssets) and WBP_<name>Image (and every other widget, WBP_<name>Choice and
                WBP_<name>Slider since Mod Manager story 4, WBP_<name>Textbox since Mod Manager v2 story 4).
-               Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 16; no staged file may name a
-               /Game path outside /Game/Mods/<name>/, and no cooked marker may name BasicShapes, _Preview,
-               EditorResources or a component template <Name>_GEN_VARIABLE other than DefaultSceneRoot's (the one
+               Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 17; no staged file may name a
+               /Game path outside /Game/Mods/<name>/, and no cooked marker may name BasicShapes, EngineDebugMaterials
+               (Inside's translucent box, core story 52), _Preview, EditorResources or a component template <Name>_GEN_VARIABLE other than DefaultSceneRoot's (the one
                component that isn't editor-only): its editor-only preview slots and icon must be stripped.
     lua        Stage lua/main.lua and lua/pkg/ (with lua/pkg/ui/, lua/pkg/map/, lua/pkg/settings/, lua/pkg/net/ and lua/pkg/input/) as Scripts/main.lua and Scripts/<lowercase name>/, plus a generated
                Scripts/<lowercase name>/version.lua.
@@ -58,7 +58,7 @@ param(
     [string] $Engine = 'C:\Program Files\Epic Games\UE_5.6',
     # The author template project (an Unreal project folder) whose committed Content/Mods/<name>/Map/ copies are checked.
     [string] $Template,
-    # Rewrite the template's 16 map files (15 markers and E_MarkerItem) from this build.
+    # Rewrite the template's 17 map files (16 markers and E_MarkerItem) from this build.
     [switch] $RefreshTemplate,
     # Mod Manager v2 story 6: build only the test flavour of main.dll (CoreNativeCatalogTest, CORE_CATALOG_TEST: it reads
     # <name>Data/catalog-test.json for test keys, a proxy and a pinned certificate) into native/build-test/main.dll, with
@@ -104,9 +104,10 @@ if ($RefreshTemplate -and -not $PSBoundParameters.ContainsKey('Template')) {
 }
 if (-not $Template) { $Template = Join-Path $root 'mods\map-spike\unreal\NuclearNightmare' }
 # The map markers' kinds (CoreGenCommandlet.cpp BuildMarkers) and the Item enum: the assets under /Game/Mods/<name>/Map/.
-# Core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter (add-only, CoreGenCommandlet.cpp MarkerKinds' order).
+# Core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter, core story 52 Inside (add-only, CoreGenCommandlet.cpp
+# MarkerKinds' order).
 $markerKinds = 'Start', 'Item', 'Intel', 'Computer', 'Generator', 'Lever', 'EnemySpawner', 'EnemyWaypoint', 'Landing', 'Map', 'Location', 'Sky',
-               'ClassifiedLever', 'Door', 'ShowcaseHelicopter'
+               'ClassifiedLever', 'Door', 'ShowcaseHelicopter', 'Inside'
 $mapAssets   = @($markerKinds | ForEach-Object { "BP_Marker_$_" }) + 'E_MarkerItem'
 $golden      = Join-Path $here 'unreal\map-markers.layout'
 # Core story 24: core's icons (art/icons/<file>.png -> Icons/T_<Asset>) and the widgets the pak must hold.
@@ -338,7 +339,7 @@ Step 'blueprint' {
         if ($a -like 'BP_Marker_*') {
             $t = ($files | ForEach-Object { Text $_ }) -join ''
             # The root (not editor-only) keeps its template DefaultSceneRoot_GEN_VARIABLE; any other template is a slot or the icon.
-            $hit = [regex]::Match($t, 'BasicShapes|_Preview|EditorResources|\w*(?<!DefaultSceneRoot)_GEN_VARIABLE', 'IgnoreCase')
+            $hit = [regex]::Match($t, 'BasicShapes|EngineDebugMaterials|_Preview|EditorResources|\w*(?<!DefaultSceneRoot)_GEN_VARIABLE', 'IgnoreCase')
             if ($hit.Success) { throw "Refusing: the cooked $a names $($hit.Value) (its editor-only preview slots or icon were not stripped)" }
         }
     }
