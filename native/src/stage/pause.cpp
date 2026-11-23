@@ -160,7 +160,7 @@ namespace core_stage::pause
             {
                 Plan check;
                 std::string why, bad;
-                if (!parse_plan(text, check, why, bad)) return refuse(o, why.find("1024") != std::string::npos ? "too many" : "error", "the plan is refused: " + why);
+                if (!parse_plan(text, check, why, bad)) return refuse(o, plan.ops.size() > k_max_ops ? "too many" : "error", "the plan is refused: " + why);
             }
             const std::wstring staged = l.data + L"\\staged";
             const std::wstring files = staged + L"\\files";
