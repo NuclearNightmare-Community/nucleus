@@ -1632,8 +1632,8 @@ local function axesOf(r)
     return { X = cp * cy, Y = cp * sy, Z = sp }, { X = sr * sp * cy - cr * sy, Y = sr * sp * sy + cr * cy, Z = -sr * cp },
         { X = -(cr * sp * cy + sr * sy), Y = cy * sr - cr * sp * sy, Z = cr * cp }
 end
--- An Inside marker: at { x, y, z }, scale { x, y, z }, rotation { Pitch, Yaw, Roll } (default 0), Heated (default true;
--- pass opts.heated = "nil" for an unset value).
+-- An Inside marker: at { x, y, z }, scale { x, y, z }, rotation { Pitch, Yaw, Roll } (default 0), heated (default true;
+-- pass the string "nil" for an unset value).
 local function insideMarker(w, name, at, scale, r, heated)
     local h = heated
     if h == nil then h = true elseif h == "nil" then h = nil end
@@ -1715,8 +1715,8 @@ do
     -- yaw 45: two 200 uu cubes whose corners overlap (centres 270 apart on the diagonal's axis: corner reach 141 each)
     l = MS.insideLinks({ B(0, 0, 0, 2, 2, 2, 45), B(270, 0, 0, 2, 2, 2, 45) }, 0)
     ok(idx(l[1]) == "1,2", "links: rotated boxes whose corners overlap (gap 0)")
-    -- not AABB: their axis-aligned bounds (half 141) overlap at 300 apart diagonally... a yaw-45 box and an aligned one
-    -- whose bounds overlap but whose shapes are 60+ uu apart along the diagonal face
+    -- not AABB: a yaw-45 box and an aligned one whose axis-aligned bounds overlap but whose shapes are about 41 uu apart
+    -- along the diagonal face (so not linked with gap 0; a 50 uu gap would link them)
     local a, b = B(0, 0, 0, 2, 2, 2, 45), B(200, 200, 0, 2, 2, 2, 0)
     l = MS.insideLinks({ a, b }, 0)
     ok(idx(l[1]) == "1", "links: bounds overlap, the shapes don't (SAT, not AABB)")
