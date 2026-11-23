@@ -15,3 +15,7 @@ unreal/NuclearNightmare/.vs/
 unreal/NuclearNightmare/*.sln
 # build.ps1 -TestCatalog: the test flavour of main.dll (CORE_CATALOG_TEST), never committed or packaged
 native/build-test/
+# Core story 50: the image scenario's fixtures are generated (test/SkelTest/img/make.ps1), never committed
+test/SkelTest/img/*.png
+test/SkelTest/img/cache.txt
+test/SkelTest/img/links.txt

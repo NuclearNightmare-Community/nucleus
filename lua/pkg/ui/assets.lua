@@ -70,6 +70,8 @@ local inHook = function() return false end
 A.stats = { loads = 0, hits = 0, misses = 0 }
 
 function A.setHookCheck(fn) inHook = fn end
+-- Core story 50: whether this is inside a hook or core's own dispatch now (cache only: no load, no import).
+function A.hooked() return inHook() or C.inDispatch > 0 end
 
 local function cached(key)
     local r = refs[key]

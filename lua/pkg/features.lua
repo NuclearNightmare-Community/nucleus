@@ -70,6 +70,9 @@ M.HAND = {
     "ui.screen.over",
     -- core story 47 (0.30.0): text.create{ wrap = <width> }, a wrapped text of up to 1,024 characters
     "ui.text.wrap",
+    -- core story 50 (0.33.0, UI-19, CAP-15): image sources { file = ... } and { cache = ... } (PNG), and image.status
+    -- (ui.image is a module, so its new function by hand)
+    "ui.image.file", "ui.image.status",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -108,6 +111,7 @@ M.UI = {
     -- story 24 (core 0.8.0, Mod Manager CAP-2): images and icons
     { "image.create", "image", "create" }, { "image.set", "image", "set" }, { "image.setVisible", "image", "setVisible" },
     { "image.remove", "image", "remove" }, { "image.isShown", "image", "isShown" }, { "image.setTooltip", "image", "setTooltip" },
+    { "image.status", "image", "status" }, -- core story 50
     -- Mod Manager story 4 (core story 26, UI-11): checkbox, choice and slider-with-number controls
     { "checkbox.create", "checkbox", "create" }, { "checkbox.get", "checkbox", "get" }, { "checkbox.set", "checkbox", "set" },
     { "checkbox.setEnabled", "checkbox", "setEnabled" }, { "checkbox.setVisible", "checkbox", "setVisible" },

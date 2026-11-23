@@ -28,6 +28,7 @@ local H = require(BASE .. ".ui.hud")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
+local FT = require(BASE .. ".ui.filetex")
 local S = require(BASE .. ".ui.strings")
 local theme = require(BASE .. ".ui.theme")
 
@@ -50,36 +51,75 @@ end
 local GAME_LIST = table.concat(theme.gameTextureNames, ", ")
 local ICON_LIST = table.concat(theme.iconNames, ", ")
 
--- A source: { icon = <key> } or { game = <allow-listed path> }, copied. nil stays nil; allowFalse: false stays false
--- (image.set's "clear"). what names it in errors ("image", "icon").
-function I._validSource(v, pre, what, allowFalse)
+-- A source: { icon = <key> } or { game = <allow-listed path> }, copied; core story 50: also { file = <path> } or
+-- { cache = <sha256> } with optional maxBytes, minPx, maxPx (only when allowFiles: image, not a button's icon). nil
+-- stays nil; allowFalse: false stays false (image.set's "clear"). what names it in errors ("image", "icon"). Only the
+-- shape is checked here (it raises); a bad path or file is a placeholder later (filetex.lua).
+local SOURCE_KEYS = { icon = true, game = true, file = true, cache = true, maxBytes = true, minPx = true, maxPx = true }
+local SOURCE_ORDER = { "icon", "game", "file", "cache" }
+local function boundInt(v, pre, what, key, lo, hi)
+    if v == nil then return nil end
+    if type(v) ~= "number" or v ~= v or v ~= math.floor(v) or v < lo or v > hi then
+        C.fail("%s: %s.%s must be an integer from %d to %d, got %s", pre, what, key, lo, hi, C.describe(v))
+    end
+    return math.tointeger(v)
+end
+function I._validSource(v, pre, what, allowFalse, allowFiles)
     if v == nil then return nil end
     if v == false and allowFalse then return false end
     if type(v) ~= "table" then
+        if allowFiles then
+            C.fail("%s: %s must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }%s, got %s", pre, what, allowFalse and " (or false to clear it)" or "", show64(v))
+        end
         C.fail("%s: %s must be { icon = <key> } or { game = <path> }%s, got %s", pre, what, allowFalse and " (or false to clear it)" or "", show64(v))
     end
-    local n = 0
     for k in pairs(v) do
-        n = n + 1
-        if k ~= "icon" and k ~= "game" then C.fail("%s: unknown key %s in %s (valid: game, icon)", pre, show64(k), what) end
+        if not SOURCE_KEYS[k] then C.fail("%s: unknown key %s in %s (valid: cache, file, game, icon, maxBytes, maxPx, minPx)", pre, show64(k), what) end
     end
-    if n ~= 1 then
-        C.fail("%s: %s must have exactly one key, icon or game (got %s)", pre, what, n == 0 and "none" or "icon and game")
+    if not allowFiles and (v.file ~= nil or v.cache ~= nil) then
+        C.fail("%s: %s: file and cache images are available on image only", pre, what)
+    end
+    local present = {}
+    for _, k in ipairs(SOURCE_ORDER) do if v[k] ~= nil then present[#present + 1] = k end end
+    if #present ~= 1 then
+        local got = #present == 0 and "none" or table.concat(present, " and ")
+        if allowFiles then C.fail("%s: %s must have exactly one of icon, game, file or cache (got %s)", pre, what, got) end
+        C.fail("%s: %s must have exactly one key, icon or game (got %s)", pre, what, got)
+    end
+    local isFile = v.file ~= nil or v.cache ~= nil
+    if not isFile then
+        for _, k in ipairs({ "maxBytes", "minPx", "maxPx" }) do
+            if v[k] ~= nil then C.fail("%s: %s.%s goes only with file or cache, not %s", pre, what, k, present[1]) end
+        end
     end
     if v.icon ~= nil then
         if type(v.icon) ~= "string" or not theme.icons[v.icon] then C.fail("%s: unknown icon %s (valid: %s)", pre, show64(v.icon), ICON_LIST) end
         return { icon = v.icon }
     end
-    if type(v.game) ~= "string" or theme.gameTextures[v.game] == nil then
-        C.fail("%s: game texture %s is not allow-listed (valid: %s)", pre, show64(v.game), GAME_LIST)
+    if v.game ~= nil then
+        if type(v.game) ~= "string" or theme.gameTextures[v.game] == nil then
+            C.fail("%s: game texture %s is not allow-listed (valid: %s)", pre, show64(v.game), GAME_LIST)
+        end
+        return { game = v.game }
     end
-    return { game = v.game }
+    local key = v.file ~= nil and "file" or "cache"
+    if type(v[key]) ~= "string" then
+        C.fail("%s: %s.%s must be a string (%s), got %s", pre, what, key, key == "file" and "a path inside your mod folder" or "64 hex digits", C.describe(v[key]))
+    end
+    local maxBytes = boundInt(v.maxBytes, pre, what, "maxBytes", 1, FT.MAX_BYTES) or FT.DEF_BYTES
+    local maxPx = boundInt(v.maxPx, pre, what, "maxPx", 1, FT.MAX_PX) or FT.DEF_MAX_PX
+    local minPx = boundInt(v.minPx, pre, what, "minPx", 1, FT.MAX_PX) or math.min(FT.DEF_MIN_PX, maxPx)
+    if minPx > maxPx then C.fail("%s: %s.minPx (%d) is above maxPx (%d)", pre, what, minPx, maxPx) end
+    return { [key] = v[key], maxBytes = maxBytes, minPx = minPx, maxPx = maxPx }
 end
 
 function I._sameSource(a, b)
     if a == nil or b == nil then return a == b end
-    return a.icon == b.icon and a.game == b.game
+    return a.icon == b.icon and a.game == b.game and a.file == b.file and a.cache == b.cache
+        and a.maxBytes == b.maxBytes and a.minPx == b.minPx and a.maxPx == b.maxPx
 end
+local function isFileSource(src) return src ~= nil and (src.file ~= nil or src.cache ~= nil) end
+I._isFileSource = isFileSource
 
 -- A size: a number (square) or { w, h } / { w = , h = }, each 4 to 512 canvas units; nil is default x default.
 function I._validSize(v, pre, what, default)
@@ -197,7 +237,7 @@ local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g
 local NO_TINT = { r = 1, g = 1, b = 1, a = 0 }
 local function applyTint(el, w, fresh)
     if fresh then el.tintKey = nil end
-    local c = (not el.hasTex) and NO_TINT or (el.dimmed and theme.dimmed or el.tint)
+    local c = (not el.hasTex) and NO_TINT or ((el.dimmed or el.placeholder) and theme.dimmed or el.tint)
     local key = colourKey(c)
     if key == el.tintKey then return end
     C.count(); w:SetImageTint(c.r, c.g, c.b, c.a)
@@ -212,16 +252,35 @@ local function applySize(el, w, fresh)
     el.sizeKey = key
 end
 
+local PLACEHOLDER = { icon = "warning" } -- core story 50: a file image that can't be shown (dimmed, at its size)
 local function applyTexture(el, w, fresh)
     if fresh then el.appliedTex, el.hasTex = nil, false end -- a fresh widget shows no texture (tint alpha 0)
-    local tex, key = I._resolve(el.source)
-    if key == "pending" then I._later(el, applyTexture) return end
+    local tex, key
+    el.placeholder = false
+    if isFileSource(el.source) then
+        local why
+        tex, why = FT.texture(el, w)
+        if tex then key = "file:" .. el.fileKey
+        elseif why == "pending" then el.status = "pending"; I._later(el, applyTexture) return
+        else
+            el.placeholder = true
+            tex, key = I._resolve(PLACEHOLDER)
+            if key == "pending" then I._later(el, applyTexture) return end
+        end
+    else
+        tex, key = I._resolve(el.source)
+        if key == "pending" then el.status = "pending"; I._later(el, applyTexture) return end
+    end
     local want = tex and key or nil
     if want ~= el.appliedTex then
         if tex then C.count(); w:SetImageTexture(tex) else C.count(); w:ClearImageTexture() end
         el.appliedTex = want
     end
     el.hasTex = tex ~= nil
+    if not el.source then el.status = "none"
+    elseif el.placeholder then el.status = "failed"
+    elseif tex then el.status = "ok"
+    else el.status = "missing" end
     applyTint(el, w, false)
 end
 
@@ -234,6 +293,7 @@ X.KIND.image = {
         X._applyTooltip(el, w, fresh)
     end,
     style = function(el, w) applyTint(el, w, false) end,
+    removed = function(el) FT.release(el) end, -- core story 50: a removed image (or its container) drops its file's use
 }
 
 -- Applies what changed to the live widget, if there is one (create with an existing id, set).
@@ -261,7 +321,7 @@ function I.create(opts, ...)
         if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: dimmed, id, image, place, size, style, tooltip)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "image.create")
-    local source = I._validSource(opts.image, pre, "image", false)
+    local source = I._validSource(opts.image, pre, "image", false, true)
     local size = I._validSize(opts.size, pre, "size", theme.imageSize)
     local tint = validStyle(opts.style, pre)
     local dimmed = I._validBool(opts.dimmed, pre, "dimmed")
@@ -274,6 +334,8 @@ function I.create(opts, ...)
     if el then
         -- Same id: the new source, size, tint, dimmed, tooltip and intent; visibility unchanged.
         el.source, el.size, el.tint, el.dimmed, el.tooltip = source, size, tint, dimmed, tooltip
+        if isFileSource(source) then FT.acquire(el, source, id) else FT.release(el) end -- core story 50
+        if not source then el.status = "none" end
         if source then A.ensureLoadMapHook() end
         refresh(el, { size = true, image = true, tint = true, tooltip = true })
         P.place(el.handle, intent)
@@ -281,8 +343,11 @@ function I.create(opts, ...)
     end
     if place.panelEl then X._checkJoin(place.panelEl, "image", "image.create", nil, tooltip ~= nil) end
     if source then A.ensureLoadMapHook() end -- story 24: textures in use are preloaded after every map load
-    el = X._new("image", id, { source = source, size = size, tint = tint, dimmed = dimmed, tooltip = tooltip }, place)
-    return el.handle
+    local fields = { source = source, size = size, tint = tint, dimmed = dimmed, tooltip = tooltip, status = source and "pending" or "none" }
+    if isFileSource(source) then FT.acquire(fields, source, id) end -- core story 50: checked now, imported on attach
+    local okN, made = pcall(X._new, "image", id, fields, place)
+    if not okN then FT.release(fields); error(made, 0) end
+    return made.handle
 end
 
 function I.set(h, changes, ...)
@@ -299,7 +364,7 @@ function I.set(h, changes, ...)
     if not any then C.fail("%s: changes is empty (give image, dimmed or both)", pre) end
     local source = el.source
     if changes.image ~= nil then
-        source = I._validSource(changes.image, pre, "image", true)
+        source = I._validSource(changes.image, pre, "image", true, true)
         if source == false then source = nil end
     end
     local dimmed = el.dimmed
@@ -309,7 +374,11 @@ function I.set(h, changes, ...)
     end
     local what = {}
     if changes.image ~= nil then
-        if not I._sameSource(el.source, source) then el.source = source; what.image = true end
+        if not I._sameSource(el.source, source) then
+            el.source = source; what.image = true
+            if isFileSource(source) then FT.acquire(el, source) else FT.release(el) end -- core story 50
+            if not source then el.status = "none" end
+        end
         if source then A.ensureLoadMapHook() end
     end
     if dimmed ~= el.dimmed then el.dimmed = dimmed; what.tint = true end
@@ -337,7 +406,27 @@ function I.isShown(h)
     return X._shown(el)
 end
 
+-- Core story 50: whether the image shows its picture: "ok" (it does), "pending" (not drawn yet: no live widget, or its
+-- texture waits for the next UI tick), "none" (no source: a spacer), or "failed", reason (a file or cache image that
+-- can't be shown, drawn as the placeholder; or a game texture that can't be loaded: "the texture could not be loaded").
+function I.status(h, ...)
+    C.enter("image.status")
+    local el = C.element(h, "image.status", "image")
+    if select("#", ...) > 0 then C.fail("%s.image.status: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    if not el.source then return "none" end
+    if isFileSource(el.source) then
+        local e = FT.entryOf(el)
+        if e and not e.ok then return "failed", e.reason end
+        if el.status == "ok" and X._liveWidget(el) then return "ok" end
+        return "pending"
+    end
+    if el.status == "missing" then return "failed", "the texture could not be loaded" end
+    if el.status == "ok" and X._liveWidget(el) then return "ok" end
+    return "pending"
+end
+
 function I.setTooltip(h, ...) return X._setTooltipOf("image", h, (...), 1 + select("#", ...)) end
 
 I._later_ = later -- unit tests
+I._files = FT -- unit tests and the image scenario (core story 50)
 return I

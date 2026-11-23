@@ -16,7 +16,11 @@
   build/native-out/test/main.dll, never packaged) as Mods/<name>SkelNative: the forced missing struct member case.
   -Scenario breaks one part on purpose: skeleton (all parts), no-native (no dlls/main.dll), no-pak (no LogicMods pak);
   bad-input, ui, journal, menu, createserver (core story 31), gameinsert (core story 32), nativerow (core story 33), intercept
-  (core story 43, with the second test dependent), controls and controls-restart (core story 44), soak and manual install all parts like skeleton. The scenario goes to the test dependent's Scripts/scenario.txt.
+  (core story 43, with the second test dependent), controls and controls-restart (core story 44), image (core story 50), soak and manual install all parts like skeleton. The scenario goes to the test dependent's Scripts/scenario.txt.
+  image (core story 50) also generates the PNG fixtures (test/SkelTest/img/make.ps1) into the installed test dependent's
+  img\ and the download-cache fixtures into ue4ss\<name>Data\downloads\, and makes the link fixtures
+  (test/SkelTest/img/links.ps1: a junction, a file symlink when permitted, a hard link, all pointing into
+  ue4ss\<name>Data\imgtest-out\); with -Staged the links are left to the VM run (run.ps1 makes them after publish).
   net-host and net-client (core story 22) are the pair-run roles of test/pair/nucleus-scenarios.ps1 (all parts, the
   test dependent only; its mod.json "id" is skeltest, the id its core.net keys use); they run in a pair.ps1 session.
   presence-host, presence-client and presence-vanilla-host (core story 23) are the presence pair-run roles, installed
@@ -34,7 +38,7 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'soak', 'manual', 'net-host', 'net-client',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
                  'presence-host', 'presence-client', 'presence-vanilla-host')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
@@ -60,6 +64,11 @@ if (-not (Test-Path (Join-Path $ue4ss 'UE4SS.dll'))) { throw "UE4SS is not insta
 if (-not $Staged -and (Get-Process -Name 'NuclearNightmare*' -ErrorAction SilentlyContinue)) { throw 'Nuclear Nightmare is running; close it first (the DLL is locked while it runs).' }
 
 # Clean slate: no core or test files, no core or test lines.
+# Core story 50: the image scenario's links go first (a junction or symlink is removed itself, never followed).
+$oldImg = Join-Path $modsDir "$testName\img"
+if (Test-Path -LiteralPath $oldImg) {
+    Get-ChildItem -LiteralPath $oldImg -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | ForEach-Object { $_.Delete() }
+}
 Remove-Item (Join-Path $modsDir $name), (Join-Path $modsDir $testName), (Join-Path $modsDir $peerName), (Join-Path $modsDir $nativeTestName) -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $logicMods "$name.pak") -ErrorAction SilentlyContinue
 $pattern = '^\s*(' + [regex]::Escape($name) + '|' + [regex]::Escape($testName) + '|' + [regex]::Escape($peerName) + '|' + [regex]::Escape($nativeTestName) + ')\s*:'
@@ -106,6 +115,13 @@ if ($Test) {
     # The test takes core's name from its installed folder name (<name>SkelTest), so the source folder is name-free.
     Copy-Item (Join-Path $here 'test\SkelTest') (Join-Path $modsDir $testName) -Recurse -Force
     Set-Content (Join-Path $modsDir "$testName\Scripts\scenario.txt") $Scenario -NoNewline
+    if ($Scenario -eq 'image') {
+        # Core story 50: generated PNG fixtures (never committed), the cache fixtures, and (not staged) the links.
+        $imgDir = Join-Path $modsDir "$testName\img"
+        & pwsh -NoProfile -File (Join-Path $here 'test\SkelTest\img\make.ps1') -Out $imgDir -Cache (Join-Path $ue4ss "$($name)Data\downloads")
+        if ($LASTEXITCODE) { throw 'test/SkelTest/img/make.ps1 failed' }
+        if (-not $Staged) { & (Join-Path $here 'test\SkelTest\img\links.ps1') -Ue4ss $ue4ss -Core $name | Write-Host }
+    }
     $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
     $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$testName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$testName : 1" }
     if ($Scenario -in 'ui', 'bad-input', 'menu', 'intercept', 'scope-host') {

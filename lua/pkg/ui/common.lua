@@ -137,6 +137,7 @@ C.mod = nil      -- the dependent's name as passed to connect{ mod = ... }
 C.modTag = nil   -- the same, restricted to tag-safe characters
 C.log = nil      -- the dependent's logger (log.new(mod)), shared with core.log
 C.ref, C.deref, C.free, C.micros = nil, nil, nil, nil
+C.folder = nil   -- core story 50: the dependent's folder under Mods/ (its { file = ... } images), nil when unknown
 
 -- Counters for tests and diagnostics (stats() in hud and text return copies).
 -- overlapScheduled, overlapChecks: story 12's automatic checks scheduled (debug only) and overlap checks run.
@@ -148,6 +149,9 @@ function C.bind(api)
     C.modTag = (C.mod:gsub("[^%w_%.%-]", "_"))
     C.log = api.log
     C.ref, C.deref, C.free, C.micros = api.ref, api.deref, api.free, api.micros
+    -- Core story 50: Mods/<folder>, found at connect (net.client findOwn); only a plain folder name is kept.
+    local f = api.folder
+    C.folder = (type(f) == "string" and #f <= 64 and f:find("^[A-Za-z0-9_%-]+$")) and f or nil
     C.bound = true
 end
 

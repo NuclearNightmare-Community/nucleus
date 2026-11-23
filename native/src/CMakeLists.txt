@@ -38,8 +38,11 @@ set(STAGE_SRC stage/plan.cpp stage/apply.cpp)
 # Mod Manager v2 story 5: the zip reader and the install stage writer (<Core>_CatalogStage), on top of the catalog and
 # stage code; core's DLL and the catalog test exe (never the helper, which only copies hashed files).
 set(INSTALL_SRC stage/zip.cpp stage/install.cpp)
+# Core story 50: images from files (the path rule, links, the strict PNG check and the staged canonical copy; miniz and
+# CNG), shared by core's DLL (image.cpp: <Core>_ImageFile) and the image test exe.
+set(IMAGE_SRC image/png.cpp image/file.cpp)
 
-add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp catalog.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC})
+add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp catalog.cpp image.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(${TARGET} PUBLIC UE4SS)
 target_link_libraries(${TARGET} PRIVATE CoreMonocypher CoreMiniz winhttp bcrypt crypt32)
@@ -50,7 +53,7 @@ target_link_options(${TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 # packaged; the package step refuses a main.dll carrying its marker). The same sources with CORE_CATALOG_TEST: it reads
 # <Core>Data/catalog-test.json (test keys, a named proxy, a pinned certificate) for the VM's fixture catalog.
 set(CATALOG_DLL_TEST_TARGET CoreNativeCatalogTest)
-add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp catalog.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC})
+add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp catalog.cpp image.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${CATALOG_DLL_TEST_TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(${CATALOG_DLL_TEST_TARGET} PRIVATE CORE_CATALOG_TEST=1)
 target_link_libraries(${CATALOG_DLL_TEST_TARGET} PUBLIC UE4SS)
@@ -100,3 +103,15 @@ target_compile_options(${CATALOG_TEST_TARGET} PRIVATE /O2 /utf-8)
 set_target_properties(${CATALOG_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_link_libraries(${CATALOG_TEST_TARGET} PRIVATE CoreMonocypherMT CoreMinizMT winhttp bcrypt crypt32)
 target_link_options(${CATALOG_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
+
+# Core story 50: <name>ImageTest.exe (native/test/image.tests.ps1, never packaged), a console program over the image code:
+# --root <ue4ss folder> --where <folder|:cache> --name <n> [--name ...] --max-bytes --min-px --max-px [--max-files]; one
+# line per name, "ok <w> <h>" or "fail <reason>". Windows system libraries and the static C runtime only.
+set(IMAGE_TEST_TARGET ${CORE_NAME}ImageTest)
+add_executable(${IMAGE_TEST_TARGET} image_cli.cpp ${IMAGE_SRC} stage/plan.cpp)
+target_include_directories(${IMAGE_TEST_TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
+target_compile_definitions(${IMAGE_TEST_TARGET} PRIVATE UNICODE _UNICODE)
+target_compile_options(${IMAGE_TEST_TARGET} PRIVATE /O2 /utf-8)
+set_target_properties(${IMAGE_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(${IMAGE_TEST_TARGET} PRIVATE CoreMinizMT bcrypt)
+target_link_options(${IMAGE_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
