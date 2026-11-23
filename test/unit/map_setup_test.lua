@@ -1521,6 +1521,19 @@ do
     ok(count('^OK WIRE ObjectiveManager_C "Demo Relay"') == 1, "relay spawn: the area's manager still spawned (empty)")
 end
 
+-- the Demo Relay manager doesn't spawn (the third ObjectiveManager_C): the group is skipped, no lever spawned
+do
+    spawnRefuse = { class = "ObjectiveManager_C", nth = 3 }
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayMgr.L_RelayMgr")
+    local okL, errL = pcall(load, w, s)
+    spawnRefuse = nil
+    ok(okL, "relay manager refused: no Lua error escapes", errL)
+    ok(count('^FAIL WIRE classified id=DemoRelay: no ObjectiveManager_C for "Demo Relay"; skipped$') == 1, "relay manager refused: the group's FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count("^FAIL WIRE ObjectiveManager_C marker=DM_ClassifiedLever_A: spawn at ") == 1 and count("^FAIL") == 2, "relay manager refused: the spawn and the group are the only FAIL lines", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "Lever_Classified_C") == 0 and count("^OK WIRE classified") == 0, "relay manager refused: no lever spawned or wired")
+    ok(count('^OK WIRE intel BP_CM_V4_C ') == 2 and count("^OK WIRE door DoorOffice_C") == 1 and count("^OK WIRE showcase ") == 1, "relay manager refused: intel, door and helicopter wired")
+end
+
 -- the classes don't load: only that kind fails; intel and the other kinds still wire; no task for the unwired group
 for _, c in ipairs({
     { "Lever_Classified_C", "^FAIL WIRE classified: class /Game/Models/lever/Lever_Classified%.Lever_Classified_C did not load %(not found%); no lever group spawned or added as a task$" },
