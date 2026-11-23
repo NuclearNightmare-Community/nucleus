@@ -22,6 +22,8 @@ local restartOk, restartm = pcall(require, BASE .. ".restart")
 local catalogOk, catalogm = pcall(require, BASE .. ".catalog")
 -- core.apply (Mod Manager v2 story 3). The same: a failure here costs core.apply, not connect.
 local applyOk, applym = pcall(require, BASE .. ".apply")
+-- core.pause (Mod Manager v2 story 11). The same: a failure here costs core.pause, not connect.
+local pauseOk, pausem = pcall(require, BASE .. ".pause")
 -- core.input (core story 44, CAP-14). The same: a failure here costs core.input, not connect.
 local inputOk, inputm = pcall(require, BASE .. ".input")
 -- UI helpers (ui-helpers-contract.md). Loading them registers the HUD creation callback (ui/hud.lua) in this Lua state.
@@ -362,6 +364,9 @@ function C.connect(opts)
         -- Mod Manager v2 story 3: core.apply, over core's staged-change natives (status, start, ack; never raise).
         if applyOk then api.apply = { status = applym.status, start = applym.start, ack = applym.ack }
         else log.error("%s's apply module failed to load (%s); core.apply is not available.", NAME, tostring(applym)) end
+        -- Mod Manager v2 story 11: core.pause, over core's pause natives (stage, enable, status; never raise).
+        if pauseOk then api.pause = { stage = pausem.stage, enable = pausem.enable, status = pausem.status }
+        else log.error("%s's pause module failed to load (%s); core.pause is not available.", NAME, tostring(pausem)) end
         -- Core story 44: core.input, bound to this mod's mod.json id (nil: every call raises "own mod id unknown"); its
         -- controls are released when its Lua stops (chained at the first control).
         if inputOk then

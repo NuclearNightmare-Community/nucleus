@@ -249,10 +249,20 @@ namespace core_stage
             out.keep = 5;
             return true;
         }
+        // Story 11: a paused pak is the same name with ".disabled" appended.
+        auto pak_leaf = [&](std::string_view leaf) {
+            if (ends_nocase(leaf, ".disabled"))
+            {
+                out.disabled = true;
+                leaf.remove_suffix(9);
+            }
+            return leaf;
+        };
         if (fixed({"NuclearNightmare", "Content", "Paks", "LogicMods"}))
         {
-            if (parts.size() != 5 || !ends_nocase(parts[4], ".pak")) return why = "a LogicMods target is <Name>.pak", false;
-            const auto name = parts[4].substr(0, parts[4].size() - 4);
+            const auto leaf = parts.size() == 5 ? pak_leaf(parts[4]) : std::string_view{};
+            if (parts.size() != 5 || !ends_nocase(leaf, ".pak")) return why = "a LogicMods target is <Name>.pak", false;
+            const auto name = leaf.substr(0, leaf.size() - 4);
             if (!is_name(name)) return why = "not a pak name", false;
             if (is_stock_mod(name)) return why = "a stock UE4SS mod", false;
             out.kind = TargetKind::LogicPak;
@@ -262,8 +272,9 @@ namespace core_stage
         }
         if (fixed({"NuclearNightmare", "Content", "Paks"}))
         {
-            if (parts.size() != 4 || !ends_nocase(parts[3], "_P.pak")) return why = "a base pak target is <Name>_P.pak", false;
-            const auto name = parts[3].substr(0, parts[3].size() - 6);
+            const auto leaf = parts.size() == 4 ? pak_leaf(parts[3]) : std::string_view{};
+            if (parts.size() != 4 || !ends_nocase(leaf, "_P.pak")) return why = "a base pak target is <Name>_P.pak", false;
+            const auto name = leaf.substr(0, leaf.size() - 6);
             if (!is_name(name)) return why = "not a pak name", false;
             if (is_stock_mod(name)) return why = "a stock UE4SS mod", false;
             out.kind = TargetKind::BasePak;
@@ -272,6 +283,41 @@ namespace core_stage
             return true;
         }
         return why = "not an install-layout path", false;
+    }
+
+    // ------------------------------------------------------------------ story 11: switchable targets
+    namespace
+    {
+        // Mods\<Name>\enabled.txt (with_suffix false) or Mods\<Name>\enabled.txt.disabled (true).
+        bool is_enabled_txt(const Target& t, bool with_suffix)
+        {
+            if (t.kind != TargetKind::ModFile) return false;
+            const auto parts = split(t.rel, '\\');
+            return parts.size() == 7 && eq_nocase(parts[6], with_suffix ? "enabled.txt.disabled" : "enabled.txt");
+        }
+    } // namespace
+    bool is_switchable(const Target& t)
+    {
+        if (t.kind == TargetKind::LogicPak || t.kind == TargetKind::BasePak) return !t.disabled;
+        return is_enabled_txt(t, false);
+    }
+    bool is_switched(const Target& t)
+    {
+        if (t.kind == TargetKind::LogicPak || t.kind == TargetKind::BasePak) return t.disabled;
+        return is_enabled_txt(t, true);
+    }
+    std::string canonical_rel(const Target& t)
+    {
+        if (is_switched(t)) return t.rel.substr(0, t.rel.size() - 9);
+        return t.rel;
+    }
+    bool is_rename_pair(const Target& from, const Target& to)
+    {
+        if (from.kind != to.kind) return false;
+        const Target& plain = is_switchable(from) ? from : to;
+        const Target& paused = is_switchable(from) ? to : from;
+        if (!is_switchable(plain) || !is_switched(paused)) return false;
+        return paused.rel.size() == plain.rel.size() + 9 && eq_nocase(std::string_view{paused.rel}.substr(0, plain.rel.size()), plain.rel);
     }
 
     // ------------------------------------------------------------------ the plan
@@ -290,15 +336,69 @@ namespace core_stage
             if (f.size() != 2 || f[0] != "txn" || !is_hex(f[1], 32)) return why = "bad txn line", false;
             out.txn = std::string{f[1]};
         }
-        if (lines.size() - 2 > k_max_ops) return why = "more than 1024 operations", false;
+        size_t first = 2;
+        {
+            // Story 11: the kind line of a switch plan.
+            const auto f = split(lines[2], '\t');
+            if (f[0] == "kind")
+            {
+                if (f.size() != 3 || f[1] != "switch" || (f[2] != "pause" && f[2] != "enable")) return why = "bad kind line", false;
+                out.sw = f[2] == "pause" ? Switch::Pause : Switch::Enable;
+                first = 3;
+                if (lines.size() < 4) return why = "plan has no operation", false;
+            }
+        }
+        if (lines.size() - first > k_max_ops) return why = "more than 1024 operations", false;
+        const bool sw = out.sw != Switch::None;
+        const bool pause = out.sw == Switch::Pause;
         uint64_t total = 0;
+        size_t recs = 0;
         std::vector<std::wstring> targets;
         std::vector<std::string> names;
-        for (size_t i = 2; i < lines.size(); ++i)
+        auto claim = [&](const Target& t, const std::string& where) {
+            const std::wstring w = widen(t.rel);
+            for (const auto& other : targets)
+                if (same_text_nocase(other, w)) return bad_target = t.rel, why = "two operations on one target" + where, false;
+            targets.push_back(w);
+            return true;
+        };
+        for (size_t i = first; i < lines.size(); ++i)
         {
             const auto f = split(lines[i], '\t');
             Op op;
             const std::string where = " (line " + std::to_string(i + 1) + ")";
+            if (sw && f[0] != "modstxt" && f[0] != "rename" && f[0] != "pauserec") return why = "a switch plan holds only modstxt, rename and pauserec" + where, false;
+            if (!sw && (f[0] == "rename" || f[0] == "pauserec")) return why = std::string{f[0]} + " outside a switch plan" + where, false;
+            if (f[0] == "rename")
+            {
+                if (f.size() != 3) return why = "malformed rename" + where, false;
+                op.kind = OpKind::Rename;
+                std::string twhy;
+                if (!parse_target(f[1], op.target, twhy)) return bad_target = std::string{f[1]}, why = twhy + where, false;
+                if (!parse_target(f[2], op.to, twhy)) return bad_target = std::string{f[2]}, why = twhy + where, false;
+                if (!is_rename_pair(op.target, op.to)) return bad_target = std::string{f[1]}, why = "not a pak or enabled.txt and its .disabled name" + where, false;
+                if (pause != is_switchable(op.target)) return bad_target = std::string{f[1]}, why = (pause ? "a pause renames to the .disabled name" : "an enable renames from the .disabled name") + where, false;
+                if (!claim(op.target, where) || !claim(op.to, where)) return false;
+                out.ops.push_back(std::move(op));
+                continue;
+            }
+            if (f[0] == "pauserec")
+            {
+                op.kind = OpKind::PauseRec;
+                if (++recs > 1) return why = "two pauserec lines" + where, false;
+                if (pause)
+                {
+                    if (f.size() != 3 || !is_hex(f[1], 64)) return why = "malformed pauserec" + where, false;
+                    if (!parse_u64(f[2], k_max_record_bytes, op.size)) return why = "bad pauserec size" + where, false;
+                    op.sha256 = std::string{f[1]};
+                }
+                else if (f.size() != 2 || f[1] != "-")
+                {
+                    return why = "an enable's pauserec is -" + where, false;
+                }
+                out.ops.push_back(std::move(op));
+                continue;
+            }
             if (f[0] == "put")
             {
                 if (f.size() != 5) return why = "malformed put" + where, false;
@@ -330,9 +430,11 @@ namespace core_stage
                 op.kind = OpKind::ModsTxt;
                 if (!is_name(f[1])) return why = "bad mod name" + where, false;
                 if (is_stock_mod(f[1])) return why = "a stock UE4SS mod" + where, false;
-                if (f[2] == "on") op.on = true;
-                else if (f[2] == "remove") op.on = false;
-                else return why = "modstxt is on or remove" + where, false;
+                if (f[2] == "on") op.mt = Mt::On;
+                else if (f[2] == "off") op.mt = Mt::Off;
+                else if (f[2] == "remove") op.mt = Mt::Remove;
+                else return why = "modstxt is on, off or remove" + where, false;
+                if (sw && op.mt != (pause ? Mt::Off : Mt::On)) return why = (pause ? "a pause sets modstxt off" : "an enable sets modstxt on") + where, false;
                 for (const auto& n : names)
                     if (eq_nocase(n, f[1])) return why = "two modstxt lines for one mod" + where, false;
                 names.emplace_back(f[1]);
@@ -342,25 +444,27 @@ namespace core_stage
             {
                 return why = "unknown line" + where, false;
             }
-            if (op.kind != OpKind::ModsTxt)
-            {
-                const std::wstring t = widen(op.target.rel);
-                for (const auto& other : targets)
-                    if (same_text_nocase(other, t)) return bad_target = op.target.rel, why = "two operations on one target" + where, false;
-                targets.push_back(t);
-            }
+            if (op.kind != OpKind::ModsTxt && !claim(op.target, where)) return false;
             out.ops.push_back(std::move(op));
         }
+        if (sw && recs != 1) return why = "a switch plan has exactly one pauserec line", false;
         return true;
     }
 
     std::string serialize_plan(const Plan& plan)
     {
         std::string s = "nucleus-plan\t1\ntxn\t" + plan.txn + "\n";
+        if (plan.sw != Switch::None) s += std::string{"kind\tswitch\t"} + (plan.sw == Switch::Pause ? "pause" : "enable") + "\n";
         for (const auto& op : plan.ops)
         {
             switch (op.kind)
             {
+            case OpKind::Rename:
+                s += "rename\t" + op.target.rel + "\t" + op.to.rel + "\n";
+                break;
+            case OpKind::PauseRec:
+                s += op.sha256.empty() ? std::string{"pauserec\t-\n"} : "pauserec\t" + op.sha256 + "\t" + std::to_string(op.size) + "\n";
+                break;
             case OpKind::Put:
                 s += "put\t" + op.owner + "\t" + op.sha256 + "\t" + std::to_string(op.size) + "\t" + op.target.rel + "\n";
                 break;
@@ -368,7 +472,7 @@ namespace core_stage
                 s += "delete\t" + op.owner + "\t" + (op.sha256.empty() ? std::string{"-"} : op.sha256) + "\t" + op.target.rel + "\n";
                 break;
             case OpKind::ModsTxt:
-                s += "modstxt\t" + op.name + "\t" + (op.on ? "on" : "remove") + "\n";
+                s += "modstxt\t" + op.name + "\t" + (op.mt == Mt::On ? "on" : op.mt == Mt::Off ? "off" : "remove") + "\n";
                 break;
             }
         }

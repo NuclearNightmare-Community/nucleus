@@ -219,6 +219,17 @@ local function start()
     if #missingApply > 0 then
         log.error("apply natives missing from the native part (%s); core.apply is unavailable. Reinstall %s.", table.concat(missingApply, ", "), NAME)
     end
+    -- The pause natives (native/src/pause.cpp, Mod Manager v2 story 11). Checked once; without them core.pause answers
+    -- nil, "native part missing" (lua/pkg/pause.lua).
+    do
+        local missing = {}
+        for _, suffix in ipairs({ "_PauseStage", "_PauseEnable", "_PauseStatus" }) do
+            if type(_G[NAME .. suffix]) ~= "function" then missing[#missing + 1] = NAME .. suffix end
+        end
+        if #missing > 0 then
+            log.error("pause natives missing from the native part (%s); core.pause is unavailable. Reinstall %s.", table.concat(missing, ", "), NAME)
+        end
+    end
 
     -- The map service: the Start marker's and the game state's BeginPlay hooks (InitGameState post-hook); the setup's
     -- LoadMap part runs from core's one LoadMap post-hook below.

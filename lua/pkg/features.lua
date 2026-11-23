@@ -145,8 +145,9 @@ M.UI = {
 -- catalog: Mod Manager v2 story 2 (core.catalog, a module: refresh, download, poll; v2 story 5 adds stage, story 6 unstage,
 -- story 12 icon, hand-named "catalog.icon").
 -- apply: Mod Manager v2 story 3 (core.apply, a module: status, start, ack).
+-- pause: Mod Manager v2 story 11 (core.pause, a module: stage, enable, status).
 M.BASE = { call = "function", ref = "function", deref = "function", free = "function", clock = "module", settings = "module", net = "module", fn = "module",
-    restart = "module", input = "module", catalog = "module", apply = "module" }
+    restart = "module", input = "module", catalog = "module", apply = "module", pause = "module" }
 
 -- buildUi(U) -> ui table, missing: U maps module names to loaded modules. A function missing from its module is left
 -- out (and named in missing), so the generated feature list never claims it.

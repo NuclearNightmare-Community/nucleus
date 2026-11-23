@@ -29,14 +29,15 @@
 .EXAMPLE
   pwsh -NoProfile -File native/test/apply.tests.ps1
 #>
-param([string] $TestExe, [string] $ShippedExe, [switch] $SkipRestartTests)
+param([string] $TestExe, [string] $ShippedExe, [string] $CatalogExe, [switch] $SkipRestartTests, [switch] $OnlyPause)
 $ErrorActionPreference = 'Stop'
 if ($env:NN_CI -eq '1') { Write-Host 'SKIP: apply.tests.ps1 needs the native build (NN_CI=1)'; exit 0 }
 $repo = Split-Path (Split-Path $PSScriptRoot)
 $name = (Get-Content (Join-Path $repo 'mod.json') -Raw | ConvertFrom-Json).name
 if (-not $TestExe) { $TestExe = Join-Path $repo "build\native-out\test\$($name)RestartTest.exe" }
 if (-not $ShippedExe) { $ShippedExe = Join-Path $repo "build\native-out\bin\$($name)Restart.exe" }
-foreach ($f in $TestExe, $ShippedExe) { if (-not (Test-Path -LiteralPath $f)) { Write-Host "FAIL: $f not found; run build.ps1 -Steps native first"; exit 1 } }
+if (-not $CatalogExe) { $CatalogExe = Join-Path $repo "build\native-out\test\$($name)CatalogTest.exe" }
+foreach ($f in $TestExe, $ShippedExe, $CatalogExe) { if (-not (Test-Path -LiteralPath $f)) { Write-Host "FAIL: $f not found; run build.ps1 -Steps native first"; exit 1 } }
 $planTool = Join-Path $PSScriptRoot 'New-StagedPlan.ps1'
 
 if (-not ('ApplyTest.Native' -as [type])) {
@@ -146,6 +147,9 @@ $planA = @(
     @{ Op = 'modstxt'; Name = 'ModA'; Value = 'on' })
 
 try {
+    # Mod Manager v2 story 11: the switch cases (pause.cases.ps1), then (unless -OnlyPause) story 3's.
+    . (Join-Path $PSScriptRoot 'pause.cases.ps1')
+    if (-not $OnlyPause) {
     # ================================================================ applied
     Reset-Layout
     $txn = Stage $planA
@@ -328,7 +332,7 @@ try {
         'no operation'        = "nucleus-plan`t1`ntxn`t$txn0`n"
         'empty line'          = "nucleus-plan`t1`ntxn`t$txn0`n`nmodstxt`tModA`ton`n"
         'extra field'         = "nucleus-plan`t1`ntxn`t$txn0`nmodstxt`tModA`ton`tx`n"
-        'modstxt off'         = "nucleus-plan`t1`ntxn`t$txn0`nmodstxt`tModA`toff`n"
+        'modstxt 0'           = "nucleus-plan`t1`ntxn`t$txn0`nmodstxt`tModA`t0`n"
         'modstxt stock'       = "nucleus-plan`t1`ntxn`t$txn0`nmodstxt`tKeybinds`tremove`n"
         'modstxt twice'       = "nucleus-plan`t1`ntxn`t$txn0`nmodstxt`tModA`ton`nmodstxt`tmoda`tremove`n"
         'bad owner'           = "nucleus-plan`t1`ntxn`t$txn0`nput`t1ModA`t$sha0`t1`t$A_LUA`n"
@@ -586,6 +590,7 @@ try {
     Ok ($r.Code -eq 7 -and (Staged)) 'shipped helper outside Mods\<name>\bin\: exit 7, nothing applied' "exit $($r.Code)"
     [void][ApplyTest.Native]::CloseHandle($s.Handle)
     Stop-Process -Id $s.Process.Id -Force -ErrorAction SilentlyContinue
+    } # -not $OnlyPause
 } finally {
     if (Test-Path $root) { cmd /c rmdir /s /q "`"$root`"" | Out-Null }
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue

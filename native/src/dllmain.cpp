@@ -8,7 +8,8 @@
 // v2 story 2: <Core>_CatalogRefresh, <Core>_CatalogDownload, <Core>_CatalogPoll, run on a background worker; story 5:
 // <Core>_CatalogStage; story 12: <Core>_CatalogIcon) and the staged-change
 // natives (apply.cpp, Mod Manager v2 story 3: <Core>_ApplyStatus, <Core>_ApplyStart, <Core>_ApplyAck) and the image file native (image.cpp, core story 50:
-// <Core>_ImageFile) into every Lua
+// <Core>_ImageFile) and the pause natives (pause.cpp, Mod Manager v2 story 11: <Core>_PauseStage, <Core>_PauseEnable,
+// <Core>_PauseStatus) into every Lua
 // mod's state in on_lua_start, before that mod's main.lua runs. <Core> is CORE_NAME (core_config.hpp, generated from mod.json
 // "name"); nothing here spells the name. Weak handles are FWeakObjectPtr (GUObjectArray index + serial number), so a
 // handle never resolves to an object that took over a freed object's slot or address.
@@ -42,6 +43,7 @@
 #include <Unreal/UObjectArray.hpp>
 
 #include "apply.hpp"
+#include "pause.hpp"
 #include "catalog.hpp"
 #include "core_shared.hpp"
 #include "core_config.hpp"
@@ -329,6 +331,9 @@ class CoreNative : public CppUserModBase
                 lua.register_function(apply::g_fn_start.c_str(), &apply::l_start);
                 lua.register_function(apply::g_fn_ack.c_str(), &apply::l_ack);
                 lua.register_function(image::g_fn_file.c_str(), &image::l_file); // core story 50
+                lua.register_function(pause::g_fn_stage.c_str(), &pause::l_stage); // Mod Manager v2 story 11
+                lua.register_function(pause::g_fn_enable.c_str(), &pause::l_enable);
+                lua.register_function(pause::g_fn_status.c_str(), &pause::l_status);
             }
             catch (const std::exception& e)
             {

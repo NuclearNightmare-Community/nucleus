@@ -200,6 +200,9 @@ try {
     Add-Zip 'upd-1.1.0.zip' (New-ZipBytes @(@{ Name = "$M/Upd/mod.json"; Text = (ModJson $UPD 'Upd' '1.1.0') }, @{ Name = "$M/Upd/a.lua"; Text = 'a 1.1.0' }))
     Add-Zip 'wm-0.2.1.zip' (New-ZipBytes @(@{ Name = "$M/WhistleMute/mod.json"; Text = (ModJson $WM 'WhistleMute' '0.2.1') }, @{ Name = "$M/WhistleMute/Scripts/main.lua"; Text = 'print("wm")' },
             @{ Name = "$M/WhistleMute/Scripts/b.lua"; Text = 'print("wm b")' }, @{ Name = "$P/LogicMods/WhistleMute.pak"; Text = 'wm pak' }))
+    # Story 11: an update while paused (the same pak name, new bytes; b.lua gone).
+    Add-Zip 'wm-0.2.2.zip' (New-ZipBytes @(@{ Name = "$M/WhistleMute/mod.json"; Text = (ModJson $WM 'WhistleMute' '0.2.2') }, @{ Name = "$M/WhistleMute/Scripts/main.lua"; Text = 'print("wm 2")' },
+            @{ Name = "$P/LogicMods/WhistleMute.pak"; Text = 'wm pak 2' }))
     # Story 6 review: an installed version whose own release the server no longer has (404), and player data on disk.
     $GONE = 'nuclearnightmare-community.gone'; $PD = 'nuclearnightmare-community.pd'
     Add-Zip 'gone-1.0.0.zip' (New-ZipBytes @(@{ Name = "$M/Gone/mod.json"; Text = (ModJson $GONE 'Gone' '1.0.0') }, @{ Name = "$M/Gone/a.lua"; Text = 'gone 1.0.0' }))
@@ -251,7 +254,7 @@ try {
         (Pkg 'tamper' 'Tamper' @((Ver 'tamper' '1.0.0' 'tamper-short.zip' $tamperOk), (Ver 'tamper' '1.0.1' 'tamper-flip.zip' $tamperOk))),
         (Pkg 'rev' 'Rev' @((Ver 'rev' '0.6.0' 'rev-0.6.0.zip'), (Ver 'rev' '0.4.0' 'rev-0.4.0.zip'), (Ver 'rev' '0.3.1' 'rev-0.3.1.zip'))),
         (Pkg 'upd' 'Upd' @((Ver 'upd' '1.2.0' 'upd-1.2.0.zip'), (Ver 'upd' '1.1.0' 'upd-1.1.0.zip'), (Ver 'upd' '1.0.0' 'upd-1.0.0.zip'))),
-        (Pkg 'whistle-mute' 'WhistleMute' @((Ver 'whistle-mute' '0.2.1' 'wm-0.2.1.zip'))),
+        (Pkg 'whistle-mute' 'WhistleMute' @((Ver 'whistle-mute' '0.2.2' 'wm-0.2.2.zip'), (Ver 'whistle-mute' '0.2.1' 'wm-0.2.1.zip'))),
         (Pkg 'gone' 'Gone' @((Ver 'gone' '1.1.0' 'gone-1.1.0.zip'), (Ver 'gone' '1.0.0' 'gone-1.0.0.zip'))),
         (Pkg 'pd' 'Pd' @((Ver 'pd' '1.0.0' 'pd-1.0.0.zip'))))
     # Story 6 review: the server no longer has Gone 1.0.0's release (listed in the index, answered 404).
@@ -673,6 +676,48 @@ try {
     Ok ((Outcome) -eq 'outcome: interrupted' -and $script:code -eq 1 -and (Has-Line 'cut short (found under apply.lock)') -and (Same $before (Snap $staged)) -and (NoDownloads) -and
         -not (Test-Path (Join-Path $data 'apply.lock'))) 'unstage, a journal without done found under the lock (-NoPrecheck): interrupted from the job, plan.txt and staged\ byte-identical' (Shown)
     Remove-Item -LiteralPath $rb -Recurse -Force
+
+    # ================================================================ story 11: a staged switch refuses stages; uninstall while paused
+    # WhistleMute (installer-installed, a LogicMods pak) on; DISABLE MODS staged through the test exe's -Pause.
+    Reset-Layout
+    Install-Zip 'wm-0.2.1.zip' 'WhistleMute'
+    Run-Exe -Pause 'WhistleMute' -Root $root
+    Ok ((Outcome) -eq 'outcome: ok' -and (Has-Line 'count: 1') -and ((PlanLines) -ccontains "kind`tswitch`tpause")) 'a pause staged (-Pause): ok, count 1' (Shown)
+    $before = Snap $staged
+    Refused @($HC, '0.3.0') 'switch-staged' 'an install while a switch is staged'
+    RefusedU $WM '0.2.1' 'switch-staged' 'an uninstall while a switch is staged'
+    # The job's own check at write time (-NoPrecheck): a switch plan is never merged.
+    Run-Exe -Stage $HC '0.3.0' -Root $root @net -NoPrecheck
+    Ok ((Outcome) -eq 'outcome: switch-staged' -and (Same $before (Snap $staged)) -and (NoDownloads)) 'an install while a switch is staged (-NoPrecheck): switch-staged from the job, the plan as it was, the download removed' (Shown)
+    $applied = Apply
+    $pakOff = Join-Path $paks 'LogicMods\WhistleMute.pak.disabled'
+    Ok ((Test-Path -LiteralPath $pakOff) -and -not (Test-Path -LiteralPath (Join-Path $paks 'LogicMods\WhistleMute.pak')) -and [IO.File]::ReadAllText($modsTxt).Contains('WhistleMute : 0')) 'the pause applied: the pak .disabled, the line 0' "helper: $applied"
+    # Update while paused (0.2.1 -> 0.2.2, the same pak name): the pak is put by its plain name (the helper maps it onto
+    # the .disabled name), never also deleted under the .disabled name; b.lua, which 0.2.2 lacks, gets its delete.
+    Stage $WM, '0.2.2'
+    $dels = @(DeleteLines)
+    $puts = @(PlanLines | Where-Object { $_ -like "put`t*" })
+    Ok ((Outcome) -eq 'outcome: ok' -and $dels.Count -eq 1 -and $dels[0] -like "*\Scripts\b.lua" -and ($puts | Where-Object { $_ -like "*`tNuclearNightmare\Content\Paks\LogicMods\WhistleMute.pak" })) 'update while paused: the pak put by its plain name, only b.lua deleted' "$(Shown); deletes: $($dels -join ' / ')"
+    $applied = Apply
+    $rec = [IO.File]::ReadAllText((Join-Path $data 'paused.txt'))
+    $inst = [IO.File]::ReadAllText((Join-Path $data 'installed.txt'))
+    Ok ((Test-Path -LiteralPath $pakOff) -and [IO.File]::ReadAllText($pakOff) -ceq 'wm pak 2' -and -not (Test-Path -LiteralPath (Join-Path $paks 'LogicMods\WhistleMute.pak')) -and
+        -not (Test-Path -LiteralPath (Join-Path $root "$WMM\Scripts\b.lua")) -and [IO.File]::ReadAllText($modsTxt).Contains('WhistleMute : 0') -and
+        $rec.Contains("pak`tWhistleMute`tNuclearNightmare\Content\Paks\LogicMods\WhistleMute.pak`n") -and $inst.Contains("`tNuclearNightmare\Content\Paks\LogicMods\WhistleMute.pak`n") -and
+        -not $inst.Contains('.disabled')) 'update while paused applied: the new pak under its .disabled name, the line 0, the record and installed.txt by the plain name' "helper: $applied; record: $rec"
+    # Uninstall while paused: the installed version's pak is found under its .disabled name and deleted; the record drops it.
+    Unstage $WM '0.2.2'
+    $dels = DeleteLines
+    Ok ((Outcome) -eq 'outcome: ok' -and ($dels | Where-Object { $_ -like "delete`tWhistleMute`t*`tNuclearNightmare\Content\Paks\LogicMods\WhistleMute.pak.disabled" }) -and $dels.Count -eq 3) 'uninstall while paused: the .disabled pak gets its delete line' "$(Shown); deletes: $($dels -join ' / ')"
+    $applied = Apply
+    $rec = [IO.File]::ReadAllText((Join-Path $data 'paused.txt'))
+    Ok (-not (Test-Path -LiteralPath $pakOff) -and -not (Test-Path -LiteralPath (Join-Path $mods 'WhistleMute')) -and -not [IO.File]::ReadAllText($modsTxt).Contains('WhistleMute') -and
+        $rec -ceq "nucleus-paused`t1`n") 'uninstall while paused applied: files, pak and line gone, the record without it' "helper: $applied; record: $rec"
+    # Install while paused: HudClock staged and applied; its line is 0, the record has it.
+    Stage $HC, '0.3.0'
+    $applied = Apply
+    $rec = [IO.File]::ReadAllText((Join-Path $data 'paused.txt'))
+    Ok ([IO.File]::ReadAllText($modsTxt).Contains("HudClock : 0`r`nKeybinds") -and $rec.Contains("mod`tHudClock`tmodstxt=on`tenabledtxt=no")) 'install while paused: a 0 line, HudClock in the record' "helper: $applied; record: $rec"
 } catch {
     $script:failed++
     Write-Host "FAIL: runner failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"

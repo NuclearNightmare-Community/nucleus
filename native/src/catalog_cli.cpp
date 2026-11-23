@@ -35,6 +35,7 @@
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
 #include "stage/install.hpp"
+#include "stage/pause.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -83,6 +84,7 @@ namespace
         std::vector<std::string> switches;
         std::vector<std::string> stage;   // -Stage's id, version pairs
         std::vector<std::string> unstage; // -Unstage's id and version
+        std::vector<std::string> pause;   // -Pause's mod names
         std::string bad;
         std::string get(const char* n) const
         {
@@ -103,7 +105,7 @@ namespace
     {
         static const char* valued[] = {"index", "signature", "revoked", "revokedsignature", "keys", "keyssignature", "url", "outdir", "transport",
                                        "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root"};
-        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck"};
+        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus"};
         Args a;
         for (int i = 1; i < argc; ++i)
         {
@@ -119,6 +121,12 @@ namespace
             {
                 a.switches.push_back(name);
                 while (i + 1 < argc && !(argv[i + 1][0] == L'-' && argv[i + 1][1] != L'\0' && !(argv[i + 1][1] >= L'0' && argv[i + 1][1] <= L'9'))) a.stage.push_back(narrow(argv[++i]));
+                continue;
+            }
+            if (name == "pause")
+            {
+                a.switches.push_back(name);
+                while (i + 1 < argc && argv[i + 1][0] != L'-') a.pause.push_back(narrow(argv[++i]));
                 continue;
             }
             if (name == "unstage")
@@ -362,6 +370,29 @@ namespace
             return finish("error", std::string{"unexpected failure: "} + e.what(), v.details);
         }
     }
+
+    // -Pause <name> ..., -Enable, -PauseStatus (Mod Manager v2 story 11): the switch builders and the status core's
+    // <Core>_PauseStage, <Core>_PauseEnable and <Core>_PauseStatus run, under -Root. Prints the outcome, the message,
+    // "count: <n>", "missing: <n>" and the detail lines (-PauseStatus: "paused:", "count:", "mods:", "staged:").
+    int run_pause_mode(const Args& a)
+    {
+        const std::string root = a.get("root");
+        if (root.empty()) return finish("error", "-Pause, -Enable and -PauseStatus need -Root", {});
+        core_stage::Layout l;
+        if (!core_stage::layout_from_root(full_path(root).wstring(), widen(CORE_NAME), l)) return finish("error", "-Root is not an absolute folder", {});
+        if (a.sw("pausestatus"))
+        {
+            const auto s = core_stage::pause::status(l);
+            std::string mods;
+            for (const auto& m : s.mods) mods += (mods.empty() ? "" : ",") + m;
+            return finish("ok", "", {std::string{"paused: "} + (s.paused ? "true" : "false"), "readable: " + std::string{s.readable ? "true" : "false"},
+                                     "count: " + std::to_string(s.mods.size()), "mods: " + mods, "staged: " + s.staged});
+        }
+        const auto o = a.sw("enable") ? core_stage::pause::run_enable(l) : core_stage::pause::run_pause(l, a.pause);
+        std::vector<std::string> d{"count: " + std::to_string(o.count), "missing: " + std::to_string(o.missing)};
+        for (const auto& x : o.details) d.push_back(x);
+        return finish(o.outcome, o.message, d);
+    }
 } // namespace
 
 int wmain(int argc, wchar_t** argv)
@@ -379,6 +410,7 @@ int wmain(int argc, wchar_t** argv)
     if (a.sw("icon")) return run_download_mode(a, true);
     if (a.sw("stage")) return run_stage_mode(a);
     if (a.sw("unstage")) return run_unstage_mode(a);
+    if (a.sw("pause") || a.sw("enable") || a.sw("pausestatus")) return run_pause_mode(a);
 
     Verifier v;
     std::string code, message;

@@ -15,14 +15,25 @@
 //   txn\t<32 lowercase hex>
 //   put\t<Owner>\t<sha256>\t<size>\t<target>        copy staged\files\<sha256> to <root>\<target>
 //   delete\t<Owner>\t<sha256 or ->\t<target>        delete <root>\<target> (with a hash: only that file)
-//   modstxt\t<Name>\ton|remove                      mods.txt: every line of <Name> to 1 (one inserted above Keybinds
-//                                                   when missing) | every line of <Name> removed
+//   modstxt\t<Name>\ton|off|remove                  mods.txt: every line of <Name> to 1 (on) or 0 (off), one inserted
+//                                                   above Keybinds when missing | every line of <Name> removed
+// Mod Manager v2 story 11 (pausing mods; README "Pausing mods"): a switch plan has the kind line right after txn and
+// holds only switch operations:
+//   kind\tswitch\tpause|enable                      a switch (pause: DISABLE MODS; enable: ENABLE MODS)
+//   rename\t<from>\t<to>                            rename <root>\<from> to <root>\<to>: a pak and the same pak with
+//                                                   ".disabled" appended (either way, one folder), or Mods\<Name>\
+//                                                   enabled.txt and enabled.txt.disabled
+//   pauserec\t<sha256>\t<size> | pauserec\t-        <Core>Data\paused.txt put from staged\files\<sha256> (at most
+//                                                   64 KiB) | deleted; exactly one
+// A pause plan holds only modstxt off, renames to a ".disabled" name and a pauserec put; an enable plan only modstxt
+// on, renames from a ".disabled" name and a pauserec delete. rename and pauserec never appear outside a switch plan.
+// stage/pause.hpp has the record and the builders.
 // Writers create plan.txt.tmp and rename it to plan.txt; readers read only plan.txt.
 //
 // Allowed targets (relative to <root>, "\" separators, fixed parts compared without case):
 //   NuclearNightmare\Binaries\Win64\ue4ss\Mods\<Name>\<sub>     <sub>: 1-8 components of [A-Za-z0-9 ._-]{1,64}
-//   NuclearNightmare\Content\Paks\LogicMods\<Name>.pak
-//   NuclearNightmare\Content\Paks\<Name>_P.pak
+//   NuclearNightmare\Content\Paks\LogicMods\<Name>.pak[.disabled]
+//   NuclearNightmare\Content\Paks\<Name>_P.pak[.disabled]                 (.disabled: a paused pak, story 11)
 // No component is "." or "..", ends in a dot or a space, or is a reserved device name; <Name> and <Owner> match
 // [A-Za-z][A-Za-z0-9_-]{0,63}; <Name> is never a stock UE4SS mod folder (k_stock_mods). Two operations on one target
 // (compared without case) refuse the plan.
@@ -56,6 +67,7 @@ namespace core_stage
     inline constexpr size_t k_max_sub_components = 8;
     inline constexpr size_t k_max_component = 64;
     inline constexpr size_t k_max_name = 64;
+    inline constexpr uint64_t k_max_record_bytes = 64 * 1024; // pauserec: <Core>Data\paused.txt (stage/pause.hpp)
 
     // The folder names under ue4ss/Mods/ in the pinned UE4SS release zip v3.0.1-1181-g83330635
     // (tools/_downloads/ue4ss-1181-g83330635/UE4SS_v3.0.1-1181-g83330635.zip, the zip tools/release/base-pack.ps1 reads).
@@ -103,30 +115,57 @@ namespace core_stage
         // How many leading components form the folder a delete may empty but never removes: Mods (5), LogicMods (4),
         // Paks (3).
         size_t keep = 0;
+        bool disabled = false; // a pak target ending in ".disabled" (a paused pak, story 11)
     };
     // true when rel is an allowed target; why names the rule otherwise.
     bool parse_target(std::string_view rel, Target& out, std::string& why);
+    // Story 11. A pak (not .disabled) or Mods\<Name>\enabled.txt: the files a pause renames.
+    bool is_switchable(const Target& t);
+    // A paused pak, or Mods\<Name>\enabled.txt.disabled.
+    bool is_switched(const Target& t);
+    // The canonical name: a switched target without ".disabled"; anything else as it is. installed.txt and the pause
+    // record keep canonical names.
+    std::string canonical_rel(const Target& t);
+    // from and to are one file's switchable and switched names (to = from + ".disabled" or the reverse, the common part
+    // compared without case).
+    bool is_rename_pair(const Target& from, const Target& to);
 
     // ------------------------------------------------------------------ the plan
     enum class OpKind
     {
         Put,
         Delete,
-        ModsTxt
+        ModsTxt,
+        Rename,  // story 11, switch plans only
+        PauseRec // story 11, switch plans only
+    };
+    enum class Mt
+    {
+        On,
+        Off,
+        Remove
     };
     struct Op
     {
         OpKind kind{};
         std::string owner;  // put, delete
-        std::string sha256; // put; delete ("" for "-")
-        uint64_t size = 0;  // put
-        Target target;      // put, delete
+        std::string sha256; // put, pauserec; delete and pauserec: "" for "-"
+        uint64_t size = 0;  // put, pauserec
+        Target target;      // put, delete; rename: from
+        Target to;          // rename: to
         std::string name;   // modstxt
-        bool on = false;    // modstxt: on (true) | remove (false)
+        Mt mt = Mt::On;     // modstxt
+    };
+    enum class Switch
+    {
+        None,
+        Pause,
+        Enable
     };
     struct Plan
     {
         std::string txn;
+        Switch sw = Switch::None; // the kind line (story 11)
         std::vector<Op> ops;
     };
     // Parses and validates a whole plan. false with why (and bad_target set when a target was refused) otherwise.

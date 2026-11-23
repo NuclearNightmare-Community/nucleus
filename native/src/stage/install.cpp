@@ -10,6 +10,7 @@
 #include "../catalog/verify.hpp"
 #include "core_config.hpp"
 #include "apply.hpp"
+#include "pause.hpp"
 #include "zip.hpp"
 
 namespace core_stage::install
@@ -366,11 +367,23 @@ namespace core_stage::install
                 for (const auto& f : old.files) listed.emplace_back(f.target, f.sha);
                 out.from = "release zip";
             }
-            for (const auto& [tg, sha] : listed)
+            for (auto [tg, sha] : listed)
             {
                 if (is_player_data(tg)) continue;
                 ++out.listed;
-                const std::wstring abs = a.l.root + L"\\" + widen(tg.rel);
+                std::wstring abs = a.l.root + L"\\" + widen(tg.rel);
+                // Story 11: a paused pak or enabled.txt is on disk under its .disabled name (installed.txt keeps the
+                // canonical one): that file is the one to delete.
+                if (!file_exists(abs) && is_switchable(tg) && file_exists(abs + L".disabled"))
+                {
+                    Target d;
+                    std::string why;
+                    if (parse_target(tg.rel + ".disabled", d, why))
+                    {
+                        tg = d;
+                        abs += L".disabled";
+                    }
+                }
                 if (!file_exists(abs))
                 {
                     ++out.missing;
@@ -462,6 +475,8 @@ namespace core_stage::install
             {
                 std::string text, why, bad;
                 if (!read_file(plan_path, k_max_plan_bytes, text) || !parse_plan(text, merged, why, bad)) return Fail{"error", "the staged plan could not be read (" + (why.empty() ? std::string{"unreadable"} : why) + ")"};
+                // Story 11: a staged switch (DISABLE MODS / ENABLE MODS) is never merged with anything.
+                if (merged.sw != Switch::None) return Fail{"switch-staged", "a switch (pause or enable) is staged; restart first"};
             }
             auto dropped = [&](const std::string& n) {
                 for (const auto& d : drop)
@@ -605,8 +620,18 @@ namespace core_stage::install
         {
         case StagedState::Applying: return "applying";
         case StagedState::Interrupted: return "interrupted";
-        default: return {};
+        default: break;
         }
+        // Story 11: a staged switch refuses installs, updates and uninstalls until the restart.
+        const std::string k = pause::staged_kind(l);
+        if (k == "pause" || k == "enable") return "switch-staged";
+        return {};
+    }
+    std::string blocked_message(const std::string& b)
+    {
+        if (b == "applying") return "a staged change is being applied";
+        if (b == "switch-staged") return "a switch (pause or enable) is staged; restart first";
+        return "an apply was cut short; it is rolled back first";
     }
 
     Outcome run_stage(const Layout& l, const Value& ix, const Value* rv, const std::vector<Item>& items, cat::fetch::Transport& t, const fs::path& state_file,
@@ -629,7 +654,7 @@ namespace core_stage::install
         try
         {
             if (items.empty() || items.size() > k_max_pairs) return refuse("error", "1 to 16 pairs");
-            if (const std::string b = precheck ? blocked(l) : std::string{}; !b.empty()) return refuse(b, b == "applying" ? "a staged change is being applied" : "an apply was cut short; it is rolled back first");
+            if (const std::string b = precheck ? blocked(l) : std::string{}; !b.empty()) return refuse(b, blocked_message(b));
             const fs::path downloads = fs::path{l.data} / L"downloads";
             std::vector<Pair> pairs;
             std::vector<fs::path> used; // every download read: removed after a stage
@@ -685,8 +710,10 @@ namespace core_stage::install
                 for (auto& d : owned.deletes)
                 {
                     bool put = false;
+                    // Story 11: by canonical name (a paused file's delete names its .disabled name; the put, the
+                    // canonical one, which the helper maps onto the same .disabled name while paused).
                     for (const auto& f : pr.files)
-                        if (ieq(f.target.rel, d.target.rel)) put = true;
+                        if (ieq(f.target.rel, canonical_rel(d.target))) put = true;
                     if (!put) pr.deletes.push_back(std::move(d));
                 }
                 if (!installed.empty() || !owned.from.empty())
@@ -724,7 +751,7 @@ namespace core_stage::install
                     Op op;
                     op.kind = OpKind::ModsTxt;
                     op.name = pr.mod_name;
-                    op.on = true;
+                    op.mt = Mt::On;
                     add.push_back(std::move(op));
                 }
             }
@@ -793,7 +820,7 @@ namespace core_stage::install
         {
             const std::string what = item.id + " " + item.version;
             if (is_base_pack(item.id)) return refuse("base-pack", what + ": the installer removes the base pack's mods");
-            if (const std::string b = precheck ? blocked(l) : std::string{}; !b.empty()) return refuse(b, b == "applying" ? "a staged change is being applied" : "an apply was cut short; it is rolled back first");
+            if (const std::string b = precheck ? blocked(l) : std::string{}; !b.empty()) return refuse(b, blocked_message(b));
             const Value* pkg = find_package(ix, item.id);
             if (!pkg) return refuse("not-in-catalog", what + ": the id is not in the catalog");
             const Value* name = pkg->get("name");
@@ -814,7 +841,7 @@ namespace core_stage::install
             Op mt;
             mt.kind = OpKind::ModsTxt;
             mt.name = owner;
-            mt.on = false;
+            mt.mt = Mt::Remove;
             add.push_back(std::move(mt));
             Commit done;
             if (auto f = commit(l, {owner}, add, {}, used, cancel, out.details, done)) return refuse(f->outcome, f->message);

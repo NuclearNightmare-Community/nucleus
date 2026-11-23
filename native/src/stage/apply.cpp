@@ -3,6 +3,8 @@
 
 #include <tlhelp32.h>
 
+#include "pause.hpp"
+
 #include <algorithm>
 #include <optional>
 #include <vector>
@@ -21,8 +23,8 @@ namespace core_stage
         // ------------------------------------------------------------ paths
         struct Paths
         {
-            std::wstring staged, plan, files, attempts, lock, rollback, journal, backups, result, installed, failed, relaunch, mods_txt;
-            std::string mods_txt_rel, installed_rel;
+            std::wstring staged, plan, files, attempts, lock, rollback, journal, backups, result, installed, failed, relaunch, mods_txt, paused;
+            std::string mods_txt_rel, installed_rel, paused_rel;
         };
         Paths paths_of(const Layout& l)
         {
@@ -42,6 +44,8 @@ namespace core_stage
             p.mods_txt = l.mods + L"\\mods.txt";
             p.mods_txt_rel = "NuclearNightmare\\Binaries\\Win64\\ue4ss\\Mods\\mods.txt";
             p.installed_rel = "NuclearNightmare\\Binaries\\Win64\\ue4ss\\" + narrow(l.core_name) + "Data\\installed.txt";
+            p.paused = pause::record_path(l);
+            p.paused_rel = pause::record_rel(l);
             return p;
         }
         std::wstring abs_of(const Layout& l, const std::string& rel) { return l.root + L"\\" + widen(rel); }
@@ -199,9 +203,12 @@ namespace core_stage
             }
             return lf ? "\n" : "\r\n";
         }
-        bool mt_set_on(MtModel& m, const std::string& folder)
+        // on: every line of the folder to 1; off (story 11: a pause, or an install while paused): to 0. A missing line
+        // is inserted above Keybinds either way.
+        bool mt_set(MtModel& m, const std::string& folder, bool on)
         {
             bool changed = false, found = false;
+            const char* value = on ? " 1" : " 0";
             for (auto& l : m.lines)
             {
                 const auto n = mt_name(l.body);
@@ -209,7 +216,7 @@ namespace core_stage
                 {
                     found = true;
                     const size_t last = l.body.find_last_of(':');
-                    const std::string nb = l.body.substr(0, last + 1) + " 1";
+                    const std::string nb = l.body.substr(0, last + 1) + value;
                     if (nb != l.body)
                     {
                         l.body = nb;
@@ -232,7 +239,7 @@ namespace core_stage
                         break;
                     }
                 }
-                MtLine line{folder + " : 1", nl};
+                MtLine line{folder + " :" + value, nl};
                 if (keybinds)
                 {
                     m.lines.insert(m.lines.begin() + static_cast<ptrdiff_t>(at), line);
@@ -397,8 +404,14 @@ namespace core_stage
                 }
                 Target tg;
                 std::string why;
-                auto file_ok = [&](const std::string& rel) { return parse_target(rel, tg, why) || rel == p.mods_txt_rel || rel == p.installed_rel; };
+                auto file_ok = [&](const std::string& rel) { return parse_target(rel, tg, why) || rel == p.mods_txt_rel || rel == p.installed_rel || rel == p.paused_rel; };
                 bool ok = false;
+                if (f[0] == "renamed" && f.size() == 3)
+                {
+                    // story 11: a switch's rename (a pak or enabled.txt and its .disabled name)
+                    Target a, b;
+                    ok = parse_target(f[1], a, why) && parse_target(f[2], b, why) && is_rename_pair(a, b);
+                }
                 if (f[0] == "saved" && f.size() == 3)
                 {
                     ok = !f[1].empty() && f[1].size() <= 5 && f[1].find_first_not_of("0123456789") == std::string::npos && file_ok(f[2]);
@@ -474,6 +487,17 @@ namespace core_stage
                     if (!dir_exists(d) && !CreateDirectoryW(d.c_str(), nullptr))
                     {
                         if (ok) why = "io-error", path = f[1];
+                        ok = false;
+                    }
+                }
+                else if (f[0] == "renamed")
+                {
+                    // story 11: renamed from f[1] to f[2]; put back when only the new name exists
+                    const std::wstring from = abs_of(l, f[1]), to = abs_of(l, f[2]);
+                    if (file_exists(to) && !file_exists(from) && !MoveFileExW(to.c_str(), from.c_str(), MOVEFILE_WRITE_THROUGH))
+                    {
+                        const DWORD e = GetLastError();
+                        if (ok) why = is_locked_error(e) ? "locked" : "io-error", path = f[2];
                         ok = false;
                     }
                 }
@@ -575,7 +599,8 @@ namespace core_stage
         class Txn
         {
           public:
-            Txn(const ApplyOptions& o, const Paths& p, const Plan& plan) : m_o(o), m_l(o.layout), m_p(p), m_plan(plan) {}
+            // record: story 11's pause record to write in this transaction (a plan mapped while paused), or nullptr.
+            Txn(const ApplyOptions& o, const Paths& p, const Plan& plan, const std::string* record) : m_o(o), m_l(o.layout), m_p(p), m_plan(plan), m_record(record) {}
 
             // Applies every step. nullopt on success (journal "done" written).
             std::optional<Failure> run()
@@ -587,10 +612,16 @@ namespace core_stage
                     std::optional<Failure> f;
                     if (op.kind == OpKind::Put) f = put(op);
                     else if (op.kind == OpKind::Delete) f = del(op);
+                    else if (op.kind == OpKind::Rename) f = rename(op);
                     if (f) return f;
                 }
                 if (auto f = mods_txt()) return f;
-                if (auto f = installed()) return f;
+                // a switch installs nothing: installed.txt stays as it is
+                if (m_plan.sw == Switch::None)
+                {
+                    if (auto f = installed()) return f;
+                }
+                if (auto f = pause_record()) return f;
                 if (m_j.line("done")) return Failure{"io-error", "-"};
                 m_j.close();
                 return std::nullopt;
@@ -602,6 +633,7 @@ namespace core_stage
             const Layout& m_l;
             const Paths& m_p;
             const Plan& m_plan;
+            const std::string* m_record;
             Journal m_j;
             int m_steps = 0;
             int m_backups = 0;
@@ -724,6 +756,51 @@ namespace core_stage
                 return std::nullopt;
             }
 
+            // Story 11: a switch's rename. A from that is gone is skipped (its builder counted it); a to that exists
+            // already would be replaced, so it fails (target-changed). Journaled first, so a rollback renames it back.
+            std::optional<Failure> rename(const Op& op)
+            {
+                const std::wstring from = abs_of(m_l, op.target.rel), to = abs_of(m_l, op.to.rel);
+                if (!file_exists(from)) return std::nullopt;
+                if (file_exists(to)) return Failure{"target-changed", op.to.rel};
+                if (auto f = step(op.target.rel)) return f;
+                if (m_j.line("renamed\t" + op.target.rel + "\t" + op.to.rel)) return Failure{"io-error", op.target.rel};
+                if (!MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH)) return io(GetLastError(), op.target.rel);
+                return std::nullopt;
+            }
+
+            // Story 11: the pause record, in this transaction: a switch's pauserec (put from its staged file, or
+            // deleted), or the record a plan mapped while paused (m_record).
+            std::optional<Failure> pause_record()
+            {
+                const Op* rec = nullptr;
+                for (const auto& op : m_plan.ops)
+                    if (op.kind == OpKind::PauseRec) rec = &op;
+                if (!rec && !m_record) return std::nullopt;
+                const std::string& rel = m_p.paused_rel;
+                if (rec && rec->sha256.empty())
+                {
+                    if (!file_exists(m_p.paused)) return std::nullopt;
+                    if (auto f = step(rel)) return f;
+                    if (auto f = save(rel)) return f;
+                    if (!DeleteFileW(m_p.paused.c_str())) return io(GetLastError(), rel);
+                    return std::nullopt;
+                }
+                if (auto f = step(rel)) return f;
+                if (auto f = save(rel)) return f;
+                const std::wstring tmp = m_p.paused + L"." + widen(m_plan.txn) + L".tmp";
+                if (rec)
+                {
+                    if (DWORD e = copy_file(m_p.files + L"\\" + widen(rec->sha256), tmp, rec->sha256, rec->size))
+                        return e == ERROR_INVALID_DATA ? Failure{"staged-file-mismatch", rel} : *io(e, rel);
+                }
+                else if (DWORD e = write_plain(tmp, *m_record))
+                {
+                    return io(e, rel);
+                }
+                return place(tmp, rel);
+            }
+
             std::optional<Failure> mods_txt()
             {
                 bool any = false;
@@ -740,7 +817,7 @@ namespace core_stage
                 for (const auto& op : m_plan.ops)
                 {
                     if (op.kind != OpKind::ModsTxt) continue;
-                    if (op.on ? mt_set_on(m, op.name) : mt_remove(m, op.name)) changed = true;
+                    if (op.mt == Mt::Remove ? mt_remove(m, op.name) : mt_set(m, op.name, op.mt == Mt::On)) changed = true;
                 }
                 if (!changed) return std::nullopt;
                 const std::string out = mt_serialize(m);
@@ -767,10 +844,12 @@ namespace core_stage
                 }
                 for (const auto& op : m_plan.ops)
                 {
-                    if (op.kind == OpKind::ModsTxt) continue;
-                    const std::wstring t = widen(op.target.rel);
+                    if (op.kind != OpKind::Put && op.kind != OpKind::Delete) continue;
+                    // story 11: canonical names (a pak put to its .disabled name while paused is recorded by its name)
+                    const std::string canonical = canonical_rel(op.target);
+                    const std::wstring t = widen(canonical);
                     list.erase(std::remove_if(list.begin(), list.end(), [&](const Installed& e) { return same_text_nocase(widen(e.target), t); }), list.end());
-                    if (op.kind == OpKind::Put) list.push_back({op.owner, op.sha256, op.target.rel});
+                    if (op.kind == OpKind::Put) list.push_back({op.owner, op.sha256, canonical});
                 }
                 if (list.size() > k_max_installed_entries) return Failure{"io-error", rel};
                 if (auto f = step(rel)) return f;
@@ -861,17 +940,46 @@ namespace core_stage
                 return finish(p, ResultFile{txn, "discarded", "bad-plan", bad, tries}, "bad plan: " + (read ? why : std::string{"unreadable"}));
             }
             const uint64_t attempts = read_attempts(p, txn);
+            // Story 11: a plan that is not a switch, applied while paused (an install, update or uninstall): its
+            // owners' files and lines stay paused, and the record follows in this transaction.
+            std::string record_text;
+            bool record_changed = false;
+            std::optional<Failure> fail;
+            if (plan.sw == Switch::None && file_exists(p.paused))
+            {
+                pause::Record rec;
+                bool exists = false;
+                std::string mwhy;
+                if (!pause::read_record(l, rec, exists)) fail = Failure{"io-error", p.paused_rel};
+                else if (!pause::map_paused(l, plan, rec, record_changed, mwhy)) fail = Failure{"io-error", p.paused_rel};
+                else
+                {
+                    if (record_changed) record_text = pause::serialize_record(rec);
+                    // the mapped plan still follows the rules (two operations on one target, ...)
+                    Plan check;
+                    std::string cwhy, cbad;
+                    if (!parse_plan(serialize_plan(plan), check, cwhy, cbad))
+                    {
+                        discard_staged(p);
+                        return finish(p, ResultFile{txn, "discarded", "bad-plan", cbad, attempts}, "bad plan once mapped while paused: " + cwhy);
+                    }
+                }
+            }
             // Every target (and the data folder) free of reparse points from <root> down.
             for (const auto& op : plan.ops)
             {
-                if (op.kind == OpKind::ModsTxt) continue;
-                if (!no_reparse(l, abs_of(l, op.target.rel)))
+                if (op.kind == OpKind::ModsTxt || op.kind == OpKind::PauseRec) continue;
+                for (const Target* t : {&op.target, &op.to})
                 {
-                    discard_staged(p);
-                    return finish(p, ResultFile{txn, "discarded", "bad-plan", op.target.rel, attempts}, "reparse point on " + op.target.rel);
+                    if (t->rel.empty()) continue;
+                    if (!no_reparse(l, abs_of(l, t->rel)))
+                    {
+                        discard_staged(p);
+                        return finish(p, ResultFile{txn, "discarded", "bad-plan", t->rel, attempts}, "reparse point on " + t->rel);
+                    }
                 }
             }
-            if (!no_reparse(l, p.files) || !no_reparse(l, p.mods_txt) || !no_reparse(l, p.rollback))
+            if (!no_reparse(l, p.files) || !no_reparse(l, p.mods_txt) || !no_reparse(l, p.rollback) || !no_reparse(l, p.paused))
             {
                 discard_staged(p);
                 return finish(p, ResultFile{txn, "discarded", "bad-plan", "", attempts}, "reparse point on the data folder or mods.txt");
@@ -879,6 +987,16 @@ namespace core_stage
             // Every staged file as the plan says; every hashed delete's file as the plan says.
             for (const auto& op : plan.ops)
             {
+                if (op.kind == OpKind::PauseRec && !op.sha256.empty())
+                {
+                    uint64_t size = 0;
+                    std::string sha;
+                    if (!hash_file(p.files + L"\\" + widen(op.sha256), size, sha) || size != op.size || sha != op.sha256)
+                    {
+                        discard_staged(p);
+                        return finish(p, ResultFile{txn, "discarded", "staged-file-mismatch", p.paused_rel, attempts}, "staged file mismatch");
+                    }
+                }
                 if (op.kind == OpKind::Put)
                 {
                     uint64_t size = 0;
@@ -890,9 +1008,9 @@ namespace core_stage
                     }
                 }
             }
-            std::optional<Failure> fail;
             for (const auto& op : plan.ops)
             {
+                if (fail) break;
                 if (op.kind != OpKind::Delete || op.sha256.empty()) continue;
                 const std::wstring t = abs_of(l, op.target.rel);
                 if (!file_exists(t)) continue;
@@ -919,7 +1037,7 @@ namespace core_stage
             }
             if (!fail)
             {
-                Txn t(o, p, plan);
+                Txn t(o, p, plan, record_changed ? &record_text : nullptr);
                 fail = t.run();
                 t.close();
                 if (!fail)
