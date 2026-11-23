@@ -7,7 +7,8 @@
 //   <Core>_PauseStage(name, ...) -> "<n>", or nil, "changes staged" | "switch staged" | "applying" | "interrupted" |
 //     "already paused" | "nothing to pause" | "file conflict" | "too many" | "data folder unknown" | "error: <why>".
 //     1 to 256 strings, each [A-Za-z][A-Za-z0-9_-]{0,63}, never a stock UE4SS mod, core or ModManager, none twice
-//     (without case); otherwise a Lua error "<fn>: ...".
+//     (without case); otherwise a Lua error "<fn>: ...". A string arrives as a C string (LuaMadeSimple's get_string): its
+//     part before a NUL byte is the name checked; core.pause refuses a NUL byte before calling this.
 //   <Core>_PauseEnable() -> "<n>", "<missing>", or nil, "not paused" | "record unreadable" | the refusals above.
 //   <Core>_PauseStatus() -> paused, count, mods, staged (four strings; pause.hpp).
 // Enable and Status take no arguments ("<fn>: takes no arguments"). Faults never pass the boundary (guarded()). Neither

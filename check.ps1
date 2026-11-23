@@ -1212,7 +1212,7 @@ $pauseCaseIds = @('status', 'enable', 'stage', 'stage-none', 'stage-257', 'stage
 foreach ($b in '1', 'nil', 'str', 'table', 'true', 'two') { $pauseCaseIds += "status-$b"; $pauseCaseIds += "enable-$b" }
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $pauseCaseIds) { $badInput += "\[$T\] OK CASE $p\.pause-$id "; $badInput += "\[$T\] OK CASE $p\.off-pause-$id " }
-    foreach ($id in 'has', 'wrap-status', 'wrap-enable', 'wrap-stage', 'wrap-str', 'wrap-nil', 'wrap-empty', 'wrap-257', 'wrap-hole', 'wrap-path', 'wrap-twice',
+    foreach ($id in 'has', 'wrap-status', 'wrap-enable', 'wrap-stage', 'wrap-str', 'wrap-nil', 'wrap-empty', 'wrap-257', 'wrap-hole', 'wrap-path', 'wrap-nul', 'wrap-twice',
                     'wrap-stock', 'wrap-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
 }
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
