@@ -14,6 +14,9 @@
       again: already downloaded), a redirect to objects.githubusercontent.com, truncated, grown, one byte changed, a
       redirect to another host, 6 redirects, unknown id or version, a revoked version (either action), an index size
       over 256 MiB, a downloads folder that would pass 512 MiB; after a failure nothing is left in the folder
+    - icons (-Icon, what <Core>_CatalogIcon runs; Mod Manager v2 story 12): ok into <sha256>.png with payload cached=false,
+      again cached=true without a request, a hash mismatch keeping nothing, a version without an icon ("no icon"), a
+      revoked version, an unknown version, and a .png counting toward the 512 MiB folder cap
     - bounds: an index nested 65 deep is invalid-index; an unpinned certificate (the fixture server's, without
       -PinCert, so Windows' own checks apply) makes every base unreachable
   Prints ok:/FAIL: lines and exits 1 on any failure. Needs minisign on PATH (winget install jedisct1.minisign) and this
@@ -117,10 +120,20 @@ try {
     $flip = [byte[]]$bytes.Clone(); $flip[4000] = $flip[4000] -bxor 0xFF
     [IO.File]::WriteAllBytes((Join-Path $site 'flip.zip'), $flip)
     $repo2 = 'NuclearNightmare-Community/markers'
-    function Ver([string] $v, [long] $size = $bytes.Length, [string] $sha256 = $sha) {
-        [ordered]@{ version = $v; scope = 'client'; url = "https://github.com/$repo2/releases/download/v$v/markers-$v.zip"; sha256 = $sha256; size = $size; published = '2026-11-20T10:00:00Z' }
+    # Mod Manager v2 story 12: icon bytes (the native never decodes them; any bytes do) and one byte changed.
+    $iconBytes = [byte[]]::new(1500)
+    for ($i = 0; $i -lt $iconBytes.Length; $i++) { $iconBytes[$i] = ($i * 13 + 5) % 251 }
+    $iconSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($iconBytes)).ToLowerInvariant()
+    [IO.File]::WriteAllBytes((Join-Path $site 'icon.png'), $iconBytes)
+    $iconFlip = [byte[]]$iconBytes.Clone(); $iconFlip[700] = $iconFlip[700] -bxor 0xFF
+    [IO.File]::WriteAllBytes((Join-Path $site 'icon-flip.png'), $iconFlip)
+    function Ver([string] $v, [long] $size = $bytes.Length, [string] $sha256 = $sha, [switch] $Icon) {
+        $o = [ordered]@{ version = $v; scope = 'client'; url = "https://github.com/$repo2/releases/download/v$v/markers-$v.zip"; sha256 = $sha256; size = $size; published = '2026-11-20T10:00:00Z' }
+        if ($Icon) { $o.icon = [ordered]@{ url = "https://github.com/$repo2/releases/download/v$v/icon.png"; sha256 = $iconSha.ToUpperInvariant(); size = $iconBytes.Length } }
+        $o
     }
-    $versions = @((Ver '0.1.0'), (Ver '0.1.1'), (Ver '0.1.2'), (Ver '0.1.3'), (Ver '0.1.4'), (Ver '0.1.5'), (Ver '0.1.6'), (Ver '0.1.7'), (Ver '0.1.8'), (Ver '0.1.9'), (Ver '0.2.0' -size 300MB), (Ver '0.3.0'), (Ver '0.3.1'))
+    $versions = @((Ver '0.1.0'), (Ver '0.1.1'), (Ver '0.1.2'), (Ver '0.1.3'), (Ver '0.1.4'), (Ver '0.1.5'), (Ver '0.1.6'), (Ver '0.1.7'), (Ver '0.1.8'), (Ver '0.1.9'), (Ver '0.2.0' -size 300MB), (Ver '0.3.0' -Icon), (Ver '0.3.1'),
+                  (Ver '0.4.0' -Icon), (Ver '0.4.1' -Icon))
     $ix = [ordered]@{ schema = 2; serial = 5; issued = '2026-11-20T10:00:00Z'; packages = @([ordered]@{
                 id = 'nuclearnightmare-community.markers'; name = 'Markers'; description = 'Shared map markers.'; categories = @('qol'); kind = 'mod'
                 publisher = 'NuclearNightmare-Community'; repo = $repo2; versions = $versions }) }
@@ -154,6 +167,10 @@ try {
     $map["$gh/v0.1.8/markers-0.1.8.zip"] = @{ status = 302; location = "$obj/s1" }
     for ($i = 1; $i -le 4; $i++) { $map["$obj/s$i"] = @{ status = 302; location = "$obj/s$($i + 1)" } }
     $map["$obj/s5"] = @{ status = 200; file = 'site/ok.zip' }
+    # Mod Manager v2 story 12: 0.4.0's icon is served right, 0.4.1's with one byte changed.
+    $map["$gh/v0.4.0/icon.png"] = @{ status = 200; file = 'site/icon.png' }
+    $map["$gh/v0.4.1/icon.png"] = @{ status = 200; file = 'site/icon-flip.png' }
+    $map["$gh/v0.3.0/icon.png"] = @{ status = 200; file = 'site/icon.png' }
     # 0.1.9: the release host answers 429 Retry-After 120.
     $map["$gh/v0.1.9/markers-0.1.9.zip"] = @{ status = 429; retryAfter = 120 }
     $mapFile = Join-Path $tmp 'map.json'
@@ -253,6 +270,54 @@ try {
     Ok ((Outcome) -eq 'outcome: ok' -and -not (Test-Path -LiteralPath (Join-Path $full '.part-deadbeef'))) 'the same download once the folder has room (a 600 MiB .part-* leftover not counted): ok, leftover removed' (Shown)
     Run-Exe -Download -Index $ixFile -Id 'nucleus' -Version '0.1.0' -OutDir $dl @net
     Ok ((Outcome) -eq 'outcome: error' -and (Has-Line 'an id needs a namespace')) 'download with an id the normalizer refuses: error' (Shown)
+
+    # ---------------------------------------------------------------- icons (Mod Manager v2 story 12)
+    $idl = Join-Path $tmp 'icons'
+    function Icon([string] $version, [string] $folder = $idl) {
+        Run-Exe -Icon -Index $ixFile -Revoked $rvFile -Id 'nuclearnightmare-community.markers' -Version $version -OutDir $folder @net
+    }
+    $iconFile = Join-Path $idl "$iconSha.png"
+    $iconUrl = "$gh/v0.4.0/icon.png"
+    Icon '0.4.0'
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: ok' -and $script:code -eq 0 -and (Has-Line "file: $iconFile") -and (Test-Path -LiteralPath $iconFile) -and
+        ((Get-FileHash -LiteralPath $iconFile).Hash -eq $iconSha.ToUpperInvariant()) -and (Left $idl).Count -eq 1 -and (Has-Line 'message: icon of package nuclearnightmare-community.markers 0.4.0 downloaded')) 'icon ok: <sha256>.png (lower case) in the folder, its hash the index''s' (Shown)
+    Ok ($pl -and $pl.Count -eq 6 -and $pl.sha256 -ceq $iconSha -and $pl.size -eq $iconBytes.Length -and $pl.file -ceq $iconFile -and $pl.cached -eq $false) 'icon ok: payload {id, version, sha256, size, file, cached=false}' (Shown)
+    $seen = @(Get-Content $serverLog | Where-Object { $_.Contains($iconUrl) }).Count
+    Icon '0.4.0'
+    $pl = Payload
+    $seen2 = @(Get-Content $serverLog | Where-Object { $_.Contains($iconUrl) }).Count
+    Ok ((Outcome) -eq 'outcome: ok' -and (Has-Line 'cached: true') -and $pl -and $pl.cached -eq $true -and $pl.file -ceq $iconFile -and $seen -ge 1 -and $seen2 -eq $seen) 'icon again: a cached hit, ok with cached=true and no request' "$(Shown); requests $seen, $seen2"
+    # A cached file that is not the index's (one byte changed) is fetched again, never answered as cached.
+    [IO.File]::WriteAllBytes($iconFile, $iconFlip)
+    Icon '0.4.0'
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: ok' -and -not (Has-Line 'cached: true') -and $pl.cached -eq $false -and ((Get-FileHash -LiteralPath $iconFile).Hash -eq $iconSha.ToUpperInvariant())) 'icon over a wrong file in place: fetched again (cached=false), its hash the index''s' (Shown)
+    Remove-Item -LiteralPath $iconFile
+    Icon '0.4.1'
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: hash-mismatch' -and (Has-Line "icon of package nuclearnightmare-community.markers 0.4.1 has SHA-256") -and (Left $idl).Count -eq 0 -and $pl.Count -eq 2) 'icon with one byte changed: hash-mismatch, nothing left in the folder, payload {id, version}' "$(Shown); left: $((Left $idl) -join ', ')"
+    Icon '0.1.0'
+    Ok ((Outcome) -eq 'outcome: refused' -and (Has-Line 'message: no icon')) 'icon of a version without one: refused, no icon' (Shown)
+    Icon '9.9.9'
+    Ok ((Outcome) -eq 'outcome: refused' -and (Has-Line 'message: not in the catalog')) 'icon of an unknown version: refused, not in the catalog' (Shown)
+    Icon '0.3.0'
+    Ok ((Outcome) -eq 'outcome: revoked' -and (Has-Line 'is revoked (disable): crash on map load') -and (Left $idl).Count -eq 0) 'icon of a revoked version: revoked, nothing fetched' (Shown)
+    # The .png counts toward the 512 MiB cap: room for the zip alone, but not with a 2000-byte icon already there.
+    $capd = Join-Path $tmp 'cap'
+    New-Item -ItemType Directory -Force $capd | Out-Null
+    $fs = [IO.File]::Create((Join-Path $capd 'other.zip')); $fs.SetLength(512MB - $bytes.Length - 1000); $fs.Dispose()
+    [IO.File]::WriteAllBytes((Join-Path $capd "$('0' * 64).png"), [byte[]]::new(2000))
+    Download '0.1.0' -folder $capd
+    Ok ((Outcome) -eq 'outcome: refused' -and (Has-Line 'message: downloads folder full')) 'a .png in the folder counts toward the 512 MiB cap: downloads folder full' (Shown)
+    $capi = Join-Path $tmp 'cap-icon'
+    New-Item -ItemType Directory -Force $capi | Out-Null
+    $fs = [IO.File]::Create((Join-Path $capi 'other.zip')); $fs.SetLength(512MB - 1000); $fs.Dispose()
+    Icon '0.4.0' -folder $capi
+    Ok ((Outcome) -eq 'outcome: refused' -and (Has-Line 'message: downloads folder full')) 'an icon that would pass 512 MiB in the folder: refused, downloads folder full' (Shown)
+    Remove-Item -LiteralPath (Join-Path $capd "$('0' * 64).png")
+    Download '0.1.0' -folder $capd
+    Ok ((Outcome) -eq 'outcome: ok') 'the same download without the .png: ok (control)' (Shown)
 
     # ---------------------------------------------------------------- bounds
     $deep = Join-Path $tmp 'deep'

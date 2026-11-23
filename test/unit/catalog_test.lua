@@ -234,11 +234,49 @@ _G.Nucleus_CatalogPoll = function() return "done", "not-in-catalog", "o.wm 0.1.0
 st, r = C.poll(23)
 ok(st == "done" and r.outcome == "not-in-catalog" and r.payload.failed == "o.wm", "poll: a refused unstage keeps its code")
 
+-- ---------------------------------------------------------------- icon (Mod Manager v2 story 12)
+ok(type(C.icon) == "function", "the module has icon")
+_G.Nucleus_CatalogIcon = nil
+same("icon: native part missing", P(nil, "native part missing"), C.icon("a.b", "1.0.0"))
+calls = 0
+_G.Nucleus_CatalogIcon = function(...) calls = calls + 1; args = table.pack(...) return 31 end
+same("icon: the job", P(31), C.icon("NuclearNightmare-Community.HudClock", "0.3.1"))
+ok(args.n == 2 and args[1] == "NuclearNightmare-Community.HudClock" and args[2] == "0.3.1", "icon: exactly the id and version reach the native", args.n)
+calls = 0
+for _, c in ipairs({
+    { "id nil", { nil, "1.0.0" }, "bad arguments: id must be a string" },
+    { "id a number", { 1, "1.0.0" }, "bad arguments: id must be a string" },
+    { "id empty", { "", "1.0.0" }, "bad arguments: id must be 1 to 200 bytes" },
+    { "id over 200 bytes", { ("a"):rep(100) .. "." .. ("b"):rep(100), "1.0.0" }, "bad arguments: id must be 1 to 200 bytes" },
+    { "id with a NUL", { "a.b\0", "1.0.0" }, "bad arguments: id must not contain a NUL byte" },
+    { "version a table", { "a.b", {} }, "bad arguments: version must be a string" },
+    { "version nil", { "a.b", nil }, "bad arguments: version must be a string" },
+    { "version over 128 bytes", { "a.b", "1.0.0-" .. ("x"):rep(123) }, "bad arguments: version must be 1 to 128 bytes" },
+    { "version with a NUL", { "a.b", "1.0.0\0" }, "bad arguments: version must not contain a NUL byte" },
+}) do
+    same("icon: " .. c[1], P(nil, c[3]), C.icon(c[2][1], c[2][2]))
+end
+ok(calls == 0, "icon: bad arguments never reach the native", calls)
+for _, why in ipairs({ "busy", "no verified catalog", "not in the catalog", "no icon", "downloads folder full", "data folder unknown" }) do
+    _G.Nucleus_CatalogIcon = function() return nil, why end
+    same("icon: reason " .. why, P(nil, why), C.icon("a.b", "1.0.0"))
+end
+_G.Nucleus_CatalogIcon = function() error("Nucleus_CatalogIcon: argument 1 (id): an id needs a namespace; use ...\nmore", 0) end
+same("icon: a raised error is a reason, first line only", P(nil, "error: Nucleus_CatalogIcon: argument 1 (id): an id needs a namespace; use ..."), C.icon("nucleus", "1.0.0"))
+_G.Nucleus_CatalogIcon = function() return 1.5 end
+same("icon: a float job is no job", P(nil, "error: no job"), C.icon("a.b", "1.0.0"))
+_G.Nucleus_CatalogPoll = function() return "done", "ok", "icon of package a.b 1.0.0 already downloaded",
+    '{"id":"a.b","version":"1.0.0","sha256":"' .. ("ab"):rep(32) .. '","size":900,"file":"C:\\\\d\\\\x.png","cached":true}' end
+st, r = C.poll(32)
+ok(st == "done" and r.outcome == "ok" and r.payload and r.payload.cached == true and r.payload.size == 900 and r.payload.sha256 == ("ab"):rep(32),
+    "poll: an icon's payload { id, version, sha256, size, file, cached }", r and r.payloadError)
+
 -- ---------------------------------------------------------------- never raises
 local garbage = { nil, true, 1, 1.5, "x", {}, function() end, ("z"):rep(1000) }
 local raised = 0
 for _, g in ipairs({ function() error("boom") end, function() return nil end, 5, "x" }) do
     _G.Nucleus_CatalogRefresh, _G.Nucleus_CatalogDownload, _G.Nucleus_CatalogPoll, _G.Nucleus_CatalogStage, _G.Nucleus_CatalogUnstage = g, g, g, g, g
+    _G.Nucleus_CatalogIcon = g
     for i = 1, #garbage + 1 do
         for j = 1, #garbage + 1 do
             if not pcall(C.download, garbage[i], garbage[j]) then raised = raised + 1 end
@@ -247,6 +285,7 @@ for _, g in ipairs({ function() error("boom") end, function() return nil end, 5,
         if not pcall(C.refresh, garbage[i]) then raised = raised + 1 end
         if not pcall(C.stage, garbage[i]) then raised = raised + 1 end
         for j = 1, #garbage + 1 do if not pcall(C.unstage, garbage[i], garbage[j]) then raised = raised + 1 end end
+        for j = 1, #garbage + 1 do if not pcall(C.icon, garbage[i], garbage[j]) then raised = raised + 1 end end
         if not pcall(C.stage, { garbage[i] }) then raised = raised + 1 end
         if not pcall(C.stage, { { id = garbage[i], version = garbage[i] } }) then raised = raised + 1 end
     end

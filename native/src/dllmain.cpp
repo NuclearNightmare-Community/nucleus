@@ -6,7 +6,7 @@
 // <Core>_FnList) and the restart natives (restart.cpp, core story 45 / Mod Manager story 8: <Core>_RestartMode,
 // <Core>_RestartStart, which start the relaunch helper bin/<Core>Restart.exe) and the catalog natives (catalog.cpp, Mod Manager
 // v2 story 2: <Core>_CatalogRefresh, <Core>_CatalogDownload, <Core>_CatalogPoll, run on a background worker; story 5:
-// <Core>_CatalogStage) and the staged-change
+// <Core>_CatalogStage; story 12: <Core>_CatalogIcon) and the staged-change
 // natives (apply.cpp, Mod Manager v2 story 3: <Core>_ApplyStatus, <Core>_ApplyStart, <Core>_ApplyAck) and the image file native (image.cpp, core story 50:
 // <Core>_ImageFile) into every Lua
 // mod's state in on_lua_start, before that mod's main.lua runs. <Core> is CORE_NAME (core_config.hpp, generated from mod.json
@@ -321,6 +321,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(restart::g_fn_start.c_str(), &restart::l_start);
                 lua.register_function(catalog_natives::g_fn_refresh.c_str(), &catalog_natives::l_refresh);
                 lua.register_function(catalog_natives::g_fn_download.c_str(), &catalog_natives::l_download);
+                lua.register_function(catalog_natives::g_fn_icon.c_str(), &catalog_natives::l_icon);
                 lua.register_function(catalog_natives::g_fn_poll.c_str(), &catalog_natives::l_poll);
                 lua.register_function(catalog_natives::g_fn_stage.c_str(), &catalog_natives::l_stage);
                 lua.register_function(catalog_natives::g_fn_unstage.c_str(), &catalog_natives::l_unstage);

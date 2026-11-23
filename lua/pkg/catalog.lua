@@ -11,6 +11,12 @@
 --       else reaches the native part. reason: "busy", "no verified catalog", "not in the catalog", "too large",
 --       "downloads folder full", "data folder unknown", "bad arguments: <why>", "native part missing",
 --       "error: <message>" (for example an id the normalizer refuses).
+--   icon(id, version)        -> job, or nil, reason                                   (Mod Manager v2 story 12)
+--       Fetches the version's icon (the index's icon {url, sha256, size}) into core's download cache as
+--       <Core>Data/downloads/<sha256>.png, with download's rules; core.ui.image's { cache = <sha256> } shows it. A file
+--       already there with the right size and SHA-256 gives a job that is done at once (cached), even while another
+--       job runs. reason: download's, plus "no icon" (the version has none). A revoked version: a done job, outcome
+--       "revoked". Payload of ok: { id, version, sha256, size, file, cached = true | false }.
 --   poll(job)                -> "running" | "done", result | nil, reason
 --       result = { outcome = <code>, message = <text>, payload = <decoded table, or nil>, payloadError = <why, or nil> }.
 --       outcome "ok" for success, else verify.ps1's codes (bad-signature, unknown-key, serial-rollback, schema-too-new,
@@ -43,6 +49,7 @@ local json = require(BASE .. ".json")
 local M = {}
 local KEY_REFRESH, KEY_DOWNLOAD, KEY_POLL = V.name .. "_CatalogRefresh", V.name .. "_CatalogDownload", V.name .. "_CatalogPoll"
 local KEY_STAGE, KEY_UNSTAGE = V.name .. "_CatalogStage", V.name .. "_CatalogUnstage"
+local KEY_ICON = V.name .. "_CatalogIcon"
 
 -- What a payload may hold: two 4 MiB catalog files and the detail lines, nested at most 64 deep inside one wrapper.
 M.CAPS = { maxBytes = 9 * 1024 * 1024, maxDepth = 66, maxValues = 2000000, maxString = 4 * 1024 * 1024 }
@@ -80,6 +87,18 @@ function M.download(id, version)
     local okV, whyV = textArg(version, "version", M.MAX_VERSION)
     if not okV then return nil, "bad arguments: " .. whyV end
     local ok, job, why = call(KEY_DOWNLOAD, id, version)
+    if not ok then return nil, job end
+    if math.type(job) == "integer" then return job end
+    return nil, type(why) == "string" and why or "error: no job"
+end
+
+-- Mod Manager v2 story 12: the same argument rules as download.
+function M.icon(id, version)
+    local okId, whyId = textArg(id, "id", M.MAX_ID)
+    if not okId then return nil, "bad arguments: " .. whyId end
+    local okV, whyV = textArg(version, "version", M.MAX_VERSION)
+    if not okV then return nil, "bad arguments: " .. whyV end
+    local ok, job, why = call(KEY_ICON, id, version)
     if not ok then return nil, job end
     if math.type(job) == "integer" then return job end
     return nil, type(why) == "string" and why or "error: no job"

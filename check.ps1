@@ -1186,10 +1186,13 @@ $catCaseIds += @('stage-none', 'stage-one', 'stage-odd', 'stage-17', 'stage-33',
 $catCaseIds += @('unstage-none', 'unstage-one', 'unstage-three', 'unstage-id-int', 'unstage-id-nil', 'unstage-id-table', 'unstage-ver-float', 'unstage-ver-bool',
                  'unstage-id-bare', 'unstage-id-empty', 'unstage-id-201', 'unstage-id-huge', 'unstage-ver-semver', 'unstage-ver-empty', 'unstage-ver-129',
                  'unstage-ver-ctrl')
+# Mod Manager v2 story 12 (core 0.33.0): <Core>_CatalogIcon's argument checks (Download's, under its name), in both worlds
+# and off the game thread.
+foreach ($id in @($catCaseIds | Where-Object { $_ -like 'dl-*' })) { $catCaseIds += ($id -replace '^dl-', 'icon-') }
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $catCaseIds) { $badInput += "\[$T\] OK CASE $p\.cat-$id "; $badInput += "\[$T\] OK CASE $p\.off-cat-$id " }
     foreach ($id in 'has', 'wrap-poll-float', 'wrap-poll-max', 'wrap-dl-nul', 'wrap-dl-bare', 'wrap-stage-empty', 'wrap-stage-str', 'wrap-stage-nul',
-                    'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
+                    'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare', 'has-icon', 'wrap-icon-nul', 'wrap-icon-bare') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
 }
 # Mod Manager v2 story 3 (core 0.24.0): the staged-change natives' bad-input group (apply.lua), in both worlds and off
 # the game thread: argument checks, and on the dev copy (nothing staged, no result) status "none none", start "nothing
@@ -1214,7 +1217,7 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'nat-path', 'nat-args', 'status') { $badInput += "\[$T\] OK CASE $p\.off-img-$id " }
 }
 foreach ($id in 'dl-unverified', 'refresh', 'refresh-busy', 'dl-busy', 'wrap-refresh-busy', 'poll-gap', 'poll-done', 'wrap-poll-done', 'dl-after', 'poll-again',
-                'stage-unverified', 'stage-busy', 'stage-after', 'unstage-unverified', 'unstage-busy', 'unstage-after') {
+                'stage-unverified', 'stage-busy', 'stage-after', 'unstage-unverified', 'unstage-busy', 'unstage-after', 'icon-unverified', 'icon-busy') {
     $badInput += "\[$T\] OK CASE menu1\.cat-$id "
 }
 $badInput += "\[$N\] native: catalog: refresh job \d+ started"

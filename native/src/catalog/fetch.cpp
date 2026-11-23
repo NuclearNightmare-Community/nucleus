@@ -730,6 +730,52 @@ namespace catalog::fetch
     }
 
     // ---------------------------------------------------------------- one release file
+    fs::path final_file(const Plan& plan, const fs::path& downloads)
+    {
+        return downloads / widen(plan.sha256 + plan.ext);
+    }
+
+    namespace
+    {
+        // The revoked check and the folder cap, shared by plan_download and plan_icon: p is filled from the index.
+        std::optional<Plan> finish_plan(Plan p, const Value& entry, const Value* rv, const fs::path& downloads, std::string& reason)
+        {
+            if (rv)
+            {
+                // Revoked by the version's release file (an icon goes with its release).
+                const std::string zip_sha = text::lower(entry.get("sha256")->s);
+                if (const Value* hit = find_revoked(*rv, p.id, p.version, zip_sha))
+                {
+                    p.revoked = "package " + p.id + " " + p.version + " is revoked (" + hit->get("action")->s + "): " + hit->get("reason")->s;
+                    return p;
+                }
+            }
+            if (p.size > k_max_release_bytes)
+            {
+                reason = "too large";
+                return std::nullopt;
+            }
+            // The folder cap: what is there already (but the file itself, which a download replaces) plus this file.
+            uint64_t used = 0;
+            std::error_code ec;
+            const fs::path mine = final_file(p, downloads);
+            for (fs::directory_iterator it{downloads, ec}, end; !ec && it != end; it.increment(ec))
+            {
+                std::error_code e2;
+                // A .part-* file is an interrupted download's leftover, which run_download removes: it doesn't count.
+                if (!it->is_regular_file(e2) || it->path() == mine || it->path().filename().wstring().rfind(L".part-", 0) == 0) continue;
+                const uintmax_t sz = it->file_size(e2);
+                if (!e2) used += sz;
+            }
+            if (used + p.size > k_max_download_folder)
+            {
+                reason = "downloads folder full";
+                return std::nullopt;
+            }
+            return p;
+        }
+    } // namespace
+
     std::optional<Plan> plan_download(const Value& ix, const Value* rv, const std::string& id, const std::string& version, const fs::path& downloads,
                                       std::string& reason)
     {
@@ -745,37 +791,33 @@ namespace catalog::fetch
         p.url = entry->get("url")->s;
         p.sha256 = text::lower(entry->get("sha256")->s);
         p.size = static_cast<uint64_t>(entry->get("size")->i);
-        if (rv)
+        return finish_plan(std::move(p), *entry, rv, downloads, reason);
+    }
+
+    std::optional<Plan> plan_icon(const Value& ix, const Value* rv, const std::string& id, const std::string& version, const fs::path& downloads,
+                                  std::string& reason)
+    {
+        const Value* entry = find_version(ix, id, version);
+        if (!entry)
         {
-            if (const Value* hit = find_revoked(*rv, id, version, p.sha256))
-            {
-                p.revoked = "package " + id + " " + version + " is revoked (" + hit->get("action")->s + "): " + hit->get("reason")->s;
-                return p;
-            }
-        }
-        if (p.size > k_max_release_bytes)
-        {
-            reason = "too large";
+            reason = "not in the catalog";
             return std::nullopt;
         }
-        // The folder cap: what is there already (but the file itself, which a download replaces) plus this file.
-        uint64_t used = 0;
-        std::error_code ec;
-        const fs::path final_file = downloads / widen(p.sha256 + ".zip");
-        for (fs::directory_iterator it{downloads, ec}, end; !ec && it != end; it.increment(ec))
+        // The verifier checked the icon's shape (url, 64-hex sha256, size 1..262144) whenever it is there.
+        const Value* icon = entry->get("icon");
+        if (!icon || !icon->is_obj() || !icon->get("url") || !icon->get("sha256") || !icon->get("size"))
         {
-            std::error_code e2;
-            // A .part-* file is an interrupted download's leftover, which run_download removes: it doesn't count.
-            if (!it->is_regular_file(e2) || it->path() == final_file || it->path().filename().wstring().rfind(L".part-", 0) == 0) continue;
-            const uintmax_t sz = it->file_size(e2);
-            if (!e2) used += sz;
-        }
-        if (used + p.size > k_max_download_folder)
-        {
-            reason = "downloads folder full";
+            reason = "no icon";
             return std::nullopt;
         }
-        return p;
+        Plan p;
+        p.id = id;
+        p.version = version;
+        p.ext = ".png";
+        p.url = icon->get("url")->s;
+        p.sha256 = text::lower(icon->get("sha256")->s);
+        p.size = static_cast<uint64_t>(icon->get("size")->i);
+        return finish_plan(std::move(p), *entry, rv, downloads, reason);
     }
 
     namespace
@@ -824,6 +866,23 @@ namespace catalog::fetch
         }
     } // namespace
 
+    bool already_there(const Plan& plan, const fs::path& downloads)
+    {
+        try
+        {
+            const fs::path f = final_file(plan, downloads);
+            if (!is_file(f)) return false;
+            uint64_t size = 0;
+            std::string sha;
+            const std::atomic<bool> never{false};
+            return hash_file(f, size, sha, never) == Hashed::Ok && size == plan.size && sha == plan.sha256;
+        }
+        catch (...)
+        {
+            return false;
+        }
+    }
+
     fs::path run_download(Verifier& v, Transport& t, const Plan& plan, const fs::path& downloads, const std::atomic<bool>& cancel)
     {
         std::error_code ec;
@@ -838,7 +897,7 @@ namespace catalog::fetch
                 fs::remove(it->path(), e2);
             }
         }
-        const fs::path final_file = downloads / widen(plan.sha256 + ".zip");
+        const fs::path final_file = fetch::final_file(plan, downloads);
         if (is_file(final_file))
         {
             uint64_t size = 0;
@@ -850,7 +909,7 @@ namespace catalog::fetch
             if (h == Hashed::Unreadable) fail("error", "the downloaded file could not be read: " + shown(final_file));
             if (size == plan.size && sha == plan.sha256)
             {
-                v.note("download: " + plan.id + " " + plan.version + " already downloaded");
+                v.note("download: " + plan.what() + " already downloaded");
                 return final_file;
             }
             DeleteFileW(final_file.c_str());
@@ -877,7 +936,7 @@ namespace catalog::fetch
             }
         } close_out{out};
 
-        const std::string too_big = "package " + plan.id + " " + plan.version + " is more than " + std::to_string(plan.size) + " bytes; the index says " +
+        const std::string too_big = plan.what() + " is more than " + std::to_string(plan.size) + " bytes; the index says " +
                                     std::to_string(plan.size);
         std::vector<std::string> allowed(std::begin(k_redirect_hosts), std::end(k_redirect_hosts));
         std::string cur = plan.url;
@@ -934,21 +993,21 @@ namespace catalog::fetch
         close_out.h = INVALID_HANDLE_VALUE;
         if (total != plan.size)
         {
-            fail("size-mismatch", "package " + plan.id + " " + plan.version + " is " + std::to_string(total) + " bytes; the index says " + std::to_string(plan.size));
+            fail("size-mismatch", plan.what() + " is " + std::to_string(total) + " bytes; the index says " + std::to_string(plan.size));
         }
         const auto d = sha.finish();
         if (!sha.ok()) fail("error", "unexpected failure: SHA-256 is unavailable");
         const std::string got = sig::hex_lower(d.data(), d.size());
         if (got != plan.sha256)
         {
-            fail("hash-mismatch", "package " + plan.id + " " + plan.version + " has SHA-256 " + got + "; the index says " + plan.sha256);
+            fail("hash-mismatch", plan.what() + " has SHA-256 " + got + "; the index says " + plan.sha256);
         }
         if (!MoveFileExW(part.c_str(), final_file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         {
             fail("error", "the download could not be moved to " + shown(final_file));
         }
         remove.keep = true;
-        v.note("package: " + plan.id + " " + plan.version + " matches size " + std::to_string(total) + " and SHA-256");
+        v.note((plan.ext == ".png" ? std::string{"icon: "} : std::string{"package: "}) + plan.id + " " + plan.version + " matches size " + std::to_string(total) + " and SHA-256");
         return final_file;
     }
 
@@ -978,10 +1037,11 @@ namespace catalog::fetch
         }
     }
 
-    std::string download_payload(const Plan& plan, const fs::path* file)
+    std::string download_payload(const Plan& plan, const fs::path* file, std::optional<bool> cached)
     {
         std::string p = "{\"id\":" + json::quote(plan.id) + ",\"version\":" + json::quote(plan.version);
         if (file) p += ",\"sha256\":" + json::quote(plan.sha256) + ",\"size\":" + std::to_string(plan.size) + ",\"file\":" + json::quote(shown(*file));
+        if (file && cached) p += std::string{",\"cached\":"} + (*cached ? "true" : "false");
         return p + "}";
     }
 } // namespace catalog::fetch

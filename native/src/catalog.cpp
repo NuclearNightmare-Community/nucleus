@@ -23,6 +23,15 @@
 //     (redirects only to github.com and GitHub's release-asset hosts), reads at most size + 1 bytes and keeps the file as
 //     downloads/<sha256>.zip only when size and SHA-256 equal the index's. Outcomes: ok, size-mismatch, hash-mismatch,
 //     url-not-allowed, unreachable, error. Payload of ok: {"id","version","sha256","size","file"}.
+//   <Core>_CatalogIcon(id, version) -> job, or nil, reason before anything is fetched (Mod Manager v2 story 12):
+//     the same argument checks and texts as Download. Reasons: "busy", "no verified catalog", "not in the catalog",
+//     "no icon" (the version has no icon), "downloads folder full", "data folder unknown" (the verifier already bounds
+//     the icon at 262144 bytes). A revoked version gives a finished job with outcome "revoked". When
+//     downloads/<sha256>.png is already there with the index's size and SHA-256 (hashed synchronously, at most 256 KiB)
+//     it gives a finished ok job without the worker, even while another job runs. Otherwise the worker fetches the
+//     icon's url with Download's rules (redirect hosts, size + 1 read, .part-* then rename, a size or hash mismatch
+//     keeps nothing) into downloads/<sha256>.png, which counts toward the 512 MiB cap. Outcomes are Download's. Payload
+//     of ok: {"id","version","sha256","size","file","cached":true|false}. Only the verified 64-hex sha becomes a path.
 //   <Core>_CatalogPoll(job) -> "running" | "done", outcome, message, payloadJson; nil, "unknown job" for a job that
 //     never existed or is no longer kept (the last 8 finished jobs are).
 //   <Core>_CatalogStage(id1, v1, ..., idN, vN) -> job, or nil, reason before anything is fetched (Mod Manager v2 story 5):
@@ -45,7 +54,8 @@
 //  "proxy": "<host>:<port>" (a named proxy instead of the system's), "pinCert": "<64 hex>" (the server certificate's
 // SHA-256 instead of Windows' chain checks)}. Every field is optional; a file that is there but malformed fails every
 // job with "error". Without the file the test build behaves like the shipped one.
-// One job at a time: a start while one is queued or running answers nil, "busy". Arguments: Refresh takes none; Download
+// One job at a time: a start while one is queued or running answers nil, "busy" (but a cached or revoked icon, which
+// needs no worker). Arguments: Refresh takes none; Download and Icon
 // two strings (id through the mod id normalizer, at most 200 bytes; version semver, at most 128 bytes); Poll one
 // integer 1..2^53-1. Anything else raises "<fn>: <problem>". The worker never touches Lua or a UObject; it catches
 // everything.
@@ -78,6 +88,7 @@ namespace core_native::catalog_natives
 {
     const std::string g_fn_refresh = std::string{CORE_NAME} + "_CatalogRefresh";
     const std::string g_fn_download = std::string{CORE_NAME} + "_CatalogDownload";
+    const std::string g_fn_icon = std::string{CORE_NAME} + "_CatalogIcon";
     const std::string g_fn_poll = std::string{CORE_NAME} + "_CatalogPoll";
     const std::string g_fn_stage = std::string{CORE_NAME} + "_CatalogStage";
     const std::string g_fn_unstage = std::string{CORE_NAME} + "_CatalogUnstage";
@@ -106,7 +117,8 @@ namespace core_native::catalog_natives
                 Refresh,
                 Download,
                 Stage,
-                Unstage
+                Unstage,
+                Icon
             } kind = Kind::Refresh;
             int64_t id = 0;
             cat::fetch::Plan plan;
@@ -368,8 +380,8 @@ namespace core_native::catalog_natives
                     file = cat::fetch::download_with_state(v, t, plan, data / L"downloads", data / L"catalog" / L"state.json", g_cancel);
                 });
                 job.outcome = "ok";
-                job.message = "package " + plan.id + " " + plan.version + " downloaded";
-                job.payload = cat::fetch::download_payload(plan, &file);
+                job.message = plan.what() + " downloaded";
+                job.payload = job.kind == Job::Kind::Icon ? cat::fetch::download_payload(plan, &file, false) : cat::fetch::download_payload(plan, &file);
                 return;
             }
             catch (const cat::Reject& r)
@@ -457,7 +469,11 @@ namespace core_native::catalog_natives
                     g_pending.reset();
                     g_running = job.id;
                 }
-                const char* what = job.kind == Job::Kind::Refresh ? "refresh" : job.kind == Job::Kind::Download ? "download" : job.kind == Job::Kind::Stage ? "stage" : "unstage";
+                const char* what = job.kind == Job::Kind::Refresh    ? "refresh"
+                                   : job.kind == Job::Kind::Download ? "download"
+                                   : job.kind == Job::Kind::Icon     ? "icon"
+                                   : job.kind == Job::Kind::Stage    ? "stage"
+                                                                     : "unstage";
                 try
                 {
                     const fs::path data = data_dir();
@@ -492,6 +508,7 @@ namespace core_native::catalog_natives
                     }
                     else
                     {
+                        // Download and Icon: the same path; the plan's extension names the kept file.
                         run_download(job, data);
                     }
                 }
@@ -593,6 +610,78 @@ namespace core_native::catalog_natives
             job.plan = *plan;
             const int64_t id = queue(std::move(job));
             logf("catalog: download job {} started ({} {})", id, plan->id, plan->version);
+            return integer(id);
+        });
+    }
+
+    // Mod Manager v2 story 12: a version's icon, through Download's path (the plan's extension ".png").
+    int l_icon(const Lua& lua)
+    {
+        return guarded(lua, g_fn_icon, [&] {
+            const std::string& fn = g_fn_icon;
+            require_args(lua, fn, 2, " (id, version)");
+            // Arguments are taken from the bottom of the stack: each read removes argument 1.
+            if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (id) must be a string, got {}", fn, describe_first_arg(lua)));
+            const std::string id_in{lua.get_string(1)};
+            if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 2 (version) must be a string, got {}", fn, describe_first_arg(lua)));
+            const std::string version{lua.get_string(1)};
+            const auto nid = cat::modid::normalize(id_in);
+            if (!nid.error.empty()) throw ArgError(std::format("{}: argument 1 (id): {}", fn, nid.error));
+            if (version.size() > k_max_version) throw ArgError(std::format("{}: argument 2 (version) must be at most {} bytes, got {}", fn, k_max_version, version.size()));
+            if (!cat::is_semver(version)) throw ArgError(std::format("{}: argument 2 (version) is not semver: '{}'", fn, echo(version)));
+            const fs::path data = data_dir();
+            if (data.empty()) return nil_reason("data folder unknown");
+            std::shared_ptr<const Verified> verified;
+            bool was_busy = false;
+            {
+                std::lock_guard g{g_mu};
+                if (g_stop) return nil_reason("busy");
+                was_busy = busy();
+                verified = g_verified;
+            }
+            // While a job runs only a cached or revoked icon is answered (no worker needed); the rest is "busy".
+            if (!verified) return nil_reason(was_busy ? "busy" : "no verified catalog");
+            std::string reason;
+            const fs::path downloads = data / L"downloads";
+            const auto plan = cat::fetch::plan_icon(verified->ix, verified->rv ? &*verified->rv : nullptr, nid.id, version, downloads, reason);
+            if (!plan) return nil_reason(reason);
+            // The cached check reads at most 256 KiB (the verifier's icon bound), outside the lock.
+            const bool cached = plan->revoked.empty() && cat::fetch::already_there(*plan, downloads);
+            std::lock_guard g{g_mu};
+            if (g_stop) return nil_reason("busy");
+            if (!plan->revoked.empty() || cached)
+            {
+                // Revoked (either action) or already there: a finished job, nothing fetched.
+                Job job;
+                job.kind = Job::Kind::Icon;
+                job.id = g_next++;
+                job.plan = *plan;
+                if (cached)
+                {
+                    const fs::path file = cat::fetch::final_file(*plan, downloads);
+                    job.outcome = "ok";
+                    job.message = plan->what() + " already downloaded";
+                    job.payload = cat::fetch::download_payload(*plan, &file, true);
+                    logf("catalog: icon job {} done: ok: {} (cached)", job.id, plan->what());
+                }
+                else
+                {
+                    job.outcome = "revoked";
+                    job.message = plan->revoked;
+                    job.payload = cat::fetch::download_payload(*plan, nullptr);
+                    logf("catalog: icon job {} refused: {}", job.id, plan->revoked);
+                }
+                const int64_t id = job.id;
+                g_finished.push_back(std::move(job));
+                while (g_finished.size() > k_kept) g_finished.pop_front();
+                return integer(id);
+            }
+            if (busy()) return nil_reason("busy");
+            Job job;
+            job.kind = Job::Kind::Icon;
+            job.plan = *plan;
+            const int64_t id = queue(std::move(job));
+            logf("catalog: icon job {} started ({} {})", id, plan->id, plan->version);
             return integer(id);
         });
     }
