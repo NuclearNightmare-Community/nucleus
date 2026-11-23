@@ -102,6 +102,9 @@ local GAMECLASSES = {
     { "/Game/Gameplay/AISpawner", "AISpawner_C" },
     { "/Game/AI/EnemyWaypointSystem/EnemyWaypointActor", "EnemyWaypointActor_C" },
     { "/Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky", "Ultra_Dynamic_Sky_C" },
+    { "/Game/Models/lever/Lever_Classified", "Lever_Classified_C" },
+    { "/Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice", "DoorOffice_C" },
+    { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
 }
 local unloadable = {}  -- class name -> true: GetAsset fails
 local getAssets = 0
@@ -119,7 +122,8 @@ local function dropClass(name) local full = SHORT[name] if full and objects[full
 -- the two hooked functions exist (the Start marker's class is loaded with the level, the game state's with the game)
 newObj("/Game/Mods/Nucleus/Map/BP_Marker_Start.BP_Marker_Start_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 newObj("/Game/FirstPerson/Blueprints/BP_FirstPersonGameState.BP_FirstPersonGameState_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
-for _, k in ipairs({ "Start", "Item", "Intel", "Computer", "Generator", "Lever", "EnemySpawner", "EnemyWaypoint", "Landing", "Map", "Location", "Sky" }) do
+for _, k in ipairs({ "Start", "Item", "Intel", "Computer", "Generator", "Lever", "EnemySpawner", "EnemyWaypoint", "Landing", "Map", "Location", "Sky",
+    "ClassifiedLever", "Door", "ShowcaseHelicopter" }) do
     defClass("/Game/Mods/Nucleus/Map/BP_Marker_" .. k, "BP_Marker_" .. k .. "_C")
 end
 defClass("/Script/Engine.PlayerStart", "PlayerStart")
@@ -139,6 +143,9 @@ end
 local NET = { server = true, standalone = false }
 local spawnedCount = 0
 local spawnOffset = nil -- { X } to test a failing position check
+-- core story 51: the nth SpawnActor of a class refused ({ class = <short name>, nth = <n> }), to test a group whose levers
+-- don't all spawn
+local spawnRefuse = nil
 -- the sky's fakes (story 8): Time of Day writes (or a throwing write, or a readback that differs), Update Replicated Time
 -- and the game's own grounding (Ground UDS Actor moves a fresh sky to a trace hit + 90 Z: groundDz, and groundDx for a
 -- sky that ends off its marker in X)
@@ -154,6 +161,10 @@ local function newWorld(path)
     w.SpawnActor = function(self, cls, at, r)
         local name = cls.__meta.GetFName():ToString()
         if name == "Ultra_Dynamic_Sky_C" and SKY.failSpawn then error("SpawnActor refused (test)", 0) end
+        if spawnRefuse and spawnRefuse.class == name then
+            spawnRefuse.seen = (spawnRefuse.seen or 0) + 1
+            if spawnRefuse.seen == spawnRefuse.nth then error("SpawnActor refused (test)", 0) end
+        end
         seq = seq + 1
         spawnedCount = spawnedCount + 1
         local a = newObj(path .. ":PersistentLevel." .. name .. "_" .. seq, cls.__meta.__path)
@@ -164,7 +175,10 @@ local function newWorld(path)
         a.__meta.K2_GetActorRotation = function() return rr end
         a.__meta.GetWorld = function() return self end
         a.__meta.SetReplicates = function(o, v) o.bReplicates = v end
-        a.bReplicates = name ~= "Lever_Actor_C"
+        a.__meta.K2_DestroyActor = function(o) kill(o) end
+        -- the lever, the classified lever and the showcase helicopter don't replicate as spawned (V8.2.3 class defaults)
+        a.bReplicates = name ~= "Lever_Actor_C" and name ~= "Lever_Classified_C" and name ~= "Helicopter_BP_Showcase_Landing_C"
+        if name == "DoorOffice_C" then a["Locked?"] = false end
         if name == "Ultra_Dynamic_Sky_C" then
             local tod = 600
             a["Animate Time of Day"], a["Time Speed"] = false, 0.0
@@ -503,7 +517,7 @@ local intelBefore
 load(w2, s2, { beforeLoadMap = function() intelBefore = count('^OK WIRE intel ') end })
 ok(intelBefore == 0, "deferred: no intel at BeginPlay")
 ok(count("deferred until the map has loaded %(classes not in memory%): intel") == 1, "deferred: logged")
-ok(count("^ORDER .*present=true spawned before it: computer,generator,items,lever,service,spawner,waypoints") == 1, "deferred: ORDER names what was there first")
+ok(count("^ORDER .*present=true spawned before it: computer,door,generator,items,lever,service,showcase,spawner,waypoints") == 1, "deferred: ORDER names what was there first")
 ok(count('^OK WIRE intel BP_CM_V4_C ') == 2 and count("^FAIL") == 0, "deferred: intel spawned in the LoadMap post-hook")
 
 -- the generator waits for a deferred kind it lists
@@ -1133,7 +1147,7 @@ do
     unloadable.Ultra_Dynamic_Sky_C = nil
     ok(okL and count("^FAIL WIRE sky: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky%.Ultra_Dynamic_Sky_C did not load") == 1 and count("^FAIL") == 1, "sky class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1, "sky class missing: no sky, the rest wired")
-    ok(count("MAPSETUP preload: 10 of 11 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
+    ok(count("MAPSETUP preload: 13 of 14 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
 end
 
 -- a client and a standalone game: no sky
@@ -1367,6 +1381,207 @@ for _, c in ipairs({ { "129", string.rep("g", 129), false }, { "empty", "", true
         ok(ofClass(w, "BP_GeneratorGameplayNew_C") == 0 and count("^OK WIRE BP_Radio_C") == 1 and MS.signal() == "failed 1 " .. wp, "sweep generator LocationName 129: skipped, the rest wired")
     end
     restWired("sweep generator LocationName " .. c[1])
+end
+
+-- ================================================================ core story 51: classified levers, doors, the showcase helicopter
+NET.server, NET.standalone = true, false
+-- The demo level as the kit builds it: two levers of one group in their own area, a door and a showcase helicopter.
+local function relayLevel(path, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    local la = opts.a or { area = "Demo Relay", id = "DemoRelay" }
+    local lb = opts.b or { area = "Demo Relay", id = "DemoRelay" }
+    marker(w, "ClassifiedLever", "DM_ClassifiedLever_A", { 2800, -800, 125 }, 0, { AreaName = str(la.area), UniqueIdentifier = str(la.id) })
+    if not opts.single then marker(w, "ClassifiedLever", "DM_ClassifiedLever_B", { 2800, 800, 125 }, 90, { AreaName = str(lb.area), UniqueIdentifier = str(lb.id) }) end
+    if not opts.noDoor then marker(w, "Door", "DM_Door", { -1000, -1500, 0 }, 45) end
+    if not opts.noHeli then marker(w, "ShowcaseHelicopter", "DM_ShowcaseHelicopter", { -3600, -3800, 0 }, 180) end
+    return w, s
+end
+local function spawnedOf(w, markerName) local p = MS.state().spawned[w.__meta.__path .. ":PersistentLevel." .. markerName] return p and objects[p] end
+local function managerNamed(w, area)
+    for _, o in pairs(objects) do
+        if isAlive(o) and o.__meta.__class == MGR_CLASS and o.__meta.__path:find(w.__meta.__path, 1, true) == 1 and o["Area Name"] and o["Area Name"]:ToString() == area then return o end
+    end
+end
+local function taskIds(mgr) local t = {} for _, x in ipairs(OBJ[mgr.__meta.__path] and OBJ[mgr.__meta.__path].tasks or {}) do t[#t + 1] = x.id end return table.concat(t, ",") end
+
+-- pure: the groups and the problems, in order
+do
+    local L = function(name, area, id) return { name = name, area = area, id = id } end
+    local g, p = MS.leverGroups({ L("A", "Relay", "R1"), L("B", "Relay", "R1"), L("C", "Other", "R2") }, {})
+    ok(#g == 2 and g[1].id == "R1" and #g[1].members == 2 and g[1].area == "Relay" and g[2].id == "R2" and #g[2].members == 1 and #p == 0, "levers: groups by id, a group of one is valid")
+    g, p = MS.leverGroups({ L("A", "Relay", "R1"), L("B", "Other", "R1") }, {})
+    ok(#g == 0 and #p == 1 and p[1].id == "R1" and p[1].why:find('different AreaNames %(A "Relay", B "Other"%)'), "levers: one id, two AreaNames: the group is a problem", p[1] and p[1].why)
+    g, p = MS.leverGroups({ L("A", "Relay", "DemoIntelNorth") }, { DemoIntelNorth = "DM_Intel_North" })
+    ok(#g == 0 and #p == 1 and p[1].why == 'UniqueIdentifier "DemoIntelNorth" is already used by DM_Intel_North', "levers: an id an Intel marker uses", p[1] and p[1].why)
+    g, p = MS.leverGroups({ L("A", "", "R1"), L("B", string.rep("a", 129), "R1"), L("C", "Relay", ""), L("D", "Relay", string.rep("x", 65)), L("E", "Relay", "a b"), L("F", nil, "R1"), L("G", "Relay", "R1") }, {})
+    ok(#g == 1 and #g[1].members == 1 and g[1].members[1].name == "G" and #p == 6, "levers: bad strings are per-marker problems, the rest still a group", #p)
+    ok(p[1].marker == "A" and p[1].why == "AreaName empty" and p[2].why == "AreaName 129 characters, cap 128" and p[3].why == "UniqueIdentifier empty"
+        and p[4].why == "UniqueIdentifier 65 characters, cap 64" and p[5].why == "UniqueIdentifier characters outside [A-Za-z0-9_.-]" and p[6].why == "AreaName not a string (nil)", "levers: each bad setting named")
+end
+
+-- group of 2, its own area; the door; the showcase helicopter: every object wired and at its marker, three managers
+do
+    local wp = "/Game/Mods/DemoMap/Maps/L_Relay.L_Relay"
+    local w, s = relayLevel(wp)
+    spawnedCount = 0
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "relay: no Lua error escapes", errL)
+    ok(count("^FAIL") == 0, "relay: no FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count('^OK WIRE classified Lever_Classified_C DemoRelay in "Demo Relay" marker=DM_ClassifiedLever_A at %(2800,%-800,125%) Levers=1 manager=true bReplicates=true %(spawned with false%)$') == 1
+        and count('^OK WIRE classified Lever_Classified_C DemoRelay in "Demo Relay" marker=DM_ClassifiedLever_B at %(2800,800,125%) Levers=1 manager=true bReplicates=true %(spawned with false%)$') == 1,
+        "relay: one OK WIRE line per lever", table.concat(lines("classified"), " | "))
+    ok(count("^OK POS Lever_Classified_C marker=DM_ClassifiedLever_A distance=0%.000 yaw=0%.000$") == 1 and count("^OK POS Lever_Classified_C marker=DM_ClassifiedLever_B distance=0%.000 yaw=0%.000$") == 1, "relay: an OK POS line per lever")
+    ok(count('^OK WIRE ObjectiveManager_C ') == 3 and count('^OK WIRE ObjectiveManager_C "Demo Relay" Area Name=Demo Relay at %(2800,%-800,125%) %(marker=DM_ClassifiedLever_A%)$') == 1, "relay: three managers, Demo Relay's at its first lever", table.concat(lines("ObjectiveManager_C"), " | "))
+    ok(count('^OK OBJECTIVES "Demo Relay" filled by Nucleus_SetObjectives: objectives=1 tasks=1 %(DemoRelay%)$') == 1, "relay: the group is one task of its area")
+    ok(count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "Recover the classified material: Demo Relay"') == 1, "relay: the task text derived from the id")
+    ok(count('^OK OBJECTIVES "Demo North" filled by Nucleus_SetObjectives: objectives=1 tasks=1 %(DemoIntelNorth%)$') == 1, "relay: the intel areas as before")
+    local a, b = spawnedOf(w, "DM_ClassifiedLever_A"), spawnedOf(w, "DM_ClassifiedLever_B")
+    local relay = managerNamed(w, "Demo Relay")
+    ok(a and b and relay and a.ObjectiveManager == relay and b.ObjectiveManager == relay, "relay: both levers point at Demo Relay's manager")
+    ok(a and b and a["Unique Identifier"] == "DemoRelay" and b["Unique Identifier"] == "DemoRelay" and a.bReplicates == true and b.bReplicates == true, "relay: the id, and both replicate")
+    ok(a and b and a.Levers:GetArrayNum() == 1 and a.Levers[1] == b and b.Levers:GetArrayNum() == 1 and b.Levers[1] == a, "relay: each lever's Levers is the other lever")
+    ok(relay and taskIds(relay) == "DemoRelay" and relay.Objectives == nil and relay.Actors == nil, "relay: the manager holds the task; Objectives and Actors never written from Lua")
+    ok(count('^OK WIRE door DoorOffice_C marker=DM_Door at %(%-1000,%-1500,0%) bReplicates=true Locked%?=false$') == 1 and count("^OK POS DoorOffice_C marker=DM_Door distance=0%.000 yaw=0%.000$") == 1, "door: wired and at its marker", table.concat(lines("Door"), " | "))
+    ok(count('^OK WIRE showcase Helicopter_BP_Showcase_Landing_C marker=DM_ShowcaseHelicopter at %(%-3600,%-3800,0%) bReplicates=true %(spawned with false%)$') == 1
+        and count("^OK POS Helicopter_BP_Showcase_Landing_C marker=DM_ShowcaseHelicopter distance=0%.000 yaw=0%.000$") == 1, "showcase: made to replicate, at its marker", table.concat(lines("Showcase"), " | "))
+    local heli = spawnedOf(w, "DM_ShowcaseHelicopter")
+    ok(heli and heli.bReplicates == true and spawnedOf(w, "DM_Door") ~= nil, "showcase: W.spawned keeps both")
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 1 + 2 + 1 + 1, "relay: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^OK WIRE ") - count("^OK WIRE 8 EnemyWaypointActor_C") - count("^OK WIRE Ultra_Dynamic_Sky_C") == count("^OK POS ") - count("^OK POS Ultra_Dynamic_Sky_C"), "relay: every OK WIRE has an OK POS")
+    ok(count("everything spawned") == 1 and MS.signal() == "done " .. wp, "relay: everything at BeginPlay, signal done", MS.signal())
+    -- the game's pull of both levers (RPCUpdateTaskState) reaches the imposter mirror like an intel pickup
+    MS.start(w)
+    logs = {}
+    pickup("DemoRelay")
+    tick()
+    ok(count('^OK TRAITOR "Demo Relay" task DemoRelay State=true %-> TraitorState=true %(1 task%)$') == 1, "relay: the traitor mirror follows the group's task", table.concat(lines("TRAITOR"), " | "))
+    MS.stop()
+end
+
+-- a group of one (as the Crevasse) is valid
+do
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayOne.L_RelayOne", { single = true })
+    load(w, s)
+    local a = spawnedOf(w, "DM_ClassifiedLever_A")
+    ok(count("^FAIL") == 0 and count('^OK WIRE classified Lever_Classified_C DemoRelay in "Demo Relay" marker=DM_ClassifiedLever_A .* Levers=0 manager=true') == 1, "group of one: wired, Levers=0", table.concat(lines("classified"), " | "))
+    ok(a and a.Levers:GetArrayNum() == 0 and count('^OK OBJECTIVES "Demo Relay" filled by Nucleus_SetObjectives: objectives=1 tasks=1 %(DemoRelay%)$') == 1, "group of one: its task")
+end
+
+-- the lever area shared with an intel area: one manager, one objective with the intel and the lever task
+do
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayShared.L_RelayShared", { a = { area = "Demo North", id = "NorthLevers" }, b = { area = "Demo North", id = "NorthLevers" } })
+    load(w, s)
+    local north = managerNamed(w, "Demo North")
+    ok(count("^FAIL") == 0 and count('^OK WIRE ObjectiveManager_C ') == 2, "shared area: two managers (no third)", table.concat(lines("ObjectiveManager_C"), " | "))
+    ok(count('^OK OBJECTIVES "Demo North" filled by Nucleus_SetObjectives: objectives=1 tasks=2 %(DemoIntelNorth,NorthLevers%)$') == 1 and nativeCalls.set > 0, "shared area: one fill with N tasks", table.concat(lines("OBJECTIVES"), " | "))
+    ok(count('^OK WIRE ObjectiveManager_C "Demo North" Area Name=Demo North at %(0,3000,0%) %(marker=DM_Intel_North%)$') == 1, "shared area: the manager stays at the intel marker")
+    ok(north and taskIds(north) == "DemoIntelNorth,NorthLevers" and spawnedOf(w, "DM_ClassifiedLever_A").ObjectiveManager == north and spawnedOf(w, "DM_ClassifiedLever_B").ObjectiveManager == north, "shared area: the levers point at the intel area's manager")
+    ok(count('^OK WIRE intel BP_CM_V4_C DemoIntelNorth in "Demo North" ') == 1, "shared area: the intel still wired")
+end
+
+-- the group's fields disagree, an id an intel uses, bad strings: FAIL lines, those skipped, no task, the rest wired
+for i, c in ipairs({
+    { "fields disagree", { a = { area = "Demo Relay", id = "DemoRelay" }, b = { area = "Demo Other", id = "DemoRelay" } },
+        '^FAIL WIRE classified id=DemoRelay: its levers name different AreaNames %(DM_ClassifiedLever_A "Demo Relay", DM_ClassifiedLever_B "Demo Other"%); skipped$', 1, 0 },
+    { "id collision", { a = { area = "Demo Relay", id = "DemoIntelNorth" }, b = { area = "Demo Relay", id = "DemoIntelNorth" } },
+        '^FAIL WIRE classified id=DemoIntelNorth: UniqueIdentifier "DemoIntelNorth" is already used by DM_Intel_North; skipped$', 1, 0 },
+    { "empty area", { a = { area = "", id = "DemoRelay" } }, "^FAIL WIRE classified marker=DM_ClassifiedLever_A: AreaName empty; skipped$", 1, 1 },
+    { "oversize area", { b = { area = string.rep("r", 129), id = "DemoRelay" } }, "^FAIL WIRE classified marker=DM_ClassifiedLever_B: AreaName 129 characters, cap 128; skipped$", 1, 1 },
+    { "empty id", { a = { area = "Demo Relay", id = "" } }, "^FAIL WIRE classified marker=DM_ClassifiedLever_A: UniqueIdentifier empty; skipped$", 1, 1 },
+    { "oversize id", { a = { area = "Demo Relay", id = string.rep("x", 65) } }, "^FAIL WIRE classified marker=DM_ClassifiedLever_A: UniqueIdentifier 65 characters, cap 64; skipped$", 1, 1 },
+    { "bad id", { a = { area = "Demo Relay", id = "../x" } }, "^FAIL WIRE classified marker=DM_ClassifiedLever_A: UniqueIdentifier characters outside %[A%-Za%-z0%-9_%.%-%]; skipped$", 1, 1 },
+}) do
+    local wp = "/Game/Mods/DemoMap/Maps/L_RelayBad" .. i .. ".L_RelayBad" .. i
+    local w, s = relayLevel(wp, c[2])
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "relay " .. c[1] .. ": no Lua error escapes", errL)
+    ok(count(c[3]) == 1 and count("^FAIL") == c[4], "relay " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "Lever_Classified_C") == c[5], "relay " .. c[1] .. ": " .. c[5] .. " lever(s) spawned", ofClass(w, "Lever_Classified_C"))
+    if c[5] == 0 then
+        ok(count('^OK WIRE ObjectiveManager_C "Demo Relay"') == 0 and count('^OK OBJECTIVES "Demo Relay"') == 0 and count("tasks=2") == 0, "relay " .. c[1] .. ": no task, no manager for it", table.concat(lines("OBJECTIVES"), " | "))
+    else
+        ok(count('^OK OBJECTIVES "Demo Relay" filled by Nucleus_SetObjectives: objectives=1 tasks=1 %(DemoRelay%)$') == 1 and count("Levers=0 manager=true") == 1, "relay " .. c[1] .. ": the other lever is a group of one")
+    end
+    ok(count('^OK WIRE intel BP_CM_V4_C ') == 2 and count("^OK WIRE door DoorOffice_C") == 1 and count("^OK WIRE showcase ") == 1, "relay " .. c[1] .. ": intel, door and helicopter wired")
+    restWired("relay " .. c[1])
+    ok(MS.signal() == "failed " .. c[4] .. " " .. wp, "relay " .. c[1] .. ": signal failed " .. c[4], MS.signal())
+end
+
+-- a lever of the group doesn't spawn: the group gets no task, its spawned lever is removed
+do
+    spawnRefuse = { class = "Lever_Classified_C", nth = 2 }
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelaySpawn.L_RelaySpawn")
+    local okL, errL = pcall(load, w, s)
+    spawnRefuse = nil
+    ok(okL, "relay spawn: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE Lever_Classified_C marker=DM_ClassifiedLever_B: spawn at %(2800,800,125%) failed %(SpawnActor refused %(test%)%)$") == 1
+        and count("^FAIL WIRE classified id=DemoRelay: 1 of 2 levers didn't spawn; the group gets no task; skipped$") == 1 and count("^FAIL") == 2, "relay spawn: the spawn and the group are FAIL lines", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "Lever_Classified_C") == 0 and count("^OK OBJECTIVES .*DemoRelay") == 0 and count("^OK WIRE classified") == 0, "relay spawn: no lever left, no task")
+    ok(count('^OK WIRE ObjectiveManager_C "Demo Relay"') == 1, "relay spawn: the area's manager still spawned (empty)")
+end
+
+-- the classes don't load: only that kind fails; intel and the other kinds still wire; no task for the unwired group
+for _, c in ipairs({
+    { "Lever_Classified_C", "^FAIL WIRE classified: class /Game/Models/lever/Lever_Classified%.Lever_Classified_C did not load %(not found%); no lever group spawned or added as a task$" },
+    { "DoorOffice_C", "^FAIL WIRE door: class /Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice%.DoorOffice_C did not load %(not found%); nothing of it spawned$" },
+    { "Helicopter_BP_Showcase_Landing_C", "^FAIL WIRE showcase: class /Game/Blueprints/Helicopter_BP_Showcase_Landing%.Helicopter_BP_Showcase_Landing_C did not load %(not found%); nothing of it spawned$" },
+}) do
+    dropClass(c[1]) unloadable[c[1]] = true
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayClass_" .. c[1] .. ".L_RelayClass_" .. c[1])
+    local okL, errL = pcall(load, w, s)
+    unloadable[c[1]] = nil
+    ok(okL, "class " .. c[1] .. " missing: no Lua error escapes", errL)
+    ok(count(c[2]) == 1 and count("^FAIL") == 1, "class " .. c[1] .. " missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, c[1]) == 0 and count('^OK WIRE intel BP_CM_V4_C ') == 2, "class " .. c[1] .. " missing: none spawned, intel wired")
+    restWired("class " .. c[1] .. " missing")
+    if c[1] == "Lever_Classified_C" then
+        ok(count('^OK WIRE ObjectiveManager_C "Demo Relay"') == 0 and count('^OK OBJECTIVES "Demo Relay"') == 0 and count('^OK WIRE ObjectiveManager_C ') == 2 and count("^OK WIRE door ") == 1 and count("^OK WIRE showcase ") == 1, "class Lever_Classified_C missing: no Demo Relay manager or task; door and helicopter wired")
+    else
+        ok(count('^OK OBJECTIVES "Demo Relay" filled') == 1 and count("^OK WIRE classified ") == 2, "class " .. c[1] .. " missing: the lever group still wired")
+    end
+end
+
+-- the travel's GC dropped the lever class: the intel section waits for the map load, then wires everything
+do
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayDefer.L_RelayDefer")
+    dropClass("Lever_Classified_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("^OK WIRE classified") + count("^OK WIRE intel ") end })
+    ok(before == 0 and count("deferred until the map has loaded %(classes not in memory%): intel") == 1, "relay deferred: the intel section waits at BeginPlay", table.concat(lines("MAPSETUP"), " | "))
+    ok(count("^FAIL") == 0 and count("^OK WIRE classified ") == 2 and count('^OK WIRE intel BP_CM_V4_C ') == 2 and count('^OK WIRE ObjectiveManager_C ') == 3, "relay deferred: everything wired after the map load", table.concat(lines("^FAIL"), " | "))
+end
+
+-- a level without the new markers: no new line, no lookup of their classes at BeginPlay
+do
+    local w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_NoRelay.L_NoRelay")
+    load(w, s)
+    ok(count("WIRE classified") == 0 and count("Lever_Classified") == 0 and count("DoorOffice") == 0 and count("Showcase") == 0 and count("WIRE door") == 0 and count("WIRE showcase") == 0 and count("^FAIL") == 0, "no new markers: no new line", table.concat(logs, " | "))
+end
+
+-- client: a lever-only area gets its Area Name from the local markers; a group the host skips isn't waited for
+do
+    NET.server, NET.standalone = false, false
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayClient.L_RelayClient")
+    marker(w, "ClassifiedLever", "DM_ClassifiedLever_X", { 0, 0, 0 }, 0, { AreaName = str("Demo Bad"), UniqueIdentifier = str("DemoIntelSouth") })
+    load(w, s)
+    MS.start(w)
+    wc = w
+    local relayM = clientManager("ObjectiveManager_C_R", { "DemoRelay" })
+    clientManager("ObjectiveManager_C_N3", { "DemoIntelNorth" })
+    clientManager("ObjectiveManager_C_S3", { "DemoIntelSouth" })
+    logs = {}
+    tick(2)
+    ok(relayM["Area Name"]:ToString() == "Demo Relay" and count('^OK AREANAME ObjectiveManager_C_R Area Name="Demo Relay" set locally') == 1, "client relay: the lever-only area named locally", table.concat(lines("AREANAME"), " | "))
+    ok(count("^OK AREANAME") == 3 and count("^FAIL") == 0, "client relay: three areas, the skipped group not counted")
+    local realFind, looks = FindAllOf, 0
+    FindAllOf = function(n, ...) if n == "ObjectiveManager_C" then looks = looks + 1 end return realFind(n, ...) end
+    tick(2)
+    FindAllOf = realFind
+    ok(looks == 0, "client relay: done once the three areas are set", looks)
+    ok(ofClass(w, "Lever_Classified_C") == 0 and count("WIRE") == 0, "client relay: nothing spawned")
+    MS.stop()
+    NET.server, NET.standalone = true, false
 end
 
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
