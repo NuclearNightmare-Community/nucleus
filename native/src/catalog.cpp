@@ -645,32 +645,21 @@ namespace core_native::catalog_natives
             const fs::path downloads = data / L"downloads";
             const auto plan = cat::fetch::plan_icon(verified->ix, verified->rv ? &*verified->rv : nullptr, nid.id, version, downloads, reason);
             if (!plan) return nil_reason(reason);
-            // The cached check reads at most 256 KiB (the verifier's icon bound), outside the lock.
-            const bool cached = plan->revoked.empty() && cat::fetch::already_there(*plan, downloads);
+            // Revoked, or already there (the check reads at most 256 KiB: the verifier's icon bound), outside the lock.
+            const auto fin = cat::fetch::icon_without_worker(*plan, downloads);
             std::lock_guard g{g_mu};
             if (g_stop) return nil_reason("busy");
-            if (!plan->revoked.empty() || cached)
+            if (fin)
             {
-                // Revoked (either action) or already there: a finished job, nothing fetched.
+                // A finished job, nothing fetched (the test exe's -Icon gives the same answer).
                 Job job;
                 job.kind = Job::Kind::Icon;
                 job.id = g_next++;
                 job.plan = *plan;
-                if (cached)
-                {
-                    const fs::path file = cat::fetch::final_file(*plan, downloads);
-                    job.outcome = "ok";
-                    job.message = plan->what() + " already downloaded";
-                    job.payload = cat::fetch::download_payload(*plan, &file, true);
-                    logf("catalog: icon job {} done: ok: {} (cached)", job.id, plan->what());
-                }
-                else
-                {
-                    job.outcome = "revoked";
-                    job.message = plan->revoked;
-                    job.payload = cat::fetch::download_payload(*plan, nullptr);
-                    logf("catalog: icon job {} refused: {}", job.id, plan->revoked);
-                }
+                job.outcome = fin->outcome;
+                job.message = fin->message;
+                job.payload = fin->payload;
+                logf("catalog: icon job {} done without the worker: {}: {}", job.id, job.outcome, job.message);
                 const int64_t id = job.id;
                 g_finished.push_back(std::move(job));
                 while (g_finished.size() > k_kept) g_finished.pop_front();

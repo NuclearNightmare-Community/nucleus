@@ -872,6 +872,10 @@ namespace catalog::fetch
         {
             const fs::path f = final_file(plan, downloads);
             if (!is_file(f)) return false;
+            // Another size is not the file: never read a stray large file on the caller's thread.
+            std::error_code ec;
+            const uintmax_t on_disk = fs::file_size(f, ec);
+            if (ec || on_disk != plan.size) return false;
             uint64_t size = 0;
             std::string sha;
             const std::atomic<bool> never{false};
@@ -881,6 +885,14 @@ namespace catalog::fetch
         {
             return false;
         }
+    }
+
+    std::optional<Finished> icon_without_worker(const Plan& plan, const fs::path& downloads)
+    {
+        if (!plan.revoked.empty()) return Finished{"revoked", plan.revoked, download_payload(plan, nullptr)};
+        if (!already_there(plan, downloads)) return std::nullopt;
+        const fs::path file = final_file(plan, downloads);
+        return Finished{"ok", plan.what() + " already downloaded", download_payload(plan, &file, true)};
     }
 
     fs::path run_download(Verifier& v, Transport& t, const Plan& plan, const fs::path& downloads, const std::atomic<bool>& cancel)
