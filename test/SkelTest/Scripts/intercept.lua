@@ -2,8 +2,10 @@
 -- and core.fn), loaded by main.lua with dofile (main.lua is at Lua's 200-locals limit). Takes main.lua's helpers plus GS
 -- (gamescreen.lua's module, for its shared helpers) and returns:
 --   badInput(phase)  the fn-* bad-input cases as one step (argument validation, the allowlist, not loaded, the
---                    core.fn wrappers); in bad-input (menu1, match1)
---   offThread(P)     every interception native and core.fn call off the game thread (inside a LoopAsync block)
+--                    core.fn wrappers; core story 48: the fn-tip-* cases of enemyTooltip, set and free); in
+--                    bad-input (menu1, match1)
+--   offThread(P)     every interception native and core.fn call off the game thread (inside a LoopAsync block); core
+--                    story 48: enemyTooltip, and set and free on a tip badInput made
 --   build()          the intercept scenario, written for the VM at 1280x720 (run.ps1 -Scenario intercept -Target vm).
 --     Pass 1: menu1, a real click on START GAME (Create Server open) and on CONFIGURE (the world settings, where
 --     the cards are; scrolled into view before each real click or hover), then the story's matrix rows in order:
@@ -29,9 +31,18 @@
 --                        swapped (same key) and released on the game thread, each followed by a forced GC (FNSWAPVAL,
 --                        FNRELFREE), then installed again; a rule on a spare card a forced GC collects is dropped by
 --                        the next install (FNPRUNE)
+--       enemy tip        core story 48, after FNPRUNE: a core.fn tip as card A's tooltip value: the game's
+--                        W_ToolTip_EnemySelect_C (outer: the game instance) with our name and description lines, and
+--                        after set{ threat = card B's Diffculty } the same threat label as card B's original (FNETIP);
+--                        set{ status = false, threat = 3 } on the same panel, no reinstall (FNETIPSET); forced GCs after
+--                        the install and after a real hover (FNETIPGC; FNETIPHOVER, screenshot fn-etip); the same tip on
+--                        card B passes the same panel (FNETIPREUSE); released, collected and remade with the current
+--                        values (FNETIPREMADE); freed: refused as value and by set, the holding rule keeps its panel
+--                        (FNETIPFREE); fn-live-tip-* (a freed tip, a tip on the click path, a tip with skip). Every rule
+--                        made there is released and card A's tooltip key gets a new TextBlock, NucleusFnTip4 (FNETIPDONE).
 --     Pass 2 (main.lua runs again after the reload; intercept-pass.txt says so): FnList empty, card A and the Bat card
---     toggle again (each put back); the replacement released off the game thread at the reload is still kept by the
---     game instance after a forced GC (FN2KEPT). check.ps1 finds the old instance's released, kept and unloading lines.
+--     toggle again (each put back); the replacement released off the game thread at the reload (NucleusFnTip4) is
+--     still kept by the game instance after a forced GC (FN2KEPT). check.ps1 finds the old instance's released, kept and unloading lines.
 --   Cards are always left as found. Create is never clicked: no session is made.
 -- Never keeps a UObject across steps: each step finds what it needs again; only paths, handles and numbers are kept.
 return function(X, GS)
@@ -162,7 +173,7 @@ return function(X, GS)
             case(P .. "w-target-num", "fn.intercept{ fn, target = 5, action = 'skip' }", f(W.intercept, { fn = P_CLICK, target = 5, action = "skip" }),
                 E.err("fn.intercept: target must be a UObject or nil (any instance), got 5"))
             case(P .. "w-value-str", "fn.intercept{ fn = tip, action = 'replace', value = 'x' }", f(W.intercept, { fn = P_TIP, action = "replace", value = "x" }),
-                E.err("fn.intercept: value must be a UObject or nil, got 'x'"))
+                E.err("fn.intercept: value must be a UObject, a tip (fn.enemyTooltip) or nil, got 'x'"))
             case(P .. "w-oncall-num", "fn.intercept{ fn, action = 'skip', onCall = 1 }", f(W.intercept, { fn = P_CLICK, action = "skip", onCall = 1 }),
                 E.err("fn.intercept: onCall must be a function or nil, got 1"))
             case(P .. "w-mod", "fn.intercept{ fn, action = 'skip', mod = '" .. PEER .. "' } [no owner argument]", f(W.intercept, { fn = P_CLICK, action = "skip", mod = PEER }),
@@ -179,6 +190,57 @@ return function(X, GS)
             case(P .. "w-list-ok", "fn.list() [control]", f(W.list), E.ret("a table", function(r) return r.n == 1 and type(r[1]) == "table" end))
             case(P .. "w-has", "core.has('fn.intercept'), core.has('fn')", function() return core().has("fn.intercept"), core().has("fn") end,
                 E.ret("true, true", function(r) return r[1] == true and r[2] == true end))
+            -- Core story 48: core.fn.enemyTooltip and a tip's set and free (the Bad input row). Exact errors (E.err
+            -- matches a substring, so each expectation is the whole message).
+            local ET, ESET, EFREE = "fn.enemyTooltip: ", "fn.set: ", "fn.free: "
+            local KL = "name, threat, status, text"
+            local T = W.enemyTooltip
+            local function tipOk(r) return r.n == 1 and type(r[1]) == "table" and tostring(r[1]) == "core.fn tip" end
+            case(P .. "tip-noargs", "fn.enemyTooltip()", f(T), E.err(ET .. "expected 1 argument (a table { " .. KL .. " }), got 0"))
+            case(P .. "tip-two", "fn.enemyTooltip({}, 1)", f(T, {}, 1), E.err(ET .. "expected 1 argument (a table { " .. KL .. " }), got 2"))
+            case(P .. "tip-nil", "fn.enemyTooltip(nil)", f(T, nil), E.err(ET .. "expected a table { " .. KL .. " }, got nil"))
+            case(P .. "tip-str", "fn.enemyTooltip('x')", f(T, "x"), E.err(ET .. "expected a table { " .. KL .. " }, got 'x'"))
+            case(P .. "tip-unknown", "fn.enemyTooltip{ desc = 'x' }", f(T, { desc = "x" }), E.err(ET .. "unknown key 'desc' (" .. KL .. ")"))
+            case(P .. "tip-uobject", "fn.enemyTooltip{ value = 1 } [no UObject key]", f(T, { value = 1 }), E.err(ET .. "unknown key 'value' (" .. KL .. ")"))
+            local TH = ET .. "threat must be an integer 0..3, got "
+            case(P .. "tip-threat-neg", "fn.enemyTooltip{ threat = -1 }", f(T, { threat = -1 }), E.err(TH .. "-1"))
+            case(P .. "tip-threat-4", "fn.enemyTooltip{ threat = 4 }", f(T, { threat = 4 }), E.err(TH .. "4"))
+            case(P .. "tip-threat-frac", "fn.enemyTooltip{ threat = 1.5 }", f(T, { threat = 1.5 }), E.err(TH .. "1.5"))
+            case(P .. "tip-threat-2^53", "fn.enemyTooltip{ threat = 2^53 }", f(T, { threat = 2 ^ 53 }), E.err(TH .. tostring(2 ^ 53)))
+            case(P .. "tip-threat-str", "fn.enemyTooltip{ threat = '1' }", f(T, { threat = "1" }), E.err(TH .. "'1'"))
+            case(P .. "tip-threat-nan", "fn.enemyTooltip{ threat = 0/0 }", f(T, { threat = 0 / 0 }), E.err(TH .. "NaN"))
+            case(P .. "tip-status-int", "fn.enemyTooltip{ status = 1 }", f(T, { status = 1 }), E.err(ET .. "status must be a boolean, got 1"))
+            case(P .. "tip-status-str", "fn.enemyTooltip{ status = 'true' }", f(T, { status = "true" }), E.err(ET .. "status must be a boolean, got 'true'"))
+            case(P .. "tip-name-num", "fn.enemyTooltip{ name = 5 }", f(T, { name = 5 }), E.err(ET .. "name must be a string (0..128 bytes), got 5"))
+            case(P .. "tip-name-129", "fn.enemyTooltip{ name = <129 bytes> }", f(T, { name = string.rep("n", 129) }), E.err(ET .. "name is 129 bytes (at most 128)"))
+            case(P .. "tip-name-128", "fn.enemyTooltip{ name = <128 bytes> } [control]", f(T, { name = string.rep("n", 128) }), E.ret("a tip", tipOk))
+            case(P .. "tip-text-bool", "fn.enemyTooltip{ text = false }", f(T, { text = false }), E.err(ET .. "text must be a string (0..1024 bytes), got boolean"))
+            case(P .. "tip-text-1025", "fn.enemyTooltip{ text = <1025 bytes> }", f(T, { text = string.rep("t", 1025) }), E.err(ET .. "text is 1025 bytes (at most 1024)"))
+            case(P .. "tip-text-1024", "fn.enemyTooltip{ text = <1024 bytes, lines> } [control]", f(T, { text = string.rep("line\n", 204) .. "four" }), E.ret("a tip", tipOk))
+            case(P .. "tip-ok", "fn.enemyTooltip{} [control: defaults]", f(T, {}), E.ret("a tip", tipOk))
+            -- set and free on a tip made here (no panel: nothing is loaded or made)
+            local tip = T{ name = "x", threat = 0, status = false, text = "y" }
+            case(P .. "tip-set-self", "tip.set({}, {}) [not a tip]", f(tip.set, {}, {}), E.err(ESET .. "expected tip:set{ ... } on a tip from fn.enemyTooltip, got table"))
+            case(P .. "tip-set-noargs", "tip:set()", f(tip.set, tip), E.err(ESET .. "expected 1 argument (a table with any of " .. KL .. "), got 0"))
+            case(P .. "tip-set-two", "tip:set({}, {})", f(tip.set, tip, {}, {}), E.err(ESET .. "expected 1 argument (a table with any of " .. KL .. "), got 2"))
+            case(P .. "tip-set-num", "tip:set(5)", f(tip.set, tip, 5), E.err(ESET .. "expected a table with any of { " .. KL .. " }, got 5"))
+            case(P .. "tip-set-key", "tip:set{ name = 'z', bogus = 1 } [the other keys unchanged: unit tests]", f(tip.set, tip, { name = "z", bogus = 1 }),
+                E.err(ESET .. "unknown key 'bogus' (" .. KL .. ")"))
+            case(P .. "tip-set-threat", "tip:set{ threat = 9 }", f(tip.set, tip, { threat = 9 }), E.err(ESET .. "threat must be an integer 0..3, got 9"))
+            case(P .. "tip-set-text", "tip:set{ text = <1025 bytes> }", f(tip.set, tip, { text = string.rep("t", 1025) }), E.err(ESET .. "text is 1025 bytes (at most 1024)"))
+            case(P .. "tip-set-ok", "tip:set{ status = true } [control]", f(tip.set, tip, { status = true }), E.none)
+            case(P .. "tip-free-self", "tip.free(5)", f(tip.free, 5), E.err(EFREE .. "expected tip:free() on a tip from fn.enemyTooltip, got 5"))
+            case(P .. "tip-free-arg", "tip:free(1)", f(tip.free, tip, 1), E.err(EFREE .. "expected no arguments, got 1"))
+            case(P .. "tip-value-num", "fn.intercept{ tip, replace, value = 5 }", f(W.intercept, { fn = P_TIP, action = "replace", value = 5 }),
+                E.err("fn.intercept: value must be a UObject, a tip (fn.enemyTooltip) or nil, got 5"))
+            -- A tip for the off-thread cases (FN.offThread runs next, inside its LoopAsync).
+            FN.offTip = T{}
+            case(P .. "tip-free", "tip:free() [control]", f(tip.free, tip), E.none)
+            case(P .. "tip-free-again", "tip:free() again [a no-op]", f(tip.free, tip), E.none)
+            case(P .. "tip-set-freed", "tip:set{} [freed]", f(tip.set, tip, {}), E.err(ESET .. "tip is a freed tip"))
+            case(P .. "tip-value-freed", "fn.intercept{ tip, replace, value = <a freed tip> }", f(W.intercept, { fn = P_TIP, action = "replace", value = tip }),
+                E.err("fn.intercept: value is a freed tip"))
+            case(P .. "tip-has", "core.has('fn.enemyTooltip')", function() return core().has("fn.enemyTooltip") end, E.ret("true", function(r) return r[1] == true end))
         end)
     end
 
@@ -194,6 +256,15 @@ return function(X, GS)
         case(P .. "off-fn-w-intercept", "fn.intercept{...} [off thread]", function() return W.intercept{ fn = P_CLICK, action = "skip" } end, E.err("fn.intercept: called off the game thread"))
         case(P .. "off-fn-w-release", "fn.release(1) [off thread]", function() return W.release(1) end, E.err("fn.release: called off the game thread"))
         case(P .. "off-fn-w-run", "fn.runOriginal(1, f) [off thread]", function() return W.runOriginal(1, function() end) end, E.err("fn.runOriginal: called off the game thread"))
+        -- Core story 48: enemyTooltip, and set and free on a tip made on the game thread (FN.badInput).
+        case(P .. "off-fn-w-tip", "fn.enemyTooltip{} [off thread]", function() return W.enemyTooltip{} end, E.err("fn.enemyTooltip: called off the game thread"))
+        local tip = FN.offTip
+        if tip then
+            case(P .. "off-fn-w-tipset", "tip:set{} [off thread]", function() return tip:set{} end, E.err("fn.set: called off the game thread"))
+            case(P .. "off-fn-w-tipfree", "tip:free() [off thread]", function() return tip:free() end, E.err("fn.free: called off the game thread"))
+        else
+            check(false, "CASE %soff-fn-w-tipset no tip from the game thread", P)
+        end
     end
 
     -- ---------------------------------------------------------------- the intercept scenario
@@ -540,6 +611,164 @@ return function(X, GS)
                 tostring(T.spare), tostring(gone), tostring(listed), tostring(dropped), tostring(relSpare), ME, T.mine0, T.mine1, mineCount())
         end)
 
+        -- ---- core story 48: the game's enemy tooltip panel as the replacement value (a core.fn tip). Card A's tooltip
+        -- key takes the tip's panel (the story-43 TextBlock is let go); at the end that key gets a new TextBlock
+        -- (NucleusFnTip4: the fn-live cases and the reload's FN2KEPT use it) and every other rule made here is released.
+        -- The game's own label texts are compared at runtime, never written: only lengths and booleans are logged.
+        local ET_NAME, ET_TEXT = "NUCLEUS", "Damage 150%\nClick for options"
+        local function classOf(o) return v(o) and try(function() return o:GetClass():GetFName():ToString() end) or "nil" end
+        local function labelOf(p, fnName) return v(p) and try(function() return p[fnName](p):ToString() end) or nil end
+        local function pathOf(o) return v(o) and try(function() return (o:GetFullName():gsub("^%S+ ", "")) end) or nil end
+        local function outerIsGi(p)
+            local gp, pp = pathOf(gi()), pathOf(p)
+            return gp ~= nil and pp ~= nil and pp:match("^(.*)[.:][^.:]+$") == gp
+        end
+        local function etGc(label)
+            step("fn: etip gc " .. label, function()
+                T.gcs = T.gcs + 1
+                local ctl = StaticConstructObject(StaticFindObject("/Script/UMG.TextBlock"), gi(), FName("NucleusFnGcControl" .. T.gcs))
+                T.ctlH = core().ref(ctl)
+                StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):CollectGarbage()
+                return msAfter(2), 5
+            end)
+            step("fn: etip gc check " .. label, function()
+                local ctlGone = core().deref(T.ctlH) == nil
+                core().free(T.ctlH)
+                local p = card("A"):GetToolTipWidget()
+                local kept = addrOf(p) == T.etAddr and core().deref(T.etH) ~= nil and classOf(p) == "W_ToolTip_EnemySelect_C"
+                check(ctlGone and kept, "FNETIPGC %s: after a forced garbage collection the unheld control TextBlock is gone (%s) and the tip's panel is still card A's tooltip (%s)",
+                    label, tostring(ctlGone), tostring(kept))
+            end)
+        end
+        step("fn: etip install", function()
+            T.mineE = mineCount()
+            T.et = W.enemyTooltip{ name = ET_NAME, threat = 1, status = true, text = ET_TEXT }
+            T.etId = W.intercept{ fn = P_TIP, target = card("A"), action = "replace", value = T.et }
+            local pa = card("A"):GetToolTipWidget()
+            local cls, outerOk = classOf(pa), outerIsGi(pa)
+            T.etAddr = addrOf(pa)
+            T.etH = v(pa) and core().ref(pa) or nil
+            local nameOk = labelOf(pa, "Get_CostLabel_Text") == ET_NAME
+            local textOk = labelOf(pa, "Get_CostLabel_5_Text") == ET_TEXT
+            -- the threat label: set the tip's threat to card B's own Diffculty (from B's original tooltip) and compare
+            local rb = card("B"):GetToolTipWidget()
+            local bClass = classOf(rb)
+            local bD = v(rb) and try(function() return rb.Diffculty end) or nil
+            local bLabel = labelOf(rb, "Get_CostLabel_2_Text")
+            local okSet, errSet = false, "card B's Diffculty not read"
+            if math.type(bD) == "integer" then okSet, errSet = pcall(T.et.set, T.et, { threat = bD }) end
+            local pa2 = card("A"):GetToolTipWidget()
+            local aLabel = labelOf(pa2, "Get_CostLabel_2_Text")
+            T.stTrue = labelOf(pa2, "Get_CostLabel_7_Text")
+            check(cls == "W_ToolTip_EnemySelect_C" and outerOk and nameOk and textOk and bClass == "W_ToolTip_EnemySelect_C" and okSet and bLabel ~= nil
+                and aLabel == bLabel and addrOf(pa2) == T.etAddr and T.etId == T.tip and T.stTrue ~= nil,
+                "FNETIP card A's GetToolTipWidget() -> %s, outer the game instance %s; name line ours %s, description ours %s; after set{ threat = card B's Diffculty %s } (%s) its threat label equals card B's original %s (%s bytes); the same panel %s; rule %s (the tooltip key's, %s)",
+                cls, tostring(outerOk), tostring(nameOk), tostring(textOk), tostring(bD), okSet and "ok" or firstLine(errSet), tostring(aLabel ~= nil and aLabel == bLabel),
+                tostring(bLabel and #bLabel), tostring(addrOf(pa2) == T.etAddr), tostring(T.etId), tostring(T.tip))
+        end)
+        step("fn: etip set", function()
+            T.et:set{ status = false, threat = 3 }
+            local p = card("A"):GetToolTipWidget()
+            local same = addrOf(p) == T.etAddr
+            local d = v(p) and try(function() return p.Diffculty end) or nil
+            local s7 = labelOf(p, "Get_CostLabel_7_Text")
+            local textOk = labelOf(p, "Get_CostLabel_5_Text") == ET_TEXT
+            local r = ruleById(T.etId)
+            check(same and d == 3 and s7 ~= nil and s7 ~= T.stTrue and textOk and r ~= nil and r.action == "replace",
+                "FNETIPSET set{ status = false, threat = 3 } without a reinstall: the same panel %s, Diffculty %s, status label differs from Status = true's %s, description still ours %s, rule %s still installed %s",
+                tostring(same), tostring(d), tostring(s7 ~= nil and s7 ~= T.stTrue), tostring(textOk), tostring(T.etId), tostring(r ~= nil))
+        end)
+        etGc("install")
+        intoView("etip hover", "A")
+        -- The earlier hover left the pointer outside the game window, so Slate never closed card A's tooltip and would
+        -- show its cached widget again on a return to card A. A hover over card B first closes it (a new hover target),
+        -- so the hover over card A opens its tooltip afresh and calls GetToolTipWidget.
+        step("fn: etip hover B", function()
+            local r = X.absR(card("B"))
+            if not check(r ~= nil and r.r > r.l, "FNPOINT card B before the enemy-tip hover") then return end
+            local x, y = center(r)
+            return X.request(string.format("move %d %d", x, y)), 40, "hover card B (closes card A's tooltip)"
+        end)
+        settle("etip hover B", 1.5)
+        step("fn: etip hover before", function() T.eh0 = select(2, counts(T.etId)) end)
+        step("fn: etip hover A", function()
+            local r = X.absR(card("A"))
+            if not check(r ~= nil and r.r > r.l, "FNPOINT card A for the enemy-tip hover") then return end
+            local x, y = center(r)
+            return X.request(string.format("move %d %d", x, y)), 40, "hover card A (enemy tip)"
+        end)
+        settle("etip hover", 2.5)
+        step("fn: etip shot", function() return X.request("shot fn-etip"), 30, "screenshot fn-etip" end)
+        step("fn: etip hover check", function()
+            local h1 = select(2, counts(T.etId))
+            check(h1 > T.eh0, "FNETIPHOVER a real hover over card A: the tip's rule applied %d -> %d", T.eh0, h1)
+        end)
+        step("fn: etip hover away", function() return X.request("move 4 4"), 40, "move away" end)
+        settle("etip away", 1)
+        etGc("hover")
+        step("fn: etip reuse", function()
+            local idB = W.intercept{ fn = P_TIP, target = card("B"), action = "replace", value = T.et }
+            local pb = card("B"):GetToolTipWidget()
+            local same = addrOf(pb) == T.etAddr and addrOf(core().deref(T.etH)) == T.etAddr
+            local rel = W.release(idB)
+            check(same and idB ~= T.etId and rel == true, "FNETIPREUSE a second intercept with the same tip (card B, rule %s) passes the same panel %s (no second widget); released %s",
+                tostring(idB), tostring(same), tostring(rel))
+        end)
+        step("fn: etip release", function()
+            T.relE = W.release(T.etId)
+            StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):CollectGarbage()
+            return msAfter(2), 5
+        end)
+        step("fn: etip remade", function()
+            local gone = core().deref(T.etH) == nil
+            core().free(T.etH)
+            T.etId2 = W.intercept{ fn = P_TIP, target = card("A"), action = "replace", value = T.et }
+            local p = card("A"):GetToolTipWidget()
+            local cls = classOf(p)
+            local d = v(p) and try(function() return p.Diffculty end) or nil
+            local s = v(p) and try(function() return p.Status end)
+            local nameOk = labelOf(p, "Get_CostLabel_Text") == ET_NAME
+            local textOk = labelOf(p, "Get_CostLabel_5_Text") == ET_TEXT
+            T.etAddr2 = addrOf(p)
+            T.etH2 = v(p) and core().ref(p) or nil
+            check(T.relE == true and gone and cls == "W_ToolTip_EnemySelect_C" and d == 3 and s == false and nameOk and textOk and outerIsGi(p),
+                "FNETIPREMADE the tip's rule released (%s) and its panel gone after a forced GC (%s); intercept again (rule %s) -> a new %s with the tip's current values: Diffculty %s, Status %s, name ours %s, description ours %s",
+                tostring(T.relE), tostring(gone), tostring(T.etId2), cls, tostring(d), tostring(s), tostring(nameOk), tostring(textOk))
+        end)
+        step("fn: etip free", function()
+            T.et:free()
+            local okI, eI = pcall(W.intercept, { fn = P_TIP, target = card("B"), action = "replace", value = T.et })
+            local okS, eS = pcall(T.et.set, T.et, {})
+            local okF2 = pcall(T.et.free, T.et)
+            local p = card("A"):GetToolTipWidget()
+            local still = addrOf(p) == T.etAddr2 and core().deref(T.etH2) ~= nil and classOf(p) == "W_ToolTip_EnemySelect_C"
+            check(not okI and eI == "fn.intercept: value is a freed tip" and not okS and eS == "fn.set: tip is a freed tip" and okF2 and still,
+                "FNETIPFREE after tip:free() intercept is refused (%s), set is refused (%s), a second free is a no-op (%s); rule %s still shows its panel (%s)",
+                okI and "accepted" or firstLine(eI), okS and "accepted" or firstLine(eS), tostring(okF2), tostring(T.etId2), tostring(still))
+            -- fn-live-tip-*: a freed tip as value; a tip on the click path (returns nothing) and with skip, refused by the native
+            local P = "cs.fn-live-"
+            local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
+            case(P .. "tip-freed", "fn.intercept{ tip, card B, replace, <a freed tip> }", f(W.intercept, { fn = P_TIP, target = card("B"), action = "replace", value = T.et }),
+                E.err("fn.intercept: value is a freed tip"))
+            local t2 = W.enemyTooltip{ name = ET_NAME }
+            case(P .. "tip-click", "fn.intercept{ click, card B, replace, <a tip> } [the click returns nothing]", f(W.intercept, { fn = P_CLICK, target = card("B"), action = "replace", value = t2 }),
+                E.err("fn.intercept: 'replace' needs a function that returns an object; " .. P_CLICK .. " returns nothing"))
+            case(P .. "tip-skip", "fn.intercept{ tip, card B, skip, <a tip> }", f(W.intercept, { fn = P_TIP, target = card("B"), action = "skip", value = t2 }),
+                E.err("fn.intercept: value must be nil for 'skip'"))
+            t2:free()
+        end)
+        step("fn: etip done", function()
+            local rel2 = W.release(T.etId2)
+            pcall(core().free, T.etH2)
+            local tb4 = newTip("NucleusFnTip4")
+            pcall(core().free, T.tbH)
+            T.tbAddr, T.tbH = addrOf(tb4), core().ref(tb4)
+            T.tip = W.intercept{ fn = P_TIP, target = card("A"), action = "replace", value = tb4 }
+            local back = addrOf(card("A"):GetToolTipWidget()) == T.tbAddr
+            check(rel2 == true and back and mineCount() == T.mineE, "FNETIPDONE rule %s released (%s); card A's tooltip is a TextBlock again (rule %s, %s); %s's rules %d as before the block (%d)",
+                tostring(T.etId2), tostring(rel2), tostring(T.tip), tostring(back), ME, mineCount(), T.mineE)
+        end)
+
         -- ---- row 6: two mods (SkelPeer's any skip on the Bat click; its refusal of card A's click)
         step("fn: peer", function()
             return function() return (math.tointeger(ModRef:GetSharedVariable(PEER_DONE)) or 0) ~= 0 end, 30, "SkelPeer's interception step"
@@ -699,7 +928,7 @@ return function(X, GS)
             -- The reload released pass 1's tooltip rule off the game thread (UE4SS's event-loop thread), so the game
             -- instance still keeps its TextBlock (the documented, bounded leak): a forced GC leaves it.
             local g = gi()
-            T2.tipPath = g and (g:GetFullName():gsub("^%S+ ", "")) .. ".NucleusFnTip3"
+            T2.tipPath = g and (g:GetFullName():gsub("^%S+ ", "")) .. ".NucleusFnTip4" -- core story 48: the TextBlock its enemy-tip block installs last
             local tb = T2.tipPath and StaticFindObject(T2.tipPath)
             T2.tipBefore = tb ~= nil and kslAlive(tb)
             StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):CollectGarbage()

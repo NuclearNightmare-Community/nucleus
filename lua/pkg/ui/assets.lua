@@ -56,6 +56,12 @@ do
     SPEC["cls:msb"] = { pkg = p.pkg, name = p.name, lazy = true, what = "the game's picker " .. p.name,
         after = "game choices (widget = 'game') stay empty" }
 end
+-- Core story 48: the game's enemy tooltip panel, made for a core.fn tip (fn.lua). Loaded only once a tip is used.
+do
+    local t = theme.game.enemyTooltipWidget
+    SPEC["cls:enemytip"] = { pkg = t.pkg, name = t.name, lazy = true, what = "the game's enemy tooltip " .. t.name,
+        after = "core.fn tips are refused until it is loaded" }
+end
 A.SPEC = SPEC
 
 local refs = {}                  -- key -> weak handle

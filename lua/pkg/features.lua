@@ -52,6 +52,8 @@ M.HAND = {
     "ui.list.reorderable", "ui.row.setLocked",
     -- core story 43 (0.18.0, CAP-13): function interception (core.fn is a module, so its entry point by hand)
     "fn.intercept",
+    -- core story 48 (0.31.0, CAP-13): the game's enemy tooltip panel as a replacement value (core.fn.enemyTooltip)
+    "fn.enemyTooltip",
     -- core story 44 (0.22.0, CAP-14): mod controls in the game's Controls menu (core.input is a module, so its entry
     -- point by hand)
     "input.control",
