@@ -13,6 +13,8 @@
 #   - install, update and uninstall while paused (the helper's mapping): a 0 line, .disabled names, the record, the
 #     canonical installed.txt; ENABLE turns the install on; the uninstall drops its record entries
 #   - a recorded pak deleted by hand: missing=1, the rest restored
+#   - review fixes: the install while paused cut short at every step (--fail-after, --crash-after), with a malformed
+#     record (failed io-error, nothing written), and ENABLE with a pak under both names (kept, missing=1)
 #   - grammar: every switch rule of plan.hpp refused as bad-plan before any write
 $PR = 'NuclearNightmare\Content\Paks'
 $MR = 'NuclearNightmare\Binaries\Win64\ue4ss\Mods'
@@ -174,9 +176,37 @@ Ok ((ResultOf 'outcome') -eq 'applied' -and (Text $recPath) -ceq $wantRec) 'the 
 
 # ================================================================ install, update and uninstall while paused
 $Y_LUA = "$MR\ModY\Scripts\main.lua"; $Y_EN = "$MR\ModY\enabled.txt"
-$null = Stage @(@{ Op = 'put'; Owner = 'ModY'; Target = $Y_LUA; Text = 'y' }, @{ Op = 'put'; Owner = 'ModY'; Target = $Y_BASE; Text = 'pak Y' },
-                @{ Op = 'put'; Owner = 'ModY'; Target = $Y_EN; Text = '' }, @{ Op = 'modstxt'; Name = 'ModY'; Value = 'on' },
-                @{ Op = 'put'; Owner = $name; Target = "$MR\$name\Scripts\x.lua"; Text = 'core' }, @{ Op = 'modstxt'; Name = $name; Value = 'on' })
+$planY = @(@{ Op = 'put'; Owner = 'ModY'; Target = $Y_LUA; Text = 'y' }, @{ Op = 'put'; Owner = 'ModY'; Target = $Y_BASE; Text = 'pak Y' },
+           @{ Op = 'put'; Owner = 'ModY'; Target = $Y_EN; Text = '' }, @{ Op = 'modstxt'; Name = 'ModY'; Value = 'on' },
+           @{ Op = 'put'; Owner = $name; Target = "$MR\$name\Scripts\x.lua"; Text = 'core' }, @{ Op = 'modstxt'; Name = $name; Value = 'on' })
+# The install while paused cut short at every step (4 puts, mods.txt, installed.txt, paused.txt): rolled back to the old
+# set, the record included.
+$allOk = $true; $detail = ''
+foreach ($mode in 'fail', 'crash') {
+    foreach ($n in 0..6) {
+        $before = Snapshot; $mb = ModsBytes; $rb = Text $recPath
+        $null = Stage $planY
+        $r = Apply "--$mode-after $n"
+        if ($mode -eq 'crash') { $null = Move-Item (Join-Path $data 'staged\plan.txt') (Join-Path $tmp 'plan.saved') -Force; $null = Apply }
+        $ok = (Same $before (Snapshot)) -and (SameBytes $mb (ModsBytes)) -and (Text $recPath) -ceq $rb
+        if ($mode -eq 'fail') { $ok = $ok -and (ResultOf 'outcome') -eq 'failed' -and (Staged) }
+        if (-not $ok) { $allOk = $false; $detail += "[$mode $n $(ResultOf 'outcome')/$(ResultOf 'reason') $(Diff $before (Snapshot)) rec=$((Text $recPath) -ceq $rb)] " }
+        Remove-Item (Join-Path $tmp 'plan.saved') -ErrorAction SilentlyContinue
+        Remove-Item (Join-Path $data 'staged') -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+Ok $allOk 'install while paused: --fail-after and --crash-after 0..6 roll back to the old set (files, names, mods.txt, the record)' $detail
+# A malformed record: the install fails io-error on paused.txt, nothing written, the record as it was.
+$goodRec = Text $recPath
+[IO.File]::WriteAllText($recPath, "nucleus-paused`t1`nmod`tHudClock`tmodstxt=maybe`tenabledtxt=no`n")
+$before = Snapshot; $mb = ModsBytes; $rb = Text $recPath
+$null = Stage $planY
+$r = Apply
+Ok ((ResultOf 'outcome') -eq 'failed' -and (ResultOf 'reason') -eq 'io-error' -and (ResultOf 'path') -like "*\$($name)Data\paused.txt" -and (Same $before (Snapshot)) -and
+    (SameBytes $mb (ModsBytes)) -and (Text $recPath) -ceq $rb -and ($r.Out -match 'paused mapping: paused\.txt unreadable')) 'install with a malformed record: failed io-error on paused.txt (the reason in the detail), nothing written, the record untouched' "$(Result) | $($r.Out)"
+Remove-Item (Join-Path $data 'staged') -Recurse -Force
+[IO.File]::WriteAllText($recPath, $goodRec)
+$null = Stage $planY
 $r = Apply
 $txt = [IO.File]::ReadAllText($modsTxt, $utf8)
 Ok ((ResultOf 'outcome') -eq 'applied' -and $txt.Contains("ModY : 0`r`nKeybinds : 1") -and $txt.Contains("$name : 1`r`n")) 'install while paused: a "ModY : 0" line above Keybinds; core''s line stays on' $txt
@@ -205,6 +235,19 @@ $r = Apply
 $txt = [IO.File]::ReadAllText($modsTxt, $utf8)
 Ok ((ResultOf 'outcome') -eq 'applied' -and $txt.Contains("HudClock : 1") -and $txt.Contains("ModY : 1") -and (Test-Path (Join-Path $root $Y_BASE)) -and (Test-Path (Join-Path $root $Y_EN)) -and
     (Test-Path (Join-Path $mods 'Waypoints\enabled.txt')) -and $txt.Contains('ModOff : 0') -and -not (Test-Path $recPath)) 'enabled: the rest restored (ModY installed while paused on, ModOff still off), paused.txt gone' $txt
+
+# ================================================================ ENABLE with a pak under both names
+# A HudClock_P.pak made by hand next to the paused HudClock_P.pak.disabled: ENABLE keeps both (kept:, counted in
+# missing), renames nothing for that pak, and the rest applies.
+Reset-Pause
+$null = PauseCli $three; $null = Apply
+[IO.File]::WriteAllText((Join-Path $paks 'HudClock_P.pak'), 'by hand')
+$r = PauseCli @('-Enable')
+$plan = Plan
+Ok ($r.Outcome -eq 'ok' -and $r.Missing -eq 1 -and ($r.Out -match '^kept: .*HudClock_P\.pak') -and $plan -notmatch 'HudClock_P\.pak') 'enable with a pak under both names: missing=1, a kept: line, no rename of that pak' (($r.Out -join ' | ') + ' || ' + $plan)
+$r = Apply
+Ok ((ResultOf 'outcome') -eq 'applied' -and (Text (Join-Path $paks 'HudClock_P.pak')) -ceq 'by hand' -and (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and
+    (Test-Path (Join-Path $logic 'whistleMute.pak')) -and -not (Test-Path $recPath)) 'enable with a pak under both names: applied, both HudClock paks kept, the rest back, the record gone' (Result)
 
 # ================================================================ grammar: switch rules (each discarded bad-plan before any write)
 Reset-Pause
