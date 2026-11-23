@@ -599,7 +599,8 @@ namespace core_stage
         class Txn
         {
           public:
-            // record: story 11's pause record to write in this transaction (a plan mapped while paused), or nullptr.
+            // record: story 11's pause record to write in this transaction (a plan mapped while paused; empty: paused.txt
+            // is deleted, no entries are left), or nullptr.
             Txn(const ApplyOptions& o, const Paths& p, const Plan& plan, const std::string* record) : m_o(o), m_l(o.layout), m_p(p), m_plan(plan), m_record(record) {}
 
             // Applies every step. nullopt on success (journal "done" written).
@@ -778,7 +779,8 @@ namespace core_stage
                     if (op.kind == OpKind::PauseRec) rec = &op;
                 if (!rec && !m_record) return std::nullopt;
                 const std::string& rel = m_p.paused_rel;
-                if (rec && rec->sha256.empty())
+                // deleted: a switch's pauserec -, or a mapped record with no entries left (m_record empty)
+                if (rec ? rec->sha256.empty() : m_record->empty())
                 {
                     if (!file_exists(m_p.paused)) return std::nullopt;
                     if (auto f = step(rel)) return f;
@@ -955,7 +957,8 @@ namespace core_stage
                 else if (!pause::map_paused(l, plan, rec, record_changed, mwhy)) fail = Failure{"io-error", p.paused_rel}, map_why = mwhy;
                 else
                 {
-                    if (record_changed) record_text = pause::serialize_record(rec);
+                    // the last paused mod uninstalled: paused.txt goes (an empty record_text), never a header-only record
+                    if (record_changed && !(rec.mods.empty() && rec.paks.empty())) record_text = pause::serialize_record(rec);
                     // the mapped plan still follows the rules (two operations on one target, ...)
                     Plan check;
                     std::string cwhy, cbad;

@@ -11,7 +11,7 @@
 #   - --fail-after and --crash-after at every step of a pause and of an enable: rolled back to the old set, the record
 #     included; a locked pak: failed (locked), rolled back, the plan still staged
 #   - install, update and uninstall while paused (the helper's mapping): a 0 line, .disabled names, the record, the
-#     canonical installed.txt; ENABLE turns the install on; the uninstall drops its record entries
+#     canonical installed.txt; ENABLE turns the install on; the uninstall drops its record entries (the last one: paused.txt deleted)
 #   - a recorded pak deleted by hand: missing=1, the rest restored
 #   - review fixes: the install while paused cut short at every step (--fail-after, --crash-after), with a malformed
 #     record (failed io-error, nothing written), and ENABLE with a pak under both names (kept, missing=1)
@@ -248,6 +248,16 @@ Ok ($r.Outcome -eq 'ok' -and $r.Missing -eq 1 -and ($r.Out -match '^kept: .*HudC
 $r = Apply
 Ok ((ResultOf 'outcome') -eq 'applied' -and (Text (Join-Path $paks 'HudClock_P.pak')) -ceq 'by hand' -and (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and
     (Test-Path (Join-Path $logic 'whistleMute.pak')) -and -not (Test-Path $recPath)) 'enable with a pak under both names: applied, both HudClock paks kept, the rest back, the record gone' (Result)
+
+# ================================================================ uninstall of the last paused mod
+# Review fix: the record's last entries dropped: paused.txt is deleted in that transaction (never a header-only record).
+Reset-Pause
+$null = PauseCli @('-Pause', 'HudClock'); $null = Apply
+$null = Stage @(@{ Op = 'delete'; Owner = 'HudClock'; Target = "$PR\HudClock_P.pak" }, @{ Op = 'delete'; Owner = 'HudClock'; Target = "$MR\HudClock\Scripts\main.lua" },
+                @{ Op = 'modstxt'; Name = 'HudClock'; Value = 'remove' })
+$r = Apply
+$st = Status
+Ok ((ResultOf 'outcome') -eq 'applied' -and -not (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and -not (Test-Path $recPath) -and $st.paused -eq 'false' -and $st.count -eq '0') 'uninstall of the last paused mod: paused.txt gone, status not paused' "$(Result) | $($st | ConvertTo-Json -Compress)"
 
 # ================================================================ grammar: switch rules (each discarded bad-plan before any write)
 Reset-Pause

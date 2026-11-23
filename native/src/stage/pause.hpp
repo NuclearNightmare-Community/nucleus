@@ -31,7 +31,7 @@
 // for an owner that is not core or the Mod Manager, modstxt on becomes off and puts of a pak or enabled.txt go to their
 // .disabled names, and the record gains them (so ENABLE MODS turns them on); a delete of a pak or enabled.txt whose
 // plain file is gone but whose .disabled name exists goes to that name; deletes and modstxt remove drop their record
-// entries. installed.txt keeps the canonical names (stage/apply.cpp).
+// entries (no entries left: paused.txt is deleted in that transaction). installed.txt keeps the canonical names (stage/apply.cpp).
 #pragma once
 
 #include <string>
