@@ -945,13 +945,14 @@ namespace core_stage
             std::string record_text;
             bool record_changed = false;
             std::optional<Failure> fail;
+            std::string map_why; // why the mapping failed, for the logged detail (the result says io-error on paused.txt)
             if (plan.sw == Switch::None && file_exists(p.paused))
             {
                 pause::Record rec;
                 bool exists = false;
                 std::string mwhy;
-                if (!pause::read_record(l, rec, exists)) fail = Failure{"io-error", p.paused_rel};
-                else if (!pause::map_paused(l, plan, rec, record_changed, mwhy)) fail = Failure{"io-error", p.paused_rel};
+                if (!pause::read_record(l, rec, exists)) fail = Failure{"io-error", p.paused_rel}, map_why = "paused.txt unreadable";
+                else if (!pause::map_paused(l, plan, rec, record_changed, mwhy)) fail = Failure{"io-error", p.paused_rel}, map_why = mwhy;
                 else
                 {
                     if (record_changed) record_text = pause::serialize_record(rec);
@@ -1028,7 +1029,7 @@ namespace core_stage
                     break;
                 }
             }
-            std::string detail;
+            std::string detail = map_why.empty() ? std::string{} : "paused mapping: " + map_why;
             if (!fail)
             {
                 // The previous apply's rollback copies go now; this apply's journal starts.

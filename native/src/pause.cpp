@@ -9,7 +9,8 @@
 //     1 to 256 strings, each [A-Za-z][A-Za-z0-9_-]{0,63}, never a stock UE4SS mod, core or ModManager, none twice
 //     (without case); otherwise a Lua error "<fn>: ...". A string arrives as a C string (LuaMadeSimple's get_string): its
 //     part before a NUL byte is the name checked; core.pause refuses a NUL byte before calling this.
-//   <Core>_PauseEnable() -> "<n>", "<missing>", or nil, "not paused" | "record unreadable" | the refusals above.
+//   <Core>_PauseEnable() -> "<n>", "<missing>", or nil, "not paused" | "record unreadable" | "data folder unknown" | the refusals
+//     above.
 //   <Core>_PauseStatus() -> paused, count, mods, staged (four strings; pause.hpp).
 // Enable and Status take no arguments ("<fn>: takes no arguments"). Faults never pass the boundary (guarded()). Neither
 // starts the helper: the caller does (core.apply.start), as after a catalog stage.
@@ -116,7 +117,7 @@ namespace core_native::pause
             no_args(lua, g_fn_enable);
             core_stage::Layout layout;
             restart::Guard guard;
-            if (!restart::own_layout(layout)) return nil_reason("not paused");
+            if (!restart::own_layout(layout)) return nil_reason("data folder unknown");
             const auto o = core_stage::pause::run_enable(layout);
             if (o.outcome != "ok")
             {
