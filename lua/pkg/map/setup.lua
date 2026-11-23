@@ -865,7 +865,7 @@ SECTIONS[#SECTIONS + 1] = { "door", { "door" }, function(world, cls)
             W.spawned[pathOf(m)] = pathOf(d)
             local rep = try(function() return d.bReplicates end)
             local locked = try(function() return d["Locked?"] end)
-            if rep == true and locked ~= true then ok("WIRE door %s marker=%s at %s bReplicates=true Locked?=%s", M.GAME.door[2], fname(m), vec(at), tostring(locked))
+            if rep == true and locked == false then ok("WIRE door %s marker=%s at %s bReplicates=true Locked?=%s", M.GAME.door[2], fname(m), vec(at), tostring(locked))
             else fail("WIRE door %s marker=%s at %s: bReplicates=%s Locked?=%s (want true, false)", M.GAME.door[2], fname(m), vec(at), tostring(rep), tostring(locked)) end
             posCheck(d, at, r, M.GAME.door[2], m)
         end
