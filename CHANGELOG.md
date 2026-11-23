@@ -2,6 +2,26 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.32.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For map makers: classified lever objectives, working doors and the helicopter the game shows at the match start.
+
+### Added
+
+- Core story 51: three map marker kinds, appended to the frozen layout (`unreal/map-markers.layout` gains their three blocks; every existing line is unchanged):
+  - `BP_Marker_ClassifiedLever` (`AreaName`, `UniqueIdentifier`): one `Lever_Classified_C`. Levers that share a `UniqueIdentifier` are one group and one task in their `AreaName`'s objective (the text derived from the id); a group of one is valid. The intel section builds one `ObjectiveManager_C` per `AreaName` from Intel markers and lever groups together (one fill with N tasks; the native is unchanged). Each lever gets `ObjectiveManager`, `Unique Identifier`, `Levers` (the other levers of its group) and replicates; levers never go into an objective's `Actors`. Levers of one id with different `AreaName`s, an id an Intel marker uses, or a bad `AreaName`/`UniqueIdentifier` is one `FAIL WIRE classified ...; skipped` line; a group whose levers don't all spawn gets no task.
+  - `BP_Marker_Door`: one `DoorOffice_C` (unlocked by its class defaults; it replicates as spawned).
+  - `BP_Marker_ShowcaseHelicopter`: one `Helicopter_BP_Showcase_Landing_C`, made to replicate so the game's opening pan (`UpdateHeliVis`) resolves on clients. Shown as an editor icon: the helicopter is invisible until the pan.
+  - A client sets the Area Name of an area that has only levers, from its local markers.
+  - The `map_setup` unit cases for every new row (groups, shared and own areas, disagreeing fields, id collisions, bad strings, a lever that doesn't spawn, each class missing, the BeginPlay deferral, the client's Area Name).
+
+### Changed
+
+- The `ORDER game state BeginPlay` line's section list names `door` and `showcase` too.
+- `build.ps1`'s blueprint step expects 16 map files (15 markers and `E_MarkerItem`).
+
 ## [Unreleased] - 0.31.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

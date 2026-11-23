@@ -2936,9 +2936,13 @@ namespace
 	const TCHAR* BoxMeshPath = TEXT("/Engine/BasicShapes/Cube.Cube");
 	const TCHAR* BoxMaterialPath = TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 
-	/** The twelve kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order. */
+	/**
+	 * The fifteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
+	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky.
+	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
-		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky") };
+		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
+		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter") };
 
 	/** E_MarkerItem's values, in order (the byte value is the index). Only ever appended; the map service maps each to the game's item class. */
 	const TCHAR* const MarkerItems[] = { TEXT("Painkillers"), TEXT("Flashlight") };
@@ -3046,7 +3050,7 @@ namespace
 	/**
 	 * /Game/Mods/<Core>/Map/BP_Marker_<Kind>: an Actor with DefaultSceneRoot, then Preview_S0..S7 (StaticMeshComponent) and
 	 * Preview_K0..K1 (SkeletalMeshComponent), all editor-only and empty except Preview_S0's box on kinds with a visible
-	 * mesh, then an editor-only billboard Icon (every kind, so all twelve share one component list). Then the kind's
+	 * mesh, then an editor-only billboard Icon (every kind, so all fifteen share one component list). Then the kind's
 	 * instance-editable settings. No logic: only Start has an (empty) enabled ReceiveBeginPlay, which the map service hooks.
 	 */
 	UBlueprint* BuildMarker(const FString& MapDir, const FMarkerKind& K)
@@ -3123,7 +3127,7 @@ namespace
 		return Save(BP) ? BP : nullptr;
 	}
 
-	/** The twelve markers and E_MarkerItem under /Game/Mods/<Core>/Map/ (the settings' types follow the demo's BP_DM_*Marker). */
+	/** The fifteen markers and E_MarkerItem under /Game/Mods/<Core>/Map/ (the settings' types follow the demo's BP_DM_*Marker). */
 	bool BuildMarkers(const FString& Dir)
 	{
 		const FString MapDir = Dir / TEXT("Map");
@@ -3154,6 +3158,14 @@ namespace
 			{ TEXT("Location"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_TextRenderActorIcon.S_TextRenderActorIcon"), { { TEXT("LocationName"), Str } } },
 			// The sky: StartHour 0..24, the time of day the match starts at.
 			{ TEXT("Sky"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_SkyAtmosphere.S_SkyAtmosphere"), { { TEXT("StartHour"), RealT(), true, 0.0, 24.0 } } },
+			// Core story 51. One lever of a classified group (Lever_Classified_C): levers with the same UniqueIdentifier are one
+			// group and one task of their AreaName's objective (the task text is derived from the id).
+			{ TEXT("ClassifiedLever"), FVector(20, 30, 60), TEXT("/Engine/EditorResources/S_TriggerBox.S_TriggerBox"), { { TEXT("AreaName"), Str }, { TEXT("UniqueIdentifier"), Str } } },
+			// An unlocked office door (DoorOffice_C).
+			{ TEXT("Door"), FVector(100, 10, 210), TEXT("/Engine/EditorResources/S_KHinge.S_KHinge"), {} },
+			// The parked helicopter the game pans the camera to at the match start (Helicopter_BP_Showcase_Landing_C); invisible
+			// until then, so an icon kind.
+			{ TEXT("ShowcaseHelicopter"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_SceneCaptureIcon.S_SceneCaptureIcon"), {} },
 		};
 		check(Kinds.Num() == UE_ARRAY_COUNT(MarkerKinds));
 		for (int32 I = 0; I < Kinds.Num(); ++I)

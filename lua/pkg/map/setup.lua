@@ -37,6 +37,16 @@
 -- game thread only: newWorld (none / pending), the end of the host's LoadMap part, a client's LoadMap return points in a
 -- Start-marker world; finished once per world. The loop (traitor mirror, Area Name, cabin sound) and journalmap.lua are
 -- ongoing fixes, not part of it: a later failure never changes a published done.
+-- Core story 51: three add-only kinds. ClassifiedLever: levers sharing a UniqueIdentifier are one group (they must share
+-- AreaName; the id is unique across Intel markers and other groups; a group of one is valid). The intel section builds
+-- one ObjectiveManager_C per AreaName from Intel markers and lever groups together (one objective, one task per intel
+-- and per group, the group's text derived from its id), spawns every lever of a group, fills the manager, then sets each
+-- lever's ObjectiveManager, 'Unique Identifier' and Levers (the other levers of its group) and makes it replicate. Levers
+-- never go into an objective's Actors. A group whose levers don't all spawn, or whose class didn't load, gets no task.
+-- Door: DoorOffice_C (unlocked by its class defaults; it replicates as spawned). ShowcaseHelicopter:
+-- Helicopter_BP_Showcase_Landing_C, made to replicate so the game state's UpdateHeliVis(Heli) multicast resolves on
+-- clients (the game pans to the one nearest player 0, 5 s after the match start). On a client, lever-only areas get their
+-- Area Name like intel areas (M.leverGroups replays the host's checks).
 local BASE = (...):gsub("%.map%.setup$", "")
 local V = require(BASE .. ".version")
 local REF = require(BASE .. ".ref")
@@ -59,8 +69,13 @@ M.GAME = {
     spawner = { "/Game/Gameplay/AISpawner", "AISpawner_C" },
     waypoint = { "/Game/AI/EnemyWaypointSystem/EnemyWaypointActor", "EnemyWaypointActor_C" },
     sky = { "/Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky", "Ultra_Dynamic_Sky_C" },
+    -- core story 51
+    classified = { "/Game/Models/lever/Lever_Classified", "Lever_Classified_C" },
+    door = { "/Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice", "DoorOffice_C" },
+    showcase = { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
 }
-M.GAME_ORDER = { "service", "Painkillers", "Flashlight", "manager", "intel", "radio", "generator", "lever", "spawner", "waypoint", "sky" }
+M.GAME_ORDER = { "service", "Painkillers", "Flashlight", "manager", "intel", "radio", "generator", "lever", "spawner", "waypoint", "sky",
+    "classified", "door", "showcase" }
 -- E_MarkerItem (core's golden layout, add-only): value -> GAME key.
 M.ITEM = { [0] = "Painkillers", [1] = "Flashlight" }
 -- GameStartService_C's ten start arrays; all ten must be filled.
@@ -233,6 +248,37 @@ end
 function M.taskText(id, text)
     if type(text) == "string" and text ~= "" then return text end
     return M.TASK_PREFIX .. (tostring(id):gsub("(%l)(%u)", "%1 %2"))
+end
+-- Core story 51: the classified lever groups. levers: the level's ClassifiedLever markers { { name, area, id } }, sorted
+-- by name; intelIds: id -> the Intel marker that took it (the intel markers the host keeps). Per marker, AreaName and
+-- UniqueIdentifier pass the intel checks; markers with the same id are one group, which needs one AreaName and an id no
+-- Intel marker uses. Returns the groups { { id, area, members = { entries } } } in order of their first marker, and the
+-- problems in order { { marker = name, why } | { id = id, why } } (each is one FAIL line; that marker or group is
+-- skipped). Pure: the host's intel section and a client's Area Name (localIntel) both use it.
+function M.leverGroups(levers, intelIds)
+    local groups, byId, problems = {}, {}, {}
+    for _, l in ipairs(levers) do
+        local okA, whyA = M.checkText(l.area, M.LIMIT.area)
+        local okI, whyI = M.checkId(l.id)
+        if not okA then problems[#problems + 1] = { marker = l.name, why = "AreaName " .. whyA }
+        elseif not okI then problems[#problems + 1] = { marker = l.name, why = "UniqueIdentifier " .. whyI }
+        else
+            local g = byId[l.id]
+            if not g then g = { id = l.id, area = l.area, members = {} } byId[l.id] = g groups[#groups + 1] = g end
+            g.members[#g.members + 1] = l
+        end
+    end
+    local out = {}
+    for _, g in ipairs(groups) do
+        local other
+        for _, l in ipairs(g.members) do if l.area ~= g.area then other = l break end end
+        if other then
+            problems[#problems + 1] = { id = g.id, why = string.format("its levers name different AreaNames (%s %q, %s %q)", quote(g.members[1].name), g.area, quote(other.name), other.area) }
+        elseif intelIds[g.id] then
+            problems[#problems + 1] = { id = g.id, why = string.format("UniqueIdentifier %q is already used by %s", g.id, quote(intelIds[g.id])) }
+        else out[#out + 1] = g end
+    end
+    return out, problems
 end
 -- <Core>_DescribeObjectives' text -> { objectives, selected, rep, area, tasks = { { objective, index, state, id, text,
 -- tstate, ttext } }, over }, or nil and why. Extra fields and other line kinds are ignored (the format is add-only);
@@ -548,7 +594,8 @@ end
 -- memory are used (phase "beginplay"; the rest is deferred), after the map load they are loaded (phase "loadmap"). A
 -- section whose 4th element is "loadmap" runs in the LoadMap phase only: the BeginPlay phase skips it without deferring.
 local SECTIONS = {} -- { name, keys, fn [, "loadmap"] }
-local KIND_SECTION = { Item = "items", Intel = "intel", Computer = "computer", Lever = "lever", EnemySpawner = "spawner", EnemyWaypoint = "waypoints", Generator = "generator" }
+local KIND_SECTION = { Item = "items", Intel = "intel", Computer = "computer", Lever = "lever", EnemySpawner = "spawner", EnemyWaypoint = "waypoints", Generator = "generator",
+    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase" }
 
 SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     local list, over = {}, false
@@ -603,7 +650,19 @@ SECTIONS[#SECTIONS + 1] = { "items", { "Painkillers", "Flashlight" }, function(w
     end
 end }
 
-SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls)
+SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls, phase)
+    -- Core story 51: the lever groups' class. At BeginPlay a missing one defers the whole section (nothing spawned yet);
+    -- after the map load it is one FAIL line, and no group spawns or becomes a task.
+    local leverMarkers = markersOf("ClassifiedLever", W.world)
+    local lcls
+    if #leverMarkers > 0 then
+        local why
+        lcls, why = loadClass("classified", phase ~= "beginplay")
+        if not lcls and phase == "beginplay" then return "defer" end
+        if not lcls then
+            fail("WIRE classified: class %s.%s did not load (%s); no lever group spawned or added as a task", M.GAME.classified[1], M.GAME.classified[2], tostring(why))
+        end
+    end
     local areas, order, ids = {}, {}, {}
     for _, m in ipairs(markersOf("Intel", W.world)) do
         local area, id = setting(m, "AreaName"), setting(m, "UniqueIdentifier")
@@ -621,10 +680,46 @@ SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls
             table.insert(areas[area], { m = m, id = id, text = text })
         end
     end
+    -- The lever groups join their AreaName's area (a new one for a lever-only area), one task each.
+    if lcls then
+        local levers = {}
+        for _, m in ipairs(leverMarkers) do
+            levers[#levers + 1] = { name = fname(m), m = m, area = setting(m, "AreaName"), id = setting(m, "UniqueIdentifier") }
+        end
+        local groups, problems = M.leverGroups(levers, ids)
+        for _, p in ipairs(problems) do
+            if p.marker then fail("WIRE classified marker=%s: %s; skipped", p.marker, p.why)
+            else fail("WIRE classified id=%s: %s; skipped", quote(p.id), p.why) end
+        end
+        for _, g in ipairs(groups) do
+            if not areas[g.area] then areas[g.area] = {} order[#order + 1] = g.area end
+            table.insert(areas[g.area], { m = g.members[1].m, id = g.id, text = "", group = g })
+        end
+    end
     for _, area in ipairs(order) do
         local list = areas[area]
         local first = list[1].m
         local mgr, at, r = spawnAt(world, cls.manager, first, "ObjectiveManager_C")
+        -- The groups' levers spawn before the fill: a group whose levers don't all spawn gets no task.
+        local tasks, groups = {}, {}
+        for _, e in ipairs(list) do
+            if not e.group then tasks[#tasks + 1] = e
+            elseif not mgr then fail("WIRE classified id=%s: no ObjectiveManager_C for %q; skipped", e.id, area)
+            else
+                local spawned, missing = {}, 0
+                for _, l in ipairs(e.group.members) do
+                    local a, lat, lr = spawnAt(world, lcls, l.m, "Lever_Classified_C")
+                    if a then spawned[#spawned + 1] = { l = l, a = a, at = lat, r = lr } else missing = missing + 1 end
+                end
+                if missing > 0 then
+                    for _, sp in ipairs(spawned) do pcall(function() sp.a:K2_DestroyActor() end) end
+                    fail("WIRE classified id=%s: %d of %d levers didn't spawn; the group gets no task; skipped", e.id, missing, #e.group.members)
+                else
+                    tasks[#tasks + 1] = e
+                    groups[#groups + 1] = { e = e, levers = spawned }
+                end
+            end
+        end
         if mgr then
             -- Area Name from Lua (an FText property); Objectives only through core's native (a Lua write to the struct
             -- array crashes the pinned UE4SS), which sets Area Name again.
@@ -633,20 +728,49 @@ SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls
             if got == area then ok("WIRE ObjectiveManager_C %q Area Name=%s at %s (marker=%s)", area, got, vec(at), fname(first))
             else fail("WIRE ObjectiveManager_C %q: Area Name reads %q", area, tostring(got)) end
             posCheck(mgr, at, r, "ObjectiveManager_C", first)
-            local okF, errF = pcall(fillManager, pathOf(mgr), area, list)
-            if not okF then fail("OBJECTIVES %q fill threw: %s", area, firstLine(errF)) end
+            if #tasks > 0 then
+                local okF, errF = pcall(fillManager, pathOf(mgr), area, tasks)
+                if not okF then fail("OBJECTIVES %q fill threw: %s", area, firstLine(errF)) end
+            end
         end
         for _, e in ipairs(list) do
-            local intel, iat, ir = spawnAt(world, cls.intel, e.m, "BP_CM_V4_C")
-            if intel then
-                pcall(function() intel.UniqueIdentifer = e.id end)
-                if mgr then pcall(function() intel.ObjectiveManager = mgr end) end
-                local gotId = str(try(function() return intel.UniqueIdentifer end))
-                local gotMgr = mgr ~= nil and alive(try(function() return intel.ObjectiveManager end))
-                W.spawned[pathOf(e.m)] = pathOf(intel)
-                if gotId == e.id and gotMgr then ok("WIRE intel BP_CM_V4_C %s in %q at %s (manager true)", e.id, area, vec(iat))
-                else fail("WIRE intel BP_CM_V4_C %s in %q: UniqueIdentifer=%q manager=%s", e.id, area, tostring(gotId), tostring(gotMgr)) end
-                posCheck(intel, iat, ir, "BP_CM_V4_C", e.m)
+            if not e.group then
+                local intel, iat, ir = spawnAt(world, cls.intel, e.m, "BP_CM_V4_C")
+                if intel then
+                    pcall(function() intel.UniqueIdentifer = e.id end)
+                    if mgr then pcall(function() intel.ObjectiveManager = mgr end) end
+                    local gotId = str(try(function() return intel.UniqueIdentifer end))
+                    local gotMgr = mgr ~= nil and alive(try(function() return intel.ObjectiveManager end))
+                    W.spawned[pathOf(e.m)] = pathOf(intel)
+                    if gotId == e.id and gotMgr then ok("WIRE intel BP_CM_V4_C %s in %q at %s (manager true)", e.id, area, vec(iat))
+                    else fail("WIRE intel BP_CM_V4_C %s in %q: UniqueIdentifer=%q manager=%s", e.id, area, tostring(gotId), tostring(gotMgr)) end
+                    posCheck(intel, iat, ir, "BP_CM_V4_C", e.m)
+                end
+            end
+        end
+        -- Every lever of a group is spawned; now each one's fields: its area's manager, the id, the other levers. Never
+        -- an objective's Actors (the native doesn't write it), so the game's variant pick can't destroy them.
+        for _, g in ipairs(groups) do
+            for _, sp in ipairs(g.levers) do
+                local others = {}
+                for _, o in ipairs(g.levers) do if o ~= sp then others[#others + 1] = o.a end end
+                pcall(function() sp.a.ObjectiveManager = mgr end)
+                pcall(function() sp.a["Unique Identifier"] = g.e.id end)
+                local n = setArray(sp.a, "Levers", others)
+                -- A runtime-spawned lever must replicate, as Lever_Actor_C.
+                local rep = try(function() return sp.a.bReplicates end)
+                if rep ~= true then pcall(function() sp.a:SetReplicates(true) end) end
+                local rep2 = try(function() return sp.a.bReplicates end)
+                local gotId = str(try(function() return sp.a["Unique Identifier"] end))
+                local gotMgr = alive(try(function() return sp.a.ObjectiveManager end))
+                W.spawned[pathOf(sp.l.m)] = pathOf(sp.a)
+                if gotId == g.e.id and gotMgr and n == #others and rep2 == true then
+                    ok("WIRE classified Lever_Classified_C %s in %q marker=%s at %s Levers=%d manager=true bReplicates=true (spawned with %s)", g.e.id, area, sp.l.name, vec(sp.at), n, tostring(rep))
+                else
+                    fail("WIRE classified Lever_Classified_C %s in %q marker=%s: Unique Identifier=%q manager=%s Levers=%s (want %d) bReplicates=%s", g.e.id, area, sp.l.name,
+                        tostring(gotId), tostring(gotMgr), tostring(n), #others, tostring(rep2))
+                end
+                posCheck(sp.a, sp.at, sp.r, "Lever_Classified_C", sp.l.m)
             end
         end
     end
@@ -731,6 +855,38 @@ SECTIONS[#SECTIONS + 1] = { "waypoints", { "waypoint" }, function(world, cls)
     -- The game state gathers EnemyWaypointActor_C once, at the match start; the Psycho needs at least one.
     if n >= 1 then log.info("OK WIRE %d EnemyWaypointActor_C", n)
     else fail("WIRE 0 EnemyWaypointActor_C (%d EnemyWaypoint markers; the enemy needs at least one)", #list) end
+end }
+
+-- Core story 51: doors (DoorOffice_C, unlocked by its class defaults; it replicates as spawned).
+SECTIONS[#SECTIONS + 1] = { "door", { "door" }, function(world, cls)
+    for _, m in ipairs(markersOf("Door", W.world)) do
+        local d, at, r = spawnAt(world, cls.door, m, M.GAME.door[2])
+        if d then
+            W.spawned[pathOf(m)] = pathOf(d)
+            local rep = try(function() return d.bReplicates end)
+            local locked = try(function() return d["Locked?"] end)
+            if rep == true and locked ~= true then ok("WIRE door %s marker=%s at %s bReplicates=true Locked?=%s", M.GAME.door[2], fname(m), vec(at), tostring(locked))
+            else fail("WIRE door %s marker=%s at %s: bReplicates=%s Locked?=%s (want true, false)", M.GAME.door[2], fname(m), vec(at), tostring(rep), tostring(locked)) end
+            posCheck(d, at, r, M.GAME.door[2], m)
+        end
+    end
+end }
+
+-- Core story 51: the showcase helicopter. Its class doesn't replicate; the game state's UpdateHeliVis(Heli) multicast
+-- names it, so it is made to replicate (as the lever) to resolve on clients.
+SECTIONS[#SECTIONS + 1] = { "showcase", { "showcase" }, function(world, cls)
+    for _, m in ipairs(markersOf("ShowcaseHelicopter", W.world)) do
+        local h, at, r = spawnAt(world, cls.showcase, m, M.GAME.showcase[2])
+        if h then
+            local rep = try(function() return h.bReplicates end)
+            if rep ~= true then pcall(function() h:SetReplicates(true) end) end
+            local rep2 = try(function() return h.bReplicates end)
+            W.spawned[pathOf(m)] = pathOf(h)
+            if rep2 == true then ok("WIRE showcase %s marker=%s at %s bReplicates=true (spawned with %s)", M.GAME.showcase[2], fname(m), vec(at), tostring(rep))
+            else fail("WIRE showcase %s marker=%s at %s: bReplicates=%s", M.GAME.showcase[2], fname(m), vec(at), tostring(rep2)) end
+            posCheck(h, at, r, M.GAME.showcase[2], m)
+        end
+    end
 end }
 
 -- Last: its Equipment names the actors spawned from other markers. During BeginPlay it waits (returns "defer") while
@@ -904,15 +1060,25 @@ end
 -- Client: the local Intel markers' id -> AreaName (level actors: the same on every machine), once per world.
 local function localIntel()
     if W.idArea then return W.idArea, W.areaCount end
-    local map, seen, n = {}, {}, 0
+    local map, seen, n, names = {}, {}, 0, {}
     for _, m in ipairs(markersOf("Intel", W.world)) do
         local area, id = setting(m, "AreaName"), setting(m, "UniqueIdentifier")
         local text = setting(m, "TaskText") or ""
         -- the host's checks: a marker it skips (bad AreaName, id or TaskText) never arrives, so it isn't counted
         if M.checkText(area, M.LIMIT.area) and M.checkId(id) and M.checkText(text, M.LIMIT.text, true) and map[id] == nil then
             map[id] = area
+            names[id] = fname(m)
             if not seen[area] then seen[area] = true n = n + 1 end
         end
+    end
+    -- Core story 51: the lever groups the host keeps (the same checks), so a lever-only area gets its Area Name too.
+    local levers = {}
+    for _, m in ipairs(markersOf("ClassifiedLever", W.world)) do
+        levers[#levers + 1] = { name = fname(m), area = setting(m, "AreaName"), id = setting(m, "UniqueIdentifier") }
+    end
+    for _, g in ipairs((M.leverGroups(levers, names))) do
+        map[g.id] = g.area
+        if not seen[g.area] then seen[g.area] = true n = n + 1 end
     end
     W.idArea, W.areaCount = map, n
     return map, n
