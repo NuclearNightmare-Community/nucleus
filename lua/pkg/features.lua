@@ -73,6 +73,8 @@ M.HAND = {
     -- core story 50 (0.33.0, UI-19, CAP-15): image sources { file = ... } and { cache = ... } (PNG), and image.status
     -- (ui.image is a module, so its new function by hand)
     "ui.image.file", "ui.image.status",
+    -- Mod Manager v2 story 12 (0.33.0): core.catalog.icon (core.catalog is a module, so by hand)
+    "catalog.icon",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -140,7 +142,8 @@ M.UI = {
 -- fn: core story 43 (core.fn, a module: intercept, release, runOriginal, list).
 -- restart: core story 45 (core.restart, a module: mode, start; Mod Manager story 8's RESTART NOW).
 -- input: core story 44 (core.input, a module: control, release, list, state).
--- catalog: Mod Manager v2 story 2 (core.catalog, a module: refresh, download, poll; v2 story 5 adds stage, story 6 unstage).
+-- catalog: Mod Manager v2 story 2 (core.catalog, a module: refresh, download, poll; v2 story 5 adds stage, story 6 unstage,
+-- story 12 icon, hand-named "catalog.icon").
 -- apply: Mod Manager v2 story 3 (core.apply, a module: status, start, ack).
 M.BASE = { call = "function", ref = "function", deref = "function", free = "function", clock = "module", settings = "module", net = "module", fn = "module",
     restart = "module", input = "module", catalog = "module", apply = "module" }

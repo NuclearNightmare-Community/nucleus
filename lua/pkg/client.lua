@@ -357,7 +357,7 @@ function C.connect(opts)
         -- v2 story 5: stage (an install staged for core's apply helper).
         -- v2 story 6: unstage (a removal staged the same way).
         if catalogOk then api.catalog = { refresh = catalogm.refresh, download = catalogm.download, poll = catalogm.poll, stage = catalogm.stage,
-            unstage = catalogm.unstage }
+            unstage = catalogm.unstage, icon = catalogm.icon }
         else log.error("%s's catalog module failed to load (%s); core.catalog is not available.", NAME, tostring(catalogm)) end
         -- Mod Manager v2 story 3: core.apply, over core's staged-change natives (status, start, ack; never raise).
         if applyOk then api.apply = { status = applym.status, start = applym.start, ack = applym.ack }

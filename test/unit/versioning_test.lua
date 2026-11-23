@@ -107,6 +107,7 @@ local want = {
     "call",
     -- Mod Manager v2 story 2 (0.23.0): core.catalog, a module (refresh, download, poll)
     "catalog",
+    "catalog.icon", -- Mod Manager v2 story 12 (0.33.0)
     "clock", "deref",
     -- core story 43 (0.18.0): core.fn, a module, its entry point hand-named
     "fn", "fn.enemyTooltip", "fn.intercept", -- fn.enemyTooltip: core story 48 (0.31.0)
@@ -164,7 +165,13 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.33.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's and v2 story 9's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.33.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, ui.focus), sorted")
+-- Mod Manager v2 story 12: a 0.32.0 core's list answers false for catalog.icon; this one true.
+do
+    local old = {}
+    for _, n in ipairs(want) do if n ~= "catalog.icon" then old[#old + 1] = n end end
+    ok(F.set(old)["catalog.icon"] == nil and F.set(declared)["catalog.icon"] == true, "0.33.0: core.has('catalog.icon') is true, a 0.32.0 core's false")
+end
 -- Core story 50: a 0.32.0 core's list answers false for ui.image.file and ui.image.status; this one true.
 do
     local old = {}

@@ -79,18 +79,34 @@ namespace catalog::fetch
         std::string id, version, url, sha256; // sha256 in lower case
         uint64_t size = 0;
         std::string revoked; // set: "package <id> <version> is revoked (<action>): <reason>"; nothing may be fetched
+        // The kept file's extension: ".zip" for a release file, ".png" for a version's icon (Mod Manager v2 story 12).
+        // The file is always downloads/<sha256><ext>; nothing else from the index becomes a path.
+        std::string ext = ".zip";
+        // "package <id> <version>" or "icon of package <id> <version>", for messages.
+        std::string what() const { return (ext == ".png" ? "icon of package " : "package ") + id + " " + version; }
     };
+    // downloads/<sha256><ext>.
+    fs::path final_file(const Plan& plan, const fs::path& downloads);
     // What to download for (id, version) from the verified index (and revoked list). nullopt with a reason when it is
     // refused before anything is fetched: "not in the catalog", "too large", "downloads folder full".
     std::optional<Plan> plan_download(const json::Value& ix, const json::Value* rv, const std::string& id, const std::string& version,
                                       const fs::path& downloads, std::string& reason);
-    // Fetches the plan's file into downloads/<sha256>.zip: read to at most size + 1 bytes into a temporary file, kept
+    // Mod Manager v2 story 12: the same for the version's icon {url, sha256, size} (the verifier has checked its shape,
+    // its url and size <= 256 KiB). ext ".png"; revoked when the version's release file is revoked (as plan_download).
+    // Reasons: "not in the catalog", "no icon" (the version has none), "downloads folder full".
+    std::optional<Plan> plan_icon(const json::Value& ix, const json::Value* rv, const std::string& id, const std::string& version,
+                                  const fs::path& downloads, std::string& reason);
+    // True when final_file(plan) is a file whose size and SHA-256 equal the plan's (read synchronously: meant for icons,
+    // at most 256 KiB). Never throws; a file that can't be read is not there.
+    bool already_there(const Plan& plan, const fs::path& downloads);
+    // Fetches the plan's file into downloads/<sha256><ext>: read to at most size + 1 bytes into a temporary file, kept
     // only when its size and SHA-256 equal the index's. Throws Reject (size-mismatch, hash-mismatch, url-not-allowed,
     // error) or Unreachable; the temporary file is always removed. Returns the file.
     fs::path run_download(Verifier& v, Transport& t, const Plan& plan, const fs::path& downloads, const std::atomic<bool>& cancel);
     // run_download as core's job and the test exe's -Download run it: state_file (may be empty) is read for back-off
     // only (an unreadable one is dropped, never written), and a 403/429 back-off is flushed to it when the download fails.
     fs::path download_with_state(Verifier& v, Transport& t, const Plan& plan, const fs::path& downloads, const fs::path& state_file, const std::atomic<bool>& cancel);
-    // A download job's payload: {"id","version","sha256","size","file"} with file (ok), else {"id","version"}.
-    std::string download_payload(const Plan& plan, const fs::path* file);
+    // A download job's payload: {"id","version","sha256","size","file"} with file (ok), else {"id","version"}. An icon
+    // job's ok payload also has "cached" (true: the file was already there, nothing was fetched).
+    std::string download_payload(const Plan& plan, const fs::path* file, std::optional<bool> cached = std::nullopt);
 } // namespace catalog::fetch

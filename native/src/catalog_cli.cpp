@@ -10,6 +10,9 @@
 //   -PrintBuiltIns        print the compiled-in trust roots, endpoints and redirect hosts
 //   -Download             with -Index [-Revoked] -Id -Version -OutDir <downloads folder>: the release-file download core's
 //                         <Core>_CatalogDownload runs; outcome refused (message: the reason) when it is refused up front
+//   -Icon                 with -Index [-Revoked] -Id -Version -OutDir <downloads folder>: what <Core>_CatalogIcon does (Mod
+//                         Manager v2 story 12): refused (no icon, ...), revoked, a cached hit (ok, "cached: true", nothing
+//                         fetched) or the download of the version's icon into <sha256>.png
 //   -Stage <id> <version> [<id> <version> ...]
 //                         with -Root <dir> -Index [-Revoked] [-StateFile]: the stage <Core>_CatalogStage runs (Mod Manager v2
 //                         story 5; stage/install.hpp), against the install layout under <dir> (story 3's --root: a temp
@@ -100,7 +103,7 @@ namespace
     {
         static const char* valued[] = {"index", "signature", "revoked", "revokedsignature", "keys", "keyssignature", "url", "outdir", "transport",
                                        "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root"};
-        static const char* flags[] = {"fetch", "printbuiltins", "download", "noprecheck"};
+        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck"};
         Args a;
         for (int i = 1; i < argc; ++i)
         {
@@ -196,15 +199,17 @@ namespace
         return 0;
     }
 
-    // -Download: verify the index (and revoked list) files, then the same download as <Core>_CatalogDownload.
-    int run_download_mode(const Args& a)
+    // -Download: verify the index (and revoked list) files, then the same download as <Core>_CatalogDownload. -Icon: the
+    // same for the version's icon, as <Core>_CatalogIcon (a cached file answers ok without fetching).
+    int run_download_mode(const Args& a, bool icon)
     {
+        const char* mode = icon ? "-Icon" : "-Download";
         Verifier v;
         std::optional<fetch::Plan> planned;
         try
         {
             const std::string index = a.get("index"), revoked = a.get("revoked"), id_in = a.get("id"), version = a.get("version"), dir = a.get("outdir");
-            if (index.empty() || id_in.empty() || version.empty() || dir.empty()) fail("error", "-Download needs -Index, -Id, -Version and -OutDir");
+            if (index.empty() || id_in.empty() || version.empty() || dir.empty()) fail("error", std::string{mode} + " needs -Index, -Id, -Version and -OutDir");
             const auto nid = modid::normalize(id_in);
             if (!nid.error.empty()) fail("error", "-Id: " + nid.error);
             if (!is_semver(version)) fail("error", "-Version: not semver");
@@ -220,7 +225,8 @@ namespace
             }
             const fs::path downloads = full_path(dir);
             std::string reason;
-            const auto plan = fetch::plan_download(ix, rv ? &*rv : nullptr, nid.id, version, downloads, reason);
+            const auto plan = icon ? fetch::plan_icon(ix, rv ? &*rv : nullptr, nid.id, version, downloads, reason)
+                                   : fetch::plan_download(ix, rv ? &*rv : nullptr, nid.id, version, downloads, reason);
             if (!plan) return finish("refused", reason, v.details);
             planned = *plan;
             if (!plan->revoked.empty())
@@ -228,14 +234,22 @@ namespace
                 v.note("payload: " + fetch::download_payload(*plan, nullptr));
                 return finish("revoked", plan->revoked, v.details);
             }
+            if (icon && fetch::already_there(*plan, downloads))
+            {
+                const fs::path file = fetch::final_file(*plan, downloads);
+                v.note("cached: true");
+                v.note("file: " + shown(file));
+                v.note("payload: " + fetch::download_payload(*plan, &file, true));
+                return finish("ok", plan->what() + " already downloaded", v.details);
+            }
             auto t = fetch::make_transport(transport_options(a));
             std::atomic<bool> cancel{false};
             // The index and revoked list are verified without a state file (as core's job has them in memory); the state
             // file serves back-off only, as in core's download job.
             const fs::path file = fetch::download_with_state(v, *t, *plan, downloads, state_file, cancel);
             v.note("file: " + shown(file));
-            v.note("payload: " + fetch::download_payload(*plan, &file));
-            return finish("ok", "package " + plan->id + " " + plan->version + " downloaded", v.details);
+            v.note("payload: " + (icon ? fetch::download_payload(*plan, &file, false) : fetch::download_payload(*plan, &file)));
+            return finish("ok", plan->what() + " downloaded", v.details);
         }
         catch (const Reject& r)
         {
@@ -359,7 +373,8 @@ int wmain(int argc, wchar_t** argv)
         return 0;
     }
     if (a.sw("printbuiltins")) return print_builtins();
-    if (a.sw("download")) return run_download_mode(a);
+    if (a.sw("download")) return run_download_mode(a, false);
+    if (a.sw("icon")) return run_download_mode(a, true);
     if (a.sw("stage")) return run_stage_mode(a);
     if (a.sw("unstage")) return run_unstage_mode(a);
 

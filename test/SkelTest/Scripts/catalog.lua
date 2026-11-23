@@ -17,6 +17,9 @@
 --                    Mod Manager v2 story 6 (<Core>_CatalogUnstage, core.catalog.unstage): the cat-unstage-* argument
 --                    cases and wrappers; at menu1 "no verified index" before the refresh, "busy" while it runs, and after
 --                    it an unstage of an id no catalog has ends not-in-catalog (or "no verified index").
+--                    Mod Manager v2 story 12 (<Core>_CatalogIcon, core.catalog.icon): the cat-icon-* argument cases (the
+--                    cat-dl-* ones under the new name) and wrappers; at menu1 "no verified catalog" before the refresh and
+--                    "busy" while it runs (an icon no catalog has, so never cached).
 --   offThread(P)     the same natives off the game thread (inside main.lua's LoopAsync block): none touches a UObject,
 --                    so argument errors and answers are the same as on the game thread
 return function(X)
@@ -24,6 +27,8 @@ return function(X)
     local case, E, step, check, say, CORE = X.case, X.E, X.step, X.check, X.say, X.CORE
     local nR, nD, nP = CORE .. "_CatalogRefresh", CORE .. "_CatalogDownload", CORE .. "_CatalogPoll"
     local nS, nU = CORE .. "_CatalogStage", CORE .. "_CatalogUnstage"
+    local nI = CORE .. "_CatalogIcon"
+    local function Ic(...) return _G[nI](...) end
     local function Un(...) return _G[nU](...) end
     local function St(...) return _G[nS](...) end
     local function R(...) return _G[nR](...) end
@@ -42,26 +47,31 @@ return function(X)
             local args = b[1] == "nil" and function() return nil end or function() return table.unpack(b, 2, math.max(#b, 2)) end
             case(P .. "cat-refresh-" .. b[1], nR .. "(" .. b[1] .. ")" .. t, function() return R(args()) end, E.err(nR .. ": takes no arguments"))
         end
-        case(P .. "cat-dl-none", nD .. "()" .. t, f(D), E.err(nD .. ": expected 2 arguments (id, version), got 0"))
-        case(P .. "cat-dl-one", nD .. "(\"a.b\")" .. t, f(D, "a.b"), E.err(nD .. ": expected 2 arguments (id, version), got 1"))
-        case(P .. "cat-dl-three", nD .. "(\"a.b\", \"1.0.0\", 1)" .. t, f(D, "a.b", "1.0.0", 1), E.err(nD .. ": expected 2 arguments (id, version), got 3"))
-        case(P .. "cat-dl-id-int", nD .. "(1, \"1.0.0\")" .. t, f(D, 1, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got an integer"))
-        case(P .. "cat-dl-id-nil", nD .. "(nil, \"1.0.0\")" .. t, f(D, nil, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got nil"))
-        case(P .. "cat-dl-id-table", nD .. "({}, \"1.0.0\")" .. t, f(D, {}, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got a table"))
-        case(P .. "cat-dl-ver-int", nD .. "(\"a.b\", 1)" .. t, f(D, "a.b", 1), E.err(nD .. ": argument 2 (version) must be a string, got an integer"))
-        case(P .. "cat-dl-ver-float", nD .. "(\"a.b\", 1.5)" .. t, f(D, "a.b", 1.5), E.err(nD .. ": argument 2 (version) must be a string, got a float"))
-        case(P .. "cat-dl-ver-bool", nD .. "(\"a.b\", true)" .. t, f(D, "a.b", true), E.err(nD .. ": argument 2 (version) must be a string, got a boolean"))
-        case(P .. "cat-dl-id-bare", nD .. "(\"nucleus\", \"1.0.0\")" .. t, f(D, "nucleus", "1.0.0"), E.err(nD .. ": argument 1 (id): an id needs a namespace"))
-        case(P .. "cat-dl-id-url", nD .. "(\"https://github.com/a.b\", \"1.0.0\")" .. t, f(D, "https://github.com/a.b", "1.0.0"), E.err(nD .. ": argument 1 (id): an id is not a URL"))
-        case(P .. "cat-dl-id-empty", nD .. "(\"\", \"1.0.0\")" .. t, f(D, "", "1.0.0"), E.err(nD .. ": argument 1 (id): an id must not be empty"))
         local long = ("a"):rep(100) .. "." .. ("b"):rep(100)
-        case(P .. "cat-dl-id-201", nD .. "(<201-byte id>)" .. t, f(D, long, "1.0.0"), E.err(nD .. ": argument 1 (id): an id must be at most 200 bytes"))
-        case(P .. "cat-dl-id-huge", nD .. "(<1 MiB id>)" .. t, f(D, ("a"):rep(1 << 20), "1.0.0"), E.err(nD .. ": argument 1 (id): an id must be at most 200 bytes"))
-        case(P .. "cat-dl-ver-semver", nD .. "(\"a.b\", \"1.0\")" .. t, f(D, "a.b", "1.0"), E.err(nD .. ": argument 2 (version) is not semver: '1.0'"))
-        case(P .. "cat-dl-ver-empty", nD .. "(\"a.b\", \"\")" .. t, f(D, "a.b", ""), E.err(nD .. ": argument 2 (version) is not semver: ''"))
-        case(P .. "cat-dl-ver-lead0", nD .. "(\"a.b\", \"01.0.0\")" .. t, f(D, "a.b", "01.0.0"), E.err(nD .. ": argument 2 (version) is not semver"))
-        case(P .. "cat-dl-ver-ctrl", nD .. "(\"a.b\", \"1.0.0\\1\")" .. t, f(D, "a.b", "1.0.0\1"), E.err(nD .. ": argument 2 (version) is not semver: '1.0.0?'"))
-        case(P .. "cat-dl-ver-129", nD .. "(\"a.b\", <129 bytes>)" .. t, f(D, "a.b", "1.0.0-" .. ("x"):rep(123)), E.err(nD .. ": argument 2 (version) must be at most 128 bytes, got 129"))
+        -- Download's argument checks, and (Mod Manager v2 story 12) Icon's: the same checks and texts under its name.
+        local function idVersionCases(D, nD, k)
+            case(P .. "cat-" .. k .. "-none", nD .. "()" .. t, f(D), E.err(nD .. ": expected 2 arguments (id, version), got 0"))
+            case(P .. "cat-" .. k .. "-one", nD .. "(\"a.b\")" .. t, f(D, "a.b"), E.err(nD .. ": expected 2 arguments (id, version), got 1"))
+            case(P .. "cat-" .. k .. "-three", nD .. "(\"a.b\", \"1.0.0\", 1)" .. t, f(D, "a.b", "1.0.0", 1), E.err(nD .. ": expected 2 arguments (id, version), got 3"))
+            case(P .. "cat-" .. k .. "-id-int", nD .. "(1, \"1.0.0\")" .. t, f(D, 1, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got an integer"))
+            case(P .. "cat-" .. k .. "-id-nil", nD .. "(nil, \"1.0.0\")" .. t, f(D, nil, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got nil"))
+            case(P .. "cat-" .. k .. "-id-table", nD .. "({}, \"1.0.0\")" .. t, f(D, {}, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got a table"))
+            case(P .. "cat-" .. k .. "-ver-int", nD .. "(\"a.b\", 1)" .. t, f(D, "a.b", 1), E.err(nD .. ": argument 2 (version) must be a string, got an integer"))
+            case(P .. "cat-" .. k .. "-ver-float", nD .. "(\"a.b\", 1.5)" .. t, f(D, "a.b", 1.5), E.err(nD .. ": argument 2 (version) must be a string, got a float"))
+            case(P .. "cat-" .. k .. "-ver-bool", nD .. "(\"a.b\", true)" .. t, f(D, "a.b", true), E.err(nD .. ": argument 2 (version) must be a string, got a boolean"))
+            case(P .. "cat-" .. k .. "-id-bare", nD .. "(\"nucleus\", \"1.0.0\")" .. t, f(D, "nucleus", "1.0.0"), E.err(nD .. ": argument 1 (id): an id needs a namespace"))
+            case(P .. "cat-" .. k .. "-id-url", nD .. "(\"https://github.com/a.b\", \"1.0.0\")" .. t, f(D, "https://github.com/a.b", "1.0.0"), E.err(nD .. ": argument 1 (id): an id is not a URL"))
+            case(P .. "cat-" .. k .. "-id-empty", nD .. "(\"\", \"1.0.0\")" .. t, f(D, "", "1.0.0"), E.err(nD .. ": argument 1 (id): an id must not be empty"))
+            case(P .. "cat-" .. k .. "-id-201", nD .. "(<201-byte id>)" .. t, f(D, long, "1.0.0"), E.err(nD .. ": argument 1 (id): an id must be at most 200 bytes"))
+            case(P .. "cat-" .. k .. "-id-huge", nD .. "(<1 MiB id>)" .. t, f(D, ("a"):rep(1 << 20), "1.0.0"), E.err(nD .. ": argument 1 (id): an id must be at most 200 bytes"))
+            case(P .. "cat-" .. k .. "-ver-semver", nD .. "(\"a.b\", \"1.0\")" .. t, f(D, "a.b", "1.0"), E.err(nD .. ": argument 2 (version) is not semver: '1.0'"))
+            case(P .. "cat-" .. k .. "-ver-empty", nD .. "(\"a.b\", \"\")" .. t, f(D, "a.b", ""), E.err(nD .. ": argument 2 (version) is not semver: ''"))
+            case(P .. "cat-" .. k .. "-ver-lead0", nD .. "(\"a.b\", \"01.0.0\")" .. t, f(D, "a.b", "01.0.0"), E.err(nD .. ": argument 2 (version) is not semver"))
+            case(P .. "cat-" .. k .. "-ver-ctrl", nD .. "(\"a.b\", \"1.0.0\\1\")" .. t, f(D, "a.b", "1.0.0\1"), E.err(nD .. ": argument 2 (version) is not semver: '1.0.0?'"))
+            case(P .. "cat-" .. k .. "-ver-129", nD .. "(\"a.b\", <129 bytes>)" .. t, f(D, "a.b", "1.0.0-" .. ("x"):rep(123)), E.err(nD .. ": argument 2 (version) must be at most 128 bytes, got 129"))
+        end
+        idVersionCases(D, nD, "dl")
+        idVersionCases(Ic, nI, "icon")
         case(P .. "cat-poll-none", nP .. "()" .. t, f(Pl), E.err(nP .. ": expected 1 argument (job), got 0"))
         case(P .. "cat-poll-two", nP .. "(1, 2)" .. t, f(Pl, 1, 2), E.err(nP .. ": expected 1 argument (job), got 2"))
         case(P .. "cat-poll-nil", nP .. "(nil)" .. t, f(Pl, nil), E.err(nP .. ": argument 1 (job) must be an integer, got nil"))
@@ -129,6 +139,12 @@ return function(X)
             nilReason("bad arguments: id must not contain a NUL byte"))
         case(P .. "cat-wrap-dl-bare", "core.catalog.download(\"nucleus\", \"1.0.0\")", function() return core.catalog.download("nucleus", "1.0.0") end,
             E.ret("nil, \"error: ... an id needs a namespace ...\"", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("an id needs a namespace", 1, true) ~= nil end))
+        -- Mod Manager v2 story 12: core.catalog.icon checks its arguments as download does.
+        case(P .. "cat-has-icon", "core.has(\"catalog.icon\")", function() return core.has("catalog.icon") end, E.ret("true", function(r) return r[1] == true end))
+        case(P .. "cat-wrap-icon-nul", "core.catalog.icon(\"a.b\\0x\", \"1.0.0\")", function() return core.catalog.icon("a.b\0x", "1.0.0") end,
+            nilReason("bad arguments: id must not contain a NUL byte"))
+        case(P .. "cat-wrap-icon-bare", "core.catalog.icon(\"nucleus\", \"1.0.0\")", function() return core.catalog.icon("nucleus", "1.0.0") end,
+            E.ret("nil, \"error: ... an id needs a namespace ...\"", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("an id needs a namespace", 1, true) ~= nil end))
         -- Mod Manager v2 story 5: core.catalog.stage checks its list before any native call.
         case(P .. "cat-wrap-stage-empty", "core.catalog.stage({})", function() return core.catalog.stage({}) end, nilReason("bad arguments: list must not be empty"))
         case(P .. "cat-wrap-stage-str", "core.catalog.stage(\"a.b\")", function() return core.catalog.stage("a.b") end,
@@ -157,6 +173,7 @@ return function(X)
         step(phase .. ": catalog refresh", function()
             case(P .. "cat-dl-unverified", nD .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(D, "nobody.nothing", "1.0.0"), nilReason("no verified catalog"))
             case(P .. "cat-stage-unverified", nS .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(St, "nobody.nothing", "1.0.0"), nilReason("no verified index"))
+            case(P .. "cat-icon-unverified", nI .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(Ic, "nobody.nothing", "1.0.0"), nilReason("no verified catalog"))
             case(P .. "cat-unstage-unverified", nU .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(Un, "nobody.nothing", "1.0.0"), nilReason("no verified index"))
             local r = table.pack(pcall(R))
             S.job = r[1] and math.type(r[2]) == "integer" and r[2] or nil
@@ -167,6 +184,7 @@ return function(X)
             case(P .. "cat-refresh-busy", nR .. "() [while a job runs]", f(R), nilReason("busy"))
             case(P .. "cat-dl-busy", nD .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(D, "nobody.nothing", "1.0.0"), nilReason("busy"))
             case(P .. "cat-stage-busy", nS .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(St, "nobody.nothing", "1.0.0"), nilReason("busy"))
+            case(P .. "cat-icon-busy", nI .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs, not cached]", f(Ic, "nobody.nothing", "1.0.0"), nilReason("busy"))
             case(P .. "cat-unstage-busy", nU .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(Un, "nobody.nothing", "1.0.0"), nilReason("busy"))
             case(P .. "cat-wrap-refresh-busy", "core.catalog.refresh() [while a job runs]", function() return X.core().catalog.refresh() end, nilReason("busy"))
             S.last, S.gap, S.polls = X.clock(), 0, 0
