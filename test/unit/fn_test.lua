@@ -2,6 +2,9 @@
 -- several, malformed lines skipped), runOriginal (suspends, resumes, returns f's results, resumes and re-raises after
 -- an error), intercept's argument checks and handle handling, release, the error mapping, and the onCall dispatch
 -- (applied counts, next-frame delivery, no delivery when the object is gone), with the natives and UE4SS stubbed.
+-- Core story 48: enemyTooltip tips: every value check, defaults, all-or-nothing set, a live panel reused and a gone
+-- one remade with the current values, set writing a live panel, freed tips, the in-hook class lookup (cache, then one
+-- StaticFindObject; a miss refused) and a failed fill or Create refusing the intercept.
 -- The in-game proof is run.ps1 -Scenario intercept -Target vm and -Scenario bad-input.
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/fn_test.lua
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
@@ -41,7 +44,7 @@ _G.Nucleus_FnRelease = function(id)
     return id == 1
 end
 _G.Nucleus_FnIntercept = function(path, target, action, value)
-    N.last = { path = path, target = target, action = action, value = value }
+    N.last = { path = path, target = target, action = action, value = value, obj = N.resolve and value and N.resolve(value) }
     if path == "bad" then error("Nucleus_FnIntercept: 'bad' is not on the allowlist", 0) end
     if path == "offthread" then error("Nucleus_FnIntercept refused: called off the game thread", 0) end
     return 5
@@ -59,6 +62,7 @@ F._deps.ref = function(obj)
     return H.next
 end
 F._deps.deref = function(h) return H.live[h] end
+N.resolve = function(h) return H.live[h] end
 F._deps.free = function(h) H.freed[#H.freed + 1] = h; H.live[h] = nil end
 local Q = {}
 F._deps.schedule = function(ms, cb) Q[#Q + 1] = cb return #Q end
@@ -134,7 +138,7 @@ eq(errOf(A.intercept, {}, 1), "fn.intercept: expected 1 argument (a table), got 
 eq(errOf(A.intercept, { fn = 1, action = "skip" }), "fn.intercept: fn must be a string (an allowlisted function path), got 1", "intercept fn number")
 eq(errOf(A.intercept, { fn = "p", action = "skip", target = 5 }), "fn.intercept: target must be a UObject or nil (any instance), got 5", "intercept target number")
 eq(errOf(A.intercept, { fn = "p", action = 2 }), "fn.intercept: action must be 'skip' or 'replace', got 2", "intercept action number")
-eq(errOf(A.intercept, { fn = "p", action = "skip", value = {} }), "fn.intercept: value must be a UObject or nil, got table", "intercept value table")
+eq(errOf(A.intercept, { fn = "p", action = "skip", value = {} }), "fn.intercept: value must be a UObject, a tip (fn.enemyTooltip) or nil, got table", "intercept value table")
 eq(errOf(A.intercept, { fn = "p", action = "skip", onCall = 1 }), "fn.intercept: onCall must be a function or nil, got 1", "intercept onCall number")
 eq(errOf(A.intercept, { fn = "p", action = "skip", mod = "Other" }), "fn.intercept: unknown key 'mod' (fn, target, action, value, onCall)", "intercept: no owner argument")
 eq(errOf(A.intercept, { fn = "bad", action = "skip" }), "fn.intercept: 'bad' is not on the allowlist", "intercept: native error mapped")
@@ -226,6 +230,210 @@ HOOKS["/Game/X.X_C:Click"](ctx)
 eq(F._S.rules[9], nil, "onCall: a rule missing from FnList (dropped natively) is forgotten")
 ok(F._S.rules[5] ~= nil, "onCall: a rule still in FnList is kept")
 eq(#Q, 0, "onCall: nothing scheduled for the dropped rule")
+
+-- ---------------------------------------------------------------- core story 48: enemy tooltip tips
+-- The game side is stubbed: the asset cache (assetGet), StaticFindObject (find), Create (create); the default fill runs
+-- against a stubbed KismetSystemLibrary, FName and FText, writing into plain-table panels.
+local KSLS = { calls = 0, fail = false }
+function KSLS.SetTextPropertyByName(_, obj, name, txt)
+    KSLS.calls = KSLS.calls + 1
+    if KSLS.fail then error("SetTextPropertyByName is not there", 0) end
+    obj[name] = txt
+end
+_G.StaticFindObject = function(path) if path == "/Script/Engine.Default__KismetSystemLibrary" then return KSLS end return nil end
+_G.FName = function(s) return s end
+local TEXTMT = { __index = { ToString = function(self) return self.s end } }
+_G.FText = function(s) return setmetatable({ s = s }, TEXTMT) end
+local G = { asset = "ok", findRet = "CLASS-FOUND", finds = 0, creates = 0, lastCls = nil, lastCtx = nil, cachedOnly = nil, mkPanel = nil, createFail = false }
+F._deps.assetGet = function(key, cachedOnly)
+    G.assetKey, G.cachedOnly = key, cachedOnly
+    if G.asset == "ok" then return "CLASS-CACHE" end
+    if G.asset == "missing" or not cachedOnly then return nil, "missing" end
+    return nil, "uncached"
+end
+F._deps.find = function(path) G.finds = G.finds + 1; G.findPath = path; return G.findRet end
+F._deps.create = function(ctx, cls)
+    if G.createFail then error("WidgetBlueprintLibrary:Create returned nothing", 0) end
+    G.creates = G.creates + 1
+    G.lastCtx, G.lastCls = ctx, cls
+    local p = G.mkPanel and G.mkPanel() or {}
+    G.lastPanel = p
+    return p
+end
+local function T(name) return F._TIPS[name] end
+local function txt(p, prop) return p[prop] and p[prop]:ToString() end
+local ET = "fn.enemyTooltip: "
+local KL = "name, threat, status, text"
+
+-- arguments and every value check (the Bad input row)
+eq(errOf(A.enemyTooltip), ET .. "expected 1 argument (a table { " .. KL .. " }), got 0", "enemyTooltip()")
+eq(errOf(A.enemyTooltip, {}, 1), ET .. "expected 1 argument (a table { " .. KL .. " }), got 2", "enemyTooltip({}, 1)")
+eq(errOf(A.enemyTooltip, nil), ET .. "expected a table { " .. KL .. " }, got nil", "enemyTooltip(nil)")
+eq(errOf(A.enemyTooltip, "x"), ET .. "expected a table { " .. KL .. " }, got 'x'", "enemyTooltip('x')")
+eq(errOf(A.enemyTooltip, { bogus = 1 }), ET .. "unknown key 'bogus' (" .. KL .. ")", "enemyTooltip unknown key")
+eq(errOf(A.enemyTooltip, { [1] = "x" }), ET .. "unknown key 1 (" .. KL .. ")", "enemyTooltip array part")
+eq(errOf(A.enemyTooltip, { threat = -1 }), ET .. "threat must be an integer 0..3, got -1", "threat -1")
+eq(errOf(A.enemyTooltip, { threat = 4 }), ET .. "threat must be an integer 0..3, got 4", "threat 4")
+eq(errOf(A.enemyTooltip, { threat = 1.5 }), ET .. "threat must be an integer 0..3, got 1.5", "threat 1.5")
+eq(errOf(A.enemyTooltip, { threat = 2 ^ 53 }), ET .. "threat must be an integer 0..3, got " .. tostring(2 ^ 53), "threat 2^53")
+eq(errOf(A.enemyTooltip, { threat = "1" }), ET .. "threat must be an integer 0..3, got '1'", "threat '1'")
+eq(errOf(A.enemyTooltip, { threat = 0 / 0 }), ET .. "threat must be an integer 0..3, got NaN", "threat NaN")
+eq(errOf(A.enemyTooltip, { status = 1 }), ET .. "status must be a boolean, got 1", "status 1")
+eq(errOf(A.enemyTooltip, { status = "true" }), ET .. "status must be a boolean, got 'true'", "status 'true'")
+eq(errOf(A.enemyTooltip, { name = 5 }), ET .. "name must be a string (0..128 bytes), got 5", "name 5")
+eq(errOf(A.enemyTooltip, { name = string.rep("n", 129) }), ET .. "name is 129 bytes (at most 128)", "name 129 bytes")
+eq(errOf(A.enemyTooltip, { text = false }), ET .. "text must be a string (0..1024 bytes), got boolean", "text false")
+eq(errOf(A.enemyTooltip, { text = string.rep("t", 1025) }), ET .. "text is 1025 bytes (at most 1024)", "text 1025 bytes")
+ok(not string.find(errOf(A.enemyTooltip, { text = "SECRET" .. string.rep("t", 1025) }), "SECRET", 1, true), "a too-long text's error names its length, never the text")
+N.offThread = true
+eq(errOf(A.enemyTooltip, {}), ET .. "called off the game thread", "enemyTooltip off the game thread")
+N.offThread = false
+
+-- defaults, the limits, an integral float
+local tip = A.enemyTooltip{}
+local st = T(tip)
+ok(st ~= nil and st.name == "" and st.threat == 2 and st.status == true and st.text == "" and st.h == nil, "enemyTooltip{}: defaults '', 2, true, '' and no panel")
+eq(G.creates, 0, "enemyTooltip makes no widget"); eq(G.assetKey, nil, "enemyTooltip loads nothing")
+eq(tostring(tip), "core.fn tip", "a tip prints as core.fn tip")
+eq(getmetatable(tip), false, "a tip's metatable is hidden")
+local t2 = A.enemyTooltip{ name = string.rep("n", 128), threat = 1.0, status = false, text = string.rep("t", 1024) }
+ok(#T(t2).name == 128 and #T(t2).text == 1024 and T(t2).status == false, "128-byte name and 1024-byte text taken")
+eq(math.type(T(t2).threat), "integer", "threat 1.0 is kept as the integer 1")
+
+-- set: arguments, all or nothing, merging
+local ES = "fn.set: "
+eq(errOf(tip.set, {}, {}), ES .. "expected tip:set{ ... } on a tip from fn.enemyTooltip, got table", "set on a non-tip")
+eq(errOf(tip.set, 5, {}), ES .. "expected tip:set{ ... } on a tip from fn.enemyTooltip, got 5", "set on a number")
+eq(errOf(tip.set, tip), ES .. "expected 1 argument (a table with any of " .. KL .. "), got 0", "tip:set()")
+eq(errOf(tip.set, tip, {}, {}), ES .. "expected 1 argument (a table with any of " .. KL .. "), got 2", "tip:set({}, {})")
+eq(errOf(tip.set, tip, 5), ES .. "expected a table with any of { " .. KL .. " }, got 5", "tip:set(5)")
+eq(errOf(tip.set, tip, { name = "B", bogus = 1 }), ES .. "unknown key 'bogus' (" .. KL .. ")", "set with a bad key")
+eq(errOf(tip.set, tip, { name = "B", threat = 7 }), ES .. "threat must be an integer 0..3, got 7", "set with a bad threat")
+eq(errOf(tip.set, tip, { status = 0 }), ES .. "status must be a boolean, got 0", "set with a bad status")
+ok(st.name == "" and st.threat == 2 and st.status == true, "set: a refused set changes nothing (the good keys neither)")
+tip:set{ threat = 0 }
+ok(st.threat == 0 and st.name == "" and st.status == true and st.text == "", "set{ threat = 0 } merges one key")
+tip:set{ status = false, name = "NUCLEUS" }
+ok(st.status == false and st.name == "NUCLEUS" and st.threat == 0, "set{ status = false, name } merges, status false kept")
+tip:set{ status = true, text = "a\nb" }
+ok(st.status == true and st.text == "a\nb", "set{ status = true, text }")
+N.offThread = true
+eq(errOf(tip.set, tip, {}), ES .. "called off the game thread", "set off the game thread")
+eq(errOf(tip.free, tip), "fn.free: called off the game thread", "free off the game thread")
+N.offThread = false
+
+-- intercept with a tip: a panel made (target as world context, the cached class), filled, passed as a handle
+local tgt = udata("target")
+N.last = nil
+G.asset = "ok"
+id = A.intercept{ fn = "p", target = tgt, action = "replace", value = tip }
+local p1 = G.lastPanel
+eq(G.creates, 1, "intercept(tip): one panel made")
+ok(G.lastCtx == tgt and G.lastCls == "CLASS-CACHE", "intercept(tip): Create with the rule's target and the cached class")
+eq(G.assetKey, "cls:enemytip", "intercept(tip): the class through the asset cache key cls:enemytip")
+eq(G.cachedOnly, false, "intercept(tip): outside a hook the cache may load")
+ok(txt(p1, "Name") == "NUCLEUS" and txt(p1, "Description") == "a\nb" and p1.Diffculty == 0 and p1.Status == true, "intercept(tip): the four fields written")
+ok(N.last and N.last.obj == p1, "intercept(tip): the native got a handle to the panel")
+ok(st.h ~= nil and H.live[st.h] == p1, "intercept(tip): the tip keeps a weak handle to its panel")
+eq(G.finds, 0, "intercept(tip): no StaticFindObject when the cache has the class")
+-- without a target: Create gets nil (the game instance is found by the default create)
+A.intercept{ fn = "p", action = "replace", value = A.enemyTooltip{} }
+eq(G.lastCtx, nil, "intercept(tip) without a target: no world context passed (create uses the game instance)")
+-- reused: a second intercept with the same tip passes the same panel, no second widget
+local c0 = G.creates
+A.intercept{ fn = "p", target = udata("target"), action = "replace", value = tip }
+eq(G.creates, c0, "intercept(tip) again, panel alive: no second widget")
+ok(N.last.obj == p1, "intercept(tip) again: the same panel passed")
+-- set writes a live panel at once
+tip:set{ status = false, threat = 3 }
+ok(p1.Status == false and p1.Diffculty == 3 and txt(p1, "Name") == "NUCLEUS", "set on a live panel: written at once")
+-- gone: a new panel with the current values
+if st.h then H.live[st.h] = nil end
+A.intercept{ fn = "p", target = tgt, action = "replace", value = tip }
+local p2 = G.lastPanel
+ok(G.creates == c0 + 1 and p2 ~= p1, "intercept(tip) after the panel is gone: a new panel")
+ok(p2.Status == false and p2.Diffculty == 3 and txt(p2, "Name") == "NUCLEUS" and txt(p2, "Description") == "a\nb", "the new panel has the tip's current values")
+-- a tip with skip: the panel goes to the native, which decides (here the stub returns an id)
+ok(pcall(A.intercept, { fn = "p", action = "skip", value = tip }), "a tip is passed through for skip too (the native refuses it in game)")
+
+-- the in-hook path: the cache only, then one StaticFindObject; a miss refuses
+local NL = "fn.intercept: the game's enemy tooltip (W_ToolTip_EnemySelect_C) is not loaded (open the screen that uses it first)"
+IN_HOOK = true
+G.asset, G.finds, G.findRet = "uncached", 0, "CLASS-FOUND"
+if st.h then H.live[st.h] = nil end
+A.intercept{ fn = "p", target = tgt, action = "replace", value = tip }
+ok(G.cachedOnly == true and G.finds == 1 and G.lastCls == "CLASS-FOUND", "in a hook, uncached: one StaticFindObject hit gives the class")
+eq(G.findPath, "/Game/HexTree/Widgets/Elements/W_ToolTip_EnemySelect.W_ToolTip_EnemySelect_C", "the StaticFindObject path is the class path")
+if st.h then H.live[st.h] = nil end
+G.finds, G.findRet = 0, nil
+N.last = nil
+H.freed = {}
+eq(errOf(A.intercept, { fn = "p", target = tgt, action = "replace", value = tip }), NL, "in a hook, not loaded: refused")
+eq(G.finds, 1, "not loaded: one StaticFindObject miss at most")
+eq(N.last, nil, "not loaded: the native is not called")
+ok(#H.freed >= 1 and H.live[H.freed[#H.freed]] == nil, "not loaded: the target handle is freed")
+-- a live panel needs no class at all
+G.findRet = "CLASS-FOUND"
+A.intercept{ fn = "p", action = "replace", value = tip }
+G.finds = 0; G.findRet = nil
+A.intercept{ fn = "p", action = "replace", value = tip }
+eq(G.finds, 0, "in a hook with the panel alive: no lookup")
+IN_HOOK = false
+-- outside a hook, the asset can't be loaded: no StaticFindObject (it would only miss)
+if st.h then H.live[st.h] = nil end
+G.asset, G.finds = "missing", 0
+eq(errOf(A.intercept, { fn = "p", action = "replace", value = tip }), NL, "outside a hook, can't be loaded: refused")
+eq(G.finds, 0, "outside a hook, missing: no StaticFindObject")
+G.asset, G.findRet = "ok", "CLASS-FOUND"
+
+-- a failed fill or create refuses the intercept; a failed set fill changes nothing
+local function stubborn() -- a panel whose Status write doesn't take
+    return setmetatable({}, { __newindex = function(t, k, val) if k ~= "Status" then rawset(t, k, val) end end })
+end
+G.mkPanel = stubborn
+if st.h then H.live[st.h] = nil end
+N.last = nil
+local fe = errOf(A.intercept, { fn = "p", target = tgt, action = "replace", value = tip })
+ok(fe ~= nil and fe:find("^fn%.intercept: the game's enemy tooltip could not be filled %(Status did not take") ~= nil, "a failed fill refuses the intercept", fe)
+eq(N.last, nil, "a failed fill: the native is not called")
+G.mkPanel = nil
+G.createFail = true
+H.live[st.h or -1] = nil
+eq(errOf(A.intercept, { fn = "p", action = "replace", value = tip }), "fn.intercept: the game's enemy tooltip could not be made (WidgetBlueprintLibrary:Create returned nothing)", "a failed Create refuses the intercept")
+G.createFail = false
+local lockD = false -- a panel whose Diffculty stops taking writes once locked
+G.mkPanel = function()
+    local real = {}
+    return setmetatable({}, { __index = real, __newindex = function(_, k, val) if not (lockD and k == "Diffculty") then real[k] = val end end })
+end
+A.intercept{ fn = "p", action = "replace", value = tip }
+G.mkPanel = nil
+local p3 = G.lastPanel
+lockD = true
+local before = { st.name, st.threat, st.status, st.text }
+local se = errOf(tip.set, tip, { threat = 1, status = true })
+ok(se ~= nil and se:find("^fn%.set: the game's enemy tooltip could not be filled %(Diffculty did not take") ~= nil, "a failed fill raises from set", se)
+ok(st.name == before[1] and st.threat == before[2] and st.status == before[3] and st.text == before[4], "a failed set fill: the tip's values unchanged")
+eq(p3.Status, before[3], "a failed set fill: the old values written back")
+lockD = false
+-- the default fill: SetTextPropertyByName, else direct assignment
+KSLS.fail = true
+local p4 = {}
+F._deps.fill(p4, { name = "N", threat = 1, status = true, text = "T" })
+ok(txt(p4, "Name") == "N" and txt(p4, "Description") == "T" and p4.Diffculty == 1 and p4.Status == true, "fill: direct assignment when SetTextPropertyByName fails")
+KSLS.fail = false
+
+-- free: a freed tip is refused as a value and by set; a second free does nothing; its handle is freed
+local hBefore = st.h
+H.freed = {}
+tip:free()
+ok(st.freed == true and st.h == nil and H.freed[1] == hBefore, "free: marked freed and its handle freed")
+eq(errOf(A.intercept, { fn = "p", action = "replace", value = tip }), "fn.intercept: value is a freed tip", "a freed tip as value")
+eq(errOf(tip.set, tip, {}), "fn.set: tip is a freed tip", "set on a freed tip")
+ok(pcall(tip.free, tip), "a second free is a no-op")
+eq(#H.freed, 1, "a second free frees nothing more")
+eq(errOf(tip.free, tip, 1), "fn.free: expected no arguments, got 1", "free(1)")
+eq(errOf(tip.free, 5), "fn.free: expected tip:free() on a tip from fn.enemyTooltip, got 5", "free on a non-tip")
 
 print(string.format("fn_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end

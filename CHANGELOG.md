@@ -2,6 +2,26 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.31.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: a mod can show its own text in the game's enemy tooltip.
+
+### Added
+
+- Core story 48: the game's enemy tooltip panel as a replacement value (feature `fn.enemyTooltip`; Lua only, no native change):
+  - `core.fn.enemyTooltip{ name, threat, status, text } -> tip`: `name` 0-128 bytes, `threat` an integer 0-3 (`EDiffculty`), `status` a boolean, `text` 0-1024 bytes (`\n` breaks a line); defaults `""`, `2`, `true`, `""`; any other key refused. Plain data in the dependent's state; it loads nothing and makes no widget.
+  - `core.fn.intercept{ ..., action = "replace", value = tip }`: core makes the game's `W_ToolTip_EnemySelect_C` (outer: the game instance), writes the four fields and passes it to the native as the replacement, keeping only a weak handle. A live panel is passed again; a gone one is remade with the tip's current values. Inside a hook or a dependent callback the class comes from core's cache or one `StaticFindObject`; a miss is refused (`the game's enemy tooltip (W_ToolTip_EnemySelect_C) is not loaded (open the screen that uses it first)`). A fill that doesn't take refuses the intercept.
+  - `tip:set{ ... }`: any of the four keys, all or nothing; a live panel shows the new values on its next paint without reinstalling the rule (same id, `seen`, `applied`).
+  - `tip:free()`: a freed tip is refused as a value and by `set` (`... is a freed tip`); rules already holding its panel keep it until released; a second `free` does nothing.
+  - The `intercept` scenario's enemy-tip block (`FNETIP`, `FNETIPSET`, `FNETIPGC`, `FNETIPHOVER`, `FNETIPREUSE`, `FNETIPREMADE`, `FNETIPFREE`, `FNETIPDONE`, screenshot `fn-etip`, the `fn-live-tip-*` cases) and the `fn-tip-*` bad-input cases (and `enemyTooltip`, `set` and `free` off the game thread).
+
+### Changed
+
+- `core.fn.intercept`'s value error reads `fn.intercept: value must be a UObject, a tip (fn.enemyTooltip) or nil, got <x>` (was `value must be a UObject or nil`).
+- The `intercept` scenario's tooltip TextBlock kept across the reload is `NucleusFnTip4` (was `NucleusFnTip3`).
+
 ## [Unreleased] - 0.30.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

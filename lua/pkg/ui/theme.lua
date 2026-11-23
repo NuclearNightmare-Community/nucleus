@@ -125,6 +125,9 @@ M.game = {
     -- menu's text colour, these slots (HorizontalBoxSlot padding l, t, r, b; size Fill 1 for the label, Auto otherwise;
     -- vertical alignment Center).
     tooltipWidget = { pkg = "/Game/HexTree/Widgets/Elements/W_ToolTip3", name = "W_ToolTip3_C" },
+    -- Core story 48: the game's enemy tooltip panel (the create-world cards' GetToolTipWidget makes one; its labels are
+    -- bindings on its fields Name, Diffculty, Description and Status, read on every paint), made by core.fn for a tip.
+    enemyTooltipWidget = { pkg = "/Game/HexTree/Widgets/Elements/W_ToolTip_EnemySelect", name = "W_ToolTip_EnemySelect_C" },
     pickerWidget = { pkg = "/Game/Graphics/MainMenu/Components/MultipleSelectBox", name = "MultipleSelectBox_C" },
     likeFallback = { labelPad = { l = 12, t = 4, r = 12, b = 4 }, helpPad = { l = 8, t = 0, r = 12, b = 0 } },
 }

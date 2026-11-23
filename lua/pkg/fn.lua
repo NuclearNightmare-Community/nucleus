@@ -21,6 +21,25 @@
 -- applied count went up during the call (read from <Core>_FnList), so it stays silent for other mods' rules and for
 -- calls let through. Inside a hook or a dependent callback (story 37) no hook is registered: that waits for the next
 -- game-thread frame.
+--
+-- Core story 48: the game's enemy tooltip panel (W_ToolTip_EnemySelect_C) as a replacement value, through a tip:
+--   enemyTooltip{ name = <string, 0..128 bytes>, threat = <integer 0..3 (EDiffculty)>, status = <boolean>,
+--                 text = <string, 0..1024 bytes; "\n" breaks a line> } -> tip
+--       Plain data in this Lua state; makes no widget and loads nothing. A key left out starts as "", 2, true, "".
+--   intercept{ ..., action = "replace", value = tip }
+--       A tip is taken wherever a UObject value is. Core makes the game's panel for it (WidgetBlueprintLibrary:Create
+--       with the rule's target, else the game instance, as the world context: its outer is the game instance), writes
+--       the four fields and passes it to the native as an ordinary value; the tip keeps only a weak handle to it. While
+--       that panel is alive (a rule holds it), the same panel is passed again; once it is gone, a new one is made with
+--       the tip's current values. The class is loaded through core's asset cache; inside a hook or a dependent callback
+--       (story 37: no asset load there) it is taken from the cache, else by one StaticFindObject, and a miss is refused.
+--   tip:set{ name, threat, status, text }   every key optional; merged all or nothing. A live panel is written at
+--       once (its labels are bindings, redrawn on the next paint), so the rules holding it show the new values without
+--       being installed again.
+--   tip:free()    frees the tip's handle; a freed tip is refused as a value and by set. Rules already holding its panel
+--       keep it until they are released. A second free does nothing.
+-- enemyTooltip, set and free: game thread only. Errors read "fn.enemyTooltip: ...", "fn.set: ...", "fn.free: ...".
+-- Core never hands the panel out (only through the game's own call it replaces) and never logs the tip's strings.
 local BASE = (...):gsub("%.fn$", "")
 local V = require(BASE .. ".version")
 local refm = require(BASE .. ".ref")
@@ -52,6 +71,65 @@ F._deps = {
     end,
     ref = refm.ref, deref = refm.deref, free = refm.free,
 }
+
+-- ---- core story 48: the seams of the enemy-tooltip panel (the game side; the unit tests replace them)
+local function isLive(o)
+    if type(o) ~= "userdata" then return false end
+    local ok, yes = pcall(function() return o:IsValid() end)
+    return ok and yes == true
+end
+local function enemyTipSpec()
+    return require(BASE .. ".ui.theme").game.enemyTooltipWidget
+end
+local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
+-- The asset cache's lookup (ui/assets.lua; cachedOnly: no load), or nil and why.
+F._deps.assetGet = function(key, cachedOnly)
+    return require(BASE .. ".ui.assets").get(key, cachedOnly)
+end
+-- One StaticFindObject: the object, or nil (a miss scans every object, so it is made at most once per call).
+F._deps.find = function(path)
+    local o = StaticFindObject(path)
+    return isLive(o) and o or nil
+end
+-- A new panel of class cls: WidgetBlueprintLibrary:Create(<ctx, else the game instance>, cls, <the local player
+-- controller or nil>). UE 5.6 gives every widget made this way the game instance as its outer (UserWidget.cpp). Raises.
+F._deps.create = function(ctx, cls)
+    local world = isLive(ctx) and ctx or nil
+    if not world then
+        local e = FindFirstOf("GameEngine")
+        local gi = isLive(e) and e.GameInstance or nil
+        world = isLive(gi) and gi or nil
+    end
+    if not world then error("no game instance", 0) end
+    local okP, pc = pcall(function()
+        return StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetPlayerController(world, 0)
+    end)
+    local owner = okP and isLive(pc) and pc or nil
+    local w = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(world, cls, owner)
+    if not isLive(w) then error("WidgetBlueprintLibrary:Create returned nothing", 0) end
+    return w
+end
+-- Writes d's four fields into the panel and reads each back; raises on the first that doesn't take. The texts go
+-- through KismetSystemLibrary:SetTextPropertyByName, else direct assignment (as ui/text.lua's applyHelp). The reason
+-- names the field and sizes only, never the strings.
+F._deps.fill = function(panel, d)
+    local function text(prop, s)
+        local ok = pcall(function() StaticFindObject(KSL_CDO):SetTextPropertyByName(panel, FName(prop), FText(s)) end)
+        if not ok then panel[prop] = FText(s) end
+        local okR, got = pcall(function() return panel[prop]:ToString() end)
+        if not okR or got ~= s then
+            error(string.format("%s did not take (%d bytes written, %s read back)", prop, #s, okR and (tostring(#tostring(got)) .. " bytes") or "nothing"), 0)
+        end
+    end
+    text("Name", d.name)
+    text("Description", d.text)
+    panel.Diffculty = d.threat
+    local th = panel.Diffculty
+    if th ~= d.threat then error(string.format("Diffculty did not take (%d written, %s read back)", d.threat, tostring(th)), 0) end
+    panel.Status = d.status
+    local st = panel.Status
+    if st ~= d.status then error(string.format("Status did not take (%s written, %s read back)", tostring(d.status), tostring(st)), 0) end
+end
 
 local S = {
     rules = {},   -- id -> { path, onCall, applied } (this state's own rules)
@@ -219,6 +297,142 @@ local function ensureHook(path)
     end
 end
 
+-- ---------------------------------------------------------------- enemy tooltip tips (core story 48)
+
+local TIP_KEYS = { name = true, threat = true, status = true, text = true }
+local TIP_KEYLIST = "name, threat, status, text"
+local NAME_MAX, TEXT_MAX = 128, 1024
+-- tip -> { name, threat, status, text, h = <weak handle to its panel or nil>, freed }. The tip itself is an empty
+-- table: its data stays here, so a dependent can't change it past set's checks.
+local TIPS = setmetatable({}, { __mode = "k" })
+local TIP = {}
+local TIP_MT = {
+    __index = TIP,
+    __metatable = false,
+    __tostring = function() return "core.fn tip" end,
+    -- A tip dropped without free: its handle goes with it (<Core>_RefFree touches no UObject; any thread).
+    __gc = function(t)
+        local st = TIPS[t]
+        if st and st.h then pcall(F._deps.free, st.h); st.h = nil end
+    end,
+}
+
+-- The given keys of opts, checked; raises "fn.<op>: ..." on the first problem (so nothing changes).
+local function checkTip(op, opts)
+    for k in pairs(opts) do
+        if not TIP_KEYS[k] then fail(op, "unknown key %s (%s)", describe(k), TIP_KEYLIST) end
+    end
+    local name, threat, status, text = opts.name, opts.threat, opts.status, opts.text
+    if name ~= nil then
+        if type(name) ~= "string" then fail(op, "name must be a string (0..%d bytes), got %s", NAME_MAX, describe(name)) end
+        if #name > NAME_MAX then fail(op, "name is %d bytes (at most %d)", #name, NAME_MAX) end
+    end
+    local th
+    if threat ~= nil then
+        th = type(threat) == "number" and math.tointeger(threat) or nil
+        if th == nil or th < 0 or th > 3 then fail(op, "threat must be an integer 0..3, got %s", describe(threat)) end
+    end
+    if status ~= nil and type(status) ~= "boolean" then fail(op, "status must be a boolean, got %s", describe(status)) end
+    if text ~= nil then
+        if type(text) ~= "string" then fail(op, "text must be a string (0..%d bytes), got %s", TEXT_MAX, describe(text)) end
+        if #text > TEXT_MAX then fail(op, "text is %d bytes (at most %d)", #text, TEXT_MAX) end
+    end
+    return { name = name, threat = th, status = status, text = text }
+end
+
+function API.enemyTooltip(...)
+    local n = select("#", ...)
+    if n ~= 1 then fail("enemyTooltip", "expected 1 argument (a table { %s }), got %d", TIP_KEYLIST, n) end
+    local opts = ...
+    if type(opts) ~= "table" then fail("enemyTooltip", "expected a table { %s }, got %s", TIP_KEYLIST, describe(opts)) end
+    local v = checkTip("enemyTooltip", opts)
+    enter("enemyTooltip")
+    local t = setmetatable({}, TIP_MT)
+    TIPS[t] = {
+        name = v.name or "", threat = v.threat or 2, text = v.text or "",
+        status = v.status == nil or v.status, -- left out: enabled
+        h = nil, freed = false,
+    }
+    return t
+end
+
+-- The tip's panel while it is alive, else nil (its handle freed).
+local function livePanel(st)
+    if not st.h then return nil end
+    local ok, o = pcall(F._deps.deref, st.h)
+    if ok and o ~= nil then return o end
+    pcall(F._deps.free, st.h)
+    st.h = nil
+    return nil
+end
+
+-- The panel's class: core's asset cache (a load outside hooks); inside a hook or a dependent callback the cache only,
+-- then one StaticFindObject of the class path. Raises the not-loaded error.
+local function tipClass(op)
+    local spec = enemyTipSpec()
+    local inHook = F._deps.inHook() == true
+    local okG, cls, why = pcall(F._deps.assetGet, "cls:enemytip", inHook)
+    if okG and cls ~= nil then return cls end
+    -- GetAsset itself found nothing ("missing", outside a hook): a StaticFindObject would only miss as well.
+    if inHook or not okG or why ~= "missing" then
+        local okF, o = pcall(F._deps.find, spec.pkg .. "." .. spec.name)
+        if okF and o ~= nil then return o end
+    end
+    fail(op, "the game's enemy tooltip (%s) is not loaded (open the screen that uses it first)", spec.name)
+end
+
+-- The UObject to pass for a tip: its live panel, else a new one made, filled and weakly kept. Raises "fn.<op>: ...".
+local function resolveTip(op, st, target)
+    local p = livePanel(st)
+    if p then return p end
+    local cls = tipClass(op)
+    local okC, w = pcall(F._deps.create, target, cls)
+    if not okC then fail(op, "the game's enemy tooltip could not be made (%s)", firstLine(w)) end
+    local okF, errF = pcall(F._deps.fill, w, st)
+    if not okF then fail(op, "the game's enemy tooltip could not be filled (%s)", firstLine(errF)) end
+    local okR, h = pcall(F._deps.ref, w)
+    if okR then st.h = h end
+    return w
+end
+
+function TIP.set(self, ...)
+    local st = TIPS[self]
+    if not st then fail("set", "expected tip:set{ ... } on a tip from fn.enemyTooltip, got %s", describe(self)) end
+    if st.freed then fail("set", "tip is a freed tip") end
+    local n = select("#", ...)
+    if n ~= 1 then fail("set", "expected 1 argument (a table with any of %s), got %d", TIP_KEYLIST, n) end
+    local opts = ...
+    if type(opts) ~= "table" then fail("set", "expected a table with any of { %s }, got %s", TIP_KEYLIST, describe(opts)) end
+    local v = checkTip("set", opts)
+    enter("set")
+    local new = {
+        name = v.name == nil and st.name or v.name,
+        threat = v.threat == nil and st.threat or v.threat,
+        text = v.text == nil and st.text or v.text,
+    }
+    if v.status == nil then new.status = st.status else new.status = v.status end
+    local p = livePanel(st)
+    if p then
+        local okF, errF = pcall(F._deps.fill, p, new)
+        if not okF then
+            pcall(F._deps.fill, p, st) -- all or nothing: the old values back
+            fail("set", "the game's enemy tooltip could not be filled (%s)", firstLine(errF))
+        end
+    end
+    st.name, st.threat, st.status, st.text = new.name, new.threat, new.status, new.text
+end
+
+function TIP.free(self, ...)
+    local st = TIPS[self]
+    if not st then fail("free", "expected tip:free() on a tip from fn.enemyTooltip, got %s", describe(self)) end
+    local n = select("#", ...)
+    if n ~= 0 then fail("free", "expected no arguments, got %d", n) end
+    enter("free")
+    if st.freed then return end
+    st.freed = true
+    if st.h then pcall(F._deps.free, st.h); st.h = nil end
+end
+
 -- ---------------------------------------------------------------- intercept, release, runOriginal
 
 local KEYS = { fn = true, target = true, action = true, value = true, onCall = true }
@@ -233,7 +447,9 @@ function API.intercept(opts, ...)
     if type(path) ~= "string" then fail("intercept", "fn must be a string (an allowlisted function path), got %s", describe(path)) end
     if target ~= nil and type(target) ~= "userdata" then fail("intercept", "target must be a UObject or nil (any instance), got %s", describe(target)) end
     if type(action) ~= "string" then fail("intercept", "action must be 'skip' or 'replace', got %s", describe(action)) end
-    if value ~= nil and type(value) ~= "userdata" then fail("intercept", "value must be a UObject or nil, got %s", describe(value)) end
+    local tipSt = type(value) == "table" and TIPS[value] or nil
+    if value ~= nil and type(value) ~= "userdata" and not tipSt then fail("intercept", "value must be a UObject, a tip (fn.enemyTooltip) or nil, got %s", describe(value)) end
+    if tipSt and tipSt.freed then fail("intercept", "value is a freed tip") end
     if onCall ~= nil and type(onCall) ~= "function" then fail("intercept", "onCall must be a function or nil, got %s", describe(onCall)) end
     enter("intercept")
 
@@ -242,6 +458,16 @@ function API.intercept(opts, ...)
         local ok, h = pcall(F._deps.ref, target)
         if not ok then fail("intercept", "target is not a live UObject (%s)", firstLine(h)) end
         th = h
+    end
+    if tipSt then
+        -- Core story 48: the tip's panel (made now if it is gone); a panel made for an intercept the native refuses
+        -- is simply left unheld.
+        local ok, p = pcall(resolveTip, "intercept", tipSt, target)
+        if not ok then
+            if th then pcall(F._deps.free, th) end
+            error(p, 0)
+        end
+        value = p
     end
     if value ~= nil then
         local ok, h = pcall(F._deps.ref, value)
@@ -298,5 +524,6 @@ end
 -- For unit tests only.
 F._S = S
 F._dispatch = dispatch
+F._TIPS = TIPS -- core story 48
 
 return F

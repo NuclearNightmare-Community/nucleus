@@ -1045,10 +1045,17 @@ $fnCaseIds = @('i-noargs', 'i-three', 'i-five', 'i-path-nil', 'i-path-num', 'i-p
                's-noargs', 's-one', 's-three', 's-id-str', 's-id-0', 's-on-nil', 's-on-int', 's-on-str', 's-unknown',
                'l-arg', 'l-nil', 'l-ok',
                'w-nil', 'w-nofn', 'w-target-num', 'w-value-str', 'w-oncall-num', 'w-mod', 'w-offlist', 'w-action', 'w-release-str',
-               'w-release-unknown', 'w-run-nil', 'w-run-unknown', 'w-list-arg', 'w-list-ok', 'w-has')
+               'w-release-unknown', 'w-run-nil', 'w-run-unknown', 'w-list-arg', 'w-list-ok', 'w-has',
+               # core story 48 (core 0.31.0): core.fn.enemyTooltip and a tip's set and free
+               'tip-noargs', 'tip-two', 'tip-nil', 'tip-str', 'tip-unknown', 'tip-uobject', 'tip-threat-neg', 'tip-threat-4',
+               'tip-threat-frac', 'tip-threat-2\^53', 'tip-threat-str', 'tip-threat-nan', 'tip-status-int', 'tip-status-str',
+               'tip-name-num', 'tip-name-129', 'tip-name-128', 'tip-text-bool', 'tip-text-1025', 'tip-text-1024', 'tip-ok',
+               'tip-set-self', 'tip-set-noargs', 'tip-set-two', 'tip-set-num', 'tip-set-key', 'tip-set-threat', 'tip-set-text',
+               'tip-set-ok', 'tip-free-self', 'tip-free-arg', 'tip-value-num', 'tip-free', 'tip-free-again', 'tip-set-freed',
+               'tip-value-freed', 'tip-has')
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $fnCaseIds) { $badInput += "\[$T\] OK CASE $p\.fn-$id " }
-    foreach ($id in 'intercept', 'release', 'suspend', 'list', 'w-intercept', 'w-release', 'w-run') { $badInput += "\[$T\] OK CASE $p\.off-fn-$id " }
+    foreach ($id in 'intercept', 'release', 'suspend', 'list', 'w-intercept', 'w-release', 'w-run', 'w-tip', 'w-tipset', 'w-tipfree') { $badInput += "\[$T\] OK CASE $p\.off-fn-$id " }
 }
 # Core story 43: function interception on the create-world screen's enemy cards, one launch written for the VM at
 # 1280x720 (run.ps1 -Scenario intercept -Target vm), two passes around a Ctrl+R hot reload. END result=PASS (pass 2)
@@ -1096,6 +1103,19 @@ $intercept = $started + @(
     # A rule whose target is gone (a spare card, collected) is dropped by the next install, once, and stops counting.
     "#1|\[$N\] native: intercept: dropped 1 rule\(s\) whose function or target is gone"
     "\[$T\] OK FNPRUNE "
+    # Core story 48 (core 0.31.0): a core.fn tip as card A's tooltip value: the game's enemy panel with our fields and
+    # card B's threat label (FNETIP); set without a reinstall (FNETIPSET); kept through forced GCs after the install and
+    # after a real hover (FNETIPGC, FNETIPHOVER, shot fn-etip); the same panel reused (FNETIPREUSE), remade once gone
+    # (FNETIPREMADE), refused once freed (FNETIPFREE); every rule made there released (FNETIPDONE).
+    "\[$T\] OK FNETIP card A's GetToolTipWidget\(\) -> W_ToolTip_EnemySelect_C, outer the game instance true; name line ours true, description ours true; .* \(ok\) its threat label equals card B's original true "
+    "\[$T\] OK FNETIPSET "
+    "#1|\[$T\] OK FNETIPGC install: "
+    "#1|\[$T\] OK FNETIPGC hover: "
+    "\[$T\] OK FNETIPHOVER "
+    "\[$T\] OK FNETIPREUSE "
+    "\[$T\] OK FNETIPREMADE "
+    "\[$T\] OK FNETIPFREE "
+    "\[$T\] OK FNETIPDONE "
     # Two mods: the peer's any skip on the Bat click; its refusal of card A's click (held by the test dependent).
     "\[$Peer\] PEERFN bat any skip id=\d+"
     "\[$Peer\] PEERFN refused: fn\.intercept: .*EnemySlot_Button_C:BndEvt__EnemySlot_Button_Button_48_.* is already intercepted by $T"
@@ -1130,7 +1150,7 @@ $intercept = $started + @(
 )
 # The fn-live-* group: the cases that need the screen (target and value handles and classes, the cap, another mod's rule).
 foreach ($id in 'target-class', 'target-freed', 'target-unknown', 'value-dead', 'value-class', 'value-nogi', 'value-world', 'noreturn', 'tip-bat-class', 'other-release',
-                'other-suspend', 'other-wrelease', 'other-key', 'same-key', 'cap-mod') {
+                'other-suspend', 'other-wrelease', 'other-key', 'same-key', 'cap-mod', 'tip-freed', 'tip-click', 'tip-skip') {
     $intercept += "\[$T\] OK CASE cs\.fn-live-$id "
 }
 # Core story 44 (CAP-14, core 0.22.0): core.input's bad-input group (controls.lua), in both worlds, off the game thread
