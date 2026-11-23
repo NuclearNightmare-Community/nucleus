@@ -229,18 +229,20 @@ namespace
                                    : fetch::plan_download(ix, rv ? &*rv : nullptr, nid.id, version, downloads, reason);
             if (!plan) return finish("refused", reason, v.details);
             planned = *plan;
-            if (!plan->revoked.empty())
+            if (icon)
+            {
+                // the same decision and answer as <Core>_CatalogIcon's finished job
+                if (const auto fin = fetch::icon_without_worker(*plan, downloads))
+                {
+                    if (fin->outcome == "ok") v.note("cached: true");
+                    v.note("payload: " + fin->payload);
+                    return finish(fin->outcome, fin->message, v.details);
+                }
+            }
+            else if (!plan->revoked.empty())
             {
                 v.note("payload: " + fetch::download_payload(*plan, nullptr));
                 return finish("revoked", plan->revoked, v.details);
-            }
-            if (icon && fetch::already_there(*plan, downloads))
-            {
-                const fs::path file = fetch::final_file(*plan, downloads);
-                v.note("cached: true");
-                v.note("file: " + shown(file));
-                v.note("payload: " + fetch::download_payload(*plan, &file, true));
-                return finish("ok", plan->what() + " already downloaded", v.details);
             }
             auto t = fetch::make_transport(transport_options(a));
             std::atomic<bool> cancel{false};

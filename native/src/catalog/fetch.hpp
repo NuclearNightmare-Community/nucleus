@@ -97,8 +97,16 @@ namespace catalog::fetch
     std::optional<Plan> plan_icon(const json::Value& ix, const json::Value* rv, const std::string& id, const std::string& version,
                                   const fs::path& downloads, std::string& reason);
     // True when final_file(plan) is a file whose size and SHA-256 equal the plan's (read synchronously: meant for icons,
-    // at most 256 KiB). Never throws; a file that can't be read is not there.
+    // at most 256 KiB; a file of another size is not hashed). Never throws; a file that can't be read is not there.
     bool already_there(const Plan& plan, const fs::path& downloads);
+    // Mod Manager v2 story 12: an icon plan's answer that needs no worker, as <Core>_CatalogIcon and the test exe's -Icon
+    // give it: revoked (outcome "revoked", the plan's message, payload {"id","version"}) or already there (outcome
+    // "ok", "<what> already downloaded", payload with "cached":true); nullopt when it must be fetched.
+    struct Finished
+    {
+        std::string outcome, message, payload;
+    };
+    std::optional<Finished> icon_without_worker(const Plan& plan, const fs::path& downloads);
     // Fetches the plan's file into downloads/<sha256><ext>: read to at most size + 1 bytes into a temporary file, kept
     // only when its size and SHA-256 equal the index's. Throws Reject (size-mismatch, hash-mismatch, url-not-allowed,
     // error) or Unreachable; the temporary file is always removed. Returns the file.

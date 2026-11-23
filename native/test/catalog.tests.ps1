@@ -302,7 +302,18 @@ try {
     Icon '9.9.9'
     Ok ((Outcome) -eq 'outcome: refused' -and (Has-Line 'message: not in the catalog')) 'icon of an unknown version: refused, not in the catalog' (Shown)
     Icon '0.3.0'
-    Ok ((Outcome) -eq 'outcome: revoked' -and (Has-Line 'is revoked (disable): crash on map load') -and (Left $idl).Count -eq 0) 'icon of a revoked version: revoked, nothing fetched' (Shown)
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: revoked' -and (Has-Line 'is revoked (disable): crash on map load') -and (Left $idl).Count -eq 0 -and $pl -and $pl.Count -eq 2 -and -not $pl.ContainsKey('cached')) 'icon of a revoked version: revoked, nothing fetched, payload {id, version}' (Shown)
+    # A file of another size in place is never hashed as cached: fetched again.
+    Icon '0.4.0'
+    [IO.File]::WriteAllBytes($iconFile, [byte[]]::new($iconBytes.Length + 10))
+    Icon '0.4.0'
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: ok' -and $pl.cached -eq $false -and ((Get-FileHash -LiteralPath $iconFile).Hash -eq $iconSha.ToUpperInvariant())) 'icon over a file of another size in place: fetched (cached=false)' (Shown)
+    Icon '0.4.0'
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: ok' -and $pl.cached -eq $true -and $pl.Count -eq 6) 'icon cached again: payload cached=true (the shared finished-job answer)' (Shown)
+    Remove-Item -LiteralPath $iconFile
     # The .png counts toward the 512 MiB cap: room for the zip alone, but not with a 2000-byte icon already there.
     $capd = Join-Path $tmp 'cap'
     New-Item -ItemType Directory -Force $capd | Out-Null
