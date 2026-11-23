@@ -17,6 +17,7 @@ For map makers: buildings that count as indoors, so players stop freezing inside
 
 - The `ORDER game state BeginPlay` line's section list names `inside` too; the preload loads 15 game classes.
 - `build.ps1`'s blueprint step expects 17 map files (16 markers and `E_MarkerItem`); the pack guard also refuses a cooked marker that names `EngineDebugMaterials`.
+- `main.dll` no longer holds the build folder's path: miniz is compiled with `NDEBUG`, so its `assert()`s (which embedded `__FILE__`) are gone; the map kit's zip guard refused base packs for it.
 
 ## [Unreleased] - 0.34.0
 
