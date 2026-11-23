@@ -2,6 +2,14 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.33.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+### Added
+
+- Mod Manager v2 story 10: the catalog verifier checks each version's optional icon (`icon = { url, sha256, size }`: a release URL of a `.png` file, a 64-hex SHA-256 and a size of 1 to 262144 bytes); a bad shape is `invalid-index`, a URL outside the release rule `url-not-allowed`.
+
 ## [0.27.0] - 2026-11-21
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
