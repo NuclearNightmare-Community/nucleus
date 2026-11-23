@@ -74,7 +74,12 @@ function I._validSource(v, pre, what, allowFalse, allowFiles)
         C.fail("%s: %s must be { icon = <key> } or { game = <path> }%s, got %s", pre, what, allowFalse and " (or false to clear it)" or "", show64(v))
     end
     for k in pairs(v) do
-        if not SOURCE_KEYS[k] then C.fail("%s: unknown key %s in %s (valid: cache, file, game, icon, maxBytes, maxPx, minPx)", pre, show64(k), what) end
+        if not allowFiles then
+            -- A button's icon keeps its 0.8.0 texts: only icon and game (file and cache are refused below).
+            if k ~= "icon" and k ~= "game" and k ~= "file" and k ~= "cache" then C.fail("%s: unknown key %s in %s (valid: game, icon)", pre, show64(k), what) end
+        elseif not SOURCE_KEYS[k] then
+            C.fail("%s: unknown key %s in %s (valid: cache, file, game, icon, maxBytes, maxPx, minPx)", pre, show64(k), what)
+        end
     end
     if not allowFiles and (v.file ~= nil or v.cache ~= nil) then
         C.fail("%s: %s: file and cache images are available on image only", pre, what)
@@ -260,7 +265,8 @@ local function applyTexture(el, w, fresh)
     if isFileSource(el.source) then
         local why
         tex, why = FT.texture(el, w)
-        if tex then key = "file:" .. el.fileKey
+        -- the texture's address too: a texture imported again (the old one collected) is set on the widget again
+        if tex then local okA, a = pcall(C.addr, tex); key = "file:" .. el.fileKey .. ":" .. tostring(okA and a or "?")
         elseif why == "pending" then el.status = "pending"; I._later(el, applyTexture) return
         else
             el.placeholder = true
@@ -408,7 +414,8 @@ end
 
 -- Core story 50: whether the image shows its picture: "ok" (it does), "pending" (not drawn yet: no live widget, or its
 -- texture waits for the next UI tick), "none" (no source: a spacer), or "failed", reason (a file or cache image that
--- can't be shown, drawn as the placeholder; or a game texture that can't be loaded: "the texture could not be loaded").
+-- can't be shown, drawn as the placeholder; or a game texture that can't be loaded and has no fallback icon: "the
+-- texture could not be loaded"; with core's fallback icon shown it is "ok").
 function I.status(h, ...)
     C.enter("image.status")
     local el = C.element(h, "image.status", "image")

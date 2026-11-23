@@ -30,10 +30,11 @@ FT.stats = { checks = 0, imports = 0, hits = 0 }
 local RESERVED = { con = true, prn = true, aux = true, nul = true }
 for i = 1, 9 do RESERVED["com" .. i] = true; RESERVED["lpt" .. i] = true end
 
--- The normalized path ("/" separators, lower case) of a caller's relative path, or nil when it breaks the rule:
+-- The normalized path ("/" separators, lower case: the cache key) of a caller's relative path, or nil when it breaks
+-- the rule; keepCase: the caller's segments as written, joined with "/" (what the native opens):
 -- 1..240 bytes; segments split on "/" or "\", 1..8 of them, each non-empty, of [A-Za-z0-9 _.-], not "." or "..", not
 -- ending in "." or a space, not a reserved device name (with or without extension); the last ends in ".png".
-function FT.normPath(s)
+function FT.normPath(s, keepCase)
     if type(s) ~= "string" or #s < 1 or #s > 240 then return nil end
     local segs, start = {}, 1
     while true do
@@ -44,13 +45,13 @@ function FT.normPath(s)
         if last == "." or last == " " then return nil end
         local base = (seg:match("^[^.]*")):gsub(" +$", ""):lower()
         if RESERVED[base] then return nil end
-        segs[#segs + 1] = seg:lower()
+        segs[#segs + 1] = keepCase and seg or seg:lower()
         if #segs > 8 then return nil end
         if not i then break end
         start = i + 1
     end
     local leaf = segs[#segs]
-    if #leaf < 5 or leaf:sub(-4) ~= ".png" then return nil end
+    if #leaf < 5 or leaf:sub(-4):lower() ~= ".png" then return nil end
     return table.concat(segs, "/")
 end
 
@@ -78,7 +79,7 @@ local function keyOf(src)
 end
 
 local function warn(entry, id)
-    C.warnOnce("imgfile:" .. entry.what .. ":" .. entry.shownPath .. ":" .. tostring(entry.reason),
+    C.warnOnce("imgfile:" .. entry.key .. ":" .. tostring(entry.reason),
         "image '%s': %s '%s' can't be shown (%s); showing a placeholder", id, entry.what, entry.shownPath, entry.reason)
 end
 
@@ -89,7 +90,7 @@ local function check(entry, src)
         name, w = FT.normCache(src.cache), ":cache"
         if not name then entry.reason = FT.BAD_CACHE return end
     else
-        name, w = FT.normPath(src.file), where()
+        name, w = FT.normPath(src.file, true), where()
         if not name then entry.reason = FT.BAD_PATH return end
         if not w then entry.reason = "your mod folder is unknown" return end
     end
