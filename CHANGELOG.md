@@ -20,7 +20,6 @@ For players: a mod can show its own text in the game's enemy tooltip.
 ### Changed
 
 - `core.fn.intercept`'s value error reads `fn.intercept: value must be a UObject, a tip (fn.enemyTooltip) or nil, got <x>` (was `value must be a UObject or nil`).
-- The `intercept` scenario's tooltip TextBlock kept across the reload is `NucleusFnTip4` (was `NucleusFnTip3`).
 
 ## [Unreleased] - 0.30.0
 

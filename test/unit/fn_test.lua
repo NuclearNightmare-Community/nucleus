@@ -435,5 +435,21 @@ eq(#H.freed, 1, "a second free frees nothing more")
 eq(errOf(tip.free, tip, 1), "fn.free: expected no arguments, got 1", "free(1)")
 eq(errOf(tip.free, 5), "fn.free: expected tip:free() on a tip from fn.enemyTooltip, got 5", "free on a non-tip")
 
+-- a tip dropped without free: its __gc frees its handle
+do
+    local h
+    do
+        local lost = A.enemyTooltip{}
+        A.intercept{ fn = "p", action = "replace", value = lost }
+        h = T(lost).h
+    end
+    ok(h ~= nil and H.live[h] ~= nil, "gc: the dropped tip had a live handle")
+    H.freed = {}
+    collectgarbage("collect"); collectgarbage("collect")
+    local freed = false
+    for _, x in ipairs(H.freed) do if x == h then freed = true end end
+    ok(freed and H.live[h] == nil, "gc: a tip dropped without free frees its handle")
+end
+
 print(string.format("fn_test: %d passed, %d failed", pass, fail))
 if fail > 0 then os.exit(1) end
