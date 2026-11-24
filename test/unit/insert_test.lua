@@ -1016,6 +1016,34 @@ do
     ok(C.els.badins2 == nil, "validate: the refused calls created nothing")
 end
 
+-- ---- CGS story 22 review: a box manager (a game grid) is passed with none of this mod's elements in its box, and a
+-- missing or wrong-class box gets the manager's own WARN instead of the insert pass's
+do
+    local calls = {}
+    local function mgr(nm)
+        return {
+            stash = function() return nil end,
+            arrange = function(_, b) calls[#calls + 1] = "arrange " .. nm .. " " .. tostring(b.__path):match("[^.]+$") end,
+            missing = function(why) calls[#calls + 1] = "missing " .. nm .. " " .. tostring(why.notBox or "none") end,
+        }
+    end
+    for _, nm in ipairs({ "HorizontalBox_9", "HorizontalBox_NOPE", "Image_5" }) do X._setBoxManager(CSH, nm, mgr(nm)) end
+    local s = T.open(190)
+    local w0 = countLogs("WARN")
+    calls = {}
+    X._insertPass(CSH, s, "HorizontalBox_9", "test")
+    ok(#calls == 1 and calls[1] == "arrange HorizontalBox_9 HorizontalBox_9", "managed box with no element of this mod: arranged", table.concat(calls, "; "))
+    calls = {}
+    X._insertPass(CSH, s, "HorizontalBox_NOPE", "test")
+    X._insertPass(CSH, s, "Image_5", "test")
+    ok(#calls == 2 and calls[1] == "missing HorizontalBox_NOPE none" and calls[2] == "missing Image_5 Image",
+        "managed box missing or not a box: the manager's missing (with notBox)", table.concat(calls, "; "))
+    ok(countLogs("WARN") == w0, "managed box missing: no insert-pass WARN of its own", countLogs("WARN") - w0)
+    for _, nm in ipairs({ "HorizontalBox_9", "HorizontalBox_NOPE", "Image_5" }) do X._setBoxManager(CSH, nm, nil) end
+    s:RemoveFromParent()
+    tick()
+end
+
 -- ---- stats and features
 ok(type(X.stats().containerRebuilds) == "number", "stats: containerRebuilds")
 local FE = require("nucleus.features")
