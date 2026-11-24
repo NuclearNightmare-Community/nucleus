@@ -912,7 +912,7 @@ $menuChecks = $started + @(
     "\[$T\] OK KHOVER the band followed the mouse \(hooked true, hovers [1-9]"
     "\[$T\] OK KBEND every window closed"
     # Core story 55: windows pcf and pcb log their expected card WARNs (checked below), so they are left out here.
-    "!\[$T\] WARN (?!window 'pc[fb]': ).*(window key|focus look|focus face|focus highlight|restoring its own|focus window|focus tick|focusing it failed|focused row|keyboard focus|input mode|clicked element|card|re-fit|BACK button|NavHandled|window rows|hover handling|focus chip|list row)"
+    "!\[$T\] WARN (?!window 'pcf': 'pcf\.t\d+' reaches past the card's inner box |window 'pcb': its size \(3840 x 2160\) is larger than the viewport allows; ).*(window key|focus look|focus face|focus highlight|restoring its own|focus window|focus tick|focusing it failed|focused row|keyboard focus|input mode|clicked element|card|re-fit|BACK button|NavHandled|window rows|hover handling|focus chip|list row)"
     # Core story 38 (UI-16): window RO, drag to reorder. The ro-* group (below), then the real mouse (r3 between r5 and
     # r6, the locked barrier, three cancels, auto-scroll) and real keys (Enter held on r6's gear: Down, Down, release;
     # Enter, Down, Escape; Up at the segment top; a hover during a carry; a short Enter).
@@ -992,10 +992,14 @@ $menuChecks += @(
     "!\[$T\] FAIL PCWIN"
     "!\[$T\] WARN .*(tab bar|tab look|tab hook|tab dispatch|tab .* handling|hint bar|hint box|hint swap|hint tick|hint build|backdrop|device|HintBox|committing it before)"
 )
-# Core story 55: the pc-* cases (all of them again at phase "pieces"), the ones that need a window only there.
+# Core story 55: the pc-* cases at the menu scenario's phase "pieces" (PC.cases("pieces") runs the whole group there too,
+# but bad-input already judges the window-free ones in both worlds). Checked here: a sample of window-free ones
+# (tabs-notable, tabs-unknown, tabs-nine, tabs-hud, hints-nowin, size-w, dismiss-close, has: the group ran at the menu)
+# and every case that needs an open window, which only this phase has (tabs-inlist ... hints-back-noclose).
 foreach ($id in 'tabs-notable', 'tabs-unknown', 'tabs-nine', 'tabs-hud', 'hints-nowin', 'size-w', 'dismiss-close', 'has',
-                'tabs-inlist', 'tabs-second-keyed', 'tabs-dis-selected', 'tabs-select-unknown', 'tabs-setbadge-long', 'tabs-setkeys-str', 'open-rb-keyed',
-                'hints-key-z', 'hints-corner', 'hints-nine', 'hints-back-noclose') {
+                'tabs-inlist', 'tabs-second-keyed', 'tabs-dis-selected', 'tabs-select-unknown', 'tabs-setbadge-long', 'tabs-setkeys-str',
+                'tabs-setbadge-four', 'open-rb-keyed', 'hints-key-z', 'hints-gap', 'hints-corner', 'hints-nine', 'open-lb-hiddenkeyed',
+                'hints-back-noclose') {
     $menuChecks += "\[$T\] OK CASE pieces\.pc-$id "
 }
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
@@ -1263,8 +1267,8 @@ foreach ($p in 'menu1', 'match1') {
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'tabs-notable', 'tabs-unknown', 'tabs-nine', 'tabs-dup', 'tabs-seldis', 'tabs-selnone', 'tabs-id', 'tabs-label', 'tabs-badge',
                     'tabs-tabkey', 'tabs-onselect', 'tabs-keys', 'tabs-hud', 'tabs-none-made', 'tabs-select-forged', 'tabs-selected-nil',
-                    'tabs-setkeys-forged', 'tabs-remove-forged', 'hints-notable', 'hints-nowin', 'hints-menu', 'hints-unknown', 'hints-forgedwin',
-                    'hints-set-forged', 'hints-remove-forged', 'device-arg', 'device-ok', 'debugdevice-bad', 'debugdevice-two', 'size-w', 'size-h',
+                    'tabs-setkeys-forged', 'tabs-remove-forged', 'tabs-remove-two', 'tabs-gap', 'hints-notable', 'hints-nowin', 'hints-menu', 'hints-unknown', 'hints-forgedwin',
+                    'hints-set-forged', 'hints-remove-forged', 'hints-remove-two', 'device-arg', 'device-ok', 'debugdevice-bad', 'debugdevice-two', 'size-w', 'size-h',
                     'size-key', 'dismiss-x', 'dismiss-close', 'open-unknown', 'has',
                     'arm-none', 'arm-two', 'arm-str', 'arm-float', 'arm-nil', 'arm-0', 'arm-2^53', 'arm-unknown', 'arm-notsub', 'count-arg', 'count-ok') {
         $badInput += "\[$T\] OK CASE $p\.pc-$([regex]::Escape($id)) "

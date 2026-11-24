@@ -58,6 +58,7 @@ raises(function() T._validTabs({}, P) end, P .. ": tabs has 0 entries, 1 to 8 al
 local nine = {}
 for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
 raises(function() T._validTabs(nine, P) end, P .. ": tabs has 9 entries, 1 to 8 allowed", "tabs: nine")
+raises(function() T._validTabs({ [1] = { id = "a", label = "A" }, [3] = { id = "c", label = "C" } }, P) end, P .. ": tabs must be a sequence (keys 1 to 2 without gaps), tabs[2] is missing", "tabs: a gap")
 raises(function() T._validTabs({ a = 1 }, P) end, P .. ": tabs must be a list (keys 1 to n), got key 'a'", "tabs: a map")
 raises(function() T._validTabs({ "x" }, P) end, P .. ": tabs[1] must be a table { id, label, badge, disabled }, got 'x'", "tabs: a string entry")
 raises(function() T._validTabs({ { id = "a", label = "A" }, { id = "a", label = "B" } }, P) end, P .. ": tabs[2].id 'a' is used twice", "tabs: a duplicate id")
@@ -111,6 +112,7 @@ raises(function() HI._validItems({ { key = "a", label = "A", onClick = 1 } }, H)
 raises(function() HI._validItems({ { key = "a", label = "A", x = 1 } }, H) end, H .. ": unknown key 'x' in items[1] (valid: key, label, onClick)", "hints: an unknown key")
 local nine2 = {}
 for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
+raises(function() HI._validItems({ [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } }, H) end, H .. ": items must be a sequence (keys 1 to 2 without gaps), items[2] is missing", "hints: a gap")
 raises(function() HI._validItems(nine2, H) end, H .. ": items has 9 entries, at most 8", "hints: nine items")
 raises(function() HI._validItems("x", H) end, H .. ": items must be a list of 0 to 8 items", "hints: a string")
 local function names(d, k) return table.concat(HI._glyphNames(d, k), ",") end
@@ -166,6 +168,41 @@ do
     ok(#sel == n0 and T._keyedGame() == nil, "game keys: setKeys(false): no keyed bar, nothing happens")
     el.keys = true; T._gkTick(); counts.n = 8; T._gkTick()
     ok(sel[#sel] == "a:keys", "game keys: keys back on, a fresh baseline, E switches again", sel[#sel])
+    -- a fresh baseline never steps, however high the totals already are; a burst steps at most 8 per direction a tick
+    el.keys = false; T._gkTick(); el.keys = true -- no keyed bar: the baseline is dropped
+    local n1 = #sel
+    counts.p, counts.n = 40, 50; T._gkTick()
+    ok(#sel == n1, "game keys: the first tick after (re)arming is a baseline: totals of 40 / 50 step nothing", #sel - n1)
+    counts.n = 61; T._gkTick()
+    ok(#sel == n1 + 8, "game keys: 11 E presses in one tick step at most 8 times", #sel - n1)
+    -- arming fails (here: the subsystem class isn't found): one WARN however often it is tried, the bar stays click-only
+    counts.armed = "false"
+    local now = 10 ^ 9
+    local micros = C.micros
+    C.micros = function() return now end
+    _G.Nucleus_TabKeysArm = function() return "armed" end
+    local tries0, warn0 = T._S.gameArmTries, #logs
+    T._gkTick(); now = now + 3000000; T._gkTick(); now = now + 3000000; T._gkTick()
+    local warns = 0
+    for i = warn0 + 1, #logs do if logs[i]:find("it stays click-only", 1, true) then warns = warns + 1 end end
+    ok(T._S.gameArmTries == tries0 + 3 and warns == 1 and T._S.gameArmed == false, "game keys: a failed arm is tried again every 2 s, one WARN, not armed",
+        (T._S.gameArmTries - tries0) .. " tries, " .. warns .. " WARN")
+    local n2 = #sel
+    T._gkTick()
+    ok(#sel == n2, "game keys: not armed, no press counted: click-only")
+    C.micros, counts.armed = micros, "true"
+    -- the loop: started while a keyed bar is on a game screen, cancelled by the first tick after the bar is gone
+    local loopFn, cancelled = nil, {}
+    LoopInGameThreadWithDelay = function(_, fn) loopFn = fn return 42 end
+    CancelDelayedAction = function(h) cancelled[#cancelled + 1] = h end
+    T._ensureGameKeys()
+    ok(type(loopFn) == "function", "game keys: the 33 ms loop starts for a keyed bar on createServer")
+    el.removed = true
+    loopFn()
+    ok(cancelled[1] == 42, "game keys: the bar removed, the loop's next tick cancels it", tostring(cancelled[1]))
+    loopFn = nil
+    T._ensureGameKeys()
+    ok(loopFn == nil, "game keys: no bar left: no loop starts again")
     G._poll, C.valid = poll, okV
 end
 

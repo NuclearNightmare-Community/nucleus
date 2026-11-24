@@ -105,7 +105,10 @@ function T._validTabs(v, p)
         if math.type(k) ~= "integer" or k < 1 then C.fail("%s: tabs must be a list (keys 1 to n), got key %s", p, C.describe(k)) end
         n = n + 1
     end
-    if n < 1 or n > T.MAX_TABS or #v ~= n then C.fail("%s: tabs has %d entries, 1 to %d allowed", p, n, T.MAX_TABS) end
+    for i = 1, n do
+        if v[i] == nil then C.fail("%s: tabs must be a sequence (keys 1 to %d without gaps), tabs[%d] is missing", p, n, i) end
+    end
+    if n < 1 or n > T.MAX_TABS then C.fail("%s: tabs has %d entries, 1 to %d allowed", p, n, T.MAX_TABS) end
     local out, seen = {}, {}
     for i = 1, n do
         local t = v[i]
@@ -355,6 +358,15 @@ function T.keyed(host)
         if el.kind == "tabs" and not el.removed and el.keys and el.visible and C.hostOf(el) == host then
             if not el.panel or el.panel.visible then return el end
         end
+    end
+    return nil
+end
+
+-- screen.lua: a bar with keys on of a host, shown or hidden (the scan checkKeys uses), or nil. open{ actions.lb/rb }
+-- is refused against it: a hidden keyed bar shown later would take LB/RB from the actions.
+function T.keyedAny(host)
+    for _, o in ipairs(C.order) do
+        if o.kind == "tabs" and not o.removed and o.keys and C.hostOf(o) == host then return o end
     end
     return nil
 end
@@ -695,7 +707,7 @@ function T.setBadge(h, ...)
     C.enter("tabs.setBadge")
     local el = bar(h, "setBadge")
     local n = 1 + select("#", ...)
-    if n ~= 3 and n ~= 2 then C.fail("%s: expected 3 arguments (handle, id, text), got %d", pre("setBadge"), n) end
+    if n ~= 3 and n ~= 2 then C.fail("%s: expected 2 or 3 arguments (handle, id, text or nil), got %d", pre("setBadge"), n) end
     local id, text = ...
     if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("setBadge"), C.describe(id)) end
     local t = tabOf(el, id)
@@ -741,9 +753,9 @@ end
 
 function T.remove(h, ...)
     C.enter("tabs.remove")
+    argc("remove", 1, 1 + select("#", ...), "handle")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
     local el = bar(h, "remove")
-    argc("remove", 1, 1 + select("#", ...), "handle")
     X._remove(el)
 end
 
