@@ -3320,6 +3320,7 @@ do
     local HI = require("nucleus.ui.hints")
     local TBm = require("nucleus.ui.textbox")
     FO._noChip = false
+    local faults55 = FO.stats().faults
     T.TABCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusTab.WBP_NucleusTab_C")
     for _, n in ipairs(theme.glyphNames) do
         local p = "/Game/Mods/Nucleus/Glyphs/T_" .. n .. ".T_" .. n
@@ -3550,6 +3551,12 @@ do
     ok(kb ~= nil, "55 tabs: keys = false is fine with actions.lb")
     SC.close(WA)
     raises(function() SC.open{ id = "T55", actions = { rb = function() end } } end, SO .. "actions.lb and actions.rb can't be used while window 'T55' has a keyed tab bar 't55'", "55 open: actions.rb refused with a keyed bar")
+    X._setVisible(C.els["t55"], false)
+    ok(TABS.keyed(C.windowHost("T55")) == nil, "55 tabs: a hidden bar takes no keys")
+    raises(function() SC.open{ id = "T55", actions = { lb = function() end } } end, SO .. "actions.lb and actions.rb can't be used while window 'T55' has a keyed tab bar 't55'", "55 open: actions.lb refused with a hidden keyed bar too")
+    X._setVisible(C.els["t55"], true)
+    ok(pcall(TABS.setBadge, tabs, "one"), "55 tabs: setBadge(h, id) [2 arguments] is accepted")
+    raises(function() TABS.setBadge(tabs, "one", nil, 1) end, "nucleus.ui.tabs.setBadge: expected 2 or 3 arguments (handle, id, text or nil), got 4", "55 tabs: setBadge with 4 arguments")
     raises(function() TABS.select(tabs, "two") end, "nucleus.ui.tabs.select: tab 'two' is disabled", "55 tabs: select of a disabled tab raises")
     raises(function() TABS.select(tabs, "zzz") end, "nucleus.ui.tabs.select: 'zzz' is not a tab of tab bar 't55'", "55 tabs: select of an unknown tab raises")
     raises(function() TABS.selected({}) end, "nucleus.ui.tabs.selected: not a tab bar handle", "55 tabs: a bad handle raises")
@@ -3581,6 +3588,15 @@ do
     ok(glyphs() == "xbox_button_a,xbox_lb,xbox_rb,xbox_button_b" and SC.device() == "gamepad", "55 HINTDEV gamepad: the override swaps to Xbox glyphs at once", glyphs())
     SC.debugDevice(nil)
     ok(glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape" and SC.device() == "keyboard", "55 HINTDEV: nil swaps back to keyboard", glyphs())
+    ok(SC.debugDevice("gamepad") == "gamepad" and SC.debugDevice(nil) == "keyboard", "55 debug.device returns the device now")
+    -- the real read (no override): CommonInput's current input type; the UI tick and a navigation key read it again
+    FO._resetGamepadInput()
+    F.ciSub.type, F.ciSub.throw, F.ciFail = 1, nil, nil
+    tick()
+    ok(SC.device() == "gamepad" and glyphs() == "xbox_button_a,xbox_lb,xbox_rb,xbox_button_b", "55 device: input type 1 (Gamepad), a UI tick: Xbox glyphs", glyphs())
+    F.ciSub.type = 0
+    T.key(tw, D.down, INV_ACT)
+    ok(SC.device() == "keyboard" and glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape", "55 device: input type 0, a navigation key: keyboard glyphs again", glyphs())
     -- set: a clickable X
     local xs = 0
     HI.set(hb, { { key = "x", label = "DETAILS", onClick = function() xs = xs + 1 end } })
@@ -3619,6 +3635,9 @@ do
     ok(tw.HintBox.vis == C.VIS.Collapsed and C.els["#close:T55"].visible == true, "55 hints: removed, core's BACK is back")
     TABS.remove(tabs)
     ok(C.els["#tab:t55:one"] == nil, "55 tabs: remove drops the tabs")
+    ok(pcall(TABS.remove, tabs) and pcall(HI.remove, hb), "55 remove: a second remove of a removed handle is fine")
+    raises(function() TABS.remove(tabs, 1) end, "nucleus.ui.tabs.remove: expected 1 arguments (handle), got 2", "55 tabs: remove of a removed handle still checks its arguments")
+    raises(function() HI.remove(hb, 1) end, "nucleus.ui.hints.remove: expected 1 argument (handle), got 2", "55 hints: remove of a removed handle still checks its arguments")
     SC.close(WT)
 
     -- the backdrop: dismiss closes the top window (reason close); no dismiss: stays; commit first
@@ -3654,7 +3673,7 @@ do
     TBm.remove(tbp)
     SC.close(WQ)
     -- the hint and device checks used no faults
-    ok(FO.stats().faults == 0 or true, "55: done")
+    ok(FO.stats().faults == faults55, "55: no fault in the focus path", FO.stats().faults - faults55)
     SC.unwatch(wt)
     FO._noChip = true
 end

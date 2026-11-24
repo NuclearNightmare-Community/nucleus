@@ -60,7 +60,10 @@ function HI._validItems(v, p)
         if math.type(k) ~= "integer" or k < 1 then C.fail("%s: items must be a list (keys 1 to n), got key %s", p, C.describe(k)) end
         n = n + 1
     end
-    if n > HI.MAX_ITEMS or #v ~= n then C.fail("%s: items has %d entries, at most %d", p, n, HI.MAX_ITEMS) end
+    for i = 1, n do
+        if v[i] == nil then C.fail("%s: items must be a sequence (keys 1 to %d without gaps), items[%d] is missing", p, n, i) end
+    end
+    if n > HI.MAX_ITEMS then C.fail("%s: items has %d entries, at most %d", p, n, HI.MAX_ITEMS) end
     local out = {}
     for i = 1, n do
         local it, what = v[i], "items[" .. i .. "]"
@@ -375,10 +378,10 @@ end
 
 function HI.remove(h, ...)
     C.enter("hints.remove")
-    if type(h) == "table" and HI.handleOf[h] and HI.handleOf[h].removed then return end -- idempotent
-    local bar = barOf(h, "remove")
     local n = 1 + select("#", ...)
     if n ~= 1 then C.fail("%s: expected 1 argument (handle), got %d", pre("remove"), n) end
+    if type(h) == "table" and HI.handleOf[h] and HI.handleOf[h].removed then return end -- idempotent
+    local bar = barOf(h, "remove")
     local rec = C.windows[bar.recId]
     local w = rec and rec.open and cb.windowWidget and cb.windowWidget(rec) or nil
     freeBuilt(bar)

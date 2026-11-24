@@ -870,7 +870,7 @@ function SC.open(opts, ...)
     local size = validSize(opts.size, pre) -- core story 55
     local dismiss = validDismiss(opts.dismiss, opts.close, pre)
     if actions and (actions.lb or actions.rb) then
-        local bar = TABS.keyed(C.windowHost(id))
+        local bar = TABS.keyedAny(C.windowHost(id)) -- shown or hidden (a hidden one shown later would take LB/RB)
         if bar then C.fail("%s: actions.lb and actions.rb can't be used while window '%s' has a keyed tab bar '%s' (tabs.setKeys(h, false) first)", pre, id, bar.id) end
     end
     local over = validOver(opts.over, pre) -- core story 46

@@ -805,7 +805,7 @@ function F.checkDevice()
     end
     return d
 end
-function F._setDeviceOverride(v) deviceOverride = v return F.checkDevice() end
+function F._setDeviceOverride(v) deviceOverride = v F.checkDevice() return device() end
 F._deviceOverride = function() return deviceOverride end
 -- Core story 39: the input mode becomes m ("keys" | "mouse"): the last input sets it. A change re-applies the current
 -- element's look of every open window of this state that shows one (chip on or off at once). Returns whether it changed.

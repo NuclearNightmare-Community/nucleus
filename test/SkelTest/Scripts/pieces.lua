@@ -64,6 +64,9 @@ return function(X)
             case(P .. "pc-tabs-selected-nil", "tabs.selected(nil)", f(UI.tabs.selected, nil), E.err(LOW .. ".ui.tabs.selected: expected a tab bar handle, got nil"))
             case(P .. "pc-tabs-setkeys-forged", "tabs.setKeys({}, true)", f(UI.tabs.setKeys, {}, true), E.err(LOW .. ".ui.tabs.setKeys: not a tab bar handle"))
             case(P .. "pc-tabs-remove-forged", "tabs.remove({})", f(UI.tabs.remove, {}), E.err(LOW .. ".ui.tabs.remove: not a tab bar handle"))
+            case(P .. "pc-tabs-remove-two", "tabs.remove({}, 1)", f(UI.tabs.remove, {}, 1), E.err(LOW .. ".ui.tabs.remove: expected 1 arguments (handle), got 2"))
+            case(P .. "pc-tabs-gap", "tabs.create{ tabs = { [1], [3] } }", tabs{ id = "pcx", tabs = { [1] = { id = "a", label = "A" }, [3] = { id = "c", label = "C" } }, selected = "a", onSelect = fn },
+                E.err(TC .. "tabs must be a sequence (keys 1 to 2 without gaps), tabs[2] is missing"))
             case(P .. "pc-hints-notable", "hints.create(5)", f(UI.hints.create, 5), E.err(HC .. "expected a table"))
             case(P .. "pc-hints-nowin", "hints.create{ no place }", f(UI.hints.create, { id = "pch", items = {} }), E.err(HC .. "hints need a window"))
             case(P .. "pc-hints-menu", "hints.create{ place on the menu }", f(UI.hints.create, { id = "pch", place = { host = "menu", corner = "top-left" }, items = {} }), E.err(HC .. "hints need a window"))
@@ -71,6 +74,7 @@ return function(X)
             case(P .. "pc-hints-forgedwin", "hints.create{ screen = {} }", f(UI.hints.create, { id = "pch", place = { screen = {} }, items = {} }), E.err(HC .. "place.screen is not a window handle"))
             case(P .. "pc-hints-set-forged", "hints.set({}, {})", f(UI.hints.set, {}, {}), E.err(LOW .. ".ui.hints.set: not a hint bar handle"))
             case(P .. "pc-hints-remove-forged", "hints.remove(5)", f(UI.hints.remove, 5), E.err(LOW .. ".ui.hints.remove: expected a hint bar handle, got 5"))
+            case(P .. "pc-hints-remove-two", "hints.remove(5, 1)", f(UI.hints.remove, 5, 1), E.err(LOW .. ".ui.hints.remove: expected 1 argument (handle), got 2"))
             case(P .. "pc-device-arg", "device(1)", f(UI.device, 1), E.err(LOW .. ".ui.device: expected 0 arguments, got 1"))
             case(P .. "pc-device-ok", "device()", f(UI.device), E.ret("'gamepad' or 'keyboard'", function(r) return r[1] == "gamepad" or r[1] == "keyboard" end))
             case(P .. "pc-debugdevice-bad", "debug.device('mouse')", f(UI.debug.device, "mouse"), E.err(LOW .. ".ui.debug.device: device must be nil, 'gamepad' or 'keyboard', got 'mouse'"))
@@ -138,20 +142,30 @@ return function(X)
             case(P .. "pc-tabs-select-unknown", "tabs.select(h, 'zz')", f(UI.tabs.select, h, "zz"), E.err(LOW .. ".ui.tabs.select: 'zz' is not a tab of tab bar 'pcbad.t'"))
             case(P .. "pc-tabs-setbadge-long", "tabs.setBadge(h, 'a', 9 bytes)", f(UI.tabs.setBadge, h, "a", "123456789"), E.err(LOW .. ".ui.tabs.setBadge: text is 9 bytes, 0 to 8 allowed"))
             case(P .. "pc-tabs-setkeys-str", "tabs.setKeys(h, 'on')", f(UI.tabs.setKeys, h, "on"), E.err(LOW .. ".ui.tabs.setKeys: on must be a boolean, got 'on'"))
+            case(P .. "pc-tabs-setbadge-four", "tabs.setBadge(h, 'a', nil, 1)", f(UI.tabs.setBadge, h, "a", nil, 1), E.err(LOW .. ".ui.tabs.setBadge: expected 2 or 3 arguments (handle, id, text or nil), got 4"))
             case(P .. "pc-open-rb-keyed", "screen.open{ actions.rb } with a keyed bar", f(UI.screen.open, { id = "pcbad", actions = { rb = fn } }),
                 E.err(SO .. "actions.lb and actions.rb can't be used while window 'pcbad' has a keyed tab bar 'pcbad.t'"))
             case(P .. "pc-hints-key-z", "hints.create{ key = 'z' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "z", label = "Z" } } }),
                 E.err(HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'"))
+            case(P .. "pc-hints-gap", "hints.create{ items = { [1], [3] } }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } } }),
+                E.err(HC .. "items must be a sequence (keys 1 to 2 without gaps), items[2] is missing"))
             case(P .. "pc-hints-corner", "hints.create{ screen + corner }", f(UI.hints.create, { id = "pch", place = { screen = W, corner = "top-left" }, items = {} }), E.err(HC .. "hints need a window"))
             local nine2 = {}
             for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
             case(P .. "pc-hints-nine", "hints.create{ 9 items }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = nine2 }), E.err(HC .. "items has 9 entries, at most 8"))
+            UI.tabs.remove(h)
+            local PN = UI.panel.create{ id = "pcbad.p", place = { screen = W, corner = "top-left" } }
+            local hp = UI.tabs.create{ id = "pcbad.th", place = { panel = PN }, tabs = { { id = "a", label = "A" } }, selected = "a", onSelect = fn }
+            UI.panel.setVisible(PN, false)
+            case(P .. "pc-open-lb-hiddenkeyed", "screen.open{ actions.lb } with a keyed bar in a hidden panel", f(UI.screen.open, { id = "pcbad", actions = { lb = fn } }),
+                E.err(SO .. "actions.lb and actions.rb can't be used while window 'pcbad' has a keyed tab bar 'pcbad.th'"))
+            UI.tabs.remove(hp)
+            UI.panel.remove(PN)
             UI.screen.close(W)
             local WN = UI.screen.open{ id = "pcbadn", close = false }
             case(P .. "pc-hints-back-noclose", "hints.create{ back } on a close = false window", f(UI.hints.create, { id = "pch", place = { screen = WN }, items = {} }),
                 E.err(HC .. "back needs a window opened with close = true"))
             UI.screen.close(WN)
-            UI.tabs.remove(h)
             UI.list.remove(L)
         end)
     end

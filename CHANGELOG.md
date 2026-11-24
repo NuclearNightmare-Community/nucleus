@@ -20,14 +20,14 @@ For players: mod windows can keep a fixed size, show tabs you switch with LB/RB 
   - The glyphs: 14 PNGs from Kenney's Input Prompts 1.5A (`Double` 128x128, Xbox Series and Keyboard & Mouse; CC0 1.0), in `art/glyphs/` with Kenney's `License.txt` and a `README.md` (source, version, zip SHA-256, date), imported as `/Game/Mods/Nucleus/Glyphs/T_<name>` and drawn untinted. Credit: Kenney (www.kenney.nl).
   - `WBP_NucleusScreen`: Card holds `CardBox` (Inner, then `HintBox` with `HintRule`, `HintLeft`, `HintRight`); an `OnMouseButtonDown` override calls `Nucleus_OnBackdrop` for a left press outside the card (`BackdropHandled`).
   - Tests: `test/unit/tabs_test.lua`, `test/unit/screen_size_test.lua`, focus_test's story 55 block; the menu scenario's pieces steps (`FIXSIZE`, `FIXBIG`, `TABKEY`, `TABTYPE`, `TABOFF`, `TABFOCUS`, `HINTDEV`, `HINTBACK`, `DISMISS`, `DISMISSCARD`, `DISMISSCOMMIT`, `NODISMISS`; shots `pc-tabs`, `pc-hints-kb`, `pc-hints-pad`) and the `pc-*` bad-input cases (`test/SkelTest/Scripts/pieces.lua`).
+- The natives `Nucleus_TabKeysArm` and `Nucleus_TabKeysCount` (bad-input cases `pc-arm-*`, `pc-count-*`, off the game thread `off-pc-*`).
+- `build.ps1` passes `-GlyphDir` and refuses a pak without every glyph and `WBP_NucleusTab`.
 
 ### Changed
 
 - `screen.open`'s unknown-key text lists `dismiss` and `size`: `(valid: actions, close, dismiss, id, over, returnTo, size)`.
 - A window's card clips to its bounds (only content larger than the card, which the clamp already warned about, is affected).
-- The natives `Nucleus_TabKeysArm` and `Nucleus_TabKeysCount` are new (bad-input cases `pc-arm-*`, `pc-count-*`, off the game thread `off-pc-*`).
 - A tab bar placed directly on a window is the first focus line (before the lists), so a window that holds one opens with focus on its first enabled tab; a dependent moves it with `core.ui.focus`.
-- `build.ps1` passes `-GlyphDir` and refuses a pak without every glyph and `WBP_NucleusTab`.
 
 ## [Unreleased] - 0.35.0
 
