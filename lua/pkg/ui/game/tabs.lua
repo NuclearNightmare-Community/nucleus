@@ -412,7 +412,12 @@ GT._arrange = arrange
 -- text.lua's insert pass for a managed container (s, box: valid only in this call).
 local function manager(rec)
     return {
-        stash = function() return GT._stashIfAny(rec) end,
+        -- only this open's stash: a closed screen's (not collected yet) still holds that open's row widgets, which
+        -- must never be reused on the new screen (VM, story 21's first screen run)
+        stash = function(s)
+            if not (s and rec.screenPath == C.pathOf(s)) then return nil end
+            return GT._stashIfAny(rec)
+        end,
         arrange = function(s, box)
             local ok, res = pcall(arrange, rec, s, box, false)
             if not ok then C.warnOnce("game tabs arrange " .. rec.id, "game tabs '%s': arranging '%s' failed: %s", rec.id, rec.container, firstLine(res)) end
