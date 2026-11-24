@@ -292,5 +292,37 @@ do
     G._poll, C.valid, X._inHook, T._confirm = poll, okV, inHook, nil
 end
 
+-- Core story 59: a marker row alone (no tab bar) starts the loop from the UI poll; LB/RB presses then do nothing.
+do
+    local C = require("nucleus.ui.common")
+    local G = require("nucleus.ui.game")
+    local X = require("nucleus.ui.text")
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    local okV, inHook, poll = C.valid, X._inHook, G._poll
+    C.valid = function(o) return type(o) == "table" and o.__alive == true end
+    X._inHook = function() return false end
+    G._poll = function(host) if host == "settings" then return nil end return {} end
+    ModRef = { GetSharedVariable = function() return nil end, SetSharedVariable = function() end }
+    FindAllOf = function() return {} end
+    local w = { __alive = true, IsValid = function() return true end, HasFocusedDescendants = function() return false end }
+    C.order[1] = { kind = "row", id = "mo", marker = true, markerOn = true, attached = true, visible = true, removed = false,
+        place = { host = "createServer" }, ref = w, handle = { id = "mo" }, onReset = function() end }
+    local counts = { p = 0, n = 0 }
+    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", "0", "0" end
+    T._GK.loop, T._GK.last, T._GK.pendingReset = nil, nil, nil
+    local started = 0
+    LoopInGameThreadWithDelay = function() started = started + 1 return 44 end
+    T._uiDispatch()
+    ok(started == 1 and T._GK.loop == 44, "59 game keys: the UI poll starts the loop for a marker row alone (no tab bar)", started)
+    local keys0 = T._S.gameKeys
+    T._gkTick() -- the baseline
+    counts.p, counts.n = 3, 5
+    local okT, err = pcall(T._gkTick)
+    ok(okT and T._S.gameKeys == keys0, "59 game keys: no bar: LB/RB presses step nothing and don't raise", okT and (T._S.gameKeys - keys0) or err)
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    T._GK.loop, T._GK.last = nil, nil
+    C.valid, X._inHook, G._poll = okV, inHook, poll
+end
+
 print(string.format("tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
