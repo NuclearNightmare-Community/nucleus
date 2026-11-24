@@ -33,7 +33,6 @@
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
-local P = require(BASE .. ".ui.place")
 local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
 
