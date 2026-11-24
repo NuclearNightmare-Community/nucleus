@@ -1759,12 +1759,6 @@ namespace
 	}
 
 	/**
-	 * Core story 24: core's icons. Each <file>.png in -IconDir (build.ps1 passes art/icons) becomes the texture
-	 * /Game/Mods/<Core>/Icons/T_<Key in CamelCase>: UserInterface2D (TC_EditorIcon, uncompressed RGBA), no mips, the UI
-	 * texture group, never streamed, sRGB. The PNGs must be 128x128 (white on transparent; Lua tints them). A missing or
-	 * unreadable PNG fails the build: the pak would otherwise ship without an icon the Lua names.
-	 */
-	/**
 	 * Core story 55: one 128x128 PNG imported as a UI texture (as an icon). Returns false (logged) on any failure.
 	 */
 	bool ImportPng(const FString& File, const FString& LongName, const TCHAR* What)
@@ -1826,6 +1820,12 @@ namespace
 		return true;
 	}
 
+	/**
+	 * Core story 24: core's icons. Each <file>.png in -IconDir (build.ps1 passes art/icons) becomes the texture
+	 * /Game/Mods/<Core>/Icons/T_<Key in CamelCase>: UserInterface2D (TC_EditorIcon, uncompressed RGBA), no mips, the UI
+	 * texture group, never streamed, sRGB. The PNGs must be 128x128 (white on transparent; Lua tints them). A missing or
+	 * unreadable PNG fails the build: the pak would otherwise ship without an icon the Lua names.
+	 */
 	bool BuildIcons(const FString& Dir, const FString& IconDir)
 	{
 		struct FIcon { const TCHAR* File; const TCHAR* Asset; };
