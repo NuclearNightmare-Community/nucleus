@@ -203,6 +203,30 @@ for _ = 1, 10 do res = GR._arrange(rec, s1, box) end
 ok(res == "kept" and GR._S.builds == builds and gridOfBox(box) == gridBefore, "reopen x10 on the same screen: kept, no rebuild", res)
 ok(#box.kids == 1 and #rowNames(box) == 2, "reopen: still one grid, 2 rows, no duplicates")
 
+-- Slate makes a moved row box again without its rule (a game tab switch): the kept pass and the tabs' moved hook set
+-- it again (VM, story 22: Right on row 1 left the grid after a tab switch)
+do
+    local gr = gridOfBox(box)
+    for _, row in ipairs(gr.kids) do row.nav = {} end
+    res = GR._arrange(rec, s1, box)
+    ok(res == "kept" and gr.kids[1].nav[0] == 3 and gr.kids[1].nav[1] == 3 and gr.kids[2].nav[0] == 3 and gr.kids[2].nav[1] == 3,
+        "kept pass: Left and Right Stop set again on every row", res)
+    for _, row in ipairs(gr.kids) do row.nav = {} end
+    local hooked = false
+    for _, f in ipairs(X._movedHooks) do if f == GR._afterMove then hooked = true end end
+    ok(hooked, "the grid's after-move hook is in the text module's moved hooks")
+    GR._recs[rec.id] = rec
+    for _, f in ipairs(X._movedHooks) do f(HOST) end
+    ok(gr.kids[1].nav[0] == 3 and gr.kids[2].nav[1] == 3, "after a tab move: Left and Right Stop set again on every row")
+    for _, row in ipairs(gr.kids) do row.nav = {} end
+    for _, f in ipairs(X._movedHooks) do f("otherHost") end
+    ok(next(gr.kids[1].nav) == nil, "after a move on another host: nothing set")
+    GR._recs[rec.id] = nil
+    local navOnCard = false
+    for _, c in ipairs(cs) do if next(c.nav) then navOnCard = true end end
+    ok(not navOnCard, "the rules again: still none on a game card")
+end
+
 -- the insert pass's manager: the rows and frames scanned for this mod's widgets
 do
     local m = GR._manager(rec)
