@@ -2373,7 +2373,7 @@ local function insertBox(host, s, name, box, els, reason)
     local mgr = X._boxManagers[host .. "|" .. name]
     if mgr then
         -- Core story 60: this mod's widgets waiting in the stash are reused, not made again.
-        local stash = mgr.stash()
+        local stash = mgr.stash(s)
         if stash then
             local okT, byT, orphT = pcall(scan, stash, belongs)
             if okT then
