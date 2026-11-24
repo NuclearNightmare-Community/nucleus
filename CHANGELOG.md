@@ -17,7 +17,8 @@ with the D-pad moving along and between the rows.
     the box's game children (in the game's order) and then those elements (in creation order) into `rows` rows of
     `ceil(n / rows)` items inside one VerticalBox, the box's first child. This mod's elements sit in a frame the size
     of the first game child (128 x 128 for an enemy card). Each row stops Left and Right at its ends (a navigation rule
-    on core's own row box); Up and Down are Slate's own. A pass that finds the grid as wanted (a reopen) changes
+    on core's own row box, set again after every pass and every game tab switch, since Slate makes a moved row box
+    again without it); Up and Down are Slate's own. A pass that finds the grid as wanted (a reopen) changes
     nothing. Core never writes a game child's `Visibility` or `IsEnabled`; the boxes are held by a weak handle per open.
     With fewer than 2 items, a box of another class or a missing box, the box is left as it is (one WARN per
     container). `remove` puts every game child back in the game's order with its slot values. One grid per container

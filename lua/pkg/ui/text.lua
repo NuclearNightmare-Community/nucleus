@@ -2359,6 +2359,9 @@ end
 -- bar's stash, and then hands the order to the bar (the selected tab's rows only), instead of the anchors.
 X._boxManagers = {} -- a field, not a local: this chunk is at Lua's 200-locals limit
 function X._setBoxManager(host, name, m) X._boxManagers[host .. "|" .. name] = m end
+-- CGS story 22: functions(host) run after a game tab bar moved rows of host's screen (ui/game/grid.lua sets its rows'
+-- navigation rules again: Slate makes a moved widget's children again).
+X._movedHooks = {}
 
 -- One box: attach its elements (els, creation order), then put the box in the wanted order (one rebuild at most).
 -- Returns the number attached.

@@ -407,6 +407,11 @@ local function arrange(rec, s, box, scrollTop)
     for _, e in ipairs(ws) do
         if e.el then X._afterInsert(e.el, e.w, s) end
     end
+    -- CGS story 22: a game grid inside a moved row sets its rows' rules again (their Slate widgets are new)
+    for _, f in ipairs(X._movedHooks) do
+        local okH, errH = pcall(f, rec.host)
+        if not okH then C.warnOnce("game tabs moved hook " .. rec.id, "game tabs '%s': a hook after the move failed: %s", rec.id, firstLine(errH)) end
+    end
     if scrollTop then
         local okP, par = pcall(function() return box:GetParent() end)
         if okP and C.valid(par) and classNameOf(par) == "ScrollBox" then pcall(function() C.count(); par:ScrollToStart() end) end

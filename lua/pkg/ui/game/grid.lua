@@ -20,6 +20,8 @@
 --
 -- Focus: each row has the navigation rule Stop for Left and Right (set on core's own row boxes, never on a game
 -- widget), so Left on a row's first item and Right on its last keep focus where it is; Up and Down are Slate's own.
+-- The rule is set again after every pass and after every game tab switch (Slate makes a moved row box again, without
+-- it).
 -- Core never writes a game child's Visibility or IsEnabled and never changes a game handler. The boxes live in the
 -- screen's WidgetTree and are held by a weak handle per open (no StaticFindObject per open). With fewer than 2 items,
 -- a container that isn't a HorizontalBox, or a container missing on the open screen, the box is left as it is (this
@@ -45,7 +47,7 @@ local recs = {}     -- id -> rec
 local byBox = {}    -- host .. "|" .. container -> rec
 GR.handleOf = setmetatable({}, { __mode = "k" })
 local seq = 0
-local S = { arranges = 0, builds = 0, skips = 0, restores = 0, few = 0, missing = 0 }
+local S = { arranges = 0, builds = 0, skips = 0, restores = 0, few = 0, missing = 0, rules = 0 }
 
 local function pre(fn) return C.UI .. ".game.grid." .. fn end
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -326,6 +328,30 @@ local function plain(rec, s, box, mine)
     end
 end
 
+-- Left / Right stop at the row's ends. UMG applies a navigation rule to the row's Slate widget only when it is set
+-- (BuildNavigation) or when the owning UserWidget is rebuilt; a row box made again by Slate (an ancestor taken out of
+-- the tree and put back: a game tab switch moves Overlay_738) loses it, so it is set again after every such move
+-- (VM, story 22: Right on row 1 left the grid after a tab switch).
+local function rowRules(hb)
+    pcall(function() C.count(); hb:SetNavigationRuleBase(NAV_LEFT, NAV_STOP) end)
+    pcall(function() C.count(); hb:SetNavigationRuleBase(NAV_RIGHT, NAV_STOP) end)
+end
+
+-- The rules on every row of rec's grid on this open (after a pass that kept it, or a move of an ancestor).
+local function applyRules(rec)
+    if rec.removed or not rec.gridRef then return 0 end
+    local okD, g = pcall(C.deref, rec.gridRef)
+    if not (okD and g) then return 0 end
+    local n = 0
+    for _, row in ipairs(children(g)) do
+        rowRules(row)
+        n = n + 1
+    end
+    S.rules = S.rules + 1
+    return n
+end
+GR._applyRules = applyRules
+
 local function build(rec, s, box, grid, items, split, others)
     S.builds = S.builds + 1
     local fr = frameSize(rec, items)
@@ -371,10 +397,7 @@ local function build(rec, s, box, grid, items, split, others)
     rec.gridRef = C.ref(vb)
     for _, c in ipairs(others) do pcall(function() C.count(); box:AddChild(c) end) end
     -- after the grid joined the live box (its Slate widgets exist): Left / Right stop at a row's ends
-    for _, hb in ipairs(hbs) do
-        pcall(function() C.count(); hb:SetNavigationRuleBase(NAV_LEFT, NAV_STOP) end)
-        pcall(function() C.count(); hb:SetNavigationRuleBase(NAV_RIGHT, NAV_STOP) end)
-    end
+    for _, hb in ipairs(hbs) do rowRules(hb) end
     rec.dirty = false
 end
 
@@ -409,6 +432,7 @@ local function arrange(rec, s, box)
     local split = GR._split(#items, rec.rows)
     if asWanted(rec, box, grid, rows, items, split, others) then
         S.skips = S.skips + 1
+        applyRules(rec)
         for _, it in ipairs(items) do if it.el then X._afterInsert(it.el, it.w, s) end end
         return "kept"
     end
@@ -453,6 +477,19 @@ local function manager(rec)
     }
 end
 GR._manager = manager
+
+-- ui/game/tabs.lua, after it moved rows of host's screen (a switch, an open): every grid of that host sets its rows'
+-- rules again (the moved rows' Slate widgets are new).
+local function afterMove(host)
+    for _, rec in pairs(recs) do
+        if rec.host == host and not rec.removed then
+            local ok, err = pcall(applyRules, rec)
+            if not ok then C.warnOnce("game grid rules " .. rec.id, "game grid '%s': setting the rows' Left / Right rules failed: %s", rec.id, firstLine(err)) end
+        end
+    end
+end
+GR._afterMove = afterMove
+X._movedHooks[#X._movedHooks + 1] = afterMove
 
 -- ---------------------------------------------------------------- public
 
