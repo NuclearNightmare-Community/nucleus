@@ -13,7 +13,8 @@
 -- name (a string) or the handle of one of this mod's elements placed in that container; groups.none lists the game
 -- children kept out of every tab. An entry is listed once over all groups. fallback (default: the first tab) is the tab
 -- that shows a game child named in no group (at its end, one WARN per name per Lua state) and an element of the
--- container in no group. selected is the tab shown at every open; onSelect(id, how) runs after a switch the player made
+-- container in no group. selected is the tab shown at every open and whenever the bar is drawn again on the same screen (its panel
+-- reopened: CONFIGURE after CONFIRM; seen by the 33 ms key tick, so with keys on), without onSelect; onSelect(id, how) runs after a switch the player made
 -- ("click", "keys"), through C.callDependent.
 --
 -- Core places the bar (a core 55 tab bar, its own element) first in the container. At every open and every switch the
@@ -233,7 +234,7 @@ local function stashOf(rec, s)
     if not cls then return nil end
     stashSeq = stashSeq + 1
     C.count()
-    local st = StaticConstructObject(cls, s.WidgetTree, FName(C.NAME .. "TabStash_" .. stashSeq))
+    local st = StaticConstructObject(cls, s.WidgetTree, FName(C.NAME .. "TabStash_" .. tostring(C.modTag) .. "_" .. stashSeq))
     if not C.valid(st) then return nil end
     C.count(); st:SetVisibility(C.VIS.Collapsed) -- before it joins: never drawn, never hit
     C.count(); canvas:AddChildToCanvas(st)
@@ -441,6 +442,23 @@ local function switchNow(rec)
 end
 GT._switchNow = switchNow
 
+-- Pure: the bar's drawn state now (drawn: boolean) after rec.drawn; true when it went from not drawn to drawn (the
+-- panel opened again on the same screen: CONFIGURE after CONFIRM). Updates rec.drawn.
+function GT._drawnStep(rec, drawn)
+    local was = rec.drawn
+    rec.drawn = drawn == true
+    return rec.drawn and was == false
+end
+
+-- ui/tabs.lua's key tick (every 33 ms while the bar is keyed): the panel opened again: the bar back on `selected`
+-- (no onSelect) and the box switched, the scroll at the top (the user's decision: CONFIGURE opens on MATCH every time).
+local function onDrawn(rec, drawn)
+    if rec.removed or not GT._drawnStep(rec, drawn) then return end
+    if rec.bar and not rec.bar.removed then T._choose(rec.bar, rec.initial, "api", false) end
+    switchNow(rec)
+end
+GT._onDrawn = onDrawn
+
 -- ---------------------------------------------------------------- public
 
 local function newHandle(id)
@@ -540,6 +558,7 @@ function GT.create(opts, ...)
     end
     rec.bar = C.handleOf[bh]
     rec.bar.gameTabs = rec -- tabs.lua: the drawn check and the focus poll for a bar on a game screen
+    rec.onDrawn = function(drawn) onDrawn(rec, drawn) end
     if not rec.handle then
         rec.handle = newHandle(id)
         GT.handleOf[rec.handle] = rec

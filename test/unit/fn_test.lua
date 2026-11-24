@@ -426,6 +426,20 @@ ok(txt(p4, "Name") == "N" and txt(p4, "Description") == "T" and p4.Diffculty == 
 local p5 = {}
 local okNs, errNs = pcall(F._deps.fill, p5, { name = "N", threat = 1, status = nil, text = "T" })
 ok(okNs and p5.Status == nil and txt(p5, "Name") == "N", "fill without a status: no Status written, no raise", errNs)
+-- the line that can't be set: one WARN per Lua state, worded for hiding or for showing it again
+do
+    local warns = {}
+    F.bind({ log = { warn = function(fmt, ...) warns[#warns + 1] = string.format(fmt, ...) end } })
+    F._statusWarned = nil
+    F._deps.fill({}, { name = "N", threat = 1, status = true, text = "T" })
+    F._deps.fill({}, { name = "N", threat = 1, status = nil, text = "T" })
+    ok(#warns == 1 and warns[1]:find("could not be shown again", 1, true) ~= nil, "a boolean status whose line can't be shown: one WARN (shown again)", warns[1])
+    F._statusWarned = nil
+    F._deps.fill({}, { name = "N", threat = 1, status = nil, text = "T" })
+    ok(#warns == 2 and warns[2]:find("could not be hidden", 1, true) ~= nil, "no status, the line can't be hidden: the WARN says hidden", warns[2])
+    F.bind(nil)
+    F._statusWarned = nil
+end
 KSLS.fail = false
 
 -- free: a freed tip is refused as a value and by set; a second free does nothing; its handle is freed

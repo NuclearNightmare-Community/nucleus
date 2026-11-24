@@ -20,7 +20,7 @@ a click or LB / RB, with key hints under them.
     root canvas (so core's own row widgets live on). Core never writes a game row's `Visibility` or `IsEnabled`; slot
     values and the game pickers' indices are kept across moves; the scroll box goes to the top at every switch; a
     switch reads weak handles only. A game child in no group goes to the end of `fallback` (one WARN per name);
-    `groups.none` keeps children out of every tab. The selection is `selected` at every open. Errors read
+    `groups.none` keeps children out of every tab. The selection is `selected` at every open and whenever the bar is drawn again (its panel reopened, keys on), without `onSelect`. Errors read
     `nucleus.ui.game.tabs.<fn>: `; a container that isn't a VerticalBox raises when the screen's class is loaded.
   - Game-screen keys for that bar: LB/RB and Q/E with wrap through story 55's native preprocessor, dropped while a text
     box types, a core window is open, the bar isn't drawn (its panel closed) or `setKeys(h, false)`; the tabs are Slate

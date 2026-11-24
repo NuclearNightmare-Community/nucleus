@@ -137,7 +137,8 @@ F._deps.fill = function(panel, d)
         local st = panel.Status
         if st ~= want then error(string.format("Status did not take (%s written, %s read back)", tostring(want), tostring(st)), 0) end
     end
-    -- Not fatal: a panel without that line still shows the rest (one WARN per Lua state; the watch list names it).
+    -- Not fatal: a panel without that line still shows the rest (one WARN per Lua state, hiding or showing; the watch
+    -- list names it).
     local okV, errV = pcall(function()
         local lbl = panel.CostLabel_7
         local okP, line = pcall(function() return lbl:GetParent() end)
@@ -145,7 +146,7 @@ F._deps.fill = function(panel, d)
         if not isLive(target) then error("the STATUS line (CostLabel_7) is missing", 0) end
         target:SetVisibility(want == nil and 1 or 0) -- ESlateVisibility Collapsed / Visible
     end)
-    if not okV and want == nil and F._onStatusFail then F._onStatusFail(errV) end
+    if not okV and F._onStatusFail then F._onStatusFail(errV, want == nil) end
 end
 
 local S = {
@@ -164,11 +165,13 @@ local function native(suffix)
 end
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
--- Core story 60: a STATUS line that could not be hidden (fill above): one WARN per Lua state.
-F._onStatusFail = function(err)
+-- Core story 60: a STATUS line that could not be hidden or shown again (fill above): one WARN per Lua state.
+F._onStatusFail = function(err, hide)
     if F._statusWarned then return end
     F._statusWarned = true
-    if S.log then S.log.warn("fn.enemyTooltip: the STATUS line could not be hidden (%s); it shows the game's status", firstLine(err)) end
+    if not S.log then return end
+    if hide then S.log.warn("fn.enemyTooltip: the STATUS line could not be hidden (%s); it shows the game's status", firstLine(err))
+    else S.log.warn("fn.enemyTooltip: the STATUS line could not be shown again (%s); the tip's status may not show", firstLine(err)) end
 end
 
 local function describe(v)
