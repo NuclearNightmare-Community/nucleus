@@ -186,6 +186,18 @@ function GT._plan(rec, names, els, selectedId)
     return want, unknown, loose
 end
 
+-- One WARN per unknown game child name per Lua state (host, container and name), naming it and the fallback tab.
+function GT._warnUnknown(rec, unknown)
+    for _, n in ipairs(unknown) do
+        local k = rec.host .. "|" .. rec.container .. "|" .. n
+        if not warnedName[k] then
+            warnedName[k] = true
+            S.unknown = S.unknown + 1
+            C.log.warn("game tabs '%s': %s's '%s' has a child '%s' in no group; it shows at the end of tab '%s'", rec.id, rec.host, rec.container, n, rec.fallback)
+        end
+    end
+end
+
 -- ---------------------------------------------------------------- the box (game thread)
 
 local function nameOf(w)
@@ -316,14 +328,7 @@ local function arrange(rec, s, box, scrollTop)
     end
     local want, unknown, loose = GT._plan(rec, names, els, rec.bar.selected)
     rec.extraNames, rec.extraEls = unknown, loose
-    for _, n in ipairs(unknown) do
-        local k = rec.host .. "|" .. rec.container .. "|" .. n
-        if not warnedName[k] then
-            warnedName[k] = true
-            S.unknown = S.unknown + 1
-            C.log.warn("game tabs '%s': %s's '%s' has a child '%s' in no group; it shows at the end of tab '%s'", rec.id, rec.host, rec.container, n, rec.fallback)
-        end
-    end
+    GT._warnUnknown(rec, unknown)
     local ws = {}
     for _, key in ipairs(want) do
         if key == "bar" then ws[#ws + 1] = { w = barW, key = key }

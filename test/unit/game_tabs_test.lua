@@ -100,6 +100,18 @@ want = GT._plan(rec, names, { elKnob, elOther }, "world")
 ok(table.concat(want, ",") == "bar", "plan WORLD: an empty group holds the bar only")
 want = GT._plan({ groups = g, fallback = "world" }, names, { elKnob, elOther }, "world")
 ok(table.concat(want, ",") == "bar,g:Overlay_99", "plan: the fallback tab takes the unknown child at its end", table.concat(want, ","))
+-- the unknown child's WARN: one per name per Lua state, naming the child and the fallback tab
+do
+    local warns = {}
+    local was = C.log.warn
+    C.log.warn = function(fmt, ...) warns[#warns + 1] = string.format(fmt, ...) end
+    local wr = { id = "tabs", host = HOST, container = BOX, fallback = "match" }
+    GT._warnUnknown(wr, { "Overlay_99" })
+    GT._warnUnknown(wr, { "Overlay_99" })
+    C.log.warn = was
+    ok(#warns == 1 and warns[1] == "game tabs 'tabs': createServer's 'VerticalBox_202' has a child 'Overlay_99' in no group; it shows at the end of tab 'match'",
+        "warnUnknown: one WARN naming the child and the fallback tab, not repeated", warns[1])
+end
 -- the entries a tab shows (the fallback's extras from the last arrange)
 local r2 = { groups = g, fallback = "match", extraNames = { "Overlay_99" }, extraEls = { elLoose } }
 ok(#GT._entriesOf(r2, "match") == 4 and #GT._entriesOf(r2, "enemies") == 3, "entriesOf: the fallback tab's extras")
