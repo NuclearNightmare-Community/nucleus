@@ -2354,6 +2354,12 @@ local function idsOf(els)
     return table.concat(ids, ", ")
 end
 
+-- Core story 60 (ui.game.tabs): a container a game tab bar manages (host .. "|" .. name -> { stash(), arrange(s, box) },
+-- set by ui/game/tabs.lua). Its insert pass attaches the elements as usual, also reusing their widgets waiting in the
+-- bar's stash, and then hands the order to the bar (the selected tab's rows only), instead of the anchors.
+X._boxManagers = {} -- a field, not a local: this chunk is at Lua's 200-locals limit
+function X._setBoxManager(host, name, m) X._boxManagers[host .. "|" .. name] = m end
+
 -- One box: attach its elements (els, creation order), then put the box in the wanted order (one rebuild at most).
 -- Returns the number attached.
 local function insertBox(host, s, name, box, els, reason)
@@ -2363,6 +2369,21 @@ local function insertBox(host, s, name, box, els, reason)
         for _, o in ipairs(orphans) do removeWidget(o.w) end
     else
         byId = {}
+    end
+    local mgr = X._boxManagers[host .. "|" .. name]
+    if mgr then
+        -- Core story 60: this mod's widgets waiting in the stash are reused, not made again.
+        local stash = mgr.stash()
+        if stash then
+            local okT, byT, orphT = pcall(scan, stash, belongs)
+            if okT then
+                for id, list in pairs(byT) do
+                    byId[id] = byId[id] or {}
+                    for _, w in ipairs(list) do table.insert(byId[id], w) end
+                end
+                for _, o in ipairs(orphT) do removeWidget(o.w) end
+            end
+        end
     end
     local items, ws, done = {}, {}, {}
     for _, el in ipairs(els) do
@@ -2376,6 +2397,10 @@ local function insertBox(host, s, name, box, els, reason)
             el.attached = false
             if not ok then C.warnOnce("attach:" .. el.id, "attach %s: %s", el.id, firstLineOf(res)) end
         end
+    end
+    if mgr then
+        mgr.arrange(s, box)
+        return #done
     end
     -- The box as it is: our widgets, then the game's children (units: a game child and the other mods' core widgets
     -- after it; those before the first game child lead).
@@ -2498,6 +2523,27 @@ local function insertPass(host, s, only, reason)
     return n
 end
 X._insertPass = insertPass
+
+-- Core story 60 (ui/game/tabs.lua): the pieces of the insert pass a game tab bar uses.
+X._saveSlot, X._restoreSlot, X._pickersOf, X._restorePickers, X._coreTagOf = saveSlot, restoreSlot, pickersOf, restorePickers, coreTagOf
+-- The element of this mod a core tag names, or nil (another mod's, or none).
+function X._elOfTag(tag)
+    local mine = TAG_PREFIX .. C.modTag .. ":"
+    if type(tag) ~= "string" or tag:sub(1, #mine) ~= mine then return nil end
+    return C.els[tag:sub(#mine + 1)]
+end
+-- The named box of the open screen s (a weak handle kept per open; no walk after the first), or nil.
+function X._gameBox(host, s, name)
+    local boxes = boxesOf(host, s, { name })
+    return boxes[name]
+end
+-- An element just put into its game box: the like row's slot values and its visibility (as the insert pass does).
+function X._afterInsert(el, w, s)
+    if el.like then likeRowSlot(el, w, s) end
+    el.appliedVis = nil
+    local ok, err = pcall(P.applyVisibility, el, w)
+    if not ok then C.warnOnce("vis:" .. el.id, "%s '%s': SetVisibility failed: %s", el.kind, el.id, firstLineOf(err)) end
+end
 
 -- create / place while a game screen is open: the containers to pass on the host's next poll tick (host -> { list, set }).
 local insertQueue = {}

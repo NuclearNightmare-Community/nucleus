@@ -110,7 +110,9 @@ local want = {
     "catalog.icon", -- Mod Manager v2 story 12 (0.33.0)
     "clock", "deref",
     -- core story 43 (0.18.0): core.fn, a module, its entry point hand-named
-    "fn", "fn.enemyTooltip", "fn.intercept", -- fn.enemyTooltip: core story 48 (0.31.0)
+    "fn", "fn.enemyTooltip",
+    "fn.enemyTooltip.optionalStatus", -- core story 60 (0.38.0)
+    "fn.intercept", -- fn.enemyTooltip: core story 48 (0.31.0)
     "free",
     -- core story 44 (0.22.0): core.input, a module, its entry point hand-named
     "input", "input.control",
@@ -137,8 +139,12 @@ local want = {
     "ui.focus", -- Mod Manager v2 story 9 (0.28.0): core.ui.focus, by the rule
     -- core story 31 (0.13.0): the game screens as hosts (ui.game by the rule, its first host hand-named)
     "ui.game", "ui.game.createServer",
+    -- core story 60 (0.38.0): ui.game.tabs (a module) makes ui.game a namespace: its functions and ui.game.tabs by the
+    -- rule; ui.game.keys hand-named
+    "ui.game.isOpen", "ui.game.keys", "ui.game.tabs", "ui.game.unwatch", "ui.game.watch",
     "ui.gap.compact",
     "ui.hints", -- core story 55: a module, by the rule
+    "ui.hints.game", -- core story 60
     "ui.hud",
     "ui.image", "ui.image.create", "ui.image.file", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
     "ui.image.status", -- core story 50 (0.33.0): ui.image.file, ui.image.status
@@ -179,7 +185,7 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.37.0 feature list (story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.38.0 feature list (story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
 -- Core story 59: a 0.36.0 core's list answers false for its three names; this one true.
 do
     local new = { ["ui.notice"] = true, ["ui.row.marker"] = true, ["ui.tabs.reset"] = true }

@@ -47,7 +47,9 @@ local uiOk, uiErr = pcall(function()
              -- core story 55 (core 0.36.0): tab bars and key-hint bars
              tabs = require(BASE .. ".ui.tabs"), hints = require(BASE .. ".ui.hints"),
              -- core story 59 (core 0.37.0): the notice bar
-             notice = require(BASE .. ".ui.notice") }
+             notice = require(BASE .. ".ui.notice"),
+             -- core story 60 (core 0.38.0): a tab bar over a game screen's own rows (core.ui.game.tabs)
+             ["game.tabs"] = require(BASE .. ".ui.game.tabs") }
 end)
 
 local NAME, LOWER = V.name, V.name:lower()

@@ -389,6 +389,9 @@ Step 'lua' {
     # UI helpers: Scripts/<lowercase name>/ui/*.lua, required as <lowercase name>.ui.<module>
     New-Item -ItemType Directory -Force (Join-Path $pkg 'ui') | Out-Null
     Copy-Item (Join-Path $here 'lua\pkg\ui\*.lua') (Join-Path $pkg 'ui')
+    # Core story 60: Scripts/<lowercase name>/ui/game/*.lua (core.ui.game.tabs), required as <lowercase name>.ui.game.tabs
+    New-Item -ItemType Directory -Force (Join-Path $pkg 'ui\game') | Out-Null
+    Copy-Item (Join-Path $here 'lua\pkg\ui\game\*.lua') (Join-Path $pkg 'ui\game')
     # The map service: Scripts/<lowercase name>/map/*.lua, required as <lowercase name>.map.<module>
     New-Item -ItemType Directory -Force (Join-Path $pkg 'map') | Out-Null
     Copy-Item (Join-Path $here 'lua\pkg\map\*.lua') (Join-Path $pkg 'map')
@@ -404,7 +407,7 @@ Step 'lua' {
     # dependent's API and the shared checks, comes with lua/pkg/*.lua above).
     New-Item -ItemType Directory -Force (Join-Path $pkg 'input') | Out-Null
     Copy-Item (Join-Path $here 'lua\pkg\input\*.lua') (Join-Path $pkg 'input')
-    foreach ($f in 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
+    foreach ($f in 'ui\game\tabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
                 'net\presence.lua', 'net\players.lua') {
         if (-not (Test-Path (Join-Path $pkg $f))) { throw "lua step: $f was not staged" }
     }
