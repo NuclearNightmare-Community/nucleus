@@ -45,7 +45,8 @@ namespace core_native::tabkeys
         constexpr int k_slots = 12;
         // Slots past IInputProcessor's 12 copied as they are (no check, never called by core): UE 5.6's
         // FCommonInputPreprocessor declares no virtual of its own, but a game subclass (MakeInputProcessor is virtual)
-        // could, and its calls through the object must not land past core's table. A read that faults ends the copy.
+        // could: up to 20 such slots still reach the game's code (a subclass with more would call past core's table).
+        // A read that faults ends the copy.
         constexpr int k_extra = 20;
         constexpr size_t k_key_name = 40;
         constexpr size_t k_repeat = 10;

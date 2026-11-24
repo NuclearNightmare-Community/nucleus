@@ -17,7 +17,7 @@
 //       and nothing is changed (a game patch that moves the member makes the keys stay in-window only).
 //   <Core>_TabKeysCount() -> prev, next, armed, seen (four strings: two counts, "true" | "false", a count)
 //       the total first presses seen since the DLL loaded (prev: Q or LB; next: E or RB), whether it is armed, and how
-//       many key presses the preprocessor saw in all (a diagnostic: it runs). Each
+//       many first presses of any key the preprocessor saw (repeats aren't counted; a diagnostic: it runs). Each
 //       Lua state keeps its own last totals (no reset, so dependents never take each other's presses). Touches no
 //       UObject: any thread.
 // Lua decides what a press does (a keyed bar on an open createServer, no text box typing, no Settings overlay, no

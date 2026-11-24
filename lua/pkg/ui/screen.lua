@@ -497,9 +497,7 @@ local function refit(rec, prepass)
         end
         if (W > cw + 0.5 or H > ch + 0.5) and not rec.clipWarned then
             rec.clipWarned = true
-            local ids = {}
-            for i, it in ipairs(items) do ids[i] = it end
-            local over = SC._overflowing(ids, theme.window.stackGap, cw, ch)
+            local over = SC._overflowing(items, theme.window.stackGap, cw, ch)
             C.log.warn("window '%s': '%s' reaches past the card's inner box (%.0f x %.0f; the content needs %.0f x %.0f); what lies outside is clipped",
                 rec.id, over and over.id or "?", cw, ch, W, H)
         end
