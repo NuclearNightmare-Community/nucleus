@@ -14,6 +14,8 @@ local deprecate = require(BASE .. ".deprecate")
 local setOk, settingsm = pcall(require, BASE .. ".settings.client")
 -- core.net (core story 22). The same: a failure here costs core.net, not connect.
 local netOk, netm = pcall(require, BASE .. ".net.client")
+-- lobby sync story 1: the scope rule for net-mod's ";<scope>" (net/hostmods.lua checkScope)
+local hmOk, hmm = pcall(require, BASE .. ".net.hostmods")
 -- core.fn (core story 43). The same: a failure here costs core.fn, not connect.
 local fnOk, fnm = pcall(require, BASE .. ".fn")
 -- core.restart (core story 45, Mod Manager story 8). The same: a failure here costs core.restart, not connect.
@@ -127,7 +129,6 @@ end
 -- OnUnload already set, so the entry leaves with the mod. Lobby sync story 1: the payload ends in ";<scope>" when the
 -- mod.json scope is client, host, host-plus or both (a host lists its both and host-plus mods for clients); any other
 -- scope gets a note and none is sent. Internal; a seam for the unit tests.
-local PRESENCE_SCOPES = { client = true, host = true, ["host-plus"] = true, both = true }
 function C._registerPresence(man, why, log)
     if not man then
         log.info("%s.net presence: this mod is not reported to the host (%s)", NAME, tostring(why))
@@ -136,7 +137,7 @@ function C._registerPresence(man, why, log)
     for _, note in ipairs(man.notes or {}) do log.warn("%s.net presence: %s", NAME, note) end
     if not man.version then return end
     local payload = man.id .. "=" .. man.version .. (man.netCompat and ("/" .. man.netCompat) or "")
-    if type(man.scope) == "string" and PRESENCE_SCOPES[man.scope] then
+    if hmOk and hmm.checkScope(man.scope) then
         payload = payload .. ";" .. man.scope
     else
         log.warn("%s.net presence: mod.json %s; this mod is left out of the host's mod list", NAME,

@@ -73,7 +73,7 @@ do
         .. "bad-ver=1.0@both,nc-above=1.0.0/1.1.0@both,two@at=1.0.0@both,ok-a=9.9.9@host-plus,ok-b=2.0.0@host-plus")
     eq(HM.encode(l), "ok-a=1.0.0@both,ok-b=2.0.0@host-plus", "decode: bad entries and a duplicate dropped, the rest kept")
     eq(#rej, 10, "decode: ten rejects")
-    ok(rej[#rej - 0] and rej[10].why:find("duplicate", 1, true), "decode: the duplicate is a reject", rej[10] and rej[10].why)
+    ok(rej[#rej] and rej[10].why:find("duplicate", 1, true), "decode: the duplicate is a reject", rej[10] and rej[10].why)
     -- whole rejects
     local parts = {}
     for i = 1, 33 do parts[i] = "m" .. i .. "=1.0.0@both" end
@@ -437,6 +437,24 @@ do
     local l, why = net.hostMods()
     ok(l == nil and why == "no-world", "an unreadable shared value: nil, no-world")
     eq(lines("host mod list is unreadable"), 1, "an unreadable shared value: one line")
+end
+-- the shared 250 ms poll keeps running for a host mods watch after an ordinary watch is unwatched
+do
+    for h in pairs(loops) do loops[h] = nil end
+    local got = {}
+    local w1 = net.watch("skeltest.x", 0, 1, function() end)
+    local w2 = net.watchHostMods(function(l, src) got[#got + 1] = (l and #l or "nil") .. "/" .. tostring(src) end)
+    ok(net.unwatch(w1) == true, "poll: the ordinary watch unwatched")
+    local live = {}
+    for _, l in pairs(loops) do live[#live + 1] = l end
+    eq(#live, 1, "poll: the loop is still registered for the host mods watch")
+    live[1].fn()
+    local n = #got
+    SHARED["nucleus.net.hostMods"] = "host|" .. V0 .. "|z=1.0.0@both,y=2.0.0@host-plus"
+    SHARED["nucleus.net.hostMods.gen"] = SHARED["nucleus.net.hostMods.gen"] + 1
+    live[1].fn()
+    eq(got[n + 1], "2/host", "poll: the host mods watch received the change")
+    net.unwatch(w2)
 end
 -- unload and a hot reload
 do

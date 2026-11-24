@@ -202,16 +202,17 @@ function M.buildUi(U)
     return ui, missing
 end
 
-local function isConstant(k) return type(k) == "string" and k:match("^[A-Z][A-Z0-9_]*$") ~= nil end
+-- A constant: a capital key whose value isn't a function (a capital-named function is still a feature).
+local function isConstant(k, v) return type(v) ~= "function" and type(k) == "string" and k:match("^[A-Z][A-Z0-9_]*$") ~= nil end
 
 local function isModule(t)
-    for k, v in pairs(t) do if type(v) == "table" and not isConstant(k) then return false end end
+    for k, v in pairs(t) do if type(v) == "table" and not isConstant(k, v) then return false end end
     return true
 end
 
 local function walk(t, prefix, out)
     for k, v in pairs(t) do
-        if type(k) == "string" and not (prefix == "" and SKIP[k]) and not isConstant(k) then
+        if type(k) == "string" and not (prefix == "" and SKIP[k]) and not isConstant(k, v) then
             local path = prefix == "" and k or (prefix .. "." .. k)
             if type(v) == "function" then out[#out + 1] = path
             elseif type(v) == "table" then

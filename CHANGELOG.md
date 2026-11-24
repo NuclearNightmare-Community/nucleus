@@ -25,7 +25,7 @@ for the lobby mod warnings that come next.
     `Nucleus_NetSetHostMods(HostMods)`: comma-separated `<id>=<version>[/<netCompat>]@<scope>` entries, the host's own
     connected mods of scope `both` and `host-plus` (core itself, scope `client`, is never listed). A client reads its
     length before copying it; over 32 entries or 8,192 bytes rejects the whole list, bad entries are dropped and the
-    first of a duplicate id is kept (one `WARN` per minute each). It rides `NucleusNet`'s spawn, find and core-version
+    first of a duplicate id is kept (one `WARN` per minute for dropped entries). It rides `NucleusNet`'s spawn, find and core-version
     gate: a client whose core version differs ignores it as it ignores `State`.
   - Channel op `net-mod:<id>=<version>[/<netCompat>][;<scope>]`: the optional scope is exactly `client`, `host`,
     `host-plus` or `both` (anything else, `all` included, is `err:bad-request`); a re-registration replaces it (none
