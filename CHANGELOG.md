@@ -37,7 +37,8 @@ a click or LB / RB, with key hints under them.
 
 ### Changed
 
-- `fn.enemyTooltip`'s left-out `status` is `nil` (no STATUS line), was `true`.
+- `fn.enemyTooltip`'s left-out `status` is `nil` (no STATUS line), was `true`: an accepted exception to "core only
+  ever adds", because no released dependent used the default.
 - `hints.create`'s "hints need a window" text names the game-container place too.
 - `ui.game` is a namespace now (it holds `ui.game.tabs`): `core.features()` lists `ui.game.watch`, `ui.game.unwatch`
   and `ui.game.isOpen` too.

@@ -175,6 +175,13 @@ raises(function() GT.setBadge({}, "a") end, "nucleus.ui.game.tabs.setBadge: not 
 raises(function() GT.setKeys({}, true) end, "nucleus.ui.game.tabs.setKeys: not a game tab bar handle", "setKeys({})")
 raises(function() GT.remove({}) end, "nucleus.ui.game.tabs.remove: not a game tab bar handle", "remove({})")
 raises(function() GT.remove({}, 1) end, "nucleus.ui.game.tabs.remove: expected 1 argument (handle), got 2", "remove({}, 1)")
+-- select refuses a disabled tab (as core 55's tabs.select does), before anything moves
+do
+    local h = {}
+    GT.handleOf[h] = { id = "gtd", tabs = { { id = "match", label = "MATCH" }, { id = "world", label = "WORLD", disabled = true } } }
+    raises(function() GT.select(h, "world") end, "nucleus.ui.game.tabs.select: tab 'world' is disabled", "select: a disabled tab")
+    GT.handleOf[h] = nil
+end
 
 print(string.format("game_tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

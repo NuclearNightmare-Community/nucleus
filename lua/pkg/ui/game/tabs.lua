@@ -363,7 +363,7 @@ local function arrange(rec, s, box, scrollTop)
         for i = k, #ws do picks[i] = X._pickersOf(ws[i].w) end
         for i = k, #cur do
             local c = cur[i]
-            if not wanted[c:GetAddress()] and focusedIn(c) then hadFocus = true end
+            if focusedIn(c) then hadFocus = true end -- unwanted, or wanted but taken out and added back
             local pk = (not wanted[c:GetAddress()]) and X._pickersOf(c) or nil
             local ok, err = pcall(function() C.count(); box:RemoveChild(c) end)
             if not ok then C.warnOnce("game tabs remove " .. rec.id, "game tabs '%s': taking a row out of '%s' failed: %s", rec.id, rec.container, firstLine(err)) end
@@ -584,6 +584,7 @@ function GT.select(h, ...)
     local t
     for _, x in ipairs(rec.tabs) do if x.id == id then t = x end end
     if not t then C.fail("%s: '%s' is not a tab of game tab bar '%s'", pre("select"), (id:sub(1, 32):gsub("[^%w%p ]", "?")), rec.id) end
+    if t.disabled then C.fail("%s: tab '%s' is disabled", pre("select"), id) end
     if T._choose(rec.bar, id, "api", false) then
         local ok, err = pcall(switchNow, rec)
         if not ok then C.warnOnce("game tabs switch " .. rec.id, "game tabs '%s': switching to '%s' failed: %s", rec.id, id, firstLine(err)) end
@@ -618,6 +619,7 @@ end
 
 -- Every game child back in the box in the game's order (the open screen s), the stash emptied and removed.
 local function restoreBox(rec, s, box)
+    if not rec.orig then return end -- an arrange that stopped before reading the game's order: nothing moved
     local stash = GT._stashIfAny(rec)
     local byName = {}
     for _, c in ipairs(children(box)) do local n = nameOf(c) if n then byName[n] = c end end

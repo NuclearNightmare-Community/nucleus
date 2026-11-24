@@ -441,6 +441,43 @@ do
     F._statusWarned = nil
 end
 KSLS.fail = false
+-- core story 60: the STATUS line's visibility. A live line (a userdata: a FILE handle whose shared metatable is
+-- patched for this block only) records SetVisibility: 1 (Collapsed) without a status, 0 (Visible) for true and false,
+-- and 0 once set{ status = true } reaches a no-status tip's live panel.
+do
+    local line = io.tmpfile()
+    local mt = debug.getmetatable(line)
+    local idx = mt.__index
+    local vis = {}
+    local FAKE = { [line] = { IsValid = function() return true end, SetVisibility = function(_, v) vis[#vis + 1] = v end } }
+    mt.__index = function(o, k)
+        local f = FAKE[o]
+        if f and f[k] then return f[k] end
+        if type(idx) == "function" then return idx(o, k) end
+        return idx[k]
+    end
+    local function panel() return { CostLabel_7 = { GetParent = function() return line end } } end
+    local okL, errL = pcall(function()
+        F._deps.fill(panel(), { name = "N", threat = 1, status = nil, text = "T" })
+        eq(vis[#vis], 1, "STATUS line: no status collapses it (1)")
+        F._deps.fill(panel(), { name = "N", threat = 1, status = true, text = "T" })
+        eq(vis[#vis], 0, "STATUS line: status true shows it (0)")
+        F._deps.fill(panel(), { name = "N", threat = 1, status = false, text = "T" })
+        eq(vis[#vis], 0, "STATUS line: status false shows it (0)")
+        local nt = A.enemyTooltip{ name = "NS" }
+        G.mkPanel = panel
+        A.intercept{ fn = "p", action = "replace", value = nt }
+        G.mkPanel = nil
+        eq(vis[#vis], 1, "STATUS line: a no-status tip's new panel has it collapsed (1)")
+        nt:set{ status = true }
+        eq(vis[#vis], 0, "STATUS line: set{ status = true } on a no-status tip's live panel shows it (0)")
+        nt:free()
+    end)
+    G.mkPanel = nil
+    mt.__index = idx
+    line:close()
+    ok(okL, "STATUS line cases ran", errL)
+end
 
 -- free: a freed tip is refused as a value and by set; a second free does nothing; its handle is freed
 local hBefore = st.h
