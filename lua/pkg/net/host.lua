@@ -149,8 +149,9 @@ local function shareHostMods(status, ver, mods)
     if v == hmShared then return end
     hmShared = v
     hmGen = hmGen + 1
-    if status == "host" or status == "version" or status == "rejected" then
-        -- only checked values: ver went through hostmods.coreVersion, mods through hostmods.decode
+    if (status == "host" or status == "version" or status == "rejected") and (not allow or allow("hostmods:info")) then
+        -- only checked values: ver went through hostmods.coreVersion, mods through hostmods.decode; at most one line
+        -- per minute (a host that rewrites HostMods often must not flood the log)
         pcall(log.info, "NET host mods: %s (host core %s): %s", status, tostring(ver or ""), mods ~= "" and mods or "none")
     end
     -- the gen goes last: a dependent that sees the new gen finds the new value

@@ -536,6 +536,8 @@ Caller bugs raise `nucleus.net.<fn>: <problem>`: any argument to `hostMods`, a n
 
 Unit tests: `texlua test/unit/net_hostmods_test.lua` (encode and decode, the caps, bad entries and duplicates, `net-mod`'s scope, the host's write on spawn and on a list change, the client's waiting, version, rejected, partly bad and map-change states over fake objects, the API and its argument errors). In game: `bad-input` (`net-hostmods-*` cases, in the menu and the host match). Two players: the `presence` pair run, where the host registers `skeltest-both` (both) and `skeltest-hp` (host-plus) and B logs `HOSTMODS world=1 source=host ...` within 5 s of joining. The lobby runs on the match map, so that run has no client map change; the client side of a map change is covered by the unit tests.
 
+**Status 2026-11-24:** unit tests and VM bad-input (0.40.0) pass; the presence and presence-vanilla pair runs are pending; a client map change is covered by unit tests only.
+
 ## UI helpers (`core.ui`)
 
 Reached on the API that `connect`'s `onReady` receives; each dependent runs its own copy in its own Lua state. Contract: `ui-helpers-contract.md` and stories 7-10 in the workspace spec (where they disagree, the stories win). Every function runs only on the game thread (`<lowercase>.ui.<fn> called off the game thread`) and only after `connect` (`<lowercase>.ui: <fn> called before connect`), validates its input first and raises one clean error naming the function and the problem. Nothing keeps a UObject between calls: paths, weak handles and plain tables only.
