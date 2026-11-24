@@ -66,6 +66,14 @@
 --   size and dismiss apply to a fresh open (an already-open id returns its handle unchanged, as over does).
 -- * A window's key-hint bar (hints.lua) sits under Inner in the card (HintBox); a bar that shows B BACK hides core's own
 --   BACK button. core.ui.device() (focus.lua F.device) and core.ui.debug.device(nil | "gamepad" | "keyboard").
+--
+-- Core story 59 (core 0.37.0, feature ui.tabs.reset): the first window core opens itself, a tab bar's reset confirm
+-- (tabs.lua T._confirm): id "#reset" (dependents' ids can't start with "#"), opened through the same path as screen.open
+-- but skipping the id checks and the BACK button (close = true: B and Escape close it; dismiss = "outside"); over the
+-- bar's window, or over its game screen with returnTo the selected tab. Its elements are core's own ("#reset:*"): the
+-- title, the body, and a row of RESET TAB (focused at the open) and CANCEL, made once and kept. RESET TAB closes it
+-- (reason "close"), then runs the bar's onReset; CANCEL closes it with no callback. Opened again while open, its texts
+-- and target change in place. open{ actions.x } raises on a window holding a tab bar with onReset (X is its key).
 local BASE = (...):gsub("%.ui%.screen$", "")
 local C = require(BASE .. ".ui.common")
 local M = require(BASE .. ".ui.menu")
@@ -589,7 +597,7 @@ local function closeOne(rec, reason, event)
     rec.returnRef = nil
     removeOpenZ(rec.z)
     if event == "lost" then T.lost = T.lost + 1 else T.closes = T.closes + 1 end
-    dispatch(rec, { event = event or "closed", id = rec.id, reason = reason })
+    if not rec.internal then dispatch(rec, { event = event or "closed", id = rec.id, reason = reason }) end -- core story 59: core's own windows aren't the dependent's
 end
 
 -- Closes a window and every window above it (top first, reason "parent"), then gives focus to the next window down,
@@ -871,8 +879,30 @@ function SC.open(opts, ...)
         local bar = TABS.keyedAny(C.windowHost(id)) -- shown or hidden (a hidden one shown later would take LB/RB)
         if bar then C.fail("%s: actions.lb and actions.rb can't be used while window '%s' has a keyed tab bar '%s' (tabs.setKeys(h, false) first)", pre, id, bar.id) end
     end
+    if actions and actions.x then -- core story 59: X opens a reset bar's confirm
+        local bar = TABS.resetAny(C.windowHost(id))
+        if bar then C.fail("%s: actions.x can't be used while window '%s' has a tab bar with onReset '%s' (X opens its reset confirm)", pre, id, bar.id) end
+    end
     local over = validOver(opts.over, pre) -- core story 46
     checkReturnTo(opts.returnTo, over, pre)
+    return SC._openWindow(id, { close = opts.close, actions = actions, size = size, dismiss = dismiss, over = over, returnTo = opts.returnTo }, pre)
+end
+
+-- Core story 59: a window's record, made at its first open (or by core's own windows before it).
+local function recFor(id)
+    local rec = C.windows[id]
+    if not rec then
+        rec = { id = id, handle = newHandle(id), open = false }
+        C.windows[id] = rec
+        C.windowOf[rec.handle] = rec
+    end
+    return rec
+end
+
+-- The open itself, for a validated o = { close, actions, size, dismiss, over, returnTo, internal } (core story 59:
+-- internal, core's own window, has no BACK button and doesn't count against the dependent's window ids).
+function SC._openWindow(id, o, pre)
+    local actions, size, dismiss, over = o.actions, o.size, o.dismiss, o.over
     if M._inHook then C.fail("%s: called inside the menu's Construct", pre) end
     ensureMenu()
     local mm = M._poll()
@@ -892,19 +922,20 @@ function SC.open(opts, ...)
         C.fail("%s: %s is not loaded yet and can't be loaded inside a control's callback (onClick, onChange); call screen.open again after the callback returns (for example on the next UI tick)", pre, C.SCREEN_CLASS)
     end
     if #order >= SC.MAX_OPEN then C.fail("%s: this mod already has %d windows open (at most %d)", pre, #order, SC.MAX_OPEN) end
-    if not rec then
+    if not rec and not o.internal then
         local n = 0
-        for _ in pairs(C.windows) do n = n + 1 end
+        for _, r in pairs(C.windows) do if not r.internal then n = n + 1 end end
         if n >= SC.MAX_IDS then C.fail("%s: this mod already has %d window ids (at most %d)", pre, n, SC.MAX_IDS) end
-        rec = { id = id, handle = newHandle(id), open = false }
-        C.windows[id] = rec
-        C.windowOf[rec.handle] = rec
     end
-    rec.close = opts.close ~= false
+    rec = recFor(id)
+    rec.internal = o.internal == true or nil -- core story 59
+    rec.close = o.close ~= false
     rec.actions = actions -- UI-18
     rec.size, rec.dismiss, rec.clipWarned = size, dismiss, false -- core story 55 (a fresh open)
-    local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
-    if not okB then C.warnOnce("back button", "window '%s': its BACK button failed: %s", id, tostring(errB):match("^[^\n]*")) end
+    if not o.internal then
+        local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
+        if not okB then C.warnOnce("back button", "window '%s': its BACK button failed: %s", id, tostring(errB):match("^[^\n]*")) end
+    end
     if not cls then C.fail("%s: %s is not loaded (is Content/Paks/LogicMods/%s.pak installed?)", pre, C.SCREEN_CLASS, C.NAME) end
     A.ensureLoadMapHook()
     local w = wbl():Create(mm, cls, ownerOf(mm))
@@ -923,8 +954,8 @@ function SC.open(opts, ...)
     rec.over = over
     if rec.returnRef then pcall(C.free, rec.returnRef) end
     rec.returnRef = nil
-    if opts.returnTo ~= nil then
-        local okR, h = pcall(C.ref, opts.returnTo)
+    if o.returnTo ~= nil then
+        local okR, h = pcall(C.ref, o.returnTo)
         if okR then rec.returnRef = h end
     end
     if over then ensureOver(over) end
@@ -950,7 +981,7 @@ function SC.open(opts, ...)
     focusWindow(rec, true)
     if dismiss then ensureBackdropHook() end -- core story 55 (inside a hook: the UI tick registers it)
     T.opens = T.opens + 1
-    dispatch(rec, { event = "opened", id = id, reason = "screen.open" })
+    if not rec.internal then dispatch(rec, { event = "opened", id = id, reason = "screen.open" }) end -- core story 59
     return rec.handle
 end
 
@@ -1103,6 +1134,70 @@ HI.init{
         if rec.open then X._hostChanged(C.windowHost(rec.id)) end
     end,
 }
+
+-- ---------------------------------------------------------------- core story 59: the reset confirm
+
+local RC = { id = "#reset", spec = nil, opens = 0, resets = 0, cancels = 0 }
+local function rcEl(suffix) return C.els[RC.id .. ":" .. suffix] end
+-- The confirm's elements (made once, before its first open: they attach with the window).
+local function confirmEls(rec)
+    if rcEl("title") then return end
+    local function at() return P.validate({ screen = rec.handle, corner = "top-left" }) end
+    X._new("text", RC.id .. ":title", { text = "", style = X.resolveStyle({ font = "heading" }) }, at())
+    X._new("text", RC.id .. ":body", { text = "", style = X.resolveStyle({ font = "body" }) }, at())
+    local row = X._new("row", RC.id .. ":btns", { style = X.resolveStyle({ background = "none" }, "row"), layout = "horizontal", gap = "normal",
+        gapUnits = P._LIST_GAP.normal, children = {}, locked = false, markerOn = false }, at())
+    for _, k in ipairs({ "ok", "cancel" }) do
+        X._new("button", RC.id .. ":" .. k, { label = S.core(k == "ok" and "resetTab" or "cancel"), style = X.resolveStyle(nil, "button"),
+            onClick = function() end, enabled = true, iconSize = { w = theme.iconSize, h = theme.iconSize }, dimmed = false }, { panelEl = row })
+    end
+end
+-- The texts for spec (pure): title, body.
+function SC._confirmTexts(label, n)
+    local up = tostring(label):upper()
+    local title = S.core("resetTabTitle"):gsub("{label}", function() return up end)
+    local body = (n == 1 and S.core("resetTabBody1") or S.core("resetTabBodyN")):gsub("{n}", function() return string.format("%d", n) end)
+    return title, body
+end
+-- tabs.lua's T._confirm(spec): spec = { bar, tabId, label, n, host, item, onReset }.
+function SC._confirm(spec)
+    local rec = recFor(RC.id)
+    rec.internal = true
+    confirmEls(rec)
+    local title, body = SC._confirmTexts(spec.label, spec.n)
+    X.set(rcEl("title").handle, title)
+    X.set(rcEl("body").handle, body)
+    B.setLabel(rcEl("ok").handle, S.core("resetTab"))
+    B.setLabel(rcEl("cancel").handle, S.core("cancel"))
+    RC.spec = spec
+    B._internal[RC.id .. ":ok"] = function()
+        local sp = RC.spec
+        RC.spec = nil
+        RC.resets = RC.resets + 1
+        closeById(RC.id, "close")
+        if sp and sp.onReset then sp.onReset() end -- after the close (it runs through C.callDependent: tabs.lua)
+    end
+    B._internal[RC.id .. ":cancel"] = function()
+        RC.spec = nil
+        RC.cancels = RC.cancels + 1
+        closeById(RC.id, "close")
+    end
+    B._ensureHook()
+    if rec.open and widgetOf(rec) then return rec.handle end -- open already: its texts and target changed in place
+    local over, returnTo = nil, nil
+    if C.gameScreen(spec.host) then
+        over = spec.host
+        local it = spec.item
+        if it and it.ref then
+            local okW, w = pcall(C.deref, it.ref)
+            if okW and w then returnTo = w end
+        end
+    end
+    RC.opens = RC.opens + 1
+    return SC._openWindow(RC.id, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true }, C.UI .. ".tabs.reset")
+end
+TABS._confirm = function(spec) return SC._confirm(spec) end
+SC._RC = RC
 
 -- For unit tests only.
 function SC._order() return order end

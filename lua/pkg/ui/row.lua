@@ -30,14 +30,32 @@
 -- Core story 38 (0.16.0): locked = true (or setLocked(h, true)) keeps a row in place in a reorderable list (list.lua):
 -- it can't be dragged or picked up, and no other row moves past it. Any row takes it; it means something only in a
 -- reorderable list.
+--
+-- Core story 59 (0.37.0, feature ui.row.marker): a custom-value marker. create's marker = true (plain and game-style
+-- rows) reserves a column of theme.marker.column units at the row's left edge, before the first child (or a game-style
+-- row's label), whether or not the dot shows; onReset = fn(handle, how) needs marker = true. Rows without marker are
+-- unchanged (their column stays collapsed and core makes no call for it).
+--   setMarker(handle, shown)   the dot (an 8-unit circle in theme.marker.color) on or off; a row starts with it off
+--   marker(handle) -> boolean  whether it shows now
+-- Both raise on a row made without marker = true. The dot's state is kept on the element and survives every re-attach.
+-- A left click on the column of a row whose dot shows and that has onReset runs onReset(handle, "click") (WBP_<Core>Row's
+-- non-focusable Button "MarkBtn" calls <Core>_OnMarker, post-hooked once per Lua state from the UI poll); the column is
+-- never a focus stop, and a click on it while the dot is hidden does nothing. Y on a window (focus.lua) or on a game
+-- screen (tabs.lua's game-screen keys) runs onReset(handle, "keys"). Core changes nothing itself: the dependent sets the
+-- values back and calls setMarker(handle, false). onReset runs through C.callDependent; a throw logs one WARN per row.
 local BASE = (...):gsub("%.ui%.row$", "")
 local C = require(BASE .. ".ui.common")
+local H = require(BASE .. ".ui.hud")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local St = require(BASE .. ".ui.strings")
+local theme = require(BASE .. ".ui.theme")
 
 local R = {}
-local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true }
+local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,
+    marker = true, onReset = true } -- core story 59
+local DEBOUNCE_US = 250000
+local MS = { resets = 0, clicks = 0, keys = 0, throws = 0, ignored = 0, hooked = false, hookTries = 0, applies = 0 } -- core story 59
 local LIKE_MAX = 64
 local CONTROL_KINDS = { checkbox = true, choice = true, gchoice = true, slider = true, button = true, textbox = true }
 
@@ -77,8 +95,13 @@ function R.create(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., place = ..., style = ..., gap = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: control, gap, help, id, label, like, locked, place, style)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)", pre, C.describe(k)) end
     end
+    -- Core story 59: marker and onReset.
+    if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", pre, C.describe(opts.marker)) end
+    local marker = opts.marker == true
+    if opts.onReset ~= nil and type(opts.onReset) ~= "function" then C.fail("%s: onReset must be a function or nil, got %s", pre, C.describe(opts.onReset)) end
+    if opts.onReset ~= nil and not marker then C.fail("%s: onReset needs marker = true", pre) end
     -- Core story 38: locked.
     if opts.locked ~= nil and type(opts.locked) ~= "boolean" then C.fail("%s: locked must be a boolean or nil, got %s", pre, C.describe(opts.locked)) end
     local locked = opts.locked == true
@@ -109,6 +132,12 @@ function R.create(opts, ...)
             C.fail("%s: id '%s' is already a row %s like; remove it first to change that", pre, id, el.like and "with" or "without")
         end
         if like then el.like, el.label, el.help = like, label, help end
+        -- Core story 59: the marker and its callback (the dot's state stays; no marker any more: the column goes)
+        if el.marker ~= marker or el.onReset ~= opts.onReset then
+            el.marker, el.onReset = marker, opts.onReset
+            if not marker then el.markerOn = false end
+            R._markerRefresh(el)
+        end
         if (el.locked == true) ~= locked then
             if el.panel and el.panel.kind == "list" then C.listChanged(el.panel) end
             el.locked = locked
@@ -123,7 +152,7 @@ function R.create(opts, ...)
         return el.handle
     end
     el = X._new("row", id, { style = style, layout = "horizontal", gap = gap, gapUnits = P._LIST_GAP[gap], children = {},
-        like = like, label = label, help = help, locked = locked }, place)
+        like = like, label = label, help = help, locked = locked, marker = marker, onReset = opts.onReset, markerOn = false }, place)
     if ctl and ctl.panel ~= el then P.place(ctl.handle, { row = el.handle }) end
     return el.handle
 end
@@ -188,4 +217,152 @@ function R.setLocked(h, ...)
     el.locked = locked
 end
 
+-- ---------------------------------------------------------------- core story 59: the marker
+
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+
+-- The marker column and the dot on a row's live widget w (only what changed on this widget). A row made without marker
+-- reaches here only after a re-create took its marker away: its column collapses again.
+local function applyMarker(el, w, fresh)
+    local addr = w:GetAddress()
+    if fresh or not el.markDrawn or el.markDrawn.addr ~= addr then el.markDrawn = { addr = addr } end
+    local d = el.markDrawn
+    local col = el.marker == true
+    local dot = col and el.markerOn == true
+    if d.col == col and d.dot == dot then return end
+    MS.applies = MS.applies + 1
+    local V = C.VIS
+    if d.col ~= col then
+        C.count(); w.MarkBtn:SetVisibility(col and V.Visible or V.Collapsed)
+        d.col = col
+    end
+    if col and not d.tint then
+        local c = theme.marker.color
+        C.count(); w.Dot:SetColorAndOpacity({ R = c.r, G = c.g, B = c.b, A = c.a })
+        d.tint = true
+    end
+    if d.dot ~= dot then
+        C.count(); w.Dot:SetVisibility(dot and V.HitTestInvisible or V.Hidden)
+        d.dot = dot
+    end
+end
+R._applyMarker = applyMarker
+X._markerApply = function(el, w, fresh)
+    local ok, err = pcall(applyMarker, el, w, fresh)
+    if not ok then C.warnOnce("marker:" .. el.id, "row '%s': its marker column was not drawn (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
+end
+-- A change on a live row: drawn at once (else at its next attach).
+function R._markerRefresh(el)
+    local w = X._liveWidget(el)
+    if w then X._markerApply(el, w, false) end
+end
+
+local function chainVisible(el)
+    local n = 0
+    while el and n < 4 do
+        if not el.visible then return false end
+        el, n = el.panel, n + 1
+    end
+    return true
+end
+-- Whether a row's dot shows (marker on, the dot on, attached and visible down its chain).
+function R._dotShown(el)
+    return el ~= nil and el.kind == "row" and not el.removed and el.marker == true and el.markerOn == true
+        and el.attached == true and chainVisible(el)
+end
+-- Whether a reset applies to a row: its dot shows and it has onReset.
+function R._resettable(el) return R._dotShown(el) and type(el.onReset) == "function" end
+-- Runs a row's onReset(handle, how) ("click" or "keys") when it applies. Returns whether it ran.
+function R._fire(el, how)
+    if not R._resettable(el) then return false end
+    MS.resets = MS.resets + 1
+    if how == "click" then MS.clicks = MS.clicks + 1 else MS.keys = MS.keys + 1 end
+    local ok, err = C.callDependent(el.onReset, el.handle, how)
+    if not ok then
+        MS.throws = MS.throws + 1
+        if not el.warnedReset then
+            el.warnedReset = true
+            C.log.warn("row '%s' onReset: %s", el.id, firstLine(err))
+        end
+    end
+    return true
+end
+
+-- The click hook (one per Lua state): the row's tag and live widget, then R._fire(el, "click"). Silent for another
+-- mod's row, a stale widget and a row whose dot is hidden.
+local lastClick = {}
+local function markerBody(ctx)
+    local w = ctx:get()
+    if not C.valid(w) then MS.ignored = MS.ignored + 1 return end
+    local okT, tag = pcall(function() return w.CoreTag:ToString() end)
+    if not (okT and type(tag) == "string") then MS.ignored = MS.ignored + 1 return end
+    local mine = C.LOWER .. ":" .. C.modTag .. ":"
+    if tag:sub(1, #mine) ~= mine then MS.ignored = MS.ignored + 1 return end -- another mod's row
+    local el = C.els[tag:sub(#mine + 1)]
+    if not (el and el.kind == "row" and not el.removed) then MS.ignored = MS.ignored + 1 return end
+    local cur = X._liveWidget(el)
+    if not cur or cur:GetAddress() ~= w:GetAddress() then MS.ignored = MS.ignored + 1 return end -- not its live widget
+    if not R._resettable(el) then MS.ignored = MS.ignored + 1 return end -- the dot is hidden (or no onReset): nothing
+    local now = C.micros and C.micros() or 0
+    if lastClick[el.id] and now - lastClick[el.id] < DEBOUNCE_US then return end
+    lastClick[el.id] = now
+    C.clickInput("#marker:" .. el.id) -- the mouse's input
+    R._fire(el, "click")
+end
+local function onMarker(ctx)
+    C.inDispatch = C.inDispatch + 1 -- cached assets only, no hook registration (story 37's rule)
+    local ok, err = pcall(markerBody, ctx)
+    C.inDispatch = C.inDispatch - 1
+    if not ok then C.warnOnce("marker dispatch", "row marker click handling failed: %s (further failures not logged)", firstLine(err)) end
+end
+R._onMarker = onMarker
+
+local function ensureMarkerHook()
+    if MS.hooked or X._inHook() then return MS.hooked end
+    if not X._classOf("row") then return false end
+    MS.hookTries = MS.hookTries + 1
+    local ok, err = pcall(RegisterHook, C.MARKER_FN, onMarker)
+    MS.hooked = true -- once only (a retry could double the hook)
+    if ok then C.log.debug("ui row marker hook registered on %s", C.MARKER_FN)
+    else C.warnOnce("marker hook", "row markers: RegisterHook(%s) failed (is %s's pak current?): %s; a click on a dot does nothing (Y still resets)", C.MARKER_FN, C.NAME, firstLine(err)) end
+    return true
+end
+R._ensureMarkerHook = ensureMarkerHook
+H._host{ poll = function() end, reset = function() end, dispatch = function()
+    if MS.hooked or X._inHook() then return nil end
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and not el.removed and el.marker then ensureMarkerHook() break end
+    end
+    return nil
+end }
+
+local function markerRow(h, fn, nargs, want)
+    C.enter("row." .. fn)
+    local el = C.element(h, "row." .. fn, "row")
+    if nargs ~= want then C.fail("%s.row.%s: expected %d argument%s (%s), got %d", C.UI, fn, want, want == 1 and "" or "s", want == 1 and "handle" or "handle, shown", nargs) end
+    if el.kind ~= "row" then C.fail("%s.row.%s: not a row handle ('%s' is %s)", C.UI, fn, el.id, C.ARTICLE[el.kind]) end
+    if not el.marker then C.fail("%s.row.%s: row '%s' has no marker (create it with marker = true)", C.UI, fn, el.id) end
+    return el
+end
+
+function R.setMarker(h, ...)
+    local el = markerRow(h, "setMarker", 1 + select("#", ...), 2)
+    local on = (...)
+    if type(on) ~= "boolean" then C.fail("%s.row.setMarker: shown must be a boolean, got %s", C.UI, C.describe(on)) end
+    if el.markerOn == on then return end
+    el.markerOn = on
+    R._markerRefresh(el)
+end
+
+function R.marker(h, ...)
+    local el = markerRow(h, "marker", 1 + select("#", ...), 1)
+    return el.markerOn == true
+end
+
+function R.stats()
+    local out = {}
+    for k, v in pairs(MS) do out[k] = v end
+    return out
+end
+R._MS = MS
 return R

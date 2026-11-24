@@ -3542,7 +3542,7 @@ do
     T.bad(tcr{ tabs = { { id = "a", label = "A", icon = 1 } }, selected = "a" }, TC .. "unknown key 'icon' in tabs[1] (valid: badge, disabled, id, label)", "55 tabs bad: tab key")
     T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a", keys = 1 }, TC .. "keys must be a boolean or nil", "55 tabs bad: keys type")
     T.bad(function() return TABS.create{ id = "t55x", tabs = { { id = "a", label = "A" } }, selected = "a", onSelect = 5 } end, TC .. "onSelect must be a function", "55 tabs bad: onSelect")
-    T.bad(function() return TABS.create{ id = "t55x", tab = {} } end, TC .. "unknown key 'tab' (valid: id, keys, onSelect, place, selected, tabs)", "55 tabs bad: unknown key")
+    T.bad(function() return TABS.create{ id = "t55x", tab = {} } end, TC .. "unknown key 'tab' (valid: id, keys, onReset, onSelect, place, selected, tabs)", "55 tabs bad: unknown key")
     T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a" }, TC .. "window 'T55' already has a keyed tab bar 't55'", "55 tabs bad: a second keyed bar")
     T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a", place = { list = L } }, TC .. "a tab bar goes on a host or in a panel, not in a list", "55 tabs bad: in a list")
     local WA = SC.open{ id = "T55A", actions = { lb = function() end } }
@@ -3675,6 +3675,313 @@ do
     -- the hint and device checks used no faults
     ok(FO.stats().faults == faults55, "55: no fault in the focus path", FO.stats().faults - faults55)
     SC.unwatch(wt)
+    FO._noChip = true
+end
+
+-- ---------------------------------------------------------------- core story 59: notice bar, markers, tab reset
+-- The I/O matrix on the fake engine: the notice's fixed slot (every state, the empty slot, a long text), its action
+-- (click, keys, a throw), the marker column and dot (click shown / hidden), Y on a marker row, Y elsewhere (actions.y),
+-- Y typing, X and the reset confirm (title, body, RESET TAB, CANCEL / B / outside), nothing custom, and every bad shape.
+-- The game-screen keys are in tabs_test.lua; the in-game proof is the menu scenario's marks steps.
+do
+    local NO = require("nucleus.ui.notice")
+    local TABS = require("nucleus.ui.tabs")
+    local TBm = require("nucleus.ui.textbox")
+    FO._noChip = false
+    local faults59 = FO.stats().faults
+    local function clearable(b)
+        function b:ClearChildren() for _, c in ipairs(self.children) do c.parent = nil end self.children = {} end
+        return b
+    end
+    T.NOTICECLASS = cls("/Game/Mods/Nucleus/WBP_NucleusNotice.WBP_NucleusNotice_C")
+    function T.newNoticeW()
+        local w = widget("WBP_NucleusNotice_C", "/Engine/Transient.WBP_NucleusNotice_C_" .. (F.addr + 0x100), 40)
+        tagged(w)
+        w.Frame = T.inner(4)
+        w.Background = { SetBrushColor = function(s, c) s.color = c; s.calls = (s.calls or 0) + 1 end, SetPadding = function(s, m) s.pad = m end }
+        w.Icon = T.inner(2)
+        w.Icon.Slot = { SetPadding = function(s, m) s.pad = m end }
+        function w.Icon:SetBrushFromTexture(t) self.tex = t end
+        function w.Icon:SetBrushTintColor(c) self.brushTint = c end
+        function w.Icon:SetColorAndOpacity(c) self.tint = c end
+        w.Text = T.inner(3)
+        function w.Text:SetText(t) self.text = t.s end
+        function w.Text:SetColorAndOpacity(c) self.color = c end
+        function w.Text:SetFont(f) self.font = f end
+        w.Action = clearable(newBox("HorizontalBox", w.__path .. ".WidgetTree.Action", true))
+        w.Action.vis = 1
+        w.Action.Slot = { SetPadding = function(s, m) s.pad = m end }
+        return w
+    end
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local base = WBL.Create
+    WBL.Create = function(self, world, c, owner)
+        if c == T.NOTICECLASS then return T.newNoticeW() end
+        local w = base(self, world, c, owner)
+        if w.__class == "WBP_NucleusRow_C" then
+            w.MarkBtn = T.inner(1) -- the generator's: collapsed
+            w.Dot = T.inner(2)     -- hidden
+            function w.Dot:SetColorAndOpacity(col) self.tint = col; self.calls = self.calls + 1 end
+        end
+        return w
+    end
+    local function akey(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        T.fireExact(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    local log59 = {}
+    local function rec59(id) return function(h, a) log59[#log59 + 1] = id .. ":" .. tostring(a) end end
+    local function n59(id) local n = 0 for _, e in ipairs(log59) do if e:sub(1, #id + 1) == id .. ":" then n = n + 1 end end return n end
+
+    -- ---------------- the notice: a fixed slot in every state
+    local WN = SC.open{ id = "N59", size = { w = 1000, h = 560 } }
+    local nw0 = T.screenOf("N59")
+    local resumes, throwN = 0, false
+    local nh = NO.create{ id = "n59", place = { screen = WN, corner = "top-left" }, level = "warn", width = 940,
+        text = "MODS PAUSED: ONLY NUCLEUS AND MOD MANAGER RUN.", action = { label = "RESUME MODS", onClick = function(h)
+            resumes = resumes + 1
+            if throwN then error("boom in onClick") end
+            ok(h == nh, "59 notice: onClick gets the notice's handle")
+        end } }
+    tick()
+    local nw = T.tagged("n59")
+    local lw = theme.notice.levels
+    ok(nw and nw.Frame.ho == 40 and nw.Frame.wo == 940, "59 NOTICESIZE create: 40 high, the given width", nw and (tostring(nw.Frame.ho) .. "x" .. tostring(nw.Frame.wo)))
+    ok(nw.Background.color and T.near(nw.Background.color.R, lw.warn.bg.r) and T.near(nw.Background.color.A, 1), "59 notice: the warn background")
+    ok(nw.Icon.tex and nw.Icon.tex.__asset == "T_Warning" and nw.Icon.vis == C.VIS.HitTestInvisible and T.near(nw.Icon.tint.R, lw.warn.ink.r)
+        and nw.Icon.brushTint and nw.Icon.brushTint.SpecifiedColor.A == 1, "59 notice: the warning icon in the warn tint (its brush tint white)")
+    ok(nw.Text.text == "MODS PAUSED: ONLY NUCLEUS AND MOD MANAGER RUN." and T.near(nw.Text.color.SpecifiedColor.G, lw.warn.ink.g), "59 notice: the text in the warn tint")
+    ok(#nw.Action.children == 1 and nw.Action.children[1].label == "RESUME MODS" and nw.Action.vis == C.VIS.SelfHitTestInvisible, "59 notice: the action button in Action")
+    NO.set(nh, { text = "", action = false })
+    ok(nw.Frame.ho == 40 and nw.Frame.wo == 940, "59 NOTICESIZE empty: the same slot")
+    ok(T.near(nw.Background.color.A, 0) and nw.Icon.vis == C.VIS.Hidden and nw.Text.text == "" and nw.Action.vis == C.VIS.Collapsed,
+        "59 notice: the empty slot draws nothing (no background, no icon, no button)")
+    ok(C.els["#notice:n59"].visible == false and NO.isShown(nh) == true, "59 notice: the hidden button; the slot still shows")
+    local long = ("A LONG LINE OF STATUS TEXT "):rep(6):sub(1, 160)
+    NO.set(nh, { level = "error", text = long })
+    ok(nw.Frame.ho == 40 and nw.Frame.wo == 940 and nw.Text.text == long and nw.Icon.tex.__asset == "T_Error" and T.near(nw.Background.color.R, lw.error.bg.r),
+        "59 NOTICESIZE error, 160 bytes: the same slot, the error look")
+    NO.set(nh, { level = "info" })
+    ok(nw.Icon.tex.__asset == "T_Info" and nw.Text.text == long, "59 notice: set{ level } changes only the level")
+    local fh = NO.create{ id = "n59h", place = { screen = WN, corner = "top-left" }, text = "HUG" }
+    tick()
+    local fw = T.tagged("n59h")
+    ok(fw.Frame.ho == 40 and fw.Frame.wo == nil and fw.Frame.minW == theme.notice.minWidth, "59 notice: without width it hugs, at least 320")
+    NO.setVisible(fh, false)
+    ok(fw.vis == C.VIS.Collapsed and NO.isShown(fh) == false, "59 notice: setVisible(false) collapses it")
+    NO.remove(fh)
+    ok(pcall(NO.remove, fh), "59 notice: a second remove is fine")
+    -- the action: a click, then keys
+    NO.set(nh, { action = { label = "RESUME MODS", onClick = function(h) resumes = resumes + 1 if throwN then error("boom in onClick") end end } })
+    local bw = nw.Action.children[1]
+    ok(C.els["#notice:n59"].visible == true and bw.label == "RESUME MODS", "59 notice: the button is back (the same element)")
+    T.fire("Nucleus_OnClicked", bw)
+    ok(resumes == 1, "59 NOTICEACT a click runs onClick once", resumes)
+    local nlines = FO.lines(C.windowHost("N59"), "#close:N59")
+    local nl = nil
+    for i, l in ipairs(nlines) do if ids(l) == "#notice:n59" then nl = i end end
+    ok(nl ~= nil, "59 notice: its button is a focus line of its own")
+    ok(FO.focusOn(C.els["#notice:n59"]) == true and T.agree("#notice:n59"), "59 notice: the button takes focus")
+    ok(T.key(nw0, INV_DIR, A.accept) == false, "59 notice: A on it is left to its Button (its own click)")
+    T.fire("Nucleus_OnClicked", bw) -- the Button's click that A makes
+    ok(resumes == 2, "59 NOTICEACT keys: onClick once more (2)", resumes)
+    throwN = true
+    local w0 = countLogs("notice 'n59' onClick")
+    T.fire("Nucleus_OnClicked", bw); T.fire("Nucleus_OnClicked", bw)
+    ok(countLogs("notice 'n59' onClick") == w0 + 1 and countLogs("boom in onClick") >= 1, "59 notice: a throwing onClick: one WARN")
+    throwN = false
+    -- bad shapes: nothing changes
+    local NC = "nucleus.ui.notice.create: "
+    T.bad(function() return NO.create{ id = "n59x", level = "x" } end, NC .. "unknown level 'x' (valid: error, info, warn)", "59 notice bad: level")
+    T.bad(function() return NO.create{ id = "n59x", text = ("x"):rep(161) } end, NC .. "text is 161 bytes, at most 160", "59 notice bad: 161 bytes")
+    T.bad(function() return NO.create{ id = "n59x", text = "a\nb" } end, NC .. "text has a control byte", "59 notice bad: a newline")
+    T.bad(function() return NO.create{ id = "n59x", width = 10 } end, NC .. "width must be an integer from 160 to 3840 or nil, got 10", "59 notice bad: width 10")
+    T.bad(function() return NO.create{ id = "n59x", width = 300.5 } end, NC .. "width must be an integer from 160 to 3840 or nil, got 300.5", "59 notice bad: a float width")
+    T.bad(function() return NO.create{ id = "n59x", action = {} } end, NC .. "action.label must be a string, got nil", "59 notice bad: action = {}")
+    T.bad(function() return NO.create{ id = "n59x", action = { label = "GO" } } end, NC .. "action.onClick must be a function, got nil", "59 notice bad: action without onClick")
+    T.bad(function() return NO.create{ id = "n59x", action = { label = ("L"):rep(33), onClick = print } } end, NC .. "action.label is 33 bytes, 1 to 32 allowed", "59 notice bad: a long label")
+    T.bad(function() return NO.create{ id = "n59x", action = false } end, NC .. "action must be a table { label, onClick } or nil, got boolean", "59 notice bad: action = false at create")
+    T.bad(function() return NO.create{ id = "n59x", nope = 1 } end, NC .. "unknown key 'nope' (valid: action, id, level, place, text, width)", "59 notice bad: unknown key")
+    T.bad(function() return NO.create{ id = "n59x", place = { corner = "top-left" } } end, NC .. "notices need a host with a cursor", "59 notice bad: on the HUD")
+    local Ln = LS.create{ id = "n59l", place = { screen = WN, corner = "bottom-right" }, size = { 300, 100 } }
+    local Rn = RS.create{ id = "n59r", place = { list = Ln } }
+    T.bad(function() return NO.create{ id = "n59x", place = { row = Rn } } end, NC .. "a notice goes on a host or in a panel, not in a row", "59 NOTICEROW: a notice in a row")
+    T.bad(function() return NO.create{ id = "n59x", place = { list = Ln } } end, NC .. "a notice goes on a host or in a panel, not in a list", "59 notice bad: in a list")
+    raises(function() P.place(nh, { row = Rn }) end, "a notice goes on a host or in a panel, not in a row", "59 notice: place into a row raises")
+    raises(function() NO.set(nh, {}) end, "nucleus.ui.notice.set: changes is empty", "59 notice: set{} raises")
+    raises(function() NO.set(nh, { width = 300 }) end, "nucleus.ui.notice.set: unknown key 'width' (valid: action, level, text)", "59 notice: set{ width } raises")
+    raises(function() NO.set(nh) end, "nucleus.ui.notice.set: expected 2 arguments (handle, changes), got 1", "59 notice: set without changes")
+    raises(function() NO.set(nh, { level = "loud" }) end, "nucleus.ui.notice.set: unknown level 'loud'", "59 notice: set a bad level")
+    ok(nw.Icon.tex.__asset == "T_Info" and nw.Text.text == long, "59 notice: a refused set changed nothing")
+    raises(function() NO.setVisible(nh, 1) end, "nucleus.ui.notice.setVisible: visible must be a boolean, got 1", "59 notice: setVisible(1)")
+    raises(function() NO.isShown({}) end, "nucleus.ui.notice.isShown: not a notice handle", "59 notice: a forged handle")
+    NO.remove(nh)
+    raises(function() NO.set(nh, { text = "x" }) end, "nucleus.ui.notice: handle 'n59' was removed", "59 notice: set on a removed notice")
+    ok(C.els["#notice:n59"] == nil, "59 notice: remove takes its button too")
+    LS.remove(Ln)
+    SC.close(WN)
+
+    -- ---------------- markers and Y, in a window with a list
+    local WM = SC.open{ id = "M59", actions = { y = rec59("acty") } }
+    local mw = T.screenOf("M59")
+    local LM = LS.create{ id = "m59l", place = { screen = WM, corner = "top-left" }, size = { 600, 300 } }
+    local rA = RS.create{ id = "m59a", place = { list = LM }, marker = true, onReset = rec59("ra") }
+    local sA = SL.create{ id = "m59as", min = 0, max = 10, step = 1, defaultValue = 5, place = { row = rA }, onChange = function() end }
+    local rB = RS.create{ id = "m59b", place = { list = LM }, marker = true, onReset = rec59("rb") }
+    B.create{ id = "m59bb", label = "B", place = { row = rB }, onClick = function() end }
+    local rC = RS.create{ id = "m59c", place = { list = LM } }
+    B.create{ id = "m59cb", label = "C", place = { row = rC }, onClick = function() end }
+    local tbm = TBm.create{ id = "m59tb", place = { row = rC } }
+    tick()
+    local aw, cw = T.tagged("m59a"), T.tagged("m59c")
+    ok(aw.MarkBtn.vis == C.VIS.Visible and aw.Dot.vis == C.VIS.Hidden and cw.MarkBtn.calls == 0 and cw.Dot.calls == 0,
+        "59 marker: a marker row shows its column with the dot hidden; a plain row is untouched")
+    ok(aw.Dot.tint and T.near(aw.Dot.tint.R, theme.marker.color.r) and RS.marker(rA) == false, "59 marker: the dot's colour; it starts hidden")
+    RS.setMarker(rA, true)
+    ok(aw.Dot.vis == C.VIS.HitTestInvisible and RS.marker(rA) == true, "59 marker: setMarker(true) shows the dot")
+    -- the click: the dot shown runs onReset(h, "click") once; hidden, nothing
+    T.fire("Nucleus_OnMarker", aw)
+    ok(n59("ra") == 1 and log59[#log59] == "ra:click", "59 MARKCLICK click: onReset(h, 'click') once", log59[#log59])
+    RS.setMarker(rA, false)
+    T.fire("Nucleus_OnMarker", aw)
+    ok(n59("ra") == 1, "59 MARKCLICK hidden: a click does nothing")
+    ok(hookCount("Nucleus_OnMarker") == 1, "59 marker: one click hook", hookCount("Nucleus_OnMarker"))
+    -- survives a re-attach
+    RS.setMarker(rA, true)
+    X._detachHost(C.windowHost("M59"))
+    X._attachHost(C.windowHost("M59"), mw, mw.Canvas, "test")
+    local aw2 = T.tagged("m59a")
+    ok(aw2 and aw2.Dot.vis == C.VIS.HitTestInvisible and RS.marker(rA) == true, "59 marker: the dot's state survives a re-attach")
+    -- Y on a slider in the shown-marker row: onReset(h, "keys"), actions.y not run
+    SC.focus(sA)
+    ok(T.agree("m59as"), "59 marker: focus on the slider of row A")
+    ok(akey(mw, 2) == true and log59[#log59] == "ra:keys" and n59("acty") == 0, "59 MARKY keys noaction", table.concat(log59, ","))
+    -- Y on a row without a shown dot: actions.y as before
+    SC.focus(C.els["m59bb"].handle)
+    local before = n59("acty")
+    ok(akey(mw, 2) == true and n59("acty") == before + 1 and n59("rb") == 0, "59 MARKYELSE action (row B's dot is hidden)")
+    SC.focus(C.els["m59cb"].handle)
+    ok(akey(mw, 2) == true and n59("acty") == before + 2, "59 MARKYELSE action (a row without marker)")
+    -- Y while a text box types: the box's y
+    F.focus = T.tagged("m59tb").Box
+    local nr = #log59
+    ok(akey(mw, 2) == false and #log59 == nr, "59 MARKTYPE nochange (Y while a text box types)")
+    -- a throwing onReset: one WARN
+    local rT = RS.create{ id = "m59t", place = { list = LM }, marker = true, onReset = function() error("boom in onReset") end }
+    tick()
+    RS.setMarker(rT, true)
+    local wr0 = countLogs("row 'm59t' onReset")
+    T.fire("Nucleus_OnMarker", T.tagged("m59t")); T.fire("Nucleus_OnMarker", T.tagged("m59t"))
+    ok(countLogs("row 'm59t' onReset") == wr0 + 1, "59 marker: a throwing onReset: one WARN")
+    -- a re-create without marker: the column goes
+    RS.create{ id = "m59t", place = { list = LM } }
+    ok(T.tagged("m59t").MarkBtn.vis == C.VIS.Collapsed and C.els["m59t"].markerOn == false, "59 marker: re-created without marker, the column collapses")
+    -- bad shapes
+    local RC = "nucleus.ui.row.create: "
+    T.bad(function() return RS.create{ id = "m59x", place = { list = LM }, onReset = print } end, RC .. "onReset needs marker = true", "59 marker bad: onReset without marker")
+    T.bad(function() return RS.create{ id = "m59x", place = { list = LM }, marker = 1 } end, RC .. "marker must be a boolean or nil, got 1", "59 marker bad: marker = 1")
+    T.bad(function() return RS.create{ id = "m59x", place = { list = LM }, marker = true, onReset = 5 } end, RC .. "onReset must be a function or nil, got 5", "59 marker bad: onReset = 5")
+    raises(function() RS.setMarker(rC, true) end, "nucleus.ui.row.setMarker: row 'm59c' has no marker (create it with marker = true)", "59 MARKPLAIN setMarker on a plain row raises")
+    raises(function() RS.marker(rC) end, "nucleus.ui.row.marker: row 'm59c' has no marker", "59 marker: marker() on a plain row raises")
+    raises(function() RS.setMarker(rA, "yes") end, "nucleus.ui.row.setMarker: shown must be a boolean, got 'yes'", "59 marker: setMarker('yes')")
+    raises(function() RS.setMarker(rA) end, "nucleus.ui.row.setMarker: expected 2 arguments (handle, shown), got 1", "59 marker: setMarker(h)")
+    raises(function() RS.marker(rA, 1) end, "nucleus.ui.row.marker: expected 1 argument (handle), got 2", "59 marker: marker(h, 1)")
+    raises(function() RS.setMarker(sA, true) end, "nucleus.ui.row.setMarker: not a row handle", "59 marker: a slider handle")
+    TBm.remove(tbm)
+    SC.close(WM)
+
+    -- ---------------- tab reset: X, the confirm, RESET TAB, CANCEL / B / outside, nothing custom
+    local WR = SC.open{ id = "R59" }
+    local rw = T.screenOf("R59")
+    local resets = {}
+    local bar = TABS.create{ id = "r59t", place = { screen = WR, corner = "top-left" },
+        tabs = { { id = "match", label = "MATCH" }, { id = "enemies", label = "ENEMIES" } }, selected = "enemies",
+        onSelect = function() end, onReset = function(h, tab) resets[#resets + 1] = tab .. ":" .. tostring(SC.isOpen(SC.top() or WR) and SC.top() == WR) end }
+    local LR = LS.create{ id = "r59l", place = { screen = WR, corner = "top-left" }, size = { 600, 300 } }
+    local rows = {}
+    for i = 1, 3 do
+        rows[i] = RS.create{ id = "r59r" .. i, place = { list = LR }, marker = true, onReset = function() end }
+        B.create{ id = "r59b" .. i, label = "V" .. i, place = { row = rows[i] }, onClick = function() end }
+    end
+    tick()
+    -- nothing custom: X and reset() open nothing
+    ok(TABS.reset(bar) == false and C.windows["#reset"] == nil, "59 TABRESET0 false (no dot shows: no confirm)")
+    SC.focus(C.els["r59b1"].handle)
+    ok(akey(rw, 1) == true and not (C.windows["#reset"] and C.windows["#reset"].open), "59 tab reset: X with nothing custom opens nothing")
+    RS.setMarker(rows[1], true); RS.setMarker(rows[3], true)
+    ok(TABS.count(C.els["r59t"]) == 2, "59 tab reset: the count is the shown dots of the window", TABS.count(C.els["r59t"]))
+    -- X: the confirm with its texts, RESET TAB focused
+    ok(akey(rw, 1) == true and C.windows["#reset"] and C.windows["#reset"].open, "59 tab reset: X opens the confirm")
+    local cw2 = T.screenOf("#reset")
+    ok(C.els["#reset:title"].text == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and C.els["#reset:body"].text == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.",
+        "59 TABRESET the confirm's title and body", C.els["#reset:title"].text .. " / " .. C.els["#reset:body"].text)
+    ok(C.els["#reset:ok"].label == "RESET TAB" and C.els["#reset:cancel"].label == "CANCEL" and T.agree("#reset:ok"), "59 tab reset: RESET TAB (focused) and CANCEL")
+    ok(C.els["#close:#reset"] == nil and C.windows["#reset"].dismiss == "outside" and C.windows["#reset"].close == true, "59 tab reset: no BACK button; dismiss outside")
+    ok(SC.top() == C.windows["#reset"].handle, "59 tab reset: the confirm is over the bar's window")
+    T.fire("Nucleus_OnClicked", T.tagged("#reset:ok"))
+    ok(#resets == 1 and resets[1] == "enemies:true" and not C.windows["#reset"].open, "59 TABRESET 2 reset: onReset(h, 'enemies') after the close", resets[1])
+    -- cancel paths: CANCEL, B, a click outside: no callback
+    local function openC() SC.focus(C.els["r59b1"].handle) akey(rw, 1) return T.screenOf("#reset") end
+    openC()
+    T.fire("Nucleus_OnClicked", T.tagged("#reset:cancel"))
+    local c1 = not C.windows["#reset"].open and #resets == 1
+    local cw3 = openC()
+    T.key(cw3, INV_DIR, A.back)
+    local c2 = not C.windows["#reset"].open and #resets == 1
+    local cw4 = openC()
+    fireHook("Nucleus_OnBackdrop", cw4)
+    local c3 = not C.windows["#reset"].open and #resets == 1
+    ok(c1 and c2 and c3, "59 TABCANCEL none none none (CANCEL, B, a click outside)", tostring(c1) .. tostring(c2) .. tostring(c3))
+    -- one count: 1 CUSTOM VALUE ...
+    RS.setMarker(rows[1], false)
+    ok(TABS.reset(bar) == true and C.els["#reset:body"].text == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "59 tab reset: reset() opens it; one value", C.els["#reset:body"].text)
+    SC.close(C.windows["#reset"].handle)
+    -- the watchers never see core's own window
+    local seen = {}
+    local wt59 = SC.watch(function(_, info) seen[#seen + 1] = info.id end)
+    TABS.reset(bar); SC.close(C.windows["#reset"].handle)
+    ok(#seen == 0, "59 tab reset: screen.watch never sees the confirm", table.concat(seen, ","))
+    SC.unwatch(wt59)
+    -- the X key is the box's while a text box types
+    local tbr = TBm.create{ id = "r59tb", place = { screen = WR, corner = "top-right" } }
+    tick()
+    F.focus = T.tagged("r59tb").Box
+    ok(akey(rw, 1) == false and not C.windows["#reset"].open, "59 tab reset: X while a text box types opens nothing")
+    TBm.remove(tbr)
+    -- keys off: X doesn't reach the bar; reset() still works
+    TABS.setKeys(bar, false)
+    SC.focus(C.els["r59b1"].handle)
+    akey(rw, 1)
+    ok(not C.windows["#reset"].open, "59 tab reset: keys off, X opens nothing")
+    TABS.setKeys(bar, true)
+    -- bad shapes
+    local TC = "nucleus.ui.tabs.create: "
+    T.bad(function() return TABS.create{ id = "r59x", place = { screen = WR, corner = "top-right" }, tabs = { { id = "a", label = "A" } }, selected = "a",
+        onSelect = function() end, onReset = 5, keys = false } end, TC .. "onReset must be a function or nil, got 5", "59 tabs bad: onReset = 5")
+    T.bad(function() return TABS.create{ id = "r59x", place = { screen = WR, corner = "top-right" }, tabs = { { id = "a", label = "A" } }, selected = "a",
+        onSelect = function() end, onReset = print, keys = false } end, TC .. "window 'R59' already has a tab bar with onReset 'r59t' (at most one)", "59 tabs bad: a second reset bar")
+    local WX = SC.open{ id = "X59", actions = { x = function() end } }
+    T.bad(function() return TABS.create{ id = "r59x", place = { screen = WX, corner = "top-right" }, tabs = { { id = "a", label = "A" } }, selected = "a",
+        onSelect = function() end, onReset = print } end, TC .. "onReset needs a window without actions.x", "59 TABRESETX onReset with actions.x raises")
+    SC.close(WX)
+    raises(function() SC.open{ id = "R59", actions = { x = function() end } } end, "nucleus.ui.screen.open: actions.x can't be used while window 'R59' has a tab bar with onReset 'r59t'",
+        "59 tab reset: screen.open{ actions.x } on its window raises")
+    raises(function() TABS.reset(bar, 1) end, "nucleus.ui.tabs.reset: expected 1 arguments (handle), got 2", "59 tabs.reset(h, 1)")
+    local plain = TABS.create{ id = "r59p", place = { screen = WR, corner = "top-right" }, tabs = { { id = "a", label = "A" } }, selected = "a", onSelect = function() end, keys = false }
+    raises(function() TABS.reset(plain) end, "nucleus.ui.tabs.reset: tab bar 'r59p' has no onReset", "59 tabs.reset on a bar without onReset")
+    TABS.remove(plain)
+    TABS.remove(bar)
+    raises(function() TABS.reset(bar) end, "was removed", "59 TABRESETGONE reset on a removed bar raises")
+    LS.remove(LR)
+    SC.close(WR)
+    -- pure: the texts
+    local t1, b1 = SC._confirmTexts("Enemies", 2)
+    ok(t1 == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and b1 == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.", "59 texts: the label upper case; n values")
+    local t2 = SC._confirmTexts("100% %d", 1)
+    ok(t2 == "RESET EVERY 100% %D SETTING TO DEFAULT?", "59 texts: a label with % is shown as it is", t2)
+    ok(FO.stats().faults == faults59, "59: no fault in the focus path", FO.stats().faults - faults59)
     FO._noChip = true
 end
 

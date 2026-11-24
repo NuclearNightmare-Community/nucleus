@@ -147,14 +147,18 @@ local want = {
     "ui.list.onFocus", -- Mod Manager v2 story 9 (0.28.0)
     "ui.list.reorderable",
     "ui.list.side", -- Mod Manager v2 story 9
-    "ui.look", "ui.menu", "ui.overflow", "ui.panel",
+    "ui.look", "ui.menu",
+    "ui.notice", -- core story 59 (0.37.0): a module, by the rule
+    "ui.overflow", "ui.panel",
     "ui.panel.row", -- Mod Manager v2 story 9
     "ui.place",
     -- core story 32 (0.14.0): game containers
     "ui.place.container",
     "ui.row",
     -- core story 33 (0.15.0): game-style rows and the game's picker (ui.choice.game above)
-    "ui.row.like", "ui.row.setHelp", "ui.row.setLabel",
+    "ui.row.like",
+    "ui.row.marker", -- core story 59
+    "ui.row.setHelp", "ui.row.setLabel",
     "ui.row.setLocked", -- core story 38
     "ui.screen",
     "ui.screen.actions", -- Mod Manager v2 story 9
@@ -167,6 +171,7 @@ local want = {
     "ui.slider", "ui.slider.create", "ui.slider.get", "ui.slider.isShown", "ui.slider.remove", "ui.slider.set", "ui.slider.setDefault", "ui.slider.setEnabled",
     "ui.slider.setTooltip", "ui.slider.setVisible",
     "ui.tabs", -- core story 55: a module, by the rule
+    "ui.tabs.reset", -- core story 59
     "ui.text",
     "ui.text.align", "ui.text.minWidth", -- Mod Manager v2 story 9
     "ui.text.setTooltip",
@@ -174,7 +179,15 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.36.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.37.0 feature list (story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+-- Core story 59: a 0.36.0 core's list answers false for its three names; this one true.
+do
+    local new = { ["ui.notice"] = true, ["ui.row.marker"] = true, ["ui.tabs.reset"] = true }
+    local old = {}
+    for _, n in ipairs(want) do if not new[n] then old[#old + 1] = n end end
+    local o, d = F.set(old), F.set(declared)
+    for n in pairs(new) do ok(o[n] == nil and d[n] == true, "0.37.0: core.has('" .. n .. "') is true, a 0.36.0 core's false") end
+end
 -- Core story 55: a 0.35.0 core's list answers false for its five names; this one true.
 do
     local new = { ["ui.screen.size"] = true, ["ui.screen.dismiss"] = true, ["ui.tabs"] = true, ["ui.hints"] = true, ["ui.device"] = true }

@@ -777,6 +777,10 @@ do
             function w.Background:SetVisibility(v) self.vis = v end
             w.WidgetTree = obj({}, w.__path .. ".WidgetTree")
             function w:onAdded() Q.rebuildTree(self) end
+            -- core story 59: the marker column (Outer's MarkBtn and Dot, beside HBox)
+            w.MarkBtn = { vis = 1, calls = 0, SetVisibility = function(m, v) m.vis = v; m.calls = m.calls + 1 end }
+            w.Dot = { vis = 2, calls = 0, SetVisibility = function(d, v) d.vis = v; d.calls = d.calls + 1 end,
+                SetColorAndOpacity = function(d, c2) d.tint = c2; d.calls = d.calls + 1 end }
         end
         return w
     end
@@ -863,7 +867,7 @@ do
     local function bad(o, text, name) raises(function() RS.create(o) end, RC .. text, "bad input: " .. name) end
     local IN = { host = CSH, container = VB, after = "Overlay_28" }
     local L65 = string.rep("a", 65)
-    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, place, style)", "an unknown key lists the new keys")
+    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)", "an unknown key lists the new keys")
     bad({ id = "bx", like = 28, place = IN }, "like must be a game widget's name (a string), got 28", "like a number")
     bad({ id = "bx", like = "", place = IN }, "like must not be empty", "like empty")
     bad({ id = "bx", like = L65, place = IN }, "like is 65 characters, at most 64", "like 65 characters")
@@ -1249,6 +1253,31 @@ do
         raises(d[2], "nucleus.ui." .. d[1] .. " called off the game thread", "off thread: " .. d[1])
     end
     _G.Nucleus_Deref = saved
+end
+
+-- ---------------------------------------------------------------- core story 59: a marker on a game-style row
+-- The column sits beside HBox (outside it), so the like row's parts (label, inner box, holder, "?") stay HBox's
+-- children by index; a plain row's column is never touched.
+do
+    -- (no onReset here: a marker row with onReset on a game screen starts the native key loop, which this fake lacks;
+    -- tabs_test.lua covers Y there)
+    local mr = RS.create{ id = "nr.m", like = "Overlay_28", label = "Marked", marker = true, place = { host = CSH, container = VB, after = "Overlay_28" } }
+    local s = T.open(360)
+    tick()
+    local w = Q.ours(s.vb, "nr.m")
+    local p = w and Q.parts(w)
+    ok(p and p.label.text == "Marked" and w.MarkBtn.vis == 0 and w.Dot.vis == 2, "59 like row: marker = true shows the column (dot hidden); the label is still HBox's first part")
+    RS.setMarker(mr, true)
+    ok(w.Dot.vis == 3 and RS.marker(mr) == true, "59 like row: setMarker(true) shows the dot on the live row")
+    local plainW = Q.ours(s.vb, "nr.r1")
+    ok(plainW and plainW.MarkBtn.calls == 0 and plainW.Dot.calls == 0, "59 like row: a row without marker: its column untouched")
+    s:RemoveFromParent(); tick()
+    local s2 = T.open(361)
+    tick()
+    local w2 = Q.ours(s2.vb, "nr.m")
+    ok(w2 and w2 ~= w and w2.Dot.vis == 3 and w2.MarkBtn.vis == 0, "59 like row: a new screen's widget gets the column and the shown dot again")
+    RS.remove(mr)
+    s2:RemoveFromParent(); tick()
 end
 
 -- ---------------------------------------------------------------- features

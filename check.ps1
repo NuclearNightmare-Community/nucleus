@@ -983,7 +983,7 @@ $menuChecks += @(
     "\[$T\] OK NODISMISS open "
     "\[$T\] OK PCSTATS "
     # The Spec Change Log entry of 2026-11-23: a keyed tab bar on createServer through core's native input preprocessor.
-    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true\)"
+    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true Y true FaceTop true X true FaceLeft true\)"
     "\[$T\] OK GAMEARM armed=true "
     "\[$T\] OK GAMETABKEY 3 1 3 "
     "\[$T\] OK GAMETABTYPE nochange \(Q while the text box types: no switch; dropped because a text box is typing"
@@ -991,6 +991,30 @@ $menuChecks += @(
     "!\[$T\] WARN .*(LB/RB and Q/E on the|tab keys|game-screen key)"
     "!\[$T\] FAIL PCWIN"
     "!\[$T\] WARN .*(tab bar|tab look|tab hook|tab dispatch|tab .* handling|hint bar|hint box|hint swap|hint tick|hint build|backdrop|device|HintBox|committing it before)"
+)
+# Core story 59 (core 0.37.0): the notice bar, markers and tab reset (test/SkelTest/Scripts/marks.lua), after story 55's
+# steps: every matrix row a logged check, and no WARN of the new paths.
+$menuChecks += @(
+    "\[$T\] OK NOTICEBUILT "
+    "\[$T\] OK NOTICEFOCUS "
+    "\[$T\] OK NOTICEACT 2 "
+    "\[$T\] OK NOTICESIZE equal \(\S+\) \(\S+\) \(\S+\) "
+    "\[$T\] OK MARKCLICK click then nothing "
+    "\[$T\] OK MARKY keys noaction "
+    "\[$T\] OK MARKYELSE action "
+    "\[$T\] OK MARKTYPE nochange "
+    "\[$T\] OK TABCONFIRM RESET EVERY ENEMIES SETTING TO DEFAULT\? / 2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT\. "
+    "\[$T\] OK TABRESET 2 reset "
+    "\[$T\] OK TABCANCEL none none none "
+    "\[$T\] OK TABRESET0 false "
+    "\[$T\] OK MKSTATS "
+    "\[$T\] OK MKGAMEFOCUS "
+    "\[$T\] OK GAMEMARKY keys "
+    "\[$T\] OK GAMETABRESET 1 "
+    "\[$T\] OK GAMECONFIRMCLOSE "
+    "\[$T\] OK MKGAMEDONE "
+    "!\[$T\] FAIL (PCMWIN|MKPOINT)"
+    "!\[$T\] WARN .*(notice '|marker column|row markers|marker click|onReset|reset confirm)"
 )
 # Core story 55: the pc-* cases at the menu scenario's phase "pieces" (PC.cases("pieces") runs the whole group there too,
 # but bad-input already judges the window-free ones in both worlds). Checked here: a sample of window-free ones
@@ -1000,6 +1024,14 @@ foreach ($id in 'tabs-notable', 'tabs-unknown', 'tabs-nine', 'tabs-hud', 'hints-
                 'tabs-inlist', 'tabs-second-keyed', 'tabs-dis-selected', 'tabs-select-unknown', 'tabs-setbadge-long', 'tabs-setkeys-str',
                 'tabs-setbadge-four', 'open-rb-keyed', 'hints-key-z', 'hints-gap', 'hints-corner', 'hints-nine', 'open-lb-hiddenkeyed',
                 'hints-back-noclose') {
+    $menuChecks += "\[$T\] OK CASE pieces\.pc-$id "
+}
+# Core story 59: the pc-* cases that need an open window (marks.lua MK.cases("pieces")), and a sample of the others.
+foreach ($id in 'notice-notable', 'notice-level', 'row-onreset-nomarker', 'tabs-reset-forged', 'has59',
+                'notice-inrow', 'notice-inlist', 'notice-set-empty', 'notice-set-width', 'notice-set-level', 'notice-set-one', 'notice-place-row',
+                'notice-setvisible-num', 'notice-removed', 'row-setmarker-plain', 'row-marker-plain', 'row-setmarker-str', 'row-setmarker-one',
+                'row-marker-ok', 'tabs-second-reset', 'open-x-resetbar', 'tabs-reset-zero', 'tabs-reset-two', 'tabs-reset-noonreset', 'tabs-reset-removed',
+                'tabs-onreset-actionsx') {
     $menuChecks += "\[$T\] OK CASE pieces\.pc-$id "
 }
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
@@ -1274,6 +1306,15 @@ foreach ($p in 'menu1', 'match1') {
         $badInput += "\[$T\] OK CASE $p\.pc-$([regex]::Escape($id)) "
     }
     foreach ($id in 'arm', 'count') { $badInput += "\[$T\] OK CASE $p\.off-pc-$id " }
+    # Core story 59 (core 0.37.0): the notice bar, markers and tab reset (test/SkelTest/Scripts/marks.lua MK.cases).
+    foreach ($id in 'notice-notable', 'notice-unknown', 'notice-level', 'notice-text161', 'notice-textnum', 'notice-textctl', 'notice-width', 'notice-widthf',
+                    'notice-action', 'notice-actionfn', 'notice-actionlong', 'notice-actionfalse', 'notice-actionkey', 'notice-hud', 'notice-none-made',
+                    'notice-set-forged', 'notice-setvisible-nil', 'notice-remove-forged', 'notice-remove-two', 'notice-isshown-forged',
+                    'row-onreset-nomarker', 'row-marker-num', 'row-onreset-num', 'row-unknown', 'row-setmarker-forged', 'row-marker-nil',
+                    'tabs-onreset-num', 'tabs-unknown59', 'tabs-reset-forged', 'tabs-reset-nil', 'has59') {
+        $badInput += "\[$T\] OK CASE $p\.pc-$id "
+    }
+    foreach ($id in 'notice', 'setmarker', 'reset') { $badInput += "\[$T\] OK CASE $p\.off-pc-$id " }
 }
 # The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the

@@ -2,6 +2,28 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.37.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: mod settings can show a status line, a yellow dot next to each setting you changed, and reset one setting (Y, or a click on the dot) or a whole tab (X, after a confirm).
+
+### Added
+
+- Core story 59: notice bar, custom-value markers and reset (features `ui.notice`, `ui.row.marker`, `ui.tabs.reset`).
+  - `core.ui.notice`: `create{ id, place, level = "info" | "warn" | "error", text, action = { label, onClick }, width }`, `set(h, { level?, text?, action? })` (only the keys given; `action = false` removes the button; `{}` raises), `setVisible`, `remove`, `isShown`. A slot 40 units high whatever its content (`theme.notice`), `width` (160..3840) or the hug of its content with at least 320; one line of 0..160 bytes cut with an ellipsis; the text `""` with no action keeps the slot and draws nothing. Looks per level from the mockup (info `#14283b` / `#b8d8f3`, warn `#3b2f14` / `#f3dfa8`, error `#3b1614` / `#f3b4aa`) with a 24-unit icon (`info`, `warning`, `error`). The action is a core game-look button (`onClick(h)` through `C.callDependent`, one WARN per notice on a throw) and, in a window, a focus line of its own. On hosts with a cursor, directly or in a panel; never in a row or a list.
+  - `core.ui.row.create{ ..., marker = true, onReset = fn(h, how) }`, `row.setMarker(h, bool)`, `row.marker(h)`: a 16-unit column at the row's left edge (plain and game-style rows; before the label or the first child) whose 8-unit dot (`#e8b84a`, the badge colour) shows on `setMarker(h, true)`. A click on a shown dot runs `onReset(h, "click")`; Y on the focused row (a window, or a game screen) runs `onReset(h, "keys")` before `actions.y`. Core changes nothing itself.
+  - `core.ui.tabs.create{ ..., onReset = fn(h, tabId) }` and `tabs.reset(h) -> boolean`: X (or `reset`) opens core's confirm for the selected tab when any row on the bar's host shows its dot ("RESET EVERY <LABEL> SETTING TO DEFAULT?", "<n> CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.", RESET TAB focused, CANCEL; no BACK, no hint bar; a click outside cancels). RESET TAB closes it, then runs `onReset(h, tabId)`. The confirm is the first window core opens itself (id `#reset`, unseen by `screen.watch`); on a game screen it opens over the screen with `returnTo` the selected tab. One reset bar per window; `onReset` and `actions.x` refuse each other.
+  - `Nucleus_TabKeysCount()` appends two values, the first presses of Y / `Gamepad_FaceButton_Top` and X / `Gamepad_FaceButton_Left` (the first four unchanged); on a game screen Y and X follow story 55's drop rules, the confirm opening on the next UI tick.
+  - Core strings `resetTab`, `cancel`, `resetTabTitle`, `resetTabBody1`, `resetTabBodyN`; core icons `info`, `error` (placeholders, `art/icons/draw.ps1 -Only`) and `T_Dot`.
+  - `WBP_NucleusNotice`; `WBP_NucleusRow`'s `Outer` box holds `MarkBtn` -> `MarkBox` -> `Dot` beside `HBox`, and `MarkBtn.OnClicked` calls `Nucleus_OnMarker`. `build.ps1` refuses a pak without them.
+  - Tests: `test/unit/notice_test.lua`, focus_test's, tabs_test's and likerow_test's story 59 blocks; the menu scenario's marks steps (`NOTICESIZE`, `NOTICEACT`, `MARKCLICK`, `MARKY`, `MARKYELSE`, `MARKTYPE`, `TABRESET`, `TABCANCEL`, `TABRESET0`, `GAMEMARKY`, `GAMETABRESET`; shots `pc-notice`, `pc-markers`, `pc-markers-game`, `pc-confirm`) and the `pc-*` bad-input cases (`test/SkelTest/Scripts/marks.lua`).
+
+### Changed
+
+- `row.create`'s and `tabs.create`'s unknown-key texts list `marker`, `onReset` and `onReset`; `image`'s unknown-icon text lists `error` and `info`.
+- The game-screen key loop also runs while a Lua state has a marker row with `onReset` on a game screen; its missing-native WARN names tab bars and row markers.
+
 ## [Unreleased] - 0.36.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

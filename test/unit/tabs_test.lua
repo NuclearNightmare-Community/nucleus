@@ -4,7 +4,7 @@
 -- backdrop) are in focus_test.lua's story 55 block; the in-game proof is run.ps1 -Scenario menu (pieces.lua).
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/tabs_test.lua  (here: MiKTeX's texlua)
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
-package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.36.0", floor = "0.1.0" } end
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.37.0", floor = "0.1.0" } end
 table.insert(package.searchers, 2, function(name)
     local rest = name:match("^nucleus%.(.+)$")
     if not rest then return nil end
@@ -157,7 +157,7 @@ do
     ok(sel[#sel] == "c:keys", "game keys: Q: the previous enabled tab with wrap")
     local n0 = #sel
     typing = true; counts.n = 3; T._gkTick(); typing = false
-    ok(#sel == n0 and T._S.gameDropWhy == "a text box is typing", "game keys: no switch while a text box types", T._S.gameDropWhy)
+    ok(#sel == n0 and T._S.gameDropWhy == "a text box is typing (EditableText)", "game keys: no switch while a text box types", T._S.gameDropWhy)
     settings = true; counts.n = 4; T._gkTick(); settings = false
     ok(#sel == n0 and T._S.gameDropWhy:find("Settings", 1, true) ~= nil, "game keys: no switch while the Settings overlay (key rebinding) is open")
     zs = "105"; counts.n = 5; T._gkTick(); zs = nil
@@ -204,6 +204,92 @@ do
     T._ensureGameKeys()
     ok(loopFn == nil, "game keys: no bar left: no loop starts again")
     G._poll, C.valid = poll, okV
+end
+
+-- ---------------------------------------------------------------- core story 59: Y and X on a game screen
+-- Count's fifth and sixth values (Y, X) with 55's drop rules: Y resets the createServer marker row whose widget has a
+-- focused descendant ("keys"), none: nothing; X with a reset bar asks for the confirm, which opens on the next UI tick
+-- (T._uiDispatch), over the screen with returnTo the selected tab; 0 shown dots: nothing. The loop also runs for a marker
+-- row alone (no tab bar).
+do
+    local C = require("nucleus.ui.common")
+    local G = require("nucleus.ui.game")
+    local X = require("nucleus.ui.text")
+    C.bind{ mod = "TestMod", log = { warn = function() end, debug = function() end, info = function() end },
+        ref = function() return 7 end, deref = function(h) return h end, free = function() end, micros = function() return 10 ^ 9 end }
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    local okV, inHook = C.valid, X._inHook
+    C.valid = function(o) return type(o) == "table" and o.__alive == true end
+    X._inHook = function() return false end
+    local resets = {}
+    local function rowW(focused) return { __alive = true, IsValid = function() return true end, GetAddress = function() return 1 end,
+        HasFocusedDescendants = function(self) return self.focused == true end, focused = focused } end
+    local wA, wB = rowW(false), rowW(true)
+    local function row(id, w, on)
+        return { kind = "row", id = id, marker = true, markerOn = on, attached = true, visible = true, removed = false, place = { host = "createServer" },
+            ref = w, handle = { id = id }, onReset = function(h, how) resets[#resets + 1] = h.id .. ":" .. how end }
+    end
+    local rA, rB = row("ga", wA, true), row("gb", wB, true)
+    C.order[#C.order + 1] = rA
+    C.order[#C.order + 1] = rB
+    local counts = { p = 0, n = 0, y = 0, x = 0 }
+    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x) end
+    local screenOpen, zs = true, nil
+    local poll = G._poll
+    G._poll = function(host) if host == "settings" then return nil end return screenOpen and {} or nil end
+    ModRef = { GetSharedVariable = function() return zs end, SetSharedVariable = function() end }
+    FindAllOf = function() return {} end
+    T._GK.last = nil
+    ok(T._keyedGame() == nil and T._markerGame() == rA, "59 game keys: a marker row with onReset on createServer is found without a bar")
+    local loopFn = nil
+    LoopInGameThreadWithDelay = function(_, fn) loopFn = fn return 43 end
+    T._ensureGameKeys()
+    ok(type(loopFn) == "function", "59 game keys: the loop starts for a marker row alone")
+    T._gkTick() -- the baseline
+    counts.y = 1; T._gkTick()
+    ok(table.concat(resets, ",") == "gb:keys", "59 GAMEMARKY keys: Y resets the row whose widget has a focused descendant", table.concat(resets, ","))
+    wB.focused = false
+    counts.y = 2; T._gkTick()
+    ok(#resets == 1 and T._S.gameYNone >= 1, "59 game keys: no focused marker row: Y resets nothing")
+    wB.focused = true
+    rB.markerOn = false
+    counts.y = 3; T._gkTick()
+    ok(#resets == 1, "59 game keys: the focused row's dot is hidden: nothing")
+    rB.markerOn = true
+    zs = "105"; counts.y = 4; T._gkTick(); zs = nil
+    ok(#resets == 1 and T._S.gameDropWhy:find("window", 1, true) ~= nil, "59 game keys: Y dropped while a core window is open")
+    -- X with a reset bar on the screen: the confirm on the next UI tick, over createServer, returnTo the selected tab
+    local confirms = {}
+    T._confirm = function(spec) confirms[#confirms + 1] = spec end
+    local tabW = { __alive = true }
+    local bar = { kind = "tabs", id = "gr", keys = true, visible = true, removed = false, selected = "enemies", place = { host = "createServer" },
+        tabs = { { id = "match", label = "MATCH" }, { id = "enemies", label = "ENEMIES" } }, handle = {},
+        items = { { tabId = "match" }, { tabId = "enemies", ref = tabW } }, onSelect = function() end,
+        onReset = function(_, tab) resets[#resets + 1] = "bar:" .. tab end }
+    table.insert(C.order, 1, bar)
+    T._GK.last = nil
+    T._gkTick() -- a fresh baseline with the bar
+    counts.x = 1; T._gkTick()
+    ok(#confirms == 0 and T._GK.pendingReset == bar, "59 game keys: X asks for the confirm (not opened inside the key loop)")
+    T._uiDispatch()
+    local sp = confirms[1]
+    ok(sp and sp.n == 2 and sp.tabId == "enemies" and sp.label == "ENEMIES" and sp.host == "createServer" and sp.item and sp.item.ref == tabW,
+        "59 GAMETABRESET 2: the confirm opens on the UI tick, over createServer, the selected tab to return to", sp and sp.n)
+    sp.onReset()
+    ok(resets[#resets] == "bar:enemies", "59 game keys: RESET TAB runs the bar's onReset(h, tab)")
+    rA.markerOn, rB.markerOn = false, false
+    counts.x = 2; T._gkTick(); T._uiDispatch()
+    ok(#confirms == 1 and T._GK.pendingReset == nil, "59 game keys: X with no dot shown opens nothing")
+    rA.markerOn = true
+    screenOpen = false; counts.x = 3; T._gkTick(); screenOpen = true; T._uiDispatch()
+    ok(#confirms == 1, "59 game keys: X dropped while the screen is closed")
+    counts.x = 4; T._gkTick(); T._uiDispatch()
+    ok(#confirms == 2 and confirms[2].n == 1, "59 game keys: X with one dot: the confirm says 1", confirms[2] and confirms[2].n)
+    -- LB/RB still step the bar as in story 55
+    counts.n = 1; T._gkTick()
+    ok(bar.selected == "match", "59 game keys: E still steps the bar (55's behaviour)", bar.selected)
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    G._poll, C.valid, X._inHook, T._confirm = poll, okV, inHook, nil
 end
 
 print(string.format("tabs_test: %d passed, %d failed", pass, failN))

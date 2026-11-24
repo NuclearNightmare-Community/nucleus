@@ -135,7 +135,8 @@ local MAX_ID = 64
 -- table: the main chunk is at Lua's 200-local limit.
 local CAPS = { text = 256, wrapped = 1024, wrapMin = 32, wrapMax = 4096 }
 local MAX_CHILDREN = 32          -- story 14: children per panel
-local CHILD_CAP = { panel = 32, list = 256, row = 16 } -- story 21: children per container
+local CHILD_CAP = { panel = 32, list = 256, row = 16, notice = 1 } -- story 21: children per container (core story 59: a
+                                                                  -- notice holds its action button only)
 -- UI-18: one table (the main chunk is at Lua's 200-local limit): ETextJustify by align name, minWidth's maximum, a row
 -- panel's child cap and kinds.
 local U18 = { ALIGNS = { left = 0, center = 1, right = 2 }, MIN_WIDTH_MAX = 1024, ROW_PANEL_CAP = 8,
@@ -381,7 +382,10 @@ local KIND = {
     -- Core story 33: a game-style row (el.like) builds its native parts and copies its look (below, with the insert pass).
     row = {
         pkg = C.ROW_PKG, short = C.ROW_SHORT, cls = C.ROW_CLASS,
-        content = function(el, w, fresh) if el.like then X._likeContent(el, w, fresh) end end,
+        content = function(el, w, fresh)
+            if el.like then X._likeContent(el, w, fresh) end
+            if el.marker and X._markerApply then X._markerApply(el, w, fresh) end -- core story 59 (row.lua)
+        end,
         style = function(el, w, fresh)
             if el.like then X._likeStyle(el, w, fresh) else backgroundStyle(el, w, fresh) end
         end,
@@ -395,7 +399,7 @@ local EXTRA_CLASS = { screen = { pkg = C.SCREEN_PKG, short = C.SCREEN_SHORT },
 
 -- Mod Manager story 4: a checkbox is a button widget, so two kinds share one class. A widget's class names a kind (the
 -- first of them, in a fixed order) only to read its tag; whether it belongs to an element compares classes (sameClass).
-local KIND_ORDER = { "text", "panel", "button", "list", "row", "image", "checkbox", "choice", "slider", "textbox" }
+local KIND_ORDER = { "text", "panel", "button", "list", "row", "image", "checkbox", "choice", "slider", "textbox", "notice" }
 local function kindOfClass(short)
     for _, k in ipairs(KIND_ORDER) do
         local K = KIND[k]
@@ -718,6 +722,11 @@ local function boxOf(p, w, other)
     if p.like and not other then
         local parts = X._likeParts(w)
         if parts then return parts.holder end
+    end
+    if p.kind == "notice" then -- core story 59: its action button goes into Action
+        if other then return nil end
+        ok, b = pcall(C.prop, w, "Action")
+        return ok and C.valid(b) and b or nil
     end
     if p.kind == "list" or p.kind == "row" then
         if other then return nil end
@@ -2584,6 +2593,9 @@ local function checkJoin(p, kind, fn, el, hasTip, layout)
         end
     end
     if kind == "row" and p.kind == "row" then C.fail("%s.%s: a row can't go inside a row", C.UI, fn) end
+    -- Core story 59: a notice goes on a host or in a panel, never in a row or a list; nothing joins a notice.
+    if kind == "notice" and p.kind ~= "panel" then C.fail("%s.%s: a notice goes on a host or in a panel, not in %s", C.UI, fn, C.ARTICLE[p.kind] or p.kind) end
+    if p.kind == "notice" then C.fail("%s.%s: nothing goes inside a notice", C.UI, fn) end
     if U18.inRow(p) and not U18.ROW_PANEL_KINDS[kind] then
         C.fail("%s.%s: panel '%s' sits in a row and holds only text and images, not %s", C.UI, fn, p.id, C.ARTICLE[kind] or kind)
     end

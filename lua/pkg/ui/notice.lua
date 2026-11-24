@@ -1,0 +1,368 @@
+-- Core story 59 (core 0.37.0, feature ui.notice): a notice bar, a status line in a slot of fixed height. Exposed as
+-- core.ui.notice:
+--   create{ id = <string>, place = <intent|nil>, level = "info" | "warn" | "error" | nil, text = <string|nil>,
+--           action = { label = <string>, onClick = fn(handle) } | nil, width = <integer|nil> } -> handle
+--   set(handle, { level?, text?, action? })   only the keys given change; action = false removes the button; {} raises
+--   setVisible(handle, visible)   remove(handle)   isShown(handle) -> boolean
+--
+-- level defaults to "info"; text is 0 to 160 bytes of UTF-8 without control bytes (nil is ""); an action's label is 1
+-- to 32 bytes; width is an integer from 160 to 3840 canvas units. The notice goes on a host with a cursor (menu, screen,
+-- journal; any intent, default the top-left corner) or in a panel there, never in a row or a list.
+--
+-- Size: theme.notice.height (40) high whatever its content: text, level and action changes never change its height. Its
+-- width is width when given (then nothing changes it either), else the hug of its content, at least
+-- theme.notice.minWidth (320). The text is one line, cut with an ellipsis where the width ends. The text "" with no
+-- action keeps the slot: it takes its space and draws nothing (no background, no icon). setVisible(false) collapses it.
+--
+-- Look per level (theme.notice.levels): the background, the text and icon tint, and core's icon (info, warning, error;
+-- 24 units, so colour isn't the only signal). The action is a core game-look button at the notice's right (an internal
+-- button element "#notice:<id>", the notice's only child): a click, or A / Enter on it in a window, runs onClick(handle)
+-- through C.callDependent; a throw logs one WARN per notice. In a window the button is a focus line of its own, in
+-- creation order with the other elements (focus.lua).
+--
+-- The widget is WBP_<Core>Notice (SizeBox "Frame" -> Border "Background" -> HorizontalBox "Box" -> [Image "Icon",
+-- TextBlock "Text" (fill, ellipsis), HorizontalBox "Action"]): Lua draws everything through the UMG widgets' own
+-- functions; an icon texture not cached yet inside a hook is drawn on the next UI tick.
+local BASE = (...):gsub("%.ui%.notice$", "")
+local C = require(BASE .. ".ui.common")
+local H = require(BASE .. ".ui.hud")
+local P = require(BASE .. ".ui.place")
+local X = require(BASE .. ".ui.text")
+local A = require(BASE .. ".ui.assets")
+local B = require(BASE .. ".ui.button")
+local theme = require(BASE .. ".ui.theme")
+
+local N = {}
+N.TEXT_MAX, N.LABEL_MAX = 160, 32
+N.WIDTH_MIN, N.WIDTH_MAX = 160, 3840
+local CREATE_KEYS = { id = true, place = true, level = true, text = true, action = true, width = true }
+local SET_KEYS = { level = true, text = true, action = true }
+local ACTION_KEYS = { label = true, onClick = true }
+local LEVEL_LIST = table.concat(theme.notice.levelNames, ", ")
+local NONE = { r = 0, g = 0, b = 0, a = 0 }
+local S = { builds = 0, applies = 0, clicks = 0, throws = 0, iconsPending = 0 }
+
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local function pre(fn) return C.UI .. ".notice." .. fn end
+
+-- ---------------------------------------------------------------- validation (pure)
+
+local function hasControl(s) return s:find("[%z\1-\31\127]") ~= nil end
+
+function N._validLevel(v, p)
+    if v == nil then return "info" end
+    if type(v) ~= "string" or not theme.notice.levels[v] then C.fail("%s: unknown level %s (valid: %s)", p, C.describe(v), LEVEL_LIST) end
+    return v
+end
+function N._validText(v, p)
+    if v == nil then return "" end
+    if type(v) ~= "string" then C.fail("%s: text must be a string or nil, got %s", p, C.describe(v)) end
+    if #v > N.TEXT_MAX then C.fail("%s: text is %d bytes, at most %d", p, #v, N.TEXT_MAX) end
+    if hasControl(v) then C.fail("%s: text has a control byte (one line of plain text)", p) end
+    if not utf8.len(v) then C.fail("%s: text is not valid UTF-8", p) end
+    return v
+end
+-- action -> { label, onClick }, nil (none) or false (set only: remove the button). Raises.
+function N._validAction(v, p, allowFalse)
+    if v == nil then return nil end
+    if v == false and allowFalse then return false end
+    if type(v) ~= "table" then
+        C.fail("%s: action must be a table { label, onClick }%s, got %s", p, allowFalse and ", false or nil" or " or nil", C.describe(v))
+    end
+    for k in pairs(v) do
+        if not ACTION_KEYS[k] then C.fail("%s: unknown key %s in action (valid: label, onClick)", p, C.describe(k)) end
+    end
+    local l = v.label
+    if type(l) ~= "string" then C.fail("%s: action.label must be a string, got %s", p, C.describe(l)) end
+    if #l < 1 or #l > N.LABEL_MAX then C.fail("%s: action.label is %d bytes, 1 to %d allowed", p, #l, N.LABEL_MAX) end
+    if hasControl(l) then C.fail("%s: action.label has a control byte", p) end
+    if not utf8.len(l) then C.fail("%s: action.label is not valid UTF-8", p) end
+    if type(v.onClick) ~= "function" then C.fail("%s: action.onClick must be a function, got %s", p, C.describe(v.onClick)) end
+    return { label = l, onClick = v.onClick }
+end
+function N._validWidth(v, p)
+    if v == nil then return nil end
+    if math.type(v) ~= "integer" or v < N.WIDTH_MIN or v > N.WIDTH_MAX then
+        C.fail("%s: width must be an integer from %d to %d or nil, got %s", p, N.WIDTH_MIN, N.WIDTH_MAX, C.describe(v))
+    end
+    return v
+end
+
+-- What a notice draws (pure): background, tint, icon key (nil: none) and whether it is the empty slot.
+function N._lookOf(el)
+    local lv = theme.notice.levels[el.level] or theme.notice.levels.info
+    local empty = el.text == "" and el.action == nil
+    if empty then return NONE, lv.ink, nil, true end
+    return lv.bg, lv.ink, lv.icon, false
+end
+
+-- ---------------------------------------------------------------- the widget
+
+local function rgba(c) return { R = c.r, G = c.g, B = c.b, A = c.a } end
+
+-- Draws el on its live widget w (only what changed since the last draw on this widget).
+local function apply(el, w, fresh)
+    local addr = w:GetAddress()
+    if fresh or el.drawnOn ~= addr then el.drawn, el.drawnOn = {}, addr end
+    local d = el.drawn
+    local th = theme.notice
+    local bg, ink, icon, empty = N._lookOf(el)
+    S.applies = S.applies + 1
+    if d.width ~= (el.width or 0) then
+        local f = w.Frame
+        C.count(); f:SetHeightOverride(th.height)
+        if el.width then
+            C.count(); f:SetWidthOverride(el.width)
+        else
+            C.count(); f:ClearWidthOverride()
+            C.count(); f:SetMinDesiredWidth(th.minWidth)
+        end
+        d.width = el.width or 0
+    end
+    local bgKey = string.format("%.4f,%.4f,%.4f,%.4f", bg.r, bg.g, bg.b, bg.a)
+    if d.bg ~= bgKey then
+        C.count(); w.Background:SetBrushColor(rgba(bg))
+        if not d.pad then
+            C.count(); w.Background:SetPadding({ Left = th.padX, Top = 0, Right = th.padX, Bottom = 0 })
+            d.pad = true
+        end
+        d.bg = bgKey
+    end
+    -- the icon: hidden (its space kept) in the empty slot; a texture not cached inside a hook waits for the UI tick
+    local iconKey = empty and "none" or (icon .. "@" .. el.level)
+    if d.icon ~= iconKey then
+        if empty then
+            C.count(); w.Icon:SetVisibility(C.VIS.Hidden)
+            d.icon = iconKey
+            el.iconPending = nil
+        else
+            local tex = A.get("tex:" .. icon)
+            if tex then
+                C.count(); w.Icon:SetBrushFromTexture(tex, false)
+                -- the brush's own tint white (the generated placeholder brush is transparent); the level's tint is the
+                -- image's colour
+                if not d.brushTint then
+                    C.count(); w.Icon:SetBrushTintColor({ SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 0 })
+                    d.brushTint = true
+                end
+                C.count(); w.Icon:SetColorAndOpacity(rgba(ink))
+                C.count(); w.Icon:SetVisibility(C.VIS.HitTestInvisible)
+                d.icon = iconKey
+                el.iconPending = nil
+            else
+                C.count(); w.Icon:SetVisibility(C.VIS.Hidden)
+                if not el.iconPending then S.iconsPending = S.iconsPending + 1 end
+                el.iconPending = true
+            end
+        end
+    end
+    if d.text ~= el.text then
+        C.count(); w.Text:SetText(FText(el.text))
+        d.text = el.text
+    end
+    local inkKey = string.format("%.4f,%.4f,%.4f", ink.r, ink.g, ink.b)
+    if d.ink ~= inkKey then
+        C.count(); w.Text:SetColorAndOpacity({ SpecifiedColor = rgba(ink), ColorUseRule = 0 })
+        d.ink = inkKey
+    end
+    if not d.font then
+        local f = th.font
+        local font = A.get("font:" .. f.font)
+        if font then
+            C.count(); w.Text:SetFont({ FontObject = font, Size = f.size, TypefaceFontName = FName("Default"), LetterSpacing = 0 })
+            d.font = true
+        end
+    end
+    local act = el.action ~= nil
+    if d.act ~= act then
+        C.count(); w.Action:SetVisibility(act and C.VIS.SelfHitTestInvisible or C.VIS.Collapsed)
+        -- the gap between the text and the button only while there is one
+        pcall(function() C.count(); w.Action.Slot:SetPadding({ Left = act and th.gap or 0, Top = 0, Right = 0, Bottom = 0 }) end)
+        d.act = act
+    end
+    if not d.iconGap then
+        pcall(function() C.count(); w.Icon.Slot:SetPadding({ Left = 0, Top = 0, Right = th.gap, Bottom = 0 }) end)
+        d.iconGap = true
+    end
+end
+
+local function draw(el)
+    local w = X._liveWidget(el)
+    if not w then return end
+    local ok, err = pcall(apply, el, w, false)
+    if not ok then C.warnOnce("notice draw:" .. el.id, "notice '%s': drawing it failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
+end
+
+X.KIND.notice = {
+    pkg = C.NOTICE_PKG, short = C.NOTICE_SHORT, cls = C.NOTICE_CLASS,
+    content = function(el, w, fresh)
+        local ok, err = pcall(apply, el, w, fresh)
+        if not ok then C.warnOnce("notice draw:" .. el.id, "notice '%s': drawing it failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
+    end,
+    style = function() end, -- the look is the level's (content)
+    removed = function(el) B._internal["#notice:" .. el.id] = nil end,
+}
+
+-- ---------------------------------------------------------------- the action button (an internal button element)
+
+local function chainVisible(el)
+    local n = 0
+    while el and n < 4 do
+        if not el.visible then return false end
+        el, n = el.panel, n + 1
+    end
+    return true
+end
+
+local function btnOf(el) return el.btnId and C.els[el.btnId] or nil end
+
+-- The click: onClick(handle) through C.callDependent, one WARN per notice on a throw.
+local function clickFn(el)
+    return function()
+        local cur = C.els[el.id]
+        if cur ~= el or el.removed or not el.action then return end
+        local btn = btnOf(el)
+        if not (btn and chainVisible(btn)) then return end
+        S.clicks = S.clicks + 1
+        el.clicks = (el.clicks or 0) + 1
+        local ok, err = C.callDependent(el.action.onClick, el.handle)
+        if not ok then
+            S.throws = S.throws + 1
+            if not el.warnedClick then
+                el.warnedClick = true
+                C.log.warn("notice '%s' onClick: %s", el.id, firstLine(err))
+            end
+        end
+    end
+end
+
+-- The button for el.action (made at the first action; hidden while there is none), its label kept current.
+local function syncButton(el)
+    local btn = btnOf(el)
+    if el.action then
+        if not btn then
+            local bid = "#notice:" .. el.id
+            btn = X._new("button", bid, { label = el.action.label, style = X.resolveStyle(nil, "button"), onClick = function() end,
+                enabled = true, iconSize = { w = theme.iconSize, h = theme.iconSize }, dimmed = false, noticeAction = true }, { panelEl = el })
+            el.btnId = bid
+            B._internal[bid] = clickFn(el)
+            B._ensureHook()
+        else
+            if btn.label ~= el.action.label then B.setLabel(btn.handle, el.action.label) end
+        end
+        if not btn.visible then X._setVisible(btn, true) end
+    elseif btn and btn.visible then
+        X._setVisible(btn, false)
+    end
+end
+
+-- ---------------------------------------------------------------- the UI tick: an icon that waited for the cache
+
+H._host{ poll = function() end, reset = function() end, dispatch = function()
+    if X._inHook() then return nil end
+    for _, el in ipairs(C.order) do
+        if el.kind == "notice" and not el.removed and el.iconPending then draw(el) end
+    end
+    return nil
+end }
+
+-- ---------------------------------------------------------------- public
+
+local function notice(h, fn) return C.element(h, "notice." .. fn, "notice") end
+local function argc(fn, want, n, what)
+    if n ~= want then C.fail("%s: expected %d argument%s (%s), got %d", pre(fn), want, want == 1 and "" or "s", what, n) end
+end
+
+function N.create(opts, ...)
+    C.enter("notice.create")
+    local p = pre("create")
+    if type(opts) ~= "table" then C.fail("%s: expected a table { id, place, level, text, action, width }, got %s", p, C.describe(opts)) end
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
+    for k in pairs(opts) do
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: action, id, level, place, text, width)", p, C.describe(k)) end
+    end
+    local id = X._validId(opts.id, "notice.create")
+    local level = N._validLevel(opts.level, p)
+    local text = N._validText(opts.text, p)
+    local action = N._validAction(opts.action, p, false)
+    local width = N._validWidth(opts.width, p)
+    if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", p, C.describe(opts.place)) end
+    local intent = opts.place or { corner = "top-left" }
+    local place = P.validate(intent)
+    if place.panelEl and place.panelEl.kind ~= "panel" then
+        C.fail("%s: a notice goes on a host or in a panel, not in %s", p, C.ARTICLE[place.panelEl.kind] or place.panelEl.kind)
+    end
+    local el = X._existing(id, "notice", "notice.create")
+    if place.panelEl then
+        if not (el and el.panel == place.panelEl) then X._checkJoin(place.panelEl, "notice", "notice.create") end
+    else X.checkHost("notice", place.host, "notice.create") end
+    A.ensureLoadMapHook()
+    if el then
+        el.level, el.text, el.action, el.width = level, text, action, width
+        syncButton(el)
+        draw(el)
+        P.place(el.handle, intent)
+        X._resized(el)
+        return el.handle
+    end
+    el = X._new("notice", id, { level = level, text = text, action = action, width = width, children = {},
+        layout = "horizontal", gap = "none", gapUnits = 0, style = { r = 0, g = 0, b = 0, a = 0, pad = 0 } }, place)
+    syncButton(el)
+    return el.handle
+end
+
+function N.set(h, ...)
+    C.enter("notice.set")
+    local el = notice(h, "set")
+    argc("set", 2, 1 + select("#", ...), "handle, changes")
+    local ch = (...)
+    local p = pre("set")
+    if type(ch) ~= "table" then C.fail("%s: changes must be a table { level, text, action }, got %s", p, C.describe(ch)) end
+    if next(ch) == nil then C.fail("%s: changes is empty (give level, text or action)", p) end
+    for k in pairs(ch) do
+        if not SET_KEYS[k] then C.fail("%s: unknown key %s (valid: action, level, text)", p, C.describe(k)) end
+    end
+    local level = ch.level ~= nil and N._validLevel(ch.level, p) or el.level
+    local text = ch.text ~= nil and N._validText(ch.text, p) or el.text
+    local action = el.action
+    if ch.action ~= nil then
+        local a = N._validAction(ch.action, p, true)
+        action = a or nil
+    end
+    el.level, el.text, el.action = level, text, action
+    syncButton(el)
+    draw(el)
+    X._resized(el)
+end
+
+function N.setVisible(h, ...)
+    C.enter("notice.setVisible")
+    local el = notice(h, "setVisible")
+    argc("setVisible", 2, 1 + select("#", ...), "handle, visible")
+    local v = (...)
+    if type(v) ~= "boolean" then C.fail("%s: visible must be a boolean, got %s", pre("setVisible"), C.describe(v)) end
+    X._setVisible(el, v)
+end
+
+function N.remove(h, ...)
+    C.enter("notice.remove")
+    argc("remove", 1, 1 + select("#", ...), "handle")
+    if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
+    local el = notice(h, "remove")
+    X._remove(el)
+end
+
+function N.isShown(h, ...)
+    C.enter("notice.isShown")
+    local el = notice(h, "isShown")
+    argc("isShown", 1, 1 + select("#", ...), "handle")
+    return X._shown(el)
+end
+
+function N.stats()
+    local out = {}
+    for k, v in pairs(S) do out[k] = v end
+    return out
+end
+N._S, N._apply = S, apply
+return N
