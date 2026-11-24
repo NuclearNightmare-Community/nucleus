@@ -394,8 +394,9 @@ local function build(rec, s, box, grid, items, split, others)
             end
         end
     end
-    C.count(); box:AddChild(vb)
+    -- the handle first: a failure after the grid joined the box must still let the rollback find and take it out
     rec.gridRef = C.ref(vb)
+    C.count(); box:AddChild(vb)
     for _, c in ipairs(others) do pcall(function() C.count(); box:AddChild(c) end) end
     -- after the grid joined the live box (its Slate widgets exist): Left / Right stop at a row's ends
     for _, hb in ipairs(hbs) do rowRules(hb) end
