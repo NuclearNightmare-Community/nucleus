@@ -83,6 +83,18 @@ C.TEXTBOX_SHORT = "WBP_" .. C.NAME .. "Textbox_C"
 C.TEXTBOX_CLASS = C.TEXTBOX_PKG .. "." .. C.TEXTBOX_SHORT
 C.TEXTBOX_CHANGED_FN = C.TEXTBOX_CLASS .. ":" .. C.NAME .. "_OnTextboxChanged"
 C.TEXTBOX_COMMIT_FN = C.TEXTBOX_CLASS .. ":" .. C.NAME .. "_OnTextboxCommit"
+-- Core story 55 (core 0.36.0): WBP_<Core>Tab, one tab of a tab bar (SizeBox "Box" -> Button "Btn" -> Overlay ->
+-- [Border "Plate" -> [TextBlock "Label", TextBlock "Badge"], Image "Underline"]); its Btn.OnClicked calls
+-- <Core>_OnTabClicked and OnHovered / OnUnhovered set Hovered and call <Core>_OnTabHover. The window's backdrop click
+-- (WBP_<Core>Screen's OnMouseButtonDown, outside the card) calls <Core>_OnBackdrop. The key-hint glyphs are textures in
+-- Glyphs/T_<name>.
+C.TAB_PKG = "/Game/Mods/" .. C.NAME .. "/WBP_" .. C.NAME .. "Tab"
+C.TAB_SHORT = "WBP_" .. C.NAME .. "Tab_C"
+C.TAB_CLASS = C.TAB_PKG .. "." .. C.TAB_SHORT
+C.TAB_CLICK_FN = C.TAB_CLASS .. ":" .. C.NAME .. "_OnTabClicked"
+C.TAB_HOVER_FN = C.TAB_CLASS .. ":" .. C.NAME .. "_OnTabHover"
+C.BACKDROP_FN = C.SCREEN_CLASS .. ":" .. C.NAME .. "_OnBackdrop"
+C.GLYPH_DIR = "/Game/Mods/" .. C.NAME .. "/Glyphs"
 -- Core story 31 (UI-13, core 0.13.0): the game's own menu screens as hosts (game.lua), keyed by host name. The first
 -- and only one is the create-server screen, built new on every open from the menu's START GAME; its elements go in its
 -- root CanvasPanel (CanvasPanel_21). A later screen is one entry here plus its checks.
@@ -314,6 +326,7 @@ function C.isContainer(el) return el.children ~= nil end
 local ARTICLE = { text = "a text element", panel = "a panel", button = "a button", list = "a list", row = "a row", image = "an image",
     checkbox = "a checkbox", choice = "a choice", slider = "a slider", -- Mod Manager story 4: the controls
     textbox = "a text box", -- Mod Manager v2 story 4
+    tabs = "a tab bar", tab = "a tab", -- core story 55 (tab: one tab of a bar, internal)
     gchoice = "a choice" } -- core story 33: a choice with widget = "game" (an internal kind; public functions call it a choice)
 C.ARTICLE = ARTICLE
 -- Core story 33 (0.15.0): the kind a public function and an error name for an element's kind (internal kinds by the

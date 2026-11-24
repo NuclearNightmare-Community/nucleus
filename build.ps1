@@ -28,7 +28,10 @@
                golden file too; uncooked packages aren't byte-identical across runs, so layout, not bytes.
                Icons (core story 24): CoreGen imports art/icons/*.png (-IconDir) as /Game/Mods/<name>/Icons/T_<Key>;
                the pak must hold every icon ($iconAssets) and WBP_<name>Image (and every other widget, WBP_<name>Choice and
-               WBP_<name>Slider since Mod Manager story 4, WBP_<name>Textbox since Mod Manager v2 story 4).
+               WBP_<name>Slider since Mod Manager story 4, WBP_<name>Textbox since Mod Manager v2 story 4, WBP_<name>Tab
+               since core story 55).
+               Glyphs (core story 55): CoreGen imports art/glyphs/*.png (-GlyphDir; Kenney's Input Prompts 1.5A subset, CC0,
+               art/glyphs/README.md) as /Game/Mods/<name>/Glyphs/T_<file>; the pak must hold every glyph ($glyphAssets).
                Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 17; no staged file may name a
                /Game path outside /Game/Mods/<name>/, and no cooked marker may name BasicShapes, EngineDebugMaterials
                (Inside's translucent box, core story 52), _Preview, EditorResources or a component template <Name>_GEN_VARIABLE other than DefaultSceneRoot's (the one
@@ -116,6 +119,11 @@ $iconAssets  = 'T_Gear', 'T_CheckboxOn', 'T_CheckboxOff', 'T_Lock', 'T_Warning',
                'T_ScopeHost', 'T_ScopeClient', 'T_ScopeHostPlus', 'T_ScopeBoth', 'T_ScopeUnknown'
 $iconFiles   = 'gear', 'checkbox-on', 'checkbox-off', 'lock', 'warning', 'restart',
                'scope-host', 'scope-client', 'scope-host-plus', 'scope-both', 'scope-unknown'
+# Core story 55: the key-hint glyphs (art/glyphs/<file>.png -> Glyphs/T_<file>), a subset of Kenney's Input Prompts.
+$glyphDir    = Join-Path $here 'art\glyphs'
+$glyphFiles  = 'xbox_button_a', 'xbox_button_b', 'xbox_button_x', 'xbox_button_y', 'xbox_lb', 'xbox_rb', 'xbox_dpad',
+               'keyboard_enter', 'keyboard_escape', 'keyboard_x', 'keyboard_y', 'keyboard_q', 'keyboard_e', 'keyboard_arrows'
+$glyphAssets = @($glyphFiles | ForEach-Object { "T_$_" })
 
 # The layout lines of a CoreGen -Layout= file, or of the golden file: every line but blanks and # comments.
 function Get-Layout([string] $file) { @(Get-Content $file | Where-Object { $_.Trim() -and -not $_.StartsWith('#') }) }
@@ -278,8 +286,11 @@ Step 'blueprint' {
     Remove-Item $layoutGen -ErrorAction SilentlyContinue
     $noIcon = @($iconFiles | Where-Object { -not (Test-Path (Join-Path $iconDir "$_.png")) })
     if ($noIcon) { throw "Missing icon PNGs in $($iconDir): $($noIcon -join ', ') (art/icons/README.md)" }
-    Run 'bp-generate.log' $editor @($uproj, '-run=CoreGen', "-CoreName=$name", "-Layout=`"$layoutGen`"", "-IconDir=`"$iconDir`"", '-unattended', '-nopause', '-nosplash', '-stdout', '-NoLogTimes')
+    $noGlyph = @($glyphFiles | Where-Object { -not (Test-Path (Join-Path $glyphDir "$_.png")) })
+    if ($noGlyph) { throw "Missing glyph PNGs in $($glyphDir): $($noGlyph -join ', ') (art/glyphs/README.md)" }
+    Run 'bp-generate.log' $editor @($uproj, '-run=CoreGen', "-CoreName=$name", "-Layout=`"$layoutGen`"", "-IconDir=`"$iconDir`"", "-GlyphDir=`"$glyphDir`"", '-unattended', '-nopause', '-nosplash', '-stdout', '-NoLogTimes')
     Select-String -Path (Join-Path $logs 'bp-generate.log') -Pattern 'ICON /Game' -CaseSensitive | ForEach-Object { Write-Host "   $($_.Line -replace '^.*?ICON', 'ICON')" }
+    Select-String -Path (Join-Path $logs 'bp-generate.log') -Pattern 'GLYPH /Game' -CaseSensitive | ForEach-Object { Write-Host "   $($_.Line -replace '^.*?GLYPH', 'GLYPH')" }
     Select-String -Path (Join-Path $logs 'bp-generate.log') -Pattern 'MARKER .*(enum|markers and)' -CaseSensitive | ForEach-Object { Write-Host "   $($_.Line -replace '^.*?MARKER', 'MARKER')" }
     $mapSrc = Join-Path $proj "Content\Mods\$name\Map"
     $want = @($mapAssets | ForEach-Object { "$_.uasset" } | Sort-Object)
@@ -354,7 +365,9 @@ Step 'blueprint' {
     # Core story 24: every icon ($iconAssets; the scope icons since Mod Manager story 12) and every widget, the image's included. Mod Manager story 4: the choice and the slider.
     # Core story 38: the lift (a dragged row's copy). Mod Manager v2 story 4: the text box.
     $missing += @($iconAssets | Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/Icons/$_.uasset" } | ForEach-Object { "Icons/$_" })
-    $missing += @('Text', 'Panel', 'Button', 'List', 'Row', 'Lift', 'Screen', 'Image', 'Choice', 'Slider', 'Textbox' | ForEach-Object { "WBP_$name$_" } |
+    # Core story 55: every key-hint glyph and the tab widget.
+    $missing += @($glyphAssets | Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/Glyphs/$_.uasset" } | ForEach-Object { "Glyphs/$_" })
+    $missing += @('Text', 'Panel', 'Button', 'List', 'Row', 'Lift', 'Screen', 'Image', 'Choice', 'Slider', 'Textbox', 'Tab' | ForEach-Object { "WBP_$name$_" } |
         Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/$_.uasset" })
     # Core story 22: the replicated host state <name>Net; core story 23: the per-player <name>Presence (a missing class
     # must fail the build).

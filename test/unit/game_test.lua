@@ -904,7 +904,7 @@ function T.overTests()
     local nWin = count()
 
     -- ---- bad input at the title menu (no create-server screen): the texts, in the contract's order, nothing made
-    raises(function() SC.open{ id = "ov", modal = true } end, SW .. "unknown key 'modal' (valid: actions, close, id, over, returnTo)", "over: unknown key lists over and returnTo")
+    raises(function() SC.open{ id = "ov", modal = true } end, SW .. "unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)", "over: unknown key lists over and returnTo")
     for _, bad in ipairs({ { 1, "1" }, { "menu", "'menu'" }, { "pause", "'pause'" }, { "settings", "'settings'" } }) do
         raises(function() SC.open{ id = "ov", over = bad[1] } end, SW .. "over must be a game screen name or nil (valid: createServer), got " .. bad[2], "over: bad over " .. bad[2])
     end

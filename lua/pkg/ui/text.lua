@@ -390,7 +390,8 @@ local KIND = {
 X.KIND = KIND -- button.lua adds the button kind
 -- Widget classes that are not element kinds (story 21: the window).
 local EXTRA_CLASS = { screen = { pkg = C.SCREEN_PKG, short = C.SCREEN_SHORT },
-    lift = { pkg = C.LIFT_PKG, short = C.LIFT_SHORT } } -- core story 38: a dragged row's lifted copy
+    lift = { pkg = C.LIFT_PKG, short = C.LIFT_SHORT }, -- core story 38: a dragged row's lifted copy
+    tab = { pkg = C.TAB_PKG, short = C.TAB_SHORT } } -- core story 55: one tab of a tab bar (tabs.lua builds them)
 
 -- Mod Manager story 4: a checkbox is a button widget, so two kinds share one class. A widget's class names a kind (the
 -- first of them, in a fixed order) only to read its tag; whether it belongs to an element compares classes (sameClass).

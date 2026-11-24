@@ -945,7 +945,7 @@ local function mmCases(P, f)
     -- screen: no window without the title-screen menu; handles that aren't windows
     local SW = UI .. ".screen."
     mcase("mm-screen-open-none", "ui.screen.open()", f(U.screen.open), E.err(SW .. "open: expected a table { id = ..., close = ... }, got nil"))
-    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, id, over, returnTo)"))
+    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)"))
     mcase("mm-screen-open-noid", "ui.screen.open{}", f(U.screen.open, {}), E.err(SW .. "open: id must be a string, got nil"))
     mcase("mm-screen-open-close", "ui.screen.open{ id = 'w', close = 'yes' }", f(U.screen.open, { id = "w", close = "yes" }), E.err(SW .. "open: close must be a boolean or nil, got 'yes'"))
     mcase("mm-screen-open-nomenu", "ui.screen.open{ id = 'w' } [no title-screen menu]", f(U.screen.open, { id = "w" }), E.err(SW .. "open: the title-screen menu is not open (windows open only over it)"))
@@ -2058,6 +2058,7 @@ local function badInputCases(phase)
     SETS.AP.badInput(phase) -- Mod Manager v2 story 3
     SETS.PA.badInput(phase) -- Mod Manager v2 story 11
     SETS.IMG.cases(phase) -- core story 50
+    SETS.PC.cases(phase) -- core story 55
     offThreadCases(phase)
 end
 
@@ -6180,6 +6181,7 @@ local function buildMenu()
         end)
     end
     MM.reorderSteps()
+    SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
@@ -6209,6 +6211,10 @@ SETS.CT = dofile(scriptDir .. "\\controls.lua")({ case = case, E = E, step = ste
 -- Core story 50: images from files (image.lua): the img-* cases (bad-input and image) and the image scenario.
 SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, after = after, WLL = WLL, scriptDir = scriptDir })
+
+-- Core story 55: shared UI pieces (pieces.lua): the pc-* bad-input cases and the menu scenario's FIXSIZE ... NODISMISS steps.
+SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, absR = absR, request = request })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).

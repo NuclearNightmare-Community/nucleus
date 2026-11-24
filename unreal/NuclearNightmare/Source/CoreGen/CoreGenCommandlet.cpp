@@ -28,6 +28,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Components/Widget.h"
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
@@ -1763,6 +1764,68 @@ namespace
 	 * texture group, never streamed, sRGB. The PNGs must be 128x128 (white on transparent; Lua tints them). A missing or
 	 * unreadable PNG fails the build: the pak would otherwise ship without an icon the Lua names.
 	 */
+	/**
+	 * Core story 55: one 128x128 PNG imported as a UI texture (as an icon). Returns false (logged) on any failure.
+	 */
+	bool ImportPng(const FString& File, const FString& LongName, const TCHAR* What)
+	{
+		if (!FPaths::FileExists(File))
+		{
+			UE_LOG(LogCoreGen, Error, TEXT("%s: %s is missing"), What, *File);
+			return false;
+		}
+		FImage Image;
+		if (!FImageUtils::LoadImage(*File, Image))
+		{
+			UE_LOG(LogCoreGen, Error, TEXT("%s: %s could not be read as an image"), What, *File);
+			return false;
+		}
+		if (Image.SizeX != 128 || Image.SizeY != 128)
+		{
+			UE_LOG(LogCoreGen, Error, TEXT("%s: %s is %dx%d; they must be 128x128"), What, *File, Image.SizeX, Image.SizeY);
+			return false;
+		}
+		Image.ChangeFormat(ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		const FString Asset = FPackageName::GetShortName(LongName);
+		UPackage* Pkg = CreatePackage(*LongName);
+		Pkg->FullyLoad();
+		UTexture2D* Tex = NewObject<UTexture2D>(Pkg, FName(*Asset), RF_Public | RF_Standalone);
+		Tex->PreEditChange(nullptr);
+		Tex->Source.Init(Image);
+		Tex->SRGB = true;
+		Tex->MipGenSettings = TMGS_NoMipmaps;
+		Tex->CompressionSettings = TC_EditorIcon; // UserInterface2D (RGBA), uncompressed
+		Tex->LODGroup = TEXTUREGROUP_UI;
+		Tex->NeverStream = true;
+		Tex->PostEditChange();
+		if (!Save(Tex)) return false;
+		UE_LOG(LogCoreGen, Display, TEXT("%s %s <- %s (%dx%d)"), What, *LongName, *File, Image.SizeX, Image.SizeY);
+		return true;
+	}
+
+	/**
+	 * Core story 55: the key-hint glyphs, a subset of Kenney's Input Prompts 1.5A (CC0; art/glyphs/README.md). Each
+	 * <file>.png in -GlyphDir (build.ps1 passes art/glyphs) becomes /Game/Mods/<Core>/Glyphs/T_<file>, imported as an
+	 * icon is (128x128). Lua draws them untinted. A missing or unreadable PNG fails the build.
+	 */
+	bool BuildGlyphs(const FString& Dir, const FString& GlyphDir)
+	{
+		const TCHAR* Glyphs[] = {
+			TEXT("xbox_button_a"), TEXT("xbox_button_b"), TEXT("xbox_button_x"), TEXT("xbox_button_y"), TEXT("xbox_lb"), TEXT("xbox_rb"), TEXT("xbox_dpad"),
+			TEXT("keyboard_enter"), TEXT("keyboard_escape"), TEXT("keyboard_x"), TEXT("keyboard_y"), TEXT("keyboard_q"), TEXT("keyboard_e"), TEXT("keyboard_arrows"),
+		};
+		if (GlyphDir.IsEmpty())
+		{
+			UE_LOG(LogCoreGen, Error, TEXT("GLYPHS: pass -GlyphDir=<the art/glyphs folder> (build.ps1 does)"));
+			return false;
+		}
+		for (const TCHAR* G : Glyphs)
+		{
+			if (!ImportPng(FPaths::Combine(GlyphDir, FString(G) + TEXT(".png")), Dir / TEXT("Glyphs") / (FString(TEXT("T_")) + G), TEXT("GLYPH"))) return false;
+		}
+		return true;
+	}
+
 	bool BuildIcons(const FString& Dir, const FString& IconDir)
 	{
 		struct FIcon { const TCHAR* File; const TCHAR* Asset; };
@@ -1920,6 +1983,14 @@ namespace
 	 *   <Core>_OnNavUp()                    NavUpCount += 1 (core story 38)
 	 *   OnKeyUp (override)                  the same as OnPreviewKeyDown, calling <Core>_OnNavUp: a key's release that
 	 *                                       bubbled to the window (core story 38: releasing A / Enter drops a held row)
+	 * Core story 55 (fixed windows, key hints, popups): Card clips to its bounds and holds VerticalBox "CardBox" ->
+	 * [Inner, SizeBox "HintBox" (the key-hint bar, Collapsed until Lua shows it: HintRule, HintLeft, HintRight)].
+	 *   <Core>_OnBackdrop()                 BackdropCount += 1; each dependent's Lua post-hooks it and sets
+	 *                                       BackdropHandled when it closed the window (dismiss = "outside")
+	 *   OnMouseButtonDown (override)        the left button outside Card's geometry (IsUnderLocation of the pointer's
+	 *                                       screen position): BackdropHandled = false, <Core>_OnBackdrop(), then Handled
+	 *                                       when BackdropHandled; any other press (on the card, another button)
+	 *                                       Unhandled, as before (the backdrop still blocks what lies below)
 	 */
 	UWidgetBlueprint* BuildScreen(const FString& Dir, const FString& Core)
 	{
@@ -1927,7 +1998,8 @@ namespace
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString NavFn = Core + TEXT("_OnNav");
 		const FString NavUpFn = Core + TEXT("_OnNavUp"); // core story 38
-		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn});
+		const FString BackdropFn = Core + TEXT("_OnBackdrop"); // core story 55
+		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn, *BackdropFn});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UOverlay* Root = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
@@ -1951,41 +2023,101 @@ namespace
 		Card->SetBrushColor(FLinearColor(0.012f, 0.016f, 0.020f, 0.92f));
 		Card->SetPadding(FMargin(24.f));
 		Card->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Card->SetClipping(EWidgetClipping::ClipToBounds); // core story 55: a fixed card clips what reaches past it
 		Card->bIsVariable = true;
 		UOverlaySlot* CardSlot = CastChecked<UOverlaySlot>(Root->AddChild(Card));
 		CardSlot->SetHorizontalAlignment(HAlign_Center);
 		CardSlot->SetVerticalAlignment(VAlign_Center);
+		// Core story 55: the card holds a VerticalBox "CardBox": Inner first, then the key-hint bar (HintBox, collapsed
+		// until a hint bar is made for the window).
+		UVerticalBox* CardBox = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardBox"));
+		CardBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		CardBox->bIsVariable = true;
+		UBorderSlot* BoxSlot = CastChecked<UBorderSlot>(Card->AddChild(CardBox));
+		BoxSlot->SetPadding(FMargin(0.f));
+		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
+		BoxSlot->SetVerticalAlignment(VAlign_Fill);
 		USizeBox* Inner = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Inner"));
 		Inner->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		Inner->SetWidthOverride(320.f);
 		Inner->SetHeightOverride(200.f);
 		Inner->bIsVariable = true;
-		UBorderSlot* InnerSlot = CastChecked<UBorderSlot>(Card->AddChild(Inner));
+		UVerticalBoxSlot* InnerSlot = CastChecked<UVerticalBoxSlot>(CardBox->AddChild(Inner));
 		InnerSlot->SetPadding(FMargin(0.f));
-		InnerSlot->SetHorizontalAlignment(HAlign_Fill);
-		InnerSlot->SetVerticalAlignment(VAlign_Fill);
+		InnerSlot->SetHorizontalAlignment(HAlign_Left);
+		InnerSlot->SetVerticalAlignment(VAlign_Top);
 		UCanvasPanel* Canvas = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Canvas"));
 		Canvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		Canvas->bIsVariable = true;
 		USizeBoxSlot* CanvasSlot = CastChecked<USizeBoxSlot>(Inner->AddChild(Canvas));
 		CanvasSlot->SetHorizontalAlignment(HAlign_Fill);
 		CanvasSlot->SetVerticalAlignment(VAlign_Fill);
-		for (const TCHAR* W : {TEXT("Root"), TEXT("Backdrop"), TEXT("Card"), TEXT("Inner"), TEXT("Canvas")}) WBP->OnVariableAdded(W);
+		// Core story 55: the key-hint bar, the card's full width under Inner: SizeBox "HintBox" (height 40, 8 above it;
+		// Collapsed) -> VerticalBox -> [Image "HintRule" (a 1-unit rule), HorizontalBox "HintRow" -> [HorizontalBox
+		// "HintLeft" (Fill: the hints, left to right), HorizontalBox "HintRight" (Auto: B BACK)]].
+		USizeBox* HintBox = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("HintBox"));
+		HintBox->SetVisibility(ESlateVisibility::Collapsed);
+		HintBox->SetHeightOverride(40.f);
+		HintBox->bIsVariable = true;
+		UVerticalBoxSlot* HintSlot = CastChecked<UVerticalBoxSlot>(CardBox->AddChild(HintBox));
+		HintSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+		HintSlot->SetHorizontalAlignment(HAlign_Fill);
+		HintSlot->SetVerticalAlignment(VAlign_Fill);
+		UVerticalBox* HintCol = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("HintCol"));
+		HintCol->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		USizeBoxSlot* ColSlot = CastChecked<USizeBoxSlot>(HintBox->AddChild(HintCol));
+		ColSlot->SetHorizontalAlignment(HAlign_Fill);
+		ColSlot->SetVerticalAlignment(VAlign_Fill);
+		UImage* HintRule = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("HintRule"));
+		HintRule->SetVisibility(ESlateVisibility::HitTestInvisible);
+		{
+			FSlateBrush RuleBrush;
+			RuleBrush.ImageSize = FVector2D(8.f, 1.f);
+			HintRule->SetBrush(RuleBrush);
+		}
+		HintRule->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.18f));
+		HintRule->bIsVariable = true;
+		UVerticalBoxSlot* RuleSlot = CastChecked<UVerticalBoxSlot>(HintCol->AddChild(HintRule));
+		RuleSlot->SetHorizontalAlignment(HAlign_Fill);
+		RuleSlot->SetVerticalAlignment(VAlign_Top);
+		UHorizontalBox* HintRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HintRow"));
+		HintRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		UVerticalBoxSlot* RowSlot = CastChecked<UVerticalBoxSlot>(HintCol->AddChild(HintRow));
+		RowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		RowSlot->SetHorizontalAlignment(HAlign_Fill);
+		RowSlot->SetVerticalAlignment(VAlign_Fill);
+		UHorizontalBox* HintLeft = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HintLeft"));
+		UHorizontalBox* HintRight = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HintRight"));
+		for (UHorizontalBox* Side : {HintLeft, HintRight})
+		{
+			Side->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+			Side->bIsVariable = true;
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(HintRow->AddChild(Side));
+			S->SetSize(FSlateChildSize(Side == HintLeft ? ESlateSizeRule::Fill : ESlateSizeRule::Automatic));
+			S->SetHorizontalAlignment(Side == HintLeft ? HAlign_Left : HAlign_Right);
+			S->SetVerticalAlignment(VAlign_Center);
+		}
+		for (const TCHAR* W : {TEXT("Root"), TEXT("Backdrop"), TEXT("Card"), TEXT("CardBox"), TEXT("Inner"), TEXT("Canvas"), TEXT("HintBox"),
+		                       TEXT("HintCol"), TEXT("HintRule"), TEXT("HintRow"), TEXT("HintLeft"), TEXT("HintRight")}) WBP->OnVariableAdded(W);
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavDir"), IntT(), TEXT("7"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavAction"), IntT(), TEXT("3"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavHandled"), BoolT(), TEXT("false"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavKey"), IntT(), TEXT("0")); // UI-18: the window's action key
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavCount"), IntT(), TEXT("0"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavUpCount"), IntT(), TEXT("0"));
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("BackdropCount"), IntT(), TEXT("0")); // core story 55
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("BackdropHandled"), BoolT(), TEXT("false"));
 
 		FFunc SetBackdrop = AddFunction(WBP, TEXT("SetBackdrop"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()}}, {});
 		FFunc SetTag = AddTag(WBP);
 		FFunc OnNav = AddFunction(WBP, FName(NavFn), {}, {});
 		FFunc OnNavUp = AddFunction(WBP, FName(NavUpFn), {}, {});
+		FFunc OnBackdrop = AddFunction(WBP, FName(BackdropFn), {}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
 		FillCounter(WBP, OnNav, TEXT("NavCount"));
 		FillCounter(WBP, OnNavUp, TEXT("NavUpCount"));
+		FillCounter(WBP, OnBackdrop, TEXT("BackdropCount"));
 		{
 			FGraph G(WBP, SetBackdrop.G);
 			UK2Node_VariableGet* GetBd = G.Get(TEXT("Backdrop"));
@@ -1997,6 +2129,56 @@ namespace
 		}
 		if (!AddKeyDown(WBP, FName(NavFn))) return nullptr;
 		if (!AddKeyDown(WBP, FName(NavUpFn), TEXT("OnKeyUp"))) return nullptr; // core story 38: a held row's drop
+		{
+			// Core story 55: OnMouseButtonDown -> the left button outside the card ? (BackdropHandled = false,
+			// <Core>_OnBackdrop(), BackdropHandled ? Handled : Unhandled) : Unhandled.
+			UEdGraph* Gr = nullptr;
+			UK2Node_FunctionEntry* Entry = nullptr;
+			UK2Node_FunctionResult* Yes = nullptr;
+			if (!OverrideGraph(WBP, TEXT("OnMouseButtonDown"), Gr, Entry, Yes)) return nullptr;
+			FGraph G(WBP, Gr);
+			G.X = 400;
+			UEdGraphPin* Ev = G.Pin(Entry, TEXT("MouseEvent"));
+			UK2Node_CallFunction* Btn = G.Call(UKismetInputLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetInputLibrary, PointerEvent_GetEffectingButton));
+			G.Link(Ev, G.Pin(Btn, TEXT("Input")));
+			UK2Node_CallFunction* Left = KeyIs(G, G.Pin(Btn, PN_Ret), EKeys::LeftMouseButton);
+			UK2Node_VariableGet* GetCard = G.Get(TEXT("Card"));
+			UK2Node_CallFunction* Geo = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, GetCachedGeometry));
+			G.Link(GetCard, TEXT("Card"), Geo, PN_Self);
+			UK2Node_CallFunction* Pos = G.Call(UKismetInputLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetInputLibrary, PointerEvent_GetScreenSpacePosition));
+			G.Link(Ev, G.Pin(Pos, TEXT("Input")));
+			UK2Node_CallFunction* Under = G.Call(USlateBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(USlateBlueprintLibrary, IsUnderLocation));
+			G.Link(G.Pin(Geo, PN_Ret), G.Pin(Under, TEXT("Geometry")));
+			G.Link(G.Pin(Pos, PN_Ret), G.Pin(Under, TEXT("AbsoluteCoordinate")));
+			UK2Node_CallFunction* Outside = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Not_PreBool));
+			G.Link(Under, PN_Ret, Outside, TEXT("A"));
+			UK2Node_CallFunction* And = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanAND));
+			G.Link(Left, PN_Ret, And, TEXT("A"));
+			G.Link(Outside, PN_Ret, And, TEXT("B"));
+			UK2Node_IfThenElse* Br = G.Branch();
+			G.Link(And, PN_Ret, Br, UEdGraphSchema_K2::PN_Condition);
+			UK2Node_VariableSet* SetH = G.Set(TEXT("BackdropHandled"));
+			G.Default(SetH, TEXT("BackdropHandled"), TEXT("false"));
+			UK2Node_CallFunction* Call = G.CallSelf(FName(BackdropFn));
+			UK2Node_VariableGet* GetH = G.Get(TEXT("BackdropHandled"));
+			UK2Node_IfThenElse* Br2 = G.Branch();
+			G.Link(GetH, TEXT("BackdropHandled"), Br2, UEdGraphSchema_K2::PN_Condition);
+			G.Chain({Entry, Br});
+			G.Link(Br, UEdGraphSchema_K2::PN_Then, SetH, PN_Exec);
+			G.Chain({SetH, Call, Br2});
+			UK2Node_CallFunction* H = G.Call(UWidgetBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintLibrary, Handled));
+			G.Place(Yes);
+			G.Link(Br2, UEdGraphSchema_K2::PN_Then, Yes, PN_Exec);
+			G.Link(H, PN_Ret, Yes, PN_Ret);
+			UK2Node_FunctionResult* No = ExtraResult(G, Yes);
+			UK2Node_CallFunction* U = G.Call(UWidgetBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintLibrary, Unhandled));
+			G.Link(Br, UEdGraphSchema_K2::PN_Else, No, PN_Exec);
+			G.Link(U, PN_Ret, No, PN_Ret);
+			UK2Node_FunctionResult* No2 = ExtraResult(G, Yes);
+			UK2Node_CallFunction* U2 = G.Call(UWidgetBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintLibrary, Unhandled));
+			G.Link(Br2, UEdGraphSchema_K2::PN_Else, No2, PN_Exec);
+			G.Link(U2, PN_Ret, No2, PN_Ret);
+		}
 		if (!Compile(WBP)) return nullptr;
 		UUserWidget* CDO = CastChecked<UUserWidget>(WBP->GeneratedClass->GetDefaultObject());
 		CDO->SetIsFocusable(true);
@@ -2009,6 +2191,12 @@ namespace
 			*NavUpFn, bOwnNavUp ? TEXT("true") : TEXT("false"));
 		if (!bOwnKeyDown) { UE_LOG(LogCoreGen, Error, TEXT("SCREEN: the OnPreviewKeyDown override did not compile into the class")); return nullptr; }
 		if (!bOwnKeyUp || !bOwnNavUp) { UE_LOG(LogCoreGen, Error, TEXT("SCREEN: the OnKeyUp override or %s did not compile into the class"), *NavUpFn); return nullptr; }
+		// Core story 55: the backdrop click override and its counter.
+		const bool bOwnDown = WBP->GeneratedClass->FindFunctionByName(TEXT("OnMouseButtonDown"), EIncludeSuperFlag::ExcludeSuper) != nullptr;
+		const bool bOwnBackdrop = WBP->GeneratedClass->FindFunctionByName(FName(BackdropFn), EIncludeSuperFlag::ExcludeSuper) != nullptr;
+		UE_LOG(LogCoreGen, Display, TEXT("SCREEN %s OnMouseButtonDown override=%s %s=%s"), *WBP->GetPathName(),
+			bOwnDown ? TEXT("true") : TEXT("false"), *BackdropFn, bOwnBackdrop ? TEXT("true") : TEXT("false"));
+		if (!bOwnDown || !bOwnBackdrop) { UE_LOG(LogCoreGen, Error, TEXT("SCREEN: the OnMouseButtonDown override or %s did not compile into the class"), *BackdropFn); return nullptr; }
 		if (!Save(WBP)) return nullptr;
 		return WBP;
 	}
@@ -2656,6 +2844,207 @@ namespace
 		CDO->SetIsFocusable(true);
 		CDO->MarkPackageDirty();
 		UE_LOG(LogCoreGen, Display, TEXT("TEXTBOX %s class default focusable=%s"), *WBP->GetPathName(), CDO->IsFocusable() ? TEXT("true") : TEXT("false"));
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * Core story 55: WBP_<Core>Tab, one tab of a tab bar (tabs.lua builds a bar's tabs into its panel widget's HBox):
+	 * SizeBox "Box" (self-hit-test-invisible) -> Button "Btn" (no face in any state, padding 0) -> Overlay "Layers"
+	 * (hit-test invisible) -> [Border "Plate" (the selected tab's plate: Lua sets its colour, alpha 0 draws none; padding
+	 * 16, 6) -> HorizontalBox "Content" -> [TextBlock "Label", TextBlock "Badge" (6 units before it; Lua collapses an
+	 * empty one)], Image "Underline" (at the bottom, the tab's width, 2 units high; its colour alpha 0 draws none)].
+	 * Functions:
+	 *   SetTag(NewTag: String)                 CoreTag = NewTag
+	 *   SetTabText(NewLabel, NewBadge: String) the Label's and the Badge's texts
+	 *   SetTabFont(Font: Object, Size: Float)  the Label's and the Badge's font
+	 *   SetTabLook(PR, PG, PB, PA, UR, UG, UB, UA, TR, TG, TB, TA, BR, BG, BB, BA: Float)
+	 *                                          plate colour P, underline colour U, label colour T, badge colour B
+	 *   SetTabEnabled(Enabled: Bool)           Btn.SetIsEnabled (a disabled tab takes no click and no hover)
+	 *   <Core>_OnTabClicked()                  ClickCount += 1; Btn.OnClicked calls it
+	 *   <Core>_OnTabHover()                    HoverCount += 1; Btn.OnHovered sets Hovered = true, OnUnhovered false, and
+	 *                                          both then call it (Lua reads Hovered and draws the look)
+	 * Each dependent's Lua post-hooks both counters by full path. Btn takes keyboard focus (the class default doesn't).
+	 */
+	UWidgetBlueprint* BuildTab(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sTab"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		const FString ClickFn = Core + TEXT("_OnTabClicked"), HoverFn = Core + TEXT("_OnTabHover");
+		CheckNames({TEXT("SetTag"), TEXT("SetTabText"), TEXT("SetTabFont"), TEXT("SetTabLook"), TEXT("SetTabEnabled"), *ClickFn, *HoverFn});
+
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
+		Box->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Box->bIsVariable = true;
+		T->RootWidget = Box;
+		UButton* Btn = T->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn"));
+		{
+			FButtonStyle St;
+			const FLinearColor None(1.f, 1.f, 1.f, 0.f);
+			St.SetNormal(SolidBrush(None));
+			St.SetHovered(SolidBrush(None));
+			St.SetPressed(SolidBrush(None));
+			St.SetDisabled(SolidBrush(None));
+			St.SetNormalPadding(FMargin(0.f));
+			St.SetPressedPadding(FMargin(0.f));
+			Btn->SetStyle(St);
+		}
+		Btn->bIsVariable = true;
+		USizeBoxSlot* BtnSlot = CastChecked<USizeBoxSlot>(Box->AddChild(Btn));
+		BtnSlot->SetHorizontalAlignment(HAlign_Fill);
+		BtnSlot->SetVerticalAlignment(VAlign_Fill);
+		UOverlay* Layers = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Layers"));
+		Layers->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UButtonSlot* LayersSlot = CastChecked<UButtonSlot>(Btn->AddChild(Layers));
+		LayersSlot->SetPadding(FMargin(0.f));
+		LayersSlot->SetHorizontalAlignment(HAlign_Fill);
+		LayersSlot->SetVerticalAlignment(VAlign_Fill);
+		UBorder* Plate = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Plate"));
+		Plate->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.f));
+		Plate->SetPadding(FMargin(16.f, 6.f));
+		Plate->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Plate->bIsVariable = true;
+		UOverlaySlot* PlateSlot = CastChecked<UOverlaySlot>(Layers->AddChild(Plate));
+		PlateSlot->SetHorizontalAlignment(HAlign_Fill);
+		PlateSlot->SetVerticalAlignment(VAlign_Fill);
+		UHorizontalBox* Content = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Content"));
+		Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UBorderSlot* ContentSlot = CastChecked<UBorderSlot>(Plate->AddChild(Content));
+		ContentSlot->SetPadding(FMargin(0.f));
+		ContentSlot->SetHorizontalAlignment(HAlign_Center);
+		ContentSlot->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* Label = PlainText(T, TEXT("Label"), TEXT(""));
+		UTextBlock* Badge = PlainText(T, TEXT("Badge"), TEXT(""));
+		Label->bIsVariable = true;
+		Badge->bIsVariable = true;
+		for (UTextBlock* Tb : {Label, Badge})
+		{
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Content->AddChild(Tb));
+			S->SetPadding(FMargin(Tb == Badge ? 6.f : 0.f, 0.f, 0.f, 0.f));
+			S->SetHorizontalAlignment(HAlign_Center);
+			S->SetVerticalAlignment(VAlign_Center);
+		}
+		UImage* Underline = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Underline"));
+		Underline->SetBrush(SolidBrush(FLinearColor::White, FVector2D(8.f, 2.f)));
+		Underline->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.f));
+		Underline->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Underline->bIsVariable = true;
+		UOverlaySlot* LineSlot = CastChecked<UOverlaySlot>(Layers->AddChild(Underline));
+		LineSlot->SetHorizontalAlignment(HAlign_Fill);
+		LineSlot->SetVerticalAlignment(VAlign_Bottom);
+		for (const TCHAR* W : {TEXT("Box"), TEXT("Btn"), TEXT("Layers"), TEXT("Plate"), TEXT("Content"), TEXT("Label"), TEXT("Badge"), TEXT("Underline")}) WBP->OnVariableAdded(W);
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("ClickCount"), IntT(), TEXT("0"));
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("HoverCount"), IntT(), TEXT("0"));
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("Hovered"), BoolT(), TEXT("false"));
+
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetText = AddFunction(WBP, TEXT("SetTabText"), {{TEXT("NewLabel"), StrT()}, {TEXT("NewBadge"), StrT()}}, {});
+		FFunc SetFont = AddFunction(WBP, TEXT("SetTabFont"), {{TEXT("Font"), ObjT(UObject::StaticClass())}, {TEXT("Size"), RealT()}}, {});
+		FParams LookIn;
+		for (const TCHAR* Part : {TEXT("P"), TEXT("U"), TEXT("T"), TEXT("B")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")})
+			{
+				LookIn.Add({FName(FString(Part) + Ch), RealT()});
+			}
+		}
+		FFunc SetLook = AddFunction(WBP, TEXT("SetTabLook"), LookIn, {});
+		FFunc SetEnabled = AddFunction(WBP, TEXT("SetTabEnabled"), {{TEXT("Enabled"), BoolT()}}, {});
+		FFunc OnClicked = AddFunction(WBP, FName(ClickFn), {}, {});
+		FFunc OnHover = AddFunction(WBP, FName(HoverFn), {}, {});
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		FillCounter(WBP, OnClicked, TEXT("ClickCount"));
+		FillCounter(WBP, OnHover, TEXT("HoverCount"));
+		{
+			// SetTabText(Label, Badge): each TextBlock's SetText(Conv_StringToText(...)).
+			FGraph G(WBP, SetText.G);
+			UK2Node_VariableGet* GetLabel = G.Get(TEXT("Label"));
+			UK2Node_CallFunction* ToL = G.Call(UKismetTextLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, Conv_StringToText));
+			G.Link(SetText.Entry, TEXT("NewLabel"), ToL, TEXT("InString"));
+			UK2Node_CallFunction* SetL = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetText));
+			G.Link(GetLabel, TEXT("Label"), SetL, PN_Self);
+			G.Link(ToL, PN_Ret, SetL, TEXT("InText"));
+			UK2Node_VariableGet* GetBadge = G.Get(TEXT("Badge"));
+			UK2Node_CallFunction* ToB = G.Call(UKismetTextLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, Conv_StringToText));
+			G.Link(SetText.Entry, TEXT("NewBadge"), ToB, TEXT("InString"));
+			UK2Node_CallFunction* SetB = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetText));
+			G.Link(GetBadge, TEXT("Badge"), SetB, PN_Self);
+			G.Link(ToB, PN_Ret, SetB, TEXT("InText"));
+			G.Chain({SetText.Entry, SetL, SetB});
+		}
+		{
+			// SetTabFont(Font, Size): both TextBlocks' SetFont(FontInfo(Font, Size)).
+			FGraph G(WBP, SetFont.G);
+			UEdGraphPin* Info = FontInfoOf(G, G.Pin(SetFont.Entry, TEXT("Font")), G.Pin(SetFont.Entry, TEXT("Size")));
+			UK2Node_VariableGet* GetLabel = G.Get(TEXT("Label"));
+			UK2Node_CallFunction* SetL = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetFont));
+			G.Link(GetLabel, TEXT("Label"), SetL, PN_Self);
+			G.Link(Info, G.Pin(SetL, TEXT("InFontInfo")));
+			UK2Node_VariableGet* GetBadge = G.Get(TEXT("Badge"));
+			UK2Node_CallFunction* SetB = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetFont));
+			G.Link(GetBadge, TEXT("Badge"), SetB, PN_Self);
+			G.Link(Info, G.Pin(SetB, TEXT("InFontInfo")));
+			G.Chain({SetFont.Entry, SetL, SetB});
+		}
+		{
+			// SetTabLook: Plate.SetBrushColor(P), Underline.SetColorAndOpacity(U), Label / Badge colours T / B.
+			FGraph G(WBP, SetLook.G);
+			UK2Node_VariableGet* GetPlate = G.Get(TEXT("Plate"));
+			UK2Node_CallFunction* MakeP = ColorFrom(G, SetLook.Entry, TEXT("P"));
+			UK2Node_CallFunction* SetP = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrushColor));
+			G.Link(GetPlate, TEXT("Plate"), SetP, PN_Self);
+			G.Link(MakeP, PN_Ret, SetP, TEXT("InBrushColor"));
+			UK2Node_VariableGet* GetLine = G.Get(TEXT("Underline"));
+			UK2Node_CallFunction* MakeU = ColorFrom(G, SetLook.Entry, TEXT("U"));
+			UK2Node_CallFunction* SetU = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
+			G.Link(GetLine, TEXT("Underline"), SetU, PN_Self);
+			G.Link(MakeU, PN_Ret, SetU, TEXT("InColorAndOpacity"));
+			UK2Node_VariableGet* GetLabel = G.Get(TEXT("Label"));
+			UK2Node_CallFunction* MakeT = ColorFrom(G, SetLook.Entry, TEXT("T"));
+			UK2Node_CallFunction* SetT = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
+			G.Link(GetLabel, TEXT("Label"), SetT, PN_Self);
+			G.Link(SlateColorOf(G, G.Pin(MakeT, PN_Ret)), G.Pin(SetT, TEXT("InColorAndOpacity")));
+			UK2Node_VariableGet* GetBadge = G.Get(TEXT("Badge"));
+			UK2Node_CallFunction* MakeB = ColorFrom(G, SetLook.Entry, TEXT("B"));
+			UK2Node_CallFunction* SetB = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
+			G.Link(GetBadge, TEXT("Badge"), SetB, PN_Self);
+			G.Link(SlateColorOf(G, G.Pin(MakeB, PN_Ret)), G.Pin(SetB, TEXT("InColorAndOpacity")));
+			G.Chain({SetLook.Entry, SetP, SetU, SetT, SetB});
+		}
+		{
+			FGraph G(WBP, SetEnabled.G);
+			UK2Node_VariableGet* GetBtn = G.Get(TEXT("Btn"));
+			UK2Node_CallFunction* Set = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetIsEnabled));
+			G.Link(GetBtn, TEXT("Btn"), Set, PN_Self);
+			G.Link(SetEnabled.Entry, TEXT("Enabled"), Set, TEXT("bInIsEnabled"));
+			G.Chain({SetEnabled.Entry, Set});
+		}
+		{
+			// Event graph: Btn.OnClicked -> <Core>_OnTabClicked(); OnHovered / OnUnhovered -> Hovered, <Core>_OnTabHover().
+			UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(WBP);
+			ClearGraph(WBP, EG);
+			FGraph G(WBP, EG);
+			UK2Node_ComponentBoundEvent* Clicked = BindEvent(WBP, EG, G, TEXT("Btn"), UButton::StaticClass(), TEXT("OnClicked"));
+			G.Chain({Clicked, G.CallSelf(FName(ClickFn))});
+			const TPair<const TCHAR*, const TCHAR*> Hovers[] = {{TEXT("OnHovered"), TEXT("true")}, {TEXT("OnUnhovered"), TEXT("false")}};
+			for (const TPair<const TCHAR*, const TCHAR*>& E : Hovers)
+			{
+				UK2Node_ComponentBoundEvent* Ev = BindEvent(WBP, EG, G, TEXT("Btn"), UButton::StaticClass(), E.Key);
+				UK2Node_VariableSet* SetH = G.Set(TEXT("Hovered"));
+				G.Default(SetH, TEXT("Hovered"), E.Value);
+				G.Chain({Ev, SetH, G.CallSelf(FName(HoverFn))});
+			}
+		}
+		if (!Compile(WBP)) return nullptr;
+		bool bAll = true;
+		for (const FString& Fn : {ClickFn, HoverFn, FString(TEXT("SetTabLook")), FString(TEXT("SetTabText")), FString(TEXT("SetTabFont")), FString(TEXT("SetTabEnabled"))})
+		{
+			bAll &= WBP->GeneratedClass->FindFunctionByName(FName(Fn), EIncludeSuperFlag::ExcludeSuper) != nullptr;
+		}
+		UE_LOG(LogCoreGen, Display, TEXT("TAB %s functions=%s"), *WBP->GetPathName(), bAll ? TEXT("true") : TEXT("false"));
+		if (!bAll) { UE_LOG(LogCoreGen, Error, TEXT("TAB: a function or counter did not compile into the class")); return nullptr; }
 		if (!Save(WBP)) return nullptr;
 		return WBP;
 	}
@@ -3343,6 +3732,10 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	FString IconDir;
 	FParse::Value(*Params, TEXT("IconDir="), IconDir);
 	if (!BuildIcons(Dir, IconDir)) return 1;
+	// Core story 55: the key-hint glyphs (their own folder, Glyphs/).
+	FString GlyphDir;
+	FParse::Value(*Params, TEXT("GlyphDir="), GlyphDir);
+	if (!BuildGlyphs(Dir, GlyphDir)) return 1;
 	if (!BuildText(Dir, Core)) return 1;
 	if (!BuildPanel(Dir, Core)) return 1;
 	if (!BuildButton(Dir, Core)) return 1;
@@ -3356,6 +3749,8 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!BuildSlider(Dir, Core)) return 1;
 	// Mod Manager v2 story 4 (core 0.25.0): the single-line text box.
 	if (!BuildTextbox(Dir, Core)) return 1;
+	// Core story 55: one tab of a tab bar.
+	if (!BuildTab(Dir, Core)) return 1;
 	if (!BuildActor(Dir, Core)) return 1;
 	// Core story 22 (core 0.11.0): the replicated host state, a class of its own (ModActor stays non-replicated).
 	if (!BuildNet(Dir, Core)) return 1;

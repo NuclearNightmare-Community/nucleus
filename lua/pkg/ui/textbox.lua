@@ -239,9 +239,8 @@ local function onChanged(ctx)
     readBox(el, w)
 end
 
-local function onCommit(ctx)
-    local el, w = target(ctx)
-    if not el then return end
+-- Reads the box and runs onCommit once (a second commit of the same text within 250 ms is the same commit).
+local function commit(el, w)
     readBox(el, w)
     local now = C.micros and C.micros() or nil
     local last = el.lastCommit
@@ -256,7 +255,24 @@ local function onCommit(ctx)
             if not ok then warnThrow(el, "onCommit", err) end
         end
     end
+end
+
+local function onCommit(ctx)
+    local el, w = target(ctx)
+    if not el then return end
+    commit(el, w)
     focusCb("committed", el)
+end
+
+-- Core story 55: a window closing on a backdrop click (dismiss = "outside") commits a typing box first, so its onCommit
+-- runs before the window's closed (focus.lua F.commitTyping). The focus loss later is the same commit (250 ms rule).
+function TB._commitNow(el, w)
+    if not el.enabled or not chainVisible(el) then return false end
+    C.inDispatch = C.inDispatch + 1 -- as in the commit hook: cached assets only
+    local ok, err = pcall(commit, el, w)
+    C.inDispatch = C.inDispatch - 1
+    if not ok then C.warnOnce("textbox commit now", "text box '%s': committing it before its window closed failed: %s", el.id, firstLine(err)) end
+    return ok
 end
 
 -- focus.lua: Accept on the focused field gives the EditableText keyboard focus. True when it did.

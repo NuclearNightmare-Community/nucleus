@@ -131,11 +131,15 @@ local want = {
     "ui.checkbox.setTooltip", "ui.checkbox.setVisible",
     "ui.choice", "ui.choice.create", "ui.choice.game", "ui.choice.get", "ui.choice.isShown", "ui.choice.range", "ui.choice.remove", "ui.choice.set", "ui.choice.setEnabled",
     "ui.choice.setTooltip", "ui.choice.setVisible",
-    "ui.debug", "ui.elements",
+    "ui.debug",
+    "ui.device", -- core story 55 (0.36.0): core.ui.device, by the rule
+    "ui.elements",
     "ui.focus", -- Mod Manager v2 story 9 (0.28.0): core.ui.focus, by the rule
     -- core story 31 (0.13.0): the game screens as hosts (ui.game by the rule, its first host hand-named)
     "ui.game", "ui.game.createServer",
-    "ui.gap.compact", "ui.hud",
+    "ui.gap.compact",
+    "ui.hints", -- core story 55: a module, by the rule
+    "ui.hud",
     "ui.image", "ui.image.create", "ui.image.file", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
     "ui.image.status", -- core story 50 (0.33.0): ui.image.file, ui.image.status
     "ui.journal", "ui.journal.regions", "ui.list",
@@ -154,12 +158,15 @@ local want = {
     "ui.row.setLocked", -- core story 38
     "ui.screen",
     "ui.screen.actions", -- Mod Manager v2 story 9
+    "ui.screen.dismiss", -- core story 55
     -- core story 27 (0.12.0): the window card, keys and focus
     "ui.screen.focus",
     "ui.screen.over", -- core story 46
     "ui.screen.panel",
+    "ui.screen.size", -- core story 55
     "ui.slider", "ui.slider.create", "ui.slider.get", "ui.slider.isShown", "ui.slider.remove", "ui.slider.set", "ui.slider.setDefault", "ui.slider.setEnabled",
     "ui.slider.setTooltip", "ui.slider.setVisible",
+    "ui.tabs", -- core story 55: a module, by the rule
     "ui.text",
     "ui.text.align", "ui.text.minWidth", -- Mod Manager v2 story 9
     "ui.text.setTooltip",
@@ -167,7 +174,15 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.34.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.36.0 feature list (map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+-- Core story 55: a 0.35.0 core's list answers false for its five names; this one true.
+do
+    local new = { ["ui.screen.size"] = true, ["ui.screen.dismiss"] = true, ["ui.tabs"] = true, ["ui.hints"] = true, ["ui.device"] = true }
+    local old = {}
+    for _, n in ipairs(want) do if not new[n] then old[#old + 1] = n end end
+    local o, d = F.set(old), F.set(declared)
+    for n in pairs(new) do ok(o[n] == nil and d[n] == true, "0.36.0: core.has('" .. n .. "') is true, a 0.35.0 core's false") end
+end
 -- Mod Manager v2 story 11: a 0.33.0 core's list answers false for pause; this one true.
 do
     local old = {}

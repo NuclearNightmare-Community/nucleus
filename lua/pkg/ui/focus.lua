@@ -107,6 +107,17 @@
 --   run during a carry or a drag. A key without an action is ignored as before, and counts as a keys input only when
 --   the window has that action and no text box types. An open without actions clears the window's actions.
 -- * F.focusOn(el): core.ui.focus (screen.lua).
+-- Core story 55 (0.36.0): tab bars, the device and the backdrop.
+-- * A tab bar (tabs.lua) in a window is one line of its enabled tabs, before the lists' lines when it sits directly on the
+--   window (in a panel: with the panel's lines) (pseudo elements of kind "tab"; the target is the
+--   tab's Btn; the look is the tab's own: underline while focused, never the band or the chip). Left / Right move focus
+--   (no wrap, no selection), Accept selects the focused tab (onSelect "keys"), Up / Down leave the line.
+-- * NavKey 3 / 4 (LB / RB, Q / E) with a keyed bar in the window (tabs.lua T.keyed): the previous / next enabled tab with
+--   wrap, from any focus position and also when nothing of the window holds focus, before the window's actions; left to
+--   the widget while a core text box types. Focus on a tab of that bar follows the selection.
+-- * F.device(): "gamepad" while CommonInputSubsystem's current input type is Gamepad (1), else "keyboard" (also without
+--   CommonInput); F._setDeviceOverride (core.ui.debug.device) overrides it. Read again on every navigation key,
+--   every click and the UI tick (F.checkDevice); a change calls the listeners (hints.lua swaps its glyphs).
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -118,12 +129,13 @@ local A = require(BASE .. ".ui.assets")
 local B = require(BASE .. ".ui.button")
 local theme = require(BASE .. ".ui.theme")
 local RO = require(BASE .. ".ui.reorder")
+local TABS = require(BASE .. ".ui.tabs") -- core story 55
 
 local F = {}
 F.DIR = { left = 0, right = 1, up = 2, down = 3, next = 4, previous = 5 }
 F.ACT = { accept = 0, back = 1 }
 F.NAV_FN = C.SCREEN_CLASS .. ":" .. C.NAME .. "_OnNav"
-local FOCUSABLE = { button = true, checkbox = true, choice = true, slider = true, textbox = true }
+local FOCUSABLE = { button = true, checkbox = true, choice = true, slider = true, textbox = true, tab = true }
 local INPUT_DO_NOT_LOCK = 0
 local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0, refocus = 0, recovered = 0,
     scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, faces = 0,
@@ -132,7 +144,8 @@ local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0
     holds = 0, taps = 0, pickups = 0, carryMoves = 0, carryEdges = 0, drops = 0, carryCancels = 0, carryRefocus = 0,
     ups = 0, upHooked = false, upOk = false, upTries = 0, -- story 38
     types = 0, leaves = 0, handBacks = 0, -- Mod Manager v2 story 4: the text box
-    rowFocus = 0, rowFocusThrows = 0, sides = 0, actions = 0, actionThrows = 0, apiFocus = 0 } -- v2 story 9 (UI-18)
+    rowFocus = 0, rowFocusThrows = 0, sides = 0, actions = 0, actionThrows = 0, apiFocus = 0, -- v2 story 9 (UI-18)
+    tabKeys = 0, tabTyping = 0, tabAccepts = 0, devices = 0 } -- core story 55
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
@@ -150,6 +163,7 @@ end
 local gripRow -- below
 function F.focusable(el)
     if el ~= nil and el.kind == "row" then return gripRow(el) end -- core story 38
+    if el ~= nil and el.kind == "tab" then return TABS.focusable(el) and chainVisible(el) end -- core story 55
     return el ~= nil and not el.removed and FOCUSABLE[el.kind] == true and el.attached == true
         and el.enabled ~= false and chainVisible(el)
 end
@@ -178,6 +192,12 @@ F._gripRow = function(el) return gripRow(el) end
 function F.lines(host, backId)
     local lines = {}
     local function push(els, owner) if #els > 0 then lines[#lines + 1] = { els = els, owner = owner } end end
+    -- Core story 55: tab bars placed directly on the window first (a header: Up from the first list row reaches them).
+    for _, el in ipairs(C.order) do
+        if not el.removed and not el.panel and el.place.host == host and el.kind == "tabs" and el.visible then
+            push(TABS.line(el), el.id)
+        end
+    end
     for _, el in ipairs(C.order) do
         if not el.removed and not el.panel and el.place.host == host and el.kind == "list" and el.visible then
             for _, ch in ipairs(el.children) do
@@ -203,6 +223,8 @@ function F.lines(host, backId)
                     if not ch.removed then
                         if ch.kind == "row" then
                             if ch.visible then push(lineOf(ch), ch.id) end
+                        elseif ch.kind == "tabs" then
+                            if ch.visible then push(TABS.line(ch), ch.id) end
                         elseif F.focusable(ch) then push({ ch }, nil) end
                     end
                 end
@@ -294,7 +316,7 @@ local function targetOf(el)
     local w = widgetOf(el)
     if not w then return nil end
     if el.kind == "row" then focusableRow(el, w, true) return w end
-    if el.kind == "button" or el.kind == "checkbox" then
+    if el.kind == "button" or el.kind == "checkbox" or el.kind == "tab" then
         local ok, b = pcall(C.prop, w, "Btn")
         return ok and C.valid(b) and b or nil
     end
@@ -408,6 +430,11 @@ end
 
 local function setLook(el, on)
     if el and el.kind == "row" then return end -- core story 38: a grip row's look is the band (setRow)
+    if el and el.kind == "tab" then -- core story 55: a tab's own look (the underline), never a chip or a face
+        local ok, err = pcall(TABS.focusLook, el, on)
+        if not ok then C.warnOnce("focus look tab", "a tab's focus look failed: %s", firstLine(err)) end
+        return
+    end
     local w = el and widgetOf(el)
     if not w then
         if el then el.chipOn = nil end -- its widget is gone (a new one starts without a chip)
@@ -737,6 +764,49 @@ local function gamepadInput(click)
 end
 F._gamepadInput = gamepadInput
 F._resetGamepadInput = function() ciMissing = false end
+-- Core story 55: the device ("gamepad" | "keyboard") from CommonInputSubsystem's current input type; keyboard without
+-- CommonInput, without a player controller, or when the read fails (story 42's one WARN). The debug override
+-- (core.ui.debug.device, for tests: the VM sends no pad input) wins.
+local deviceOverride = nil
+local function device()
+    if deviceOverride then return deviceOverride end
+    if ciMissing then return "keyboard" end
+    local ok, t = pcall(function()
+        local cls = StaticFindObject(CI_CLASS)
+        if not C.valid(cls) then ciMissing = true return nil end
+        local pc = cb.owner and cb.owner()
+        if not C.valid(pc) then return nil end
+        local sub = StaticFindObject("/Script/Engine.Default__SubsystemBlueprintLibrary"):GetLocalPlayerSubsystem(pc, cls)
+        if not C.valid(sub) then return nil end
+        return sub:GetCurrentInputType()
+    end)
+    if not ok then
+        C.warnOnce("focus chip gamepad", "the focus chip's gamepad check (CommonInputSubsystem) failed: %s", firstLine(t))
+        return "keyboard"
+    end
+    return tonumber(t) == CI_GAMEPAD and "gamepad" or "keyboard"
+end
+F.device = device
+local deviceNow = nil
+local deviceListeners = {}
+function F.onDevice(fn) deviceListeners[#deviceListeners + 1] = fn end
+-- Reads the device again; a change calls every listener (under pcall). Returns the device (nil: nothing listens, so it
+-- isn't read: a click or a key costs no CommonInput call until a hint bar exists).
+function F.checkDevice()
+    if #deviceListeners == 0 then return nil end
+    local d = device()
+    if d ~= deviceNow then
+        deviceNow = d
+        S.devices = S.devices + 1
+        for _, fn in ipairs(deviceListeners) do
+            local ok, err = pcall(fn, d)
+            if not ok then C.warnOnce("device listener", "a device change listener failed: %s", firstLine(err)) end
+        end
+    end
+    return d
+end
+function F._setDeviceOverride(v) deviceOverride = v return F.checkDevice() end
+F._deviceOverride = function() return deviceOverride end
 -- Core story 39: the input mode becomes m ("keys" | "mouse"): the last input sets it. A change re-applies the current
 -- element's look of every open window of this state that shows one (chip on or off at once). Returns whether it changed.
 local function reapply()
@@ -761,6 +831,7 @@ local ACCEPT_US = 1500000
 -- the Accept key just pressed on that element. Core story 42: and not while the gamepad is the current input or the
 -- click is CommonUI's gamepad-simulated one (its Accept button as a click): the mode stays.
 local function clickInput(id)
+    pcall(F.checkDevice) -- core story 55: every click reads the device again
     local a = acceptKey
     acceptKey = nil
     if a and id ~= nil and a.id == id and C.micros and (C.micros() - a.t) < ACCEPT_US then return end
@@ -1033,6 +1104,7 @@ end
 -- remembered element; the focus look is put back on (a re-style removes it).
 function F.tick(rec, w)
     rec.openFresh = false
+    pcall(F.checkDevice) -- core story 55: the UI tick reads the device again
     if carry and carry.recId == rec.id then
         -- core story 38: a carried row keeps its look; the tick upgrades a strong band to the carry band
         local row = C.els[carry.rowId]
@@ -1152,7 +1224,10 @@ function F.nav(rec, dir, act, key)
     -- UI-18: a window action key (X, Y, LB, RB and their keyboard twins) with an action on this window
     local actFn = validKey(key) and type(rec.actions) == "table" and rec.actions[F.KEYS[key]] or nil
     if type(actFn) ~= "function" then actFn = nil end
-    if not dOk and not aOk and not actFn then S.ignored = S.ignored + 1 return false end
+    -- Core story 55: LB / RB (Q / E) go to the window's keyed tab bar before any action.
+    local tabBar = (key == 3 or key == 4) and TABS.keyed(C.windowHost(rec.id)) or nil
+    if tabBar then actFn = nil end
+    if not dOk and not aOk and not actFn and not tabBar then S.ignored = S.ignored + 1 return false end
     S.navs = S.navs + 1
     if cb.isTop and not cb.isTop(rec) then
         -- A window below the top one holds focus (a stale focus): give it back to the top one.
@@ -1174,6 +1249,18 @@ function F.nav(rec, dir, act, key)
     local host = C.windowHost(rec.id)
     local lines = F.lines(host, backIdOf(rec))
     local el = focusedIn(rec, lines)
+    if tabBar and not dOk and not aOk then
+        -- Core story 55: from any focus (none included), except while a core text box types (the key is the box's).
+        if typingIn(lines) then S.tabTyping = S.tabTyping + 1 return false end
+        S.tabKeys = S.tabKeys + 1
+        local sel = TABS.stepKeys(tabBar, key == 3 and -1 or 1)
+        local cur = type(el) == "table" and el or nil
+        if cur and cur.kind == "tab" and cur.bar == tabBar and cur.tabId ~= sel and rec.open then
+            local to = TABS.itemOf(tabBar, sel)
+            if to and F.find(lines, to) then focusEl(rec, to, lines, false) end -- focus follows the selection
+        end
+        return true
+    end
     if actFn and not dOk and not aOk then
         -- UI-18: left to the widget while a text box types (or anything else in the window holds keyboard focus)
         if el == nil or typingIn(lines) then return false end
@@ -1223,6 +1310,12 @@ function F.nav(rec, dir, act, key)
             end
         else
             hold = nil
+        end
+        -- Core story 55: Accept on a tab selects it (onSelect "keys"), never left to its Button.
+        if el.kind == "tab" then
+            S.tabAccepts = S.tabAccepts + 1
+            TABS.chooseItem(el, "keys")
+            return true
         end
         -- Mod Manager v2 story 4: Accept on a text box's field gives its EditableText keyboard focus (typing).
         if el.kind == "textbox" then
@@ -1289,6 +1382,7 @@ local function navBody(ctx)
     -- An action key counts as a keys input only when this window has that action and no text box types (a letter
     -- typed into a box is the box's, and a window without actions ignores the key).
     local actKey = validKey(key) and type(rec.actions) == "table" and type(rec.actions[F.KEYS[key]]) == "function"
+    if not actKey and (key == 3 or key == 4) and TABS.keyed(C.windowHost(rec.id)) then actKey = true end -- core story 55
     if actKey then
         local okT, tb = pcall(typingIn, F.lines(C.windowHost(rec.id), backIdOf(rec)))
         if okT and tb then actKey = false end
@@ -1301,6 +1395,7 @@ local function navBody(ctx)
         -- under a still pointer after it (an Accept's click, a list rebuilt) is not a hover.
         rememberPointer()
     end
+    pcall(F.checkDevice) -- core story 55: every navigation key reads the device again
     navDepth = navDepth + 1
     local okN, handled = pcall(F.nav, rec, dir, act, key)
     navDepth = navDepth - 1
@@ -1512,6 +1607,16 @@ TB.cb.committed = function(el)
         if not okH then C.warnOnce("textbox hand back", "text box: handing focus back to the field failed: %s", firstLine(errH)) end
     end)
     if not ok then C.warnOnce("textbox hand back schedule", "text box: handing focus back could not be scheduled: %s", firstLine(err)) end
+end
+
+-- Core story 55: a backdrop click on a window with dismiss = "outside": a text box of the window that types commits
+-- first (its onCommit before the window's closed). Returns the box committed, or nil.
+function F.commitTyping(rec)
+    local tb = typingIn(F.lines(C.windowHost(rec.id), backIdOf(rec)))
+    if not tb then return nil end
+    local w = widgetOf(tb)
+    if w then TB._commitNow(tb, w) end
+    return tb
 end
 
 -- ---------------------------------------------------------------- UI-18: core.ui.focus

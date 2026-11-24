@@ -1,0 +1,611 @@
+-- Core story 55 (core 0.36.0, feature ui.tabs): a tab bar, its own element. Exposed as core.ui.tabs:
+--   create{ id = <string>, place = <intent|nil>, tabs = { { id, label, badge = <string|nil>, disabled = <boolean|nil> },
+--           ... 1 to 8 }, selected = <tab id>, onSelect = fn(id, how), keys = <boolean|nil> } -> handle
+--   select(handle, id)              the selection, without onSelect
+--   selected(handle) -> id
+--   setBadge(handle, id, text|nil)  a short text after the label (0 to 8 bytes; nil or "" shows none)
+--   setDisabled(handle, id, bool)   a disabled tab is dim, takes no click or hover, isn't focusable and keys skip it;
+--                                   disabling the selected tab raises
+--   setKeys(handle, bool)           LB/RB and Q/E on (true) or off (a dependent's own key capture or rebinding)
+--   remove(handle)
+--
+-- Tab ids match ^[%w_.-]{1,32}$ and are unique in the bar; labels are 1 to 32 bytes. selected names an enabled tab.
+-- The bar is placed with any intent of a host with a cursor (default the top-left corner) or put in a panel; never in a
+-- row or a list. It is one WBP_<Core>Panel (its HBox) holding one WBP_<Core>Tab per tab, which this module builds and
+-- tags itself (a tab is not an element: the bar is). The focused-row band and the focus chip never draw on it.
+--
+-- Looks (theme.tabs): idle text; hover or focus: a 2-unit red underline and bright text; selected: the plate and white
+-- text (focused too: the plate and the underline); disabled: text at theme.dimmed, no hover look; a badge after the
+-- label in its own colour. The new look is drawn before onSelect(id, how) runs ("click": a click; "keys": LB/RB, Q/E,
+-- A or Enter), through C.callDependent; a throwing onSelect logs one WARN per bar.
+--
+-- Focus (focus.lua): in a window the bar is one focus line of its enabled tabs (pseudo elements of kind "tab" in the
+-- registry, never in C.order, ids "#tab:<bar>:<tab>"): Left / Right move focus without selecting (no wrap), A, Enter or
+-- a click selects. With keys on and the bar in the window, LB/RB and Q/E select the previous / next enabled tab with wrap
+-- from any focus (also when nothing of the window holds focus), except while a core text box types. At most one keyed
+-- bar per window; keys = true raises when the window has actions.lb or actions.rb. On a game screen the bar is
+-- click-only.
+--
+-- Dispatch: each dependent's Lua state post-hooks <Core>_OnTabClicked and <Core>_OnTabHover once, by full path, from
+-- the UI poll once a bar exists and the tab class is loaded (never inside a hook). The hooks ignore other mods' tabs
+-- and stale widgets in silence.
+local BASE = (...):gsub("%.ui%.tabs$", "")
+local C = require(BASE .. ".ui.common")
+local H = require(BASE .. ".ui.hud")
+local P = require(BASE .. ".ui.place")
+local X = require(BASE .. ".ui.text")
+local A = require(BASE .. ".ui.assets")
+local theme = require(BASE .. ".ui.theme")
+
+local T = {}
+T.MAX_TABS = 8
+local ID_MAX, LABEL_MAX, BADGE_MAX = 32, 32, 8
+local DEBOUNCE_US = 250000
+local CREATE_KEYS = { id = true, place = true, tabs = true, selected = true, onSelect = true, keys = true }
+local TAB_KEYS = { id = true, label = true, badge = true, disabled = true }
+local S = { builds = 0, pending = 0, clicks = 0, hovers = 0, selects = 0, keySelects = 0, throws = 0, ignored = 0,
+    hooked = false, hookTries = 0 }
+
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local function pre(fn) return C.UI .. ".tabs." .. fn end
+
+-- ---------------------------------------------------------------- pure
+
+-- The next enabled tab from cur in direction dir (-1 previous, +1 next) with wrap, skipping disabled ones; cur itself
+-- when it is the only enabled one; the first enabled tab when cur isn't in the list; nil when none is enabled.
+-- tabs: { { id, disabled }, ... }.
+function T._step(tabs, cur, dir)
+    local n = #tabs
+    if n == 0 then return nil end
+    local at = nil
+    for i, t in ipairs(tabs) do if t.id == cur then at = i break end end
+    if not at then
+        for _, t in ipairs(tabs) do if not t.disabled then return t.id end end
+        return nil
+    end
+    for k = 1, n do
+        local i = ((at - 1 + dir * k) % n) + 1
+        if not tabs[i].disabled then return tabs[i].id end
+    end
+    return nil
+end
+
+local function validStr(v, what, lo, hi, p)
+    if type(v) ~= "string" then C.fail("%s: %s must be a string, got %s", p, what, C.describe(v)) end
+    if #v < lo or #v > hi then C.fail("%s: %s is %d bytes, %s", p, what, #v, lo == hi and ("exactly " .. lo) or (lo .. " to " .. hi .. " allowed")) end
+    if not utf8.len(v) then C.fail("%s: %s is not valid UTF-8", p, what) end
+    return v
+end
+local function validBadge(v, what, p)
+    if v == nil then return "" end
+    return validStr(v, what, 0, BADGE_MAX, p)
+end
+local function validTabId(v, what, p)
+    if type(v) ~= "string" or not v:match("^[%w_.%-]+$") or #v > ID_MAX then
+        C.fail("%s: %s must be a string of 1 to %d letters, digits, '_', '.' or '-', got %s", p, what, ID_MAX, C.describe(v))
+    end
+    return v
+end
+
+-- tabs -> a validated copy { { id, label, badge, disabled }, ... }. Raises.
+function T._validTabs(v, p)
+    if type(v) ~= "table" then C.fail("%s: tabs must be a list of 1 to %d tabs { id, label, badge, disabled }, got %s", p, T.MAX_TABS, C.describe(v)) end
+    local n = 0
+    for k in pairs(v) do
+        if math.type(k) ~= "integer" or k < 1 then C.fail("%s: tabs must be a list (keys 1 to n), got key %s", p, C.describe(k)) end
+        n = n + 1
+    end
+    if n < 1 or n > T.MAX_TABS or #v ~= n then C.fail("%s: tabs has %d entries, 1 to %d allowed", p, n, T.MAX_TABS) end
+    local out, seen = {}, {}
+    for i = 1, n do
+        local t = v[i]
+        local what = "tabs[" .. i .. "]"
+        if type(t) ~= "table" then C.fail("%s: %s must be a table { id, label, badge, disabled }, got %s", p, what, C.describe(t)) end
+        for k in pairs(t) do
+            if not TAB_KEYS[k] then C.fail("%s: unknown key %s in %s (valid: badge, disabled, id, label)", p, C.describe(k), what) end
+        end
+        local id = validTabId(t.id, what .. ".id", p)
+        if seen[id] then C.fail("%s: %s.id '%s' is used twice", p, what, id) end
+        seen[id] = true
+        local label = validStr(t.label, what .. ".label", 1, LABEL_MAX, p)
+        local badge = validBadge(t.badge, what .. ".badge", p)
+        if t.disabled ~= nil and type(t.disabled) ~= "boolean" then C.fail("%s: %s.disabled must be a boolean or nil, got %s", p, what, C.describe(t.disabled)) end
+        out[i] = { id = id, label = label, badge = badge, disabled = t.disabled == true }
+    end
+    return out
+end
+
+local function tabOf(el, id)
+    for i, t in ipairs(el.tabs) do if t.id == id then return t, i end end
+    return nil
+end
+
+-- ---------------------------------------------------------------- the pseudo elements (one per tab: focus.lua's model)
+
+local function pseudoId(el, tabId) return "#tab:" .. el.id .. ":" .. tabId end
+local function dropItems(el)
+    for _, it in ipairs(el.items or {}) do
+        if C.els[it.id] == it then C.els[it.id] = nil end
+        it.removed = true
+        if it.ref then pcall(C.free, it.ref) it.ref = nil end
+    end
+    el.items = {}
+end
+-- (Re)makes the pseudo elements for el.tabs, keeping none of the old ones (their refs go).
+local function makeItems(el)
+    dropItems(el)
+    for i, t in ipairs(el.tabs) do
+        local it = { kind = "tab", id = pseudoId(el, t.id), tabId = t.id, bar = el, panel = el, visible = true, removed = false,
+            attached = false, enabled = not t.disabled, place = { inPanel = true }, seq = i }
+        el.items[i] = it
+        C.els[it.id] = it
+    end
+end
+
+-- focus.lua: a pseudo tab is focusable when its bar is attached, its widget is built and it is enabled.
+function T.focusable(it)
+    local el = it.bar
+    return not it.removed and el ~= nil and not el.removed and el.attached == true and it.attached == true
+        and it.enabled ~= false and it.ref ~= nil
+end
+-- focus.lua: the focus line of a bar (its focusable tabs in order).
+function T.line(el)
+    local line = {}
+    for _, it in ipairs(el.items or {}) do if T.focusable(it) then line[#line + 1] = it end end
+    return line
+end
+
+-- ---------------------------------------------------------------- the looks
+
+local function liveTab(it)
+    if not it.ref then return nil end
+    local ok, w = pcall(C.deref, it.ref)
+    return ok and w or nil
+end
+
+-- The look of one tab: plate, underline, text and badge colours.
+function T._lookOf(t, it)
+    local th = theme.tabs
+    if t.disabled then return th.none, th.none, theme.dimmed, theme.dimmed end
+    local hot = it ~= nil and (it.hovered == true or it.focused == true)
+    local line = hot and th.underline or th.none
+    if it ~= nil and it.bar.selected == t.id then return th.plate, line, th.selected, th.badge end
+    return th.none, line, hot and th.hot or th.idle, th.badge
+end
+
+local function key4(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
+
+-- Draws one tab's look on its live widget (only what changed). Never loads an asset (the font from the cache).
+local function applyTab(el, it, w)
+    local t = tabOf(el, it.tabId)
+    if not t then return end
+    local p, u, tx, b = T._lookOf(t, it)
+    local key = key4(p) .. "|" .. key4(u) .. "|" .. key4(tx) .. "|" .. key4(b)
+    if key ~= it.lookKey then
+        C.count(); w:SetTabLook(p.r, p.g, p.b, p.a, u.r, u.g, u.b, u.a, tx.r, tx.g, tx.b, tx.a, b.r, b.g, b.b, b.a)
+        it.lookKey = key
+    end
+    local tkey = t.label .. "\0" .. t.badge
+    if tkey ~= it.textKey then
+        C.count(); w:SetTabText(t.label, t.badge)
+        C.count(); w.Badge:SetVisibility(t.badge ~= "" and C.VIS.HitTestInvisible or C.VIS.Collapsed)
+        it.textKey = tkey
+    end
+    if it.enabledKey ~= (not t.disabled) then
+        C.count(); w:SetTabEnabled(not t.disabled)
+        it.enabledKey = not t.disabled
+    end
+    if not it.padOn then
+        -- the plate's padding from Lua (VM run 1: the generated Plate padding did not show; the tabs ran together)
+        local px, py = theme.tabs.padX, theme.tabs.padY
+        C.count(); w.Plate:SetPadding({ Left = px, Top = py, Right = px, Bottom = py })
+        it.padOn = true
+    end
+    if not it.fontOn then
+        local f = theme.tabs.font
+        local font = A.get("font:" .. f.font, true)
+        if font then
+            C.count(); w:SetTabFont(font, f.size)
+            it.fontOn = true
+        end
+    end
+end
+
+local function restyle(el, only)
+    for _, it in ipairs(el.items or {}) do
+        if not only or it == only then
+            local w = liveTab(it)
+            if w then
+                local ok, err = pcall(applyTab, el, it, w)
+                if not ok then C.warnOnce("tab look", "tab bar '%s': drawing a tab failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
+            end
+        end
+    end
+end
+T._restyle = restyle
+
+-- focus.lua: the focus look of a pseudo tab on (it holds the window's focus) or off.
+function T.focusLook(it, on)
+    if it.focused == (on == true) then return end
+    it.focused = on == true
+    restyle(it.bar, it)
+end
+
+-- ---------------------------------------------------------------- the widgets
+
+-- Whether the bar's built tab widgets are still its panel's children, in order.
+local function builtIn(el, box)
+    if not el.items or #el.items == 0 then return false end
+    local okN, n = pcall(C.call0, box, "GetChildrenCount")
+    if not okN or n ~= #el.items then return false end
+    for i, it in ipairs(el.items) do
+        local w = liveTab(it)
+        if not w then return false end
+        local okC, c = pcall(function() return box:GetChildAt(i - 1) end)
+        if not (okC and C.valid(c) and c:GetAddress() == w:GetAddress()) then return false end
+    end
+    return true
+end
+
+-- Builds (or reuses) the tab widgets in the panel widget w's HBox. Inside a hook the tab class comes from the cache
+-- only: a miss leaves the bar pending for the UI poll (T._pending).
+local function build(el, w, fresh)
+    local okB, box = pcall(C.prop, w, "HBox")
+    if not (okB and C.valid(box)) then
+        C.warnOnce("tabs box", "tab bar '%s': its widget has no HBox (is %s's pak current?)", el.id, C.NAME)
+        return
+    end
+    if not fresh and builtIn(el, box) then
+        el.pending = false
+        restyle(el)
+        return
+    end
+    local cls = X._classOf("tab")
+    if not cls then
+        el.pending = true
+        S.pending = S.pending + 1
+        C.warnOnce("tabs class:" .. el.id, "tab bar '%s' waits: %s is not loaded yet (is Content/Paks/LogicMods/%s.pak current?)", el.id, C.TAB_CLASS, C.NAME)
+        return
+    end
+    local owner = X._ownerFor(w)
+    if not owner then el.pending = true return end
+    pcall(function() C.count(); box:ClearChildren() end)
+    local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+    for _, it in ipairs(el.items) do
+        if it.ref then pcall(C.free, it.ref) it.ref = nil end
+        it.attached, it.lookKey, it.textKey, it.enabledKey, it.fontOn, it.padOn, it.hovered = false, nil, nil, nil, nil, nil, false
+        C.count()
+        local tw = wbl:Create(w, cls, owner)
+        if not C.valid(tw) then error("creating " .. C.TAB_SHORT .. " failed") end
+        C.count(); tw:SetTag(X.tagOf(it.id))
+        C.count(); box:AddChild(tw)
+        local gap = it.seq > 1 and theme.tabs.gap or 0
+        pcall(function()
+            C.count(); tw.Slot:SetVerticalAlignment(3) -- Fill: every tab as tall as the tallest
+            C.count(); tw.Slot:SetPadding({ Left = gap, Top = 0, Right = 0, Bottom = 0 })
+        end)
+        it.ref = C.ref(tw)
+        it.attached = true
+    end
+    el.pending = false
+    S.builds = S.builds + 1
+    restyle(el)
+end
+
+X.KIND.tabs = {
+    pkg = C.PANEL_PKG, short = C.PANEL_SHORT, cls = C.PANEL_CLASS,
+    content = function(el, w, fresh) build(el, w, fresh) end,
+    style = function() end, -- the panel's own Background stays transparent (CoreGen's default); each tab draws its look
+    removed = function(el) dropItems(el) end,
+}
+
+-- The tab widgets again on the bar's live panel widget (a change of tabs, or a pending build).
+local function rebuild(el)
+    local w = X._liveWidget(el)
+    if not w then return end
+    local ok, err = pcall(build, el, w, true)
+    if not ok then C.warnOnce("tabs build:" .. el.id, "tab bar '%s': building its tabs failed: %s", el.id, firstLine(err)) end
+    X._resized(el)
+end
+
+-- ---------------------------------------------------------------- selection
+
+-- Selects tab id on el (an enabled tab): the new look first, then onSelect(id, how) when fire is set. Nothing when it
+-- is already selected.
+local function choose(el, id, how, fire)
+    if el.selected == id then return false end
+    el.selected = id
+    S.selects = S.selects + 1
+    restyle(el)
+    if fire and type(el.onSelect) == "function" then
+        local ok, err = C.callDependent(el.onSelect, id, how)
+        if not ok then
+            S.throws = S.throws + 1
+            if not el.warnedSelect then
+                el.warnedSelect = true
+                C.log.warn("tab bar '%s' onSelect: %s", el.id, firstLine(err))
+            end
+        end
+    end
+    return true
+end
+T._choose = choose
+
+-- focus.lua: A or Enter on a focused tab selects it (how "keys").
+function T.chooseItem(it, how)
+    local el = it.bar
+    if not (el and not el.removed and it.enabled ~= false) then return false end
+    return choose(el, it.tabId, how or "keys", true)
+end
+
+-- focus.lua: the keyed bar of a host (a window), or nil: a visible, attached bar with keys on, directly on the host or
+-- in a visible panel there.
+function T.keyed(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "tabs" and not el.removed and el.keys and el.visible and C.hostOf(el) == host then
+            if not el.panel or el.panel.visible then return el end
+        end
+    end
+    return nil
+end
+
+-- focus.lua: LB/RB (dir -1 / +1) on the keyed bar: the previous / next enabled tab with wrap, onSelect "keys". Returns
+-- the new selected id (or the old one when nothing else is enabled).
+function T.stepKeys(el, dir)
+    local nxt = T._step(el.tabs, el.selected, dir)
+    if nxt and nxt ~= el.selected then
+        S.keySelects = S.keySelects + 1
+        choose(el, nxt, "keys", true)
+    end
+    return el.selected
+end
+-- The pseudo element of a bar's tab.
+function T.itemOf(el, id)
+    for _, it in ipairs(el.items or {}) do if it.tabId == id then return it end end
+    return nil
+end
+
+-- ---------------------------------------------------------------- the hooks (one pair per Lua state)
+
+local lastClick = {}
+local function target(ctx)
+    local w = ctx:get()
+    if not C.valid(w) then return nil end
+    local okT, tag = pcall(function() return w.CoreTag:ToString() end)
+    if not (okT and type(tag) == "string") then S.ignored = S.ignored + 1 return nil end
+    local mine = C.LOWER .. ":" .. C.modTag .. ":"
+    if tag:sub(1, #mine) ~= mine then S.ignored = S.ignored + 1 return nil end -- another mod's tab
+    local it = C.els[tag:sub(#mine + 1)]
+    if not (it and it.kind == "tab" and not it.removed) then S.ignored = S.ignored + 1 return nil end
+    local cur = liveTab(it)
+    if not cur or cur:GetAddress() ~= w:GetAddress() then S.ignored = S.ignored + 1 return nil end -- not its live widget
+    return it, w
+end
+
+local function chainVisible(el)
+    local n = 0
+    while el and n < 4 do
+        if not el.visible then return false end
+        el, n = el.panel, n + 1
+    end
+    return true
+end
+
+local function clickBody(ctx)
+    local it = target(ctx)
+    if not it then return end
+    local el = it.bar
+    if it.enabled == false or not chainVisible(it) then return end
+    C.used(it) -- the window's focus follows the mouse (focus.lua); the click is the mouse's
+    local now = C.micros and C.micros() or 0
+    if lastClick[it.id] and now - lastClick[it.id] < DEBOUNCE_US then return end
+    lastClick[it.id] = now
+    S.clicks = S.clicks + 1
+    choose(el, it.tabId, "click", true)
+end
+local function hoverBody(ctx)
+    local it, w = target(ctx)
+    if not it then return end
+    local okH, h = pcall(function() return w.Hovered end)
+    local hov = okH and h == true and it.enabled ~= false
+    if it.hovered == hov then return end
+    it.hovered = hov
+    S.hovers = S.hovers + 1
+    restyle(it.bar, it)
+end
+local function guarded(fn, what)
+    return function(ctx)
+        C.inDispatch = C.inDispatch + 1 -- cached assets only, no hook registration (story 37's rule)
+        local ok, err = pcall(fn, ctx)
+        C.inDispatch = C.inDispatch - 1
+        if not ok then C.warnOnce("tab dispatch " .. what, "tab %s handling failed: %s (further failures not logged)", what, firstLine(err)) end
+    end
+end
+local onClick, onHover = guarded(clickBody, "click"), guarded(hoverBody, "hover")
+T._onClick, T._onHover = onClick, onHover
+
+local function ensureHooks()
+    if S.hooked or X._inHook() then return S.hooked end
+    if not X._classOf("tab") then return false end
+    S.hookTries = S.hookTries + 1
+    local okA, errA = pcall(RegisterHook, C.TAB_CLICK_FN, onClick)
+    local okB, errB = pcall(RegisterHook, C.TAB_HOVER_FN, onHover)
+    S.hooked = true -- once only (a retry after a half registration would double one of them)
+    if okA and okB then C.log.debug("ui tab hooks registered on %s and %s", C.TAB_CLICK_FN, C.TAB_HOVER_FN)
+    else C.warnOnce("tab hook", "tab bars: RegisterHook failed (is %s's pak current?): %s; tabs take keys only", C.NAME, firstLine(okA and errB or errA)) end
+    return true
+end
+T._ensureHooks = ensureHooks
+
+-- The UI poll (never inside a hook): the hooks once, and a bar whose build waited for its class.
+H._host{ poll = function() end, reset = function() end, dispatch = function()
+    if X._inHook() then return nil end
+    local any = false
+    for _, el in ipairs(C.order) do
+        if el.kind == "tabs" and not el.removed then
+            any = true
+            if el.pending then rebuild(el) end
+        end
+    end
+    if any and not S.hooked then ensureHooks() end
+    return nil
+end }
+
+-- ---------------------------------------------------------------- public
+
+local function bar(h, fn) return C.element(h, "tabs." .. fn, "tabs") end
+local function argc(fn, want, n, what)
+    if n ~= want then C.fail("%s: expected %d arguments (%s), got %d", pre(fn), want, what, n) end
+end
+
+-- The window record a host names (a screen host), or nil.
+local function windowOfHost(host)
+    if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return nil end
+    return C.windows[host:sub(8)]
+end
+
+-- keys = true: the window must have no actions.lb / actions.rb and no other keyed bar. Raises.
+local function checkKeys(el, host, p)
+    local rec = windowOfHost(host)
+    if not rec then return end -- keys work in a window only (elsewhere the bar is click-only)
+    if type(rec.actions) == "table" and (rec.actions.lb or rec.actions.rb) then
+        C.fail("%s: keys = true needs a window without actions.lb and actions.rb (window '%s' has them; pass keys = false)", p, rec.id)
+    end
+    for _, o in ipairs(C.order) do
+        if o ~= el and o.kind == "tabs" and not o.removed and o.keys and C.hostOf(o) == host then
+            C.fail("%s: window '%s' already has a keyed tab bar '%s' (at most one; pass keys = false)", p, rec.id, o.id)
+        end
+    end
+end
+T._checkKeys = checkKeys
+
+function T.create(opts, ...)
+    C.enter("tabs.create")
+    local p = pre("create")
+    if type(opts) ~= "table" then C.fail("%s: expected a table { id, place, tabs, selected, onSelect, keys }, got %s", p, C.describe(opts)) end
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
+    for k in pairs(opts) do
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: id, keys, onSelect, place, selected, tabs)", p, C.describe(k)) end
+    end
+    local id = X._validId(opts.id, "tabs.create")
+    local tabs = T._validTabs(opts.tabs, p)
+    local sel = opts.selected
+    if type(sel) ~= "string" then C.fail("%s: selected must be a tab id (a string), got %s", p, C.describe(sel)) end
+    local st = nil
+    for _, t in ipairs(tabs) do if t.id == sel then st = t end end
+    if not st then C.fail("%s: selected '%s' is not one of the tabs", p, (sel:sub(1, 32):gsub("[^%w%p ]", "?"))) end
+    if st.disabled then C.fail("%s: selected '%s' is disabled (select an enabled tab)", p, sel) end
+    if type(opts.onSelect) ~= "function" then C.fail("%s: onSelect must be a function, got %s", p, C.describe(opts.onSelect)) end
+    if opts.keys ~= nil and type(opts.keys) ~= "boolean" then C.fail("%s: keys must be a boolean or nil, got %s", p, C.describe(opts.keys)) end
+    local keys = opts.keys ~= false
+    if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", p, C.describe(opts.place)) end
+    local intent = opts.place or { corner = "top-left" }
+    local place = P.validate(intent)
+    if place.panelEl and place.panelEl.kind ~= "panel" then
+        C.fail("%s: a tab bar goes on a host or in a panel, not in %s", p, C.ARTICLE[place.panelEl.kind] or place.panelEl.kind)
+    end
+    local el = X._existing(id, "tabs", "tabs.create")
+    if place.panelEl then
+        if not (el and el.panel == place.panelEl) then X._checkJoin(place.panelEl, "tabs", "tabs.create") end
+    else X.checkHost("tabs", place.host, "tabs.create") end
+    local host = place.panelEl and C.hostOf(place.panelEl) or place.host
+    if keys then checkKeys(el, host, p) end
+    A.ensureLoadMapHook()
+    if el then
+        el.tabs, el.selected, el.onSelect, el.keys = tabs, sel, opts.onSelect, keys
+        makeItems(el)
+        rebuild(el)
+        P.place(el.handle, intent)
+        X._hostChanged(C.hostOf(el))
+        return el.handle
+    end
+    local fields = { tabs = tabs, selected = sel, onSelect = opts.onSelect, keys = keys, items = {} }
+    fields.id = id
+    makeItems(fields)
+    local okN, made = pcall(X._new, "tabs", id, fields, place)
+    if not okN then dropItems(fields) error(made, 0) end
+    return made.handle
+end
+
+function T.select(h, ...)
+    C.enter("tabs.select")
+    local el = bar(h, "select")
+    argc("select", 2, 1 + select("#", ...), "handle, id")
+    local id = (...)
+    if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("select"), C.describe(id)) end
+    local t = tabOf(el, id)
+    if not t then C.fail("%s: '%s' is not a tab of tab bar '%s'", pre("select"), (id:sub(1, 32):gsub("[^%w%p ]", "?")), el.id) end
+    if t.disabled then C.fail("%s: tab '%s' is disabled", pre("select"), id) end
+    choose(el, id, "api", false)
+end
+
+function T.selected(h, ...)
+    C.enter("tabs.selected")
+    local el = bar(h, "selected")
+    argc("selected", 1, 1 + select("#", ...), "handle")
+    return el.selected
+end
+
+function T.setBadge(h, ...)
+    C.enter("tabs.setBadge")
+    local el = bar(h, "setBadge")
+    local n = 1 + select("#", ...)
+    if n ~= 3 and n ~= 2 then C.fail("%s: expected 3 arguments (handle, id, text), got %d", pre("setBadge"), n) end
+    local id, text = ...
+    if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("setBadge"), C.describe(id)) end
+    local t = tabOf(el, id)
+    if not t then C.fail("%s: '%s' is not a tab of tab bar '%s'", pre("setBadge"), (id:sub(1, 32):gsub("[^%w%p ]", "?")), el.id) end
+    local b = validBadge(text, "text", pre("setBadge"))
+    if t.badge == b then return end
+    t.badge = b
+    restyle(el, T.itemOf(el, id))
+    X._resized(el)
+end
+
+function T.setDisabled(h, ...)
+    C.enter("tabs.setDisabled")
+    local el = bar(h, "setDisabled")
+    argc("setDisabled", 3, 1 + select("#", ...), "handle, id, disabled")
+    local id, off = ...
+    if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("setDisabled"), C.describe(id)) end
+    local t = tabOf(el, id)
+    if not t then C.fail("%s: '%s' is not a tab of tab bar '%s'", pre("setDisabled"), (id:sub(1, 32):gsub("[^%w%p ]", "?")), el.id) end
+    if type(off) ~= "boolean" then C.fail("%s: disabled must be a boolean, got %s", pre("setDisabled"), C.describe(off)) end
+    if off and el.selected == id then C.fail("%s: tab '%s' is selected (select another tab before disabling it)", pre("setDisabled"), id) end
+    if t.disabled == off then return end
+    t.disabled = off
+    local it = T.itemOf(el, id)
+    if it then
+        it.enabled = not off
+        if off then it.hovered = false end
+        restyle(el, it)
+    end
+    X._hostChanged(C.hostOf(el)) -- a focused tab that is disabled now hands focus on (focus.lua F.changed)
+end
+
+function T.setKeys(h, ...)
+    C.enter("tabs.setKeys")
+    local el = bar(h, "setKeys")
+    argc("setKeys", 2, 1 + select("#", ...), "handle, on")
+    local on = (...)
+    if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
+    if on == el.keys then return end
+    if on then checkKeys(el, C.hostOf(el), pre("setKeys")) end
+    el.keys = on
+end
+
+function T.remove(h, ...)
+    C.enter("tabs.remove")
+    if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
+    local el = bar(h, "remove")
+    argc("remove", 1, 1 + select("#", ...), "handle")
+    X._remove(el)
+end
+
+function T.stats()
+    local out = {}
+    for k, v in pairs(S) do out[k] = v end
+    return out
+end
+T._S = S
+return T
