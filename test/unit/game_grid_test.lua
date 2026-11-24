@@ -48,7 +48,12 @@ function Sm:SetPadding(p) self.pad = p end
 function Sm:SetSize(v) self.size = v end
 function Sm:SetHorizontalAlignment(v) self.ha = v end
 function Sm:SetVerticalAlignment(v) self.va = v end
+local failAdd -- n: the n-th AddChild into a grid row raises (a build that fails partway)
 function Wm:AddChild(c)
+    if failAdd and self.cls == "HorizontalBox" and tostring(self.name):find("GridRow_", 1, true) then
+        failAdd = failAdd - 1
+        if failAdd == 0 then failAdd = nil error("fake AddChild failure", 0) end
+    end
     if c.parent then c.parent:RemoveChild(c) end
     self.kids[#self.kids + 1] = c
     c.parent = self
@@ -281,6 +286,30 @@ do
     cards(b2, 10)
     local r2 = { id = "grid2", host = HOST, container = BOX, rows = 2, gap = 4, slots = {}, screenPath = "old", orig = { "gone" }, gridRef = C.ref(W("VerticalBox", "old")) }
     ok(GR._arrange(r2, s2, b2) == "built" and r2.orig[1] == "EnemySlot_Button_C_0" and #r2.orig == 10, "new open: the game's order read again")
+end
+
+-- a build that fails partway (an AddChild into row 1 raises): the box back as the game made it, one WARN
+do
+    local s5 = screen("/Engine/Transient.CreateServer_C_5")
+    local b5 = W("HorizontalBox", BOX)
+    local c5 = cards(b5, 10)
+    c5[2].Slot:SetPadding({ Left = 5, Top = 6, Right = 7, Bottom = 8 })
+    c5[2].Slot:SetHorizontalAlignment(2)
+    local r5 = { id = "gfail", host = HOST, container = BOX, rows = 2, gap = 4, slots = {} }
+    local n0 = #warns
+    failAdd = 4
+    local res5 = GR._arrange(r5, s5, b5)
+    failAdd = nil
+    ok(res5 == "failed", "build fails partway: returns failed", res5)
+    local names = {}
+    for _, c in ipairs(b5.kids) do names[#names + 1] = c.name end
+    ok(table.concat(names, " ") == "EnemySlot_Button_C_0 EnemySlot_Button_C_1 EnemySlot_Button_C_2 EnemySlot_Button_C_3 EnemySlot_Button_C_4 EnemySlot_Button_C_5 EnemySlot_Button_C_6 EnemySlot_Button_C_7 EnemySlot_Button_C_8 BatSlot_Button1_C_0 Btn_b-leech Btn_b-infectedDog Btn_b-infectedPlayer Btn_b-monster",
+        "build fails partway: the cards back in the game's order, then the tiles", table.concat(names, " "))
+    local p2 = c5[2].Slot.pad
+    ok(p2 and p2.Left == 5 and p2.Top == 6 and p2.Right == 7 and p2.Bottom == 8 and c5[2].Slot.ha == 2, "build fails partway: a card's own slot values back")
+    ok(#warns == n0 + 1 and warns[#warns]:find("building the grid in '" .. BOX .. "' failed", 1, true) ~= nil and warns[#warns]:find("fake AddChild failure", 1, true) ~= nil,
+        "build fails partway: exactly one WARN naming the failure", warns[#warns])
+    ok(r5.gridRef == nil, "build fails partway: no grid held")
 end
 
 -- fewer than 2 items: the box as it is, one WARN per container
