@@ -625,6 +625,13 @@ local function gkTick()
     if el and el.gameTabs then
         local okF, errF = pcall(gameFocusPoll, el)
         if not okF then C.warnOnce("tab focus poll", "tab bar '%s': its focus look failed: %s", el.id, firstLine(errF)) end
+        -- Core story 60: the bar shown again (its panel reopened: CONFIGURE) starts on its first tab again; the game tab
+        -- bar's own callback (ui/game/tabs.lua, handed over through el.gameTabs: no circular require)
+        local gt = el.gameTabs
+        if type(gt.onDrawn) == "function" then
+            local okD, errD = pcall(gt.onDrawn, drawnChain(el))
+            if not okD then C.warnOnce("tab drawn", "tab bar '%s': following its panel failed: %s", el.id, firstLine(errD)) end
+        end
     end
     local countFn = _G[COUNT_FN]
     if type(countFn) ~= "function" then return end

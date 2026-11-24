@@ -120,6 +120,16 @@ ok(#GT._entriesOf(r2, "match") == 4 and #GT._entriesOf(r2, "enemies") == 3, "ent
 ok(T._step(TABS, "world", 1) == "match" and T._step(TABS, "match", -1) == "world", "wrap: E on WORLD is MATCH, Q on MATCH is WORLD")
 ok(T._step(TABS, "match", 1) == "enemies" and T._step(TABS, "enemies", 1) == "survival" and T._step(TABS, "survival", -1) == "enemies", "step: E, E, Q from MATCH: ENEMIES, SURVIVAL, ENEMIES")
 
+-- ---------------------------------------------------------------- the panel shown again (CONFIGURE after CONFIRM)
+do
+    local r = {}
+    ok(GT._drawnStep(r, false) == false, "drawn: the first state (not drawn) is no reopen")
+    ok(GT._drawnStep(r, true) == true, "drawn: not drawn -> drawn is a reopen")
+    ok(GT._drawnStep(r, true) == false, "drawn: still drawn is no reopen")
+    ok(GT._drawnStep(r, false) == false and GT._drawnStep(r, true) == true, "drawn: closed and shown again: a reopen again")
+    ok(GT._drawnStep({}, true) == false, "drawn: drawn at the first look (nothing known before) is no reopen")
+end
+
 -- ---------------------------------------------------------------- create's validation (raises before anything is made)
 local fn = function() end
 local function create(o) return function() return GT.create(o) end end
