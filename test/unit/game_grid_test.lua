@@ -1,0 +1,346 @@
+-- Unit tests for Custom Game Settings story 22's game grid (ui/game/grid.lua), no engine: the row split for 1 to 16
+-- items over 1 to 8 rows, the build against a fake widget tree (order: the game children, then this mod's elements in
+-- creation order; the frame of the first game child's size; the gap; Left / Right Stop on every row and nothing set on
+-- a game widget), a pass that finds the grid as wanted changing nothing, remove restoring the game's order and slot
+-- values, the fewer-than-2 and missing-container WARNs (once each), a container of another class, and create's
+-- validation with the nucleus.ui.game.grid.create prefix. The live paths (real cards, clicks, pad focus) are the VM's:
+-- Custom Game Settings' screen scenario (GRIDOPEN, GRIDREOPEN, GRIDCLICK, GRIDTIP, GRIDNAV).
+-- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/game_grid_test.lua  (here: MiKTeX's texlua)
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.39.0", floor = "0.1.0" } end
+table.insert(package.searchers, 2, function(name)
+    local rest = name:match("^nucleus%.(.+)$")
+    if not rest then return nil end
+    local path = ROOT .. "/lua/pkg/" .. rest:gsub("%.", "/") .. ".lua"
+    local f = io.open(path, "r")
+    if not f then return "\n\tno file " .. path end
+    f:close()
+    return assert(loadfile(path)), path
+end)
+function NotifyOnNewObject() end
+function RegisterHook() return 1, 1 end
+function RegisterLoadMapPostHook() end
+local TEMPLATE = {} -- path -> class name (the screen class's widget tree template)
+
+-- ---------------------------------------------------------------- a fake widget tree
+local addrN = 0
+local Wm = {}
+Wm.__index = Wm
+local function W(cls, name, tag)
+    addrN = addrN + 1
+    return setmetatable({ ok = true, cls = cls, name = name, kids = {}, addr = addrN, nav = {}, tag = tag }, Wm)
+end
+function Wm:GetClass() local c = self.cls return { GetFName = function() return { ToString = function() return c end } end } end
+function Wm:GetFName() local n = self.name return { ToString = function() return n end } end
+function Wm:GetAddress() return self.addr end
+function Wm:GetFullName() return "X " .. (self.path or self.name) end
+function Wm:GetChildrenCount() return #self.kids end
+function Wm:GetChildAt(i) return self.kids[i + 1] end
+function Wm:GetParent() return self.parent end
+function Wm:RemoveChild(c)
+    for i, k in ipairs(self.kids) do if k == c then table.remove(self.kids, i) c.parent, c.Slot = nil, nil return true end end
+    return false
+end
+function Wm:RemoveFromParent() if self.parent then self.parent:RemoveChild(self) end end
+local Sm = {}
+Sm.__index = Sm
+function Sm:SetPadding(p) self.pad = p end
+function Sm:SetSize(v) self.size = v end
+function Sm:SetHorizontalAlignment(v) self.ha = v end
+function Sm:SetVerticalAlignment(v) self.va = v end
+function Wm:AddChild(c)
+    if c.parent then c.parent:RemoveChild(c) end
+    self.kids[#self.kids + 1] = c
+    c.parent = self
+    c.Slot = setmetatable({}, Sm)
+    return c.Slot
+end
+function Wm:SetNavigationRuleBase(d, r) self.nav[d] = r end
+function Wm:SetWidthOverride(v) self.wo = v end
+function Wm:SetHeightOverride(v) self.ho = v end
+function Wm:ForceLayoutPrepass() end
+function Wm:GetDesiredSize() return { X = self.dw or 0, Y = self.dh or 0 } end
+
+local CLASSES = { ["/Script/UMG.VerticalBox"] = "VerticalBox", ["/Script/UMG.HorizontalBox"] = "HorizontalBox", ["/Script/UMG.SizeBox"] = "SizeBox" }
+function StaticFindObject(path)
+    if CLASSES[path] then return { ok = true, clsName = CLASSES[path] } end
+    if TEMPLATE[path] then return W(TEMPLATE[path], "t") end
+    if path == "/Game/Graphics/MainMenu/CreateServer.CreateServer_C" and TEMPLATE.loaded then return W("WidgetBlueprintGeneratedClass", "c") end
+    return { ok = false }
+end
+function StaticConstructObject(cls, _, fname) return W(cls.clsName, fname) end
+function FindAllOf() return {} end
+function LoopInGameThreadWithDelay() return 1 end
+function FName(s) return s end
+ModRef = { GetSharedVariable = function() return nil end, SetSharedVariable = function() end }
+
+local C = require("nucleus.ui.common")
+local X = require("nucleus.ui.text")
+local G = require("nucleus.ui.game")
+local GR = require("nucleus.ui.game.grid")
+C.valid = function(o) return type(o) == "table" and o.ok == true end
+C.bound, C.mod, C.modTag = true, "Test", "Test"
+local warns = {}
+C.log = { warn = function(fmt, ...) warns[#warns + 1] = string.format(fmt, ...) end, info = function() end, debug = function() end }
+-- weak handles: the object itself behind a number
+local refs, refN = {}, 0
+C.ref = function(o) refN = refN + 1 refs[refN] = o return refN end
+C.deref = function(h) return refs[h] end
+C.free = function(h) refs[h] = nil end
+-- the insert pass pieces the grid uses
+local tagged = {}
+X._coreTagOf = function(c) return c.tag end
+X._elOfTag = function(t) return tagged[t] end
+X._saveSlot = function(w) local s = w.Slot or {} return { pad = s.pad, size = s.size, ha = s.ha, va = s.va } end
+X._restoreSlot = function(w, v) if v.pad then w.Slot:SetPadding(v.pad) end if v.ha then w.Slot:SetHorizontalAlignment(v.ha) end end
+X._liveWidget = function(el) return el.w end
+local afterInserts = 0
+X._afterInsert = function() afterInserts = afterInserts + 1 end
+X._ensureGame = function() end
+local queued = {}
+X._queueInsert = function(host, name) queued[#queued + 1] = host .. "|" .. name end
+
+local pass, failN = 0, 0
+local function ok(cond, name, detail)
+    if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
+end
+local function raises(f, text, name)
+    local r, e = pcall(f)
+    ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
+end
+
+-- ---------------------------------------------------------------- the split
+for n = 1, 16 do
+    for rows = 1, 8 do
+        local sp = GR._split(n, rows)
+        local per, sum, good = math.ceil(n / rows), 0, #sp >= 1 and #sp <= rows
+        for i, k in ipairs(sp) do
+            sum = sum + k
+            if i < #sp and k ~= per then good = false end
+            if k < 1 or k > per then good = false end
+        end
+        ok(good and sum == n, string.format("split %d over %d rows: rows of ceil(n/rows), the last the rest, none empty", n, rows), table.concat(sp, ","))
+    end
+end
+ok(table.concat(GR._split(14, 2), ",") == "7,7", "split: 14 in 2 rows is 7 + 7")
+ok(table.concat(GR._split(10, 3), ",") == "4,4,2", "split: 10 in 3 rows is 4 + 4 + 2")
+ok(table.concat(GR._split(3, 2), ",") == "2,1", "split: 3 in 2 rows is 2 + 1")
+ok(table.concat(GR._split(14, 8), ",") == "2,2,2,2,2,2,2", "split: 14 in 8 rows is 7 rows of 2 (no empty row)")
+ok(#GR._split(0, 2) == 0, "split: nothing for 0 items")
+
+-- ---------------------------------------------------------------- the build (a fake ENEMYSLOTBOX)
+local HOST, BOX = "createServer", "ENEMYSLOTBOX"
+local function screen(path)
+    local s = W("CreateServer_C", "CreateServer_C_1")
+    s.path = path
+    s.WidgetTree = {}
+    return s
+end
+local function cards(box, n)
+    local out = {}
+    for i = 1, n do
+        local name = i == n and "BatSlot_Button1_C_0" or ("EnemySlot_Button_C_" .. (i - 1))
+        local c = W(i == n and "BatSlot_Button1_C" or "EnemySlot_Button_C", name)
+        c.dw, c.dh = 128, 128
+        box:AddChild(c)
+        out[i] = c
+    end
+    return out
+end
+local function tile(id, s)
+    local el = { id = id, seq = #C.order + 1, kind = "button", place = { host = HOST, container = BOX, at = "end" } }
+    el.w = W("WBP_NucleusButton_C", "Btn_" .. id, "core:Test:" .. id)
+    tagged["core:Test:" .. id] = el
+    C.order[#C.order + 1] = el
+    C.els[id] = el
+    return el
+end
+local function gridOfBox(box) return box.kids[1] end
+local function rowNames(box)
+    local out = {}
+    for _, row in ipairs(gridOfBox(box).kids) do
+        local names = {}
+        for _, c in ipairs(row.kids) do
+            if c.cls == "SizeBox" then names[#names + 1] = c.kids[1] and c.kids[1].name or "?" else names[#names + 1] = c.name end
+        end
+        out[#out + 1] = table.concat(names, " ")
+    end
+    return out
+end
+
+local s1 = screen("/Engine/Transient.CreateServer_C_1")
+local box = W("HorizontalBox", BOX)
+local cs = cards(box, 10)
+cs[3].Slot:SetPadding({ Left = 1, Top = 2, Right = 3, Bottom = 4 }) -- a game slot value that must come back
+local tl = { tile("b-leech", s1), tile("b-infectedDog", s1), tile("b-infectedPlayer", s1), tile("b-monster", s1) }
+local rec = { id = "grid", host = HOST, container = BOX, rows = 2, gap = 4, slots = {} }
+local res = GR._arrange(rec, s1, box)
+ok(res == "built", "build: built", res)
+ok(#box.kids == 1 and box.kids[1].cls == "VerticalBox", "build: the box's only child is one VerticalBox")
+local g = gridOfBox(box)
+ok(#g.kids == 2 and #g.kids[1].kids == 7 and #g.kids[2].kids == 7, "build: 2 rows of 7")
+local rn = rowNames(box)
+ok(rn[1] == "EnemySlot_Button_C_0 EnemySlot_Button_C_1 EnemySlot_Button_C_2 EnemySlot_Button_C_3 EnemySlot_Button_C_4 EnemySlot_Button_C_5 EnemySlot_Button_C_6",
+    "build: row 1 the first 7 cards in the game's order", rn[1])
+ok(rn[2] == "EnemySlot_Button_C_7 EnemySlot_Button_C_8 BatSlot_Button1_C_0 Btn_b-leech Btn_b-infectedDog Btn_b-infectedPlayer Btn_b-monster",
+    "build: row 2 the rest of the cards, then the tiles in creation order", rn[2])
+local fr = g.kids[2].kids[4]
+ok(fr.cls == "SizeBox" and fr.wo == 128 and fr.ho == 128, "build: a tile's frame is the first card's size (128 x 128)")
+ok(tl[1].w.Slot.ha == 0 and tl[1].w.Slot.va == 0, "build: the tile fills its frame")
+ok(g.kids[1].nav[0] == 3 and g.kids[1].nav[1] == 3 and g.kids[2].nav[0] == 3 and g.kids[2].nav[1] == 3, "build: Left and Right Stop on every row")
+ok(g.kids[1].nav[2] == nil and g.kids[1].nav[3] == nil, "build: Up and Down left to Slate")
+local navOnGame = false
+for _, c in ipairs(cs) do if next(c.nav) then navOnGame = true end end
+ok(not navOnGame, "build: no navigation rule set on a game card")
+ok(g.kids[2].Slot.pad.Top == 4 and g.kids[1].Slot.pad.Top == 0, "build: the gap between rows")
+ok(cs[2].Slot.pad.Left == 4 and cs[1].Slot.pad.Left == 0 and fr.Slot.pad.Left == 4, "build: the gap between items, none before a row's first")
+ok(afterInserts == 4, "build: each tile gets the insert pass's after-insert (visibility)", afterInserts)
+
+-- a pass that finds the grid as wanted changes nothing
+local builds = GR._S.builds
+local gridBefore = gridOfBox(box)
+for _ = 1, 10 do res = GR._arrange(rec, s1, box) end
+ok(res == "kept" and GR._S.builds == builds and gridOfBox(box) == gridBefore, "reopen x10 on the same screen: kept, no rebuild", res)
+ok(#box.kids == 1 and #rowNames(box) == 2, "reopen: still one grid, 2 rows, no duplicates")
+
+-- the insert pass's manager: the rows and frames scanned for this mod's widgets
+do
+    local m = GR._manager(rec)
+    local list = m.stash(s1)
+    ok(type(list) == "table" and #list == 2 + 4, "manager.stash: the 2 rows and the 4 frames", list and #list)
+    ok(m.stash(screen("/Engine/Transient.Other")) == nil, "manager.stash: nothing for another open")
+end
+
+-- a tile removed: the grid is rebuilt with 13
+tl[4].removed = true
+res = GR._arrange(rec, s1, box)
+ok(res == "built" and #gridOfBox(box).kids[1].kids == 7 and #gridOfBox(box).kids[2].kids == 6, "a tile gone: rebuilt as 7 + 6", res)
+tl[4].removed = nil
+res = GR._arrange(rec, s1, box)
+ok(res == "built" and #gridOfBox(box).kids[2].kids == 7, "the tile back: 7 + 7 again")
+
+-- new rows and gap (a second create with the same id): rebuilt now
+rec.rows, rec.gap, rec.dirty = 3, 8, true
+res = GR._arrange(rec, s1, box)
+local g3 = gridOfBox(box)
+ok(res == "built" and #g3.kids == 3 and #g3.kids[1].kids == 5 and #g3.kids[3].kids == 4 and g3.kids[2].Slot.pad.Top == 8, "rows 3, gap 8: 5 + 5 + 4", res)
+rec.rows, rec.gap, rec.dirty = 2, 4, true
+GR._arrange(rec, s1, box)
+
+-- remove: every game child back in the game's order with its slot values, then the tiles
+do
+    local items = {}
+    local gg = gridOfBox(box)
+    for _, row in ipairs(gg.kids) do for _, c in ipairs(row.kids) do items[#items + 1] = c end end
+    -- the grid's restore, as remove() runs it on the open screen
+    G._poll = function() return s1 end
+    X._gameBox = function() return box end
+    rec.handle = setmetatable({}, {})
+    GR.handleOf[rec.handle] = rec
+    GR._recs[rec.id] = rec
+    GR.remove(rec.handle)
+    local names = {}
+    for _, c in ipairs(box.kids) do names[#names + 1] = c.name end
+    ok(table.concat(names, " ") == "EnemySlot_Button_C_0 EnemySlot_Button_C_1 EnemySlot_Button_C_2 EnemySlot_Button_C_3 EnemySlot_Button_C_4 EnemySlot_Button_C_5 EnemySlot_Button_C_6 EnemySlot_Button_C_7 EnemySlot_Button_C_8 BatSlot_Button1_C_0 Btn_b-leech Btn_b-infectedDog Btn_b-infectedPlayer Btn_b-monster",
+        "remove: the cards in the game's order, then the tiles", table.concat(names, " "))
+    ok(cs[3].Slot.pad and cs[3].Slot.pad.Left == 1 and cs[3].Slot.pad.Bottom == 4, "remove: a card's own slot values back")
+    ok(gg.parent == nil, "remove: the grid taken out")
+    ok(rec.removed and GR._recs.grid == nil and queued[#queued] == HOST .. "|" .. BOX, "remove: dropped, and an insert pass queued for the tiles' own places")
+    GR.remove(rec.handle) -- idempotent
+    ok(true, "remove: a second remove is a no-op")
+end
+
+-- a new open (another screen path): the game's order and slots read again
+do
+    local s2 = screen("/Engine/Transient.CreateServer_C_2")
+    local b2 = W("HorizontalBox", BOX)
+    cards(b2, 10)
+    local r2 = { id = "grid2", host = HOST, container = BOX, rows = 2, gap = 4, slots = {}, screenPath = "old", orig = { "gone" }, gridRef = C.ref(W("VerticalBox", "old")) }
+    ok(GR._arrange(r2, s2, b2) == "built" and r2.orig[1] == "EnemySlot_Button_C_0" and #r2.orig == 10, "new open: the game's order read again")
+end
+
+-- fewer than 2 items: the box as it is, one WARN per container
+for _, el in ipairs(tl) do el.removed = true end
+do
+    local s3 = screen("/Engine/Transient.CreateServer_C_3")
+    local b3 = W("HorizontalBox", BOX)
+    cards(b3, 1)
+    local r3 = { id = "few", host = HOST, container = BOX, rows = 2, gap = 4, slots = {} }
+    local n0 = #warns
+    ok(GR._arrange(r3, s3, b3) == "few" and #b3.kids == 1 and b3.kids[1].cls == "BatSlot_Button1_C", "1 item: the box as it is")
+    GR._arrange(r3, s3, b3)
+    ok(#warns == n0 + 1 and warns[#warns]:find("holds 1 item(s); a grid needs 2 or more", 1, true) ~= nil, "1 item: one WARN, not repeated", warns[#warns])
+end
+-- a container of another class: left as it is, one WARN
+do
+    local s4 = screen("/Engine/Transient.CreateServer_C_4")
+    local b4 = W("VerticalBox", "VB")
+    cards(b4, 3)
+    local r4 = { id = "cls", host = HOST, container = "VB", rows = 2, gap = 4, slots = {} }
+    local n0 = #warns
+    ok(GR._arrange(r4, s4, b4) == "class" and #b4.kids == 3, "a VerticalBox: left as it is")
+    ok(#warns == n0 + 1 and warns[#warns]:find("is a VerticalBox, not a HorizontalBox", 1, true) ~= nil, "a VerticalBox: one WARN", warns[#warns])
+end
+-- the container missing on the open screen: one WARN naming it
+do
+    local m = GR._manager({ id = "gm", host = HOST, container = "Nowhere_1" })
+    local n0 = #warns
+    m.missing({ why = "no widget of that name is in the open screen" })
+    m.missing({ why = "no widget of that name is in the open screen" })
+    ok(#warns == n0 + 1 and warns[#warns] == "game grid 'gm': createServer's 'Nowhere_1' is missing (no widget of that name is in the open screen); nothing changes until an open that has it",
+        "missing: one WARN naming the container", warns[#warns])
+end
+
+-- ---------------------------------------------------------------- create's validation
+local P = "nucleus.ui.game.grid.create"
+local function create(o) return function() return GR.create(o) end end
+local function base(o)
+    local t = { id = "g", host = HOST, container = BOX, rows = 2 }
+    for k, v in pairs(o or {}) do t[k] = v end
+    return t
+end
+raises(create(5), P .. ": expected a table { container, gap, host, id, rows }, got 5", "create(5)")
+raises(function() GR.create(base(), 1) end, P .. ": expected 1 argument (a table), got 2", "create: two arguments")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, gap, host, id, rows)", "create: an unknown key")
+raises(create(base({ id = 5 })), "nucleus.ui.game.grid.create: id must be a string, got 5", "create: id not a string")
+raises(create(base({ host = "hud" })), P .. ": host must be a game screen (createServer), got 'hud'", "create: host hud")
+raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
+raises(create(base({ rows = 0 })), P .. ": rows must be an integer 1 to 8, got 0", "create: rows 0")
+raises(create(base({ rows = 9 })), P .. ": rows must be an integer 1 to 8, got 9", "create: rows 9")
+raises(create(base({ rows = 1.5 })), P .. ": rows must be an integer 1 to 8, got 1.5", "create: rows 1.5")
+raises(create(base({ rows = "2" })), P .. ": rows must be an integer 1 to 8, got '2'", "create: rows a string")
+raises(create({ id = "g", host = HOST, container = BOX }), P .. ": rows must be an integer 1 to 8, got nil", "create: rows missing")
+raises(create(base({ gap = -1 })), P .. ": gap must be a number 0 to 32 (canvas units) or nil, got -1", "create: gap -1")
+raises(create(base({ gap = 33 })), P .. ": gap must be a number 0 to 32 (canvas units) or nil, got 33", "create: gap 33")
+raises(create(base({ gap = 0 / 0 })), P .. ": gap must be a number 0 to 32 (canvas units) or nil, got NaN", "create: gap NaN")
+TEMPLATE.loaded = true
+TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.VerticalBox_202"] = "VerticalBox"
+TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.ENEMYSLOTBOX"] = "HorizontalBox"
+raises(create(base({ container = "VerticalBox_202" })), P .. ": container 'VerticalBox_202' is a VerticalBox, not a HorizontalBox", "create: a non-HorizontalBox container")
+raises(create(base({ container = "Nowhere_1" })), P .. ": container 'Nowhere_1' is not a widget of the createServer screen", "create: a container the screen doesn't have")
+ok(next(GR._recs) == nil, "create: nothing registered after the refused creates")
+-- a valid create, a replace with the same id, another id on the same container
+local h = GR.create(base({ gap = 6 }))
+ok(GR._recs.g and GR._recs.g.rows == 2 and GR._recs.g.gap == 6 and X._boxManagers[HOST .. "|" .. BOX] ~= nil, "create: registered as the box's manager")
+ok(queued[#queued] == HOST .. "|" .. BOX, "create: an insert pass queued (an open screen gets the grid on the next tick)")
+local h2 = GR.create(base({ rows = 3 }))
+ok(h2 == h and GR._recs.g.rows == 3 and GR._recs.g.gap == 4 and GR._recs.g.dirty == true, "create again, same id: the same handle, new rows and gap, rebuilt")
+raises(create(base({ id = "other" })), P .. ": createServer's 'ENEMYSLOTBOX' already has game grid 'g' (one per container)", "create: another id on the same container")
+G._poll = function() return nil end
+TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.HB_2"] = "HorizontalBox"
+local h3 = GR.create(base({ container = "HB_2" }))
+ok(h3 == h and GR._recs.g.container == "HB_2" and X._boxManagers[HOST .. "|" .. BOX] == nil, "create, same id on another container: the first grid replaced")
+raises(function() GR.create(base({ id = "t", container = "VerticalBox_202", rows = 2 })) end, "is a VerticalBox", "create: a tab bar's VerticalBox")
+X._setBoxManager(HOST, "ENEMYSLOTBOX", { stash = function() end, arrange = function() end })
+raises(create(base({ id = "u" })), P .. ": createServer's 'ENEMYSLOTBOX' is already managed by a game tab bar", "create: a box a tab bar manages")
+X._setBoxManager(HOST, "ENEMYSLOTBOX", nil)
+GR.remove(h3)
+ok(X._boxManagers[HOST .. "|HB_2"] == nil, "remove: the manager unregistered")
+
+-- remove's validation
+raises(function() GR.remove({}) end, "nucleus.ui.game.grid.remove: not a game grid handle", "remove({})")
+raises(function() GR.remove(nil) end, "nucleus.ui.game.grid.remove: expected a game grid handle, got nil", "remove(nil)")
+raises(function() GR.remove(h3, 1) end, "nucleus.ui.game.grid.remove: expected 1 argument (handle), got 2", "remove(h, 1)")
+
+print(string.format("game_grid_test: %d passed, %d failed", pass, failN))
+if failN > 0 then os.exit(1) end

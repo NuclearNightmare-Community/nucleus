@@ -2372,9 +2372,9 @@ local function insertBox(host, s, name, box, els, reason)
     end
     local mgr = X._boxManagers[host .. "|" .. name]
     if mgr then
-        -- Core story 60: this mod's widgets waiting in the stash are reused, not made again.
-        local stash = mgr.stash(s)
-        if stash then
+        -- Core story 60: this mod's widgets waiting in the stash are reused, not made again. CGS story 22: stash(s)
+        -- returns a list of widgets to scan (a game grid's rows and frames).
+        for _, stash in ipairs(mgr.stash(s) or {}) do
             local okT, byT, orphT = pcall(scan, stash, belongs)
             if okT then
                 for id, list in pairs(byT) do
@@ -2491,6 +2491,14 @@ local function insertPass(host, s, only, reason)
             list[#list + 1] = el
         end
     end
+    -- CGS story 22: a managed box (a game grid) is passed even when none of this mod's elements is placed in it
+    local managed = {}
+    for key in pairs(X._boxManagers) do
+        local h, nm = key:match("^(.-)|(.+)$")
+        if h == host and (only == nil or nm == only) and not byName[nm] then managed[#managed + 1] = nm end
+    end
+    table.sort(managed)
+    for _, nm in ipairs(managed) do byName[nm] = {}; names[#names + 1] = nm end
     if #names == 0 then return 0 end
     local boxes, missing = boxesOf(host, s, names)
     local n = 0
@@ -2509,7 +2517,12 @@ local function insertPass(host, s, only, reason)
                 el.attached = false
             end
             local why = missing[nm] or {}
-            if why.notBox then
+            local mgr = X._boxManagers[host .. "|" .. nm]
+            if mgr and mgr.missing then
+                mgr.missing(why) -- CGS story 22: the manager's own WARN (one per container)
+            elseif #els == 0 then
+                -- nothing pending
+            elseif why.notBox then
                 C.warnOnce("insert container " .. host .. "|" .. nm,
                     "ui %s: '%s' is a %s, not %s; %s stay(s) pending until the next open",
                     host, nm, why.notBox, INSERT_CLASS_NAMES, idsOf(els))

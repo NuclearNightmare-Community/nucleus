@@ -1,0 +1,65 @@
+-- <Core>SkelTest's part for Custom Game Settings story 22 (a game screen's HorizontalBox laid out as rows), loaded by
+-- main.lua with dofile (main.lua is at Lua's 200-locals limit). Takes main.lua's helpers and returns:
+--   cases(phase)   the gg-* bad-input cases of core.ui.game.grid.*: shapes that raise and leave nothing made, another
+--                  id on the same container, a replace with the same id, forged handles, and core.has("ui.game.grid").
+--                  The container-class case needs the create-server screen's class loaded (it is with the title
+--                  menu), so it runs at the menu phases only.
+-- The live paths (the cards in rows, clicks, pad focus, a reopen) are Custom Game Settings' screen scenario.
+return function(X)
+    local GG = {}
+    local case, E, step, CORE = X.case, X.E, X.step, X.CORE
+    local function core() return X.core() end
+    local LOW = CORE:lower()
+    local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
+
+    function GG.cases(phase)
+        local P = phase .. "."
+        step(phase .. ": game grid cases", function()
+            local UI = core().ui
+            local GC = LOW .. ".ui.game.grid.create: "
+            local function gg(o)
+                local t = { id = "ggx", host = "createServer", container = "ENEMYSLOTBOX", rows = 2 }
+                for k, v in pairs(o) do t[k] = v end
+                return function() return UI.game.grid.create(t) end
+            end
+            case(P .. "gg-notable", "game.grid.create(5)", f(UI.game.grid.create, 5), E.err(GC .. "expected a table { container, gap, host, id, rows }, got 5"))
+            case(P .. "gg-unknown", "game.grid.create{ cols = 7 }", gg({ cols = 7 }), E.err(GC .. "unknown key 'cols' (valid: container, gap, host, id, rows)"))
+            case(P .. "gg-rows0", "game.grid.create{ rows = 0 }", gg({ rows = 0 }), E.err(GC .. "rows must be an integer 1 to 8, got 0"))
+            case(P .. "gg-rows9", "game.grid.create{ rows = 9 }", gg({ rows = 9 }), E.err(GC .. "rows must be an integer 1 to 8, got 9"))
+            case(P .. "gg-rowsfrac", "game.grid.create{ rows = 1.5 }", gg({ rows = 1.5 }), E.err(GC .. "rows must be an integer 1 to 8, got 1.5"))
+            case(P .. "gg-gapneg", "game.grid.create{ gap = -1 }", gg({ gap = -1 }), E.err(GC .. "gap must be a number 0 to 32 (canvas units) or nil, got -1"))
+            case(P .. "gg-gapbig", "game.grid.create{ gap = 33 }", gg({ gap = 33 }), E.err(GC .. "gap must be a number 0 to 32 (canvas units) or nil, got 33"))
+            case(P .. "gg-host", "game.grid.create{ host = 'hud' }", gg({ host = "hud" }), E.err(GC .. "host must be a game screen (createServer), got 'hud'"))
+            case(P .. "gg-name", "game.grid.create{ container = 'a b' }", gg({ container = "a b" }), E.err(GC .. "container must be a game widget's name"))
+            case(P .. "gg-id", "game.grid.create{ id = 5 }", gg({ id = 5 }), E.err(GC .. "id must be a string, got 5"))
+            if phase:find("^menu") then
+                case(P .. "gg-container", "game.grid.create{ container = 'VerticalBox_202' }", gg({ container = "VerticalBox_202" }),
+                    E.err(GC .. "container 'VerticalBox_202' is a VerticalBox, not a HorizontalBox"))
+            end
+            case(P .. "gg-other-id", "game.grid.create twice on ENEMYSLOTBOX with another id [the second raises; the first removed]", function()
+                local h = UI.game.grid.create({ id = "ggx", host = "createServer", container = "ENEMYSLOTBOX", rows = 2 })
+                local ok, err = pcall(UI.game.grid.create, { id = "ggy", host = "createServer", container = "ENEMYSLOTBOX", rows = 2 })
+                UI.game.grid.remove(h)
+                if ok then return "no error" end
+                return tostring(err)
+            end, E.ret("the one-per-container error", function(r) return tostring(r[1]):find(GC .. "createServer's 'ENEMYSLOTBOX' already has game grid 'ggx' (one per container)", 1, true) ~= nil end))
+            case(P .. "gg-replace", "game.grid.create twice with the same id [the same handle; remove once]", function()
+                local h = UI.game.grid.create({ id = "ggx", host = "createServer", container = "ENEMYSLOTBOX", rows = 2 })
+                local h2 = UI.game.grid.create({ id = "ggx", host = "createServer", container = "ENEMYSLOTBOX", rows = 3, gap = 0 })
+                UI.game.grid.remove(h2)
+                UI.game.grid.remove(h) -- idempotent
+                return h == h2
+            end, E.ret("true", function(r) return r[1] == true end))
+            case(P .. "gg-none-made", "game.grid.create{ id = 'ggy' } after the refused creates [the container is free]", function()
+                local h = UI.game.grid.create({ id = "ggy", host = "createServer", container = "ENEMYSLOTBOX", rows = 2 })
+                UI.game.grid.remove(h)
+                return true
+            end, E.ret("true", function(r) return r[1] == true end))
+            case(P .. "gg-remove-forged", "game.grid.remove({})", f(UI.game.grid.remove, {}), E.err(LOW .. ".ui.game.grid.remove: not a game grid handle"))
+            case(P .. "gg-remove-nil", "game.grid.remove(nil)", f(UI.game.grid.remove, nil), E.err(LOW .. ".ui.game.grid.remove: expected a game grid handle, got nil"))
+            case(P .. "gg-remove-two", "game.grid.remove({}, 1)", f(UI.game.grid.remove, {}, 1), E.err(LOW .. ".ui.game.grid.remove: expected 1 argument (handle), got 2"))
+            case(P .. "gg-has", "core.has('ui.game.grid')", function() return core().has("ui.game.grid") end, E.ret("true", function(r) return r[1] == true end))
+        end)
+    end
+    return GG
+end

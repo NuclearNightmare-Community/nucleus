@@ -2063,6 +2063,7 @@ local function badInputCases(phase)
     SETS.PC.cases(phase) -- core story 55
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
+    SETS.GG.cases(phase) -- CGS story 22
     offThreadCases(phase)
 end
 
@@ -6227,6 +6228,8 @@ SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, 
 
 -- Core story 60: tabs over a game screen's own rows (gametabs.lua): the gt-* bad-input cases.
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- CGS story 22: a game screen's HorizontalBox laid out as rows (gamegrid.lua): the gg-* bad-input cases.
+SETS.GG = dofile(scriptDir .. "\\gamegrid.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).

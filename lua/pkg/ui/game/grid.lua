@@ -1,0 +1,567 @@
+-- Custom Game Settings story 22 (feature ui.game.grid): a game screen's HorizontalBox laid out as rows. Exposed as
+-- core.ui.game.grid:
+--   create{ id, host, container, rows, gap } -> handle
+--   remove(handle)              every game child back in the box in the game's order, with its slot values
+--
+-- host is a game screen ("createServer"); container names a HorizontalBox of it (by widget name; another class raises
+-- when the screen's class is loaded, else it is checked at the open, one WARN); rows is an integer 1 to 8; gap 0 to 32
+-- canvas units (default 4): the space between rows and between the items of a row. One grid per container per mod: a
+-- second create with the same id replaces the first (its new rows and gap apply at once on an open screen), another id
+-- on the same container raises.
+--
+-- At every open, after the insert pass has attached this mod's elements placed in the container, core takes the box's
+-- game children in their order (read at the first open of the screen) and then this mod's elements placed there (in
+-- creation order), and puts them in rows HorizontalBoxes inside one VerticalBox, which becomes the box's first child
+-- (another mod's core widgets in the box stay after it). Each row holds ceil(n / rows) items, the last row the rest
+-- (rows that would be empty are not made). An element sits in a frame (a SizeBox) the size of the first game child's
+-- desired size (128 x 128 for an enemy card), filling it, so a button tile is a card's size with its label centred.
+-- Game children keep their own slot values (size, alignment) in the rows; the gap is their padding. A pass that finds
+-- the grid already as wanted (a reopen of the same screen, a queued pass) changes nothing.
+--
+-- Focus: each row has the navigation rule Stop for Left and Right (set on core's own row boxes, never on a game
+-- widget), so Left on a row's first item and Right on its last keep focus where it is; Up and Down are Slate's own.
+-- Core never writes a game child's Visibility or IsEnabled and never changes a game handler. The boxes live in the
+-- screen's WidgetTree and are held by a weak handle per open (no StaticFindObject per open). With fewer than 2 items,
+-- a container that isn't a HorizontalBox, or a container missing on the open screen, the box is left as it is (this
+-- mod's elements at its end), with one WARN per container per Lua state.
+--
+-- It works under core.ui.game.tabs: a group entry naming the container's ancestor (Overlay_738 for ENEMYSLOTBOX)
+-- moves the whole grid with it.
+local BASE = (...):gsub("%.ui%.game%.grid$", "")
+local C = require(BASE .. ".ui.common")
+local X = require(BASE .. ".ui.text")
+local G = require(BASE .. ".ui.game")
+
+local GR = {}
+local CREATE_KEYS = { id = true, host = true, container = true, rows = true, gap = true }
+local KEY_LIST = "container, gap, host, id, rows"
+local NAME_MAX = 64
+local ROWS_MAX, GAP_MAX, GAP_DEFAULT = 8, 32, 4
+-- EUINavigation Left / Right, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
+local NAV_LEFT, NAV_RIGHT, NAV_STOP = 0, 1, 3
+local FILL = 0 -- EHorizontalAlignment / EVerticalAlignment Fill
+
+local recs = {}     -- id -> rec
+local byBox = {}    -- host .. "|" .. container -> rec
+GR.handleOf = setmetatable({}, { __mode = "k" })
+local seq = 0
+local S = { arranges = 0, builds = 0, skips = 0, restores = 0, few = 0, missing = 0 }
+
+local function pre(fn) return C.UI .. ".game.grid." .. fn end
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+
+-- ---------------------------------------------------------------- pure
+
+-- The row sizes for n items in at most rows rows: each ceil(n / rows), the last the rest; no empty row.
+function GR._split(n, rows)
+    local out = {}
+    if n <= 0 then return out end
+    local per = math.ceil(n / rows)
+    local left = n
+    while left > 0 do
+        local k = math.min(per, left)
+        out[#out + 1] = k
+        left = left - k
+    end
+    return out
+end
+
+local function widgetName(v, what, p)
+    if type(v) ~= "string" or v == "" or #v > NAME_MAX or not v:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+        C.fail("%s: %s must be a game widget's name (letters, digits and _, 1 to %d, not starting with a digit), got %s", p, what, NAME_MAX, C.describe(v))
+    end
+    return v
+end
+
+-- The container's class from the screen class's widget tree template, when that class is loaded: a class name, false
+-- (not a widget of the screen), or nil (can't tell now). One StaticFindObject (create only).
+local function templateClass(host, container)
+    local spec = C.GAME_SCREENS[host]
+    if not spec then return nil end
+    local cls = C.found(spec.class)
+    if not cls then return nil end
+    local okT, w = pcall(StaticFindObject, spec.class .. ":WidgetTree." .. container)
+    if not (okT and C.valid(w)) then return false end
+    local okN, n = pcall(function() return w:GetClass():GetFName():ToString() end)
+    return okN and n or nil
+end
+GR._templateClass = templateClass
+
+-- ---------------------------------------------------------------- the box (game thread)
+
+local function nameOf(w)
+    local ok, n = pcall(function() return w:GetFName():ToString() end)
+    return ok and type(n) == "string" and n or nil
+end
+local function classNameOf(w)
+    local ok, n = pcall(function() return w:GetClass():GetFName():ToString() end)
+    return ok and type(n) == "string" and n or nil
+end
+local function addrOf(w)
+    local ok, a = pcall(function() return w:GetAddress() end)
+    return ok and a or nil
+end
+local function children(w)
+    local out = {}
+    if not w then return out end
+    local okN, n = pcall(function() return w:GetChildrenCount() end)
+    for i = 0, (okN and tonumber(n) or 0) - 1 do
+        local okC, c = pcall(function() return w:GetChildAt(i) end)
+        if okC and C.valid(c) then out[#out + 1] = c end
+    end
+    return out
+end
+local function parentOf(w)
+    local ok, p = pcall(function() return w:GetParent() end)
+    return ok and C.valid(p) and p or nil
+end
+
+local FRAME = C.NAME .. "GridFrame_"
+local function isFrame(w)
+    local n = nameOf(w)
+    return n ~= nil and n:sub(1, #FRAME) == FRAME
+end
+
+-- Whether el is this mod's element placed in rec's container.
+local function ofRec(rec, el)
+    return el and not el.removed and not el.panel and el.place and el.place.host == rec.host and el.place.container == rec.container
+end
+
+-- The grid VerticalBox of this open (a weak handle), if it is still the box's child; else nil (handle freed).
+local function gridOf(rec, box)
+    if not rec.gridRef then return nil end
+    local okD, g = pcall(C.deref, rec.gridRef)
+    local p = okD and g and parentOf(g)
+    if p and addrOf(p) == addrOf(box) then return g end
+    pcall(C.free, rec.gridRef)
+    rec.gridRef = nil
+    return nil
+end
+
+-- Everything in the box now: game children by name (w, parent), this mod's elements of the container by id (w,
+-- parent; frame when in one), and other widgets in the box (another mod's), in box order. grid: this open's grid.
+local function collect(rec, box, grid)
+    local game, mine, others, boxNames = {}, {}, {}, {}
+    local gridAddr = grid and addrOf(grid)
+    local function sort(c, parent, inBox, frame)
+        local tag = X._coreTagOf(c)
+        if tag then
+            local el = X._elOfTag(tag)
+            if ofRec(rec, el) then
+                if not mine[el.id] then mine[el.id] = { el = el, w = c, parent = parent, frame = frame } end
+            elseif inBox then
+                others[#others + 1] = c
+            end
+            return
+        end
+        local n = nameOf(c)
+        if n and not game[n] then
+            game[n] = { w = c, parent = parent }
+            if inBox then boxNames[#boxNames + 1] = n end
+        end
+    end
+    for _, c in ipairs(children(box)) do
+        if not (gridAddr and addrOf(c) == gridAddr) then sort(c, box, true, nil) end
+    end
+    local rows = grid and children(grid) or {}
+    for _, row in ipairs(rows) do
+        for _, c in ipairs(children(row)) do
+            if isFrame(c) then
+                local t = children(c)[1]
+                if t then sort(t, c, false, c) end
+            else
+                sort(c, row, false, nil)
+            end
+        end
+    end
+    -- this mod's elements of the container attached somewhere else (a fresh widget the insert pass did not add)
+    for _, el in ipairs(C.order) do
+        if ofRec(rec, el) and not mine[el.id] then
+            local w = X._liveWidget(el)
+            if w then mine[el.id] = { el = el, w = w, parent = parentOf(w) } end
+        end
+    end
+    return game, mine, others, boxNames, rows
+end
+
+-- The items in grid order: the game children in the game's order, then this mod's elements in creation order.
+local function itemsOf(rec, game, mine, boxNames)
+    if not rec.orig then
+        rec.orig = {}
+        for _, n in ipairs(boxNames) do rec.orig[#rec.orig + 1] = n end
+    else
+        local known = {}
+        for _, n in ipairs(rec.orig) do known[n] = true end
+        for _, n in ipairs(boxNames) do if not known[n] then rec.orig[#rec.orig + 1] = n end end
+    end
+    for _, n in ipairs(boxNames) do
+        if not rec.slots[n] then rec.slots[n] = X._saveSlot(game[n].w) end
+    end
+    local items = {}
+    for _, n in ipairs(rec.orig) do
+        local g = game[n]
+        if g then items[#items + 1] = { name = n, w = g.w, parent = g.parent } end
+    end
+    local els = {}
+    for _, m in pairs(mine) do els[#els + 1] = m end
+    table.sort(els, function(a, b) return a.el.seq < b.el.seq end)
+    for _, m in ipairs(els) do items[#items + 1] = { el = m.el, w = m.w, parent = m.parent, frame = m.frame } end
+    return items
+end
+
+-- Whether the grid already holds items as split wants (and the box holds the grid first, then others).
+local function asWanted(rec, box, grid, rows, items, split, others)
+    if not grid or rec.dirty then return false end
+    local direct = children(box)
+    if #direct ~= 1 + #others or addrOf(direct[1]) ~= addrOf(grid) then return false end
+    if #rows ~= #split then return false end
+    local k = 0
+    for i, row in ipairs(rows) do
+        local cs = children(row)
+        if #cs ~= split[i] then return false end
+        for _, c in ipairs(cs) do
+            k = k + 1
+            local it = items[k]
+            if not it then return false end
+            if it.el then
+                if not isFrame(c) then return false end
+                local t = children(c)[1]
+                if not t or addrOf(t) ~= addrOf(it.w) then return false end
+            elseif addrOf(c) ~= addrOf(it.w) then
+                return false
+            end
+        end
+    end
+    return k == #items
+end
+
+local function takeOut(w, parent)
+    if parent then
+        local ok = pcall(function() C.count(); parent:RemoveChild(w) end)
+        if ok then return end
+    end
+    pcall(function() C.count(); w:RemoveFromParent() end)
+end
+
+-- The first game child's desired size (canvas units), read once per open; nil when it can't be read yet.
+local function frameSize(rec, items)
+    if rec.frame then return rec.frame end
+    local first
+    for _, it in ipairs(items) do if it.name then first = it.w break end end
+    if not first then return nil end
+    pcall(function() C.count(); first:ForceLayoutPrepass() end)
+    local ok, v = pcall(function() C.count(); local d = first:GetDesiredSize() return { tonumber(d.X), tonumber(d.Y) } end)
+    if ok and v[1] and v[2] and v[1] > 0 and v[2] > 0 and v[1] < 4096 and v[2] < 4096 then
+        rec.frame = { w = v[1], h = v[2] }
+        return rec.frame
+    end
+    C.warnOnce("game grid frame " .. rec.host .. "|" .. rec.container, "game grid '%s': the size of %s's first game child in '%s' could not be read; this mod's elements there are not framed to it", rec.id, rec.host, rec.container)
+    return nil
+end
+GR._frameSize = frameSize
+
+local classes = {} -- path -> class (/Script classes: never unloaded)
+local function construct(s, path, name)
+    local cls = classes[path]
+    if not (cls and C.valid(cls)) then cls = C.found(path) classes[path] = cls end
+    if not cls then error("class " .. path .. " not found", 0) end
+    seq = seq + 1
+    C.count()
+    local w = StaticConstructObject(cls, s.WidgetTree, FName(C.NAME .. name .. tostring(C.modTag) .. "_" .. seq))
+    if not C.valid(w) then error("making a " .. path:match("[^.]+$") .. " failed", 0) end
+    return w
+end
+
+local function pad(slot, left, top)
+    if slot == nil then return end
+    pcall(function() C.count(); slot:SetPadding({ Left = left, Top = top, Right = 0, Bottom = 0 }) end)
+end
+
+-- A game child's own slot values on its new slot (size and alignment; its padding is the gap).
+local function gameSlot(rec, it, slot, left)
+    local v = rec.slots[it.name]
+    if v and slot ~= nil then
+        if v.size then pcall(function() C.count(); slot:SetSize(v.size) end) end
+        if v.ha then pcall(function() C.count(); slot:SetHorizontalAlignment(v.ha) end) end
+        if v.va then pcall(function() C.count(); slot:SetVerticalAlignment(v.va) end) end
+    end
+    pad(slot, left, 0)
+end
+
+-- Every item back in the box: the game children in the game's order with their slot values, the other widgets,
+-- then this mod's elements; the grid (if any) taken out.
+local function restore(rec, box, grid, items, others)
+    S.restores = S.restores + 1
+    for _, it in ipairs(items) do takeOut(it.w, it.parent) end
+    if grid then pcall(function() C.count(); grid:RemoveFromParent() end) end
+    for _, c in ipairs(others) do takeOut(c, box) end
+    for _, it in ipairs(items) do
+        if it.name then
+            local ok, slot = pcall(function() C.count(); return box:AddChild(it.w) end)
+            if ok and rec.slots[it.name] then X._restoreSlot(it.w, rec.slots[it.name], rec.container) end
+            if not ok then C.warnOnce("game grid restore " .. rec.id, "game grid '%s': putting a game child back into '%s' failed: %s", rec.id, rec.container, firstLine(slot)) end
+        end
+    end
+    for _, c in ipairs(others) do pcall(function() C.count(); box:AddChild(c) end) end
+    for _, it in ipairs(items) do
+        if it.el then pcall(function() C.count(); box:AddChild(it.w) end) end
+    end
+    if rec.gridRef then pcall(C.free, rec.gridRef) rec.gridRef = nil end
+end
+
+-- This mod's elements not in the box yet (a fresh widget, or one left in a frame) at its end: the box as the insert
+-- pass would have it without a grid.
+local function plain(rec, s, box, mine)
+    local els = {}
+    for _, m in pairs(mine) do els[#els + 1] = m end
+    table.sort(els, function(a, b) return a.el.seq < b.el.seq end)
+    local boxAddr = addrOf(box)
+    for _, m in ipairs(els) do
+        local p = parentOf(m.w)
+        if not (p and addrOf(p) == boxAddr) then
+            takeOut(m.w, p)
+            pcall(function() C.count(); box:AddChild(m.w) end)
+        end
+        X._afterInsert(m.el, m.w, s)
+    end
+end
+
+local function build(rec, s, box, grid, items, split, others)
+    S.builds = S.builds + 1
+    local fr = frameSize(rec, items)
+    -- everything out first (the game children keep living: each is re-added below in this call)
+    for _, it in ipairs(items) do takeOut(it.w, it.parent) end
+    if grid then pcall(function() C.count(); grid:RemoveFromParent() end) end
+    if rec.gridRef then pcall(C.free, rec.gridRef) rec.gridRef = nil end
+    for _, c in ipairs(others) do takeOut(c, box) end
+    local vb = construct(s, "/Script/UMG.VerticalBox", "Grid_")
+    local hbs = {}
+    local k = 0
+    for i, n in ipairs(split) do
+        local hb = construct(s, "/Script/UMG.HorizontalBox", "GridRow_")
+        hbs[i] = hb
+        C.count()
+        local rs = vb:AddChild(hb)
+        pad(rs, 0, i > 1 and rec.gap or 0)
+        for j = 1, n do
+            k = k + 1
+            local it = items[k]
+            local left = j > 1 and rec.gap or 0
+            if it.el then
+                local f = construct(s, "/Script/UMG.SizeBox", "GridFrame_")
+                if fr then
+                    pcall(function() C.count(); f:SetWidthOverride(fr.w) end)
+                    pcall(function() C.count(); f:SetHeightOverride(fr.h) end)
+                end
+                C.count()
+                local fs = f:AddChild(it.w)
+                if fs ~= nil then
+                    pcall(function() C.count(); fs:SetHorizontalAlignment(FILL) end)
+                    pcall(function() C.count(); fs:SetVerticalAlignment(FILL) end)
+                end
+                C.count()
+                pad(hb:AddChild(f), left, 0)
+            else
+                C.count()
+                gameSlot(rec, it, hb:AddChild(it.w), left)
+            end
+        end
+    end
+    C.count(); box:AddChild(vb)
+    rec.gridRef = C.ref(vb)
+    for _, c in ipairs(others) do pcall(function() C.count(); box:AddChild(c) end) end
+    -- after the grid joined the live box (its Slate widgets exist): Left / Right stop at a row's ends
+    for _, hb in ipairs(hbs) do
+        pcall(function() C.count(); hb:SetNavigationRuleBase(NAV_LEFT, NAV_STOP) end)
+        pcall(function() C.count(); hb:SetNavigationRuleBase(NAV_RIGHT, NAV_STOP) end)
+    end
+    rec.dirty = false
+end
+
+local function newOpen(rec, sp)
+    rec.screenPath, rec.orig, rec.slots, rec.frame = sp, nil, {}, nil
+    if rec.gridRef then pcall(C.free, rec.gridRef) rec.gridRef = nil end
+end
+
+-- The box in rec's grid (s: the open screen, box: the container; valid only in this call). Returns "built", "kept",
+-- "few", "class" or "removed".
+local function arrange(rec, s, box)
+    if rec.removed then return "removed" end
+    S.arranges = S.arranges + 1
+    local sp = C.pathOf(s)
+    if rec.screenPath ~= sp then newOpen(rec, sp) end
+    local cls = classNameOf(box)
+    local grid = gridOf(rec, box)
+    local game, mine, others, boxNames, rows = collect(rec, box, grid)
+    if cls ~= "HorizontalBox" then
+        C.warnOnce("game grid class " .. rec.host .. "|" .. rec.container, "game grid '%s': %s's '%s' is a %s, not a HorizontalBox; it is left as it is", rec.id, rec.host, rec.container, tostring(cls))
+        plain(rec, s, box, mine)
+        return "class"
+    end
+    local items = itemsOf(rec, game, mine, boxNames)
+    if #items < 2 then
+        S.few = S.few + 1
+        C.warnOnce("game grid few " .. rec.host .. "|" .. rec.container, "game grid '%s': %s's '%s' holds %d item(s); a grid needs 2 or more, so the box is left as it is", rec.id, rec.host, rec.container, #items)
+        if grid then restore(rec, box, grid, items, others) end
+        plain(rec, s, box, mine)
+        return "few"
+    end
+    local split = GR._split(#items, rec.rows)
+    if asWanted(rec, box, grid, rows, items, split, others) then
+        S.skips = S.skips + 1
+        for _, it in ipairs(items) do if it.el then X._afterInsert(it.el, it.w, s) end end
+        return "kept"
+    end
+    local ok, err = pcall(build, rec, s, box, grid, items, split, others)
+    if not ok then
+        C.warnOnce("game grid build " .. rec.id, "game grid '%s': building the grid in '%s' failed (the box is put back as it was): %s", rec.id, rec.container, firstLine(err))
+        -- every item back in the box (wherever the half-built grid left it), in the game's order
+        for _, it in ipairs(items) do it.parent = parentOf(it.w) end
+        pcall(restore, rec, box, gridOf(rec, box), items, others)
+        plain(rec, s, box, mine)
+        return "failed"
+    end
+    for _, it in ipairs(items) do if it.el then X._afterInsert(it.el, it.w, s) end end
+    return "built"
+end
+GR._arrange = arrange
+
+-- text.lua's insert pass for a managed container (s, box: valid only in this call).
+local function manager(rec)
+    return {
+        -- where this mod's widgets wait besides the box itself: the rows and frames of this open's grid
+        stash = function(s)
+            if not (s and rec.screenPath == C.pathOf(s)) or not rec.gridRef then return nil end
+            local okD, g = pcall(C.deref, rec.gridRef)
+            if not (okD and g) then return nil end
+            local out = {}
+            for _, row in ipairs(children(g)) do
+                out[#out + 1] = row
+                for _, c in ipairs(children(row)) do if isFrame(c) then out[#out + 1] = c end end
+            end
+            return out
+        end,
+        arrange = function(s, box)
+            local ok, res = pcall(arrange, rec, s, box)
+            if not ok then C.warnOnce("game grid arrange " .. rec.id, "game grid '%s': arranging '%s' failed: %s", rec.id, rec.container, firstLine(res)) end
+        end,
+        missing = function(why)
+            S.missing = S.missing + 1
+            local what = why and why.notBox and ("it is a " .. why.notBox .. ", not a HorizontalBox") or "no widget of that name is in the open screen"
+            C.warnOnce("game grid missing " .. rec.host .. "|" .. rec.container, "game grid '%s': %s's '%s' is missing (%s); nothing changes until an open that has it", rec.id, rec.host, rec.container, what)
+        end,
+    }
+end
+GR._manager = manager
+
+-- ---------------------------------------------------------------- public
+
+local function newHandle(id)
+    return setmetatable({}, {
+        __index = { id = id },
+        __newindex = function() error(C.UI .. ".game.grid: handles are read-only", 2) end,
+        __metatable = "game grid handle",
+        __tostring = function() return "game grid '" .. id .. "'" end,
+    })
+end
+
+local function validRows(v, p)
+    local n = type(v) == "number" and math.tointeger(v) or nil
+    if not n or n < 1 or n > ROWS_MAX then C.fail("%s: rows must be an integer 1 to %d, got %s", p, ROWS_MAX, C.describe(v)) end
+    return n
+end
+local function validGap(v, p)
+    if v == nil then return GAP_DEFAULT end
+    if type(v) ~= "number" or v ~= v or v < 0 or v > GAP_MAX then C.fail("%s: gap must be a number 0 to %d (canvas units) or nil, got %s", p, GAP_MAX, C.describe(v)) end
+    return v
+end
+
+-- The box on the open screen back as the game made it (rec's open only).
+local function restoreNow(rec)
+    local s = G._poll(rec.host)
+    local box = s and X._gameBox(rec.host, s, rec.container)
+    if not (s and box and rec.screenPath == C.pathOf(s) and rec.orig) then return end
+    local grid = gridOf(rec, box)
+    local game, mine, others, boxNames = collect(rec, box, grid)
+    local items = itemsOf(rec, game, mine, boxNames)
+    restore(rec, box, grid, items, others)
+end
+
+local function drop(rec)
+    local ok, err = pcall(restoreNow, rec)
+    if not ok then C.warnOnce("game grid restore " .. rec.id, "game grid '%s': putting '%s' back failed: %s", rec.id, rec.container, firstLine(err)) end
+    rec.removed = true
+    if recs[rec.id] == rec then recs[rec.id] = nil end
+    if byBox[rec.host .. "|" .. rec.container] == rec then byBox[rec.host .. "|" .. rec.container] = nil end
+    X._setBoxManager(rec.host, rec.container, nil)
+    if rec.gridRef then pcall(C.free, rec.gridRef) rec.gridRef = nil end
+    X._queueInsert(rec.host, rec.container) -- this mod's elements back in their own places
+end
+
+function GR.create(opts, ...)
+    C.enter("game.grid.create")
+    local p = pre("create")
+    if type(opts) ~= "table" then C.fail("%s: expected a table { %s }, got %s", p, KEY_LIST, C.describe(opts)) end
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
+    for k in pairs(opts) do
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: %s)", p, C.describe(k), KEY_LIST) end
+    end
+    local id = X._validId(opts.id, "game.grid.create")
+    local host = opts.host
+    if not C.gameScreen(host) then C.fail("%s: host must be a game screen (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(host)) end
+    local container = widgetName(opts.container, "container", p)
+    local rows = validRows(opts.rows, p)
+    local gap = validGap(opts.gap, p)
+    local key = host .. "|" .. container
+    local other = byBox[key]
+    if other and other.id ~= id and not other.removed then C.fail("%s: %s's '%s' already has game grid '%s' (one per container)", p, host, container, other.id) end
+    if X._boxManagers[key] and not other then C.fail("%s: %s's '%s' is already managed by a game tab bar", p, host, container) end
+    local tc = templateClass(host, container)
+    if tc == false then C.fail("%s: container '%s' is not a widget of the %s screen", p, container, host) end
+    if tc ~= nil and tc ~= "HorizontalBox" then C.fail("%s: container '%s' is a %s, not a HorizontalBox", p, container, tc) end
+    local existing = recs[id]
+    if existing and existing.removed then existing = nil end
+    local keepHandle
+    if existing and (existing.host ~= host or existing.container ~= container) then
+        drop(existing) -- the same id on another container: the first grid goes, its box back as the game made it
+        keepHandle = existing.handle -- the id's handle now names the new grid
+        existing = nil
+    end
+    local rec = existing or { id = id, host = host, container = container, slots = {}, handle = keepHandle }
+    if keepHandle then GR.handleOf[keepHandle] = rec end
+    rec.rows, rec.gap = rows, gap
+    if existing then rec.dirty = true end
+    recs[id] = rec
+    byBox[key] = rec
+    X._setBoxManager(host, container, manager(rec))
+    if not rec.handle then
+        rec.handle = newHandle(id)
+        GR.handleOf[rec.handle] = rec
+    end
+    X._ensureGame(host)
+    X._queueInsert(host, container) -- an open screen gets the grid on the host's next tick
+    return rec.handle
+end
+
+function GR.remove(h, ...)
+    C.enter("game.grid.remove")
+    local n = 1 + select("#", ...)
+    if n ~= 1 then C.fail("%s: expected 1 argument (handle), got %d", pre("remove"), n) end
+    if type(h) ~= "table" then C.fail("%s: expected a game grid handle, got %s", pre("remove"), C.describe(h)) end
+    local rec = GR.handleOf[h]
+    if not rec then C.fail("%s: not a game grid handle (use the handle that game.grid.create returned)", pre("remove")) end
+    if rec.removed then return end -- idempotent
+    drop(rec)
+end
+
+function GR.stats()
+    local out = {}
+    for k, v in pairs(S) do out[k] = v end
+    return out
+end
+GR._S, GR._recs = S, recs
+function GR._reset()
+    for k in pairs(recs) do recs[k] = nil end
+    for k in pairs(byBox) do byBox[k] = nil end
+end
+return GR

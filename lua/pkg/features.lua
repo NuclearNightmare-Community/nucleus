@@ -144,6 +144,9 @@ M.UI = {
     { "game.tabs.create", "game.tabs", "create" }, { "game.tabs.select", "game.tabs", "select" },
     { "game.tabs.selected", "game.tabs", "selected" }, { "game.tabs.setBadge", "game.tabs", "setBadge" },
     { "game.tabs.setKeys", "game.tabs", "setKeys" }, { "game.tabs.remove", "game.tabs", "remove" },
+    -- Custom Game Settings story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (ui.game.grid, a
+    -- module, is listed by the rule)
+    { "game.grid.create", "game.grid", "create" }, { "game.grid.remove", "game.grid", "remove" },
     -- core story 55 (core 0.36.0): tab bars, key-hint bars, the last-used device and its test override
     { "tabs.create", "tabs", "create" }, { "tabs.select", "tabs", "select" }, { "tabs.selected", "tabs", "selected" },
     { "tabs.setBadge", "tabs", "setBadge" }, { "tabs.setDisabled", "tabs", "setDisabled" }, { "tabs.setKeys", "tabs", "setKeys" },

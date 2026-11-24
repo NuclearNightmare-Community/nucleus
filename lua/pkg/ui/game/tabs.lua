@@ -421,7 +421,8 @@ local function manager(rec)
         -- must never be reused on the new screen (VM, story 21's first screen run)
         stash = function(s)
             if not (s and rec.screenPath == C.pathOf(s)) then return nil end
-            return GT._stashIfAny(rec)
+            local st = GT._stashIfAny(rec)
+            return st and { st } or nil
         end,
         arrange = function(s, box)
             local ok, res = pcall(arrange, rec, s, box, false)
