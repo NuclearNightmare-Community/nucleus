@@ -3308,11 +3308,14 @@ namespace
 
 	/**
 	 * /Game/Mods/<Core>/<Core>Net (core story 22): the host's replicated state, the first replicated class in core's pak
-	 * (ModActor stays local). Replicated, always relevant; two replicated strings with no RepNotify (clients poll them):
+	 * (ModActor stays local). Replicated, always relevant; three replicated strings with no RepNotify (clients poll them):
 	 *   State        the published values ("#<n>=<mod id>" headers and "<n>.<name>=<int>" entries, comma-separated)
 	 *   CoreVersion  the host's core version; a client with another version ignores the actor
-	 * set only through <Core>_NetSetState(State) and <Core>_NetSetVersion(CoreVersion) (a Lua write would skip the
-	 * Blueprint set path, docs/networking.md A5). Core's Lua spawns it only on the host, with no owner. No events.
+	 *   HostMods     the host's own mods of scope both and host-plus (lobby sync story 1): comma-separated
+	 *                "<id>=<version>[/<netCompat>]@<scope>" entries
+	 * set only through <Core>_NetSetState(State), <Core>_NetSetVersion(CoreVersion) and <Core>_NetSetHostMods(HostMods)
+	 * (a Lua write would skip the Blueprint set path, docs/networking.md A5). Core's Lua spawns it only on the host, with
+	 * no owner. No events.
 	 * Public under story 18's add-only rule: names and the property list never change once released.
 	 */
 	UBlueprint* BuildNet(const FString& Dir, const FString& Core)
@@ -3320,7 +3323,8 @@ namespace
 		UBlueprint* BP = NewBlueprint(Dir / (Core + TEXT("Net")), AActor::StaticClass(), UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
 		const FName State = TEXT("State");
 		const FName Version = TEXT("CoreVersion");
-		for (const FName Var : {State, Version})
+		const FName HostMods = TEXT("HostMods");
+		for (const FName Var : {State, Version, HostMods})
 		{
 			checkf(!AActor::StaticClass()->FindPropertyByName(Var), TEXT("AActor already has a property %s"), *Var.ToString());
 			FBlueprintEditorUtils::AddMemberVariable(BP, Var, StrT(), TEXT(""));
@@ -3328,9 +3332,11 @@ namespace
 		}
 		FFunc SetState = AddStringSetter(BP, Core, TEXT("NetSetState"), State);
 		FFunc SetVersion = AddStringSetter(BP, Core, TEXT("NetSetVersion"), Version);
+		FFunc SetHostMods = AddStringSetter(BP, Core, TEXT("NetSetHostMods"), HostMods);
 		if (!Compile(BP)) return nullptr;
 		FillStringSetter(BP, SetState, State);
 		FillStringSetter(BP, SetVersion, Version);
+		FillStringSetter(BP, SetHostMods, HostMods);
 		ClearGraph(BP, FBlueprintEditorUtils::FindEventGraph(BP));
 		if (!Compile(BP)) return nullptr;
 
@@ -3348,9 +3354,9 @@ namespace
 			NetProps += bNet ? 1 : 0;
 			UE_LOG(LogCoreGen, Display, TEXT("NET %sNet property %s net=%d repnotify=%s"), *Core, *It->GetName(), bNet ? 1 : 0, *It->RepNotifyFunc.ToString());
 		}
-		if (!CDO->GetIsReplicated() || !CDO->bAlwaysRelevant || NetProps != 2)
+		if (!CDO->GetIsReplicated() || !CDO->bAlwaysRelevant || NetProps != 3)
 		{
-			UE_LOG(LogCoreGen, Error, TEXT("NET %sNet is not set up as intended (replicated=%d alwaysRelevant=%d net properties=%d, want 1 1 2)"),
+			UE_LOG(LogCoreGen, Error, TEXT("NET %sNet is not set up as intended (replicated=%d alwaysRelevant=%d net properties=%d, want 1 1 3)"),
 				*Core, CDO->GetIsReplicated() ? 1 : 0, CDO->bAlwaysRelevant ? 1 : 0, NetProps);
 			return nullptr;
 		}

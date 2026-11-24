@@ -7,6 +7,8 @@
 -- table and function, recursively; a table holding only functions (a module, like ui.text) is listed by its own path
 -- and its functions are not. Plus HAND: changes inside an existing API that the path can't show ("ui.panel.reorder"
 -- style), each added by the story that makes the change, with a changelog entry (README, "Versioning").
+-- Constants (keys in capitals, like net.SCOPE) are data, not features: the rule skips them, so they never make a
+-- module a namespace; the story that adds one names its feature by hand.
 -- The minimum version stays the normal way to depend on a feature; core.has is for features a mod can do without.
 local M = {}
 
@@ -85,6 +87,9 @@ M.HAND = {
     -- rule lists ui.game.tabs and ui.game's own functions), its LB/RB/Q/E and focus look on a game screen, a hint bar
     -- in a game container (hints.create's place = { host, container, at }), and enemyTooltip without a STATUS line
     "ui.game.keys", "ui.hints.game", "fn.enemyTooltip.optionalStatus",
+    -- lobby sync story 1 (core 0.40.0, Net-3): the host's mod list, new functions of the core.net module (and its
+    -- constant net.SCOPE, data the rule skips)
+    "net.hostMods", "net.watchHostMods",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -165,7 +170,7 @@ M.UI = {
 -- The rest of the api table (client.lua sets these by hand): name -> "function" | "module".
 -- settings: Mod Manager story 5 (core.settings, a module: get, getAll, set, setFor, describe, watch, unwatch).
 -- net: core story 22 (core.net, a module: publish, read, watch, unwatch, role; story 23 adds presence, watchPresence,
--- compatible, versionsCompatible).
+-- compatible, versionsCompatible; lobby sync story 1 hostMods, watchHostMods and the constant SCOPE).
 -- fn: core story 43 (core.fn, a module: intercept, release, runOriginal, list).
 -- restart: core story 45 (core.restart, a module: mode, start; Mod Manager story 8's RESTART NOW).
 -- input: core story 44 (core.input, a module: control, release, list, state).
@@ -197,14 +202,16 @@ function M.buildUi(U)
     return ui, missing
 end
 
+local function isConstant(k) return type(k) == "string" and k:match("^[A-Z][A-Z0-9_]*$") ~= nil end
+
 local function isModule(t)
-    for _, v in pairs(t) do if type(v) == "table" then return false end end
+    for k, v in pairs(t) do if type(v) == "table" and not isConstant(k) then return false end end
     return true
 end
 
 local function walk(t, prefix, out)
     for k, v in pairs(t) do
-        if type(k) == "string" and not (prefix == "" and SKIP[k]) then
+        if type(k) == "string" and not (prefix == "" and SKIP[k]) and not isConstant(k) then
             local path = prefix == "" and k or (prefix .. "." .. k)
             if type(v) == "function" then out[#out + 1] = path
             elseif type(v) == "table" then

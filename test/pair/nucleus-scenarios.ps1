@@ -23,6 +23,11 @@
                run end with one player once the host logged "PRESENCE forge-done").
     presence-vanilla: host = core + <Core>SkelTest "presence-vanilla-host"; B (VM) = Restore-VMBaseline: must stay in
                the session; the host spawns one <Core>Presence owned by B's controller and B never gets a record.
+    Lobby sync story 1 (the host's mod list): in both presence scenarios the host first registers skeltest-both 1.0.0
+               (both) and skeltest-hp 1.0.0 (host-plus) through the channel, so its <Core>Net carries a HostMods; in
+               presence B logs core.net.hostMods() within 5 s of becoming a client (check.ps1 presence-client: A's two
+               entries, source host, A's core version). The lobby runs on the match map, so the match starts with no
+               map change (docs/networking.md); a client map change is covered by the unit tests only.
     (test/SkelTest/Scripts/presence.lua)
   Friends-only lobbies only (AGENTS.md "Networking"): pair.ps1's PairDriver creates them and stops the run if the
   flags ever say otherwise. Nothing is sent to anyone but the two test accounts.
@@ -198,7 +203,7 @@ $script:NucleusPairScenarios = @{
 
 # Core story 23: player presence.
 $script:NucleusPairScenarios['presence'] = @{
-    Summary = "Core story 23: A (host) = $NucleusName + SkelTest presence-host; B (VM) = $NucleusName + SkelTest presence-client: B reported with skeltest=0.1.0 within 2 s of its controller, the forge sequence (33 pairs, 9000 characters, bad pairs, a 50-report flood) changes nothing else and logs once, compatible true then false, B leaves (OpenLevel) and its record and actor go"
+    Summary = "Core story 23: A (host) = $NucleusName + SkelTest presence-host; B (VM) = $NucleusName + SkelTest presence-client: B reported with skeltest=0.1.0 within 2 s of its controller, the forge sequence (33 pairs, 9000 characters, bad pairs, a 50-report flood) changes nothing else and logs once, compatible true then false, B leaves (OpenLevel) and its record and actor go. Lobby sync story 1: B reads A's two test entries (both, host-plus) from core.net.hostMods() with source host within 5 s"
     Prereq = $NucleusNetPrereq
     HostModPaths = { @($NucleusPairPackage, (Get-NucleusNetStage -Role 'presence-host')) }
     VMSetup = {
@@ -237,7 +242,7 @@ $script:NucleusPairScenarios['presence'] = @{
     }
 }
 $script:NucleusPairScenarios['presence-vanilla'] = @{
-    Summary = "Core story 23: A (host) = $NucleusName + SkelTest presence-vanilla-host (spawns one ${NucleusName}Presence owned by B's controller); B (VM) vanilla (UE4SS off, no paks) stays in the session at every sample through PlaySec and never gets a record"
+    Summary = "Core story 23: A (host) = $NucleusName + SkelTest presence-vanilla-host (spawns one ${NucleusName}Presence owned by B's controller; lobby sync story 1: its ${NucleusName}Net carries a HostMods with two entries); B (VM) vanilla (UE4SS off, no paks) stays in the session at every sample through PlaySec and never gets a record"
     Prereq = $NucleusNetPrereq
     HostModPaths = { @($NucleusPairPackage, (Get-NucleusNetStage -Role 'presence-vanilla-host')) }
     VMSetup = { Restore-VMBaseline }

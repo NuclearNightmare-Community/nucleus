@@ -2,7 +2,10 @@
 -- from story 22's LoadMap reset and 250 ms loop (net/host.lua, main.lua). Pure parts are in net/presence.lua.
 --
 --   local list  this machine's (mod id, version[, netCompat]) pairs: core's own entry, then each connected dependent
---               that sent the channel op net-mod:<id>=<version>[/<netCompat>] (removed by net-mod-off:<id>), at most 32.
+--               that sent the channel op net-mod:<id>=<version>[/<netCompat>][;<scope>] (removed by net-mod-off:<id>), at
+--               most 32. The scope (lobby sync story 1: client, host, host-plus or both, from the mod's mod.json) is kept
+--               on the entry for the host's mod list (net/hostmods.lua, written by net/host.lua); the presence report
+--               never carries it.
 --   host        (isHost, story 22's role) one <Core>Presence per client connection's player controller, spawned here
 --               and owned by that controller (SetOwner), CoreVersion set through its Blueprint setter. A modded client
 --               calls the actor's reliable server RPC <Core>_SV_Report(Report); its Blueprint body checks Len(Report)
@@ -26,6 +29,7 @@
 local BASE = (...):gsub("%.net%.players$", "")
 local V = require(BASE .. ".version")
 local P = require(BASE .. ".net.presence")
+local HM = require(BASE .. ".net.hostmods")
 local S = require(BASE .. ".net.state")
 local modid = require(BASE .. ".modid")
 local REF = require(BASE .. ".ref")
@@ -62,6 +66,7 @@ local HELPERS = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
 local log = { info = function() end, warn = function() end, error = function() end, debug = function() end }
 local setShared = function() end
 local roleFn = function() return "none" end
+local onLocalChange = function() end -- env.onLocalChange (lobby sync story 1: net/host.lua's host mod list)
 local now = function() return clock.micros() end
 local allow -- story 22's per-minute limiter (net/state.lua): one line per key per minute
 
@@ -124,13 +129,15 @@ local function share()
     setShared(M.KEYS.gen, pgen)
 end
 
--- init{ log, setShared = fn(key, value), getShared = fn(key), role = fn() -> story 22's role, now = fn() | nil }
+-- init{ log, setShared = fn(key, value), getShared = fn(key), role = fn() -> story 22's role, now = fn() | nil,
+--       onLocalChange = fn() | nil (lobby sync story 1: called under pcall after each local-list change) }
 function M.init(env)
     env = env or {}
     if env.log then log = env.log end
     if type(env.setShared) == "function" then setShared = env.setShared end
     if type(env.role) == "function" then roleFn = env.role end
     if type(env.now) == "function" then now = env.now end
+    onLocalChange = type(env.onLocalChange) == "function" and env.onLocalChange or function() end
     allow = S.limiter(function() return now() end, 60000000, 256)
     local prev = env.getShared and math.tointeger(try(function() return env.getShared(M.KEYS.gen) end)) or nil
     pgen = prev or 0
@@ -149,22 +156,35 @@ local function localChanged()
     localGen = localGen + 1
     if W.role == "client" and W.sent then W.sendAt = now() + M.RESEND_US end
     share()
+    local ok, err = pcall(onLocalChange)
+    if not ok then limited("local-change", "PRESENCE the host mod list could not follow a local-list change: %s", firstLine(err)) end
 end
 
--- net-mod:<id>=<version>[/<netCompat>] and net-mod-off:<id>. The payload comes from any mod in this process, so it is
--- checked in full; nothing here raises. Replies: ok:registered | ok:unchanged | ok:removed | ok:unknown |
--- err:bad-request <detail> | err:cap <detail>.
+-- net-mod:<id>=<version>[/<netCompat>][;<scope>] and net-mod-off:<id>. The payload comes from any mod in this process,
+-- so it is checked in full; nothing here raises. scope (lobby sync story 1) is exactly client, host, host-plus or both;
+-- a re-registration replaces it too (none when left out). Replies: ok:registered | ok:unchanged | ok:removed |
+-- ok:unknown | err:bad-request <detail> | err:cap <detail>.
+M.MAX_MOD_PAYLOAD = HM.MAX_ENTRY
 function M.op(op, payload)
     if op == "net-mod" then
-        if type(payload) ~= "string" or payload == "" then return "err:bad-request net-mod needs <id>=<version>[/<netCompat>]" end
-        if #payload > P.MAX_PAIR then return string.format("err:bad-request payload is %d bytes, cap %d", #payload, P.MAX_PAIR) end
-        if not payload:find("=", 1, true) then return "err:bad-request payload '" .. q(payload) .. "' has no '=' (want <id>=<version>[/<netCompat>])" end
-        local p, why = P.parsePair(payload)
+        if type(payload) ~= "string" or payload == "" then return "err:bad-request net-mod needs <id>=<version>[/<netCompat>][;<scope>]" end
+        if #payload > M.MAX_MOD_PAYLOAD then return string.format("err:bad-request payload is %d bytes, cap %d", #payload, M.MAX_MOD_PAYLOAD) end
+        local pair, scope = payload, nil
+        local semi = payload:find(";", 1, true)
+        if semi then
+            pair, scope = payload:sub(1, semi - 1), payload:sub(semi + 1)
+            local okS, whyS = HM.checkScope(scope)
+            if not okS then return "err:bad-request " .. whyS end
+        end
+        if #pair > P.MAX_PAIR then return string.format("err:bad-request pair is %d bytes, cap %d", #pair, P.MAX_PAIR) end
+        if not pair:find("=", 1, true) then return "err:bad-request payload '" .. q(payload) .. "' has no '=' (want <id>=<version>[/<netCompat>][;<scope>])" end
+        local p, why = P.parsePair(pair)
         if not p then return "err:bad-request " .. why end
         if p.id == M.CORE_ID then return "err:bad-request '" .. p.id .. "' is core's own entry" end
+        p.scope = scope
         for i, e in ipairs(localList) do
             if e.id == p.id then
-                if e.version == p.version and e.netCompat == p.netCompat then return "ok:unchanged" end
+                if e.version == p.version and e.netCompat == p.netCompat and e.scope == p.scope then return "ok:unchanged" end
                 localList[i] = p
                 localChanged()
                 return "ok:registered"

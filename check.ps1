@@ -372,9 +372,26 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'off-net-presence', 'off-net-watchPresence', 'off-net-compatible', 'off-net-versionsCompatible') { $badInput += "\[$T\] OK CASE $p\.$([regex]::Escape($id)) " }
 }
 foreach ($id in 'noworld', 'compat-noworld') { $badInput += "\[$T\] OK CASE menu1\.net-presence-$([regex]::Escape($id)) " }
+# Lobby sync story 1: the host's mod list. In both worlds (standalone and the host match: this machine's own list,
+# "self"): SCOPE's constants, hostMods() and watchHostMods() bad calls (an argument, a non-function, an extra argument,
+# the 65th watch) and both off the game thread; net-mod's ";<scope>" refused for all, BOTH, an empty scope, two scopes and
+# no pair; skeltest-both (both) and skeltest-hp (host-plus) registered, listed in order with their scopes, a watch that
+# fires with them and unwatches cleanly, both removed again; no-world (menu1, through the client's test hook).
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'scope', 'self', 'arg', 'watch-fn', 'watch-nil', 'watch-extra', 'watch-65', 'ch-all', 'ch-upper', 'ch-empty', 'ch-two', 'ch-noid',
+                    'ch-unlisted', 'ch-both', 'ch-hp', 'ch-same', 'listed', 'watch-ok', 'watch-fired', 'unwatch', 'unwatch-again', 'off-both', 'off-hp', 'gone') {
+        $badInput += "\[$T\] OK CASE $p\.net-hostmods-$([regex]::Escape($id)) "
+    }
+    foreach ($id in 'off-net-hostMods', 'off-net-watchHostMods') { $badInput += "\[$T\] OK CASE $p\.$([regex]::Escape($id)) " }
+}
+$badInput += "\[$T\] OK CASE menu1\.net-hostmods-noworld "
 $badInput += @(
-    "\[$N\] READY .* features=(\S*,)?net,net\.compatible,net\.presence,net\.publish,net\.read,net\.role,net\.unwatch,net\.versionsCompatible,net\.watch,net\.watchPresence(,\S*)?\s*$"
-    "\[$T\] $N\.net presence: registered skeltest=0\.1\.0\s*$"
+    "\[$N\] READY .* features=(\S*,)?net,net\.compatible,net\.hostMods,net\.presence,net\.publish,net\.read,net\.role,net\.unwatch,net\.versionsCompatible,net\.watch,net\.watchHostMods,net\.watchPresence(,\S*)?\s*$"
+    # lobby sync story 1: the test dependent's mod.json scope (client) rides net-mod
+    "\[$T\] $N\.net presence: registered skeltest=0\.1\.0;client\s*$"
+    "!\[$T\] WARN $N\.net presence: mod\.json "
+    "\[$N\] NET HostMods written on ${N}Net_C_\d+: skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus\s*$"
+    "!\[$N\] WARN NET could not set HostMods"
     "\[$N\] PRESENCE local player -?\d+ \(standalone\): $([regex]::Escape($name.ToLower()))=$Ver,"
     "\[$N\] PRESENCE local player -?\d+ \(host\): $([regex]::Escape($name.ToLower()))=$Ver,"
     "!\[$N\] PRESENCE spawned"
@@ -1674,6 +1691,12 @@ $presenceCommon = $started + @(
     "#1|\[$N\] PRESENCE spawned ${N}Presence_C_\d+ for \S+ \(player \S+, try 1\) replicates=true alwaysRelevant=true owner=\S+ server="
     "!\[$N\] PRESENCE spawned ${N}Presence_C_\d+ .* owner=none "
     "\[$T\] OK PRESENCE host record pid=-?\d+ $Lo=$Ver,skeltest=0\.1\.0 "
+    # lobby sync story 1: the host's two test entries, written on its <name>Net and listed as its own
+    "\[$T\] OK HOSTMODS registered skeltest-both=1\.0\.0;both: registered"
+    "\[$T\] OK HOSTMODS registered skeltest-hp=1\.0\.0;host-plus: registered"
+    "\[$T\] OK HOSTMODS self source=self list=skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus\s*$"
+    "\[$N\] NET HostMods written on ${N}Net_C_\d+: skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus\s*$"
+    "!\[$N\] WARN NET could not set HostMods"
     "\[$T\] END result=PASS"
     "!\[$N\] ERROR"
 )
@@ -1716,6 +1739,12 @@ $presenceClient = $started + @(
     "\[$T\] OK PRESENCECL presence raised: $Lo\.net\.presence: only the host knows presence \(this machine is a client\)"
     "\[$T\] OK PRESENCECL watchPresence raised: $Lo\.net\.watchPresence: only the host knows presence \(this machine is a client\)"
     "\[$T\] OK PRESENCECL compatible raised: $Lo\.net\.compatible: only the host knows presence \(this machine is a client\)"
+    # lobby sync story 1: A's two test entries with source host and A's core version, within 5 s of becoming a client
+    # (world 1, the lobby; it runs on the match map, so the match starts with no map change, docs/networking.md)
+    "\[$T\] OK HOSTMODS world=1 source=host core=$Ver list=skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus after="
+    "\[$N\] NET host mods: host \(host core $Ver\): skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus\s*$"
+    "!\[$T\] FAIL HOSTMODS"
+    "!\[$N\] WARN NET (rejected|dropped) .*HostMods"
     "\[$T\] PRESENCECL holding ${N}Presence_C_\d+ "
     "\[$T\] OK PRESENCECL forge step=0 sent=1 "
     "\[$T\] OK PRESENCECL forge step=1 sent=1 "

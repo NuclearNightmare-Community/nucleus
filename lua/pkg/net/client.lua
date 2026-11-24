@@ -18,6 +18,15 @@
 --   versionsCompatible(aVersion, aNetCompat, bVersion, bNetCompat) -> boolean    pure (nil netCompat = the default)
 -- player is a PlayerState object or its integer PlayerId.
 --
+-- Lobby sync story 1 (Net-3, the host's mod list; core's state keeps it in net/host.lua and shares it checked):
+--   hostMods() -> list, "self" | list, "host", hostCoreVersion | nil, "waiting" | nil, "version", hostCoreVersion |
+--                 nil, "rejected" | nil, "no-world"
+--                 list: fresh items { id, version, netCompat?, scope } with scope SCOPE.BOTH or SCOPE.HOST_PLUS, in the
+--                 host's registration order; "self" on the host and in standalone (this machine's own list)
+--   watchHostMods(fn) -> id            fn(list | nil, sourceOrReason, coreVersion) at the first poll and on each change;
+--                                      the id works with unwatch
+--   SCOPE = { BOTH = "both", HOST_PLUS = "host-plus" }
+--
 -- A key is "<mod id>.<name>"; publish takes only this mod's own id (mod.json "id", normalized). Game thread only, after
 -- connect. Caller bugs raise one clean error "<core>.net.<fn>: <problem>". Watchers run under pcall on the game thread,
 -- from a 250 ms LoopInGameThreadWithDelay that runs only while a watch exists.
@@ -25,6 +34,7 @@ local BASE = (...):gsub("%.net%.client$", "")
 local V = require(BASE .. ".version")
 local S = require(BASE .. ".net.state")
 local P = require(BASE .. ".net.presence")
+local HM = require(BASE .. ".net.hostmods")
 local modid = require(BASE .. ".modid")
 local json = require(BASE .. ".json")
 
@@ -32,6 +42,7 @@ local NAME, LOWER = V.name, V.name:lower()
 local FN = LOWER .. ".net."
 local KEYS = { role = LOWER .. ".net.role", status = LOWER .. ".net.status", snapshot = LOWER .. ".net.snapshot", gen = LOWER .. ".net.gen" }
 local PKEYS = { snapshot = LOWER .. ".net.presence", gen = LOWER .. ".net.presence.gen" }
+local HKEYS = { value = LOWER .. ".net.hostMods", gen = LOWER .. ".net.hostMods.gen" }
 local POLL_MS = 250
 local MAX_WATCHES = 64
 local MAX_MANIFEST = 65536
@@ -45,6 +56,9 @@ local watches, order, nextId = {}, {}, 0
 -- story 23: presence watches (a cap of their own; ids from the same counter, so unwatch takes both)
 local pwatches, porder = {}, {}
 local pcache = { gen = nil, snap = nil }
+-- lobby sync story 1: host mod list watches (a cap of their own; ids from the same counter)
+local hwatches, horder = {}, {}
+local hcache = { gen = nil, v = nil }
 local poll = { gen = 0, running = false, handle = nil }
 local allow -- per key per minute
 
@@ -109,6 +123,28 @@ local function currentPresence()
     end
     pcache = { gen = g, snap = snap }
     return snap
+end
+
+-- Lobby sync story 1: core's host mod list, decoded again here (the same rules), re-read only when its generation moved.
+local function currentHostMods()
+    local g = math.tointeger(M._getShared(HKEYS.gen))
+    if g ~= nil and g == hcache.gen and hcache.v then return hcache.v, g end
+    local raw = M._getShared(HKEYS.value)
+    local v, why = HM.decodeShared(type(raw) == "string" and raw or "")
+    if not v then
+        if B.log and (not allow or allow("hostmods-shared")) then pcall(B.log.warn, "%s's host mod list is unreadable (%s); ignored", NAME, tostring(why)) end
+        v = { status = "no-world", coreVersion = "", list = nil }
+    end
+    hcache = { gen = g, v = v }
+    return v, g
+end
+
+local function hostModsResult()
+    local v = currentHostMods()
+    if v.status == "self" then return HM.copyList(v.list), "self" end
+    if v.status == "host" then return HM.copyList(v.list), "host", v.coreVersion end
+    if v.status == "version" then return nil, "version", v.coreVersion end
+    return nil, v.status
 end
 
 -- ---------------------------------------------------------------- argument checks
@@ -203,6 +239,19 @@ local function runPresenceWatch(w)
     end
 end
 
+-- Lobby sync story 1: one host mod list watch, called at the first poll and whenever core's value moved.
+local function runHostModsWatch(w)
+    local _, g = currentHostMods()
+    local key = tostring(g)
+    if w.seen and w.key == key then return end
+    w.seen, w.key = true, key
+    local ok, err = pcall(w.fn, hostModsResult())
+    if not ok and not w.faulted then
+        w.faulted = true
+        if B.log then pcall(B.log.warn, "%s.net host mods watch %d failed: %s (further failures of this watch not logged)", NAME, w.id, tostring(err):match("^[^\n]*")) end
+    end
+end
+
 local function tickWatches()
     -- A copy: a watcher that unwatches must not shift the list under this loop.
     local list = { table.unpack(order) }
@@ -214,6 +263,11 @@ local function tickWatches()
     for _, id in ipairs(plist) do
         local w = pwatches[id]
         if w then runPresenceWatch(w) end
+    end
+    local hlist = { table.unpack(horder) }
+    for _, id in ipairs(hlist) do
+        local w = hwatches[id]
+        if w then runHostModsWatch(w) end
     end
 end
 M._tick = tickWatches
@@ -312,10 +366,13 @@ function M.unwatch(id, ...)
     elseif pwatches[i] then
         pwatches[i] = nil
         for k, t in ipairs(porder) do if t == i then table.remove(porder, k) break end end
+    elseif hwatches[i] then
+        hwatches[i] = nil
+        for k, t in ipairs(horder) do if t == i then table.remove(horder, k) break end end
     else
         return false
     end
-    if #order == 0 and #porder == 0 then stopPoll() end
+    if #order == 0 and #porder == 0 and #horder == 0 then stopPoll() end
     return true
 end
 
@@ -441,9 +498,31 @@ function M.versionsCompatible(aVersion, aNetCompat, bVersion, bNetCompat, ...)
     return P.compatible(aVersion, aNetCompat, bVersion, bNetCompat) == true
 end
 
+-- ---------------------------------------------------------------- the host's mod list (lobby sync story 1)
+M.SCOPE = { BOTH = HM.SCOPE.BOTH, HOST_PLUS = HM.SCOPE.HOST_PLUS }
+
+function M.hostMods(...)
+    enter("hostMods")
+    if select("#", ...) > 0 then fail("hostMods", "takes no arguments") end
+    return hostModsResult()
+end
+
+function M.watchHostMods(fn, ...)
+    enter("watchHostMods")
+    if select("#", ...) > 0 then fail("watchHostMods", "takes 1 argument (fn)") end
+    if type(fn) ~= "function" then fail("watchHostMods", "fn must be a function, got %s", type(fn)) end
+    if #horder >= MAX_WATCHES then fail("watchHostMods", "%d host mods watches in this mod, cap %d", #horder, MAX_WATCHES) end
+    nextId = nextId + 1
+    hwatches[nextId] = { id = nextId, fn = fn }
+    horder[#horder + 1] = nextId
+    startPoll()
+    return nextId
+end
+
 -- The api table connect hands out (core.net).
 M.API = { publish = M.publish, read = M.read, watch = M.watch, unwatch = M.unwatch, role = M.role,
-          presence = M.presence, watchPresence = M.watchPresence, compatible = M.compatible, versionsCompatible = M.versionsCompatible }
+          presence = M.presence, watchPresence = M.watchPresence, compatible = M.compatible, versionsCompatible = M.versionsCompatible,
+          hostMods = M.hostMods, watchHostMods = M.watchHostMods, SCOPE = M.SCOPE }
 
 -- ---------------------------------------------------------------- the own id
 -- findOwn(skip) -> modsDir, folder | nil: the first Mods/<Folder>/Scripts/ in the call stack's sources that isn't
@@ -511,6 +590,8 @@ function M._reset()
     watches, order, nextId = {}, {}, 0
     pwatches, porder = {}, {}
     pcache = { gen = nil, snap = nil }
+    hwatches, horder = {}, {}
+    hcache = { gen = nil, v = nil }
     poll = { gen = 0, running = false, handle = nil }
     allow = nil
 end

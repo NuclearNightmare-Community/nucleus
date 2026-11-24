@@ -2,6 +2,45 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.40.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: nothing visible yet. A modded client now learns which mods (and versions) the host runs, the groundwork
+for the lobby mod warnings that come next.
+
+### Added
+
+- Lobby sync story 1 (Net-3): the host's mod list for clients (features `net.hostMods`, `net.watchHostMods`).
+  - `core.net.hostMods() -> list, "self" | list, "host", hostCoreVersion | nil, "waiting" | nil, "version", hostCoreVersion
+    | nil, "rejected" | nil, "no-world"`. `list` holds fresh items `{ id, version, netCompat?, scope }`, `scope` being
+    `core.net.SCOPE.BOTH` (`"both"`) or `core.net.SCOPE.HOST_PLUS` (`"host-plus"`), in the host's registration order.
+    The host and standalone answer with their own list (`"self"`); a client with the host's (`"host"`, within a few
+    seconds of joining and after each map change), `"waiting"` until the host's `NucleusNet` and its `CoreVersion` have
+    arrived, `"version"` when the host's core version differs (over 32 characters it reads `"<n characters>"`) and
+    `"rejected"` when the host's list was refused whole.
+  - `core.net.watchHostMods(fn) -> id`: `fn(list | nil, sourceOrReason, coreVersion)` under `pcall` on the game thread at
+    the first poll and on each change; at most 64 per mod; the id works with `core.net.unwatch`.
+  - `NucleusNet_C` gains one replicated string `HostMods` (no RepNotify), written only through
+    `Nucleus_NetSetHostMods(HostMods)`: comma-separated `<id>=<version>[/<netCompat>]@<scope>` entries, the host's own
+    connected mods of scope `both` and `host-plus` (core itself, scope `client`, is never listed). A client reads its
+    length before copying it; over 32 entries or 8,192 bytes rejects the whole list, bad entries are dropped and the
+    first of a duplicate id is kept (one `WARN` per minute each). It rides `NucleusNet`'s spawn, find and core-version
+    gate: a client whose core version differs ignores it as it ignores `State`.
+  - Channel op `net-mod:<id>=<version>[/<netCompat>][;<scope>]`: the optional scope is exactly `client`, `host`,
+    `host-plus` or `both` (anything else, `all` included, is `err:bad-request`); a re-registration replaces it (none
+    when left out). `connect` sends the dependent's `mod.json` scope; a missing or unknown one gets one `WARN` and the
+    mod is left out of the host's list. Payloads without a scope stay valid; the presence report is unchanged.
+  - Shared variables `nucleus.net.hostMods` (`<status>|<coreVersion>|<HostMods>`, only checked values) and
+    `nucleus.net.hostMods.gen`.
+  - Tests: `test/unit/net_hostmods_test.lua`; the `net-hostmods-*` bad-input cases; the `presence` pair run (B reads the
+    host's two test entries).
+
+### Changed
+
+- The feature rule skips constants (api keys in capitals, like `net.SCOPE`): they are data, never features, and leave
+  `core.net` a module.
+
 ## [Unreleased] - 0.39.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
