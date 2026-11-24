@@ -183,5 +183,30 @@ do
     GT.handleOf[h] = nil
 end
 
+
+-- CGS story 22: Up and Down Stop on the container's ancestor just below the root widget (the CONFIGURE panel)
+do
+    local n = 0
+    local function FW(name, parent)
+        n = n + 1
+        local w = { ok = true, name = name, parent = parent, nav = {}, addr = n }
+        function w:GetParent() return self.parent end
+        function w:GetAddress() return self.addr end
+        function w:SetNavigationRuleBase(d, r) self.nav[d] = r end
+        return w
+    end
+    local root = FW("CanvasPanel_21")
+    local panel = FW("Overlay_0", root)
+    local sb = FW("ScrollBox_54", panel)
+    local vb = FW("VerticalBox_202", sb)
+    local scr = { WidgetTree = { RootWidget = root } }
+    local got = GT._panelRules(scr, vb)
+    ok(got == panel and panel.nav[2] == 3 and panel.nav[3] == 3, "panel rules: Up and Down Stop on Overlay_0")
+    ok(next(vb.nav) == nil and next(sb.nav) == nil and next(root.nav) == nil and panel.nav[0] == nil and panel.nav[1] == nil,
+        "panel rules: nothing else set (no Left / Right, no other widget)")
+    ok(GT._panelRules(scr, FW("Loose")) == nil, "panel rules: a box not under the root: nothing set")
+    ok(GT._panelRules({}, vb) == nil, "panel rules: no widget tree: nothing set")
+end
+
 print(string.format("game_tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

@@ -31,6 +31,10 @@
 -- closed: CONFIGURE) or setKeys(h, false). The bar's tabs are Slate buttons: Up from the first row reaches them, Left
 -- and Right move focus, A, Enter or a click selects; the focus look follows Slate's keyboard focus (polled with the
 -- keys, every 33 ms). A key switch that takes the focused row out of the box puts focus on the selected tab.
+-- Up and Down stay inside the panel: the container's ancestor just below the screen's root widget (Overlay_0, the
+-- CONFIGURE panel) gets the navigation rule Stop for Up and Down at every arrange, so Slate looks for the next widget
+-- among the panel's own (the rows, then the preset row and CONFIRM below) and never under it (VM, CGS story 22: Down
+-- from the enemy grid's last row went to the create screen's CONFIGURE button, Button_216, behind the panel).
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -38,6 +42,27 @@ local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
 
 local GT = {}
+-- EUINavigation Up / Down, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
+local NAV_UP, NAV_DOWN, NAV_STOP = 2, 3, 3
+
+-- The container's ancestor just below the screen's root widget (a bounded walk up), or nil: Up and Down Stop on it.
+function GT._panelRules(s, box)
+    local okR, root = pcall(function() return s.WidgetTree.RootWidget end)
+    if not (okR and C.valid(root)) then return nil end
+    local ra = root:GetAddress()
+    local w = box
+    for _ = 1, 16 do
+        local okP, par = pcall(function() return w:GetParent() end)
+        if not (okP and C.valid(par)) then return nil end
+        if par:GetAddress() == ra then
+            pcall(function() C.count(); w:SetNavigationRuleBase(NAV_UP, NAV_STOP) end)
+            pcall(function() C.count(); w:SetNavigationRuleBase(NAV_DOWN, NAV_STOP) end)
+            return w
+        end
+        w = par
+    end
+    return nil
+end
 local CREATE_KEYS = { id = true, host = true, container = true, tabs = true, groups = true, fallback = true, selected = true,
     onSelect = true, keys = true }
 local KEY_LIST = "container, fallback, groups, host, id, keys, onSelect, selected, tabs"
@@ -407,6 +432,8 @@ local function arrange(rec, s, box, scrollTop)
     for _, e in ipairs(ws) do
         if e.el then X._afterInsert(e.el, e.w, s) end
     end
+    -- CGS story 22: Up and Down stay inside the panel (never to the screen's widgets behind it)
+    pcall(GT._panelRules, s, box)
     -- CGS story 22: a game grid inside a moved row sets its rows' rules again (their Slate widgets are new)
     for _, f in ipairs(X._movedHooks) do
         local okH, errH = pcall(f, rec.host)

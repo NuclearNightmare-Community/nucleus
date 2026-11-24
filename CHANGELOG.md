@@ -29,6 +29,9 @@ with the D-pad moving along and between the rows.
 
 ### Changed
 
+- The game tab bar keeps Up and Down inside its panel: the container's ancestor just below the screen's root widget
+  (`Overlay_0`, the CONFIGURE panel) gets the navigation rule Stop for Up and Down at every arrange, so the D-pad never
+  lands on the create screen's widgets behind the panel (Down from the enemy grid's last row went to `Button_216`).
 - The insert pass visits a box a manager owns (a game grid) even when none of the mod's elements is placed in it, and a
   manager's stash is a list of widgets to scan (the game tab bar's stash, or a grid's rows and frames).
 - The game tab bar keeps 4 canvas units below itself (was 8), so a tab holding a 2-row grid of enemy cards (Custom
