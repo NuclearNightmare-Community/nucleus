@@ -386,7 +386,8 @@ local function arrange(rec, s, box, scrollTop)
             local ok, err = pcall(function() C.count(); box:AddChild(c) end)
             if ok then
                 if e.name and rec.slots[e.name] then X._restoreSlot(c, rec.slots[e.name], rec.container) end
-                if e.key == "bar" then pcall(function() C.count(); c.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 8 }) end) end
+                -- CGS story 22: 4 below the bar (was 8), so ENEMIES with its 2 x 7 grid fits at 720p
+                if e.key == "bar" then pcall(function() C.count(); c.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 4 }) end) end
                 if picks[i] and #picks[i] > 0 then X._restorePickers(picks[i], rec.container) end
             else
                 C.warnOnce("game tabs add " .. rec.id, "game tabs '%s': putting a row into '%s' failed: %s", rec.id, rec.container, firstLine(err))
