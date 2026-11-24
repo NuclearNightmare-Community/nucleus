@@ -43,6 +43,10 @@ namespace core_native::tabkeys
         constexpr int k_slot_keydown = 2;
         constexpr int k_slot_debugname = 11;
         constexpr int k_slots = 12;
+        // Slots past IInputProcessor's 12 copied as they are (no check, never called by core): UE 5.6's
+        // FCommonInputPreprocessor declares no virtual of its own, but a game subclass (MakeInputProcessor is virtual)
+        // could, and its calls through the object must not land past core's table. A read that faults ends the copy.
+        constexpr int k_extra = 20;
         constexpr size_t k_key_name = 40;
         constexpr size_t k_repeat = 10;
         const wchar_t* const k_debug_name = L"CommonInput";
@@ -53,7 +57,7 @@ namespace core_native::tabkeys
         std::mutex g_mutex;                   // arm and disarm (game thread and the unloading thread)
         void* g_obj = nullptr;                // the patched preprocessor object
         void** g_orig_vt = nullptr;           // its own vtable
-        void* g_table[k_slots + 1]{};         // [0] the RTTI locator (vt[-1]), [1..] the copied slots
+        void* g_table[k_slots + k_extra + 1]{}; // [0] the RTTI locator (vt[-1]), [1..] the copied slots
         std::atomic<KeyDownFn> g_orig_keydown{nullptr};
         std::atomic<bool> g_armed{false};
         std::atomic<uint64_t> g_prev{0}, g_next{0}, g_keys_seen{0};
@@ -246,7 +250,15 @@ namespace core_native::tabkeys
             g_name[3] = name_key(STR("Gamepad_RightShoulder"));
             // A previous object (a new subsystem) gets its own vtable back first.
             if (g_obj && g_obj != obj && g_orig_vt) swap_vptr(g_obj, &g_table[1], g_orig_vt, &fault);
+            std::memset(g_table, 0, sizeof(g_table));
             std::memcpy(g_table, slots, sizeof(slots));
+            for (int i = k_slots; i < k_slots + k_extra; ++i)
+            {
+                uint64_t v{};
+                unsigned long extra_fault{};
+                if (read_u64(orig + i, &v, &extra_fault) < 0) break; // the end of readable memory: nothing more to copy
+                g_table[i + 1] = reinterpret_cast<void*>(v);
+            }
             g_orig_keydown.store(reinterpret_cast<KeyDownFn>(slots[k_slot_keydown + 1]), std::memory_order_release);
             g_table[k_slot_keydown + 1] = reinterpret_cast<void*>(&hk_keydown);
             const int sw = swap_vptr(obj, orig, &g_table[1], &fault);
