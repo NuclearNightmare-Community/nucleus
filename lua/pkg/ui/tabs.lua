@@ -23,8 +23,16 @@
 -- registry, never in C.order, ids "#tab:<bar>:<tab>"): Left / Right move focus without selecting (no wrap), A, Enter or
 -- a click selects. With keys on and the bar in the window, LB/RB and Q/E select the previous / next enabled tab with wrap
 -- from any focus (also when nothing of the window holds focus), except while a core text box types. At most one keyed
--- bar per window; keys = true raises when the window has actions.lb or actions.rb. On a game screen the bar is
--- click-only.
+-- bar per window; keys = true raises when the window has actions.lb or actions.rb.
+-- On a game screen (createServer; the Spec Change Log entry of 2026-11-23): a keyed bar there takes LB/RB and Q/E too,
+-- from core's native input preprocessor (native/src/tabkeys.hpp: <Core>_TabKeysArm patches the CommonInput
+-- preprocessor's key handler to count first presses; <Core>_TabKeysCount reads the totals). While this Lua state has a
+-- keyed, visible bar on a game screen, a 33 ms game-thread loop arms it once (the local player's CommonInputSubsystem by
+-- a <Core>_Ref handle; tried again every 2 s while it fails, one WARN with the reason) and turns new presses into
+-- steps of the first such bar, with wrap (onSelect "keys"), only while its screen is open, no window of core is open
+-- anywhere, the game's Settings overlay (its key rebinding) is not open, and no text box (the game's EditableText or
+-- EditableTextBox, a core text box) holds keyboard focus; otherwise the presses are dropped. Without the native part
+-- the bar stays click-only. The loop stops when no such bar is left.
 --
 -- Dispatch: each dependent's Lua state post-hooks <Core>_OnTabClicked and <Core>_OnTabHover once, by full path, from
 -- the UI poll once a bar exists and the tab class is loaded (never inside a hook). The hooks ignore other mods' tabs
@@ -35,6 +43,7 @@ local H = require(BASE .. ".ui.hud")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
+local G = require(BASE .. ".ui.game") -- core story 55: the game screens a keyed bar can sit on
 local theme = require(BASE .. ".ui.theme")
 
 local T = {}
@@ -44,7 +53,8 @@ local DEBOUNCE_US = 250000
 local CREATE_KEYS = { id = true, place = true, tabs = true, selected = true, onSelect = true, keys = true }
 local TAB_KEYS = { id = true, label = true, badge = true, disabled = true }
 local S = { builds = 0, pending = 0, clicks = 0, hovers = 0, selects = 0, keySelects = 0, throws = 0, ignored = 0,
-    hooked = false, hookTries = 0 }
+    hooked = false, hookTries = 0,
+    gameKeys = 0, gameDropped = 0, gameArmed = false, gameArmTries = 0, gameDropWhy = nil } -- the game-screen keys
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function pre(fn) return C.UI .. ".tabs." .. fn end
@@ -437,7 +447,138 @@ local function ensureHooks()
 end
 T._ensureHooks = ensureHooks
 
--- The UI poll (never inside a hook): the hooks once, and a bar whose build waited for its class.
+-- ---------------------------------------------------------------- the game-screen keys (native preprocessor)
+
+local GK = { loop = nil, last = nil, nextArm = 0, warned = false }
+local ARM_FN, COUNT_FN = C.NAME .. "_TabKeysArm", C.NAME .. "_TabKeysCount"
+local GK_MS, ARM_RETRY_US = 33, 2000000
+
+-- The first keyed, visible bar of this state on a game screen (its host's name), or nil.
+local function keyedGame()
+    for _, el in ipairs(C.order) do
+        if el.kind == "tabs" and not el.removed and el.keys and el.visible and (not el.panel or el.panel.visible) then
+            local host = C.hostOf(el)
+            if C.gameScreen(host) then return el, host end
+        end
+    end
+    return nil
+end
+T._keyedGame = keyedGame
+
+-- Whether a text box holds keyboard focus now: the game's EditableText / EditableTextBox (the preset name) or the
+-- EditableText inside a core text box.
+local function anyTyping()
+    for _, cls in ipairs({ "EditableText", "EditableTextBox" }) do
+        for _, w in ipairs(FindAllOf(cls) or {}) do
+            if C.valid(w) then
+                local ok, yes = pcall(C.call0, w, "HasKeyboardFocus")
+                if ok and yes == true then return true end
+            end
+        end
+    end
+    return false
+end
+T._anyTyping = anyTyping
+
+-- Arms the native preprocessor on the local player's CommonInputSubsystem (screen: the live game screen, for its world).
+local function arm(screen)
+    local armFn = _G[ARM_FN]
+    if type(armFn) ~= "function" then return false, "the native part has no " .. ARM_FN end
+    S.gameArmTries = S.gameArmTries + 1
+    local ok, res, why = pcall(function()
+        local cls = StaticFindObject("/Script/CommonInput.CommonInputSubsystem")
+        if not C.valid(cls) then return nil, "CommonInputSubsystem is not loaded" end
+        local pc = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetPlayerController(screen:GetWorld(), 0)
+        if not C.valid(pc) then return nil, "no player controller" end
+        local sub = StaticFindObject("/Script/Engine.Default__SubsystemBlueprintLibrary"):GetLocalPlayerSubsystem(pc, cls)
+        if not C.valid(sub) then return nil, "no CommonInputSubsystem for the local player" end
+        local h = C.ref(sub)
+        local okA, a, b = pcall(armFn, h)
+        pcall(C.free, h)
+        if not okA then return nil, tostring(a) end
+        return a, b
+    end)
+    if not ok then return false, tostring(res) end
+    if res == "armed" or res == "already" then return true end
+    return false, tostring(why)
+end
+
+-- Why a press is dropped now (nil: it applies). host: the bar's game screen.
+local function dropWhy(host)
+    if not G._poll(host) then return "the " .. host .. " screen is not open" end
+    local okZ, z = pcall(function() return ModRef:GetSharedVariable(C.LOWER .. ".ui.screenOpenZ") end)
+    if okZ and type(z) == "string" and z:find("%d") then return "a window of " .. C.NAME .. " is open" end
+    local okS, s = pcall(G._poll, "settings")
+    if okS and s then return "the Settings overlay (key rebinding) is open" end
+    if anyTyping() then return "a text box is typing" end
+    return nil
+end
+
+-- One loop tick (33 ms, game thread, outside any hook).
+local function gkTick()
+    local el, host = keyedGame()
+    if not el then
+        local h = GK.loop
+        GK.loop, GK.last = nil, nil
+        if h then pcall(CancelDelayedAction, h) end
+        return
+    end
+    local countFn = _G[COUNT_FN]
+    if type(countFn) ~= "function" then return end
+    local okC, p, n, armed = pcall(countFn)
+    if not okC then C.warnOnce("tab keys count", "tab bars: %s failed: %s", COUNT_FN, firstLine(p)) return end
+    p, n = tonumber(p) or 0, tonumber(n) or 0
+    S.gameArmed = armed == "true"
+    if not S.gameArmed then
+        local now = C.micros and C.micros() or 0
+        if now >= GK.nextArm then
+            GK.nextArm = now + ARM_RETRY_US
+            local screen = G._poll(host)
+            if screen then
+                local okA, why = arm(screen)
+                if okA then
+                    S.gameArmed = true
+                    C.log.debug("ui tab bar '%s': LB/RB and Q/E on the %s screen armed", el.id, host)
+                elseif not GK.warned then
+                    GK.warned = true
+                    C.log.warn("tab bar '%s': LB/RB and Q/E on the %s screen are not available (%s); it stays click-only", el.id, host, tostring(why))
+                end
+            end
+        end
+    end
+    local last = GK.last
+    GK.last = { p = p, n = n }
+    if not last then return end
+    local dp, dn = p - last.p, n - last.n
+    if dp <= 0 and dn <= 0 then return end
+    local why = dropWhy(host)
+    if why then
+        S.gameDropped = S.gameDropped + math.max(dp, 0) + math.max(dn, 0)
+        S.gameDropWhy = why
+        return
+    end
+    for _ = 1, math.min(math.max(dp, 0), 8) do T.stepKeys(el, -1) end
+    for _ = 1, math.min(math.max(dn, 0), 8) do T.stepKeys(el, 1) end
+    S.gameKeys = S.gameKeys + math.max(dp, 0) + math.max(dn, 0)
+end
+T._gkTick = gkTick
+
+local function ensureGameKeys()
+    if GK.loop or not keyedGame() then return end
+    if type(_G[COUNT_FN]) ~= "function" then
+        C.warnOnce("tab keys native", "tab bars: %s's native part has no %s; a tab bar on a game screen stays click-only", C.NAME, COUNT_FN)
+        return
+    end
+    if type(LoopInGameThreadWithDelay) ~= "function" then return end
+    local ok, h = pcall(LoopInGameThreadWithDelay, GK_MS, function()
+        local okT, err = pcall(gkTick)
+        if not okT then C.warnOnce("tab keys tick", "tab bars: the game-screen key tick failed: %s", firstLine(err)) end
+    end)
+    if ok then GK.loop = h else C.warnOnce("tab keys loop", "tab bars: the game-screen key loop could not start: %s", firstLine(h)) end
+end
+T._ensureGameKeys = ensureGameKeys
+
+-- The UI poll (never inside a hook): the hooks once, a bar whose build waited for its class, the game-screen keys.
 H._host{ poll = function() end, reset = function() end, dispatch = function()
     if X._inHook() then return nil end
     local any = false
@@ -448,6 +589,10 @@ H._host{ poll = function() end, reset = function() end, dispatch = function()
         end
     end
     if any and not S.hooked then ensureHooks() end
+    if any then
+        local ok, err = pcall(ensureGameKeys)
+        if not ok then C.warnOnce("tab keys", "tab bars: starting the game-screen keys failed: %s", firstLine(err)) end
+    end
     return nil
 end }
 

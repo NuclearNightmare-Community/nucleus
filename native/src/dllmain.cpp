@@ -51,6 +51,7 @@
 #include "intercept.hpp"
 #include "objectives.hpp"
 #include "restart.hpp"
+#include "tabkeys.hpp"
 
 // QueryPerformanceCounter/Frequency (<Core>_ClockMicros). After the UE4SS headers, so their own Windows setup wins.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -334,6 +335,8 @@ class CoreNative : public CppUserModBase
                 lua.register_function(pause::g_fn_stage.c_str(), &pause::l_stage); // Mod Manager v2 story 11
                 lua.register_function(pause::g_fn_enable.c_str(), &pause::l_enable);
                 lua.register_function(pause::g_fn_status.c_str(), &pause::l_status);
+                lua.register_function(tabkeys::g_fn_arm.c_str(), &tabkeys::l_arm); // core story 55
+                lua.register_function(tabkeys::g_fn_count.c_str(), &tabkeys::l_count);
             }
             catch (const std::exception& e)
             {
@@ -374,6 +377,7 @@ class CoreNative : public CppUserModBase
                 Hook::UnregisterCallback(id);
             }
             const size_t intercepts = intercept::release_all();
+            tabkeys::disarm(); // core story 55: the CommonInput preprocessor gets its own vtable back
             // The catalog worker: its request in flight aborted, then joined (it runs this DLL's code).
             catalog_natives::shutdown();
             size_t handles{};

@@ -10,6 +10,11 @@
 --                  HINTDEV keyboard / gamepad (the glyph textures the hint widgets show, through debug.device),
 --                  HINTNOBACK, HINTBACK close (a real click on B BACK), DISMISS close, DISMISSCARD open,
 --                  DISMISSCOMMIT commit-before-close, NODISMISS open; shots pc-tabs, pc-hints-kb, pc-hints-pad.
+--                  Then the game-screen keys (the 2026-11-23 Spec Change Log entry): a keyed tab bar and a core text box
+--                  on createServer, a real click on START GAME, GAMEARM (the native preprocessor armed), GAMETABKEY 3 1 3
+--                  (real E E Q), GAMETABTYPE nochange (a real click into the text box, then Q), a real click on Back;
+--                  shot pc-game-tabs.
+--   offThread(P)   the two natives off the game thread (Arm refused; Count answers: it touches no UObject)
 -- Never keeps a UObject across steps: widgets are found again by their tags each time.
 return function(X)
     local PC = {}
@@ -76,6 +81,27 @@ return function(X)
             case(P .. "pc-dismiss-x", "screen.open{ dismiss = 'x' }", f(UI.screen.open, { id = "pcs", dismiss = "x" }), E.err(SO .. "dismiss must be 'outside' or nil, got 'x'"))
             case(P .. "pc-dismiss-close", "screen.open{ dismiss, close = false }", f(UI.screen.open, { id = "pcs", dismiss = "outside", close = false }), E.err(SO .. "dismiss = 'outside' needs close = true"))
             case(P .. "pc-open-unknown", "screen.open{ modal = true }", f(UI.screen.open, { id = "pcs", modal = true }), E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)"))
+            -- the game-screen key natives (core story 55's Spec Change Log entry)
+            local nA, nC = CORE .. "_TabKeysArm", CORE .. "_TabKeysCount"
+            local function A(...) return _G[nA](...) end
+            local function Cn(...) return _G[nC](...) end
+            case(P .. "pc-arm-none", nA .. "()", f(A), E.err(nA .. ": expected 1 argument (handle), got 0"))
+            case(P .. "pc-arm-two", nA .. "(1, 2)", f(A, 1, 2), E.err(nA .. ": expected 1 argument (handle), got 2"))
+            case(P .. "pc-arm-str", nA .. "(\"1\")", f(A, "1"), E.err(nA .. ": argument 1 (handle) must be an integer, got a string"))
+            case(P .. "pc-arm-float", nA .. "(1.5)", f(A, 1.5), E.err(nA .. ": argument 1 (handle) must be an integer, got a float"))
+            case(P .. "pc-arm-nil", nA .. "(nil)", f(A, nil), E.err(nA .. ": argument 1 (handle) must be an integer, got nil"))
+            case(P .. "pc-arm-0", nA .. "(0)", f(A, 0), E.err(nA .. ": handle 0 is out of range"))
+            case(P .. "pc-arm-2^53", nA .. "(2^53)", f(A, 1 << 53), E.err(nA .. ": handle 9007199254740992 is out of range"))
+            case(P .. "pc-arm-unknown", nA .. "(123456789)", f(A, 123456789), E.err(nA .. ": handle 123456789 is not a live object (unknown or freed)"))
+            case(P .. "pc-arm-notsub", nA .. "(<a handle of GameplayStatics' default object>)", function()
+                local h = core().ref(StaticFindObject("/Script/Engine.Default__GameplayStatics"))
+                local a, b = A(h)
+                core().free(h)
+                return a, b
+            end, E.ret("nil, \"not a CommonInputSubsystem\"", function(r) return r[1] == nil and r[2] == "not a CommonInputSubsystem" end))
+            case(P .. "pc-count-arg", nC .. "(1)", f(Cn, 1), E.err(nC .. ": expected 0 arguments, got 1"))
+            case(P .. "pc-count-ok", nC .. "()", f(Cn), E.ret("two counts, armed, seen", function(r)
+                return r.n == 4 and tonumber(r[1]) ~= nil and tonumber(r[2]) ~= nil and (r[3] == "true" or r[3] == "false") and tonumber(r[4]) ~= nil end))
             case(P .. "pc-has", "core.has(ui.screen.size, ui.screen.dismiss, ui.tabs, ui.hints, ui.device)", function()
                 local c = core()
                 return c.has("ui.screen.size") and c.has("ui.screen.dismiss") and c.has("ui.tabs") and c.has("ui.hints") and c.has("ui.device")
@@ -130,6 +156,13 @@ return function(X)
         end)
     end
 
+    -- The natives off the game thread (inside main.lua's LoopAsync block).
+    function PC.offThread(P)
+        local nA, nC = CORE .. "_TabKeysArm", CORE .. "_TabKeysCount"
+        case(P .. "off-pc-arm", nA .. "(1) [off thread]", function() return _G[nA](1) end, E.err(nA .. " refused: called off the game thread"))
+        case(P .. "off-pc-count", nC .. "() [off thread]", function() return _G[nC]() end, E.ret("four answers", function(r) return r.n == 4 end))
+    end
+
     -- ---------------------------------------------------------------- the menu scenario's steps
     local S = { sel = {}, order = {}, closed = {} }
     local function screenW(id)
@@ -141,7 +174,7 @@ return function(X)
     end
     local function tagged(id)
         local want = core().ui.text.tagOf(id)
-        for _, cls in ipairs({ "WBP_" .. CORE .. "Tab_C", "WBP_" .. CORE .. "Button_C", "WBP_" .. CORE .. "Panel_C" }) do
+        for _, cls in ipairs({ "WBP_" .. CORE .. "Tab_C", "WBP_" .. CORE .. "Button_C", "WBP_" .. CORE .. "Panel_C", "WBP_" .. CORE .. "Textbox_C" }) do
             for _, w in ipairs(FindAllOf(cls) or {}) do
                 if v(w) and try(function() return w.CoreTag:ToString() end) == want then return w end
             end
@@ -452,6 +485,72 @@ return function(X)
             local ss = mod("screen").stats()
             check(ss.dismissed >= 2, "PCSTATS dismissed %d, backdrop ignored %d", ss.dismissed, ss.backdropIgnored)
             return msAfter(0.8), 3
+        end)
+
+        -- The game-screen keys: a keyed tab bar on createServer (the native preprocessor), E E Q, then Q while typing.
+        local function liveOf(short)
+            for _, w in ipairs(FindAllOf(short) or {}) do
+                if v(w) and try(function() return w:IsInViewport() end) then return w end
+            end
+            return nil
+        end
+        step("pieces: game bar", function()
+            local ui = UI()
+            S.gsel = {}
+            S.gbar = ui.tabs.create{ id = "pcg.tabs", place = { host = "createServer", corner = "top-left" },
+                tabs = { { id = "one", label = "ONE" }, { id = "two", label = "TWO", disabled = true }, { id = "three", label = "THREE" } },
+                selected = "one", onSelect = function(id, how) S.gsel[#S.gsel + 1] = id .. ":" .. how end }
+            S.gtb = ui.textbox.create{ id = "pcg.tb", place = { host = "createServer", corner = "top-right" }, width = 240, hint = "TYPE HERE" }
+        end)
+        click("START GAME", function()
+            local b = try(function() return liveOf("MainMenu_C").UI_Button_Master end)
+            local r = b and absR(b)
+            if r then return centre(r) end
+        end)
+        step("pieces: createServer open", function()
+            return function() return core().ui.game.isOpen("createServer") end, 15, "createServer open"
+        end)
+        step("pieces: arm settle", function() return msAfter(1.5), 4 end)
+        step("pieces: armed", function()
+            local st = mod("tabs").stats()
+            check(st.gameArmed == true, "GAMEARM armed=%s (the CommonInput preprocessor carries core's key handler; tries %d)", tostring(st.gameArmed), st.gameArmTries)
+            S.gsel = {}
+        end)
+        key("E", "game E1")
+        key("E", "game E2")
+        key("Q", "game Q1")
+        step("pieces: game tabkey", function()
+            local got = {}
+            for _, s in ipairs(S.gsel) do got[#got + 1] = tostring(idx(s:match("^[^:]+"))) end
+            local _, _, _, seen = _G[CORE .. "_TabKeysCount"]()
+            check(table.concat(got, " ") == "3 1 3" and S.gsel[1] == "three:keys", "GAMETABKEY %s (real E E Q on createServer; the disabled tab skipped; %s presses seen by the preprocessor)",
+                table.concat(got, " "), tostring(seen))
+            S.gn0 = #S.gsel
+        end)
+        shot("pc-game-tabs")
+        click("the game text box", function()
+            local w = tagged("pcg.tb")
+            local r = w and absR(w)
+            if r then return centre(r) end
+        end)
+        key("Q", "game Q while typing")
+        step("pieces: game tabtype", function()
+            local st = mod("tabs").stats()
+            local txt = try(function() return core().ui.textbox.get(S.gtb) end)
+            check(#S.gsel == S.gn0 and core().ui.tabs.selected(S.gbar) == "three", "GAMETABTYPE %s (Q while the text box types: no switch; dropped because %s; the box holds '%s')",
+                (#S.gsel == S.gn0) and "nochange" or "changed", tostring(st.gameDropWhy), tostring(txt))
+        end)
+        click("createServer Back", function()
+            local s = liveOf("CreateServer_C")
+            local b = s and try(function() return s.Back end)
+            local r = b and absR(b)
+            if r then return centre(r) end
+        end)
+        step("pieces: game done", function()
+            pcall(core().ui.tabs.remove, S.gbar)
+            pcall(core().ui.textbox.remove, S.gtb)
+            check(not core().ui.game.isOpen("createServer"), "GAMEDONE createServer closed, the bar and the text box removed")
+            return msAfter(1.0), 3
         end)
     end
     return PC
