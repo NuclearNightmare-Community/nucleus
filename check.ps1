@@ -1324,6 +1324,15 @@ foreach ($p in 'menu1', 'match1') {
     }
 }
 $badInput += "\[$T\] OK CASE menu1\.gt-container "
+# CGS story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (test/SkelTest/Scripts/gamegrid.lua
+# GG.cases); the container-class case needs the create-server screen's class (menu1 only).
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'notable', 'unknown', 'rows0', 'rows9', 'rowsfrac', 'gapneg', 'gapbig', 'host', 'name', 'id', 'other-id', 'replace',
+                    'none-made', 'remove-forged', 'remove-nil', 'remove-two', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.gg-$id "
+    }
+}
+$badInput += "\[$T\] OK CASE menu1\.gg-container "
 # The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
 # native and image.status off the game thread. The image scenario runs the same group at menu1.

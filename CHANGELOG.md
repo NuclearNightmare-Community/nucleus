@@ -2,6 +2,37 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.39.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: a mod can lay a game screen's row of cards out as a grid (Custom Game Settings' enemy cards in two rows),
+with the D-pad moving along and between the rows.
+
+### Added
+
+- Custom Game Settings story 22: a game screen's HorizontalBox laid out as rows (feature `ui.game.grid`).
+  - `core.ui.game.grid`: `create{ id, host = "createServer", container = <a HorizontalBox's name>, rows = 1..8, gap = 0..32 (default 4) }`,
+    `remove(h)`. At every open, after the insert pass has attached this mod's elements placed in the box, core puts
+    the box's game children (in the game's order) and then those elements (in creation order) into `rows` rows of
+    `ceil(n / rows)` items inside one VerticalBox, the box's first child. This mod's elements sit in a frame the size
+    of the first game child (128 x 128 for an enemy card). Each row stops Left and Right at its ends (a navigation rule
+    on core's own row box); Up and Down are Slate's own. A pass that finds the grid as wanted (a reopen) changes
+    nothing. Core never writes a game child's `Visibility` or `IsEnabled`; the boxes are held by a weak handle per open.
+    With fewer than 2 items, a box of another class or a missing box, the box is left as it is (one WARN per
+    container). `remove` puts every game child back in the game's order with its slot values. One grid per container
+    per mod; the same id again replaces it (same handle). Errors read `nucleus.ui.game.grid.<fn>: `; a container that
+    isn't a HorizontalBox raises when the screen's class is loaded.
+  - Tests: `test/unit/game_grid_test.lua`; the `gg-*` bad-input cases (`test/SkelTest/Scripts/gamegrid.lua`). The live
+    proof is Custom Game Settings' `screen` scenario (VM).
+
+### Changed
+
+- The insert pass visits a box a manager owns (a game grid) even when none of the mod's elements is placed in it, and a
+  manager's stash is a list of widgets to scan (the game tab bar's stash, or a grid's rows and frames).
+- A button label may already hold a line break (`\n`, as before; nothing changed in its check), so a tile shows two
+  lines; no new feature name was needed.
+
 ## [Unreleased] - 0.38.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

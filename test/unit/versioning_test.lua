@@ -141,6 +141,7 @@ local want = {
     "ui.game", "ui.game.createServer",
     -- core story 60 (0.38.0): ui.game.tabs (a module) makes ui.game a namespace: its functions and ui.game.tabs by the
     -- rule; ui.game.keys hand-named
+    "ui.game.grid", -- CGS story 22 (0.39.0): a module, by the rule
     "ui.game.isOpen", "ui.game.keys", "ui.game.tabs", "ui.game.unwatch", "ui.game.watch",
     "ui.gap.compact",
     "ui.hints", -- core story 55: a module, by the rule
@@ -185,7 +186,14 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.38.0 feature list (story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.39.0 feature list (CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+-- CGS story 22: a 0.38.0 core's list answers false for ui.game.grid; this one true.
+do
+    local old = {}
+    for _, n in ipairs(want) do if n ~= "ui.game.grid" then old[#old + 1] = n end end
+    local o, d = F.set(old), F.set(declared)
+    ok(o["ui.game.grid"] == nil and d["ui.game.grid"] == true, "0.39.0: core.has('ui.game.grid') is true, a 0.38.0 core's false")
+end
 -- Core story 60: a 0.37.0 core's list answers false for its four names; this one true.
 do
     local new = { ["ui.game.tabs"] = true, ["ui.game.keys"] = true, ["ui.hints.game"] = true, ["fn.enemyTooltip.optionalStatus"] = true }
