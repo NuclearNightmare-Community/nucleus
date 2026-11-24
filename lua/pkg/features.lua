@@ -81,6 +81,10 @@ M.HAND = {
     -- core story 59 (0.37.0): row.create{ marker, onReset } with row.setMarker / row.marker, and tabs.create{ onReset }
     -- with tabs.reset (ui.row and ui.tabs are modules, so by hand); ui.notice (a module) is listed by the rule
     "ui.row.marker", "ui.tabs.reset",
+    -- core story 60 (0.38.0, CGS story 21): core.ui.game.tabs (a module inside ui.game, which is now a namespace: the
+    -- rule lists ui.game.tabs and ui.game's own functions), its LB/RB/Q/E and focus look on a game screen, a hint bar
+    -- in a game container (hints.create's place = { host, container, at }), and enemyTooltip without a STATUS line
+    "ui.game.keys", "ui.hints.game", "fn.enemyTooltip.optionalStatus",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -136,6 +140,10 @@ M.UI = {
     { "textbox.remove", "textbox", "remove" }, { "textbox.isShown", "textbox", "isShown" }, { "textbox.setTooltip", "textbox", "setTooltip" },
     -- core story 31 (core 0.13.0, UI-13): the game screens as hosts (createServer)
     { "game.watch", "game", "watch" }, { "game.unwatch", "game", "unwatch" }, { "game.isOpen", "game", "isOpen" },
+    -- core story 60 (core 0.38.0): a tab bar over a game screen's own rows
+    { "game.tabs.create", "game.tabs", "create" }, { "game.tabs.select", "game.tabs", "select" },
+    { "game.tabs.selected", "game.tabs", "selected" }, { "game.tabs.setBadge", "game.tabs", "setBadge" },
+    { "game.tabs.setKeys", "game.tabs", "setKeys" }, { "game.tabs.remove", "game.tabs", "remove" },
     -- core story 55 (core 0.36.0): tab bars, key-hint bars, the last-used device and its test override
     { "tabs.create", "tabs", "create" }, { "tabs.select", "tabs", "select" }, { "tabs.selected", "tabs", "selected" },
     { "tabs.setBadge", "tabs", "setBadge" }, { "tabs.setDisabled", "tabs", "setDisabled" }, { "tabs.setKeys", "tabs", "setKeys" },

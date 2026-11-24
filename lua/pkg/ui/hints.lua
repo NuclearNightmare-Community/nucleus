@@ -17,6 +17,14 @@
 -- Input Prompts in core's pak) are the ones of the last-used device (focus.lua F.device: "gamepad" or "keyboard"); when
 -- it changes every bar of this Lua state swaps them (an icon each, no size change) at once, else on the next UI tick.
 -- A bar's widgets go with the window's widget at a close and are built again at the next open.
+--
+-- Core story 60 (feature ui.hints.game): a hint bar in a game screen's container:
+--   create{ id, items, back = fn(handle), place = { host = <game screen>, container = <box name>, at = "end" } }
+-- The bar is an element of its own (a WBP_<Core>Panel, the kind "hintbar") put at the end of that game container by the
+-- insert pass at every open; its hints are built into the panel's HBox, the items left in order and B BACK at the far
+-- right. On a game screen back must be a function: a click on BACK calls back(handle) (through C.callDependent; a throw
+-- logs one WARN per bar). One hint bar per game screen. The glyphs follow the last-used device as in a window: read
+-- again on the screen's 500 ms tick (and on every key and click core sees).
 local BASE = (...):gsub("%.ui%.hints$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -24,6 +32,8 @@ local A = require(BASE .. ".ui.assets")
 local B = require(BASE .. ".ui.button")
 local F = require(BASE .. ".ui.focus")
 local St = require(BASE .. ".ui.strings")
+local P = require(BASE .. ".ui.place") -- core story 60: the game container intent
+local G = require(BASE .. ".ui.game")  -- core story 60: the game screen's tick
 local theme = require(BASE .. ".ui.theme")
 
 local HI = {}
@@ -44,6 +54,7 @@ function HI.init(callbacks) for k, v in pairs(callbacks) do cb[k] = v end end
 
 local bars = {}     -- id -> bar { id, recId, items, back, handle, built = { { ref, key, slot } }, backRef }
 local byWindow = {} -- window id -> bar
+local byGame = {}   -- core story 60: game screen host -> bar (bar.game = true, bar.el = its element)
 HI.handleOf = setmetatable({}, { __mode = "k" })
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -220,6 +231,85 @@ local function build(bar)
 end
 HI._build = build
 
+-- Core story 60: builds a game bar's hints into its panel widget w (its element's live widget): the items left, B BACK
+-- (calls bar.back) at the far right. Inside a hook the button class comes from the cache only (pending for the tick).
+local function buildGame(bar, w)
+    local okH, box = pcall(C.prop, w, "HBox")
+    if not (okH and C.valid(box)) then
+        C.warnOnce("hint game box", "hint bar '%s': its widget has no HBox (is %s's pak current?); key hints are not shown", bar.id, C.NAME)
+        return
+    end
+    local cls = X._classOf("button")
+    local owner = X._ownerFor(w)
+    if not (cls and owner) then bar.pending = true S.pending = S.pending + 1 return end
+    freeBuilt(bar)
+    C.count(); box:ClearChildren()
+    local device = F.device()
+    bar.device = device
+    bar.pendingGlyph = false
+    local h = bar.handle
+    for i, item in ipairs(bar.items) do
+        local names = HI._glyphNames(device, item.key)
+        local clickable = item.onClick ~= nil
+        for slot = 1, math.max(#names, 1) do
+            local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
+            local last = slot == math.max(#names, 1)
+            local pad = (i > 1 and slot == 1) and theme.hints.itemGap or (slot > 1 and 2 or 0)
+            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device)
+            if clickable then
+                local fn = item.onClick
+                bar.internal[tagId] = true
+                B._internal[tagId] = function()
+                    S.clicks = S.clicks + 1
+                    local ok, err = C.callDependent(fn, h)
+                    if not ok then
+                        S.throws = S.throws + 1
+                        if not bar.warnedClick then bar.warnedClick = true C.log.warn("hint bar '%s' onClick: %s", bar.id, firstLine(err)) end
+                    end
+                end
+            end
+        end
+    end
+    local tagId = "#hint:" .. bar.id .. ":back"
+    addHint(bar, w, box, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, theme.hints.itemGap, device)
+    local last = bar.built[#bar.built]
+    local bw = last and last.ref and C.deref(last.ref)
+    if bw then
+        pcall(function()
+            C.count(); bw.Slot:SetSize({ SizeRule = 1, Value = 1.0 }) -- Fill: BACK takes the rest of the row ...
+            C.count(); bw.Slot:SetHorizontalAlignment(3)              -- ... and sits at its right end
+        end)
+    end
+    bar.internal[tagId] = true
+    B._internal[tagId] = function()
+        if bar.removed then return end
+        S.backs = S.backs + 1
+        local ok, err = C.callDependent(bar.back, h)
+        if not ok then
+            S.throws = S.throws + 1
+            if not bar.warnedBack then bar.warnedBack = true C.log.warn("hint bar '%s' back: %s", bar.id, firstLine(err)) end
+        end
+    end
+    B._ensureHook()
+    pcall(function() C.count(); box:SetVisibility(C.VIS.SelfHitTestInvisible) end)
+    pcall(function() C.count(); w.Slot:SetPadding({ Left = 0, Top = theme.hints.gap, Right = 0, Bottom = 0 }) end)
+    bar.pending = false
+    S.builds = S.builds + 1
+end
+HI._buildGame = buildGame
+
+X.KIND.hintbar = {
+    pkg = C.PANEL_PKG, short = C.PANEL_SHORT, cls = C.PANEL_CLASS,
+    content = function(el, w)
+        local bar = el.hintBar
+        if not bar or bar.removed then return end
+        local ok, err = pcall(buildGame, bar, w)
+        if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
+    end,
+    style = function() end, -- the panel's own Background stays transparent (CoreGen's default)
+    removed = function(el) if el.hintBar then freeBuilt(el.hintBar) end end,
+}
+
 -- Swaps the glyphs of a built bar to device (no rebuild, no size change); a texture not cached yet waits for the tick.
 local function swap(bar, device, cachedOnly)
     bar.device = device
@@ -283,6 +373,27 @@ function HI.tick(rec)
         if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
     end
 end
+-- Core story 60: the game screen's 500 ms tick for its bar: a pending build, a pending glyph, the device read again.
+local gameTicking = {}
+local function gameTick(host)
+    local bar = byGame[host]
+    if not bar or bar.removed then return end
+    local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
+    if not w then return end
+    if bar.pending then
+        local ok, err = pcall(buildGame, bar, w)
+        if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
+        return
+    end
+    local dev = F.checkDevice() or F.device()
+    if bar.pendingGlyph or dev ~= bar.device then
+        for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
+        local ok, err = pcall(swap, bar, dev, false)
+        if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
+    end
+end
+HI._gameTick = gameTick
+
 -- Diagnostics and SkelTest: the glyph names a bar shows now, in order ({ "keyboard_q", ... }), and its device.
 function HI._shown(id)
     local bar = bars[id]
@@ -326,6 +437,57 @@ local function preload()
     for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
 end
 
+-- Core story 60: create's game-container branch (place = { host, container, at }); opts and id checked by create.
+local GAME_PLACE = { host = true, container = true, at = true }
+function HI._createGame(opts, id, p)
+    local pl = opts.place
+    for k in pairs(pl) do
+        if not GAME_PLACE[k] then C.fail("%s: place.%s is not allowed in a game container (valid: at, container, host)", p, tostring(k)) end
+    end
+    if not C.gameScreen(pl.host) then C.fail("%s: place.host must be a game screen (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(pl.host)) end
+    if pl.at ~= nil and pl.at ~= "end" then C.fail("%s: place.at must be 'end', got %s", p, C.describe(pl.at)) end
+    local place = P.validate({ host = pl.host, container = pl.container, at = "end" })
+    local items = HI._validItems(opts.items, p)
+    if type(opts.back) ~= "function" then C.fail("%s: back must be a function on a game screen (a click on BACK calls it), got %s", p, C.describe(opts.back)) end
+    local host = place.host
+    local cur = byGame[host]
+    if cur and cur.id ~= id then C.fail("%s: the %s screen already has hint bar '%s' (one per screen)", p, host, cur.id) end
+    local bar = bars[id]
+    if bar and not bar.game then C.fail("%s: id '%s' is already the hint bar of window '%s'", p, id, bar.recId) end
+    local el = X._existing(id, "hintbar", "hints.create")
+    if el and (el.place.host ~= host or el.place.container ~= place.container) then
+        C.fail("%s: id '%s' is already the hint bar of %s's '%s'", p, id, el.place.host, tostring(el.place.container))
+    end
+    A.ensureLoadMapHook()
+    preload()
+    listen()
+    if bar then
+        bar.items, bar.back = items, opts.back
+        local w = bar.el and X._liveWidget(bar.el)
+        if w then pcall(buildGame, bar, w) end
+        return bar.handle
+    end
+    bar = { id = id, game = true, host = host, items = items, back = opts.back, built = {}, internal = {} }
+    bar.handle = newHandle(id)
+    bars[id], byGame[host] = bar, bar
+    HI.handleOf[bar.handle] = bar
+    local okN, made = pcall(X._new, "hintbar", id, { hintBar = bar }, place)
+    if not okN then
+        bars[id], byGame[host] = nil, nil
+        HI.handleOf[bar.handle] = nil
+        error(made, 0)
+    end
+    bar.el = made
+    if not gameTicking[host] then
+        gameTicking[host] = true
+        G._ticker(host, function()
+            local ok, err = pcall(gameTick, host)
+            if not ok then C.warnOnce("hint game tick", "hint bar on %s: its tick failed: %s", host, firstLine(err)) end
+        end)
+    end
+    return bar.handle
+end
+
 function HI.create(opts, ...)
     C.enter("hints.create")
     local p = pre("create")
@@ -336,9 +498,10 @@ function HI.create(opts, ...)
     end
     local id = X._validId(opts.id, "hints.create")
     local pl = opts.place
+    if type(pl) == "table" and pl.container ~= nil and pl.screen == nil then return HI._createGame(opts, id, p) end
     local winOk = type(pl) == "table" and pl.screen ~= nil
     if winOk then for k in pairs(pl) do if k ~= "screen" then winOk = false end end end
-    if not winOk then C.fail("%s: hints need a window (place = { screen = <window> })", p) end
+    if not winOk then C.fail("%s: hints need a window (place = { screen = <window> }) or a game container (place = { host = <game screen>, container = <name>, at = 'end' })", p) end
     local rec = type(pl.screen) == "table" and C.windowOf[pl.screen] or nil
     if not rec then C.fail("%s: place.screen is not a window handle (use the handle that screen.open returned)", p) end
     local items = HI._validItems(opts.items, p)
@@ -350,6 +513,7 @@ function HI.create(opts, ...)
     local cur = byWindow[rec.id]
     if cur and cur.id ~= id then C.fail("%s: window '%s' already has hint bar '%s' (one per window)", p, rec.id, cur.id) end
     local bar = bars[id]
+    if bar and bar.game then C.fail("%s: id '%s' is already the hint bar of the %s screen", p, id, bar.host) end
     if bar and bar.recId ~= rec.id then C.fail("%s: id '%s' is already the hint bar of window '%s'", p, id, bar.recId) end
     A.ensureLoadMapHook()
     preload()
@@ -373,6 +537,14 @@ function HI.set(h, ...)
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s: expected 2 arguments (handle, items), got %d", pre("set"), n) end
     bar.items = HI._validItems((...), pre("set"))
+    if bar.game then
+        local w = bar.el and X._liveWidget(bar.el)
+        if w then
+            local ok, err = pcall(buildGame, bar, w)
+            if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
+        end
+        return
+    end
     changed(bar)
 end
 
@@ -382,6 +554,14 @@ function HI.remove(h, ...)
     if n ~= 1 then C.fail("%s: expected 1 argument (handle), got %d", pre("remove"), n) end
     if type(h) == "table" and HI.handleOf[h] and HI.handleOf[h].removed then return end -- idempotent
     local bar = barOf(h, "remove")
+    if bar.game then
+        freeBuilt(bar)
+        bar.removed = true
+        bars[bar.id] = nil
+        if byGame[bar.host] == bar then byGame[bar.host] = nil end
+        if bar.el and not bar.el.removed then X._remove(bar.el) end
+        return
+    end
     local rec = C.windows[bar.recId]
     local w = rec and rec.open and cb.windowWidget and cb.windowWidget(rec) or nil
     freeBuilt(bar)
@@ -404,5 +584,5 @@ function HI.stats()
     return out
 end
 HI._S, HI._bars, HI._byWindow = S, bars, byWindow
-function HI._reset() for k in pairs(bars) do bars[k] = nil end for k in pairs(byWindow) do byWindow[k] = nil end end -- unit tests
+function HI._reset() for k in pairs(bars) do bars[k] = nil end for k in pairs(byWindow) do byWindow[k] = nil end for k in pairs(byGame) do byGame[k] = nil end end -- unit tests
 return HI

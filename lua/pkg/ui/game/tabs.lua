@@ -1,0 +1,645 @@
+-- Core story 60 (Custom Game Settings story 21, feature ui.game.tabs): a tab bar over a game screen's own rows. Exposed
+-- as core.ui.game.tabs:
+--   create{ id, host, container, tabs, groups, fallback, selected, onSelect, keys } -> handle
+--   select(handle, id)          the selection (no onSelect); the box shows that tab now when the screen is open
+--   selected(handle) -> id
+--   setBadge(handle, id, text|nil)
+--   setKeys(handle, bool)       LB/RB and Q/E on or off (a dependent's own key capture)
+--   remove(handle)              the bar goes and every game row is back in the box in the game's order
+--
+-- host is a game screen ("createServer"); container names a VerticalBox of it (by widget name; a container that is
+-- another class raises when the screen's class is loaded, else it is checked at the open, one WARN). tabs are 1 to 8
+-- { id, label } with core 55's rules (ui/tabs.lua). groups[tabId] is an ordered list: each entry a game child's widget
+-- name (a string) or the handle of one of this mod's elements placed in that container; groups.none lists the game
+-- children kept out of every tab. An entry is listed once over all groups. fallback (default: the first tab) is the tab
+-- that shows a game child named in no group (at its end, one WARN per name per Lua state) and an element of the
+-- container in no group. selected is the tab shown at every open; onSelect(id, how) runs after a switch the player made
+-- ("click", "keys"), through C.callDependent.
+--
+-- Core places the bar (a core 55 tab bar, its own element) first in the container. At every open and every switch the
+-- box holds the bar and the selected tab's entries in list order, and nothing else: every other game child and element
+-- of the box waits in a collapsed VerticalBox core adds to the screen's root canvas (the stash), so each stays alive
+-- and the game's own handlers keep working on it. Core never writes a game row's Visibility or IsEnabled: rows the game
+-- collapses itself (Overlay_23, Overlay_12 on Nightmare) stay as the game sets them. A game child keeps the slot values
+-- it had in the box at the open (padding, size, alignment), and its pickers (MultipleSelectBox_C) their selected index
+-- across every move (read before, set again after; no broadcast). The scroll box around the container goes back to the
+-- top at every switch. A switch reads only weak handles (the screen, the box, the stash): no StaticFindObject.
+--
+-- Keys (ui/tabs.lua, the native preprocessor): with keys on, LB/RB and Q/E select the previous / next tab with wrap from
+-- any focus on the screen, never while a text box types, a core window is open, the bar is not drawn (its panel
+-- closed: CONFIGURE) or setKeys(h, false). The bar's tabs are Slate buttons: Up from the first row reaches them, Left
+-- and Right move focus, A, Enter or a click selects; the focus look follows Slate's keyboard focus (polled with the
+-- keys, every 33 ms). A key switch that takes the focused row out of the box puts focus on the selected tab.
+local BASE = (...):gsub("%.ui%.game%.tabs$", "")
+local C = require(BASE .. ".ui.common")
+local X = require(BASE .. ".ui.text")
+local P = require(BASE .. ".ui.place")
+local T = require(BASE .. ".ui.tabs")
+local G = require(BASE .. ".ui.game")
+
+local GT = {}
+local CREATE_KEYS = { id = true, host = true, container = true, tabs = true, groups = true, fallback = true, selected = true,
+    onSelect = true, keys = true }
+local KEY_LIST = "container, fallback, groups, host, id, keys, onSelect, selected, tabs"
+local GROUP_MAX = 64
+local NAME_MAX = 64
+
+local recs = {}     -- id -> rec
+local byBox = {}    -- host .. "|" .. container -> rec
+GT.handleOf = setmetatable({}, { __mode = "k" })
+local warnedName = {} -- "host|container|name" -> true: one WARN per name per Lua state
+local stashSeq = 0
+local S = { arranges = 0, rebuilds = 0, moved = 0, switches = 0, stashes = 0, unknown = 0, focusRescues = 0 }
+
+local function pre(fn) return C.UI .. ".game.tabs." .. fn end
+-- A core 55 tabs error, with this module's prefix (core.ui.tabs.<fn>: -> core.ui.game.tabs.<fn>:).
+function GT._rename(err, fn)
+    local e = tostring(err)
+    local from = C.UI .. ".tabs." .. fn .. ":"
+    local i = e:find(from, 1, true)
+    if i then e = e:sub(1, i - 1) .. pre(fn) .. ":" .. e:sub(i + #from) end
+    return e
+end
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+
+-- ---------------------------------------------------------------- validation (pure)
+
+local function widgetName(v, what, p)
+    if type(v) ~= "string" or v == "" or #v > NAME_MAX or not v:match("^[A-Za-z_][A-Za-z0-9_]*$") then
+        C.fail("%s: %s must be a game widget's name (letters, digits and _, 1 to %d, not starting with a digit), got %s", p, what, NAME_MAX, C.describe(v))
+    end
+    return v
+end
+
+-- groups -> { [tabId|"none"] = { { name = <string> } | { el = <element> }, ... } }, validated. tabs: the validated
+-- tabs; host, container: where elements must sit. Raises "<p>: ..." naming the key.
+function GT._validGroups(v, tabs, host, container, p)
+    if type(v) ~= "table" then C.fail("%s: groups must be a table { [tab id] = { entries }, none = { entries } }, got %s", p, C.describe(v)) end
+    local ids, idList = {}, {}
+    for _, t in ipairs(tabs) do ids[t.id] = true idList[#idList + 1] = t.id end
+    idList[#idList + 1] = "none"
+    local keys = {}
+    for k in pairs(v) do
+        if type(k) ~= "string" or not (ids[k] or k == "none") then
+            C.fail("%s: groups has an unknown key %s (valid: %s)", p, C.describe(k), table.concat(idList, ", "))
+        end
+        keys[#keys + 1] = k
+    end
+    table.sort(keys) -- a stable order for the duplicate check's message
+    local out, seen = {}, {}
+    for _, k in ipairs(keys) do
+        local list = v[k]
+        local what = "groups." .. k
+        if type(list) ~= "table" then C.fail("%s: %s must be a list of entries (widget names or element handles), got %s", p, what, C.describe(list)) end
+        if C.handleOf[list] or C.removedHandle[list] then C.fail("%s: %s must be a list of entries, got an element handle (wrap it in { })", p, what) end
+        local n = 0
+        for i in pairs(list) do
+            if math.type(i) ~= "integer" or i < 1 then C.fail("%s: %s must be a list (keys 1 to n), got key %s", p, what, C.describe(i)) end
+            n = n + 1
+        end
+        for i = 1, n do if list[i] == nil then C.fail("%s: %s must be a sequence (keys 1 to %d without gaps), %s[%d] is missing", p, what, n, what, i) end end
+        if n > GROUP_MAX then C.fail("%s: %s has %d entries, at most %d", p, what, n, GROUP_MAX) end
+        local entries = {}
+        for i = 1, n do
+            local e = list[i]
+            local ew = what .. "[" .. i .. "]"
+            if type(e) == "string" then
+                widgetName(e, ew, p)
+                if seen[e] then C.fail("%s: %s '%s' is listed twice (also in %s)", p, ew, e, seen[e]) end
+                seen[e] = ew
+                entries[i] = { name = e }
+            elseif type(e) == "table" then
+                if C.removedHandle[e] then C.fail("%s: %s is the handle of a removed element ('%s')", p, ew, tostring(C.removedHandle[e])) end
+                local el = C.handleOf[e]
+                if not el then C.fail("%s: %s is neither a game widget's name nor an element handle of this mod", p, ew) end
+                if el.panel or el.place.host ~= host or el.place.container ~= container then
+                    C.fail("%s: %s: element '%s' is not placed in %s's '%s' (place it with { host = '%s', container = '%s', ... })", p, ew, el.id, host, container, host, container)
+                end
+                if k == "none" then C.fail("%s: %s: groups.none takes game widget names only (remove element '%s' instead)", p, ew, el.id) end
+                local key = "#el:" .. el.id
+                if seen[key] then C.fail("%s: %s: element '%s' is listed twice (also in %s)", p, ew, el.id, seen[key]) end
+                seen[key] = ew
+                entries[i] = { el = el }
+            else
+                C.fail("%s: %s must be a game widget's name or an element handle, got %s", p, ew, C.describe(e))
+            end
+        end
+        out[k] = entries
+    end
+    for _, t in ipairs(tabs) do out[t.id] = out[t.id] or {} end
+    out.none = out.none or {}
+    return out
+end
+
+-- The container's class from the screen class's widget tree template, when that class is loaded: "VerticalBox", another
+-- class name, false (not a widget of the screen), or nil (can't tell now). One StaticFindObject (create only).
+local function templateClass(host, container)
+    local spec = C.GAME_SCREENS[host]
+    if not spec then return nil end
+    local cls = C.found(spec.class)
+    if not cls then return nil end
+    local okT, w = pcall(StaticFindObject, spec.class .. ":WidgetTree." .. container)
+    if not (okT and C.valid(w)) then return false end
+    local okN, n = pcall(function() return w:GetClass():GetFName():ToString() end)
+    return okN and n or nil
+end
+GT._templateClass = templateClass
+
+-- The entries a tab shows, extras included: its group's, then (the fallback tab) the unknown game children and the
+-- elements of the container in no group. rec.extraNames / rec.extraEls come from the last arrange.
+function GT._entriesOf(rec, tabId)
+    local out = {}
+    for _, e in ipairs(rec.groups[tabId] or {}) do out[#out + 1] = e end
+    if tabId == rec.fallback then
+        for _, n in ipairs(rec.extraNames or {}) do out[#out + 1] = { name = n } end
+        for _, el in ipairs(rec.extraEls or {}) do out[#out + 1] = { el = el } end
+    end
+    return out
+end
+
+-- The pure plan of an arrange: what the box should hold (keys, in order) given the box's game children and
+-- elements now (names: game widget names in box and stash; els: this mod's elements of the container, not the bar).
+-- Returns want (list of keys: "bar", "g:<name>", "e:<id>"), unknown (game names in no group or none), loose (elements
+-- in no group). Pure: the unit tests drive it.
+function GT._plan(rec, names, els, selectedId)
+    local known = {}
+    for k, list in pairs(rec.groups) do
+        for _, e in ipairs(list) do
+            if e.name then known["g:" .. e.name] = k else known["e:" .. e.el.id] = k end
+        end
+    end
+    local unknown, loose = {}, {}
+    for _, n in ipairs(names) do if not known["g:" .. n] then unknown[#unknown + 1] = n end end
+    for _, el in ipairs(els) do if not known["e:" .. el.id] then loose[#loose + 1] = el end end
+    local present = {}
+    for _, n in ipairs(names) do present["g:" .. n] = true end
+    for _, el in ipairs(els) do present["e:" .. el.id] = true end
+    local want = { "bar" }
+    local function add(e)
+        local key = e.name and ("g:" .. e.name) or ("e:" .. e.el.id)
+        if present[key] then want[#want + 1] = key end
+    end
+    for _, e in ipairs(rec.groups[selectedId] or {}) do add(e) end
+    if selectedId == rec.fallback then
+        for _, n in ipairs(unknown) do add({ name = n }) end
+        for _, el in ipairs(loose) do add({ el = el }) end
+    end
+    return want, unknown, loose
+end
+
+-- ---------------------------------------------------------------- the box (game thread)
+
+local function nameOf(w)
+    local ok, n = pcall(function() return w:GetFName():ToString() end)
+    return ok and type(n) == "string" and n or nil
+end
+local function classNameOf(w)
+    local ok, n = pcall(function() return w:GetClass():GetFName():ToString() end)
+    return ok and type(n) == "string" and n or nil
+end
+local function children(w)
+    local out = {}
+    if not w then return out end
+    local okN, n = pcall(function() return w:GetChildrenCount() end)
+    for i = 0, (okN and tonumber(n) or 0) - 1 do
+        local okC, c = pcall(function() return w:GetChildAt(i) end)
+        if okC and C.valid(c) then out[#out + 1] = c end
+    end
+    return out
+end
+
+-- The stash of rec on the open screen s: a collapsed VerticalBox on the screen's root canvas (made once per open).
+local function stashOf(rec, s)
+    if rec.stashRef then
+        local okD, w = pcall(C.deref, rec.stashRef)
+        if okD and w then return w end
+        pcall(C.free, rec.stashRef)
+        rec.stashRef = nil
+    end
+    local canvas = G._canvasOf(rec.host, s)
+    if not canvas then return nil end
+    local cls = C.found("/Script/UMG.VerticalBox")
+    if not cls then return nil end
+    stashSeq = stashSeq + 1
+    C.count()
+    local st = StaticConstructObject(cls, s.WidgetTree, FName(C.NAME .. "TabStash_" .. stashSeq))
+    if not C.valid(st) then return nil end
+    C.count(); st:SetVisibility(C.VIS.Collapsed) -- before it joins: never drawn, never hit
+    C.count(); canvas:AddChildToCanvas(st)
+    rec.stashRef = C.ref(st)
+    S.stashes = S.stashes + 1
+    return st
+end
+GT._stashOf = stashOf
+
+-- The stash widget of rec if it exists on the open screen (no creation), or nil. text.lua's insert pass scans it.
+function GT._stashIfAny(rec)
+    if not rec.stashRef then return nil end
+    local okD, w = pcall(C.deref, rec.stashRef)
+    return okD and w or nil
+end
+
+-- Whether w or a descendant holds keyboard focus.
+local function focusedIn(w)
+    local ok, yes = pcall(function() return w:HasFocusedDescendants() or w:HasKeyboardFocus() end)
+    return ok and yes == true
+end
+
+-- Puts the box in rec's wanted order for its selected tab (s: the open screen, box: the container; valid only in this
+-- call). scrollTop: the scroll box goes back to its start. Returns whether anything moved.
+local function arrange(rec, s, box, scrollTop)
+    if rec.removed then return false end
+    local sp = C.pathOf(s)
+    if rec.screenPath ~= sp then
+        -- A new open: the selection starts at `selected`, slots and the game's order are read again.
+        rec.screenPath, rec.slots, rec.orig = sp, {}, nil
+        if rec.stashRef then pcall(C.free, rec.stashRef) rec.stashRef = nil end
+        if rec.bar and not rec.bar.removed and rec.bar.selected ~= rec.initial then T._choose(rec.bar, rec.initial, "api", false) end
+        scrollTop = true
+    end
+    local cls = classNameOf(box)
+    if cls ~= "VerticalBox" then
+        C.warnOnce("game tabs class " .. rec.id, "game tabs '%s': %s's '%s' is a %s, not a VerticalBox; its rows are not put in tabs", rec.id, rec.host, rec.container, tostring(cls))
+        return false
+    end
+    local stash = stashOf(rec, s)
+    if not stash then
+        C.warnOnce("game tabs stash " .. rec.id, "game tabs '%s': the stash for the rows out of view could not be made; the rows stay as the game has them", rec.id)
+        return false
+    end
+    S.arranges = S.arranges + 1
+    local barW = rec.bar and not rec.bar.removed and X._liveWidget(rec.bar) or nil
+    if not barW then return false end
+    local cur = children(box)
+    local inStash = children(stash)
+    -- Game children (no core tag) by name; this mod's elements of the container by id; other widgets (another mod's)
+    -- stay where they are and follow at the end of every tab.
+    local game, names, mine, others = {}, {}, {}, {}
+    local barAddr = barW:GetAddress()
+    local function sort(c, where)
+        local a = c:GetAddress()
+        if a == barAddr then return end
+        local tag = X._coreTagOf(c)
+        if tag then
+            local el = X._elOfTag(tag)
+            if el and not el.removed and not el.panel and el.place.host == rec.host and el.place.container == rec.container then
+                mine[el.id] = { el = el, w = c, where = where }
+            elseif where == "box" then
+                others[#others + 1] = c
+            end
+            return
+        end
+        local n = nameOf(c)
+        if n and not game[n] then game[n] = { w = c, where = where } names[#names + 1] = n end
+    end
+    for _, c in ipairs(cur) do sort(c, "box") end
+    for _, c in ipairs(inStash) do sort(c, "stash") end
+    if not rec.orig then
+        rec.orig = {}
+        for _, c in ipairs(cur) do
+            local n = (not X._coreTagOf(c)) and nameOf(c) or nil
+            if n then rec.orig[#rec.orig + 1] = n end
+        end
+    end
+    for _, n in ipairs(names) do
+        local g = game[n]
+        if g.where == "box" and not rec.slots[n] then rec.slots[n] = X._saveSlot(g.w) end
+    end
+    local els = {}
+    for _, e in pairs(mine) do els[#els + 1] = e.el end
+    table.sort(els, function(a, b) return a.seq < b.seq end)
+    -- Also the elements of the container that are attached somewhere else (a fresh widget not yet in either box).
+    for _, el in ipairs(C.order) do
+        if not el.removed and el ~= rec.bar and not el.panel and el.place.host == rec.host and el.place.container == rec.container and not mine[el.id] then
+            local w = X._liveWidget(el)
+            if w then mine[el.id] = { el = el, w = w, where = "loose" } els[#els + 1] = el end
+        end
+    end
+    local want, unknown, loose = GT._plan(rec, names, els, rec.bar.selected)
+    rec.extraNames, rec.extraEls = unknown, loose
+    for _, n in ipairs(unknown) do
+        local k = rec.host .. "|" .. rec.container .. "|" .. n
+        if not warnedName[k] then
+            warnedName[k] = true
+            S.unknown = S.unknown + 1
+            C.log.warn("game tabs '%s': %s's '%s' has a child '%s' in no group; it shows at the end of tab '%s'", rec.id, rec.host, rec.container, n, rec.fallback)
+        end
+    end
+    local ws = {}
+    for _, key in ipairs(want) do
+        if key == "bar" then ws[#ws + 1] = { w = barW, key = key }
+        elseif key:sub(1, 2) == "g:" then ws[#ws + 1] = { w = game[key:sub(3)].w, key = key, name = key:sub(3) }
+        else local m = mine[key:sub(3)] ws[#ws + 1] = { w = m.w, key = key, el = m.el } end
+    end
+    for _, c in ipairs(others) do ws[#ws + 1] = { w = c, key = "o" } end
+    -- This mod's fresh widgets of the container that are in neither box and not wanted: into the stash (held there,
+    -- so they live until their tab shows).
+    do
+        local wantedNow = {}
+        for _, e in ipairs(ws) do wantedNow[e.w:GetAddress()] = true end
+        for _, m in pairs(mine) do
+            if m.where == "loose" and not wantedNow[m.w:GetAddress()] then
+                local okL = pcall(function() C.count(); stash:AddChild(m.w) end)
+                if okL then S.moved = S.moved + 1 end
+            end
+        end
+    end
+    local k = 1
+    while k <= #cur and k <= #ws and cur[k]:GetAddress() == ws[k].w:GetAddress() do k = k + 1 end
+    local moved = false
+    if k <= #ws or k <= #cur then
+        moved = true
+        S.rebuilds = S.rebuilds + 1
+        local wanted = {}
+        for _, e in ipairs(ws) do wanted[e.w:GetAddress()] = true end
+        local hadFocus = false
+        -- Pickers of everything that will be added back, read before any move.
+        local picks = {}
+        for i = k, #ws do picks[i] = X._pickersOf(ws[i].w) end
+        for i = k, #cur do
+            local c = cur[i]
+            if not wanted[c:GetAddress()] and focusedIn(c) then hadFocus = true end
+            local pk = (not wanted[c:GetAddress()]) and X._pickersOf(c) or nil
+            local ok, err = pcall(function() C.count(); box:RemoveChild(c) end)
+            if not ok then C.warnOnce("game tabs remove " .. rec.id, "game tabs '%s': taking a row out of '%s' failed: %s", rec.id, rec.container, firstLine(err)) end
+            if ok and not wanted[c:GetAddress()] then
+                local okA, errA = pcall(function() C.count(); stash:AddChild(c) end)
+                if okA then
+                    S.moved = S.moved + 1
+                    if pk and #pk > 0 then X._restorePickers(pk, rec.container) end
+                else
+                    C.warnOnce("game tabs stash add " .. rec.id, "game tabs '%s': putting a row aside failed: %s", rec.id, firstLine(errA))
+                end
+            end
+        end
+        local stashAddr = stash:GetAddress()
+        for i = k, #ws do
+            local e = ws[i]
+            local c = e.w
+            local okP, par = pcall(function() return c:GetParent() end)
+            if okP and C.valid(par) and par:GetAddress() == stashAddr then pcall(function() C.count(); stash:RemoveChild(c) end) end
+            local ok, err = pcall(function() C.count(); box:AddChild(c) end)
+            if ok then
+                if e.name and rec.slots[e.name] then X._restoreSlot(c, rec.slots[e.name], rec.container) end
+                if e.key == "bar" then pcall(function() C.count(); c.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 8 }) end) end
+                if picks[i] and #picks[i] > 0 then X._restorePickers(picks[i], rec.container) end
+            else
+                C.warnOnce("game tabs add " .. rec.id, "game tabs '%s': putting a row into '%s' failed: %s", rec.id, rec.container, firstLine(err))
+            end
+        end
+        if hadFocus then
+            -- The focused row left the box: focus goes to the selected tab (so the D-pad and Accept keep working).
+            local it = T.itemOf(rec.bar, rec.bar.selected)
+            local tw = it and it.ref and C.deref(it.ref)
+            if tw then
+                pcall(function() C.count(); tw.Btn:SetKeyboardFocus() end)
+                S.focusRescues = S.focusRescues + 1
+            end
+        end
+    end
+    -- This mod's elements in the box: their like slots and visibility, as the insert pass does.
+    for _, e in ipairs(ws) do
+        if e.el then X._afterInsert(e.el, e.w, s) end
+    end
+    if scrollTop then
+        local okP, par = pcall(function() return box:GetParent() end)
+        if okP and C.valid(par) and classNameOf(par) == "ScrollBox" then pcall(function() C.count(); par:ScrollToStart() end) end
+    end
+    return moved
+end
+GT._arrange = arrange
+
+-- text.lua's insert pass for a managed container (s, box: valid only in this call).
+local function manager(rec)
+    return {
+        stash = function() return GT._stashIfAny(rec) end,
+        arrange = function(s, box)
+            local ok, res = pcall(arrange, rec, s, box, false)
+            if not ok then C.warnOnce("game tabs arrange " .. rec.id, "game tabs '%s': arranging '%s' failed: %s", rec.id, rec.container, firstLine(res)) end
+        end,
+    }
+end
+
+-- The switch after a selection (a click, the keys, select): the live screen's box arranged now.
+local function switchNow(rec)
+    if rec.removed then return end
+    local s = G._poll(rec.host)
+    if not s then return end
+    local box = X._gameBox(rec.host, s, rec.container)
+    if not box then return end
+    S.switches = S.switches + 1
+    arrange(rec, s, box, true)
+end
+GT._switchNow = switchNow
+
+-- ---------------------------------------------------------------- public
+
+local function newHandle(id)
+    return setmetatable({}, {
+        __index = { id = id },
+        __newindex = function() error(C.UI .. ".game.tabs: handles are read-only", 2) end,
+        __metatable = "game tab bar handle",
+        __tostring = function() return "game tab bar '" .. id .. "'" end,
+    })
+end
+
+local function recOf(h, fn)
+    if type(h) ~= "table" then C.fail("%s: expected a game tab bar handle, got %s", pre(fn), C.describe(h)) end
+    local rec = GT.handleOf[h]
+    if not rec then C.fail("%s: not a game tab bar handle (use the handle that game.tabs.create returned)", pre(fn)) end
+    if rec.removed then C.fail("%s: game tab bar '%s' was removed", pre(fn), rec.id) end
+    return rec
+end
+
+local function argc(fn, want, n, what)
+    if n ~= want then C.fail("%s: expected %d argument%s (%s), got %d", pre(fn), want, want == 1 and "" or "s", what, n) end
+end
+
+local function onSelectOf(rec)
+    return function(id, how)
+        local ok, err = pcall(switchNow, rec)
+        if not ok then C.warnOnce("game tabs switch " .. rec.id, "game tabs '%s': switching to '%s' failed: %s", rec.id, tostring(id), firstLine(err)) end
+        if type(rec.onSelect) == "function" then
+            local okD, errD = C.callDependent(rec.onSelect, id, how)
+            if not okD and not rec.warnedSelect then
+                rec.warnedSelect = true
+                C.log.warn("game tab bar '%s' onSelect: %s", rec.id, firstLine(errD))
+            end
+        end
+    end
+end
+
+function GT.create(opts, ...)
+    C.enter("game.tabs.create")
+    local p = pre("create")
+    if type(opts) ~= "table" then C.fail("%s: expected a table { %s }, got %s", p, KEY_LIST, C.describe(opts)) end
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
+    for k in pairs(opts) do
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: %s)", p, C.describe(k), KEY_LIST) end
+    end
+    local id = X._validId(opts.id, "game.tabs.create")
+    local host = opts.host
+    if not C.gameScreen(host) then C.fail("%s: host must be a game screen (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(host)) end
+    local container = widgetName(opts.container, "container", p)
+    local tabs = T._validTabs(opts.tabs, p)
+    local groups = GT._validGroups(opts.groups, tabs, host, container, p)
+    local fallback = opts.fallback
+    if fallback == nil then fallback = tabs[1].id end
+    local okF = false
+    for _, t in ipairs(tabs) do if t.id == fallback then okF = true end end
+    if not okF then C.fail("%s: fallback must be one of the tab ids, got %s", p, C.describe(fallback)) end
+    local sel = opts.selected
+    if type(sel) ~= "string" then C.fail("%s: selected must be a tab id (a string), got %s", p, C.describe(sel)) end
+    local st
+    for _, t in ipairs(tabs) do if t.id == sel then st = t end end
+    if not st then C.fail("%s: selected '%s' is not one of the tabs", p, (sel:sub(1, 32):gsub("[^%w%p ]", "?"))) end
+    if st.disabled then C.fail("%s: selected '%s' is disabled (select an enabled tab)", p, sel) end
+    if type(opts.onSelect) ~= "function" then C.fail("%s: onSelect must be a function, got %s", p, C.describe(opts.onSelect)) end
+    if opts.keys ~= nil and type(opts.keys) ~= "boolean" then C.fail("%s: keys must be a boolean or nil, got %s", p, C.describe(opts.keys)) end
+    local keys = opts.keys ~= false
+    local other = byBox[host .. "|" .. container]
+    if other and other.id ~= id and not other.removed then C.fail("%s: %s's '%s' already has game tab bar '%s' (one per container)", p, host, container, other.id) end
+    local existing = recs[id]
+    if existing and existing.removed then existing = nil end
+    if existing and (existing.host ~= host or existing.container ~= container) then
+        C.fail("%s: id '%s' is already the game tab bar of %s's '%s'", p, id, existing.host, existing.container)
+    end
+    local el = C.els[id]
+    if el and not el.removed and not (existing and existing.bar == el) then
+        C.fail("%s: id '%s' is already %s of this mod", p, id, C.ARTICLE[el.kind] or el.kind)
+    end
+    local tc = templateClass(host, container)
+    if tc == false then C.fail("%s: container '%s' is not a widget of the %s screen", p, container, host) end
+    if tc ~= nil and tc ~= "VerticalBox" then C.fail("%s: container '%s' is a %s, not a VerticalBox", p, container, tc) end
+    -- Valid: register first (so the insert pass the bar's create queues finds the manager), then the bar.
+    local rec = existing or { id = id, host = host, container = container }
+    rec.tabs, rec.groups, rec.fallback, rec.initial, rec.onSelect, rec.keys = tabs, groups, fallback, sel, opts.onSelect, keys
+    recs[id] = rec
+    byBox[host .. "|" .. container] = rec
+    X._setBoxManager(host, container, manager(rec))
+    local tabsArg = {}
+    for i, t in ipairs(tabs) do tabsArg[i] = { id = t.id, label = t.label, badge = t.badge ~= "" and t.badge or nil, disabled = t.disabled or nil } end
+    local okB, bh = pcall(T.create, { id = id, place = { host = host, container = container, index = 1 }, tabs = tabsArg,
+        selected = rec.bar and rec.bar.selected or sel, onSelect = onSelectOf(rec), keys = keys })
+    if not okB then
+        if not existing then
+            recs[id] = nil
+            byBox[host .. "|" .. container] = nil
+            X._setBoxManager(host, container, nil)
+        end
+        error(GT._rename(bh, "create"), 0)
+    end
+    rec.bar = C.handleOf[bh]
+    rec.bar.gameTabs = rec -- tabs.lua: the drawn check and the focus poll for a bar on a game screen
+    if not rec.handle then
+        rec.handle = newHandle(id)
+        GT.handleOf[rec.handle] = rec
+    end
+    if existing then
+        -- New groups on an open screen: the box follows now (the bar's own widgets were rebuilt by tabs.create).
+        local okS, errS = pcall(function()
+            local s = G._poll(host)
+            local box = s and X._gameBox(host, s, container)
+            if box then arrange(rec, s, box, false) end
+        end)
+        if not okS then C.warnOnce("game tabs regroup " .. id, "game tabs '%s': applying the new groups failed: %s", id, firstLine(errS)) end
+    end
+    return rec.handle
+end
+
+function GT.select(h, ...)
+    C.enter("game.tabs.select")
+    local rec = recOf(h, "select")
+    argc("select", 2, 1 + select("#", ...), "handle, id")
+    local id = (...)
+    if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("select"), C.describe(id)) end
+    local t
+    for _, x in ipairs(rec.tabs) do if x.id == id then t = x end end
+    if not t then C.fail("%s: '%s' is not a tab of game tab bar '%s'", pre("select"), (id:sub(1, 32):gsub("[^%w%p ]", "?")), rec.id) end
+    if T._choose(rec.bar, id, "api", false) then
+        local ok, err = pcall(switchNow, rec)
+        if not ok then C.warnOnce("game tabs switch " .. rec.id, "game tabs '%s': switching to '%s' failed: %s", rec.id, id, firstLine(err)) end
+    end
+end
+
+function GT.selected(h, ...)
+    C.enter("game.tabs.selected")
+    local rec = recOf(h, "selected")
+    argc("selected", 1, 1 + select("#", ...), "handle")
+    return rec.bar.selected
+end
+
+function GT.setBadge(h, ...)
+    C.enter("game.tabs.setBadge")
+    local rec = recOf(h, "setBadge")
+    local n = 1 + select("#", ...)
+    if n ~= 3 and n ~= 2 then C.fail("%s: expected 2 or 3 arguments (handle, id, text or nil), got %d", pre("setBadge"), n) end
+    local ok, err = pcall(T.setBadge, rec.bar.handle, ...)
+    if not ok then error(GT._rename(err, "setBadge"), 0) end
+end
+
+function GT.setKeys(h, ...)
+    C.enter("game.tabs.setKeys")
+    local rec = recOf(h, "setKeys")
+    argc("setKeys", 2, 1 + select("#", ...), "handle, on")
+    local on = (...)
+    if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
+    rec.keys = on
+    T.setKeys(rec.bar.handle, on)
+end
+
+-- Every game child back in the box in the game's order (the open screen s), the stash emptied and removed.
+local function restoreBox(rec, s, box)
+    local stash = GT._stashIfAny(rec)
+    local byName = {}
+    for _, c in ipairs(children(box)) do local n = nameOf(c) if n then byName[n] = c end end
+    for _, c in ipairs(children(stash)) do local n = nameOf(c) if n then byName[n] = c end end
+    local cur = children(box)
+    local picks = {}
+    for _, n in ipairs(rec.orig or {}) do local c = byName[n] if c then picks[n] = X._pickersOf(c) end end
+    for _, c in ipairs(cur) do pcall(function() C.count(); box:RemoveChild(c) end) end
+    for _, c in ipairs(children(stash)) do pcall(function() C.count(); stash:RemoveChild(c) end) end
+    for _, n in ipairs(rec.orig or {}) do
+        local c = byName[n]
+        if c then
+            pcall(function() C.count(); box:AddChild(c) end)
+            if rec.slots[n] then X._restoreSlot(c, rec.slots[n], rec.container) end
+            if picks[n] and #picks[n] > 0 then X._restorePickers(picks[n], rec.container) end
+        end
+    end
+    -- this mod's (and others') core widgets that were in the box: back at the end; the insert pass orders them
+    for _, c in ipairs(cur) do
+        local okP, par = pcall(function() return c:GetParent() end)
+        if not (okP and C.valid(par)) and X._coreTagOf(c) then pcall(function() C.count(); box:AddChild(c) end) end
+    end
+    if stash then pcall(function() C.count(); stash:RemoveFromParent() end) end
+end
+
+function GT.remove(h, ...)
+    C.enter("game.tabs.remove")
+    argc("remove", 1, 1 + select("#", ...), "handle")
+    if type(h) == "table" and GT.handleOf[h] and GT.handleOf[h].removed then return end -- idempotent
+    local rec = recOf(h, "remove")
+    local s = G._poll(rec.host)
+    local box = s and X._gameBox(rec.host, s, rec.container)
+    if s and box and rec.screenPath == C.pathOf(s) then
+        local ok, err = pcall(restoreBox, rec, s, box)
+        if not ok then C.warnOnce("game tabs restore " .. rec.id, "game tabs '%s': putting the rows back failed: %s", rec.id, firstLine(err)) end
+    end
+    rec.removed = true
+    recs[rec.id] = nil
+    if byBox[rec.host .. "|" .. rec.container] == rec then byBox[rec.host .. "|" .. rec.container] = nil end
+    X._setBoxManager(rec.host, rec.container, nil)
+    if rec.stashRef then pcall(C.free, rec.stashRef) rec.stashRef = nil end
+    if rec.bar and not rec.bar.removed then pcall(T.remove, rec.bar.handle) end
+    X._queueInsert(rec.host, rec.container) -- the elements back in their own places
+end
+
+function GT.stats()
+    local out = {}
+    for k, v in pairs(S) do out[k] = v end
+    return out
+end
+GT._S, GT._recs = S, recs
+function GT._reset() for k in pairs(recs) do recs[k] = nil end for k in pairs(byBox) do byBox[k] = nil end for k in pairs(warnedName) do warnedName[k] = nil end end
+return GT

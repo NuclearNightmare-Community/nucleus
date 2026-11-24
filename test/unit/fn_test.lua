@@ -292,7 +292,7 @@ N.offThread = false
 -- defaults, the limits, an integral float
 local tip = A.enemyTooltip{}
 local st = T(tip)
-ok(st ~= nil and st.name == "" and st.threat == 2 and st.status == true and st.text == "" and st.h == nil, "enemyTooltip{}: defaults '', 2, true, '' and no panel")
+ok(st ~= nil and st.name == "" and st.threat == 2 and st.status == nil and st.text == "" and st.h == nil, "enemyTooltip{}: defaults '', 2, nil (core story 60: no STATUS line), '' and no panel")
 eq(G.creates, 0, "enemyTooltip makes no widget"); eq(G.assetKey, nil, "enemyTooltip loads nothing")
 eq(tostring(tip), "core.fn tip", "a tip prints as core.fn tip")
 eq(getmetatable(tip), false, "a tip's metatable is hidden")
@@ -310,9 +310,9 @@ eq(errOf(tip.set, tip, 5), ES .. "expected a table with any of { " .. KL .. " },
 eq(errOf(tip.set, tip, { name = "B", bogus = 1 }), ES .. "unknown key 'bogus' (" .. KL .. ")", "set with a bad key")
 eq(errOf(tip.set, tip, { name = "B", threat = 7 }), ES .. "threat must be an integer 0..3, got 7", "set with a bad threat")
 eq(errOf(tip.set, tip, { status = 0 }), ES .. "status must be a boolean, got 0", "set with a bad status")
-ok(st.name == "" and st.threat == 2 and st.status == true, "set: a refused set changes nothing (the good keys neither)")
+ok(st.name == "" and st.threat == 2 and st.status == nil, "set: a refused set changes nothing (the good keys neither)")
 tip:set{ threat = 0 }
-ok(st.threat == 0 and st.name == "" and st.status == true and st.text == "", "set{ threat = 0 } merges one key")
+ok(st.threat == 0 and st.name == "" and st.status == nil and st.text == "", "set{ threat = 0 } merges one key (no status stays none)")
 tip:set{ status = false, name = "NUCLEUS" }
 ok(st.status == false and st.name == "NUCLEUS" and st.threat == 0, "set{ status = false, name } merges, status false kept")
 tip:set{ status = true, text = "a\nb" }
@@ -421,6 +421,11 @@ KSLS.fail = true
 local p4 = {}
 F._deps.fill(p4, { name = "N", threat = 1, status = true, text = "T" })
 ok(txt(p4, "Name") == "N" and txt(p4, "Description") == "T" and p4.Diffculty == 1 and p4.Status == true, "fill: direct assignment when SetTextPropertyByName fails")
+-- core story 60: no status: Status is not written, the STATUS line is collapsed (a table panel has no live line: the
+-- fill still succeeds, and one WARN is all a missing line costs)
+local p5 = {}
+local okNs, errNs = pcall(F._deps.fill, p5, { name = "N", threat = 1, status = nil, text = "T" })
+ok(okNs and p5.Status == nil and txt(p5, "Name") == "N", "fill without a status: no Status written, no raise", errNs)
 KSLS.fail = false
 
 -- free: a freed tip is refused as a value and by set; a second free does nothing; its handle is freed

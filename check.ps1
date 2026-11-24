@@ -1315,7 +1315,15 @@ foreach ($p in 'menu1', 'match1') {
         $badInput += "\[$T\] OK CASE $p\.pc-$id "
     }
     foreach ($id in 'notice', 'setmarker', 'reset') { $badInput += "\[$T\] OK CASE $p\.off-pc-$id " }
+    # Core story 60 (core 0.38.0): tabs over a game screen's own rows (test/SkelTest/Scripts/gametabs.lua GT.cases); the
+    # container-class case needs the create-server screen's class, loaded with the title menu (menu1 only).
+    foreach ($id in 'notable', 'unknown', 'nine', 'dup', 'entry', 'groupkey', 'twice', 'host', 'fallback', 'onselect', 'none-made',
+                    'select-forged', 'selected-nil', 'setbadge-forged', 'setkeys-forged', 'remove-forged', 'remove-two',
+                    'hints-back', 'hints-noback', 'hints-at', 'hints-host', 'hints-key', 'hints-none-made', 'tip-nostatus', 'tip-status-num', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.gt-$id "
+    }
 }
+$badInput += "\[$T\] OK CASE menu1\.gt-container "
 # The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
 # native and image.status off the game thread. The image scenario runs the same group at menu1.

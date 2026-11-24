@@ -1,0 +1,158 @@
+-- Unit tests for core story 60's game-screen tab bar (ui/game/tabs.lua), no engine: the groups' validation (every rule
+-- and its text), the plan of what the box holds for a tab (grouping, list order, the fallback tab with the unknown game
+-- children and the loose elements, entries not on the screen skipped), the wrap of LB/RB over four tabs, create's
+-- validation with the nucleus.ui.game.tabs.create prefix (nine tabs, duplicate ids, an unknown group entry, a container
+-- that isn't a VerticalBox) and the renamed core 55 errors. The live paths (the box moves, the stash, the keys) are the
+-- VM's: Custom Game Settings' screen scenario (TABOPEN, TABKEY, TABWRAP, ...).
+-- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/game_tabs_test.lua  (here: MiKTeX's texlua)
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.38.0", floor = "0.1.0" } end
+table.insert(package.searchers, 2, function(name)
+    local rest = name:match("^nucleus%.(.+)$")
+    if not rest then return nil end
+    local path = ROOT .. "/lua/pkg/" .. rest:gsub("%.", "/") .. ".lua"
+    local f = io.open(path, "r")
+    if not f then return "\n\tno file " .. path end
+    f:close()
+    return assert(loadfile(path)), path
+end)
+-- the UE4SS globals the modules touch while loading
+function NotifyOnNewObject() end
+function RegisterHook() return 1, 1 end
+function RegisterLoadMapPostHook() end
+local TEMPLATE = {} -- path -> class name (the screen class's widget tree template)
+local function fakeObj(cls)
+    return { ok = true, GetClass = function() return { GetFName = function() return { ToString = function() return cls end } end } end }
+end
+function StaticFindObject(path)
+    if TEMPLATE[path] then return fakeObj(TEMPLATE[path]) end
+    if path == "/Game/Graphics/MainMenu/CreateServer.CreateServer_C" and TEMPLATE.loaded then return fakeObj("WidgetBlueprintGeneratedClass") end
+    return { ok = false }
+end
+function FindAllOf() return {} end
+function LoopInGameThreadWithDelay() return 1 end
+function FName(s) return s end
+ModRef = { GetSharedVariable = function() return nil end, SetSharedVariable = function() end }
+
+local C = require("nucleus.ui.common")
+local T = require("nucleus.ui.tabs")
+local GT = require("nucleus.ui.game.tabs")
+C.valid = function(o) return type(o) == "table" and o.ok == true end
+C.bound, C.mod, C.modTag = true, "Test", "Test"
+C.log = { warn = function() end, info = function() end, debug = function() end }
+
+local pass, failN = 0, 0
+local function ok(cond, name, detail)
+    if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
+end
+local function raises(f, text, name)
+    local r, e = pcall(f)
+    ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
+end
+
+local HOST, BOX = "createServer", "VerticalBox_202"
+local P = "nucleus.ui.game.tabs.create"
+local TABS = T._validTabs({ { id = "match", label = "MATCH" }, { id = "enemies", label = "ENEMIES" }, { id = "survival", label = "SURVIVAL" }, { id = "world", label = "WORLD" } }, P)
+
+-- An element of this mod placed in the box (a fake: the registry's handle -> element).
+local function elem(id, container, host)
+    local h = {}
+    local el = { id = id, seq = #C.order + 1, place = { host = host or HOST, container = container or BOX } }
+    C.handleOf[h] = el
+    return h, el
+end
+local hKnob, elKnob = elem("r-knob")
+local hOther, elOther = elem("r-other")
+local hElse = elem("r-else", "VerticalBox_1")
+
+-- ---------------------------------------------------------------- groups
+local g = GT._validGroups({ match = { "Overlay_28", "Overlay_29" }, enemies = { "Overlay_738", hOther, hKnob }, none = { "Overlay_10" } }, TABS, HOST, BOX, P)
+ok(#g.match == 2 and g.match[1].name == "Overlay_28" and g.enemies[2].el == elOther and g.enemies[3].el == elKnob, "groups: names and element handles, in order")
+ok(type(g.survival) == "table" and #g.survival == 0 and #g.world == 0 and #g.none == 1, "groups: a tab without a group is empty; none kept")
+raises(function() GT._validGroups(5, TABS, HOST, BOX, P) end, P .. ": groups must be a table", "groups: not a table")
+raises(function() GT._validGroups({ extra = {} }, TABS, HOST, BOX, P) end, P .. ": groups has an unknown key 'extra' (valid: match, enemies, survival, world, none)", "groups: an unknown key")
+raises(function() GT._validGroups({ match = "Overlay_28" }, TABS, HOST, BOX, P) end, P .. ": groups.match must be a list of entries", "groups: a string list")
+raises(function() GT._validGroups({ match = hKnob }, TABS, HOST, BOX, P) end, P .. ": groups.match must be a list of entries, got an element handle", "groups: a bare handle")
+raises(function() GT._validGroups({ match = { [1] = "A", [3] = "B" } }, TABS, HOST, BOX, P) end, P .. ": groups.match must be a sequence (keys 1 to 2 without gaps), groups.match[2] is missing", "groups: a gap")
+raises(function() GT._validGroups({ match = { 5 } }, TABS, HOST, BOX, P) end, P .. ": groups.match[1] must be a game widget's name or an element handle, got 5", "groups: a number entry")
+raises(function() GT._validGroups({ match = { "bad name" } }, TABS, HOST, BOX, P) end, P .. ": groups.match[1] must be a game widget's name", "groups: a bad name")
+raises(function() GT._validGroups({ match = { {} } }, TABS, HOST, BOX, P) end, P .. ": groups.match[1] is neither a game widget's name nor an element handle of this mod", "groups: an unknown group entry (a forged table)")
+raises(function() GT._validGroups({ match = { hElse } }, TABS, HOST, BOX, P) end, P .. ": groups.match[1]: element 'r-else' is not placed in createServer's 'VerticalBox_202'", "groups: an element of another container")
+raises(function() GT._validGroups({ match = { "Overlay_28" }, world = { "Overlay_28" } }, TABS, HOST, BOX, P) end, "'Overlay_28' is listed twice", "groups: a name twice")
+raises(function() GT._validGroups({ match = { hKnob }, enemies = { hKnob } }, TABS, HOST, BOX, P) end, "element 'r-knob' is listed twice", "groups: an element twice")
+raises(function() GT._validGroups({ none = { hKnob } }, TABS, HOST, BOX, P) end, P .. ": groups.none[1]: groups.none takes game widget names only", "groups: an element in none")
+local many = {}
+for i = 1, 65 do many[i] = "W" .. i end
+raises(function() GT._validGroups({ match = many }, TABS, HOST, BOX, P) end, P .. ": groups.match has 65 entries, at most 64", "groups: 65 entries")
+
+-- ---------------------------------------------------------------- the plan
+local rec = { groups = g, fallback = "match" }
+local names = { "Overlay_10", "Overlay_28", "Overlay_99", "Overlay_738", "Overlay_29" }
+local hLoose, elLoose = elem("r-loose")
+local want, unknown, loose = GT._plan(rec, names, { elKnob, elOther, elLoose }, "match")
+ok(table.concat(want, ",") == "bar,g:Overlay_28,g:Overlay_29,g:Overlay_99,e:r-loose", "plan MATCH: the bar, the group in list order, then the unknown child and the loose element (fallback)", table.concat(want, ","))
+ok(#unknown == 1 and unknown[1] == "Overlay_99" and #loose == 1 and loose[1] == elLoose, "plan: one unknown game child (Overlay_99), one loose element")
+want = GT._plan(rec, names, { elKnob, elOther, elLoose }, "enemies")
+ok(table.concat(want, ",") == "bar,g:Overlay_738,e:r-other,e:r-knob", "plan ENEMIES: names and elements in list order, nothing else (Overlay_10 in none)", table.concat(want, ","))
+want = GT._plan(rec, { "Overlay_28" }, {}, "enemies")
+ok(table.concat(want, ",") == "bar", "plan: entries not on the screen are skipped", table.concat(want, ","))
+want = GT._plan(rec, names, { elKnob, elOther }, "world")
+ok(table.concat(want, ",") == "bar", "plan WORLD: an empty group holds the bar only")
+want = GT._plan({ groups = g, fallback = "world" }, names, { elKnob, elOther }, "world")
+ok(table.concat(want, ",") == "bar,g:Overlay_99", "plan: the fallback tab takes the unknown child at its end", table.concat(want, ","))
+-- the entries a tab shows (the fallback's extras from the last arrange)
+local r2 = { groups = g, fallback = "match", extraNames = { "Overlay_99" }, extraEls = { elLoose } }
+ok(#GT._entriesOf(r2, "match") == 4 and #GT._entriesOf(r2, "enemies") == 3, "entriesOf: the fallback tab's extras")
+
+-- ---------------------------------------------------------------- wrap (LB/RB over the four tabs: T._step)
+ok(T._step(TABS, "world", 1) == "match" and T._step(TABS, "match", -1) == "world", "wrap: E on WORLD is MATCH, Q on MATCH is WORLD")
+ok(T._step(TABS, "match", 1) == "enemies" and T._step(TABS, "enemies", 1) == "survival" and T._step(TABS, "survival", -1) == "enemies", "step: E, E, Q from MATCH: ENEMIES, SURVIVAL, ENEMIES")
+
+-- ---------------------------------------------------------------- create's validation (raises before anything is made)
+local fn = function() end
+local function create(o) return function() return GT.create(o) end end
+local base = function(o)
+    local t = { id = "gt", host = HOST, container = BOX, tabs = { { id = "match", label = "MATCH" }, { id = "world", label = "WORLD" } },
+        groups = { match = { "Overlay_28" } }, selected = "match", onSelect = fn }
+    for k, v in pairs(o or {}) do t[k] = v end
+    return t
+end
+raises(create(5), P .. ": expected a table", "create(5)")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onSelect, selected, tabs)", "create: an unknown key")
+raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer), got 'menu'", "create: a host that isn't a game screen")
+raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
+local nine = {}
+for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
+raises(create(base({ tabs = nine, selected = "k1", groups = {} })), P .. ": tabs has 9 entries, 1 to 8 allowed", "create: 9 tabs")
+raises(create(base({ tabs = { { id = "a", label = "A" }, { id = "a", label = "B" } }, selected = "a", groups = {} })), P .. ": tabs[2].id 'a' is used twice", "create: duplicate ids")
+raises(create(base({ groups = { match = { {} } } })), P .. ": groups.match[1] is neither a game widget's name nor an element handle", "create: an unknown group entry")
+raises(create(base({ groups = { other = {} } })), P .. ": groups has an unknown key 'other'", "create: a group for no tab")
+raises(create(base({ fallback = "nope" })), P .. ": fallback must be one of the tab ids, got 'nope'", "create: a fallback that isn't a tab")
+raises(create(base({ selected = "nope" })), P .. ": selected 'nope' is not one of the tabs", "create: selected unknown")
+raises(create(base({ onSelect = 5 })), P .. ": onSelect must be a function, got 5", "create: onSelect not a function")
+raises(create(base({ keys = "yes" })), P .. ": keys must be a boolean or nil, got 'yes'", "create: keys not a boolean")
+-- a container of another class (the screen class loaded: its widget tree template answers)
+TEMPLATE.loaded = true
+TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.ScrollBox_54"] = "ScrollBox"
+raises(create(base({ container = "ScrollBox_54", groups = {} })), P .. ": container 'ScrollBox_54' is a ScrollBox, not a VerticalBox", "create: a non-VerticalBox container")
+raises(create(base({ container = "Nowhere_1", groups = {} })), P .. ": container 'Nowhere_1' is not a widget of the createServer screen", "create: a container the screen doesn't have")
+ok(GT._templateClass(HOST, "ScrollBox_54") == "ScrollBox", "templateClass: the template's class")
+TEMPLATE.loaded = false
+ok(GT._templateClass(HOST, "ScrollBox_54") == nil, "templateClass: nil while the screen class isn't loaded (checked at the open)")
+ok(next(GT._recs) == nil, "create: nothing registered after the refused creates")
+
+-- ---------------------------------------------------------------- the renamed core 55 errors
+ok(GT._rename("nucleus.ui.tabs.create: tabs has 9 entries", "create") == "nucleus.ui.game.tabs.create: tabs has 9 entries", "rename: the tabs.create prefix")
+ok(GT._rename("x nucleus.ui.tabs.setBadge: bad", "setBadge") == "x nucleus.ui.game.tabs.setBadge: bad", "rename: setBadge, text before kept")
+ok(GT._rename("other", "create") == "other", "rename: other errors unchanged")
+
+-- ---------------------------------------------------------------- the handle functions refuse forged handles
+raises(function() GT.select({}, "a") end, "nucleus.ui.game.tabs.select: not a game tab bar handle", "select({})")
+raises(function() GT.selected(nil) end, "nucleus.ui.game.tabs.selected: expected a game tab bar handle, got nil", "selected(nil)")
+raises(function() GT.setBadge({}, "a") end, "nucleus.ui.game.tabs.setBadge: not a game tab bar handle", "setBadge({})")
+raises(function() GT.setKeys({}, true) end, "nucleus.ui.game.tabs.setKeys: not a game tab bar handle", "setKeys({})")
+raises(function() GT.remove({}) end, "nucleus.ui.game.tabs.remove: not a game tab bar handle", "remove({})")
+raises(function() GT.remove({}, 1) end, "nucleus.ui.game.tabs.remove: expected 1 argument (handle), got 2", "remove({}, 1)")
+
+print(string.format("game_tabs_test: %d passed, %d failed", pass, failN))
+if failN > 0 then os.exit(1) end

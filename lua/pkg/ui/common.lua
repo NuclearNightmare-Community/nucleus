@@ -335,6 +335,7 @@ local ARTICLE = { text = "a text element", panel = "a panel", button = "a button
     textbox = "a text box", -- Mod Manager v2 story 4
     tabs = "a tab bar", tab = "a tab", -- core story 55 (tab: one tab of a bar, internal)
     notice = "a notice", -- core story 59
+    hintbar = "a hint bar", -- core story 60: a key-hint bar in a game container (internal; hints.lua)
     gchoice = "a choice" } -- core story 33: a choice with widget = "game" (an internal kind; public functions call it a choice)
 C.ARTICLE = ARTICLE
 -- Core story 33 (0.15.0): the kind a public function and an error name for an element's kind (internal kinds by the

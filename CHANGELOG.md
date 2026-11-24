@@ -2,6 +2,46 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.38.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: a mod can put a game screen's own settings into tabs (Custom Game Settings' CONFIGURE panel), switched by
+a click or LB / RB, with key hints under them.
+
+### Added
+
+- Core story 60 (Custom Game Settings story 21): tabs over a game screen's own rows (features `ui.game.tabs`,
+  `ui.game.keys`, `ui.hints.game`, `fn.enemyTooltip.optionalStatus`).
+  - `core.ui.game.tabs`: `create{ id, host, container, tabs, groups, fallback, selected, onSelect, keys }`, `select`,
+    `selected`, `setBadge`, `setKeys`, `remove`. The bar is core 55's tab bar, placed first in the game's VerticalBox;
+    at every open and every switch the box holds only the selected tab's entries (game widget names, or this mod's
+    elements of that box) in list order; every other row waits in a collapsed VerticalBox core adds to the screen's
+    root canvas (so core's own row widgets live on). Core never writes a game row's `Visibility` or `IsEnabled`; slot
+    values and the game pickers' indices are kept across moves; the scroll box goes to the top at every switch; a
+    switch reads weak handles only. A game child in no group goes to the end of `fallback` (one WARN per name);
+    `groups.none` keeps children out of every tab. The selection is `selected` at every open. Errors read
+    `nucleus.ui.game.tabs.<fn>: `; a container that isn't a VerticalBox raises when the screen's class is loaded.
+  - Game-screen keys for that bar: LB/RB and Q/E with wrap through story 55's native preprocessor, dropped while a text
+    box types, a core window is open, the bar isn't drawn (its panel closed) or `setKeys(h, false)`; the tabs are Slate
+    buttons the game's own navigation reaches (Up from the first row, Left/Right, A/Enter), and their focus look
+    follows Slate's keyboard focus (polled every 33 ms). A key switch that takes the focused row away puts focus on
+    the selected tab.
+  - `core.ui.hints.create{ ..., place = { host = "createServer", container, at = "end" }, back = fn(h) }`: a hint bar
+    at the end of a game container (its own element, a panel; one per game screen); `back` must be a function there
+    and a click on B BACK calls it. Glyphs follow the device on the screen's 500 ms tick.
+  - `core.fn.enemyTooltip{ ... }` without `status`: the STATUS line (`CostLabel_7`'s line) is collapsed; a boolean
+    shows it as before.
+  - Tests: `test/unit/game_tabs_test.lua`; the `gt-*` bad-input cases (`test/SkelTest/Scripts/gametabs.lua`). The live
+    proof is Custom Game Settings' `screen` scenario (VM).
+
+### Changed
+
+- `fn.enemyTooltip`'s left-out `status` is `nil` (no STATUS line), was `true`.
+- `hints.create`'s "hints need a window" text names the game-container place too.
+- `ui.game` is a namespace now (it holds `ui.game.tabs`): `core.features()` lists `ui.game.watch`, `ui.game.unwatch`
+  and `ui.game.isOpen` too.
+
 ## [Unreleased] - 0.37.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

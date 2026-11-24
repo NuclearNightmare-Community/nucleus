@@ -540,9 +540,39 @@ local function arm(screen)
     return false, tostring(why)
 end
 
--- Why a press is dropped now (nil: it applies). host: the bar's game screen.
-local function dropWhy(host)
+-- Core story 60: whether a bar's widget and every panel above it are drawn (Visible, HitTestInvisible or
+-- SelfHitTestInvisible), walking at most 32 parents: a game tab bar in a panel the game hides (CONFIGURE closed) isn't.
+local function drawnChain(el)
+    local w = X._liveWidget(el)
+    if not w then return false end
+    for _ = 1, 32 do
+        local okV, v = pcall(function() return w:GetVisibility() end)
+        if not okV or not C.drawn(tonumber(v) or 0) then return false end
+        local okP, p = pcall(function() return w:GetParent() end)
+        if not (okP and C.valid(p)) then return true end
+        w = p
+    end
+    return true
+end
+T._drawnChain = drawnChain
+
+-- Core story 60: a game tab bar's focus look follows Slate's keyboard focus (its tabs are buttons the game screen's own
+-- navigation reaches): read on the key loop's tick (33 ms).
+local function gameFocusPoll(el)
+    for _, it in ipairs(el.items or {}) do
+        local w = liveTab(it)
+        if w then
+            local ok, yes = pcall(function() return w.Btn:HasKeyboardFocus() end)
+            T.focusLook(it, ok and yes == true)
+        end
+    end
+end
+T._gameFocusPoll = gameFocusPoll
+
+-- Why a press is dropped now (nil: it applies). host: the bar's game screen; el: the bar (nil: row markers only).
+local function dropWhy(host, el)
     if not G._poll(host) then return "the " .. host .. " screen is not open" end
+    if el and el.gameTabs and not drawnChain(el) then return "the tab bar is not shown (its panel is closed)" end
     local okZ, z = pcall(function() return ModRef:GetSharedVariable(C.LOWER .. ".ui.screenOpenZ") end)
     if okZ and type(z) == "string" and z:find("%d") then return "a window of " .. C.NAME .. " is open" end
     local okS, s = pcall(G._poll, "settings")
@@ -592,6 +622,10 @@ local function gkTick()
         return
     end
     host = host or mhost
+    if el and el.gameTabs then
+        local okF, errF = pcall(gameFocusPoll, el)
+        if not okF then C.warnOnce("tab focus poll", "tab bar '%s': its focus look failed: %s", el.id, firstLine(errF)) end
+    end
     local countFn = _G[COUNT_FN]
     if type(countFn) ~= "function" then return end
     local okC, p, n, armed, _, y, x = pcall(countFn)
@@ -624,7 +658,7 @@ local function gkTick()
     local dy, dx = y - (last.y or y), x - (last.x or x) -- core story 59
     if not el then dp, dn = 0, 0 end -- no keyed bar: LB/RB aren't this state's
     if dp <= 0 and dn <= 0 and dy <= 0 and dx <= 0 then return end
-    local why = dropWhy(host)
+    local why = dropWhy(host, el)
     if why then
         S.gameDropped = S.gameDropped + math.max(dp, 0) + math.max(dn, 0) + math.max(dy, 0) + math.max(dx, 0)
         S.gameDropWhy = why

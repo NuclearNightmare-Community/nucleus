@@ -25,7 +25,10 @@
 -- Core story 48: the game's enemy tooltip panel (W_ToolTip_EnemySelect_C) as a replacement value, through a tip:
 --   enemyTooltip{ name = <string, 0..128 bytes>, threat = <integer 0..3 (EDiffculty)>, status = <boolean>,
 --                 text = <string, 0..1024 bytes; "\n" breaks a line> } -> tip
---       Plain data in this Lua state; makes no widget and loads nothing. A key left out starts as "", 2, true, "".
+--       Plain data in this Lua state; makes no widget and loads nothing. A key left out starts as "", 2, nil, "".
+--       Core story 60 (CGS story 21, feature fn.enemyTooltip.optionalStatus): status left out (nil) shows no STATUS
+--       line (the panel's CostLabel_7 line, HorizontalBox_2, is collapsed); a boolean shows it as before. set with a
+--       boolean shows the line again.
 --   intercept{ ..., action = "replace", value = tip }
 --       A tip is taken wherever a UObject value is. Core makes the game's panel for it (WidgetBlueprintLibrary:Create
 --       with the rule's target, else the game instance, as the world context: its outer is the game instance), writes
@@ -126,9 +129,23 @@ F._deps.fill = function(panel, d)
     panel.Diffculty = d.threat
     local th = panel.Diffculty
     if th ~= d.threat then error(string.format("Diffculty did not take (%d written, %s read back)", d.threat, tostring(th)), 0) end
-    panel.Status = d.status
-    local st = panel.Status
-    if st ~= d.status then error(string.format("Status did not take (%s written, %s read back)", tostring(d.status), tostring(st)), 0) end
+    -- Core story 60: no status (nil) collapses the STATUS line (CostLabel_7's parent line, else the label itself);
+    -- a boolean writes Status and shows the line (Visible, the widget's default).
+    local want = d.status
+    if want ~= nil then
+        panel.Status = want
+        local st = panel.Status
+        if st ~= want then error(string.format("Status did not take (%s written, %s read back)", tostring(want), tostring(st)), 0) end
+    end
+    -- Not fatal: a panel without that line still shows the rest (one WARN per Lua state; the watch list names it).
+    local okV, errV = pcall(function()
+        local lbl = panel.CostLabel_7
+        local okP, line = pcall(function() return lbl:GetParent() end)
+        local target = (okP and isLive(line)) and line or lbl
+        if not isLive(target) then error("the STATUS line (CostLabel_7) is missing", 0) end
+        target:SetVisibility(want == nil and 1 or 0) -- ESlateVisibility Collapsed / Visible
+    end)
+    if not okV and want == nil and F._onStatusFail then F._onStatusFail(errV) end
 end
 
 local S = {
@@ -147,6 +164,12 @@ local function native(suffix)
 end
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+-- Core story 60: a STATUS line that could not be hidden (fill above): one WARN per Lua state.
+F._onStatusFail = function(err)
+    if F._statusWarned then return end
+    F._statusWarned = true
+    if S.log then S.log.warn("fn.enemyTooltip: the STATUS line could not be hidden (%s); it shows the game's status", firstLine(err)) end
+end
 
 local function describe(v)
     local t = type(v)
@@ -350,7 +373,7 @@ function API.enemyTooltip(...)
     local t = setmetatable({}, TIP_MT)
     TIPS[t] = {
         name = v.name or "", threat = v.threat or 2, text = v.text or "",
-        status = v.status == nil or v.status, -- left out: enabled
+        status = v.status, -- core story 60: left out (nil): no STATUS line
         h = nil, freed = false,
     }
     return t
