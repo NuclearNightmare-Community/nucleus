@@ -5,7 +5,8 @@
 --
 -- host is a game screen ("createServer"); container names a HorizontalBox of it (by widget name; another class raises
 -- when the screen's class is loaded, else it is checked at the open, one WARN); rows is an integer 1 to 8; gap 0 to 32
--- canvas units (default 4): the space between rows and between the items of a row. One grid per container per mod: a
+-- canvas units (default 4): the space between rows and between the items of a row (keep one: with gap 0, items scaled
+-- to fractional pixels overlap by a rounded pixel and Slate's navigation skips the next one; VM, story 22). One grid per container per mod: a
 -- second create with the same id replaces the first (its new rows and gap apply at once on an open screen), another id
 -- on the same container raises.
 --
