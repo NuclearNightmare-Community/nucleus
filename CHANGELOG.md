@@ -30,6 +30,8 @@ with the D-pad moving along and between the rows.
 
 - The insert pass visits a box a manager owns (a game grid) even when none of the mod's elements is placed in it, and a
   manager's stash is a list of widgets to scan (the game tab bar's stash, or a grid's rows and frames).
+- The game tab bar keeps 4 canvas units below itself (was 8), so a tab holding a 2-row grid of enemy cards (Custom
+  Game Settings' ENEMIES) fits the create-world panel at 1280x720.
 - A button label may already hold a line break (`\n`, as before; nothing changed in its check), so a tile shows two
   lines; no new feature name was needed.
 
