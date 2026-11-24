@@ -52,6 +52,20 @@
 -- returnTo-button, screen, menu, or nil). The screen's closed or lost (one internal game watcher per screen and Lua
 -- state) closes this mod's windows over it, reason "parent" (the upper ones' closed first); a lost that comes with the menu's own loss
 -- is left to the menu (event lost). Windows opened without over are unchanged.
+--
+-- Core story 55 (core 0.36.0, features ui.screen.size, ui.screen.dismiss, ui.device): fixed windows and popups.
+-- * open{ ..., size = { w = 320..3840, h = 240..2160 } } (integers, canvas units): the card's outer size, kept while the
+--   window is open (content changes, re-fits and the 500 ms tick never resize or move it). A viewport less
+--   theme.window.margin each side that is smaller clamps it (one WARN per window id). Content reaching past the card's
+--   inner box is clipped (WBP_<Core>Screen's Card clips to its bounds; one WARN per open naming the element). Without
+--   size the card hugs as before.
+-- * open{ ..., dismiss = "outside" } (needs close = true): a left click on the backdrop outside the card
+--   (WBP_<Core>Screen's OnMouseButtonDown override, <Core>_OnBackdrop) closes the top window with reason "close", the
+--   path B and Escape take; a text box of the window that types commits first (its onCommit before closed). A click on
+--   the card changes nothing. Without dismiss the backdrop keeps swallowing clicks.
+--   size and dismiss apply to a fresh open (an already-open id returns its handle unchanged, as over does).
+-- * A window's key-hint bar (hints.lua) sits under Inner in the card (HintBox); a bar that shows B BACK hides core's own
+--   BACK button. core.ui.device() (focus.lua F.device) and core.ui.debug.device(nil | "gamepad" | "keyboard").
 local BASE = (...):gsub("%.ui%.screen$", "")
 local C = require(BASE .. ".ui.common")
 local M = require(BASE .. ".ui.menu")
@@ -62,6 +76,8 @@ local A = require(BASE .. ".ui.assets")
 local P = require(BASE .. ".ui.place")
 local F = require(BASE .. ".ui.focus")
 local G = require(BASE .. ".ui.game")
+local HI = require(BASE .. ".ui.hints") -- core story 55
+local TABS = require(BASE .. ".ui.tabs") -- core story 55
 local theme = require(BASE .. ".ui.theme")
 
 local SC = {}
@@ -117,7 +133,7 @@ local BUTTON_CLASS = "/Script/UMG.Button"
 local MAX_WALK = 64                                -- widgets walked for returnTo's first focusable Button
 
 local order = {}                     -- open window ids of this dependent, bottom first
-local T = { opens = 0, closes = 0, lost = 0, returned = nil }
+local T = { opens = 0, closes = 0, lost = 0, returned = nil, dismissed = 0, backdropIgnored = 0 }
 
 -- ---------------------------------------------------------------- helpers (game thread)
 
@@ -398,6 +414,32 @@ function SC._clamp(W, H, vw, vh, pad, margin)
     return math.max(w, 0), math.max(h, 0), w ~= W or h ~= H
 end
 
+-- Core story 55: a fixed card's inner size. size: the card's outer size { w, h }; vw, vh: the viewport (nil: unknown);
+-- hintH: the space the key-hint bar takes below Inner (0 without one). The outer size is clamped to the viewport less
+-- margin on each side. Returns the inner w, h, whether it was clamped, and the outer w, h.
+function SC._fixed(size, vw, vh, pad, margin, hintH)
+    local ow, oh = size.w, size.h
+    local clamped = false
+    if vw and vh then
+        local mw, mh = vw - 2 * margin, vh - 2 * margin
+        if mw > 0 and ow > mw then ow, clamped = mw, true end
+        if mh > 0 and oh > mh then oh, clamped = mh, true end
+    end
+    return math.max(ow - 2 * pad, 0), math.max(oh - 2 * pad - (hintH or 0), 0), clamped, ow, oh
+end
+
+-- Core story 55: the first item (in creation order) whose arrival makes the content reach past an inner box of w x h
+-- (the hug rule over the items up to it), or nil. items as SC._hug's (plus id).
+function SC._overflowing(items, stackGap, w, h)
+    local upto = {}
+    for i, it in ipairs(items) do
+        upto[i] = it
+        local W, H = SC._hug(upto, stackGap)
+        if W > w + 0.5 or H > h + 0.5 then return it end
+    end
+    return nil
+end
+
 -- The viewport in layout units (size / DPI scale), or nil.
 local function viewportOf(w)
     local ok, vs, sc = pcall(function()
@@ -433,9 +475,9 @@ local function refit(rec, prepass)
             if ew then
                 local ww, hh = sizeOf(ew)
                 if el.place.corner then
-                    items[#items + 1] = { corner = el.place.corner, inset = el.place.insetUnits, gap = el.place.gapUnits, offset = el.place.offset, w = ww, h = hh }
+                    items[#items + 1] = { corner = el.place.corner, inset = el.place.insetUnits, gap = el.place.gapUnits, offset = el.place.offset, w = ww, h = hh, id = el.id }
                 else
-                    items[#items + 1] = { absolute = el.place.absolute, w = ww, h = hh }
+                    items[#items + 1] = { absolute = el.place.absolute, w = ww, h = hh, id = el.id }
                 end
             end
         end
@@ -443,18 +485,52 @@ local function refit(rec, prepass)
     local W, H = SC._hug(items, theme.window.stackGap)
     local cw, ch, clamped = W, H, false
     local vw, vh = viewportOf(w)
-    if vw then cw, ch, clamped = SC._clamp(W, H, vw, vh, theme.window.padding, theme.window.margin) end
-    if clamped then
-        C.warnOnce("card:" .. rec.id, "window '%s': its content (%.0f x %.0f) is larger than the viewport allows; the card is clamped to %.0f x %.0f",
-            rec.id, W, H, cw + 2 * theme.window.padding, ch + 2 * theme.window.padding)
+    local pad, margin = theme.window.padding, theme.window.margin
+    local hintH = HI.heightOf(rec) -- core story 55: the key-hint bar under Inner
+    if rec.size then
+        -- Core story 55: a fixed card: Inner from the outer size, never from the content.
+        local ow, oh
+        cw, ch, clamped, ow, oh = SC._fixed(rec.size, vw, vh, pad, margin, hintH)
+        if clamped then
+            C.warnOnce("size:" .. rec.id, "window '%s': its size (%d x %d) is larger than the viewport allows; the card is clamped to %.0f x %.0f",
+                rec.id, rec.size.w, rec.size.h, ow, oh)
+        end
+        if (W > cw + 0.5 or H > ch + 0.5) and not rec.clipWarned then
+            rec.clipWarned = true
+            local ids = {}
+            for i, it in ipairs(items) do ids[i] = it end
+            local over = SC._overflowing(ids, theme.window.stackGap, cw, ch)
+            C.log.warn("window '%s': '%s' reaches past the card's inner box (%.0f x %.0f; the content needs %.0f x %.0f); what lies outside is clipped",
+                rec.id, over and over.id or "?", cw, ch, W, H)
+        end
+    else
+        if hintH > 0 then
+            -- core story 55: the bar is as wide as the card; the card is at least as wide as the bar's items
+            local okD, ds = pcall(function() return w.HintBox:GetDesiredSize() end)
+            local bw = okD and ds and tonumber(ds.X) or 0
+            if bw > W then W = bw end
+        end
+        if vw then
+            cw, ch, clamped = SC._clamp(W, H + hintH, vw, vh, pad, margin)
+            ch = math.max(ch - hintH, 0)
+        end
+        if clamped then
+            C.warnOnce("card:" .. rec.id, "window '%s': its content (%.0f x %.0f) is larger than the viewport allows; the card is clamped to %.0f x %.0f",
+                rec.id, W, H, cw + 2 * pad, ch + hintH + 2 * pad)
+        end
     end
-    rec.card = { w = cw, h = ch, contentW = W, contentH = H, vw = vw, vh = vh, clamped = clamped }
-    local key = string.format("%.2fx%.2f", cw, ch)
+    rec.card = { w = cw, h = ch, contentW = W, contentH = H, vw = vw, vh = vh, clamped = clamped, fixed = rec.size ~= nil, hintH = hintH }
+    local key = string.format("%.2fx%.2f|%s|%d", cw, ch, rec.size and "fixed" or "hug", hintH)
     if key == rec.cardKey then return end
     local ok, err = pcall(function()
         local inner = w.Inner
         C.count(); inner:SetWidthOverride(cw)
         C.count(); inner:SetHeightOverride(ch)
+        if hintH > 0 then
+            -- core story 55: a fixed card's bar is exactly Inner's width (wider items are cut); a hugging card's bar fills
+            local hb = w.HintBox
+            if rec.size then C.count(); hb:SetWidthOverride(cw) else C.count(); hb:ClearWidthOverride() end
+        end
     end)
     if ok then rec.cardKey = key
     else C.warnOnce("card size", "window '%s': sizing its card failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
@@ -492,7 +568,7 @@ local function ensureBack(rec)
         table.insert(C.order, 1, el)
     end
     el.label = S.core("back")
-    el.visible = rec.close == true
+    el.visible = rec.close == true and not HI.showsBack(rec) -- core story 55: a hint bar's B BACK replaces it
     local wid = rec.id
     B._internal[id] = function() closeById(wid, "close") end
     B._ensureHook()
@@ -507,6 +583,7 @@ local function closeOne(rec, reason, event)
     local w = widgetOf(rec)
     if w then pcall(C.call0, w, "RemoveFromParent") end
     if rec.ref then pcall(C.free, rec.ref) end
+    pcall(HI.detach, rec) -- core story 55: the hint bar's widgets went with the window's
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
     rec.lookId, rec.lookRowId = nil, nil -- core story 28: the focus look went with the widgets; nothing stays recorded
@@ -613,6 +690,9 @@ local function ensureMenu()
                 local w = widgetOf(rec)
                 if w then
                     X._tickHost(C.windowHost(rec.id), w)
+                    if rec.dismiss and SC._ensureBackdropHook then pcall(SC._ensureBackdropHook) end -- core story 55
+                    local okH, errH = pcall(HI.tick, rec) -- core story 55: a pending bar, the device read again
+                    if not okH then C.warnOnce("hint tick", "window '%s': its hint bar's tick failed: %s", rec.id, tostring(errH):match("^[^\n]*")) end
                     if rec.dirty then pcall(flushWindow, rec) end -- a deferred re-fit that never ran
                     local okR, errR = pcall(refit, rec, false)
                     if not okR then C.warnOnce("refit tick", "window '%s': re-fitting its card failed: %s", rec.id, tostring(errR):match("^[^\n]*")) end
@@ -662,6 +742,52 @@ local function ensureOver(host)
     else C.warnOnce("over watch add " .. host, "watching the %s screen failed: %s; windows over it won't close with it until a later open succeeds", host, tostring(err):match("^[^\n]*")) end
 end
 
+-- ---------------------------------------------------------------- core story 55: the backdrop click (dismiss = "outside")
+
+-- The post-hook on <Core>_OnBackdrop (WBP_<Core>Screen's OnMouseButtonDown, a left press outside the card). Silent for
+-- another mod's window, a stale widget, a closed window, a window without dismiss and a window that isn't the top one.
+-- Else: the click is the mouse's; a typing text box of the window commits; the window closes with reason "close"
+-- (BACK's path); BackdropHandled tells the Blueprint the click was used.
+local BD = { hooked = false, tries = 0 }
+local function backdropBody(ctx)
+    if C.offGameThread() then T.backdropIgnored = T.backdropIgnored + 1 return end
+    local w = ctx:get()
+    if not C.valid(w) then T.backdropIgnored = T.backdropIgnored + 1 return end
+    local okT, tag = pcall(function() return w.CoreTag:ToString() end)
+    if not (okT and type(tag) == "string") then T.backdropIgnored = T.backdropIgnored + 1 return end
+    local mine = C.LOWER .. ":" .. C.modTag .. ":#screen:"
+    if tag:sub(1, #mine) ~= mine then T.backdropIgnored = T.backdropIgnored + 1 return end -- another mod's window
+    local rec = C.windows[tag:sub(#mine + 1)]
+    if not (rec and rec.open) then T.backdropIgnored = T.backdropIgnored + 1 return end
+    local live = widgetOf(rec)
+    if not live or live:GetAddress() ~= w:GetAddress() then T.backdropIgnored = T.backdropIgnored + 1 return end
+    if rec.dismiss ~= "outside" or rec.close ~= true then return end -- the backdrop swallows the click, as before
+    if order[#order] ~= rec.id or not isGlobalTop(rec) then T.backdropIgnored = T.backdropIgnored + 1 return end
+    C.clickInput("#backdrop:" .. rec.id) -- the mouse's input
+    local okC, errC = pcall(F.commitTyping, rec)
+    if not okC then C.warnOnce("backdrop commit", "window '%s': committing its text box before the close failed: %s", rec.id, tostring(errC):match("^[^\n]*")) end
+    T.dismissed = T.dismissed + 1
+    closeById(rec.id, "close")
+    local okH, errH = pcall(function() w.BackdropHandled = true end)
+    if not okH then C.warnOnce("backdrop handled", "window backdrop: setting BackdropHandled failed: %s", tostring(errH):match("^[^\n]*")) end
+end
+local function onBackdrop(ctx)
+    local ok, err = pcall(backdropBody, ctx)
+    if not ok then C.warnOnce("backdrop dispatch", "window backdrop click handling failed: %s (further failures not logged)", tostring(err):match("^[^\n]*")) end
+end
+SC._onBackdrop = onBackdrop
+-- Once per Lua state, from outside any hook, once a window was opened with dismiss and the window class is loaded.
+local function ensureBackdropHook()
+    if BD.hooked or X._inHook() then return end
+    if not X._classOf("screen") then return end
+    BD.tries = BD.tries + 1
+    local ok, err = pcall(RegisterHook, C.BACKDROP_FN, onBackdrop)
+    BD.hooked = true -- once only (a retry could double the hook)
+    if ok then C.log.debug("ui window backdrop hook registered on %s", C.BACKDROP_FN)
+    else C.warnOnce("backdrop hook", "windows: RegisterHook(%s) failed (is %s's pak current?): %s; a click outside a popup doesn't close it", C.BACKDROP_FN, C.NAME, tostring(err):match("^[^\n]*")) end
+end
+SC._ensureBackdropHook = ensureBackdropHook
+
 local function newHandle(id)
     return setmetatable({}, {
         __index = { id = id },
@@ -671,7 +797,8 @@ local function newHandle(id)
     })
 end
 
-local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true }
+local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true, size = true, dismiss = true }
+local SIZE_W, SIZE_H = { 320, 3840 }, { 240, 2160 } -- core story 55: the card's outer size, canvas units
 local ACTION_KEYS = { x = true, y = true, lb = true, rb = true } -- UI-18
 
 -- UI-18: actions -> a copy (only the four keys, each a function), or nil. Raises.
@@ -685,6 +812,29 @@ local function validActions(v, pre)
         out[k] = f
     end
     return out
+end
+
+-- Core story 55: size -> { w, h } (integers in range) or nil. Raises.
+local function validSize(v, pre)
+    if v == nil then return nil end
+    if type(v) ~= "table" then C.fail("%s: size must be a table { w = %d..%d, h = %d..%d } or nil, got %s", pre, SIZE_W[1], SIZE_W[2], SIZE_H[1], SIZE_H[2], C.describe(v)) end
+    for k in pairs(v) do
+        if k ~= "w" and k ~= "h" then C.fail("%s: unknown key %s in size (valid: h, w)", pre, C.describe(k)) end
+    end
+    if math.type(v.w) ~= "integer" or v.w < SIZE_W[1] or v.w > SIZE_W[2] then
+        C.fail("%s: size.w must be an integer from %d to %d, got %s", pre, SIZE_W[1], SIZE_W[2], C.describe(v.w))
+    end
+    if math.type(v.h) ~= "integer" or v.h < SIZE_H[1] or v.h > SIZE_H[2] then
+        C.fail("%s: size.h must be an integer from %d to %d, got %s", pre, SIZE_H[1], SIZE_H[2], C.describe(v.h))
+    end
+    return { w = v.w, h = v.h }
+end
+-- Core story 55: dismiss -> "outside" or nil; it needs close = true. Raises.
+local function validDismiss(v, close, pre)
+    if v == nil then return nil end
+    if v ~= "outside" then C.fail("%s: dismiss must be 'outside' or nil, got %s", pre, C.describe(v)) end
+    if close == false then C.fail("%s: dismiss = 'outside' needs close = true (a click outside closes the window as BACK does)", pre) end
+    return v
 end
 
 -- Core story 46: over -> a game screen name or nil; returnTo checked (a widget, live now; the handle is freed again:
@@ -712,11 +862,17 @@ function SC.open(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., close = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, id, over, returnTo)", pre, C.describe(k)) end
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, id, over, returnTo, size)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "screen.open")
     if opts.close ~= nil and type(opts.close) ~= "boolean" then C.fail("%s: close must be a boolean or nil, got %s", pre, C.describe(opts.close)) end
     local actions = validActions(opts.actions, pre)
+    local size = validSize(opts.size, pre) -- core story 55
+    local dismiss = validDismiss(opts.dismiss, opts.close, pre)
+    if actions and (actions.lb or actions.rb) then
+        local bar = TABS.keyed(C.windowHost(id))
+        if bar then C.fail("%s: actions.lb and actions.rb can't be used while window '%s' has a keyed tab bar '%s' (tabs.setKeys(h, false) first)", pre, id, bar.id) end
+    end
     local over = validOver(opts.over, pre) -- core story 46
     checkReturnTo(opts.returnTo, over, pre)
     if M._inHook then C.fail("%s: called inside the menu's Construct", pre) end
@@ -748,6 +904,7 @@ function SC.open(opts, ...)
     end
     rec.close = opts.close ~= false
     rec.actions = actions -- UI-18
+    rec.size, rec.dismiss, rec.clipWarned = size, dismiss, false -- core story 55 (a fresh open)
     local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
     if not okB then C.warnOnce("back button", "window '%s': its BACK button failed: %s", id, tostring(errB):match("^[^\n]*")) end
     if not cls then C.fail("%s: %s is not loaded (is Content/Paks/LogicMods/%s.pak installed?)", pre, C.SCREEN_CLASS, C.NAME) end
@@ -787,11 +944,13 @@ function SC.open(opts, ...)
     local okC, canvas = pcall(C.prop, w, "Canvas")
     if okC and C.valid(canvas) then
         X._attachHost(C.windowHost(id), w, canvas, "window opened")
+        HI.attach(rec) -- core story 55: its key-hint bar, before the card is sized
         refit(rec, true) -- before the window's first frame
     else
         C.warnOnce("screen canvas", "window '%s': its widget has no Canvas (is %s's pak current?); its elements stay pending", id, C.NAME)
     end
     focusWindow(rec, true)
+    if dismiss then ensureBackdropHook() end -- core story 55 (inside a hook: the UI tick registers it)
     T.opens = T.opens + 1
     dispatch(rec, { event = "opened", id = id, reason = "screen.open" })
     return rec.handle
@@ -845,6 +1004,25 @@ function SC.unwatch(token, ...)
     for i = #watchers, 1, -1 do if watchers[i].dead then table.remove(watchers, i) end end
 end
 
+-- Core story 55: core.ui.device() -> "gamepad" | "keyboard" (the last-used device, CommonInput's current input type).
+function SC.device(...)
+    C.enter("device")
+    if select("#", ...) > 0 then C.fail("%s.device: expected 0 arguments, got %d", C.UI, select("#", ...)) end
+    return F.device()
+end
+-- Core story 55: core.ui.debug.device(nil | "gamepad" | "keyboard"): overrides device() for tests (nil: off). Key hints
+-- swap their glyphs at once. Returns the device now.
+function SC.debugDevice(...)
+    C.enter("debug.device")
+    local n = select("#", ...)
+    if n > 1 then C.fail("%s.debug.device: expected 0 or 1 argument (nil, 'gamepad' or 'keyboard'), got %d", C.UI, n) end
+    local v = (...)
+    if v ~= nil and v ~= "gamepad" and v ~= "keyboard" then
+        C.fail("%s.debug.device: device must be nil, 'gamepad' or 'keyboard', got %s", C.UI, C.describe(v))
+    end
+    return F._setDeviceOverride(v)
+end
+
 -- UI-18: core.ui.focus(handle) -> true | nil, reason.
 function SC.focus(h, ...)
     C.enter("focus")
@@ -861,7 +1039,9 @@ function SC.stats()
     local card = top and top.card or nil
     return { open = #order, opens = T.opens, closes = T.closes, lost = T.lost, focus = top and top.focusId or nil,
         returned = T.returned, -- core story 46: the last close's focus outcome
-        card = card and { w = card.w, h = card.h, contentW = card.contentW, contentH = card.contentH, clamped = card.clamped } or nil,
+        dismissed = T.dismissed, backdropIgnored = T.backdropIgnored, -- core story 55
+        card = card and { w = card.w, h = card.h, contentW = card.contentW, contentH = card.contentH, clamped = card.clamped,
+            fixed = card.fixed, hintH = card.hintH } or nil,
         nav = F.stats() }
 end
 
@@ -912,6 +1092,19 @@ X._onHostChange = function(host)
     if not ok then flushAll() end
 end
 C.onUse = F.used
+-- Core story 55: the hint bars' window callbacks.
+HI.init{
+    windowWidget = function(rec) return widgetOf(rec) end,
+    owner = function() local mm = M._poll() return mm and ownerOf(mm) or nil end,
+    close = function(id, reason) return closeById(id, reason) end,
+    changed = function(rec)
+        -- BACK shown or hidden for the bar's B BACK, and the card re-fitted
+        local el = C.els[F._backIdOf(rec)]
+        local want = rec.close == true and not HI.showsBack(rec)
+        if el and el.visible ~= want then X._setVisible(el, want) end
+        if rec.open then X._hostChanged(C.windowHost(rec.id)) end
+    end,
+}
 
 -- For unit tests only.
 function SC._order() return order end

@@ -2,6 +2,31 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.36.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: mod windows can keep a fixed size, show tabs you switch with LB/RB (Q/E), and show key hints with the buttons of the controller or keyboard you last used; a small popup closes when you click outside it.
+
+### Added
+
+- Core story 55: shared UI pieces (features `ui.screen.size`, `ui.screen.dismiss`, `ui.tabs`, `ui.hints`, `ui.device`).
+  - `core.ui.screen.open{ size = { w = 320..3840, h = 240..2160 } }` (integers, canvas units): the card's outer size, kept while the window is open (content changes, re-fits and the UI tick never resize or move it). A viewport less `theme.window.margin` that is smaller clamps it, with one WARN per window id; content reaching past the card's inner box is clipped, with one WARN per window open naming the element.
+  - `core.ui.screen.open{ dismiss = "outside" }` (needs `close = true`): a left click on the backdrop outside the card closes the top window with reason `close`, as B and Escape do; a text box of the window that is typing commits first (its `onCommit` runs before `closed`). A click on the card changes nothing; without `dismiss` the backdrop keeps swallowing clicks.
+  - `core.ui.tabs`: `create{ id, place, tabs, selected, onSelect, keys }`, `select`, `selected`, `setBadge`, `setDisabled`, `setKeys`, `remove`. A tab bar is its own element (`WBP_NucleusTab` per tab in a panel widget), never the focus band or the chip. Looks from the approved mockups (`theme.tabs`): idle dim text; hover or focus a 2-unit red underline (#d0443a) and bright text; selected a plate (#2c3034) and white text; disabled dimmed with no hover look; a badge after the label (#e8b84a). In a window it is one focus line (before the lists): Left/Right move focus without selecting, A, Enter or a click select (`onSelect(id, "keys" | "click")`, after the new look is drawn). With `keys` (default) LB/RB and Q/E select the previous / next enabled tab with wrap from any focus, also when nothing in the window has focus, except while a core text box types or after `setKeys(h, false)`. At most one keyed bar per window, and none on a window with `actions.lb` or `actions.rb`.
+  - `core.ui.hints`: `create{ id, place = { screen = <window> }, items, back }`, `set`, `remove`. A key-hint bar at the bottom of a window's card (full width, 40 high, under a rule): items (`a`, `x`, `y`, `lb`, `rb`, `lbrb`, `dpad`) left, each a glyph and its label, clickable with `onClick`; B BACK at the right (default; needs `close = true`), whose click closes the window with reason `close`, and the window then shows no BACK button of core's own.
+  - `core.ui.device()` -> `"gamepad"` or `"keyboard"` (CommonInput's current input type; read again on every navigation key, every click and the UI tick; key hints swap their glyphs when it changes) and `core.ui.debug.device(nil | "gamepad" | "keyboard")` (an override for tests: the VM sends no pad input).
+  - The glyphs: 14 PNGs from Kenney's Input Prompts 1.5A (`Double` 128x128, Xbox Series and Keyboard & Mouse; CC0 1.0), in `art/glyphs/` with Kenney's `License.txt` and a `README.md` (source, version, zip SHA-256, date), imported as `/Game/Mods/Nucleus/Glyphs/T_<name>` and drawn untinted. Credit: Kenney (www.kenney.nl).
+  - `WBP_NucleusScreen`: Card holds `CardBox` (Inner, then `HintBox` with `HintRule`, `HintLeft`, `HintRight`); an `OnMouseButtonDown` override calls `Nucleus_OnBackdrop` for a left press outside the card (`BackdropHandled`).
+  - Tests: `test/unit/tabs_test.lua`, `test/unit/screen_size_test.lua`, focus_test's story 55 block; the menu scenario's pieces steps (`FIXSIZE`, `FIXBIG`, `TABKEY`, `TABTYPE`, `TABOFF`, `TABFOCUS`, `HINTDEV`, `HINTBACK`, `DISMISS`, `DISMISSCARD`, `DISMISSCOMMIT`, `NODISMISS`; shots `pc-tabs`, `pc-hints-kb`, `pc-hints-pad`) and the `pc-*` bad-input cases (`test/SkelTest/Scripts/pieces.lua`).
+
+### Changed
+
+- `screen.open`'s unknown-key text lists `dismiss` and `size`: `(valid: actions, close, dismiss, id, over, returnTo, size)`.
+- A window's card clips to its bounds (only content larger than the card, which the clamp already warned about, is affected).
+- A tab bar placed directly on a window is the first focus line (before the lists), so a window that holds one opens with focus on its first enabled tab; a dependent moves it with `core.ui.focus`.
+- `build.ps1` passes `-GlyphDir` and refuses a pak without every glyph and `WBP_NucleusTab`.
+
 ## [Unreleased] - 0.35.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

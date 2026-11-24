@@ -194,6 +194,45 @@ do
     g.focusChipBack = { r = 0.0052, g = 0.0070, b = 0.0091, a = 1 }
 end
 
+-- Core story 55 (the approved mockups, "Shared Nucleus pieces"): a tab bar (tabs.lua). Colours from the mockup's sRGB
+-- hex, linear as story 41 converts them ((c/255 + 0.055) / 1.055)^2.4: idle text #9aa3ab; hover or focus: a 2-unit
+-- underline #d0443a and text #eaeeed; selected: plate #2c3034 and text #ffffff (focused too: plate and underline); a
+-- badge after the label #e8b84a; disabled: text at theme.dimmed, no hover look. The label in the game's button font.
+M.tabs = {
+    idle      = { r = 0.3231, g = 0.3663, b = 0.4072, a = 1 },
+    hot       = { r = 0.8228, g = 0.8550, b = 0.8469, a = 1 },
+    underline = { r = 0.6308, g = 0.0578, b = 0.0423, a = 1 },
+    plate     = { r = 0.0252, g = 0.0296, b = 0.0343, a = 1 },
+    selected  = { r = 1, g = 1, b = 1, a = 1 },
+    badge     = { r = 0.8070, g = 0.4793, b = 0.0685, a = 1 },
+    none      = { r = 0, g = 0, b = 0, a = 0 },
+    font      = { font = "SemiBold", size = 22 },
+    padX = 16, padY = 6, gap = 4, -- the plate's padding around the label; the space between two tabs
+}
+-- Core story 55: the key-hint bar (hints.lua), full width at the bottom of a window's card under a 1-unit rule.
+-- height: the bar's fixed height (WBP_<Core>Screen's HintBox); gap: the space above it (CoreGen's, fixed); glyph: each
+-- glyph's size (at least 18 px at 1080p, XAG 101); itemGap: between two hints. Glyphs are drawn untinted (white).
+M.hints = {
+    height = 40,
+    gap = 8,
+    glyph = 28,
+    itemGap = 16,
+    rule = { r = 1, g = 1, b = 1, a = 0.18 },
+    font = { font = "SemiBold", size = 20 },
+}
+-- Core story 55: the glyphs, a subset of Kenney's Input Prompts 1.5A (CC0, art/glyphs/README.md), in core's pak as
+-- /Game/Mods/<Core>/Glyphs/T_<name>. glyphs[device][key] -> the texture names a hint key shows (lbrb: two; b is
+-- BACK's own: core's nav keys, Escape on the keyboard).
+M.glyphs = {
+    gamepad = { a = { "xbox_button_a" }, b = { "xbox_button_b" }, x = { "xbox_button_x" }, y = { "xbox_button_y" },
+        lb = { "xbox_lb" }, rb = { "xbox_rb" }, lbrb = { "xbox_lb", "xbox_rb" }, dpad = { "xbox_dpad" } },
+    keyboard = { a = { "keyboard_enter" }, b = { "keyboard_escape" }, x = { "keyboard_x" }, y = { "keyboard_y" },
+        lb = { "keyboard_q" }, rb = { "keyboard_e" }, lbrb = { "keyboard_q", "keyboard_e" }, dpad = { "keyboard_arrows" } },
+}
+M.glyphNames = { "keyboard_arrows", "keyboard_e", "keyboard_enter", "keyboard_escape", "keyboard_q", "keyboard_x", "keyboard_y",
+    "xbox_button_a", "xbox_button_b", "xbox_button_x", "xbox_button_y", "xbox_dpad", "xbox_lb", "xbox_rb" }
+M.hintKeys = { "a", "dpad", "lb", "lbrb", "rb", "x", "y" } -- the keys a hint item names (b is BACK's own)
+
 -- Mod Manager story 4 (core 0.10.0): the controls. A checkbox shows the game's checkbox textures (falling back to core's
 -- checkbox-on / checkbox-off icons when they can't be loaded), sizes 16-64 (default 28).
 M.checkboxOn = { game = "/Game/Graphics/MainMenu/Textures/checkbox_ticked.checkbox_ticked" }

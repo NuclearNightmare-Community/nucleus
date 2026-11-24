@@ -75,6 +75,9 @@ M.HAND = {
     "ui.image.file", "ui.image.status",
     -- Mod Manager v2 story 12 (0.33.0): core.catalog.icon (core.catalog is a module, so by hand)
     "catalog.icon",
+    -- core story 55 (0.36.0): screen.open{ size } (a fixed card) and { dismiss = "outside" } (a click outside closes);
+    -- ui.tabs, ui.hints (modules) and ui.device (a function on ui) are listed by the rule
+    "ui.screen.size", "ui.screen.dismiss",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -130,6 +133,12 @@ M.UI = {
     { "textbox.remove", "textbox", "remove" }, { "textbox.isShown", "textbox", "isShown" }, { "textbox.setTooltip", "textbox", "setTooltip" },
     -- core story 31 (core 0.13.0, UI-13): the game screens as hosts (createServer)
     { "game.watch", "game", "watch" }, { "game.unwatch", "game", "unwatch" }, { "game.isOpen", "game", "isOpen" },
+    -- core story 55 (core 0.36.0): tab bars, key-hint bars, the last-used device and its test override
+    { "tabs.create", "tabs", "create" }, { "tabs.select", "tabs", "select" }, { "tabs.selected", "tabs", "selected" },
+    { "tabs.setBadge", "tabs", "setBadge" }, { "tabs.setDisabled", "tabs", "setDisabled" }, { "tabs.setKeys", "tabs", "setKeys" },
+    { "tabs.remove", "tabs", "remove" },
+    { "hints.create", "hints", "create" }, { "hints.set", "hints", "set" }, { "hints.remove", "hints", "remove" },
+    { "device", "screen", "device" }, { "debug.device", "screen", "debugDevice" },
     { "place", "place", "place" },
     { "elements", "place", "elements" },
     { "debug.overlaps", "debug", "overlaps" }, -- story 12: a diagnostic for testing a mod's UI

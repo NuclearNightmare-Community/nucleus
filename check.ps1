@@ -911,7 +911,8 @@ $menuChecks = $started + @(
     "\[$T\] OK KLOOK face off: the unfocused gear kbm\.g4 has no face "
     "\[$T\] OK KHOVER the band followed the mouse \(hooked true, hovers [1-9]"
     "\[$T\] OK KBEND every window closed"
-    "!\[$T\] WARN .*(window key|focus look|focus face|focus highlight|restoring its own|focus window|focus tick|focusing it failed|focused row|keyboard focus|input mode|clicked element|card|re-fit|BACK button|NavHandled|window rows|hover handling|focus chip|list row)"
+    # Core story 55: windows pcf and pcb log their expected card WARNs (checked below), so they are left out here.
+    "!\[$T\] WARN (?!window 'pc[fb]': ).*(window key|focus look|focus face|focus highlight|restoring its own|focus window|focus tick|focusing it failed|focused row|keyboard focus|input mode|clicked element|card|re-fit|BACK button|NavHandled|window rows|hover handling|focus chip|list row)"
     # Core story 38 (UI-16): window RO, drag to reorder. The ro-* group (below), then the real mouse (r3 between r5 and
     # r6, the locked barrier, three cancels, auto-scroll) and real keys (Enter held on r6's gear: Down, Down, release;
     # Enter, Down, Escape; Up at the segment top; a hover during a carry; a short Enter).
@@ -955,6 +956,41 @@ $menuChecks = $started + @(
     "!\[$T\] WARN .*(drag handling|reorder handling|row drag|insertion line|lifted copy|carry look|carry focus|picking a row up|reorder|drag flags|row focusable|onReorder|key release)"
     "\[$T\] END result=PASS"
 )
+# Core story 55 (core 0.36.0): fixed windows, tabs, key hints and popups (test/SkelTest/Scripts/pieces.lua), at the end
+# of the menu scenario: every matrix row a logged check; one clip WARN for pcf and one clamp WARN for pcb, nothing else.
+$menuChecks += @(
+    "\[$T\] OK FIXSIZE before \("
+    "\[$T\] OK FIXSIZE before=\(\S+\) after=\(\S+\) equal "
+    "#1|\[$T\] WARN window 'pcf': 'pcf\.t\d+' reaches past the card's inner box "
+    "\[$T\] OK FIXBIG 3840x2160 clamped to the viewport less the margin"
+    "#1|\[$T\] WARN window 'pcb': its size \(3840 x 2160\) is larger than the viewport allows; the card is clamped"
+    "\[$T\] OK TABBUILT "
+    "\[$T\] OK TABLOOK the selected tab shows the plate"
+    "\[$T\] OK TABKEY 3 1 3 "
+    "\[$T\] OK TABTYPE nochange "
+    "\[$T\] OK TABOFF nochange "
+    "\[$T\] OK TABFOCUS underline=2 selected=1 "
+    "\[$T\] OK TABACCEPT "
+    "\[$T\] OK HINTDEV keyboard \(T_keyboard_enter,T_keyboard_x,T_keyboard_q,T_keyboard_e,T_keyboard_escape\)"
+    "\[$T\] OK HINTNOBACK "
+    "\[$T\] OK HINTDEV gamepad \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
+    "\[$T\] OK HINTDEV keyboard again"
+    "\[$T\] OK HINTCLICK "
+    "\[$T\] OK HINTBACK close"
+    "\[$T\] OK DISMISS close "
+    "\[$T\] OK DISMISSCARD open "
+    "\[$T\] OK DISMISSCOMMIT commit-before-close "
+    "\[$T\] OK NODISMISS open "
+    "\[$T\] OK PCSTATS "
+    "!\[$T\] FAIL PCWIN"
+    "!\[$T\] WARN .*(tab bar|tab look|tab hook|tab dispatch|tab .* handling|hint bar|hint box|hint swap|hint tick|hint build|backdrop|device|HintBox|committing it before)"
+)
+# Core story 55: the pc-* cases (all of them again at phase "pieces"), the ones that need a window only there.
+foreach ($id in 'tabs-notable', 'tabs-unknown', 'tabs-nine', 'tabs-hud', 'hints-nowin', 'size-w', 'dismiss-close', 'has',
+                'tabs-inlist', 'tabs-second-keyed', 'tabs-dis-selected', 'tabs-select-unknown', 'tabs-setbadge-long', 'tabs-setkeys-str', 'open-rb-keyed',
+                'hints-key-z', 'hints-corner', 'hints-nine', 'hints-back-noclose') {
+    $menuChecks += "\[$T\] OK CASE pieces\.pc-$id "
+}
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
 foreach ($id in 'style-key', 'overflow-bad', 'overflow-num', 'overflow-button', 'overflow-panel', 'overflow-list', 'overflow-row', 'overflow-clip-ok',
                 'img-none', 'img-args', 'img-unknown', 'img-id', 'img-kindid', 'img-src-path', 'img-src-long', 'img-src-icon', 'img-src-two',
@@ -1215,6 +1251,18 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'has', 'wrap-status', 'wrap-enable', 'wrap-stage', 'wrap-str', 'wrap-nil', 'wrap-empty', 'wrap-257', 'wrap-hole', 'wrap-path', 'wrap-nul', 'wrap-twice',
                     'wrap-stock', 'wrap-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
 }
+# Core story 55 (core 0.36.0): the pc-* group (test/SkelTest/Scripts/pieces.lua PC.cases): every new function's bad
+# shapes in both worlds.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'tabs-notable', 'tabs-unknown', 'tabs-nine', 'tabs-dup', 'tabs-seldis', 'tabs-selnone', 'tabs-id', 'tabs-label', 'tabs-badge',
+                    'tabs-tabkey', 'tabs-onselect', 'tabs-keys', 'tabs-hud', 'tabs-none-made', 'tabs-select-forged', 'tabs-selected-nil',
+                    'tabs-setkeys-forged', 'tabs-remove-forged', 'hints-notable', 'hints-nowin', 'hints-menu', 'hints-unknown', 'hints-forgedwin',
+                    'hints-set-forged', 'hints-remove-forged', 'device-arg', 'device-ok', 'debugdevice-bad', 'debugdevice-two', 'size-w', 'size-h',
+                    'size-key', 'dismiss-x', 'dismiss-close', 'open-unknown', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.pc-$id "
+    }
+}
+# The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
 # native and image.status off the game thread. The image scenario runs the same group at menu1.
 $imgCaseIds = @('file-num', 'cache-bool', 'file-cache', 'file-icon', 'bytes-0', 'bytes-big', 'bytes-frac', 'maxpx-4096', 'minpx-0', 'min-above-max',

@@ -33,6 +33,11 @@ for key, asset in pairs(theme.icons) do
     SPEC["tex:" .. key] = { pkg = C.ICON_DIR .. "/" .. asset, name = asset, lazy = true, what = C.NAME .. "'s icon " .. key,
         after = "images and icons that use it show nothing (is " .. C.NAME .. "'s pak current?)" }
 end
+-- Core story 55: the key-hint glyphs (core's pak, Glyphs/T_<name>), preloaded once a hint bar used them.
+for _, name in ipairs(theme.glyphNames) do
+    SPEC["glyph:" .. name] = { pkg = C.GLYPH_DIR .. "/T_" .. name, name = "T_" .. name, lazy = true, what = C.NAME .. "'s glyph " .. name,
+        after = "key hints that use it show no glyph (is " .. C.NAME .. "'s pak current?)" }
+end
 for path, fallback in pairs(theme.gameTextures) do
     local pkg, name = path:match("^(.+)%.([^./]+)$")
     SPEC["gtex:" .. path] = { pkg = pkg, name = name, lazy = true, what = "the game texture " .. name,

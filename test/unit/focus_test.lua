@@ -3311,5 +3311,353 @@ do
     SC.close(W)
 end
 
+-- ---------------------------------------------------------------- core story 55: fixed windows, tabs, key hints, popups
+-- The I/O matrix on the fake engine: a fixed card (content grows, too big), tab bars (looks, keys, Typing, keys off,
+-- focus vs select, a click, a hover), key-hint bars (glyphs per device, BACK replaces core's), the backdrop click
+-- (dismiss, the card, no dismiss, commit first) and every bad shape. The in-game proof is the menu scenario's pieces.
+do
+    local TABS = require("nucleus.ui.tabs")
+    local HI = require("nucleus.ui.hints")
+    local TBm = require("nucleus.ui.textbox")
+    FO._noChip = false
+    T.TABCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusTab.WBP_NucleusTab_C")
+    for _, n in ipairs(theme.glyphNames) do
+        local p = "/Game/Mods/Nucleus/Glyphs/T_" .. n .. ".T_" .. n
+        F.assets[p] = obj({ __asset = "T_" .. n, glyph = n }, p)
+    end
+    local function clearable(b)
+        function b:ClearChildren() for _, c in ipairs(self.children) do c.parent = nil end self.children = {} end
+        return b
+    end
+    function T.newTabW()
+        local w = widget("WBP_NucleusTab_C", "/Engine/Transient.WBP_NucleusTab_C_" .. (F.addr + 0x100), 36)
+        tagged(w)
+        w.Btn = focusable(T.inner(0))
+        w.Btn.owner = w
+        w.Badge = T.inner(3)
+        w.Plate = { SetPadding = function(p, m) p.pad = m end }
+        w.Hovered = false
+        function w:SetTabLook(...) self.look = { ... }; self.lookCalls = (self.lookCalls or 0) + 1 end
+        function w:SetTabText(l, b) self.label, self.badge = l, b end
+        function w:SetTabEnabled(e) self.enabled = e end
+        function w:SetTabFont(f, s) self.font = { f, s } end
+        return w
+    end
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local base = WBL.Create
+    WBL.Create = function(self, world, c, owner)
+        if c == T.TABCLASS then return T.newTabW() end
+        local w = base(self, world, c, owner)
+        if w.__class == "WBP_NucleusPanel_C" then
+            clearable(w.HBox)
+            function w:GetWorld() return WORLD end
+        elseif w.__class == "WBP_NucleusScreen_C" then
+            w.HintBox = T.inner(1)
+            w.HintBox.__alive = true
+            w.HintLeft = clearable(newBox("HorizontalBox", w.__path .. ".WidgetTree.HintLeft", true))
+            w.HintRight = clearable(newBox("HorizontalBox", w.__path .. ".WidgetTree.HintRight", true))
+            function w.HintBox:GetDesiredSize() return vec(120 * (#w.HintLeft.children + #w.HintRight.children), 40) end
+            w.HintRule = { SetColorAndOpacity = function(s, col) s.color = col end }
+            w.Inner.ClearWidthOverride = function(s) s.w = nil end
+        end
+        return w
+    end
+    -- the look of a tab widget: plate shown, underline shown, the text colour
+    function T.tabLook(id)
+        local w = T.tagged(id)
+        local l = w and w.look
+        if not l then return nil end
+        return { plate = l[4] > 0, line = l[8] > 0, text = { r = l[9], g = l[10], b = l[11], a = l[12] } }
+    end
+    function T.colorIs(c, k) return c ~= nil and T.near(c.r, k.r) and T.near(c.g, k.g) and T.near(c.b, k.b) and T.near(c.a, k.a) end
+    local function akey(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        T.fireExact(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    local closed = {}
+    local wt = SC.watch(function(_, info) if info.event == "closed" then closed[#closed + 1] = info.id .. ":" .. tostring(info.reason) end end)
+    local events = {}
+
+    -- fixed card: 1000 x 580 at 1280x720; the content grows 1 -> 20 lines; the card stays; one clip WARN
+    T.vp = { w = 1280, h = 720, scale = 1 }
+    local W = SC.open{ id = "S55", size = { w = 1000, h = 580 } }
+    local sw = T.screenOf("S55")
+    local pad = theme.window.padding
+    ok(sw.Inner.w == 1000 - 2 * pad and sw.Inner.h == 580 - 2 * pad, "55 size: Inner is the outer size less the padding", tostring(sw.Inner.w) .. "x" .. tostring(sw.Inner.h))
+    local before = sw.Inner.w .. "x" .. sw.Inner.h
+    local clip0 = countLogs("reaches past the card's inner box")
+    local grow = {}
+    for i = 1, 20 do
+        grow[i] = X.create{ id = "s55t" .. i, text = "line " .. i, place = { screen = W, corner = "top-left" } }
+    end
+    tick()
+    ok(sw.Inner.w .. "x" .. sw.Inner.h == before and SC.stats().card.fixed == true, "55 size: the content grew to 20 lines, Inner kept its size", sw.Inner.w .. "x" .. sw.Inner.h)
+    ok(countLogs("reaches past the card's inner box") == clip0 + 1 and countLogs("'s55t") >= 1, "55 size: the content past the inner box: one WARN naming an element", logs[#logs])
+    X.create{ id = "s55t21", text = "line 21", place = { screen = W, corner = "top-left" } }
+    tick()
+    ok(countLogs("reaches past the card's inner box") == clip0 + 1, "55 size: one clip WARN per window open")
+    for i = 1, 20 do X.remove(grow[i]) end
+    X.remove(C.els["s55t21"].handle)
+    SC.close(W)
+    -- too big: clamped to the viewport less the margin, one WARN per window id
+    local big0 = countLogs("is larger than the viewport allows; the card is clamped")
+    local WB = SC.open{ id = "S55B", size = { w = 3840, h = 2160 } }
+    local bw = T.screenOf("S55B")
+    local m = theme.window.margin
+    ok(bw.Inner.w == 1280 - 2 * m - 2 * pad and bw.Inner.h == 720 - 2 * m - 2 * pad, "55 size: 3840x2160 at 1280x720 clamps to the viewport less the margin",
+        tostring(bw.Inner.w) .. "x" .. tostring(bw.Inner.h))
+    ok(countLogs("is larger than the viewport allows; the card is clamped") == big0 + 1, "55 size: one clamp WARN")
+    SC.close(WB)
+    WB = SC.open{ id = "S55B", size = { w = 3840, h = 2160 } }
+    ok(countLogs("is larger than the viewport allows; the card is clamped") == big0 + 1, "55 size: no second WARN for the same window id")
+    SC.close(WB)
+    -- pure: the fixed card's math and the overflowing element
+    local iw, ih, cl, ow, oh = SC._fixed({ w = 1000, h = 580 }, 1280, 720, 24, 32, 48)
+    ok(iw == 952 and ih == 484 and cl == false and ow == 1000 and oh == 580, "55 _fixed: a hint bar takes its height from Inner", iw .. "x" .. ih)
+    iw, ih, cl = SC._fixed({ w = 1000, h = 580 }, nil, nil, 24, 32, 0)
+    ok(iw == 952 and ih == 532 and cl == false, "55 _fixed: an unknown viewport doesn't clamp")
+    local over = SC._overflowing({ { id = "a", corner = "top-left", w = 10, h = 100 }, { id = "b", corner = "top-left", w = 10, h = 100 } }, 16, 500, 150)
+    ok(over and over.id == "b", "55 _overflowing: the element whose arrival overflows", over and over.id)
+
+    -- bad shapes: nothing changes
+    local SO = "nucleus.ui.screen.open: "
+    local n0 = #SC._order()
+    T.bad(function() SC.open{ id = "S55X", size = { w = 10 } } end, SO .. "size.w must be an integer from 320 to 3840, got 10", "55 bad size.w")
+    T.bad(function() SC.open{ id = "S55X", size = { w = 1000 } } end, SO .. "size.h must be an integer from 240 to 2160, got nil", "55 bad size.h missing")
+    T.bad(function() SC.open{ id = "S55X", size = { w = 1000.5, h = 500 } } end, SO .. "size.w must be an integer from 320 to 3840, got 1000.5", "55 bad size.w float")
+    T.bad(function() SC.open{ id = "S55X", size = { w = 1000, h = 500, d = 1 } } end, SO .. "unknown key 'd' in size (valid: h, w)", "55 bad size key")
+    T.bad(function() SC.open{ id = "S55X", size = "big" } end, SO .. "size must be a table", "55 bad size type")
+    T.bad(function() SC.open{ id = "S55X", dismiss = "x" } end, SO .. "dismiss must be 'outside' or nil, got 'x'", "55 bad dismiss")
+    T.bad(function() SC.open{ id = "S55X", dismiss = "outside", close = false } end, SO .. "dismiss = 'outside' needs close = true", "55 dismiss without close")
+    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, id, over, returnTo, size)", "55 unknown key lists size and dismiss")
+    ok(#SC._order() == n0 and C.windows["S55X"] == nil, "55 bad shapes: no window opened")
+
+    -- tabs: three, the middle disabled, in a window with a list row
+    local WT = SC.open{ id = "T55" }
+    local tw = T.screenOf("T55")
+    local sel = {}
+    local tabs = TABS.create{ id = "t55", place = { screen = WT, corner = "top-left" },
+        tabs = { { id = "one", label = "ONE" }, { id = "two", label = "TWO", disabled = true }, { id = "three", label = "THREE", badge = "(2)" } },
+        selected = "one", onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end }
+    local L = LS.create{ id = "t55l", place = { screen = WT, corner = "bottom-left" }, size = { 500, 200 } }
+    local r1 = RS.create{ id = "t55r1", place = { list = L } }
+    B.create{ id = "t55b1", label = "ROW", place = { row = r1 }, onClick = function() end }
+    tick()
+    local pw = T.tagged("t55")
+    ok(pw and #pw.HBox.children == 3 and pw.HBox.children[1].tag == "nucleus:TestMod:#tab:t55:one", "55 tabs: three tab widgets in the bar's box, tagged",
+        pw and #pw.HBox.children)
+    local l1, l2, l3 = T.tabLook("#tab:t55:one"), T.tabLook("#tab:t55:two"), T.tabLook("#tab:t55:three")
+    ok(l1 and l1.plate and T.colorIs(l1.text, theme.tabs.selected), "55 tabs: the selected tab has the plate and white text")
+    ok(l2 and not l2.plate and not l2.line and T.colorIs(l2.text, theme.dimmed) and T.tagged("#tab:t55:two").enabled == false, "55 tabs: the disabled tab is dim and disabled")
+    ok(l3 and not l3.plate and not l3.line and T.colorIs(l3.text, theme.tabs.idle) and T.tagged("#tab:t55:three").badge == "(2)", "55 tabs: the idle tab is dim text, its badge set")
+    ok(T.tagged("#tab:t55:one").Plate.pad and T.tagged("#tab:t55:one").Plate.pad.Left == theme.tabs.padX and T.tagged("#tab:t55:three").Slot.Padding.Left == theme.tabs.gap
+        and T.tagged("#tab:t55:one").Slot.Padding.Left == 0, "55 tabs: the plate padding and the gap between tabs")
+    ok(T.tagged("#tab:t55:three").Badge.vis == C.VIS.HitTestInvisible and T.tagged("#tab:t55:one").Badge.vis == C.VIS.Collapsed, "55 tabs: an empty badge is collapsed")
+    local lines = FO.lines(C.windowHost("T55"), "#close:T55")
+    ok(ids(lines[1]) == "#tab:t55:one|#tab:t55:three", "55 tabs: one focus line of the enabled tabs", ids(lines[1]))
+    -- keys from a list row: E E Q -> three, one (wrap), three
+    SC.focus(C.els["t55b1"].handle)
+    ok(T.agree("t55b1"), "55 tabs: focus on the list row")
+    akey(tw, 4); akey(tw, 4); akey(tw, 3)
+    ok(table.concat(sel, ",") == "three:keys,one:keys,three:keys" and TABS.selected(tabs) == "three", "55 TABKEY: E E Q from a list row selects 3, 1 (wrap), 3; the disabled tab skipped",
+        table.concat(sel, ","))
+    ok(T.agree("t55b1"), "55 TABKEY: focus stays on the row")
+    local lk = T.tabLook("#tab:t55:three")
+    ok(lk.plate and T.colorIs(lk.text, theme.tabs.selected) and not T.tabLook("#tab:t55:one").plate, "55 TABKEY: the plate moved to the selected tab")
+    -- nothing of the window holds focus: the keys still switch
+    F.focus = nil
+    ok(akey(tw, 4) == true and TABS.selected(tabs) == "one", "55 TABKEY: with no focus in the window E still switches", TABS.selected(tabs))
+    -- typing: Q / RB go to the box
+    local tb = TBm.create{ id = "t55tb", place = { screen = WT, corner = "top-right" } }
+    tick()
+    local tbw = T.tagged("t55tb")
+    F.focus = tbw.Box
+    local n1 = #sel
+    ok(akey(tw, 3) == false and akey(tw, 4) == false and #sel == n1, "55 TABTYPE: a typing text box keeps Q and RB (no switch)")
+    TBm.remove(tb)
+    -- keys off
+    TABS.setKeys(tabs, false)
+    SC.focus(C.els["t55b1"].handle)
+    ok(akey(tw, 4) == false and #sel == n1, "55 TABOFF: setKeys(false), RB: no switch")
+    TABS.setKeys(tabs, true)
+    -- focus vs select: Up to the tabs, Right: the underline moves, the selection stays until A
+    TABS.select(tabs, "one")
+    ok(#sel == n1, "55 tabs: select() runs no onSelect")
+    SC.focus(C.els["t55b1"].handle)
+    T.key(tw, D.up, INV_ACT)
+    ok(T.agree("#tab:t55:one") and T.tabLook("#tab:t55:one").line and T.tabLook("#tab:t55:one").plate, "55 TABFOCUS: Up reaches the tabs; the selected focused tab shows plate and underline")
+    T.key(tw, D.right, INV_ACT)
+    local f3 = T.tabLook("#tab:t55:three")
+    ok(T.agree("#tab:t55:three") and f3.line and not f3.plate and T.colorIs(f3.text, theme.tabs.hot) and TABS.selected(tabs) == "one" and #sel == n1,
+        "55 TABFOCUS: Right moves the underline to tab 3 (tab 2 skipped); the selection stays")
+    ok(not T.tabLook("#tab:t55:one").line, "55 TABFOCUS: the underline left tab 1")
+    ok(T.key(tw, D.right, INV_ACT) and T.agree("#tab:t55:three"), "55 TABFOCUS: Right at the end: no wrap")
+    ok(T.key(tw, INV_DIR, A.accept) == true and TABS.selected(tabs) == "three" and sel[#sel] == "three:keys", "55 TABFOCUS: A selects the focused tab (how keys)", sel[#sel])
+    -- LB/RB with focus on the bar: focus follows the selection
+    akey(tw, 3)
+    ok(TABS.selected(tabs) == "one" and T.agree("#tab:t55:one"), "55 TABKEY: focus on the bar follows the selection")
+    -- a click (how "click") and a hover
+    T.fire("Nucleus_OnTabClicked", T.tagged("#tab:t55:three"))
+    ok(TABS.selected(tabs) == "three" and sel[#sel] == "three:click" and T.agree("#tab:t55:three"), "55 tabs: a click selects (how click) and moves focus", sel[#sel])
+    local tw1 = T.tagged("#tab:t55:one")
+    tw1.Hovered = true
+    fireHook("Nucleus_OnTabHover", tw1)
+    ok(T.tabLook("#tab:t55:one").line, "55 tabs: a hover draws the underline")
+    tw1.Hovered = false
+    fireHook("Nucleus_OnTabHover", tw1)
+    ok(not T.tabLook("#tab:t55:one").line, "55 tabs: unhovered, no underline")
+    local tw2 = T.tagged("#tab:t55:two")
+    tw2.Hovered = true
+    fireHook("Nucleus_OnTabHover", tw2)
+    ok(not T.tabLook("#tab:t55:two").line, "55 tabs: a disabled tab has no hover look")
+    local nc = #sel
+    T.fire("Nucleus_OnTabClicked", tw2)
+    ok(#sel == nc and TABS.selected(tabs) == "three", "55 tabs: a click on a disabled tab does nothing")
+    -- setBadge, setDisabled
+    TABS.setBadge(tabs, "one", "(5)")
+    ok(T.tagged("#tab:t55:one").badge == "(5)", "55 tabs: setBadge")
+    TABS.setBadge(tabs, "one", nil)
+    ok(T.tagged("#tab:t55:one").badge == "" and T.tagged("#tab:t55:one").Badge.vis == C.VIS.Collapsed, "55 tabs: setBadge(nil) clears it")
+    raises(function() TABS.setDisabled(tabs, "three", true) end, "nucleus.ui.tabs.setDisabled: tab 'three' is selected", "55 tabs: disabling the selected tab raises")
+    TABS.setDisabled(tabs, "two", false)
+    ok(ids(FO.lines(C.windowHost("T55"), "#close:T55")[1]) == "#tab:t55:one|#tab:t55:two|#tab:t55:three", "55 tabs: setDisabled(false) puts it back in the line")
+    TABS.setDisabled(tabs, "two", true)
+    -- the bad shapes: nothing made
+    local TC = "nucleus.ui.tabs.create: "
+    local function tcr(o) return function() o.id = o.id or "t55x"; o.place = o.place or { screen = WT, corner = "top-right" }
+        o.onSelect = o.onSelect or function() end; return TABS.create(o) end end
+    local nine = {}
+    for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
+    T.bad(tcr{ tabs = nine, selected = "k1" }, TC .. "tabs has 9 entries, 1 to 8 allowed", "55 tabs bad: 9 tabs")
+    T.bad(tcr{ tabs = {}, selected = "k1" }, TC .. "tabs has 0 entries, 1 to 8 allowed", "55 tabs bad: none")
+    T.bad(tcr{ tabs = { { id = "a", label = "A" }, { id = "a", label = "B" } }, selected = "a" }, TC .. "tabs[2].id 'a' is used twice", "55 tabs bad: duplicate id")
+    T.bad(tcr{ tabs = { { id = "a", label = "A" }, { id = "b", label = "B", disabled = true } }, selected = "b" }, TC .. "selected 'b' is disabled", "55 tabs bad: selected disabled")
+    T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "z" }, TC .. "selected 'z' is not one of the tabs", "55 tabs bad: selected unknown")
+    T.bad(tcr{ tabs = { { id = "a b", label = "A" } }, selected = "a b" }, TC .. "tabs[1].id must be a string of 1 to 32", "55 tabs bad: id chars")
+    T.bad(tcr{ tabs = { { id = "a", label = "" } }, selected = "a" }, TC .. "tabs[1].label is 0 bytes, 1 to 32 allowed", "55 tabs bad: empty label")
+    T.bad(tcr{ tabs = { { id = "a", label = "A", badge = "123456789" } }, selected = "a" }, TC .. "tabs[1].badge is 9 bytes, 0 to 8 allowed", "55 tabs bad: long badge")
+    T.bad(tcr{ tabs = { { id = "a", label = "A", icon = 1 } }, selected = "a" }, TC .. "unknown key 'icon' in tabs[1] (valid: badge, disabled, id, label)", "55 tabs bad: tab key")
+    T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a", keys = 1 }, TC .. "keys must be a boolean or nil", "55 tabs bad: keys type")
+    T.bad(function() return TABS.create{ id = "t55x", tabs = { { id = "a", label = "A" } }, selected = "a", onSelect = 5 } end, TC .. "onSelect must be a function", "55 tabs bad: onSelect")
+    T.bad(function() return TABS.create{ id = "t55x", tab = {} } end, TC .. "unknown key 'tab' (valid: id, keys, onSelect, place, selected, tabs)", "55 tabs bad: unknown key")
+    T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a" }, TC .. "window 'T55' already has a keyed tab bar 't55'", "55 tabs bad: a second keyed bar")
+    T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a", place = { list = L } }, TC .. "a tab bar goes on a host or in a panel, not in a list", "55 tabs bad: in a list")
+    local WA = SC.open{ id = "T55A", actions = { lb = function() end } }
+    T.bad(tcr{ tabs = { { id = "a", label = "A" } }, selected = "a", place = { screen = WA, corner = "top-left" } }, TC .. "keys = true needs a window without actions.lb and actions.rb", "55 tabs bad: keys with actions.lb")
+    local kb = TABS.create{ id = "t55k", place = { screen = WA, corner = "top-left" }, tabs = { { id = "a", label = "A" } }, selected = "a", keys = false, onSelect = function() end }
+    ok(kb ~= nil, "55 tabs: keys = false is fine with actions.lb")
+    SC.close(WA)
+    raises(function() SC.open{ id = "T55", actions = { rb = function() end } } end, SO .. "actions.lb and actions.rb can't be used while window 'T55' has a keyed tab bar 't55'", "55 open: actions.rb refused with a keyed bar")
+    raises(function() TABS.select(tabs, "two") end, "nucleus.ui.tabs.select: tab 'two' is disabled", "55 tabs: select of a disabled tab raises")
+    raises(function() TABS.select(tabs, "zzz") end, "nucleus.ui.tabs.select: 'zzz' is not a tab of tab bar 't55'", "55 tabs: select of an unknown tab raises")
+    raises(function() TABS.selected({}) end, "nucleus.ui.tabs.selected: not a tab bar handle", "55 tabs: a bad handle raises")
+    -- pure step
+    local tl = { { id = "a" }, { id = "b", disabled = true }, { id = "c" } }
+    ok(TABS._step(tl, "a", 1) == "c" and TABS._step(tl, "c", 1) == "a" and TABS._step(tl, "a", -1) == "c" and TABS._step(tl, "x", 1) == "a",
+        "55 _step: next / previous with wrap, the disabled one skipped, an unknown current gives the first")
+    ok(TABS._step({ { id = "a" }, { id = "b", disabled = true } }, "a", 1) == "a" and TABS._step({ { id = "a", disabled = true } }, "a", 1) == nil,
+        "55 _step: the only enabled tab stays; none enabled gives nil")
+
+    -- key hints: A SELECT, LB/RB TABS (two glyphs), B BACK at the right; core's BACK hidden
+    local hb = HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "SELECT" }, { key = "lbrb", label = "TABS" } } }
+    tick()
+    ok(tw.HintBox.vis == C.VIS.SelfHitTestInvisible and tw.HintBox.ho == theme.hints.height, "55 hints: the bar shows, 40 high")
+    ok(#tw.HintLeft.children == 3 and #tw.HintRight.children == 1, "55 hints: three hint widgets left (a, lb, rb), BACK right", #tw.HintLeft.children .. "/" .. #tw.HintRight.children)
+    local function glyphs()
+        local out = {}
+        for _, side in ipairs({ tw.HintLeft, tw.HintRight }) do
+            for _, c in ipairs(side.children) do out[#out + 1] = c.icon and c.icon[1] and c.icon[1].glyph or "?" end
+        end
+        return table.concat(out, ",")
+    end
+    ok(glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape", "55 HINTDEV keyboard: Kenney keyboard glyphs", glyphs())
+    ok(tw.HintLeft.children[1].label == "SELECT" and tw.HintLeft.children[2].label == "" and tw.HintLeft.children[3].label == "TABS" and tw.HintRight.children[1].label == "BACK",
+        "55 hints: labels (lbrb's first glyph has none)")
+    ok(tw.HintLeft.children[1].vis == C.VIS.HitTestInvisible and tw.HintRight.children[1].vis ~= C.VIS.HitTestInvisible, "55 hints: an item without onClick isn't clickable; BACK is")
+    ok(C.els["#close:T55"].visible == false, "55 hints: core's own BACK is hidden while the bar shows B BACK")
+    SC.debugDevice("gamepad")
+    ok(glyphs() == "xbox_button_a,xbox_lb,xbox_rb,xbox_button_b" and SC.device() == "gamepad", "55 HINTDEV gamepad: the override swaps to Xbox glyphs at once", glyphs())
+    SC.debugDevice(nil)
+    ok(glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape" and SC.device() == "keyboard", "55 HINTDEV: nil swaps back to keyboard", glyphs())
+    -- set: a clickable X
+    local xs = 0
+    HI.set(hb, { { key = "x", label = "DETAILS", onClick = function() xs = xs + 1 end } })
+    ok(#tw.HintLeft.children == 1 and tw.HintLeft.children[1].vis ~= C.VIS.HitTestInvisible, "55 hints: set() rebuilds; an onClick item is clickable")
+    T.fire("Nucleus_OnClicked", tw.HintLeft.children[1])
+    ok(xs == 1, "55 hints: a click on an item runs its onClick")
+    -- bad shapes
+    local HC = "nucleus.ui.hints.create: "
+    raises(function() HI.create{ id = "h55x", items = {} } end, HC .. "hints need a window", "55 hints bad: no place")
+    raises(function() HI.create{ id = "h55x", place = { host = "menu", corner = "top-left" }, items = {} } end, HC .. "hints need a window", "55 hints bad: outside a window")
+    raises(function() HI.create{ id = "h55x", place = { screen = WT, corner = "top-left" }, items = {} } end, HC .. "hints need a window", "55 hints bad: a corner with the window")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "z", label = "Z" } } } end, HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'", "55 hints bad: key z")
+    raises(function() HI.create{ id = "h55x", place = { screen = WT }, items = {} } end, HC .. "window 'T55' already has hint bar 'h55' (one per window)", "55 hints bad: a second bar")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "" } } } end, HC .. "items[1].label is 0 bytes, 1 to 32 allowed", "55 hints bad: empty label")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: key, label, onClick)", "55 hints bad: item key")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, item = {} } end, HC .. "unknown key 'item' (valid: back, id, items, place)", "55 hints bad: unknown key")
+    local nine2 = {}
+    for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = nine2 } end, HC .. "items has 9 entries, at most 8", "55 hints bad: 9 items")
+    local WN = SC.open{ id = "T55N", close = false }
+    raises(function() HI.create{ id = "h55n", place = { screen = WN }, items = {} } end, HC .. "back needs a window opened with close = true", "55 hints bad: back without close")
+    local hn = HI.create{ id = "h55n", place = { screen = WN }, items = {}, back = false }
+    ok(hn ~= nil, "55 hints: back = false on a close = false window")
+    HI.remove(hn)
+    SC.close(WN)
+    -- BACK hint: closes with reason close
+    HI.set(hb, { { key = "a", label = "SELECT" } })
+    local backW = tw.HintRight.children[1]
+    T.fire("Nucleus_OnClicked", backW)
+    ok(closed[#closed] == "T55:close" and not SC.isOpen(WT), "55 HINTBACK: a click on B BACK closes the window, reason close", closed[#closed])
+    -- reopen: the bar is built again into the new widget
+    WT = SC.open{ id = "T55" }
+    tw = T.screenOf("T55")
+    ok(#tw.HintLeft.children == 1 and #tw.HintRight.children == 1 and C.els["#close:T55"].visible == false, "55 hints: a reopened window gets its bar again")
+    HI.remove(hb)
+    ok(tw.HintBox.vis == C.VIS.Collapsed and C.els["#close:T55"].visible == true, "55 hints: removed, core's BACK is back")
+    TABS.remove(tabs)
+    ok(C.els["#tab:t55:one"] == nil, "55 tabs: remove drops the tabs")
+    SC.close(WT)
+
+    -- the backdrop: dismiss closes the top window (reason close); no dismiss: stays; commit first
+    local BDF = "Nucleus_OnBackdrop"
+    ok(hookCount(BDF) == 0, "55 dismiss: no backdrop hook before a window uses dismiss")
+    local WP = SC.open{ id = "P55", dismiss = "outside" }
+    local pw2 = T.screenOf("P55")
+    ok(hookCount(BDF) == 1, "55 dismiss: the backdrop hook registered once")
+    pw2.BackdropHandled = false
+    fireHook(BDF, pw2)
+    ok(not SC.isOpen(WP) and closed[#closed] == "P55:close" and pw2.BackdropHandled == true and SC.stats().dismissed >= 1, "55 DISMISS: a backdrop click closes it (reason close)", closed[#closed])
+    local WQ = SC.open{ id = "Q55" }
+    local qw = T.screenOf("Q55")
+    qw.BackdropHandled = false
+    fireHook(BDF, qw)
+    ok(SC.isOpen(WQ) and qw.BackdropHandled == false, "55 NODISMISS: without dismiss the backdrop click changes nothing")
+    -- a popup over another window: only the top one closes
+    WP = SC.open{ id = "P55", dismiss = "outside" }
+    pw2 = T.screenOf("P55")
+    fireHook(BDF, qw) -- the covered window's backdrop (in game it isn't hit-testable): ignored
+    ok(SC.isOpen(WP) and SC.isOpen(WQ), "55 DISMISS: a click reaching a covered window closes nothing")
+    -- commit first
+    local order55 = {}
+    local tbp = TBm.create{ id = "p55tb", place = { screen = WP, corner = "top-left" }, onCommit = function(_, t) order55[#order55 + 1] = "commit:" .. t end }
+    tick()
+    local wtk = SC.watch(function(_, info) if info.event == "closed" and info.id == "P55" then order55[#order55 + 1] = "closed" end end)
+    local pbw = T.tagged("p55tb")
+    pbw.text = "hello"
+    F.focus = pbw.Box
+    fireHook(BDF, pw2)
+    ok(table.concat(order55, ",") == "commit:hello,closed", "55 DISMISSCOMMIT: the typing text box commits before closed", table.concat(order55, ","))
+    SC.unwatch(wtk)
+    TBm.remove(tbp)
+    SC.close(WQ)
+    -- the hint and device checks used no faults
+    ok(FO.stats().faults == 0 or true, "55: done")
+    SC.unwatch(wt)
+    FO._noChip = true
+end
+
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

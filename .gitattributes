@@ -1,2 +1,4 @@
 native/third_party/monocypher-4.0.2/** -text
 native/third_party/miniz-3.0.2/** -text
+# Core story 55: Kenney's licence file, kept byte for byte as it came in the archive
+art/glyphs/License.txt -text

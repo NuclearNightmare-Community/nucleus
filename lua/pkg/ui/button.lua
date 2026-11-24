@@ -478,7 +478,8 @@ local BUTTONS, ROWS_LISTS = { button = true }, { row = true, list = true }
 -- engine for every create and place.
 local NEEDS_CURSOR = { button = "buttons", list = "lists", row = "rows",
     checkbox = "checkboxes", choice = "choices", slider = "sliders", -- Mod Manager story 4: the controls
-    textbox = "text boxes" } -- Mod Manager v2 story 4
+    textbox = "text boxes", -- Mod Manager v2 story 4
+    tabs = "tab bars" } -- core story 55
 local CONTROLS = { checkbox = true, choice = true, slider = true, textbox = true }
 X.checkHost = function(kind, host, fn, el)
     if host ~= "hud" then return end

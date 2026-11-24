@@ -1,0 +1,130 @@
+-- Unit tests for core story 55's pure parts of the tab bar and the key-hint bar (tabs.lua, hints.lua), no engine: the
+-- step with wrap that skips disabled tabs, the tab list's validation (every rule and its text), the looks per state, the
+-- hint items' validation and the glyphs per device and key. The live paths (keys, focus, clicks, the device swap, the
+-- backdrop) are in focus_test.lua's story 55 block; the in-game proof is run.ps1 -Scenario menu (pieces.lua).
+-- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/tabs_test.lua  (here: MiKTeX's texlua)
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.36.0", floor = "0.1.0" } end
+table.insert(package.searchers, 2, function(name)
+    local rest = name:match("^nucleus%.(.+)$")
+    if not rest then return nil end
+    local path = ROOT .. "/lua/pkg/" .. rest:gsub("%.", "/") .. ".lua"
+    local f = io.open(path, "r")
+    if not f then return "\n\tno file " .. path end
+    f:close()
+    return assert(loadfile(path)), path
+end)
+-- the UE4SS globals the modules touch while loading
+function NotifyOnNewObject() end
+function RegisterHook() return 1, 1 end
+function RegisterLoadMapPostHook() end
+function StaticFindObject() return { IsValid = function() return false end } end
+function FindAllOf() return {} end
+function LoopInGameThreadWithDelay() return 1 end
+function FName(s) return s end
+ModRef = { GetSharedVariable = function() return nil end, SetSharedVariable = function() end }
+
+local T = require("nucleus.ui.tabs")
+local HI = require("nucleus.ui.hints")
+local theme = require("nucleus.ui.theme")
+
+local pass, failN = 0, 0
+local function ok(cond, name, detail)
+    if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
+end
+local function raises(f, text, name)
+    local r, e = pcall(f)
+    ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
+end
+
+-- ---------------------------------------------------------------- the step
+local three = { { id = "a" }, { id = "b", disabled = true }, { id = "c" } }
+ok(T._step(three, "c", 1) == "a" and T._step(three, "a", 1) == "c" and T._step(three, "c", -1) == "a", "step: E E Q from 'one': 3, 1 (wrap), 3; the disabled one skipped")
+ok(T._step(three, "a", -1) == "c", "step: previous from the first wraps to the last enabled")
+ok(T._step({ { id = "a" } }, "a", 1) == "a", "step: one tab: itself")
+ok(T._step({ { id = "a", disabled = true }, { id = "b", disabled = true } }, "a", 1) == nil, "step: none enabled: nil")
+ok(T._step(three, "zz", 1) == "a", "step: an unknown current: the first enabled")
+ok(T._step({}, "a", 1) == nil, "step: no tabs: nil")
+local eight = {}
+for i = 1, 8 do eight[i] = { id = "t" .. i, disabled = (i % 2 == 0) } end
+ok(T._step(eight, "t7", 1) == "t1" and T._step(eight, "t1", -1) == "t7" and T._step(eight, "t3", 1) == "t5", "step: eight tabs, every second disabled")
+
+-- ---------------------------------------------------------------- the tab list
+local P = "nucleus.ui.tabs.create"
+local good = T._validTabs({ { id = "installed", label = "INSTALLED", badge = "(3)" }, { id = "browse", label = "BROWSE", disabled = true } }, P)
+ok(#good == 2 and good[1].badge == "(3)" and good[2].badge == "" and good[2].disabled == true and good[1].disabled == false, "tabs: a copy with defaults")
+raises(function() T._validTabs(nil, P) end, P .. ": tabs must be a list of 1 to 8 tabs", "tabs: nil")
+raises(function() T._validTabs({}, P) end, P .. ": tabs has 0 entries, 1 to 8 allowed", "tabs: empty")
+local nine = {}
+for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
+raises(function() T._validTabs(nine, P) end, P .. ": tabs has 9 entries, 1 to 8 allowed", "tabs: nine")
+raises(function() T._validTabs({ a = 1 }, P) end, P .. ": tabs must be a list (keys 1 to n), got key 'a'", "tabs: a map")
+raises(function() T._validTabs({ "x" }, P) end, P .. ": tabs[1] must be a table { id, label, badge, disabled }, got 'x'", "tabs: a string entry")
+raises(function() T._validTabs({ { id = "a", label = "A" }, { id = "a", label = "B" } }, P) end, P .. ": tabs[2].id 'a' is used twice", "tabs: a duplicate id")
+raises(function() T._validTabs({ { id = ("x"):rep(33), label = "A" } }, P) end, P .. ": tabs[1].id must be a string of 1 to 32", "tabs: a 33-byte id")
+raises(function() T._validTabs({ { id = "", label = "A" } }, P) end, P .. ": tabs[1].id must be a string of 1 to 32", "tabs: an empty id")
+raises(function() T._validTabs({ { id = "a/b", label = "A" } }, P) end, P .. ": tabs[1].id must be a string of 1 to 32", "tabs: an id with '/'")
+ok(#T._validTabs({ { id = "a_b.c-1", label = "A" } }, P) == 1, "tabs: letters, digits, _ . - in an id")
+raises(function() T._validTabs({ { id = "a", label = 5 } }, P) end, P .. ": tabs[1].label must be a string, got 5", "tabs: a number label")
+raises(function() T._validTabs({ { id = "a", label = ("L"):rep(33) } }, P) end, P .. ": tabs[1].label is 33 bytes, 1 to 32 allowed", "tabs: a long label")
+raises(function() T._validTabs({ { id = "a", label = "A", badge = 3 } }, P) end, P .. ": tabs[1].badge must be a string, got 3", "tabs: a number badge")
+raises(function() T._validTabs({ { id = "a", label = "A", disabled = "yes" } }, P) end, P .. ": tabs[1].disabled must be a boolean or nil, got 'yes'", "tabs: disabled not a boolean")
+raises(function() T._validTabs({ { id = "a", label = "A", x = 1 } }, P) end, P .. ": unknown key 'x' in tabs[1] (valid: badge, disabled, id, label)", "tabs: an unknown key")
+raises(function() T._validTabs({ { id = "a", label = "\xff" } }, P) end, P .. ": tabs[1].label is not valid UTF-8", "tabs: bad UTF-8")
+
+-- ---------------------------------------------------------------- the looks
+local bar = { selected = "a" }
+local function look(t, it)
+    local p, u, tx, b = T._lookOf(t, it)
+    return p.a > 0, u.a > 0, tx, b
+end
+local pl, ul, tx = look({ id = "a" }, { bar = bar })
+ok(pl and not ul and tx == theme.tabs.selected, "look: selected: plate, white text, no underline")
+pl, ul, tx = look({ id = "a" }, { bar = bar, focused = true })
+ok(pl and ul and tx == theme.tabs.selected, "look: selected and focused: plate and underline")
+pl, ul, tx = look({ id = "c" }, { bar = bar })
+ok(not pl and not ul and tx == theme.tabs.idle, "look: idle: dim text")
+pl, ul, tx = look({ id = "c" }, { bar = bar, hovered = true })
+ok(not pl and ul and tx == theme.tabs.hot, "look: hover: underline and bright text")
+pl, ul, tx = look({ id = "c" }, { bar = bar, focused = true })
+ok(not pl and ul and tx == theme.tabs.hot, "look: focus: underline and bright text")
+pl, ul, tx = look({ id = "c", disabled = true }, { bar = bar, hovered = true, focused = true })
+ok(not pl and not ul and tx == theme.dimmed, "look: disabled: dimmed text, no hover look")
+local _, _, _, bc = look({ id = "c" }, { bar = bar })
+ok(bc == theme.tabs.badge, "look: the badge colour")
+-- the theme's sRGB conversions (story 41's formula)
+local function lin(c) return ((c / 255 + 0.055) / 1.055) ^ 2.4 end
+local function near(a, b) return math.abs(a - b) < 0.0005 end
+ok(near(theme.tabs.idle.r, lin(0x9a)) and near(theme.tabs.underline.r, lin(0xd0)) and near(theme.tabs.plate.b, lin(0x34)) and near(theme.tabs.badge.g, lin(0xb8)),
+    "theme: #9aa3ab, #d0443a, #2c3034, #e8b84a converted to linear")
+
+-- ---------------------------------------------------------------- hint items and glyphs
+local H = "nucleus.ui.hints.create"
+local items = HI._validItems({ { key = "a", label = "SELECT" }, { key = "lbrb", label = "TABS", onClick = function() end } }, H)
+ok(#items == 2 and items[1].onClick == nil and type(items[2].onClick) == "function", "hints: a copy")
+ok(#HI._validItems(nil, H) == 0 and #HI._validItems({}, H) == 0, "hints: none (nil or {})")
+raises(function() HI._validItems({ { key = "z", label = "Z" } }, H) end, H .. ": items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'", "hints: key z")
+raises(function() HI._validItems({ { key = "b", label = "B" } }, H) end, H .. ": items[1].key must be one of", "hints: b is BACK's own")
+raises(function() HI._validItems({ { key = "a" } }, H) end, H .. ": items[1].label must be a string, got nil", "hints: no label")
+raises(function() HI._validItems({ { key = "a", label = ("L"):rep(33) } }, H) end, H .. ": items[1].label is 33 bytes, 1 to 32 allowed", "hints: a long label")
+raises(function() HI._validItems({ { key = "a", label = "A", onClick = 1 } }, H) end, H .. ": items[1].onClick must be a function or nil, got 1", "hints: onClick not a function")
+raises(function() HI._validItems({ { key = "a", label = "A", x = 1 } }, H) end, H .. ": unknown key 'x' in items[1] (valid: key, label, onClick)", "hints: an unknown key")
+local nine2 = {}
+for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
+raises(function() HI._validItems(nine2, H) end, H .. ": items has 9 entries, at most 8", "hints: nine items")
+raises(function() HI._validItems("x", H) end, H .. ": items must be a list of 0 to 8 items", "hints: a string")
+local function names(d, k) return table.concat(HI._glyphNames(d, k), ",") end
+ok(names("gamepad", "a") == "xbox_button_a" and names("gamepad", "b") == "xbox_button_b" and names("gamepad", "x") == "xbox_button_x"
+    and names("gamepad", "y") == "xbox_button_y" and names("gamepad", "lbrb") == "xbox_lb,xbox_rb" and names("gamepad", "dpad") == "xbox_dpad",
+    "glyphs: the pad's (Kenney Xbox Series)")
+ok(names("keyboard", "a") == "keyboard_enter" and names("keyboard", "b") == "keyboard_escape" and names("keyboard", "x") == "keyboard_x"
+    and names("keyboard", "y") == "keyboard_y" and names("keyboard", "lb") == "keyboard_q" and names("keyboard", "rb") == "keyboard_e"
+    and names("keyboard", "lbrb") == "keyboard_q,keyboard_e" and names("keyboard", "dpad") == "keyboard_arrows", "glyphs: core's nav keys on the keyboard")
+local set = {}
+for _, d in ipairs({ "gamepad", "keyboard" }) do for _, list in pairs(theme.glyphs[d]) do for _, n in ipairs(list) do set[n] = true end end end
+local n = 0
+for k in pairs(set) do n = n + 1; ok(require("nucleus.ui.assets").SPEC["glyph:" .. k] ~= nil, "glyphs: '" .. k .. "' is an asset key") end
+ok(n == 14 and #theme.glyphNames == 14, "glyphs: the 14 PNGs, each named", n)
+
+print(string.format("tabs_test: %d passed, %d failed", pass, failN))
+if failN > 0 then os.exit(1) end
