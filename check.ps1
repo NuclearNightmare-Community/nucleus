@@ -982,6 +982,13 @@ $menuChecks += @(
     "\[$T\] OK DISMISSCOMMIT commit-before-close "
     "\[$T\] OK NODISMISS open "
     "\[$T\] OK PCSTATS "
+    # The Spec Change Log entry of 2026-11-23: a keyed tab bar on createServer through core's native input preprocessor.
+    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true\)"
+    "\[$T\] OK GAMEARM armed=true "
+    "\[$T\] OK GAMETABKEY 3 1 3 "
+    "\[$T\] OK GAMETABTYPE nochange \(Q while the text box types: no switch; dropped because a text box is typing"
+    "\[$T\] OK GAMEDONE "
+    "!\[$T\] WARN .*(LB/RB and Q/E on the|tab keys|game-screen key)"
     "!\[$T\] FAIL PCWIN"
     "!\[$T\] WARN .*(tab bar|tab look|tab hook|tab dispatch|tab .* handling|hint bar|hint box|hint swap|hint tick|hint build|backdrop|device|HintBox|committing it before)"
 )
@@ -1258,9 +1265,11 @@ foreach ($p in 'menu1', 'match1') {
                     'tabs-tabkey', 'tabs-onselect', 'tabs-keys', 'tabs-hud', 'tabs-none-made', 'tabs-select-forged', 'tabs-selected-nil',
                     'tabs-setkeys-forged', 'tabs-remove-forged', 'hints-notable', 'hints-nowin', 'hints-menu', 'hints-unknown', 'hints-forgedwin',
                     'hints-set-forged', 'hints-remove-forged', 'device-arg', 'device-ok', 'debugdevice-bad', 'debugdevice-two', 'size-w', 'size-h',
-                    'size-key', 'dismiss-x', 'dismiss-close', 'open-unknown', 'has') {
-        $badInput += "\[$T\] OK CASE $p\.pc-$id "
+                    'size-key', 'dismiss-x', 'dismiss-close', 'open-unknown', 'has',
+                    'arm-none', 'arm-two', 'arm-str', 'arm-float', 'arm-nil', 'arm-0', 'arm-2^53', 'arm-unknown', 'arm-notsub', 'count-arg', 'count-ok') {
+        $badInput += "\[$T\] OK CASE $p\.pc-$([regex]::Escape($id)) "
     }
+    foreach ($id in 'arm', 'count') { $badInput += "\[$T\] OK CASE $p\.off-pc-$id " }
 }
 # The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the

@@ -678,6 +678,7 @@ local function offThreadCases(phase)
                 SETS.AP.offThread(P) -- Mod Manager v2 story 3
                 SETS.PA.offThread(P) -- Mod Manager v2 story 11
                 SETS.IMG.offThread(P) -- core story 50
+                SETS.PC.offThread(P) -- core story 55: the game-screen key natives
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true

@@ -126,5 +126,48 @@ local n = 0
 for k in pairs(set) do n = n + 1; ok(require("nucleus.ui.assets").SPEC["glyph:" .. k] ~= nil, "glyphs: '" .. k .. "' is an asset key") end
 ok(n == 14 and #theme.glyphNames == 14, "glyphs: the 14 PNGs, each named", n)
 
+-- ---------------------------------------------------------------- the game-screen keys (native preprocessor counts)
+do
+    local C = require("nucleus.ui.common")
+    local G = require("nucleus.ui.game")
+    local logs = {}
+    C.bind{ mod = "TestMod", log = { warn = function(f, ...) logs[#logs + 1] = string.format(f, ...) end, debug = function() end, info = function() end },
+        ref = function() return 7 end, deref = function() return nil end, free = function() end, micros = function() return 10 ^ 9 end }
+    local sel = {}
+    local el = { kind = "tabs", id = "gk", keys = true, visible = true, removed = false, items = {}, selected = "a",
+        tabs = { { id = "a" }, { id = "b", disabled = true }, { id = "c" } }, place = { host = "createServer" },
+        onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end }
+    C.order[#C.order + 1] = el
+    local counts = { p = 0, n = 0, armed = "true" }
+    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), counts.armed, "0" end
+    local screenOpen, typing, settings, zs = true, false, false, nil
+    local poll = G._poll
+    G._poll = function(host) if host == "settings" then return settings and {} or nil end return screenOpen and {} or nil end
+    ModRef = { GetSharedVariable = function() return zs end, SetSharedVariable = function() end }
+    FindAllOf = function(cls) if typing and cls == "EditableText" then return { { __alive = true, IsValid = function() return true end, HasKeyboardFocus = function() return true end } } end return {} end
+    local okV = C.valid
+    C.valid = function(o) return type(o) == "table" and o.__alive == true end
+    ok(T._keyedGame() == el, "game keys: a keyed bar on createServer is found")
+    T._gkTick() -- the baseline
+    counts.n = 2; T._gkTick()
+    ok(table.concat(sel, ",") == "c:keys,a:keys" and el.selected == "a", "game keys: two E presses: c, then a (wrap; the disabled b skipped)", table.concat(sel, ","))
+    counts.p = 1; T._gkTick()
+    ok(sel[#sel] == "c:keys", "game keys: Q: the previous enabled tab with wrap")
+    local n0 = #sel
+    typing = true; counts.n = 3; T._gkTick(); typing = false
+    ok(#sel == n0 and T._S.gameDropWhy == "a text box is typing", "game keys: no switch while a text box types", T._S.gameDropWhy)
+    settings = true; counts.n = 4; T._gkTick(); settings = false
+    ok(#sel == n0 and T._S.gameDropWhy:find("Settings", 1, true) ~= nil, "game keys: no switch while the Settings overlay (key rebinding) is open")
+    zs = "105"; counts.n = 5; T._gkTick(); zs = nil
+    ok(#sel == n0 and T._S.gameDropWhy:find("window", 1, true) ~= nil, "game keys: no switch while a core window is open")
+    screenOpen = false; counts.n = 6; T._gkTick(); screenOpen = true
+    ok(#sel == n0, "game keys: no switch while the screen is closed")
+    el.keys = false; counts.n = 7; T._gkTick()
+    ok(#sel == n0 and T._keyedGame() == nil, "game keys: setKeys(false): no keyed bar, nothing happens")
+    el.keys = true; T._gkTick(); counts.n = 8; T._gkTick()
+    ok(sel[#sel] == "a:keys", "game keys: keys back on, a fresh baseline, E switches again", sel[#sel])
+    G._poll, C.valid = poll, okV
+end
+
 print(string.format("tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

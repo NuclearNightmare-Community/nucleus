@@ -47,7 +47,7 @@ set(INSTALL_SRC stage/zip.cpp stage/install.cpp)
 # CNG), shared by core's DLL (image.cpp: <Core>_ImageFile) and the image test exe.
 set(IMAGE_SRC image/png.cpp image/file.cpp)
 
-add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
+add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(${TARGET} PUBLIC UE4SS)
 target_link_libraries(${TARGET} PRIVATE CoreMonocypher CoreMiniz winhttp bcrypt crypt32)
@@ -58,7 +58,7 @@ target_link_options(${TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 # packaged; the package step refuses a main.dll carrying its marker). The same sources with CORE_CATALOG_TEST: it reads
 # <Core>Data/catalog-test.json (test keys, a named proxy, a pinned certificate) for the VM's fixture catalog.
 set(CATALOG_DLL_TEST_TARGET CoreNativeCatalogTest)
-add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
+add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${CATALOG_DLL_TEST_TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(${CATALOG_DLL_TEST_TARGET} PRIVATE CORE_CATALOG_TEST=1)
 target_link_libraries(${CATALOG_DLL_TEST_TARGET} PUBLIC UE4SS)
