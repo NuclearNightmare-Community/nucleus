@@ -95,6 +95,13 @@ C.TAB_CLICK_FN = C.TAB_CLASS .. ":" .. C.NAME .. "_OnTabClicked"
 C.TAB_HOVER_FN = C.TAB_CLASS .. ":" .. C.NAME .. "_OnTabHover"
 C.BACKDROP_FN = C.SCREEN_CLASS .. ":" .. C.NAME .. "_OnBackdrop"
 C.GLYPH_DIR = "/Game/Mods/" .. C.NAME .. "/Glyphs"
+-- Core story 59 (core 0.37.0): WBP_<Core>Notice, the notice bar (SizeBox "Frame" -> Border "Background" -> HorizontalBox
+-- "Box" -> [Image "Icon", TextBlock "Text", HorizontalBox "Action"]); and the row's marker column (WBP_<Core>Row's
+-- Button "MarkBtn" -> SizeBox -> Image "Dot", beside HBox), whose OnClicked calls <Core>_OnMarker on the row.
+C.NOTICE_PKG = "/Game/Mods/" .. C.NAME .. "/WBP_" .. C.NAME .. "Notice"
+C.NOTICE_SHORT = "WBP_" .. C.NAME .. "Notice_C"
+C.NOTICE_CLASS = C.NOTICE_PKG .. "." .. C.NOTICE_SHORT
+C.MARKER_FN = C.ROW_CLASS .. ":" .. C.NAME .. "_OnMarker"
 -- Core story 31 (UI-13, core 0.13.0): the game's own menu screens as hosts (game.lua), keyed by host name. The first
 -- and only one is the create-server screen, built new on every open from the menu's START GAME; its elements go in its
 -- root CanvasPanel (CanvasPanel_21). A later screen is one entry here plus its checks.
@@ -327,6 +334,7 @@ local ARTICLE = { text = "a text element", panel = "a panel", button = "a button
     checkbox = "a checkbox", choice = "a choice", slider = "a slider", -- Mod Manager story 4: the controls
     textbox = "a text box", -- Mod Manager v2 story 4
     tabs = "a tab bar", tab = "a tab", -- core story 55 (tab: one tab of a bar, internal)
+    notice = "a notice", -- core story 59
     gchoice = "a choice" } -- core story 33: a choice with widget = "game" (an internal kind; public functions call it a choice)
 C.ARTICLE = ARTICLE
 -- Core story 33 (0.15.0): the kind a public function and an error name for an element's kind (internal kinds by the

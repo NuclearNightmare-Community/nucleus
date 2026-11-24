@@ -679,6 +679,7 @@ local function offThreadCases(phase)
                 SETS.PA.offThread(P) -- Mod Manager v2 story 11
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
+                SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true
@@ -1011,7 +1012,7 @@ local function mmCases(P, f)
     mcase("mm-list-in-panel", "ui.list.create{ place = { panel = <panel> } }", f(LS.create, { id = "bl", place = { panel = pj }, size = sz }), E.err(LC .. "a list can't go inside a panel, list or row"))
     -- rows
     local RS, RC = U.row, UI .. ".row.create: "
-    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: control, gap, help, id, label, like, locked, place, style)"))
+    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)"))
     mcase("mm-row-hud", "ui.row.create{ place = { host = 'hud', corner } }", f(RS.create, { id = "br", place = { host = "hud", corner = "top-left" } }), E.err(RC .. "rows need a host with a cursor (journal, menu, screen); see input mode, story 16"))
     local ra
     mcase("mm-row-ok", "ui.row.create{ id = 'bra', place = { list = <list> } } [control]", function()
@@ -2060,6 +2061,7 @@ local function badInputCases(phase)
     SETS.PA.badInput(phase) -- Mod Manager v2 story 11
     SETS.IMG.cases(phase) -- core story 50
     SETS.PC.cases(phase) -- core story 55
+    SETS.MK.cases(phase) -- core story 59
     offThreadCases(phase)
 end
 
@@ -4404,7 +4406,7 @@ local function buildMenu()
             icase("img-kindid", "ui.image.create{ id = 'ic.ver' } [a text's id]", img({ id = "ic.ver" }), E.err(IMC .. "id 'ic.ver' is already a text element of this mod"))
             icase("img-src-path", "ui.image.create{ image = { game = '/Game/Foo.Foo' } }", img({ image = { game = "/Game/Foo.Foo" } }), E.err(IMC .. "game texture '/Game/Foo.Foo' is not allow-listed (valid: /Game/Graphics/MainMenu/Textures/checkbox_ticked.checkbox_ticked, "))
             icase("img-src-long", "ui.image.create{ image = { game = <200 characters> } }", img({ image = { game = "/Game/" .. string.rep("a", 200) } }), E.err(IMC .. "game texture '/Game/" .. string.rep("a", 58) .. "'... is not allow-listed"))
-            icase("img-src-icon", "ui.image.create{ image = { icon = 'star' } }", img({ image = { icon = "star" } }), E.err(IMC .. "unknown icon 'star' (valid: checkbox-off, checkbox-on, gear, lock, restart, scope-both, scope-client, scope-host, scope-host-plus, scope-unknown, warning)"))
+            icase("img-src-icon", "ui.image.create{ image = { icon = 'star' } }", img({ image = { icon = "star" } }), E.err(IMC .. "unknown icon 'star' (valid: checkbox-off, checkbox-on, error, gear, info, lock, restart, scope-both, scope-client, scope-host, scope-host-plus, scope-unknown, warning)"))
             icase("img-src-two", "ui.image.create{ image = { icon = 'gear', game = <path> } }", img({ image = { icon = "gear", game = GAME[1][2] } }), E.err(IMC .. "image must have exactly one of icon, game, file or cache (got icon and game)"))
             icase("img-src-empty", "ui.image.create{ image = {} }", img({ image = {} }), E.err(IMC .. "image must have exactly one of icon, game, file or cache (got none)"))
             icase("img-src-str", "ui.image.create{ image = 'gear' }", img({ image = "gear" }), E.err(IMC .. "image must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }, got 'gear'"))
@@ -5903,7 +5905,7 @@ local function buildMenu()
             rcase("locked-str", "ui.row.create{ locked = 'no' }", f(UI.row.create, { id = "ro.x3", place = { list = L }, locked = "no" }),
                 E.err(RC .. "locked must be a boolean or nil, got 'no'"))
             rcase("row-key", "ui.row.create{ nope = 1 }", f(UI.row.create, { id = "ro.x3", place = { list = L }, nope = 1 }),
-                E.err(RC .. "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, place, style)"))
+                E.err(RC .. "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)"))
             local r = UI.row.create{ id = "ro.x4", place = { list = L } }
             rcase("setlocked-args", "ui.row.setLocked(h)", f(UI.row.setLocked, r), E.err(SLK .. "expected 2 arguments (handle, locked), got 1"))
             rcase("setlocked-str", "ui.row.setLocked(h, 'yes')", f(UI.row.setLocked, r, "yes"), E.err(SLK .. "locked must be a boolean, got 'yes'"))
@@ -6183,6 +6185,7 @@ local function buildMenu()
     end
     MM.reorderSteps()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
+    SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
@@ -6215,6 +6218,10 @@ SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step,
 
 -- Core story 55: shared UI pieces (pieces.lua): the pc-* bad-input cases and the menu scenario's FIXSIZE ... NODISMISS steps.
 SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, absR = absR, request = request })
+-- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
+-- GAMETABRESET steps.
+SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
     core = function() return core end, absR = absR, request = request })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its

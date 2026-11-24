@@ -147,9 +147,12 @@ M.icons = {
     -- Mod Manager story 12 (core 0.21.0): where a mod runs (mod.json scope), and unknown.
     ["scope-host"] = "T_ScopeHost", ["scope-client"] = "T_ScopeClient", ["scope-host-plus"] = "T_ScopeHostPlus",
     ["scope-both"] = "T_ScopeBoth", ["scope-unknown"] = "T_ScopeUnknown",
+    -- Core story 59 (core 0.37.0): the notice bar's info and error icons (warn uses warning). The row marker's dot
+    -- (Icons/T_Dot) is no icon key: CoreGen puts it into WBP_<Core>Row itself.
+    info = "T_Info", error = "T_Error",
 }
-M.iconNames = { "checkbox-off", "checkbox-on", "gear", "lock", "restart", "scope-both", "scope-client", "scope-host",
-    "scope-host-plus", "scope-unknown", "warning" }
+M.iconNames = { "checkbox-off", "checkbox-on", "error", "gear", "info", "lock", "restart", "scope-both", "scope-client",
+    "scope-host", "scope-host-plus", "scope-unknown", "warning" }
 -- The game's textures an image may name ({ game = <path> }), loaded by path at runtime and never shipped (each one is in
 -- the workspace's tools/diff-dumps.watch.json). Path -> core's icon for the same meaning (shown when the texture can't
 -- be loaded), or false when core has none.
@@ -232,6 +235,33 @@ M.glyphs = {
 M.glyphNames = { "keyboard_arrows", "keyboard_e", "keyboard_enter", "keyboard_escape", "keyboard_q", "keyboard_x", "keyboard_y",
     "xbox_button_a", "xbox_button_b", "xbox_button_x", "xbox_button_y", "xbox_dpad", "xbox_lb", "xbox_rb" }
 M.hintKeys = { "a", "dpad", "lb", "lbrb", "rb", "x", "y" } -- the keys a hint item names (b is BACK's own)
+
+-- Core story 59 (core 0.37.0, the approved mockups' States board): the notice bar (notice.lua). A fixed height whatever
+-- its content; minWidth: a hugging notice's least width; per level the background and the text and icon tint (sRGB from
+-- the mockup, linear as story 41 converts them: info #14283b / #b8d8f3, warn #3b2f14 / #f3dfa8, error #3b1614 /
+-- #f3b4aa) and core's icon (24 units, so colour isn't the only signal, XAG 102). padX: the space at both ends; gap:
+-- between the icon, the text and the action. The text in the game's button font.
+M.notice = {
+    height = 40,
+    minWidth = 320,
+    icon = 24,
+    padX = 12,
+    gap = 10,
+    font = { font = "SemiBold", size = 20 },
+    levels = {
+        info  = { bg = { r = 0.0070, g = 0.0212, b = 0.0437, a = 1 }, ink = { r = 0.4793, g = 0.6867, b = 0.8963, a = 1 }, icon = "info" },
+        warn  = { bg = { r = 0.0437, g = 0.0284, b = 0.0070, a = 1 }, ink = { r = 0.8963, g = 0.7379, b = 0.3916, a = 1 }, icon = "warning" },
+        error = { bg = { r = 0.0437, g = 0.0080, b = 0.0070, a = 1 }, ink = { r = 0.8963, g = 0.4564, b = 0.4020, a = 1 }, icon = "error" },
+    },
+    levelNames = { "error", "info", "warn" },
+}
+-- Core story 59: a row's custom-value marker (row.lua): a column this wide at the row's left edge, and the dot (an
+-- 8-unit circle, WBP_<Core>Row's Dot showing Icons/T_Dot) in the tab badge's colour #e8b84a.
+M.marker = {
+    column = 16,
+    dot = 8,
+    color = { r = 0.8070, g = 0.4793, b = 0.0685, a = 1 },
+}
 
 -- Mod Manager story 4 (core 0.10.0): the controls. A checkbox shows the game's checkbox textures (falling back to core's
 -- checkbox-on / checkbox-off icons when they can't be loaded), sizes 16-64 (default 28).

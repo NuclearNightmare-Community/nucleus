@@ -37,6 +37,25 @@
 -- Dispatch: each dependent's Lua state post-hooks <Core>_OnTabClicked and <Core>_OnTabHover once, by full path, from
 -- the UI poll once a bar exists and the tab class is loaded (never inside a hook). The hooks ignore other mods' tabs
 -- and stale widgets in silence.
+--
+-- Core story 59 (core 0.37.0, feature ui.tabs.reset): resetting a tab. create's onReset = fn(handle, tabId) | nil.
+--   reset(handle) -> boolean   opens core's confirm for the selected tab; false (and nothing opens) when no custom
+--                              value shows
+-- The count is the visible rows on the bar's host (its window, or its game screen) whose marker dot shows (row.lua):
+-- the custom values of the selected tab. With 0 neither X nor reset opens anything. The confirm is a window core opens
+-- itself (screen.lua, id "#reset"): over the bar's window, or over the bar's game screen with returnTo the selected tab;
+-- dismiss = "outside"; the title "RESET EVERY <LABEL> SETTING TO DEFAULT?", the body "<n> CUSTOM VALUES IN THIS TAB GO
+-- BACK TO DEFAULT." ("1 CUSTOM VALUE ..."), RESET TAB (focused) and CANCEL, no BACK and no hint bar (core strings per
+-- language). RESET TAB closes it, then runs onReset(handle, tabId) through C.callDependent (one WARN per bar on a throw);
+-- CANCEL, B, Escape and a click outside close it with no callback.
+-- X (Gamepad_FaceButton_Left, the X key) opens it from a window (focus.lua) while the bar's keys are on, no core text box
+-- types and the bar shows in the dependent's top window; on a game screen from the native preprocessor (below), the
+-- confirm opening on the next UI tick. One bar with onReset per window; onReset raises on a window with actions.x, and
+-- screen.open{ actions.x } raises on a window holding such a bar. LB/RB keep story 55's behaviour.
+-- The game-screen keys also count Y (Gamepad_FaceButton_Top, the Y key) and X: <Core>_TabKeysCount's fifth and sixth
+-- values. With the same drop rules as LB/RB, Y runs onReset(handle, "keys") of the game-screen marker row whose widget
+-- has a focused descendant (none: nothing), X the keyed reset bar's confirm. The loop also runs while this Lua state has
+-- a marker row with onReset on a game screen (no tab bar needed for Y).
 local BASE = (...):gsub("%.ui%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -44,17 +63,20 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local G = require(BASE .. ".ui.game") -- core story 55: the game screens a keyed bar can sit on
+local RW = require(BASE .. ".ui.row") -- core story 59: the rows' markers
 local theme = require(BASE .. ".ui.theme")
 
 local T = {}
 T.MAX_TABS = 8
 local ID_MAX, LABEL_MAX, BADGE_MAX = 32, 32, 8
 local DEBOUNCE_US = 250000
-local CREATE_KEYS = { id = true, place = true, tabs = true, selected = true, onSelect = true, keys = true }
+local CREATE_KEYS = { id = true, place = true, tabs = true, selected = true, onSelect = true, keys = true,
+    onReset = true } -- core story 59
 local TAB_KEYS = { id = true, label = true, badge = true, disabled = true }
 local S = { builds = 0, pending = 0, clicks = 0, hovers = 0, selects = 0, keySelects = 0, throws = 0, ignored = 0,
     hooked = false, hookTries = 0,
-    gameKeys = 0, gameDropped = 0, gameArmed = false, gameArmTries = 0, gameDropWhy = nil } -- the game-screen keys
+    gameKeys = 0, gameDropped = 0, gameArmed = false, gameArmTries = 0, gameDropWhy = nil, -- the game-screen keys
+    resets = 0, resetThrows = 0, confirms = 0, gameY = 0, gameX = 0, gameYNone = 0 } -- core story 59
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function pre(fn) return C.UI .. ".tabs." .. fn end
@@ -484,7 +506,10 @@ local function anyTyping()
         for _, w in ipairs(FindAllOf(cls) or {}) do
             if C.valid(w) then
                 local ok, yes = pcall(C.call0, w, "HasKeyboardFocus")
-                if ok and yes == true then return true end
+                if ok and yes == true then
+                    local okN, name = pcall(function() return w:GetFName():ToString() end) -- core story 59: named in the drop reason
+                    return true, okN and type(name) == "string" and name:sub(1, 64) or cls
+                end
             end
         end
     end
@@ -522,24 +547,56 @@ local function dropWhy(host)
     if okZ and type(z) == "string" and z:find("%d") then return "a window of " .. C.NAME .. " is open" end
     local okS, s = pcall(G._poll, "settings")
     if okS and s then return "the Settings overlay (key rebinding) is open" end
-    if anyTyping() then return "a text box is typing" end
+    local typing, which = anyTyping()
+    if typing then return "a text box is typing (" .. tostring(which) .. ")" end
     return nil
+end
+
+-- Core story 59: the first marker row with onReset of this state on a game screen (its host's name), or nil: Y on a
+-- game screen works without a tab bar.
+local function markerGame()
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and not el.removed and el.marker and type(el.onReset) == "function" then
+            local host = C.hostOf(el)
+            if C.gameScreen(host) then return el, host end
+        end
+    end
+    return nil
+end
+T._markerGame = markerGame
+
+-- Core story 59: Y on a game screen: the marker row of host whose widget has a focused descendant, reset ("keys").
+-- Returns whether one ran.
+local function gameY(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and not el.removed and el.marker and C.hostOf(el) == host and RW._resettable(el) then
+            local w = X._liveWidget(el)
+            if w then
+                local ok, yes = pcall(C.call0, w, "HasFocusedDescendants")
+                if ok and yes == true then return RW._fire(el, "keys") end
+            end
+        end
+    end
+    return false
 end
 
 -- One loop tick (33 ms, game thread, outside any hook).
 local function gkTick()
     local el, host = keyedGame()
-    if not el then
+    local mrow, mhost = nil, nil
+    if not el then mrow, mhost = markerGame() end
+    if not el and not mrow then
         local h = GK.loop
         GK.loop, GK.last = nil, nil
         if h then pcall(CancelDelayedAction, h) end
         return
     end
+    host = host or mhost
     local countFn = _G[COUNT_FN]
     if type(countFn) ~= "function" then return end
-    local okC, p, n, armed = pcall(countFn)
+    local okC, p, n, armed, _, y, x = pcall(countFn)
     if not okC then C.warnOnce("tab keys count", "tab bars: %s failed: %s", COUNT_FN, firstLine(p)) return end
-    p, n = tonumber(p) or 0, tonumber(n) or 0
+    p, n, y, x = tonumber(p) or 0, tonumber(n) or 0, tonumber(y) or 0, tonumber(x) or 0
     S.gameArmed = armed == "true"
     if not S.gameArmed then
         local now = C.micros and C.micros() or 0
@@ -548,37 +605,53 @@ local function gkTick()
             local screen = G._poll(host)
             if screen then
                 local okA, why = arm(screen)
+                local what = el and ("tab bar '" .. el.id .. "'") or "row markers"
                 if okA then
                     S.gameArmed = true
-                    C.log.debug("ui tab bar '%s': LB/RB and Q/E on the %s screen armed", el.id, host)
+                    C.log.debug("ui %s: LB/RB, Q/E, Y and X on the %s screen armed", what, host)
                 elseif not GK.warned then
                     GK.warned = true
-                    C.log.warn("tab bar '%s': LB/RB and Q/E on the %s screen are not available (%s); it stays click-only", el.id, host, tostring(why))
+                    C.log.warn("%s: LB/RB and Q/E on the %s screen are not available (%s); it stays click-only", what, host, tostring(why))
                 end
             end
         end
     end
     local last = GK.last
-    GK.last = { p = p, n = n }
+    GK.last = { p = p, n = n, y = y, x = x }
     if not last then return end
     local dp, dn = p - last.p, n - last.n
-    if dp <= 0 and dn <= 0 then return end
+    local dy, dx = y - (last.y or y), x - (last.x or x) -- core story 59
+    if not el then dp, dn = 0, 0 end -- no keyed bar: LB/RB aren't this state's
+    if dp <= 0 and dn <= 0 and dy <= 0 and dx <= 0 then return end
     local why = dropWhy(host)
     if why then
-        S.gameDropped = S.gameDropped + math.max(dp, 0) + math.max(dn, 0)
+        S.gameDropped = S.gameDropped + math.max(dp, 0) + math.max(dn, 0) + math.max(dy, 0) + math.max(dx, 0)
         S.gameDropWhy = why
         return
     end
-    for _ = 1, math.min(math.max(dp, 0), 8) do T.stepKeys(el, -1) end
-    for _ = 1, math.min(math.max(dn, 0), 8) do T.stepKeys(el, 1) end
-    S.gameKeys = S.gameKeys + math.max(dp, 0) + math.max(dn, 0)
+    if el then
+        for _ = 1, math.min(math.max(dp, 0), 8) do T.stepKeys(el, -1) end
+        for _ = 1, math.min(math.max(dn, 0), 8) do T.stepKeys(el, 1) end
+        S.gameKeys = S.gameKeys + math.max(dp, 0) + math.max(dn, 0)
+    end
+    -- Core story 59: Y resets the focused marker row (once per tick: a reset is idempotent); X asks for the confirm,
+    -- opened on the next UI tick (here only cached classes may be read, story 37).
+    if dy > 0 then
+        S.gameY = S.gameY + dy
+        if not gameY(host) then S.gameYNone = S.gameYNone + 1 end
+    end
+    if dx > 0 then
+        S.gameX = S.gameX + dx
+        local bar = el and el.onReset and el or nil
+        if bar and T.count(bar) > 0 then GK.pendingReset = bar end
+    end
 end
 T._gkTick = gkTick
 
 local function ensureGameKeys()
-    if GK.loop or not keyedGame() then return end
+    if GK.loop or not (keyedGame() or markerGame()) then return end
     if type(_G[COUNT_FN]) ~= "function" then
-        C.warnOnce("tab keys native", "tab bars: %s's native part has no %s; a tab bar on a game screen stays click-only", C.NAME, COUNT_FN)
+        C.warnOnce("tab keys native", "tab bars and row markers: %s's native part has no %s; on a game screen they take clicks only", C.NAME, COUNT_FN)
         return
     end
     if type(LoopInGameThreadWithDelay) ~= "function" then return end
@@ -591,7 +664,7 @@ end
 T._ensureGameKeys = ensureGameKeys
 
 -- The UI poll (never inside a hook): the hooks once, a bar whose build waited for its class, the game-screen keys.
-H._host{ poll = function() end, reset = function() end, dispatch = function()
+local function uiDispatch()
     if X._inHook() then return nil end
     local any = false
     for _, el in ipairs(C.order) do
@@ -601,12 +674,22 @@ H._host{ poll = function() end, reset = function() end, dispatch = function()
         end
     end
     if any and not S.hooked then ensureHooks() end
-    if any then
+    if any or markerGame() then -- core story 59: Y on a game screen works without a tab bar
         local ok, err = pcall(ensureGameKeys)
         if not ok then C.warnOnce("tab keys", "tab bars: starting the game-screen keys failed: %s", firstLine(err)) end
     end
+    -- Core story 59: a confirm X asked for on a game screen opens here (outside the key loop).
+    local bar = GK.pendingReset
+    GK.pendingReset = nil
+    if bar and not bar.removed then
+        local okR, errR = pcall(T._resetOpen, bar)
+        if not okR then C.warnOnce("tab reset open", "tab bar '%s': opening the reset confirm failed: %s", bar.id, firstLine(errR)) end
+    end
     return nil
-end }
+end
+H._host{ poll = function() end, reset = function() end, dispatch = uiDispatch }
+T._uiDispatch = uiDispatch
+T._GK = GK
 
 -- ---------------------------------------------------------------- public
 
@@ -636,13 +719,80 @@ local function checkKeys(el, host, p)
 end
 T._checkKeys = checkKeys
 
+-- Core story 59: onReset: the window must have no actions.x and no other bar with onReset. Raises.
+local function checkReset(el, host, p)
+    local rec = windowOfHost(host)
+    if not rec then return end
+    if type(rec.actions) == "table" and rec.actions.x then
+        C.fail("%s: onReset needs a window without actions.x (window '%s' has it; X opens the reset confirm)", p, rec.id)
+    end
+    for _, o in ipairs(C.order) do
+        if o ~= el and o.kind == "tabs" and not o.removed and type(o.onReset) == "function" and C.hostOf(o) == host then
+            C.fail("%s: window '%s' already has a tab bar with onReset '%s' (at most one)", p, rec.id, o.id)
+        end
+    end
+end
+T._checkReset = checkReset
+
+-- Core story 59: the bar with onReset of a host, shown or hidden (screen.open refuses actions.x against it), or nil.
+function T.resetAny(host)
+    for _, o in ipairs(C.order) do
+        if o.kind == "tabs" and not o.removed and type(o.onReset) == "function" and C.hostOf(o) == host then return o end
+    end
+    return nil
+end
+-- Core story 59 (focus.lua): the bar X goes to in a window: visible (in a visible panel), keys on, with onReset, or nil.
+function T.resetBar(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "tabs" and not el.removed and el.keys and el.visible and type(el.onReset) == "function" and C.hostOf(el) == host then
+            if not el.panel or el.panel.visible then return el end
+        end
+    end
+    return nil
+end
+
+-- Core story 59: the custom values of the selected tab: the rows on the bar's host whose dot shows (row.lua).
+function T.count(el)
+    local host = C.hostOf(el)
+    local n = 0
+    for _, o in ipairs(C.order) do
+        if o.kind == "row" and o.marker and o.markerOn and not o.removed and C.hostOf(o) == host and RW._dotShown(o) then n = n + 1 end
+    end
+    return n
+end
+
+-- Core story 59: the reset confirm for el's selected tab (screen.lua sets T._confirm). Returns whether it opened.
+function T._resetOpen(el)
+    if el.removed or type(el.onReset) ~= "function" then return false end
+    local n = T.count(el)
+    if n == 0 then return false end
+    local t = tabOf(el, el.selected)
+    if not (t and T._confirm) then return false end
+    local tabId, h = t.id, el.handle
+    S.confirms = S.confirms + 1
+    T._confirm({ bar = el, tabId = tabId, label = t.label, n = n, host = C.hostOf(el), item = T.itemOf(el, tabId),
+        onReset = function()
+            if el.removed or type(el.onReset) ~= "function" then return end
+            S.resets = S.resets + 1
+            local ok, err = C.callDependent(el.onReset, h, tabId)
+            if not ok then
+                S.resetThrows = S.resetThrows + 1
+                if not el.warnedReset then
+                    el.warnedReset = true
+                    C.log.warn("tab bar '%s' onReset: %s", el.id, firstLine(err))
+                end
+            end
+        end })
+    return true
+end
+
 function T.create(opts, ...)
     C.enter("tabs.create")
     local p = pre("create")
     if type(opts) ~= "table" then C.fail("%s: expected a table { id, place, tabs, selected, onSelect, keys }, got %s", p, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: id, keys, onSelect, place, selected, tabs)", p, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: id, keys, onReset, onSelect, place, selected, tabs)", p, C.describe(k)) end
     end
     local id = X._validId(opts.id, "tabs.create")
     local tabs = T._validTabs(opts.tabs, p)
@@ -655,6 +805,7 @@ function T.create(opts, ...)
     if type(opts.onSelect) ~= "function" then C.fail("%s: onSelect must be a function, got %s", p, C.describe(opts.onSelect)) end
     if opts.keys ~= nil and type(opts.keys) ~= "boolean" then C.fail("%s: keys must be a boolean or nil, got %s", p, C.describe(opts.keys)) end
     local keys = opts.keys ~= false
+    if opts.onReset ~= nil and type(opts.onReset) ~= "function" then C.fail("%s: onReset must be a function or nil, got %s", p, C.describe(opts.onReset)) end -- core story 59
     if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", p, C.describe(opts.place)) end
     local intent = opts.place or { corner = "top-left" }
     local place = P.validate(intent)
@@ -667,16 +818,17 @@ function T.create(opts, ...)
     else X.checkHost("tabs", place.host, "tabs.create") end
     local host = place.panelEl and C.hostOf(place.panelEl) or place.host
     if keys then checkKeys(el, host, p) end
+    if opts.onReset then checkReset(el, host, p) end -- core story 59
     A.ensureLoadMapHook()
     if el then
-        el.tabs, el.selected, el.onSelect, el.keys = tabs, sel, opts.onSelect, keys
+        el.tabs, el.selected, el.onSelect, el.keys, el.onReset = tabs, sel, opts.onSelect, keys, opts.onReset
         makeItems(el)
         rebuild(el)
         P.place(el.handle, intent)
         X._hostChanged(C.hostOf(el))
         return el.handle
     end
-    local fields = { tabs = tabs, selected = sel, onSelect = opts.onSelect, keys = keys, items = {} }
+    local fields = { tabs = tabs, selected = sel, onSelect = opts.onSelect, keys = keys, items = {}, onReset = opts.onReset }
     fields.id = id
     makeItems(fields)
     local okN, made = pcall(X._new, "tabs", id, fields, place)
@@ -749,6 +901,15 @@ function T.setKeys(h, ...)
     if on == el.keys then return end
     if on then checkKeys(el, C.hostOf(el), pre("setKeys")) end
     el.keys = on
+end
+
+-- Core story 59: reset(handle) -> boolean: core's confirm for the selected tab (false: no custom value shows).
+function T.reset(h, ...)
+    C.enter("tabs.reset")
+    local el = bar(h, "reset")
+    argc("reset", 1, 1 + select("#", ...), "handle")
+    if type(el.onReset) ~= "function" then C.fail("%s: tab bar '%s' has no onReset (create it with onReset)", pre("reset"), el.id) end
+    return T._resetOpen(el)
 end
 
 function T.remove(h, ...)

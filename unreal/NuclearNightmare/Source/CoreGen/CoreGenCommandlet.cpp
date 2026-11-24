@@ -1561,7 +1561,14 @@ namespace
 	 *                                       DragOp : None
 	 *   OnDragCancelled (event)            <Core>_OnDragCancel() (DragCancelCount += 1): the drop landed nowhere, or
 	 *                                       Escape
+	 * Core story 59 (core 0.37.0): the marker column. Background now holds HorizontalBox "Outer" -> [Button "MarkBtn"
+	 * (no face, not focusable, collapsed: Lua shows it on a row made with marker = true) -> SizeBox "MarkBox" (16 wide)
+	 * -> Image "Dot" (Icons/T_Dot at 8 x 8, centred, hidden: Lua shows it and tints it), HBox (fills the rest)]. HBox
+	 * keeps its name and its children; a game-style row's parts stay in HBox, so the column sits before its label.
+	 *   <Core>_OnMarker()                  MarkCount += 1; MarkBtn.OnClicked calls it (row.lua post-hooks it)
 	 */
+	FSlateBrush SolidBrush(const FLinearColor& C, FVector2D Size); // below, with the controls
+	UK2Node_ComponentBoundEvent* BindEvent(UWidgetBlueprint* WBP, UEdGraph* EG, FGraph& G, FName Var, UClass* WidgetClass, FName DelegateName);
 	UWidgetBlueprint* BuildRow(const FString& Dir, const FString& Core)
 	{
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sRow"), *Core),
@@ -1569,22 +1576,75 @@ namespace
 		const FString HoverFn = Core + TEXT("_OnHover");
 		const FString DragStartFn = Core + TEXT("_OnDragStart"); // core story 38
 		const FString DragCancelFn = Core + TEXT("_OnDragCancel");
+		const FString MarkerFn = Core + TEXT("_OnMarker"); // core story 59
 		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetTag"), *HoverFn,
-			*DragStartFn, *DragCancelFn});
+			*DragStartFn, *DragCancelFn, *MarkerFn});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UBorder* Background = RootBackground(T);
 		Background->SetVisibility(ESlateVisibility::Visible); // core story 36: the whole row is in the hit path
 		T->RootWidget = Background;
+		// Core story 59: Outer holds the marker column and HBox.
+		UHorizontalBox* Outer = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Outer"));
+		Outer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Outer->bIsVariable = true;
+		UBorderSlot* OuterSlot = CastChecked<UBorderSlot>(Background->AddChild(Outer));
+		OuterSlot->SetPadding(FMargin(0.f));
+		OuterSlot->SetHorizontalAlignment(HAlign_Fill);
+		OuterSlot->SetVerticalAlignment(VAlign_Fill);
+		UButton* MarkBtn = T->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("MarkBtn"));
+		{
+			FButtonStyle St;
+			const FLinearColor None(1.f, 1.f, 1.f, 0.f);
+			St.SetNormal(SolidBrush(None, FVector2D::ZeroVector));
+			St.SetHovered(SolidBrush(None, FVector2D::ZeroVector));
+			St.SetPressed(SolidBrush(None, FVector2D::ZeroVector));
+			St.SetDisabled(SolidBrush(None, FVector2D::ZeroVector));
+			St.SetNormalPadding(FMargin(0.f));
+			St.SetPressedPadding(FMargin(0.f));
+			MarkBtn->SetStyle(St);
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		MarkBtn->IsFocusable = false; // never a focus stop (read when its SButton is built)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		MarkBtn->SetVisibility(ESlateVisibility::Collapsed);
+		MarkBtn->bIsVariable = true;
+		UHorizontalBoxSlot* MarkSlot = CastChecked<UHorizontalBoxSlot>(Outer->AddChild(MarkBtn));
+		MarkSlot->SetPadding(FMargin(0.f));
+		MarkSlot->SetHorizontalAlignment(HAlign_Left);
+		MarkSlot->SetVerticalAlignment(VAlign_Fill);
+		USizeBox* MarkBox = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("MarkBox"));
+		MarkBox->SetWidthOverride(16.f); // theme.marker.column
+		MarkBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+		MarkBox->bIsVariable = true;
+		UButtonSlot* MarkBoxSlot = CastChecked<UButtonSlot>(MarkBtn->AddChild(MarkBox));
+		MarkBoxSlot->SetPadding(FMargin(0.f));
+		MarkBoxSlot->SetHorizontalAlignment(HAlign_Fill);
+		MarkBoxSlot->SetVerticalAlignment(VAlign_Fill);
+		UImage* Dot = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Dot"));
+		{
+			UTexture2D* DotTex = LoadObject<UTexture2D>(nullptr, *(Dir / TEXT("Icons/T_Dot.T_Dot")));
+			if (!DotTex) { UE_LOG(LogCoreGen, Error, TEXT("ROW: %s/Icons/T_Dot is not there (BuildIcons runs first)"), *Dir); return nullptr; }
+			FSlateBrush DotBrush;
+			DotBrush.SetResourceObject(DotTex);
+			DotBrush.ImageSize = FVector2D(8.f, 8.f); // theme.marker.dot
+			Dot->SetBrush(DotBrush);
+		}
+		Dot->SetColorAndOpacity(FLinearColor::White);
+		Dot->SetVisibility(ESlateVisibility::Hidden);
+		Dot->bIsVariable = true;
+		USizeBoxSlot* DotSlot = CastChecked<USizeBoxSlot>(MarkBox->AddChild(Dot));
+		DotSlot->SetHorizontalAlignment(HAlign_Center);
+		DotSlot->SetVerticalAlignment(VAlign_Center);
 		UHorizontalBox* HBox = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HBox"));
 		HBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		HBox->bIsVariable = true;
-		UBorderSlot* BoxSlot = CastChecked<UBorderSlot>(Background->AddChild(HBox));
+		UHorizontalBoxSlot* BoxSlot = CastChecked<UHorizontalBoxSlot>(Outer->AddChild(HBox));
 		BoxSlot->SetPadding(FMargin(0.f));
+		BoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
 		BoxSlot->SetVerticalAlignment(VAlign_Fill);
-		WBP->OnVariableAdded(TEXT("Background"));
-		WBP->OnVariableAdded(TEXT("HBox"));
+		for (const TCHAR* W : {TEXT("Background"), TEXT("Outer"), TEXT("MarkBtn"), TEXT("MarkBox"), TEXT("Dot"), TEXT("HBox")}) WBP->OnVariableAdded(W);
 
 		FFunc SetBg = AddSetBackground(WBP);
 		FFunc SetPad = AddFunction(WBP, TEXT("SetBackgroundPadding"), {{TEXT("Padding"), RealT()}}, {});
@@ -1600,6 +1660,8 @@ namespace
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("DragCancelCount"), IntT(), TEXT("0"));
 		FFunc OnDragStart = AddFunction(WBP, FName(DragStartFn), {}, {});
 		FFunc OnDragCancel = AddFunction(WBP, FName(DragCancelFn), {}, {});
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("MarkCount"), IntT(), TEXT("0")); // core story 59
+		FFunc OnMarker = AddFunction(WBP, FName(MarkerFn), {}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillBackground(WBP, SetBg, SetPad);
 		FillTag(WBP, SetTag);
@@ -1607,6 +1669,7 @@ namespace
 		FillCounter(WBP, OnHover, TEXT("HoverCount"));
 		FillCounter(WBP, OnDragStart, TEXT("DragCount"));
 		FillCounter(WBP, OnDragCancel, TEXT("DragCancelCount"));
+		FillCounter(WBP, OnMarker, TEXT("MarkCount"));
 		{
 			// Core story 38: OnMouseButtonDown -> Draggable and the left button ? DetectDragIfPressed : Unhandled.
 			UEdGraph* Gr = nullptr;
@@ -1682,6 +1745,9 @@ namespace
 			if (!Cancelled) { UE_LOG(LogCoreGen, Error, TEXT("ROW: no OnDragCancelled event node")); return nullptr; }
 			Cancelled->SetEnabledState(ENodeEnabledState::Enabled, false);
 			G.Chain({Cancelled, G.CallSelf(FName(DragCancelFn))});
+			// Core story 59: MarkBtn.OnClicked -> <Core>_OnMarker().
+			UK2Node_ComponentBoundEvent* Marked = BindEvent(WBP, EG, G, TEXT("MarkBtn"), UButton::StaticClass(), TEXT("OnClicked"));
+			G.Chain({Marked, G.CallSelf(FName(MarkerFn))});
 		}
 		if (!Compile(WBP)) return nullptr;
 		const bool bOwnEnter = WBP->GeneratedClass->FindFunctionByName(TEXT("OnMouseEnter"), EIncludeSuperFlag::ExcludeSuper) != nullptr;
@@ -1691,7 +1757,7 @@ namespace
 		if (!bOwnEnter || !bOwnHover) { UE_LOG(LogCoreGen, Error, TEXT("ROW: the OnMouseEnter override or %s did not compile into the class"), *HoverFn); return nullptr; }
 		// Core story 38: the drag overrides and counters.
 		bool bDragAll = true;
-		for (const FString& Fn : {FString(TEXT("OnMouseButtonDown")), FString(TEXT("OnDragDetected")), FString(TEXT("OnDragCancelled")), DragStartFn, DragCancelFn})
+		for (const FString& Fn : {FString(TEXT("OnMouseButtonDown")), FString(TEXT("OnDragDetected")), FString(TEXT("OnDragCancelled")), DragStartFn, DragCancelFn, MarkerFn})
 		{
 			const bool bOwn = WBP->GeneratedClass->FindFunctionByName(FName(Fn), EIncludeSuperFlag::ExcludeSuper) != nullptr;
 			UE_LOG(LogCoreGen, Display, TEXT("ROW %s %s=%s"), *WBP->GetPathName(), *Fn, bOwn ? TEXT("true") : TEXT("false"));
@@ -1836,6 +1902,9 @@ namespace
 			{TEXT("scope-host"), TEXT("T_ScopeHost")}, {TEXT("scope-client"), TEXT("T_ScopeClient")},
 			{TEXT("scope-host-plus"), TEXT("T_ScopeHostPlus")}, {TEXT("scope-both"), TEXT("T_ScopeBoth")},
 			{TEXT("scope-unknown"), TEXT("T_ScopeUnknown")},
+			// Core story 59 (core 0.37.0): the notice bar's info and error icons and the row marker's dot (WBP_<Core>Row
+			// references T_Dot itself).
+			{TEXT("info"), TEXT("T_Info")}, {TEXT("error"), TEXT("T_Error")}, {TEXT("dot"), TEXT("T_Dot")},
 		};
 		if (IconDir.IsEmpty())
 		{
@@ -3049,6 +3118,71 @@ namespace
 		return WBP;
 	}
 
+	/**
+	 * Core story 59 (core 0.37.0): WBP_<Core>Notice, the notice bar: SizeBox "Frame" (40 high, at least 320 wide; Lua
+	 * sets both again and a fixed width) -> Border "Background" (transparent; Lua draws the level's colour) ->
+	 * HorizontalBox "Box" -> [Image "Icon" (24 x 24, hidden until Lua gives it a texture), TextBlock "Text" (fills; one
+	 * line, cut with an ellipsis), HorizontalBox "Action" (collapsed; core's action button goes in it)]. Everything but
+	 * the action button is hit-test invisible. Functions:
+	 *   SetTag(NewTag: String)             CoreTag = NewTag
+	 * Lua draws the rest through the UMG widgets' own functions (notice.lua).
+	 */
+	UWidgetBlueprint* BuildNotice(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sNotice"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		CheckNames({TEXT("SetTag")});
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
+		Frame->SetHeightOverride(40.f); // theme.notice.height
+		Frame->SetMinDesiredWidth(320.f); // theme.notice.minWidth
+		Frame->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Frame->bIsVariable = true;
+		T->RootWidget = Frame;
+		UBorder* Background = RootBackground(T);
+		Background->SetPadding(FMargin(12.f, 0.f));
+		USizeBoxSlot* BgSlot = CastChecked<USizeBoxSlot>(Frame->AddChild(Background));
+		BgSlot->SetHorizontalAlignment(HAlign_Fill);
+		BgSlot->SetVerticalAlignment(VAlign_Fill);
+		UHorizontalBox* Box = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Box"));
+		Box->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Box->bIsVariable = true;
+		UBorderSlot* BoxSlot = CastChecked<UBorderSlot>(Background->AddChild(Box));
+		BoxSlot->SetPadding(FMargin(0.f));
+		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
+		BoxSlot->SetVerticalAlignment(VAlign_Fill);
+		UImage* Icon = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Icon"));
+		Icon->SetBrush(SolidBrush(FLinearColor::White, FVector2D(24.f, 24.f))); // theme.notice.icon; hidden until Lua sets a texture
+		Icon->SetVisibility(ESlateVisibility::Hidden);
+		Icon->bIsVariable = true;
+		UTextBlock* Text = PlainText(T, TEXT("Text"), TEXT(""));
+		Text->SetJustification(ETextJustify::Left);
+		Text->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		Text->SetClipping(EWidgetClipping::ClipToBounds);
+		Text->SetAutoWrapText(false);
+		UHorizontalBox* Action = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Action"));
+		Action->SetVisibility(ESlateVisibility::Collapsed);
+		Action->bIsVariable = true;
+		for (UWidget* W : {static_cast<UWidget*>(Icon), static_cast<UWidget*>(Text), static_cast<UWidget*>(Action)})
+		{
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Box->AddChild(W));
+			S->SetPadding(FMargin(W == Icon ? 0.f : (W == Action ? 10.f : 0.f), 0.f, W == Icon ? 10.f : 0.f, 0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(W == Action ? VAlign_Fill : VAlign_Center);
+			if (W == Text) S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+		for (const TCHAR* W : {TEXT("Frame"), TEXT("Background"), TEXT("Box"), TEXT("Icon"), TEXT("Text"), TEXT("Action")}) WBP->OnVariableAdded(W);
+		FFunc SetTag = AddTag(WBP);
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		if (!Compile(WBP)) return nullptr;
+		const bool bTag = WBP->GeneratedClass->FindFunctionByName(TEXT("SetTag"), EIncludeSuperFlag::ExcludeSuper) != nullptr;
+		UE_LOG(LogCoreGen, Display, TEXT("NOTICE %s SetTag=%s"), *WBP->GetPathName(), bTag ? TEXT("true") : TEXT("false"));
+		if (!bTag) { UE_LOG(LogCoreGen, Error, TEXT("NOTICE: SetTag did not compile into the class")); return nullptr; }
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
 	/** <Core>_Call(Request) -> ReturnValue: "bp-default:" + Request. Core's Lua RegisterHooks it and replaces the result. */
 	void AddChannel(UBlueprint* BP, const FString& Core)
 	{
@@ -3728,7 +3862,8 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 		if (LayoutFile.IsEmpty()) { UE_LOG(LogCoreGen, Error, TEXT("-LayoutOnly needs -Layout=<file>")); return 1; }
 		return WriteLayout(Dir, LayoutFile) ? 0 : 1;
 	}
-	// Core story 24: the icons first (their own folder, Icons/), then the widgets; no widget references a texture.
+	// Core story 24: the icons first (their own folder, Icons/), then the widgets; only WBP_<Core>Row references one of
+	// them (core story 59: its marker dot, Icons/T_Dot).
 	FString IconDir;
 	FParse::Value(*Params, TEXT("IconDir="), IconDir);
 	if (!BuildIcons(Dir, IconDir)) return 1;
@@ -3751,6 +3886,8 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!BuildTextbox(Dir, Core)) return 1;
 	// Core story 55: one tab of a tab bar.
 	if (!BuildTab(Dir, Core)) return 1;
+	// Core story 59: the notice bar.
+	if (!BuildNotice(Dir, Core)) return 1;
 	if (!BuildActor(Dir, Core)) return 1;
 	// Core story 22 (core 0.11.0): the replicated host state, a class of its own (ModActor stays non-replicated).
 	if (!BuildNet(Dir, Core)) return 1;

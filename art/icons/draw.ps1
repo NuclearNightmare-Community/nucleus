@@ -1,17 +1,20 @@
 <#
 .SYNOPSIS
-  Draws core's eleven placeholder icons: white on transparent, 128x128 PNGs, next to this script.
+  Draws core's fourteen placeholder icons: white on transparent, 128x128 PNGs, next to this script.
 .DESCRIPTION
   gear, checkbox-on, checkbox-off, lock, warning, restart, and the five scope icons (Mod Manager story 12, core 0.21.0):
   scope-host (a house), scope-client (a person), scope-host-plus (a house with a small person), scope-both (a house and a
   person with a plus) and scope-unknown (a question mark in a ring). They are placeholders (our own work, plain shapes drawn
   with System.Drawing) until the user's art replaces them: see README.md here. build.ps1 hands this folder to CoreGen,
   which imports each PNG as /Game/Mods/<Core>/Icons/T_<Key in CamelCase> (UserInterface2D, no mips, UI group, never
-  streamed); core tints them at runtime, so they stay white. Re-running it rewrites the eleven files.
+  streamed); core tints them at runtime, so they stay white. Re-running it rewrites every file; -Only names the ones to
+  write (the others are left as they are).
+  Core story 59 (core 0.37.0): info (an i in a ring), error (an x in a ring) and dot (a filled circle, the row marker).
 .EXAMPLE
   pwsh -File art/icons/draw.ps1
+  pwsh -File art/icons/draw.ps1 -Only info, error, dot
 #>
-param([string] $Out = $PSScriptRoot)
+param([string] $Out = $PSScriptRoot, [string[]] $Only)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -45,6 +48,7 @@ function RoundRect([float] $x, [float] $y, [float] $w, [float] $h, [float] $r) {
 }
 function Save($bmp, $g, [string] $name) {
     $g.Dispose()
+    if ($Only -and $Only -notcontains $name) { $bmp.Dispose(); return }
     $file = Join-Path $Out "$name.png"
     $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
@@ -162,3 +166,21 @@ $g.DrawPath((New-Pen 11), $q)
 $g.DrawLine((New-Pen 11), 64, 66, 64, 76)
 $g.FillEllipse($brush, 57, 86, 14, 14)
 Save $bmp $g 'scope-unknown'
+
+# --- Core story 59 (core 0.37.0): the notice bar's info and error icons and the row marker's dot.
+# info: an i in a ring.
+$bmp, $g = New-Canvas
+$g.DrawEllipse((New-Pen 9), 10, 10, 108, 108)
+$g.FillEllipse($brush, 56, 30, 16, 16)
+$g.DrawLine((New-Pen 13), 64, 58, 64, 96)
+Save $bmp $g 'info'
+# error: an x in a ring.
+$bmp, $g = New-Canvas
+$g.DrawEllipse((New-Pen 9), 10, 10, 108, 108)
+$g.DrawLine((New-Pen 12), 44, 44, 84, 84)
+$g.DrawLine((New-Pen 12), 84, 44, 44, 84)
+Save $bmp $g 'error'
+# dot: a filled circle (drawn at 8 units in a marker row).
+$bmp, $g = New-Canvas
+$g.FillEllipse($brush, 8, 8, 112, 112)
+Save $bmp $g 'dot'

@@ -118,6 +118,15 @@
 -- * F.device(): "gamepad" while CommonInputSubsystem's current input type is Gamepad (1), else "keyboard" (also without
 --   CommonInput); F._setDeviceOverride (core.ui.debug.device) overrides it. Read again on every navigation key,
 --   every click and the UI tick (F.checkDevice); a change calls the listeners (hints.lua swaps its glyphs).
+-- Core story 59 (0.37.0): notices, markers and tab reset.
+-- * A notice's action button (notice.lua) is a focus line of its own, in creation order with the other elements (in a
+--   panel: with the panel's lines).
+-- * NavKey 2 (Y / FaceButton_Top) while the focused element's row (or the focused row itself) shows its marker dot and has
+--   onReset (row.lua R._resettable): onReset(row, "keys"), Handled, before the window's actions.y. Otherwise Y is as
+--   before (actions.y, else nothing). Left to the box while a text box types (the y is typed).
+-- * NavKey 1 (X / FaceButton_Left) with a bar with onReset and keys on shown in the window (tabs.lua T.resetBar): its
+--   reset confirm (none while no custom value shows), Handled; left to the box while a core text box types. Such a window
+--   has no actions.x (tabs.lua and screen.lua refuse the pair). LB/RB are unchanged.
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -130,6 +139,7 @@ local B = require(BASE .. ".ui.button")
 local theme = require(BASE .. ".ui.theme")
 local RO = require(BASE .. ".ui.reorder")
 local TABS = require(BASE .. ".ui.tabs") -- core story 55
+local RW = require(BASE .. ".ui.row") -- core story 59: the rows' markers
 
 local F = {}
 F.DIR = { left = 0, right = 1, up = 2, down = 3, next = 4, previous = 5 }
@@ -145,7 +155,8 @@ local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0
     ups = 0, upHooked = false, upOk = false, upTries = 0, -- story 38
     types = 0, leaves = 0, handBacks = 0, -- Mod Manager v2 story 4: the text box
     rowFocus = 0, rowFocusThrows = 0, sides = 0, actions = 0, actionThrows = 0, apiFocus = 0, -- v2 story 9 (UI-18)
-    tabKeys = 0, tabTyping = 0, tabAccepts = 0, devices = 0 } -- core story 55
+    tabKeys = 0, tabTyping = 0, tabAccepts = 0, devices = 0, -- core story 55
+    markKeys = 0, resetKeys = 0, resetFaults = 0 } -- core story 59
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
@@ -217,6 +228,7 @@ function F.lines(host, backId)
         if not el.removed and not el.panel and el.place.host == host and el.id ~= backId then
             if FOCUSABLE[el.kind] then
                 if F.focusable(el) then push({ el }, nil) end
+            elseif el.kind == "notice" and el.visible then push(lineOf(el), nil) -- core story 59: its action button
             elseif el.kind == "row" and el.visible then push(lineOf(el), el.id)
             elseif el.kind == "panel" and el.visible then
                 for _, ch in ipairs(el.children) do
@@ -225,6 +237,8 @@ function F.lines(host, backId)
                             if ch.visible then push(lineOf(ch), ch.id) end
                         elseif ch.kind == "tabs" then
                             if ch.visible then push(TABS.line(ch), ch.id) end
+                        elseif ch.kind == "notice" then -- core story 59
+                            if ch.visible then push(lineOf(ch), nil) end
                         elseif F.focusable(ch) then push({ ch }, nil) end
                     end
                 end
@@ -713,6 +727,14 @@ local function typingIn(lines)
     return nil
 end
 F._typingIn = typingIn
+
+-- Core story 59: whether a host has a row with a marker (else Y is exactly as before).
+function F._hostHasMarker(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and el.marker and not el.removed and C.hostOf(el) == host then return true end
+    end
+    return false
+end
 
 -- Core story 36: the platform cursor position when the keys or a window last took the band ({ x, y } | nil: unknown). A
 -- hover at that position is content moving under a still pointer, not a pointer move.
@@ -1227,7 +1249,11 @@ function F.nav(rec, dir, act, key)
     -- Core story 55: LB / RB (Q / E) go to the window's keyed tab bar before any action.
     local tabBar = (key == 3 or key == 4) and TABS.keyed(C.windowHost(rec.id)) or nil
     if tabBar then actFn = nil end
-    if not dOk and not aOk and not actFn and not tabBar then S.ignored = S.ignored + 1 return false end
+    -- Core story 59: X to the window's reset bar (no actions.x can coexist); Y may reset the focused row (below).
+    local resetBar = key == 1 and TABS.resetBar(C.windowHost(rec.id)) or nil
+    if resetBar then actFn = nil end
+    local markY = key == 2 and F._hostHasMarker(C.windowHost(rec.id))
+    if not dOk and not aOk and not actFn and not tabBar and not resetBar and not markY then S.ignored = S.ignored + 1 return false end
     S.navs = S.navs + 1
     if cb.isTop and not cb.isTop(rec) then
         -- A window below the top one holds focus (a stale focus): give it back to the top one.
@@ -1258,6 +1284,27 @@ function F.nav(rec, dir, act, key)
         if cur and cur.kind == "tab" and cur.bar == tabBar and cur.tabId ~= sel and rec.open then
             local to = TABS.itemOf(tabBar, sel)
             if to and F.find(lines, to) then focusEl(rec, to, lines, false) end -- focus follows the selection
+        end
+        return true
+    end
+    -- Core story 59: Y on a focused row whose dot shows resets it ("keys"); X opens the reset bar's confirm.
+    if markY and not dOk and not aOk and type(el) == "table" and not typingIn(lines) then
+        local row = rowOf(el)
+        if row and RW._resettable(row) then
+            S.markKeys = S.markKeys + 1
+            RW._fire(row, "keys")
+            return true
+        end
+    end
+    if markY and not actFn and not dOk and not aOk then S.ignored = S.ignored + 1 return false end -- Y as before: nothing
+    if resetBar and not dOk and not aOk then
+        if typingIn(lines) then return false end -- the x is the box's
+        S.resetKeys = S.resetKeys + 1
+        -- the confirm opens under the dependent-callback rules (cached classes and assets only inside this hook)
+        local ok, err = C.callDependent(TABS._resetOpen, resetBar)
+        if not ok then
+            S.resetFaults = S.resetFaults + 1
+            C.warnOnce("tab reset key", "tab bar '%s': opening the reset confirm failed: %s", resetBar.id, firstLine(err))
         end
         return true
     end
@@ -1383,6 +1430,12 @@ local function navBody(ctx)
     -- typed into a box is the box's, and a window without actions ignores the key).
     local actKey = validKey(key) and type(rec.actions) == "table" and type(rec.actions[F.KEYS[key]]) == "function"
     if not actKey and (key == 3 or key == 4) and TABS.keyed(C.windowHost(rec.id)) then actKey = true end -- core story 55
+    if not actKey and key == 1 and TABS.resetBar(C.windowHost(rec.id)) then actKey = true end -- core story 59
+    if not actKey and key == 2 then
+        local fe = rec.focusId and C.els[rec.focusId] or nil
+        local row = fe and rowOf(fe)
+        if row and RW._resettable(row) then actKey = true end
+    end
     if actKey then
         local okT, tb = pcall(typingIn, F.lines(C.windowHost(rec.id), backIdOf(rec)))
         if okT and tb then actKey = false end

@@ -561,7 +561,7 @@ local IC = "nucleus.ui.image.create: "
 local function img(o) o.id = o.id or "bad"; o.place = o.place or { row = T.row } return function() IM.create(o) end end
 local GAMES = table.concat(theme.gameTextureNames, ", ")
 raises(img({ image = { game = "/Game/Foo.Foo" } }), IC .. "game texture '/Game/Foo.Foo' is not allow-listed (valid: " .. GAMES .. ")", "source: a path not on the list")
-raises(img({ image = { icon = "star" } }), IC .. "unknown icon 'star' (valid: checkbox-off, checkbox-on, gear, lock, restart, scope-both, scope-client, scope-host, scope-host-plus, scope-unknown, warning)", "source: an unknown icon")
+raises(img({ image = { icon = "star" } }), IC .. "unknown icon 'star' (valid: checkbox-off, checkbox-on, error, gear, info, lock, restart, scope-both, scope-client, scope-host, scope-host-plus, scope-unknown, warning)", "source: an unknown icon")
 raises(img({ image = { icon = "gear", game = T.GAME.ticked } }), IC .. "image must have exactly one of icon, game, file or cache (got icon and game)", "source: two keys")
 raises(img({ image = {} }), IC .. "image must have exactly one of icon, game, file or cache (got none)", "source: no key")
 raises(img({ image = "gear" }), IC .. "image must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }, got 'gear'", "source: a string")

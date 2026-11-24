@@ -16,7 +16,11 @@ S.MAX_BYTES = 64
 
 -- Core's own strings: language -> key -> string. Add a language as one table; English is required for every key.
 S.CORE = {
-    en = { close = "CLOSE", back = "BACK" }, -- core story 27: BACK replaces CLOSE on windows; close stays
+    en = { close = "CLOSE", back = "BACK", -- core story 27: BACK replaces CLOSE on windows; close stays
+        -- core story 59: a tab bar's reset confirm ({label}: the selected tab's label, upper case; {n}: the count)
+        resetTab = "RESET TAB", cancel = "CANCEL", resetTabTitle = "RESET EVERY {label} SETTING TO DEFAULT?",
+        resetTabBody1 = "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.",
+        resetTabBodyN = "{n} CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT." },
 }
 
 local KIL = "/Script/Engine.Default__KismetInternationalizationLibrary"

@@ -78,6 +78,9 @@ M.HAND = {
     -- core story 55 (0.36.0): screen.open{ size } (a fixed card) and { dismiss = "outside" } (a click outside closes);
     -- ui.tabs, ui.hints (modules) and ui.device (a function on ui) are listed by the rule
     "ui.screen.size", "ui.screen.dismiss",
+    -- core story 59 (0.37.0): row.create{ marker, onReset } with row.setMarker / row.marker, and tabs.create{ onReset }
+    -- with tabs.reset (ui.row and ui.tabs are modules, so by hand); ui.notice (a module) is listed by the rule
+    "ui.row.marker", "ui.tabs.reset",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -138,6 +141,10 @@ M.UI = {
     { "tabs.setBadge", "tabs", "setBadge" }, { "tabs.setDisabled", "tabs", "setDisabled" }, { "tabs.setKeys", "tabs", "setKeys" },
     { "tabs.remove", "tabs", "remove" },
     { "hints.create", "hints", "create" }, { "hints.set", "hints", "set" }, { "hints.remove", "hints", "remove" },
+    -- core story 59 (core 0.37.0): notice bars, row markers and tab reset
+    { "notice.create", "notice", "create" }, { "notice.set", "notice", "set" }, { "notice.setVisible", "notice", "setVisible" },
+    { "notice.remove", "notice", "remove" }, { "notice.isShown", "notice", "isShown" },
+    { "row.setMarker", "row", "setMarker" }, { "row.marker", "row", "marker" }, { "tabs.reset", "tabs", "reset" },
     { "device", "screen", "device" }, { "debug.device", "screen", "debugDevice" },
     { "place", "place", "place" },
     { "elements", "place", "elements" },

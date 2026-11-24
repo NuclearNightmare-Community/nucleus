@@ -29,7 +29,7 @@
                Icons (core story 24): CoreGen imports art/icons/*.png (-IconDir) as /Game/Mods/<name>/Icons/T_<Key>;
                the pak must hold every icon ($iconAssets) and WBP_<name>Image (and every other widget, WBP_<name>Choice and
                WBP_<name>Slider since Mod Manager story 4, WBP_<name>Textbox since Mod Manager v2 story 4, WBP_<name>Tab
-               since core story 55).
+               since core story 55, WBP_<name>Notice and the icons info, error and dot since core story 59).
                Glyphs (core story 55): CoreGen imports art/glyphs/*.png (-GlyphDir; Kenney's Input Prompts 1.5A subset, CC0,
                art/glyphs/README.md) as /Game/Mods/<name>/Glyphs/T_<file>; the pak must hold every glyph ($glyphAssets).
                Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 17; no staged file may name a
@@ -116,9 +116,11 @@ $golden      = Join-Path $here 'unreal\map-markers.layout'
 # Core story 24: core's icons (art/icons/<file>.png -> Icons/T_<Asset>) and the widgets the pak must hold.
 $iconDir     = Join-Path $here 'art\icons'
 $iconAssets  = 'T_Gear', 'T_CheckboxOn', 'T_CheckboxOff', 'T_Lock', 'T_Warning', 'T_Restart',
-               'T_ScopeHost', 'T_ScopeClient', 'T_ScopeHostPlus', 'T_ScopeBoth', 'T_ScopeUnknown'
+               'T_ScopeHost', 'T_ScopeClient', 'T_ScopeHostPlus', 'T_ScopeBoth', 'T_ScopeUnknown',
+               'T_Info', 'T_Error', 'T_Dot' # core story 59: the notice bar's icons and the row marker's dot
 $iconFiles   = 'gear', 'checkbox-on', 'checkbox-off', 'lock', 'warning', 'restart',
-               'scope-host', 'scope-client', 'scope-host-plus', 'scope-both', 'scope-unknown'
+               'scope-host', 'scope-client', 'scope-host-plus', 'scope-both', 'scope-unknown',
+               'info', 'error', 'dot'
 # Core story 55: the key-hint glyphs (art/glyphs/<file>.png -> Glyphs/T_<file>), a subset of Kenney's Input Prompts.
 $glyphDir    = Join-Path $here 'art\glyphs'
 $glyphFiles  = 'xbox_button_a', 'xbox_button_b', 'xbox_button_x', 'xbox_button_y', 'xbox_lb', 'xbox_rb', 'xbox_dpad',
@@ -367,7 +369,8 @@ Step 'blueprint' {
     $missing += @($iconAssets | Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/Icons/$_.uasset" } | ForEach-Object { "Icons/$_" })
     # Core story 55: every key-hint glyph and the tab widget.
     $missing += @($glyphAssets | Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/Glyphs/$_.uasset" } | ForEach-Object { "Glyphs/$_" })
-    $missing += @('Text', 'Panel', 'Button', 'List', 'Row', 'Lift', 'Screen', 'Image', 'Choice', 'Slider', 'Textbox', 'Tab' | ForEach-Object { "WBP_$name$_" } |
+    # Core story 59: the notice bar (and the three icons above).
+    $missing += @('Text', 'Panel', 'Button', 'List', 'Row', 'Lift', 'Screen', 'Image', 'Choice', 'Slider', 'Textbox', 'Tab', 'Notice' | ForEach-Object { "WBP_$name$_" } |
         Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/$_.uasset" })
     # Core story 22: the replicated host state <name>Net; core story 23: the per-player <name>Presence (a missing class
     # must fail the build).
