@@ -704,6 +704,24 @@ do
     local before = ModRef.OnUnload
     C._registerPresence({ id = "noversion-mod", notes = { "mod.json version: x" } }, nil, clog)
     ok(P.encodeList(PL.localList()):find("noversion-mod", 1, true) == nil and ModRef.OnUnload == before, "connect: no strict version: not registered, no unload chain")
+    -- lobby sync story 1: the mod.json scope rides net-mod as ";<scope>"; any other scope gets a note and none is sent
+    local function entry(id) for _, e in ipairs(PL.localList()) do if e.id == id then return e end end end
+    for _, s in ipairs({ "both", "host-plus", "client", "host" }) do
+        C._registerPresence({ id = "scope-" .. s, version = "1.0.0", scope = s, notes = {} }, nil, clog)
+        ok(entry("scope-" .. s) and entry("scope-" .. s).scope == s, "connect: scope " .. s .. " is registered with the entry")
+        PL.op("net-mod-off", "scope-" .. s)
+    end
+    for i, s in ipairs({ "all", "BOTH" }) do
+        DLINES = {}
+        C._registerPresence({ id = "scope-bad" .. i, version = "1.0.0", scope = s, notes = {} }, nil, clog)
+        ok(entry("scope-bad" .. i) and entry("scope-bad" .. i).scope == nil, "connect: scope '" .. s .. "' registers without a scope")
+        ok(#DLINES == 1 and DLINES[1]:find("scope '" .. s .. "' is not client, host, host-plus or both", 1, true), "connect: scope '" .. s .. "' gets one note", DLINES[1])
+        PL.op("net-mod-off", "scope-bad" .. i)
+    end
+    DLINES = {}
+    C._registerPresence({ id = "scope-none", version = "1.0.0", notes = {} }, nil, clog)
+    ok(entry("scope-none") and entry("scope-none").scope == nil and #DLINES == 1 and DLINES[1]:find("has no scope", 1, true), "connect: no scope: registered without one, one note", DLINES[1])
+    PL.op("net-mod-off", "scope-none")
     C.call = realCall
 end
 

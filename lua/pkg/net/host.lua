@@ -17,12 +17,21 @@
 --   <core>.net.snapshot  the clean values in State form (net/state.lua encode of what passed the checks)
 --   <core>.net.gen       integer, +1 whenever any of the three changes (dependents re-read only then)
 --
+-- Lobby sync story 1 (Net-3, the host's mod list): the host also writes HostMods (net/hostmods.lua: its own local-list
+-- entries of scope both and host-plus, from net/players.lua through env.hostMods) through <Core>_NetSetHostMods, when
+-- the actor spawns and on each local-list change; a client reads it from the actor it already holds, behind the same
+-- CoreVersion gate (the length first), and shares only what passed the checks:
+--   <core>.net.hostMods      "<status>|<coreVersion>|<HostMods>" (net/hostmods.lua encodeShared); status self (host,
+--                            standalone), host (a client with the list), waiting, version, rejected, no-world
+--   <core>.net.hostMods.gen  integer, +1 whenever it changes (set last)
+--
 -- Values belong to the world they were published in: every LoadMap clears them. The loop is a 250 ms
 -- LoopInGameThreadWithDelay started from core's LoadMap post-hook (never LoopAsync). No UObject is kept across ticks:
 -- the actor and its class are weak handles, the world a path.
 local BASE = (...):gsub("%.net%.host$", "")
 local V = require(BASE .. ".version")
 local S = require(BASE .. ".net.state")
+local HM = require(BASE .. ".net.hostmods")
 local REF = require(BASE .. ".ref")
 local clock = require(BASE .. ".clock")
 
@@ -36,7 +45,9 @@ M.CLASS = M.CLASS_PKG .. "." .. M.CLASS_ASSET
 M.SHORT = M.CLASS_ASSET
 M.SET_STATE = NAME .. "_NetSetState"
 M.SET_VERSION = NAME .. "_NetSetVersion"
-M.KEYS = { role = LOWER .. ".net.role", status = LOWER .. ".net.status", snapshot = LOWER .. ".net.snapshot", gen = LOWER .. ".net.gen" }
+M.SET_HOST_MODS = NAME .. "_NetSetHostMods"
+M.KEYS = { role = LOWER .. ".net.role", status = LOWER .. ".net.status", snapshot = LOWER .. ".net.snapshot", gen = LOWER .. ".net.gen",
+    hostMods = LOWER .. ".net.hostMods", hostModsGen = LOWER .. ".net.hostMods.gen" }
 M.POLL_MS = 250
 M.FIND_EVERY_US = 2000000 -- the FindAllOf fallback, at most this often while no actor is held
 M.SPAWN_TRIES = 5
@@ -51,6 +62,7 @@ local log = { info = function() end, warn = function() end, error = function() e
 local setShared = function() end
 local isHostFn -- env.isHost(world) -> boolean (map/setup.lua's cache), or nil: computed here
 local extraTick -- env.tick(): more work on this loop (story 23: net/players.lua), run under its own pcall
+local hostModsFn -- env.hostMods() -> this machine's local list (lobby sync story 1: net/players.lua), or nil: none
 local now = function() return clock.micros() end
 local allow -- the per-minute limiter (per key, or per actor for whole-state rejects)
 
@@ -87,6 +99,7 @@ end
 -- ---------------------------------------------------------------- state
 local gen = 0
 local shared = { role = nil, status = nil, snapshot = nil }
+local hmGen, hmShared = 0, nil -- lobby sync story 1: the host mod list's gen and the value last shared
 -- W: this world. role, world (path), T (host: published values; client: last clean decode), actor (weak handle),
 -- actorName, written (host: the State last written), wroteVersion, spawnTries, nextSpawn, nextFind, raw (client: the
 -- State string last decoded), versionLogged, gone (the held actor went away)
@@ -117,6 +130,43 @@ local function limited(key, fmt, ...)
     pcall(log.warn, fmt, ...)
 end
 
+-- ---------------------------------------------------------------- the host mod list (lobby sync story 1)
+-- This machine's own HostMods: its local list's both and host-plus entries.
+local function ownHostMods()
+    if not hostModsFn then return "" end
+    local okL, list = pcall(hostModsFn)
+    if not okL or type(list) ~= "table" then return "" end
+    local s = HM.encode(list)
+    if #s > HM.MAX_BYTES then
+        limited("hostmods:own", "NET this machine's mod list is %d bytes, cap %d; not published", #s, HM.MAX_BYTES)
+        return ""
+    end
+    return s
+end
+
+local function shareHostMods(status, ver, mods)
+    local v = HM.encodeShared(status, ver, mods)
+    if v == hmShared then return end
+    hmShared = v
+    hmGen = hmGen + 1
+    if status == "host" or status == "version" or status == "rejected" then
+        -- only checked values: ver went through hostmods.coreVersion, mods through hostmods.decode
+        pcall(log.info, "NET host mods: %s (host core %s): %s", status, tostring(ver or ""), mods ~= "" and mods or "none")
+    end
+    -- the gen goes last: a dependent that sees the new gen finds the new value
+    setShared(M.KEYS.hostMods, v)
+    setShared(M.KEYS.hostModsGen, hmGen)
+end
+
+-- Shares the host mod list for this machine's role (a client's from W.hm, which clientTick keeps).
+local function refreshHostMods()
+    if W.role == "host" or W.role == "standalone" then shareHostMods("self", V.version, ownHostMods())
+    elseif W.role == "client" then
+        local h = W.hm or { status = "waiting" }
+        shareHostMods(h.status, h.ver or "", h.mods or "")
+    else shareHostMods("no-world", "", "") end
+end
+
 -- init{ log, setShared = fn(key, value), getShared = fn(key), isHost = fn(world) | nil, now = fn() | nil,
 --       tick = fn() | nil (core story 23: run on this loop after this module's own tick, under its own pcall) }
 function M.init(env)
@@ -125,14 +175,18 @@ function M.init(env)
     if type(env.setShared) == "function" then setShared = env.setShared end
     isHostFn = type(env.isHost) == "function" and env.isHost or nil
     extraTick = type(env.tick) == "function" and env.tick or nil
+    hostModsFn = type(env.hostMods) == "function" and env.hostMods or nil
     if type(env.now) == "function" then now = env.now end
     allow = S.limiter(function() return now() end, 60000000, 256)
     -- A hot reload keeps the gen rising (shared variables outlive the state).
     local prev = env.getShared and math.tointeger(try(function() return env.getShared(M.KEYS.gen) end)) or nil
     gen = prev or 0
+    local prevHm = env.getShared and math.tointeger(try(function() return env.getShared(M.KEYS.hostModsGen) end)) or nil
+    hmGen, hmShared = prevHm or 0, nil
     W = { role = "none" }
     shared = {}
     share()
+    refreshHostMods()
 end
 
 function M.role() return W.role end
@@ -169,12 +223,22 @@ local function forgetActor()
     W.actor, W.actorName = nil, nil
 end
 
--- Host: writes CoreVersion once and State when it changed, through the Blueprint setters.
+-- Host: writes CoreVersion once, and HostMods and State when they changed, through the Blueprint setters.
 local function writeActor(a)
     if not W.wroteVersion then
         local ok, err = pcall(function() a[M.SET_VERSION](a, V.version) end)
         if not ok then limited("write:version", "NET could not set CoreVersion on %s: %s", tostring(W.actorName), firstLine(err)) return false end
         W.wroteVersion = true
+    end
+    local hm = ownHostMods()
+    if hm ~= W.writtenHostMods then
+        local okH, errH = pcall(function() a[M.SET_HOST_MODS](a, hm) end)
+        if okH then
+            W.writtenHostMods = hm
+            log.info("NET HostMods written on %s: %s", tostring(W.actorName), hm ~= "" and hm or "none")
+        else
+            limited("write:hostmods", "NET could not set HostMods on %s: %s", tostring(W.actorName), firstLine(errH))
+        end
     end
     local s = S.encode(W.T)
     if s == W.written then return true end
@@ -211,7 +275,7 @@ local function spawn(world)
         return false
     end
     W.actor, W.actorName = h, try(function() return a:GetFName():ToString() end) or "?"
-    W.wroteVersion, W.written = false, nil
+    W.wroteVersion, W.written, W.writtenHostMods = false, nil, nil
     writeActor(a)
     log.info("NET spawned %s in %s (host, try %d) replicates=%s alwaysRelevant=%s owner=%s state=%d bytes", W.actorName, tostring(W.world), W.spawnTries,
         tostring(try(function() return a.bReplicates end)), tostring(try(function() return a.bAlwaysRelevant end)),
@@ -226,6 +290,7 @@ function M.onLoadMap(world)
     local prevRole = W.role
     W = { role = "none", T = S.new(), status = "no-state" }
     share() -- the previous world's role and values are gone even if what follows fails
+    refreshHostMods()
     if not alive(world) then
         log.info("NET LoadMap gave no world; role none")
         return
@@ -243,7 +308,9 @@ function M.onLoadMap(world)
     end
     W.role = host and "host" or (standalone and "standalone" or (server and "standalone" or "client"))
     W.status = W.role == "host" and "ok" or "no-state"
+    if W.role == "client" then W.hm = { status = "waiting" } end
     share()
+    refreshHostMods()
     log.info("NET world %s role=%s (was %s)", W.world, W.role, tostring(prevRole))
     if W.role == "host" then spawn(world) end
 end
@@ -288,6 +355,39 @@ local function findFallback()
     end
 end
 
+-- The client's view of the host mod list (W.hm: status, ver, mods, raw), shared by refreshHostMods.
+local function setHm(status, ver, mods, raw)
+    W.hm = { status = status, ver = ver, mods = mods, raw = raw }
+    refreshHostMods()
+end
+
+-- HostMods from the host's actor, after its CoreVersion matched: the length first (an oversized one is never copied),
+-- then net/hostmods.lua's checks; only what passed is shared.
+local function clientHostMods(a)
+    local raw = try(function() return a.HostMods end)
+    local n = lenOf(raw)
+    local key = "hostmods:" .. tostring(W.actorName)
+    if n == nil or n > HM.MAX_BYTES then
+        local marker = "<oversized " .. tostring(n) .. ">"
+        if W.hm and W.hm.status == "rejected" and W.hm.raw == marker then return end
+        limited(key, "NET rejected the host's HostMods (%s): %s bytes, cap %d", q("actor:" .. tostring(W.actorName)), n and tostring(n) or "an unreadable number of", HM.MAX_BYTES)
+        setHm("rejected", V.version, "", marker)
+        return
+    end
+    local s = n == 0 and "" or str(raw)
+    if W.hm and (W.hm.status == "host" or W.hm.status == "rejected") and W.hm.raw == s then return end
+    local list, why = HM.decode(s)
+    if not list then
+        limited(key, "NET rejected the host's HostMods (%s): %s", q("actor:" .. tostring(W.actorName)), tostring(why))
+        setHm("rejected", V.version, "", s)
+        return
+    end
+    if #why > 0 then
+        limited(key .. ":entries", "NET dropped %d entr%s from the host's HostMods: %s", #why, #why == 1 and "y" or "ies", q(why[1].why))
+    end
+    setHm("host", V.version, HM.encode(list), s)
+end
+
 local function clientTick()
     local a = heldActor()
     if a and W.fresh ~= nil then
@@ -310,6 +410,7 @@ local function clientTick()
             W.status, W.raw, W.T = "no-state", nil, S.new()
             share()
         end
+        if not W.hm or W.hm.status ~= "waiting" then setHm("waiting", "", "", nil) end
         findFallback()
         return
     end
@@ -321,6 +422,7 @@ local function clientTick()
     if ver == nil or ver == "" then
         -- not replicated yet
         if W.status ~= "no-state" then W.status, W.raw, W.T = "no-state", nil, S.new(); share() end
+        if not W.hm or W.hm.status ~= "waiting" then setHm("waiting", "", "", nil) end
         return
     end
     if ver ~= V.version then
@@ -329,8 +431,11 @@ local function clientTick()
             log.warn("NET ignoring the host's %s: its core version is '%s', this core is %s (versions must match exactly)", tostring(W.actorName), q(ver), V.version)
         end
         if W.status ~= "version" then W.status, W.raw, W.T = "version", nil, S.new(); share() end
+        local hv = HM.coreVersion(vn ~= nil and vn <= M.MAX_VERSION and ver or nil, vn)
+        if not W.hm or W.hm.status ~= "version" or W.hm.ver ~= hv then setHm("version", hv, "", nil) end
         return
     end
+    clientHostMods(a)
     local raw = try(function() return a.State end)
     -- The length first: an oversized State is never copied into Lua (only a small marker is kept).
     local n = lenOf(raw)
@@ -380,7 +485,19 @@ end
 
 function M.tick()
     if W.role == "client" then clientTick()
-    elseif W.role == "host" then hostTick() end
+    elseif W.role == "host" then hostTick() refreshHostMods()
+    elseif W.role == "standalone" then refreshHostMods() end
+end
+
+-- Lobby sync story 1: the local list changed (net/players.lua's env.onLocalChange). The host and standalone share their
+-- own list at once, and the host writes HostMods on its actor.
+function M.localChanged()
+    if W.role ~= "host" and W.role ~= "standalone" then return end
+    refreshHostMods()
+    if W.role == "host" then
+        local a = heldActor()
+        if a then writeActor(a) end
+    end
 end
 
 -- ---------------------------------------------------------------- the loop
@@ -425,6 +542,7 @@ function M.looping() return loop.handle ~= nil end
 function M.unload()
     W = { role = "none" }
     publishShared("none", "no-state", "")
+    shareHostMods("no-world", "", "")
 end
 
 -- ---------------------------------------------------------------- the channel op
@@ -471,7 +589,9 @@ function M._world() return W end
 function M._setRole(role, worldPath)
     forgetActor()
     W = { role = role, T = S.new(), status = role == "host" and "ok" or "no-state", world = worldPath }
+    if role == "client" then W.hm = { status = "waiting" } end
     share()
+    refreshHostMods()
 end
 
 return M

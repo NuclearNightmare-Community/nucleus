@@ -118,7 +118,10 @@ local want = {
     "input", "input.control",
     "map.setup",
     -- core story 22 (0.11.0): core.net, a module, its functions hand-named; core story 23 (0.12.0): presence, netCompat
-    "net", "net.compatible", "net.presence", "net.publish", "net.read", "net.role", "net.unwatch", "net.versionsCompatible", "net.watch",
+    "net", "net.compatible",
+    "net.hostMods", -- lobby sync story 1 (0.40.0): the host's mod list (net.SCOPE, a constant, is not a feature)
+    "net.presence", "net.publish", "net.read", "net.role", "net.unwatch", "net.versionsCompatible", "net.watch",
+    "net.watchHostMods", -- lobby sync story 1
     "net.watchPresence",
     -- Mod Manager v2 story 11 (0.34.0): core.pause, a module (stage, enable, status)
     "pause",
@@ -186,7 +189,19 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible" }
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.39.0 feature list (CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.40.0 feature list (lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+-- Lobby sync story 1: a 0.39.0 core's list answers false for net.hostMods and net.watchHostMods; this one true. The
+-- constant net.SCOPE is data: never a feature, and it leaves core.net a module.
+do
+    local new = { ["net.hostMods"] = true, ["net.watchHostMods"] = true }
+    local old = {}
+    for _, n in ipairs(want) do if not new[n] then old[#old + 1] = n end end
+    local o, d = F.set(old), F.set(declared)
+    for n in pairs(new) do ok(o[n] == nil and d[n] == true, "0.40.0: core.has('" .. n .. "') is true, a 0.39.0 core's false") end
+    local got = F.set(F.fromApi({ net = { hostMods = function() end, SCOPE = { BOTH = "both" } } }))
+    ok(got["net"] == true and got["net.SCOPE"] == nil and got["net.SCOPE.BOTH"] == nil,
+        "a constant (net.SCOPE) is not a feature and keeps net a module")
+end
 -- CGS story 22: a 0.38.0 core's list answers false for ui.game.grid; this one true.
 do
     local old = {}

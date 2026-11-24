@@ -124,7 +124,10 @@ end
 
 -- Core story 23: registers this mod's (id, version[, netCompat]) from its mod.json (man: net/client.lua ownManifest's
 -- result, or nil with why) in this machine's presence list (channel op net-mod), and chains net-mod-off in front of any
--- OnUnload already set, so the entry leaves with the mod. Internal; a seam for the unit tests.
+-- OnUnload already set, so the entry leaves with the mod. Lobby sync story 1: the payload ends in ";<scope>" when the
+-- mod.json scope is client, host, host-plus or both (a host lists its both and host-plus mods for clients); any other
+-- scope gets a note and none is sent. Internal; a seam for the unit tests.
+local PRESENCE_SCOPES = { client = true, host = true, ["host-plus"] = true, both = true }
 function C._registerPresence(man, why, log)
     if not man then
         log.info("%s.net presence: this mod is not reported to the host (%s)", NAME, tostring(why))
@@ -133,6 +136,12 @@ function C._registerPresence(man, why, log)
     for _, note in ipairs(man.notes or {}) do log.warn("%s.net presence: %s", NAME, note) end
     if not man.version then return end
     local payload = man.id .. "=" .. man.version .. (man.netCompat and ("/" .. man.netCompat) or "")
+    if type(man.scope) == "string" and PRESENCE_SCOPES[man.scope] then
+        payload = payload .. ";" .. man.scope
+    else
+        log.warn("%s.net presence: mod.json %s; this mod is left out of the host's mod list", NAME,
+            man.scope == nil and "has no scope (or not a short string)" or ("scope '" .. quote(man.scope) .. "' is not client, host, host-plus or both"))
+    end
     local okM, reply = C.call("net-mod", payload)
     if not okM then
         log.warn("%s.net presence: %s did not register %s: %s", NAME, NAME, payload, tostring(reply))

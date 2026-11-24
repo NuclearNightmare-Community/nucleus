@@ -1,8 +1,13 @@
 -- <Core>SkelTest's player-presence part (core story 23, Net-2), loaded by main.lua with dofile (main.lua is at Lua's
 -- 200-locals limit). Returns a function taking main.lua's helpers and returning:
---   badInput(phase)  the net-presence-* bad-input cases (menu1 = standalone, match1 = listen host with no client)
---   offThread(P)     presence, watchPresence and compatible off the game thread (versionsCompatible works there)
+--   badInput(phase)  the net-presence-* bad-input cases (menu1 = standalone, match1 = listen host with no client), and
+--                    lobby sync story 1's net-hostmods-* cases (hostMods, watchHostMods, net-mod ";<scope>")
+--   offThread(P)     presence, watchPresence, compatible, hostMods and watchHostMods off the game thread
+--                    (versionsCompatible works there)
 --   run(scenario)    the pair-run roles, each on its own 250 ms game-thread loop:
+--     (lobby sync story 1) presence-host and presence-vanilla-host first register skeltest-both 1.0.0 (both) and
+--     skeltest-hp 1.0.0 (host-plus) through the channel and check hostMods() (HOSTMODS self ...); presence-client logs
+--     hostMods() in every world it is a client in (HOSTMODS world=<n> ..., checked within 5 s of becoming a client).
 --     presence-host         watches skeltest, skeltest-forge and core's own id (PRESENCEEV lines with the server
 --                           clock); logs the host's own record; at B's first "joined" step 0's line and COMPAT, at
 --                           B's step-3 events steps 1-3, at its step-4 events step 4 and COMPAT (each "PRESENCE
@@ -220,6 +225,92 @@ return function(X)
                 case(phase .. ".net-presence-unwatch-again", "net.unwatch(<presence watch id>) again", X.intFn(core().net.unwatch)(W.id), E.ret("false", function(r) return r[1] == false end))
             end
         end)
+        -- Lobby sync story 1: the host's mod list. This machine is standalone (menu1) or the host (match1): its own list.
+        step(phase .. ": host mods cases", function()
+            local P = phase .. ".net-hostmods-"
+            local net = core().net
+            if type(net) ~= "table" or type(net.hostMods) ~= "function" then check(false, "CASE %s core.net.hostMods is missing", P) return end
+            local f = X.intFn
+            local call = core().call
+            local HM, WH = FN .. "hostMods: ", FN .. "watchHostMods: "
+            local function reply(r1, r2) return E.ret("true, '" .. r2 .. "'", function(r) return r[1] == r1 and r[2] == r2 end) end
+            case(P .. "scope", "net.SCOPE.BOTH, net.SCOPE.HOST_PLUS", function() return net.SCOPE and net.SCOPE.BOTH, net.SCOPE and net.SCOPE.HOST_PLUS end,
+                E.ret("'both', 'host-plus'", function(r) return r[1] == "both" and r[2] == "host-plus" end))
+            case(P .. "self", "net.hostMods() [" .. phase .. ", nothing of scope both or host-plus registered]", f(net.hostMods)(),
+                E.ret("{}, 'self', nil", function(r) return type(r[1]) == "table" and #r[1] == 0 and r[2] == "self" and r[3] == nil end))
+            case(P .. "arg", "net.hostMods(1)", f(net.hostMods)(1), E.err(HM .. "takes no arguments"))
+            case(P .. "watch-fn", "net.watchHostMods('x')", f(net.watchHostMods)("x"), E.err(WH .. "fn must be a function, got string"))
+            case(P .. "watch-nil", "net.watchHostMods()", f(net.watchHostMods)(), E.err(WH .. "fn must be a function, got nil"))
+            case(P .. "watch-extra", "net.watchHostMods(fn, 1)", f(net.watchHostMods)(function() end, 1), E.err(WH .. "takes 1 argument (fn)"))
+            do
+                local ids = {}
+                for _ = 1, 64 do local okI, w = pcall(net.watchHostMods, function() end) if okI then ids[#ids + 1] = w end end
+                case(P .. "watch-65", "net.watchHostMods(fn) [65th in this state]", f(net.watchHostMods)(function() end), E.err(WH .. "64 host mods watches in this mod, cap 64"))
+                for _, w in ipairs(ids) do pcall(net.unwatch, w) end
+            end
+            -- net-mod's ";<scope>": exactly client, host, host-plus or both
+            case(P .. "ch-all", "call('net-mod', 'skeltest-x=1.0.0;all')", function() return call("net-mod", "skeltest-x=1.0.0;all") end, E.callErr("err:bad-request "))
+            case(P .. "ch-upper", "call('net-mod', 'skeltest-x=1.0.0;BOTH')", function() return call("net-mod", "skeltest-x=1.0.0;BOTH") end, E.callErr("err:bad-request "))
+            case(P .. "ch-empty", "call('net-mod', 'skeltest-x=1.0.0;')", function() return call("net-mod", "skeltest-x=1.0.0;") end, E.callErr("err:bad-request "))
+            case(P .. "ch-two", "call('net-mod', 'skeltest-x=1.0.0;both;x')", function() return call("net-mod", "skeltest-x=1.0.0;both;x") end, E.callErr("err:bad-request "))
+            case(P .. "ch-noid", "call('net-mod', ';both')", function() return call("net-mod", ";both") end, E.callErr("err:bad-request "))
+            case(P .. "ch-unlisted", "net.hostMods() after the refused payloads", f(net.hostMods)(),
+                E.ret("{}, 'self'", function(r) return type(r[1]) == "table" and #r[1] == 0 and r[2] == "self" end))
+            -- the two test entries: listed with their scopes, in registration order
+            case(P .. "ch-both", "call('net-mod', 'skeltest-both=1.0.0;both')", function() return call("net-mod", "skeltest-both=1.0.0;both") end, reply(true, "registered"))
+            case(P .. "ch-hp", "call('net-mod', 'skeltest-hp=1.0.0;host-plus')", function() return call("net-mod", "skeltest-hp=1.0.0;host-plus") end, reply(true, "registered"))
+            case(P .. "ch-same", "call('net-mod', 'skeltest-both=1.0.0;both') again", function() return call("net-mod", "skeltest-both=1.0.0;both") end, reply(true, "unchanged"))
+            case(P .. "listed", "net.hostMods() [the two test entries]", f(net.hostMods)(),
+                E.ret("{ skeltest-both 1.0.0 both, skeltest-hp 1.0.0 host-plus }, 'self'", function(r)
+                    local l = r[1]
+                    return type(l) == "table" and #l == 2 and r[2] == "self"
+                        and l[1].id == "skeltest-both" and l[1].version == "1.0.0" and l[1].netCompat == nil and l[1].scope == net.SCOPE.BOTH
+                        and l[2].id == "skeltest-hp" and l[2].version == "1.0.0" and l[2].scope == net.SCOPE.HOST_PLUS
+                end))
+        end)
+        local HW = {}
+        step(phase .. ": host mods watch", function()
+            HW[phase] = { ev = {} }
+            local W = HW[phase]
+            local okW, id = pcall(core().net.watchHostMods, function(l, src, ver) W.ev[#W.ev + 1] = { l, src, ver } end)
+            W.id = okW and id or nil
+            case(phase .. ".net-hostmods-watch-ok", "net.watchHostMods(fn)", function() return okW, id end,
+                E.ret("true, an integer id", function(r) return r[1] == true and math.type(r[2]) == "integer" end))
+            return function() return #W.ev > 0 end, 5, phase .. " host mods watch event"
+        end)
+        step(phase .. ": host mods watch event", function()
+            local W = HW[phase]
+            local e = W.ev[1] or {}
+            case(phase .. ".net-hostmods-watch-fired", "watchHostMods first call", function() return e[1], e[2], e[3] end,
+                E.ret("<the two test entries>, 'self', nil", function(r) return type(r[1]) == "table" and #r[1] == 2 and r[2] == "self" and r[3] == nil end))
+            local un = X.intFn(core().net.unwatch)
+            if W.id then
+                case(phase .. ".net-hostmods-unwatch", "net.unwatch(<host mods watch id>)", un(W.id), E.ret("true", function(r) return r[1] == true end))
+                case(phase .. ".net-hostmods-unwatch-again", "net.unwatch(<host mods watch id>) again", un(W.id), E.ret("false", function(r) return r[1] == false end))
+            end
+            -- remove both again
+            local call = core().call
+            local function reply(r1, r2) return E.ret("true, '" .. r2 .. "'", function(r) return r[1] == r1 and r[2] == r2 end) end
+            case(phase .. ".net-hostmods-off-both", "call('net-mod-off', 'skeltest-both')", function() return call("net-mod-off", "skeltest-both") end, reply(true, "removed"))
+            case(phase .. ".net-hostmods-off-hp", "call('net-mod-off', 'skeltest-hp')", function() return call("net-mod-off", "skeltest-hp") end, reply(true, "removed"))
+            case(phase .. ".net-hostmods-gone", "net.hostMods() after net-mod-off", X.intFn(core().net.hostMods)(),
+                E.ret("{}, 'self'", function(r) return type(r[1]) == "table" and #r[1] == 0 and r[2] == "self" end))
+            if phase == "menu1" then
+                -- Before the first world (no dependent connects that early): reproduced through net/client.lua's test
+                -- hook, as presence's no-world case.
+                local NC = require(LOWER .. ".net.client")
+                local real = NC._getShared
+                NC._getShared = function(k)
+                    if k == LOWER .. ".net.hostMods.gen" then return -7 end
+                    if k == LOWER .. ".net.hostMods" then return "" end
+                    return real(k)
+                end
+                local okA, a1, a2 = pcall(core().net.hostMods)
+                NC._getShared = real
+                case(phase .. ".net-hostmods-noworld", "net.hostMods() [no world yet]", function() return okA and a1, okA and a2 end,
+                    E.ret("nil, 'no-world'", function(r) return r[1] == nil and r[2] == "no-world" end))
+            end
+        end)
     end
 
     function N.offThread(P)
@@ -230,6 +321,11 @@ return function(X)
         case(P .. "off-net-compatible", "net.compatible(...) [off thread]", function() return net.compatible(1, "skeltest") end, E.err(FN .. "compatible: called off the game thread"))
         case(P .. "off-net-versionsCompatible", "net.versionsCompatible(...) [off thread, pure]", function() return net.versionsCompatible("0.1.0", nil, "0.1.2", nil) end,
             E.ret("true", function(r) return r[1] == true end))
+        -- lobby sync story 1
+        if type(net.hostMods) == "function" then
+            case(P .. "off-net-hostMods", "net.hostMods() [off thread]", function() return net.hostMods() end, E.err(FN .. "hostMods: called off the game thread"))
+            case(P .. "off-net-watchHostMods", "net.watchHostMods(fn) [off thread]", function() return net.watchHostMods(function() end) end, E.err(FN .. "watchHostMods: called off the game thread"))
+        end
     end
 
     -- ---------------------------------------------------------------- pair-run roles
@@ -257,6 +353,23 @@ return function(X)
     end
 
     local V = function() return core().version end
+    -- Lobby sync story 1: the expected HostMods of the pair runs (the host's two test entries, in registration order).
+    local HOSTMODS = "skeltest-both=1.0.0@both,skeltest-hp=1.0.0@host-plus"
+    local function hmList(l)
+        if type(l) ~= "table" then return tostring(l) end
+        local t = {}
+        for _, p in ipairs(l) do t[#t + 1] = tostring(p.id) .. "=" .. tostring(p.version) .. (p.netCompat and ("/" .. p.netCompat) or "") .. "@" .. tostring(p.scope) end
+        return table.concat(t, ",")
+    end
+    local function hostRegister(net)
+        local call = core().call
+        for _, payload in ipairs({ "skeltest-both=1.0.0;both", "skeltest-hp=1.0.0;host-plus" }) do
+            local okC, reply = call("net-mod", payload)
+            rcheck(okC == true, "HOSTMODS registered %s: %s", payload, tostring(reply))
+        end
+        local l, src, ver = net.hostMods()
+        rcheck(src == "self" and ver == nil and hmList(l) == HOSTMODS, "HOSTMODS self source=%s list=%s", tostring(src), hmList(l))
+    end
     local function hostTick(vanilla)
         local net = core().net
         local now = os.clock()
@@ -265,6 +378,7 @@ return function(X)
             local pid = localPid()
             if pid == nil then return end
             R.started, R.t0, R.pid = true, now, pid
+            hostRegister(net)
             startWatches()
             local own = record(pid)
             rcheck(own == LOWER .. "=" .. V() .. ",skeltest=0.1.0", "PRESENCE host record pid=%d %s server=%s", pid, own, serverTime())
@@ -409,9 +523,32 @@ return function(X)
         return nil
     end
 
+    -- Lobby sync story 1: hostMods() in every world this machine is a client in, within 5 s of becoming one.
+    local function clientHostMods(net, now)
+        if net.role() ~= "client" then return end
+        local wp = try(function() return world():GetFullName() end)
+        if wp == nil then return end
+        if wp ~= R.hmWorld then
+            R.hmWorld, R.hmAt, R.hmDone = wp, now, false
+            R.hmN = (R.hmN or 0) + 1
+        end
+        if R.hmDone then return end
+        local l, src, ver = net.hostMods()
+        local after = now - R.hmAt
+        if src == "host" then
+            R.hmDone = true
+            rcheck(hmList(l) == HOSTMODS and ver == V() and after <= 5, "HOSTMODS world=%d source=%s core=%s list=%s after=%.1f server=%s",
+                R.hmN, tostring(src), tostring(ver), hmList(l), after, serverTime())
+        elseif after > 5 then
+            R.hmDone = true
+            rcheck(false, "HOSTMODS world=%d not within 5 s: %s %s %s", R.hmN, hmList(l), tostring(src), tostring(ver))
+        end
+    end
+
     local function clientTick()
         local net = core().net
         local now = os.clock()
+        clientHostMods(net, now)
         if R.leftAt then
             -- back in the menu: done
             if net.role() == "standalone" then rcheck(true, "PRESENCECL back in the menu (standalone) server-at-leave=%s", R.leaveServer) finish()

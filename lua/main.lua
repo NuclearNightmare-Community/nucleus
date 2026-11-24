@@ -116,7 +116,8 @@ local function handle(request)
         local payload = #request > #op and request:sub(#op + 2) or nil
         return NET.op(payload)
     end
-    -- Core story 23: a dependent's (id, version[, netCompat]) for presence, registered at connect and removed at unload.
+    -- Core story 23: a dependent's (id, version[, netCompat]) for presence, registered at connect and removed at unload;
+    -- lobby sync story 1 adds an optional ";<scope>" (the host's mod list).
     if op == "net-mod" or op == "net-mod-off" then
         if not playersReady then return "err:internal presence service not running" end
         local payload = #request > #op and request:sub(#op + 2) or nil
@@ -281,6 +282,8 @@ local function start()
             isHost = mapReady and function(w) return MAP.isHost(w) end or nil,
             -- story 23: presence runs on this loop, after core.net's own tick
             tick = function() if playersReady then PLAYERS.tick() end end,
+            -- lobby sync story 1: the host's mod list (HostMods) is made from presence's local list
+            hostMods = function() if playersReady then return PLAYERS.localList() end return nil end,
         })
         if okI then
             netReady = true
@@ -303,6 +306,8 @@ local function start()
             log = log, setShared = function(k, v) ModRef:SetSharedVariable(k, v) end,
             getShared = function(k) return ModRef:GetSharedVariable(k) end,
             role = function() return NET.role() end,
+            -- lobby sync story 1: a local-list change reaches the host mod list at once
+            onLocalChange = function() NET.localChanged() end,
         })
         if okI then
             playersReady = true

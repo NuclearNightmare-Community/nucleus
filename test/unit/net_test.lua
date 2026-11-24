@@ -206,7 +206,7 @@ local classObj = { isObject = true }
 local spawnFails = 0
 local spawned = {}
 local function newActor(world, authority)
-    local a = { isObject = true, State = "", CoreVersion = "", bReplicates = true, bAlwaysRelevant = true, auth = authority, worldObj = world, sets = {} }
+    local a = { isObject = true, State = "", CoreVersion = "", HostMods = "", bReplicates = true, bAlwaysRelevant = true, auth = authority, worldObj = world, sets = {} }
     a.GetFName = function() return fname("NucleusNet_C_" .. (#spawned + 1)) end
     a.GetFullName = function() return "NucleusNet_C " .. world.path .. ":PersistentLevel.NucleusNet_C_1" end
     a.GetClass = function() return { GetFullName = function() return CLASS_FULL end } end
@@ -215,6 +215,7 @@ local function newActor(world, authority)
     a.GetOwner = function() return nil end
     a.Nucleus_NetSetState = function(self, s) self.State = s; self.sets[#self.sets + 1] = s end
     a.Nucleus_NetSetVersion = function(self, v) self.CoreVersion = v end
+    a.Nucleus_NetSetHostMods = function(self, s) self.HostMods = s end -- lobby sync story 1 (net_hostmods_test.lua)
     return a
 end
 local function newWorld(path)
