@@ -611,7 +611,8 @@ local function gkTick()
                     C.log.debug("ui %s: LB/RB, Q/E, Y and X on the %s screen armed", what, host)
                 elseif not GK.warned then
                     GK.warned = true
-                    C.log.warn("%s: LB/RB and Q/E on the %s screen are not available (%s); it stays click-only", what, host, tostring(why))
+                    if el then C.log.warn("%s: LB/RB and Q/E on the %s screen are not available (%s); it stays click-only", what, host, tostring(why))
+                    else C.log.warn("row markers: Y and X on the %s screen are not available (%s); a click on a dot still resets", host, tostring(why)) end
                 end
             end
         end

@@ -835,9 +835,15 @@ ok(events2[#events2] == "lost:B" and SC.top() == WA2 and wa3.vis == 0 and (F.foc
 SC.close(WA2)
 
 -- ---------------------------------------------------------------- (g) at most 64 window ids
+-- core story 59: core's own reset confirm (#reset) is opened once first; its record doesn't count against the 64
+SC.close(SC._confirm({ label = "A", n = 1, host = "menu", onReset = function() end }))
+ok(C.windows["#reset"] ~= nil and C.windows["#reset"].internal == true, "59: core's #reset record exists")
 local nIds = 0
-for _ in pairs(C.windows) do nIds = nIds + 1 end
+for id in pairs(C.windows) do if id ~= "#reset" then nIds = nIds + 1 end end
 for i = nIds + 1, 64 do SC.close(SC.open{ id = "id" .. i }) end
+local nDep = 0
+for _, r in pairs(C.windows) do if not r.internal then nDep = nDep + 1 end end
+ok(nDep == 64, "59: 64 dependent window ids beside core's #reset", nDep)
 raises(function() SC.open{ id = "id65" } end, "nucleus.ui.screen.open: this mod already has 64 window ids (at most 64)", "a 65th window id raises")
 
 -- ---------------------------------------------------------------- (e) a late watcher, hidden and shown, lost

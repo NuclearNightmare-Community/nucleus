@@ -6,8 +6,9 @@
 --   setVisible(handle, visible)   remove(handle)   isShown(handle) -> boolean
 --
 -- level defaults to "info"; text is 0 to 160 bytes of UTF-8 without control bytes (nil is ""); an action's label is 1
--- to 32 bytes; width is an integer from 160 to 3840 canvas units. The notice goes on a host with a cursor (menu, screen,
--- journal; any intent, default the top-left corner) or in a panel there, never in a row or a list.
+-- to 32 bytes; width is an integer from 160 to 3840 canvas units. place must name a host with a cursor (menu, screen,
+-- journal; any intent) or a panel there, never a row or a list: a notice without place (the default is the HUD) raises
+-- the cursor-host error.
 --
 -- Size: theme.notice.height (40) high whatever its content: text, level and action changes never change its height. Its
 -- width is width when given (then nothing changes it either), else the hug of its content, at least

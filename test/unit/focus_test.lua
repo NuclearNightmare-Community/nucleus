@@ -3820,6 +3820,15 @@ do
     NO.remove(nh)
     raises(function() NO.set(nh, { text = "x" }) end, "nucleus.ui.notice: handle 'n59' was removed", "59 notice: set on a removed notice")
     ok(C.els["#notice:n59"] == nil, "59 notice: remove takes its button too")
+    -- a notice with an action inside a panel: its button is a focus line of its own (focus.lua's panel branch)
+    local PNn = require("nucleus.ui.panel").create{ id = "n59p", place = { screen = WN, corner = "bottom-left" } }
+    local np = NO.create{ id = "n59pn", place = { panel = PNn }, text = "IN A PANEL", action = { label = "GO", onClick = function() end } }
+    tick()
+    local inLine = false
+    for _, l in ipairs(FO.lines(C.windowHost("N59"), "#close:N59")) do if ids(l) == "#notice:n59pn" then inLine = true end end
+    ok(inLine, "59 notice: in a panel, its button has a focus line of its own")
+    NO.remove(np)
+    require("nucleus.ui.panel").remove(PNn)
     LS.remove(Ln)
     SC.close(WN)
 
@@ -3976,6 +3985,40 @@ do
     raises(function() TABS.reset(bar) end, "was removed", "59 TABRESETGONE reset on a removed bar raises")
     LS.remove(LR)
     SC.close(WR)
+    -- a throwing onReset (one WARN per bar) and the confirm opened again while open
+    local WT9 = SC.open{ id = "R59T" }
+    local thrown, runs = true, 0
+    local tbar = TABS.create{ id = "r59w", place = { screen = WT9, corner = "top-left" }, tabs = { { id = "a", label = "A" } }, selected = "a",
+        onSelect = function() end, onReset = function() runs = runs + 1 if thrown then error("boom in tab onReset") end end }
+    local LT = LS.create{ id = "r59wl", place = { screen = WT9, corner = "top-left" }, size = { 400, 200 } }
+    local trows = {}
+    for i = 1, 2 do
+        trows[i] = RS.create{ id = "r59wr" .. i, place = { list = LT }, marker = true, onReset = function() end }
+        B.create{ id = "r59wb" .. i, label = "W" .. i, place = { row = trows[i] }, onClick = function() end }
+    end
+    tick()
+    RS.setMarker(trows[1], true); RS.setMarker(trows[2], true)
+    local warn0, throws0 = countLogs("tab bar 'r59w' onReset"), TABS.stats().resetThrows
+    TABS.reset(tbar)
+    T.fire("Nucleus_OnClicked", T.tagged("#reset:ok"))
+    TABS.reset(tbar)
+    T.fire("Nucleus_OnClicked", T.tagged("#reset:ok"))
+    ok(countLogs("tab bar 'r59w' onReset") == warn0 + 1 and TABS.stats().resetThrows == throws0 + 2 and runs == 2,
+        "59 tab reset: a throwing onReset, confirmed twice: one WARN, two throws", (TABS.stats().resetThrows - throws0) .. " throws")
+    -- opened again while open: one #reset window, the new count, one onReset
+    thrown, runs = false, 0
+    ok(TABS.reset(tbar) == true and C.els["#reset:body"].text == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.", "59 tab reset: the confirm with 2")
+    RS.setMarker(trows[2], false)
+    ok(TABS.reset(tbar) == true, "59 tab reset: reset() again while the confirm is open")
+    local nOpen = 0
+    for _, id in ipairs(SC._order()) do if id == "#reset" then nOpen = nOpen + 1 end end
+    ok(nOpen == 1 and C.windows["#reset"].open and C.els["#reset:body"].text == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.",
+        "59 tab reset: reopened while open: one confirm, the new count", C.els["#reset:body"].text)
+    T.fire("Nucleus_OnClicked", T.tagged("#reset:ok"))
+    ok(runs == 1 and not C.windows["#reset"].open, "59 tab reset: RESET TAB then runs onReset once", runs)
+    TABS.remove(tbar)
+    LS.remove(LT)
+    SC.close(WT9)
     -- pure: the texts
     local t1, b1 = SC._confirmTexts("Enemies", 2)
     ok(t1 == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and b1 == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.", "59 texts: the label upper case; n values")
