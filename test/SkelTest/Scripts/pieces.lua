@@ -175,7 +175,7 @@ return function(X)
     function PC.offThread(P)
         local nA, nC = CORE .. "_TabKeysArm", CORE .. "_TabKeysCount"
         case(P .. "off-pc-arm", nA .. "(1) [off thread]", function() return _G[nA](1) end, E.err(nA .. " refused: called off the game thread"))
-        case(P .. "off-pc-count", nC .. "() [off thread]", function() return _G[nC]() end, E.ret("six answers", function(r) return r.n == 6 end)) -- core story 59
+        case(P .. "off-pc-count", nC .. "() [off thread]", function() return _G[nC]() end, E.ret("seven answers", function(r) return r.n == 7 end)) -- core story 59; UI design system story 3: back
     end
 
     -- ---------------------------------------------------------------- the menu scenario's steps
