@@ -10,10 +10,5 @@
   "ue4ss": "v3.0.1-1181-g83330635",
   "compat": { "floor": "0.1.0" },
   "dependsOn": [],
-  "settings": {
-    "theme": { "type": "enum", "values": [ "auto", "nightmare", "nucleus" ], "default": "auto", "label": "Theme",
-               "help": "How mod windows look. auto: each window's own choice; nightmare: the game's own look; nucleus: the clean flat look. Applies when a window next opens.",
-               "changeable": "anytime", "scope": "client" }
-  },
   "license": "MIT"
 }

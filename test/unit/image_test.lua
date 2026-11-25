@@ -134,7 +134,7 @@ local ROWCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusRow.WBP_NucleusRow_C")
 local SCREENCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusScreen.WBP_NucleusScreen_C")
 F.assets = {}
 for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-ExtraBold_Font", "/Game/Fonts/Remaster/AlumniSans-SemiBold_Font.AlumniSans-SemiBold_Font",
-    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font", "/Engine/EngineFonts/Roboto.Roboto",
+    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Engine/EngineFonts/Roboto.Roboto",
     "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip.M_NN_WornStrip", "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection.M_NN_CinematicSelection" }) do
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
@@ -552,7 +552,7 @@ raises(function() LS.setStyle(T.list, { overflow = "clip" }) end, "nucleus.ui.li
 raises(function() RS.setStyle(T.row, { overflow = "ellipsis" }) end, "nucleus.ui.row: style key overflow is available on text only", "overflow on a row")
 raises(function() X.setStyle(name, { overflow = "fade" }) end, "nucleus.ui.text: unknown overflow 'fade' (valid: ellipsis, clip)", "overflow: unknown value")
 raises(function() X.setStyle(name, { overflow = true }) end, "nucleus.ui.text: unknown overflow boolean (valid: ellipsis, clip)", "overflow: a boolean")
-raises(function() X.setStyle(name, { bg = 1 }) end, "nucleus.ui.text: unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)", "style: the new unknown-key list")
+raises(function() X.setStyle(name, { bg = 1 }) end, "nucleus.ui.text: unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)", "style: the new unknown-key list")
 -- a HUD corner text: no overflow call (the 0.7.0 look)
 ok(X.resolveStyle(nil).overflow == nil, "overflow: none by default")
 

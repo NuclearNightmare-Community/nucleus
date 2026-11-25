@@ -134,7 +134,7 @@ local ROWCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusRow.WBP_NucleusRow_C")
 local SCREENCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusScreen.WBP_NucleusScreen_C")
 F.assets = {}
 for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-ExtraBold_Font", "/Game/Fonts/Remaster/AlumniSans-SemiBold_Font.AlumniSans-SemiBold_Font",
-    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font", "/Engine/EngineFonts/Roboto.Roboto",
+    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Engine/EngineFonts/Roboto.Roboto",
     "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip.M_NN_WornStrip", "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection.M_NN_CinematicSelection" }) do
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
@@ -375,29 +375,6 @@ C.bind{ mod = "TestMod", log = L, ref = ref, deref = deref, free = free, micros 
 local IM = require("nucleus.ui.image")
 local theme = require("nucleus.ui.theme")
 local T = {}                     -- this file's own helpers and state (the main chunk is near Lua's 200-locals limit)
--- UI design system story 1: nightmare (the default) draws none of the Nucleus additions (the focused-row band and the
--- focus chip are alpha 0, the chip pad 0). The blocks of core stories 28-42 below prove those code paths in the game
--- look, so they run with nightmare's additions visible: the band as before, the chip in the nucleus accent with its
--- derived ink (the token values). The theme blocks at the end put nightmare back and prove each theme.
-T.NM = theme.themes.nightmare
-T.saved = {}
-for k, v in pairs(T.NM) do T.saved[k] = v end
-do
-    local NU = theme.themes.nucleus
-    local function cp(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
-    T.NM.focusRowTint = { r = 1, g = 1, b = 1, a = 1 }
-    T.NM.focusRowColors = { CinematicBaseColor = { r = 0.10, g = 0.012, b = 0.006, a = 1 }, CinematicWearColor = { r = 0.16, g = 0.02, b = 0.01, a = 1 } }
-    T.NM.focusChipTint = { r = 1, g = 1, b = 1, a = 1 }
-    T.NM.focusChipColor = cp(NU.color.accent)
-    T.NM.focusChipColors = { CinematicBaseColor = cp(NU.color.accent), CinematicWearColor = cp(NU.color.accent) }
-    T.NM.focusChipSolid = cp(NU.color.accent)
-    T.NM.focusChipInk = cp(NU.color.accentInk)
-    T.NM.focusChipPad = 4
-    T.NM.selectionTint = { r = 1, g = 1, b = 1, a = 0.52 } -- the selection face in the strip's tint, as these blocks measured
-    T.NM.checkboxSize = 28      -- the checkbox before story 1 (nightmare's is the Settings menu's 22)
-    T.NM.checkboxTints = false  -- its colours the game's text / text hover (nightmare's are the Settings menu's six tints)
-end
-function T.restoreNightmare() for k, v in pairs(T.saved) do T.NM[k] = v end end
 T.IMAGECLASS = cls("/Game/Mods/Nucleus/WBP_NucleusImage.WBP_NucleusImage_C")
 -- An inner widget (a text's Text and Background, a button's Btn, Box, Label, IconGap, an image's Img).
 function T.inner(vis)
@@ -1090,7 +1067,7 @@ do
     T.key(wr, D.down, INV_ACT)
     local r5 = T.tagged("r28r5")
     ok(r5.mat == nil and r5.bg and T.near(r5.bg[1], 0.2) and T.near(r5.bg[4], 0.5), "story 28 explicit row: its own colour after (solid + colour)")
-    ok(T.agree("r28g6") and C.els["r28r6"].selBg == "solid", "story 28 plain (nucleus) row: its solid rowFocus band while focused")
+    ok(T.agree("r28g6") and T.selected("r28r6"), "story 28 plain row: the selection while focused")
     -- To BACK: no row highlighted; BACK has its own look
     local facesBefore = FO.stats().faces
     T.key(wr, D.down, INV_ACT)
@@ -1165,12 +1142,11 @@ do
         and T.near(d7.content[1], g.text.r) and T.near(d7.content[5], g.textHover.r), "story 28 dimmed game button focused: the undimmed face (selection on hover, game text / hover colours)")
     T.fire(T.CLICK, p8)
     ok(T.agree("r28p8") and p8.colors and not same4(p8.colors, 1, 5) and p8.focusLook == true
-        and T.near(p8.content[1], theme.themes.nucleus.buttonFont.color.r) and T.near(p8.content[5], theme.themes.nucleus.color.accentInk.r) and T.near(p8.content[8], 1),
-        "story 28 dimmed plain (nucleus) button focused: its hover colour, its button role's colour and the accent's ink")
+        and T.near(p8.content[1], 1) and T.near(p8.content[5], 1) and T.near(p8.content[8], 1), "story 28 dimmed plain button focused: its hover colour, white content")
     ok(d7.mats[2] == T.STRIP and d7.focusLook == false and T.near(d7.content[1], T.DIM.r) and T.near(d7.content[5], T.DIM.r),
         "story 28 dimmed game button unfocused: its own dimmed look back (hover = normal, dim colours)")
     T.fire(T.CLICK, T.tagged("r28g1"))
-    ok(T.agree("r28g1") and same4(p8.colors, 1, 5) and p8.focusLook == false and T.near(p8.content[1], theme.themes.nucleus.dimmed.r) and T.near(p8.content[5], theme.themes.nucleus.dimmed.r),
+    ok(T.agree("r28g1") and same4(p8.colors, 1, 5) and p8.focusLook == false and T.near(p8.content[1], T.DIM.r) and T.near(p8.content[5], T.DIM.r),
         "story 28 dimmed plain button unfocused: its own dimmed look back (hover = normal, dim colours)")
     -- Another mod's window on top (the shared Z registry): this window's tick clears its look; back once it is gone
     F.focus = T.tagged("r28g1").Btn
@@ -1713,12 +1689,11 @@ do
     local op = T.tagged("r39off").Background.pad
     ok((op == nil or (op[1] == 0 and op[2] == 0)) and select(2, X._rowPad(C.els["r39off"])) == 0, "story 39 a row outside a list: no extra padding")
     local function padIs(id, p) local q = T.tagged(id).Background.pad return q ~= nil and q[1] == p and q[2] == p and q[3] == p and q[4] == p end
-    T.NUX = theme.themes.nucleus.listRowPadX -- UI design system story 1: plain is nucleus, on its own space scale
-    ok(padIs("r39p0", T.NUX) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight), "story 39 plain (nucleus) list rows: style padding plus listRowPadX / Y on the first build",
+    ok(padIs("r39p0", 4) and padIs("r39p4", 8), "story 39 plain list rows: style padding plus listRowPadX / Y on the first build",
         table.concat(T.tagged("r39p0").Background.pad or {}, ",") .. " / " .. table.concat(T.tagged("r39p4").Background.pad or {}, ","))
     X._backgroundStyle(C.els["r39p0"], T.tagged("r39p0"), false)
     X._backgroundStyle(C.els["r39p4"], T.tagged("r39p4"), false)
-    ok(padIs("r39p0", T.NUX) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight) and T.tagged("r39p4").mat == nil, "story 39 plain (nucleus) list rows: the same after a re-style (solid background)")
+    ok(padIs("r39p0", 4) and padIs("r39p4", 8) and T.tagged("r39p4").mat == nil, "story 39 plain list rows: the same after a re-style (solid background)")
     -- Keys on a row: the window opens (keys mode) on r1's checkbox: the chip (its own instance, not the band's), the ink, scaled
     local cw = T.tagged("r39c1")
     local mid = T.chipMid("r39c1")
@@ -1728,14 +1703,13 @@ do
         "story 39 open: an unnamed transient instance of its own, in focusChipTint")
     local cbase = mid and mid.params.CinematicWearColor
     ok(cbase and T.near(cbase.R, g.focusChipColors.CinematicWearColor.r), "story 39 open: the chip's wear colour is the theme's")
-    -- Story 41, UI design system story 1: one chip colour, the nucleus accent #d0443a in linear, drives the instance's
-    -- base and wear and the solid chip
+    -- Story 41: one chip colour, #6dd5ed in linear, drives the instance's base and wear and the solid chip
     do
         local function lin(c) c = c / 255; return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4 end
         local function isCol(c, k) return c ~= nil and T.near(c.R or c.r, k.r) and T.near(c.G or c.g, k.g) and T.near(c.B or c.b, k.b) and T.near(c.A or c.a, k.a) end
         local k = g.focusChipColor
-        ok(math.abs(k.r - lin(0xd0)) < 1e-3 and math.abs(k.g - lin(0x44)) < 1e-3 and math.abs(k.b - lin(0x3a)) < 1e-3 and k.a == 1,
-            "story 41 focusChipColor is the accent #d0443a in linear", string.format("%.4f %.4f %.4f", k.r, k.g, k.b))
+        ok(math.abs(k.r - lin(0x6d)) < 1e-3 and math.abs(k.g - lin(0xd5)) < 1e-3 and math.abs(k.b - lin(0xed)) < 1e-3 and k.a == 1,
+            "story 41 focusChipColor is #6dd5ed in linear", string.format("%.4f %.4f %.4f", k.r, k.g, k.b))
         ok(mid and isCol(mid.params.CinematicBaseColor, k) and isCol(mid.params.CinematicWearColor, k), "story 41 the chip instance's base and wear are focusChipColor")
         ok(isCol(g.focusChipColors.CinematicBaseColor, k) and isCol(g.focusChipColors.CinematicWearColor, k) and isCol(g.focusChipSolid, k),
             "story 41 the theme's chip colours and solid chip derive from focusChipColor")
@@ -3458,13 +3432,11 @@ do
     T.bad(function() SC.open{ id = "S55X", size = "big" } end, SO .. "size must be a table", "55 bad size type")
     T.bad(function() SC.open{ id = "S55X", dismiss = "x" } end, SO .. "dismiss must be 'outside' or nil, got 'x'", "55 bad dismiss")
     T.bad(function() SC.open{ id = "S55X", dismiss = "outside", close = false } end, SO .. "dismiss = 'outside' needs close = true", "55 dismiss without close")
-    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, id, over, returnTo, size, theme)", "55 unknown key lists size and dismiss")
+    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, id, over, returnTo, size)", "55 unknown key lists size and dismiss")
     ok(#SC._order() == n0 and C.windows["S55X"] == nil, "55 bad shapes: no window opened")
 
     -- tabs: three, the middle disabled, in a window with a list row
-    -- UI design system story 1: in nucleus (the tab underline is a Nucleus addition, alpha 0 in nightmare)
-    T.TT = theme.themes.nucleus.tabs
-    local WT = SC.open{ id = "T55", theme = "nucleus" }
+    local WT = SC.open{ id = "T55" }
     local tw = T.screenOf("T55")
     local sel = {}
     local tabs = TABS.create{ id = "t55", place = { screen = WT, corner = "top-left" },
@@ -3478,10 +3450,10 @@ do
     ok(pw and #pw.HBox.children == 3 and pw.HBox.children[1].tag == "nucleus:TestMod:#tab:t55:one", "55 tabs: three tab widgets in the bar's box, tagged",
         pw and #pw.HBox.children)
     local l1, l2, l3 = T.tabLook("#tab:t55:one"), T.tabLook("#tab:t55:two"), T.tabLook("#tab:t55:three")
-    ok(l1 and l1.plate and T.colorIs(l1.text, T.TT.selected), "55 tabs: the selected tab has the plate and white text")
-    ok(l2 and not l2.plate and not l2.line and T.colorIs(l2.text, theme.themes.nucleus.dimmed) and T.tagged("#tab:t55:two").enabled == false, "55 tabs: the disabled tab is dim and disabled")
-    ok(l3 and not l3.plate and not l3.line and T.colorIs(l3.text, T.TT.idle) and T.tagged("#tab:t55:three").badge == "(2)", "55 tabs: the idle tab is dim text, its badge set")
-    ok(T.tagged("#tab:t55:one").Plate.pad and T.tagged("#tab:t55:one").Plate.pad.Left == T.TT.padX and T.tagged("#tab:t55:three").Slot.Padding.Left == T.TT.gap
+    ok(l1 and l1.plate and T.colorIs(l1.text, theme.tabs.selected), "55 tabs: the selected tab has the plate and white text")
+    ok(l2 and not l2.plate and not l2.line and T.colorIs(l2.text, theme.dimmed) and T.tagged("#tab:t55:two").enabled == false, "55 tabs: the disabled tab is dim and disabled")
+    ok(l3 and not l3.plate and not l3.line and T.colorIs(l3.text, theme.tabs.idle) and T.tagged("#tab:t55:three").badge == "(2)", "55 tabs: the idle tab is dim text, its badge set")
+    ok(T.tagged("#tab:t55:one").Plate.pad and T.tagged("#tab:t55:one").Plate.pad.Left == theme.tabs.padX and T.tagged("#tab:t55:three").Slot.Padding.Left == theme.tabs.gap
         and T.tagged("#tab:t55:one").Slot.Padding.Left == 0, "55 tabs: the plate padding and the gap between tabs")
     ok(T.tagged("#tab:t55:three").Badge.vis == C.VIS.HitTestInvisible and T.tagged("#tab:t55:one").Badge.vis == C.VIS.Collapsed, "55 tabs: an empty badge is collapsed")
     local lines = FO.lines(C.windowHost("T55"), "#close:T55")
@@ -3494,7 +3466,7 @@ do
         table.concat(sel, ","))
     ok(T.agree("t55b1"), "55 TABKEY: focus stays on the row")
     local lk = T.tabLook("#tab:t55:three")
-    ok(lk.plate and T.colorIs(lk.text, T.TT.selected) and not T.tabLook("#tab:t55:one").plate, "55 TABKEY: the plate moved to the selected tab")
+    ok(lk.plate and T.colorIs(lk.text, theme.tabs.selected) and not T.tabLook("#tab:t55:one").plate, "55 TABKEY: the plate moved to the selected tab")
     -- nothing of the window holds focus: the keys still switch
     F.focus = nil
     ok(akey(tw, 4) == true and TABS.selected(tabs) == "one", "55 TABKEY: with no focus in the window E still switches", TABS.selected(tabs))
@@ -3519,7 +3491,7 @@ do
     ok(T.agree("#tab:t55:one") and T.tabLook("#tab:t55:one").line and T.tabLook("#tab:t55:one").plate, "55 TABFOCUS: Up reaches the tabs; the selected focused tab shows plate and underline")
     T.key(tw, D.right, INV_ACT)
     local f3 = T.tabLook("#tab:t55:three")
-    ok(T.agree("#tab:t55:three") and f3.line and not f3.plate and T.colorIs(f3.text, T.TT.hot) and TABS.selected(tabs) == "one" and #sel == n1,
+    ok(T.agree("#tab:t55:three") and f3.line and not f3.plate and T.colorIs(f3.text, theme.tabs.hot) and TABS.selected(tabs) == "one" and #sel == n1,
         "55 TABFOCUS: Right moves the underline to tab 3 (tab 2 skipped); the selection stays")
     ok(not T.tabLook("#tab:t55:one").line, "55 TABFOCUS: the underline left tab 1")
     ok(T.key(tw, D.right, INV_ACT) and T.agree("#tab:t55:three"), "55 TABFOCUS: Right at the end: no wrap")
@@ -3656,7 +3628,7 @@ do
     T.fire("Nucleus_OnClicked", backW)
     ok(closed[#closed] == "T55:close" and not SC.isOpen(WT), "55 HINTBACK: a click on B BACK closes the window, reason close", closed[#closed])
     -- reopen: the bar is built again into the new widget
-    WT = SC.open{ id = "T55", theme = "nucleus" }
+    WT = SC.open{ id = "T55" }
     tw = T.screenOf("T55")
     ok(#tw.HintLeft.children == 1 and #tw.HintRight.children == 1 and C.els["#close:T55"].visible == false, "55 hints: a reopened window gets its bar again")
     HI.remove(hb)
@@ -4053,57 +4025,6 @@ do
     local t2 = SC._confirmTexts("100% %d", 1)
     ok(t2 == "RESET EVERY 100% %D SETTING TO DEFAULT?", "59 texts: a label with % is shown as it is", t2)
     ok(FO.stats().faults == faults59, "59: no fault in the focus path", FO.stats().faults - faults59)
-    FO._noChip = true
-end
-
--- ---------------------------------------------------------------- UI design system story 1: the focus looks per theme
--- nightmare (the default): keyboard and pad focus is the control's own focus look (the game's selection material on a
--- game button), no band, no chip, no underline, no red. nucleus: the solid accent chip with its ink, the solid
--- rowFocus band. The window's theme reaches every element; the player setting beats it.
-do
-    T.restoreNightmare()
-    FO._noChip = false
-    local NU, NMt = theme.themes.nucleus, theme.themes.nightmare
-    local function build(id, th)
-        local W = SC.open{ id = id, theme = th }
-        local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
-        local r = RS.create{ id = id .. "r", place = { list = L } }
-        B.create{ id = id .. "b", label = "GO", place = { row = r }, onClick = T.rec(id .. "b") }
-        CK.create{ id = id .. "c", place = { row = r }, onChange = T.rec(id .. "c") }
-        tick()
-        return W
-    end
-    FO._input("keys")
-    local W1 = build("TH1")
-    local b1 = T.tagged("TH1b")
-    ok(T.agree("TH1b") and C.els["TH1b"].chipOn == nil and C.windows["TH1"].lookRowId == nil and C.els["TH1r"].selBg == nil,
-        "theme nightmare, keys: no chip, no band on the focused row")
-    ok(b1.focusLook == true and b1.mats and b1.mats[2] == T.SEL, "theme nightmare, keys: the button's own focus look, the game's selection material")
-    ok(b1.labelLook and b1.labelLook[1].__asset == "AlumniSans-ExtraBold_Font" and b1.labelLook[2] == 22 and T.near(b1.mats[6], 0.72),
-        "theme nightmare: the screen button's ExtraBold 22 label on the strip at 0.72")
-    SC.close(W1)
-    local W2 = build("TH2", "nucleus")
-    local b2, r2 = T.tagged("TH2b"), T.tagged("TH2r")
-    local a, ink = NU.color.accent, NU.color.accentInk
-    ok(T.agree("TH2b") and C.els["TH2b"].chipOn == "solid" and b2.colors and T.near(b2.colors[1], a.r) and T.near(b2.colors[2], a.g),
-        "theme nucleus, keys: the focused button's chip is the solid accent #d0443a")
-    ok(b2.content and T.near(b2.content[1], ink.r) and T.near(b2.content[2], ink.g), "theme nucleus, keys: its label in the accent's ink (white)")
-    ok(C.els["TH2r"].selBg == "solid" and r2.bg and T.near(r2.bg[1], NU.color.rowFocus.r), "theme nucleus, keys: the focused row's solid rowFocus band")
-    ok(b2.labelLook and b2.labelLook[1].__asset == "AlumniSans-SemiBold_Font" and b2.labelLook[2] == 20, "theme nucleus: the button role's SemiBold 20 label")
-    ok(T.tagged("TH2c").icon and T.tagged("TH2c").icon[2] == NU.checkboxSize, "theme nucleus: the checkbox at the theme's size")
-    SC.close(W2)
-    -- the player setting: nucleus beats a window asking for nightmare
-    local shared = ModRef.GetSharedVariable
-    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end
-    local W3 = build("TH3", "nightmare")
-    ok(C.windows["TH3"].forcedTheme == "nucleus" and C.els["TH3b"].chipOn == "solid" and C.els["TH3r"].selBg == "solid",
-        "theme setting nucleus: a window asking for nightmare opens as nucleus")
-    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nightmare" end return shared(self, k) end
-    tick()
-    ok(C.windows["TH3"].forcedTheme == "nucleus" and X._themeOf(C.els["TH3b"]).name == "nucleus", "theme setting changed while open: the window keeps its look")
-    SC.close(W3)
-    ModRef.GetSharedVariable = shared
-    ok(NMt.focusChipSolid.a == 0, "theme: nightmare put back")
     FO._noChip = true
 end
 

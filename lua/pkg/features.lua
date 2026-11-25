@@ -94,8 +94,6 @@ M.HAND = {
     -- is drawn) and game.grid.create{ marker } with game.grid.setMarker / game.grid.marker (ui.game.tabs and
     -- ui.game.grid are modules, so by hand)
     "ui.game.tabs.reset", "ui.game.grid.marker",
-    -- UI design system story 1: screen.open{ theme } and any element's style.theme (nightmare | nucleus; look stays its alias)
-    "ui.screen.theme", "ui.style.theme",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -173,8 +171,6 @@ M.UI = {
     { "place", "place", "place" },
     { "elements", "place", "elements" },
     { "debug.overlaps", "debug", "overlaps" }, -- story 12: a diagnostic for testing a mod's UI
-    -- UI design system story 1: the themes' tokens, read-only (ui.theme is a module: the rule lists "ui.theme")
-    { "theme.get", "themes", "get" }, { "theme.names", "themes", "names" },
 }
 
 -- The rest of the api table (client.lua sets these by hand): name -> "function" | "module".

@@ -40,6 +40,7 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
+local theme = require(BASE .. ".ui.theme")
 local G = require(BASE .. ".ui.game") -- core story 33: the game choice's hook check on the game screens' ticks
 
 local CH = {}
@@ -61,14 +62,13 @@ end
 
 local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
 
--- The arrows: enabled at neither end while the choice is enabled; the on colour is the theme's text colour, the off
--- colour its dimmed one.
+-- The arrows: enabled at neither end while the choice is enabled; the on colour is the look's text colour.
 local function applyArrows(el, w)
     local prevOn = el.enabled and el.index > 1
     local nextOn = el.enabled and el.index < #el.options
-    local th = X._themeOf(el)
-    local on, off = th.text, th.dimmed
-    local key = tostring(prevOn) .. tostring(nextOn) .. colourKey(on) .. colourKey(off)
+    local on = el.gameText and theme.game.text or theme.white
+    local off = theme.dimmed
+    local key = tostring(prevOn) .. tostring(nextOn) .. colourKey(on)
     if key == el.arrowKey then return end
     C.count(); w:SetArrows(prevOn, nextOn, on.r, on.g, on.b, on.a, off.r, off.g, off.b, off.a)
     el.arrowKey = key
@@ -83,19 +83,33 @@ end
 
 local function applyEnabled(el, w)
     if el.appliedEnabled == el.enabled then return end
-    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
+    C.count(); w:SetRenderOpacity(el.enabled and 1 or theme.disabledOpacity)
     el.appliedEnabled = el.enabled
 end
 
--- The look (UI design system story 1): the theme's value role on the worn strip (nightmare) or on its flat control
--- colour (nucleus); a game asset that can't be loaded leaves the flat look (assets.lua warned once). Then the values
--- the widget bakes in (its Frame's minimum width, its arrows' hover and pressed brushes) where the theme's differ.
-local function setValueFont(w, font, size, c)
-    C.count(); w:SetValueLook(font, size, c.r, c.g, c.b, c.a)
-end
+-- The look: the game's (worn strip, AlumniSans, the menu's text colours) or the plain one (the engine font, white, on a
+-- dark box). A game asset that can't be loaded leaves the plain look (assets.lua warned once).
 local function look(el, w)
-    X._controlLook(el, w, setValueFont)
-    X._applyBaked(el, w)
+    local game = X._lookOf(el) == "game"
+    local g = theme.game
+    if game then
+        local strip, font = A.get("mat:strip"), A.get("font:" .. g.controlFont.font)
+        if strip and font then
+            if el.lookKey == "game" then return end
+            local t, c = g.controlTint, g.text
+            C.count(); w:SetBackgroundMaterial(strip, t.r, t.g, t.b, t.a, 0)
+            C.count(); w:SetValueLook(font, g.controlFont.size, c.r, c.g, c.b, c.a)
+            el.lookKey, el.gameText = "game", true
+            return
+        end
+    end
+    if el.lookKey == "plain" then return end
+    local font = A.get("font:Engine")
+    local bg = theme.plainControl
+    C.count(); w:SetBackgroundSolid()
+    C.count(); w:SetBackground(bg.r, bg.g, bg.b, bg.a)
+    if font then C.count(); w:SetValueLook(font, theme.plainControlFont, 1, 1, 1, 1) end
+    el.lookKey, el.gameText = "plain", false
 end
 
 X.KIND.choice = {
@@ -107,7 +121,7 @@ X.KIND.choice = {
         X._applyTooltip(el, w, fresh)
     end,
     style = function(el, w, fresh)
-        if fresh then el.lookKey, el.arrowKey, el.bakedKey = nil, nil, nil end
+        if fresh then el.lookKey, el.arrowKey = nil, nil end
         el.chipOn = nil -- core story 39: a re-style draws its own background (the UI tick puts a focus chip back)
         local ok, err = pcall(look, el, w)
         if not ok then C.warnOnce("look:" .. el.id, "choice '%s': its look was not applied (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
@@ -244,7 +258,7 @@ end
 local function gEnabled(el, m)
     if el.appliedEnabled == el.enabled then return end
     C.count(); m:SetIsEnabled(el.enabled)
-    C.count(); m:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
+    C.count(); m:SetRenderOpacity(el.enabled and 1 or theme.disabledOpacity)
     el.appliedEnabled = el.enabled
 end
 
