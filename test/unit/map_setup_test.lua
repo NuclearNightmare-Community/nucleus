@@ -273,7 +273,8 @@ local function demoLevel(path, opts)
     local w = newWorld(path)
     for i = 1, (opts.starts or 24) do place(w, string.format("PS_%02d", i), "/Script/Engine.PlayerStart", { i * 100, 0, 0 }, 0, { PlayerStartTag = str(opts.tag and opts.tag(i) or "None") }) end
     for i = 1, (opts.corrective or 1) do place(w, "Lobby_" .. i, "/Script/Engine.PlayerStart", { 0, 0, 45000 }, 0, { PlayerStartTag = str(opts.correctiveTag or "Corrective") }) end
-    local start = marker(w, "Start", "DM_Start", { -4200, 0, 0 })
+    -- core story 56: the lever pick rule's class defaults (off)
+    local start = marker(w, "Start", "DM_Start", { -4200, 0, 0 }, 0, { LeversMin = 0, LeversMax = 0, LeverGroupMin = 0 })
     marker(w, "Item", "DM_Item_Painkillers", { -2000, -600, 0 }, 0, { Item = 0 })
     marker(w, "Item", "DM_Item_Flashlight", { -2000, 600, 0 }, 90, { Item = opts.badItem and 7 or 1 })
     marker(w, "Intel", "DM_Intel_North", { 0, 3000, 0 }, 0, { AreaName = str("Demo North"), UniqueIdentifier = str("DemoIntelNorth"), TaskText = str("") })
@@ -2283,6 +2284,229 @@ do
     load(w, s)
     MS.EVAC_MAX = cap
     ok(#EVAC.calls == 1 and EVAC.calls[1].n == 6 and count("^OK EVAC armed 1 computer%(s%) %(the first 1; the other Computer markers keep the game's own evac%)$") == 1, "evac cap: the first armed, said in the line", table.concat(lines("EVAC"), " | "))
+end
+
+-- ================================================================ core story 56: satellite lever spots picked at random
+-- The pure pick (M.planLevers) for every row of the story's matrix, with pick injected; then the lever section in a level.
+local function LV(name, group) return { path = "/L.L:PersistentLevel." .. name, name = name, group = group or "" } end
+local function rule(min, max, gm) return { min = min, max = max, groupMin = gm } end
+local function nKeep(keep) local n = 0 for _ in pairs(keep) do n = n + 1 end return n end
+local function seq(list) local i, seen = 0, {} return function(n) i = i + 1 seen[#seen + 1] = n return list[i] or 1 end, seen end
+local noPick = function() error("no pick expected") end
+-- the HAPPY level: 8 markers, 3 of them in "Main building", the rest ungrouped (listed out of name order)
+local happy = { LV("L8"), LV("L1", "Main building"), LV("L2"), LV("L5", "Main building"), LV("L3"), LV("L4"), LV("L7", "Main building"), LV("L6") }
+local MAIN = { ["/L.L:PersistentLevel.L1"] = true, ["/L.L:PersistentLevel.L5"] = true, ["/L.L:PersistentLevel.L7"] = true }
+do
+    -- RULE_OFF: LeversMax 0, 3 markers: all kept, no summary, no pick
+    local keep, sum, p = MS.planLevers({ LV("A"), LV("B"), LV("C") }, rule(2, 0, 1), noPick)
+    ok(nKeep(keep) == 3 and sum == nil and p == nil, "levers RULE_OFF: max 0 keeps all, no summary")
+    keep, sum, p = MS.planLevers({ LV("A"), LV("B") }, nil, noPick)
+    ok(nKeep(keep) == 2 and sum == nil and p == nil, "levers RULE_OFF: no Start marker (no rule) keeps all")
+    keep, sum, p = MS.planLevers({ LV("A"), LV("B", string.rep("g", 129)) }, rule(-3, 0, "x"), noPick)
+    ok(nKeep(keep) == 2 and sum == nil and p == nil, "levers RULE_OFF: max 0 ignores the other values and the groups")
+    -- NO_MARKERS: rule on, nothing to keep, no summary (no PICK line)
+    keep, sum, p = MS.planLevers({}, rule(1, 2, 1), noPick)
+    ok(nKeep(keep) == 0 and sum == nil and p == nil, "levers NO_MARKERS: nothing kept, no summary")
+    -- HAPPY over every pick outcome: k = 2 + first - 1; the group's minimum met; k distinct levers
+    local kSeen = {}
+    for first = 1, 3 do
+        for later = 1, 8 do
+            local pick, seen = seq({ first, later, later, later, later })
+            keep, sum, p = MS.planLevers(happy, rule(2, 4, 1), pick)
+            local inMain = 0
+            for path in pairs(keep) do if MAIN[path] then inMain = inMain + 1 end end
+            local good = p == nil and sum and sum.k == first + 1 and nKeep(keep) == sum.k and #sum.kept == sum.k and #sum.unpicked == 8 - sum.k and inMain >= 1 and seen[1] == 3 and seen[2] == 3
+            ok(good, string.format("levers HAPPY first=%d later=%d: k=%s, %d kept, %d in Main building", first, later, tostring(sum and sum.k), nKeep(keep), inMain), p)
+            if sum then kSeen[sum.k] = true end
+        end
+    end
+    ok(kSeen[2] and kSeen[3] and kSeen[4] and not kSeen[1] and not kSeen[5], "levers HAPPY: k takes 2, 3 and 4, nothing else")
+    -- HAPPY with the default pick: bounds and the group guarantee hold over many matches, every k reached
+    local ks, everyLever = {}, {}
+    for _ = 1, 500 do
+        keep, sum = MS.planLevers(happy, rule(2, 4, 1))
+        local inMain = 0
+        for path in pairs(keep) do if MAIN[path] then inMain = inMain + 1 end everyLever[path] = true end
+        if not (sum.k >= 2 and sum.k <= 4 and nKeep(keep) == sum.k and inMain >= 1) then ok(false, "levers HAPPY default pick: a bad plan", sum.k) break end
+        ks[sum.k] = true
+    end
+    ok(ks[2] and ks[3] and ks[4] and nKeep(everyLever) == 8, "levers HAPPY default pick: k 2..4 all reached, every lever kept sometimes")
+    -- HAPPY's summary: names in order, unpicked with their group
+    keep, sum, p = MS.planLevers(happy, rule(2, 4, 1), seq({ 1, 2, 1 }))
+    ok(p == nil and sum.k == 2 and table.concat(sum.kept, ",") == "L1,L5" and sum.n == 8 and sum.min == 2 and sum.max == 4 and sum.groupMin == 1,
+        "levers HAPPY: the group's draw first (L5), then from all (L1)", table.concat(sum.kept, ","))
+    ok(#sum.unpicked == 6 and sum.unpicked[1].name == "L2" and sum.unpicked[1].group == "" and sum.unpicked[5].name == "L7" and sum.unpicked[5].group == "Main building",
+        "levers HAPPY: unpicked in name order with their group")
+    -- every group gets its minimum, groups drawn in name order: B's pool (3) after A's (2)
+    local pick, seen = seq({ 1, 2, 1, 1 })
+    keep, sum, p = MS.planLevers({ LV("b1", "B"), LV("a1", "A"), LV("b2", "B"), LV("a2", "A"), LV("b3", "B") }, rule(1, 3, 1), pick)
+    ok(p == nil and seen[1] == 2 and seen[2] == 2 and seen[3] == 3 and sum.k == 2 and table.concat(sum.kept, ",") == "a2,b1", "levers: each group's minimum, groups in name order",
+        table.concat(seen, ","))
+    -- groupMin 2 in a group of 2: both kept whatever the pick
+    keep, sum, p = MS.planLevers({ LV("y1", "Yard"), LV("y2", "Yard"), LV("u1"), LV("u2") }, rule(0, 2, 2), seq({ 1, 2, 1 }))
+    ok(p == nil and sum.k == 2 and table.concat(sum.kept, ",") == "y1,y2", "levers: groupMin 2 of a group of 2 keeps both")
+    -- MAX_ABOVE_N: 3 markers, min 1, max 10: hi = 3 (the first pick is over 3 values)
+    pick, seen = seq({ 3, 1, 1, 1 })
+    keep, sum, p = MS.planLevers({ LV("A"), LV("B"), LV("C") }, rule(1, 10, 1), pick)
+    ok(p == nil and seen[1] == 3 and sum.k == 3 and nKeep(keep) == 3, "levers MAX_ABOVE_N: hi is the marker count", seen[1])
+    -- the demo level's rule: 3 markers, two in Yard, min 1 max 1 groupMin 1: one Yard lever, DM_Lever never kept
+    for i = 1, 2 do
+        keep, sum, p = MS.planLevers({ LV("DM_Lever"), LV("DM_Lever_2", "Yard"), LV("DM_Lever_3", "Yard") }, rule(1, 1, 1), seq({ 1, i }))
+        ok(p == nil and sum.k == 1 and sum.kept[1] == "DM_Lever_" .. (i + 1) and not keep["/L.L:PersistentLevel.DM_Lever"] and #sum.unpicked == 2, "levers demo: pick " .. i .. " keeps one Yard lever")
+    end
+    -- an out-of-range or non-integer pick counts as 1
+    keep, sum = MS.planLevers({ LV("A"), LV("B"), LV("C") }, rule(1, 3, 0), seq({ 9, 0.5, 7 }))
+    ok(sum.k == 1 and sum.kept[1] == "A", "levers: an out-of-range pick counts as 1")
+    -- MIN_GT_MAX, GROUP_TOO_SMALL, GROUPS_EXCEED_MAX, min above the marker count, bad values: all kept, the problem's text
+    for _, c in ipairs({
+        { "MIN_GT_MAX", { LV("A"), LV("B"), LV("C") }, rule(5, 3, 0), "LeversMin 5 > LeversMax 3" },
+        { "GROUP_TOO_SMALL", { LV("A", "Yard"), LV("B", "Main"), LV("C", "Main") }, rule(1, 4, 2), 'group "Yard" has 1 of LeverGroupMin 2' },
+        { "GROUPS_EXCEED_MAX", { LV("A", "G1"), LV("B", "G2"), LV("C", "G3") }, rule(1, 2, 1), "3 groups x LeverGroupMin 1 > LeversMax 2" },
+        { "MIN_ABOVE_N", { LV("A"), LV("B"), LV("C") }, rule(4, 6, 0), "LeversMin 4 > 3 Lever markers" },
+        { "bad LeversMin", { LV("A") }, rule(-1, 2, 0), "LeversMin -1 isn't an integer 0..64" },
+        { "bad LeversMax", { LV("A") }, rule(1, 65, 0), "LeversMax 65 isn't an integer 0..64" },
+        { "fraction", { LV("A") }, rule(1, 2, 0.5), "LeverGroupMin 0.5 isn't an integer 0..64" },
+        { "a string", { LV("A") }, rule("1", 2, 0), "LeversMin string isn't an integer 0..64" },
+        { "unreadable", { LV("A") }, rule(1, nil, 0), "LeversMax unreadable isn't an integer 0..64" },
+    }) do
+        keep, sum, p = MS.planLevers(c[2], c[3], noPick)
+        ok(nKeep(keep) == #c[2] and sum ~= nil and p == c[4], "levers " .. c[1] .. ": every lever kept, the problem named", p)
+    end
+    keep, sum, p = MS.planLevers({ LV("A") }, rule(1, 2.0, 0), seq({ 1, 1 }))
+    ok(p == nil and sum.max == 2 and math.type(sum.max) == "integer", "levers: a float with an integer value is accepted", p)
+    -- BAD_VALUE: a Group over the text limit counts as no group (Yard then has one lever, enough for groupMin 1)
+    keep, sum, p = MS.planLevers({ LV("A", string.rep("g", 129)), LV("B", "Yard"), LV("C", "caf\195\169") }, rule(1, 1, 1), seq({ 1, 1 }))
+    ok(p == nil and sum.k == 1 and sum.kept[1] == "B" and #sum.badGroups == 2 and sum.badGroups[1].name == "A" and sum.badGroups[1].why == "129 characters, cap 128"
+        and sum.badGroups[2].name == "C" and sum.badGroups[2].why == "not printable ASCII", "levers BAD_VALUE: a bad Group is no group, named once", p)
+    ok(sum.unpicked[1].name == "A" and sum.unpicked[1].group == "", "levers BAD_VALUE: the bad one is listed with no group")
+    keep, sum, p = MS.planLevers({ { path = "/L.L:PersistentLevel.A", name = "A", group = 5 } }, rule(1, 1, 0), seq({ 1, 1 }))
+    ok(p == nil and #sum.badGroups == 1 and sum.badGroups[1].why == "not a string (number)", "levers BAD_VALUE: a non-string Group")
+end
+-- EQUIPMENT_UNPICKED, pure: the entry dropped; only unpicked entries: skipped without a failure
+do
+    local sp = { ["/L.L:PersistentLevel.C"] = "/L.L:PersistentLevel.Radio_1" }
+    local comp = { path = "/L.L:PersistentLevel.C", kind = "Computer", world = true }
+    local lev = { path = "/L.L:PersistentLevel.Lv", kind = "Lever", world = true }
+    local un = { ["/L.L:PersistentLevel.Lv"] = true }
+    local eq, _, dropped = MS.checkEquipment({ comp, lev }, "/L.L:PersistentLevel.G", sp, un)
+    ok(eq and #eq == 1 and eq[1] == "/L.L:PersistentLevel.Radio_1" and #dropped == 1 and dropped[1].index == 2 and dropped[1].path == lev.path, "equipment: an unpicked lever left out")
+    local eq2, why, d2, skip = MS.checkEquipment({ lev }, "/L.L:PersistentLevel.G", sp, un)
+    ok(eq2 == nil and why == "Equipment only names unpicked levers" and #d2 == 1 and skip == true, "equipment: only unpicked levers: a skip, not a failure", why)
+    local _, why3, _, skip3 = MS.checkEquipment({ lev, lev }, "/L.L:PersistentLevel.G", sp, un)
+    ok(why3 and why3:find("twice", 1, true) and not skip3, "equipment: an unpicked lever listed twice is still refused", why3)
+    local eq4, _, d4 = MS.checkEquipment({ comp }, "/L.L:PersistentLevel.G", sp)
+    ok(eq4 and #eq4 == 1 and #d4 == 0, "equipment: no unpicked set, nothing dropped")
+end
+-- the lever section in a level: the demo level gains DM_Lever_2 and DM_Lever_3 in Yard (as the kit builds it)
+local function pickLevel(path, r, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    marker(w, "Lever", "DM_Lever_2", { 2500, -2500, 0 }, 0, { Group = str(opts.group2 or "Yard") })
+    marker(w, "Lever", "DM_Lever_3", { 3500, -2500, 0 }, 0, { Group = str("Yard") })
+    objects[path .. ":PersistentLevel.DM_Lever"].Group = str("")
+    if r then s.LeversMin, s.LeversMax, s.LeverGroupMin = r[1], r[2], r[3] end
+    return w, s
+end
+local function leverXs(w)
+    local out = {}
+    for _, o in pairs(objects) do
+        if isAlive(o) and o.__meta.__class == SHORT.Lever_Actor_C and o.__meta.__path:find(w.__meta.__path, 1, true) == 1 then
+            out[#out + 1] = string.format("%d", math.tointeger(o.K2_GetActorLocation().X) or -1)
+        end
+    end
+    table.sort(out)
+    return table.concat(out, ",")
+end
+do
+    local savedPick = MS.pick
+    NET.server, NET.standalone = true, false
+    -- RULE_OFF in a level: all three spawn, no PICK or SKIP line, the log as before
+    local w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickOff.L_PickOff")
+    MS.pick = noPick
+    load(w, s)
+    ok(ofClass(w, "Lever_Actor_C") == 3 and count("PICK") == 0 and count("SKIP") == 0 and count("^FAIL") == 0 and count("^OK WIRE Lever_Actor_C ") == 3, "pick off: every lever spawns, no PICK line",
+        table.concat(lines("Lever"), " | "))
+    -- the demo rule (min 1 max 1 groupMin 1): one Yard lever, DM_Lever and the other skipped; pick picks DM_Lever_3
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickDemo.L_PickDemo", { 1, 1, 1 })
+    local calls = {}
+    MS.pick = function(n) calls[#calls + 1] = n return n end
+    spawnedCount = 0
+    load(w, s)
+    ok(count("^OK PICK levers kept 1 of 3 %(min 1 max 1 groupMin 1%): DM_Lever_3$") == 1, "pick demo: one OK PICK line", table.concat(lines("PICK"), " | "))
+    ok(count("^OK SKIP Lever marker=DM_Lever group=%(none%) not picked$") == 1 and count("^OK SKIP Lever marker=DM_Lever_2 group=Yard not picked$") == 1 and count("^OK SKIP Lever") == 2,
+        "pick demo: two OK SKIP lines", table.concat(lines("SKIP"), " | "))
+    ok(ofClass(w, "Lever_Actor_C") == 1 and leverXs(w) == "3500" and count("^OK WIRE Lever_Actor_C ") == 1 and count("^OK POS Lever_Actor_C ") == 1, "pick demo: only the kept lever spawns", leverXs(w))
+    ok(count("^FAIL") == 0 and count("^OK POS ") == spawnedCount and MS.signal() == "done /Game/Mods/DemoMap/Maps/L_PickDemo.L_PickDemo", "pick demo: no FAIL, a POS line per spawned object")
+    ok(#calls == 2 and calls[1] == 1 and calls[2] == 2, "pick demo: k over 1 value, then one of the 2 Yard levers", table.concat(calls, ","))
+    ok(MS.state().spawned[w.__meta.__path .. ":PersistentLevel.DM_Lever"] == nil and MS.state().spawned[w.__meta.__path .. ":PersistentLevel.DM_Lever_3"] ~= nil, "pick demo: only the kept marker has a spawned object")
+    -- once per world: a second LoadMap of the same world neither re-rolls nor logs again
+    logs = {}
+    MS.onLoadMap(w)
+    ok(count("PICK") == 0 and #calls == 2 and ofClass(w, "Lever_Actor_C") == 1, "pick demo: a doubled LoadMap doesn't pick again")
+    -- the lever class dropped at BeginPlay: the section waits for the map load and picks once there
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickDefer.L_PickDefer", { 1, 1, 1 })
+    calls = {}
+    dropClass("Lever_Actor_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("PICK") end })
+    ok(before == 0 and count("^OK PICK levers kept 1 of 3 ") == 1 and #calls == 2 and ofClass(w, "Lever_Actor_C") == 1, "pick deferred: one pick, after the map load")
+    -- a client never picks or spawns
+    NET.server = false
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickClient.L_PickClient", { 1, 1, 1 })
+    calls = {}
+    load(w, s)
+    ok(count("PICK") == 0 and count("SKIP") == 0 and #calls == 0 and ofClass(w, "Lever_Actor_C") == 0, "pick client: no pick, nothing spawned")
+    NET.server = true
+    -- a rule that can't be met: one FAIL PICK line, every lever spawns
+    for i, c in ipairs({
+        { "MIN_GT_MAX", { 5, 3, 0 }, "LeversMin 5 > LeversMax 3" },
+        { "GROUP_TOO_SMALL", { 1, 3, 3 }, 'group "Yard" has 2 of LeverGroupMin 3' },
+        { "bad value", { 1, 70, 0 }, "LeversMax 70 isn't an integer 0..64" },
+    }) do
+        local wp = "/Game/Mods/DemoMap/Maps/L_PickFail" .. i .. ".L_PickFail" .. i
+        w, s = pickLevel(wp, c[2])
+        calls = {}
+        load(w, s)
+        ok(count("^FAIL PICK levers: " .. esc(c[3]) .. "; kept all 3$") == 1 and count("^FAIL") == 1 and ofClass(w, "Lever_Actor_C") == 3 and count("^OK PICK") == 0 and #calls == 0,
+            "pick " .. c[1] .. ": one FAIL PICK line, all three spawn", table.concat(lines("PICK"), " | "))
+        ok(MS.signal() == "failed 1 " .. wp, "pick " .. c[1] .. ": signal failed 1", MS.signal())
+    end
+    -- BAD_VALUE in a level: a 129-character Group is one FAIL line naming the marker, then no group
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickBadGroup.L_PickBadGroup", { 1, 1, 1 }, { group2 = string.rep("y", 129) })
+    MS.pick = function() return 1 end
+    load(w, s)
+    ok(count("^FAIL PICK Lever marker=DM_Lever_2: Group 129 characters, cap 128; treated as no group$") == 1 and count("^FAIL") == 1, "pick bad Group: one FAIL line naming the marker",
+        table.concat(lines("PICK"), " | "))
+    ok(count("^OK PICK levers kept 1 of 3 %(min 1 max 1 groupMin 1%): DM_Lever_3$") == 1 and count("^OK SKIP Lever marker=DM_Lever_2 group=%(none%) not picked$") == 1, "pick bad Group: Yard is DM_Lever_3 alone")
+    -- EQUIPMENT_UNPICKED: the generator lists the computer and DM_Lever (never picked): DM_Lever left out with an OK line
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickGen.L_PickGen", { 1, 1, 1 })
+    local wp = w.__meta.__path
+    objects[wp .. ":PersistentLevel.DM_Generator"].Equipment = arr({ objects[wp .. ":PersistentLevel.DM_Computer"], objects[wp .. ":PersistentLevel.DM_Lever"] })
+    load(w, s)
+    ok(count("^OK PICK BP_GeneratorGameplayNew_C marker=DM_Generator: Equipment%[2%] %(Lever marker DM_Lever%) left out, not picked$") == 1
+        and count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1 %(BP_Radio_C%)') == 1 and count("^FAIL") == 0, "pick generator: the unpicked lever left out, the rest wired",
+        table.concat(lines("Generator"), " | "))
+    -- ... and when it lists only DM_Lever: the generator is skipped with an OK SKIP line, no FAIL
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickGen2.L_PickGen2", { 1, 1, 1 })
+    wp = w.__meta.__path
+    objects[wp .. ":PersistentLevel.DM_Generator"].Equipment = arr({ objects[wp .. ":PersistentLevel.DM_Lever"] })
+    load(w, s)
+    ok(count("^OK SKIP BP_GeneratorGameplayNew_C marker=DM_Generator: Equipment only names unpicked levers$") == 1 and count("^FAIL") == 0 and ofClass(w, "BP_GeneratorGameplayNew_C") == 0
+        and MS.signal() == "done " .. wp, "pick generator: only unpicked levers: skipped, no FAIL", table.concat(lines("Generator"), " | "))
+    -- ... and a kept lever in Equipment still maps to its spawned lever
+    w, s = pickLevel("/Game/Mods/DemoMap/Maps/L_PickGen3.L_PickGen3", { 1, 1, 1 })
+    wp = w.__meta.__path
+    objects[wp .. ":PersistentLevel.DM_Generator"].Equipment = arr({ objects[wp .. ":PersistentLevel.DM_Lever_2"] })
+    load(w, s)
+    ok(count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1 %(Lever_Actor_C%)') == 1 and count("^FAIL") == 0, "pick generator: a kept lever is wired as before")
+    -- NO_MARKERS in a level: the rule on, no Lever marker: no lever, no PICK line
+    w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_PickNone.L_PickNone")
+    kill(objects["/Game/Mods/DemoMap/Maps/L_PickNone.L_PickNone:PersistentLevel.DM_Lever"])
+    s.LeversMin, s.LeversMax, s.LeverGroupMin = 1, 2, 1
+    MS.pick = noPick
+    load(w, s)
+    ok(count("PICK") == 0 and ofClass(w, "Lever_Actor_C") == 0 and count("^FAIL") == 0, "pick NO_MARKERS: no lever, no PICK line")
+    MS.pick = savedPick
 end
 
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
