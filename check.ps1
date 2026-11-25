@@ -1065,7 +1065,7 @@ $menuChecks += @(
     "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches)"
 )
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
-                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-num', 'has') {
+                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
     $menuChecks += "\[$T\] OK CASE pieces\.th-$id "
 }
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
@@ -1363,7 +1363,7 @@ $badInput += "\[$T\] OK CASE menu1\.gt-container "
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
-                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-num', 'has') {
+                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
         $badInput += "\[$T\] OK CASE $p\.th-$id "
     }
     foreach ($id in 'get', 'names') { $badInput += "\[$T\] OK CASE $p\.off-th-$id " }

@@ -1932,8 +1932,10 @@ function SETS.cases(phase)
     case(P .. "set-describe-nil", "settings.describe(nil)", f(ST.describe)(nil), E.err(FN .. "describe: folder must be a string, got nil"))
     case(P .. "set-describe-unknown", "settings.describe('NoSuchModXyz')", f(ST.describe)("NoSuchModXyz"),
         E.ret("nil, 'unknown-mod ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^unknown%-mod ") ~= nil end))
-    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [no settings]", f(ST.describe)(CORE),
-        E.ret("nil, 'no-settings ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^no%-settings ") ~= nil end))
+    -- UI design system story 1: core declares one setting of its own, theme (auto, nightmare, nucleus)
+    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme setting]", f(ST.describe)(CORE),
+        E.ret("one setting, theme, default auto", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 1
+            and d.settings[1].key == "theme" and d.settings[1].default == "auto" end))
     case(P .. "set-describe-own", "settings.describe('" .. ME .. "')", f(ST.describe)(ME), E.ret("7 settings, test.preset read-only", function(r)
         local d = r[1]
         return type(d) == "table" and d.folder == ME and #d.settings == 7 and d.settings[7].key == "test.preset" and d.settings[7].readOnly == true
@@ -1942,7 +1944,7 @@ function SETS.cases(phase)
     case(P .. "set-setfor-dots", "settings.setFor('..\\\\x', 'a', 1)", f(ST.setFor)("..\\x", "a", 1), E.err(FN .. "setFor: folder '..\\x' must match"))
     case(P .. "set-setfor-65", "settings.setFor(<65 chars>, 'a', 1)", f(ST.setFor)(string.rep("a", 65), "a", 1), E.err(FN .. "setFor: folder '"))
     case(P .. "set-setfor-unknown", "settings.setFor('NoSuchModXyz', 'a', 1)", f(ST.setFor)("NoSuchModXyz", "a", 1), E.err(FN .. "setFor: unknown-mod "))
-    case(P .. "set-setfor-core", "settings.setFor('" .. CORE .. "', 'a', 1)", f(ST.setFor)(CORE, "a", 1), E.err(FN .. "setFor: no-settings "))
+    case(P .. "set-setfor-core", "settings.setFor('" .. CORE .. "', 'a', 1)", f(ST.setFor)(CORE, "a", 1), E.err(FN .. "setFor: unknown key 'a' in " .. CORE))
     case(P .. "set-setfor-peer-99", "settings.setFor('" .. SETS.PEER .. "', 'peer.level', 99)", f(ST.setFor)(SETS.PEER, "peer.level", 99),
         E.err(FN .. "setFor: bad value: peer.level must be from 1 to 9"))
     case(P .. "set-setfor-num", "settings.setFor(5, 'a', 1)", f(ST.setFor)(5, "a", 1), E.err(FN .. "setFor: folder must be a string, got number"))
@@ -1959,7 +1961,7 @@ function SETS.cases(phase)
     case(P .. "chd-set-get-slash", CALL .. "(\"settings-get:a/b\") [direct]", direct("settings-get:a/b"), E.reply("err:bad-request "))
     case(P .. "chd-set-get-65", CALL .. "(\"settings-get:\"..<65 chars>) [direct]", direct("settings-get:" .. string.rep("a", 65)), E.reply("err:bad-request "))
     case(P .. "chd-set-get-unknown", CALL .. "(\"settings-get:NoSuchModXyz\") [direct]", direct("settings-get:NoSuchModXyz"), E.reply("err:unknown-mod NoSuchModXyz"))
-    case(P .. "chd-set-get-core", CALL .. "(\"settings-get:" .. CORE .. "\") [direct]", direct("settings-get:" .. CORE), E.reply("err:no-settings "))
+    case(P .. "chd-set-get-core", CALL .. "(\"settings-get:" .. CORE .. "\") [direct]", direct("settings-get:" .. CORE), E.reply("ok:{\"id\":"))
     case(P .. "chd-set-get-own", CALL .. "(\"settings-get:" .. ME .. "\") [direct]", direct("settings-get:" .. ME), E.reply("ok:{\"id\":"))
     case(P .. "chd-set-set-none", CALL .. "(\"settings-set\") [direct]", direct("settings-set"), E.reply("err:bad-request "))
     case(P .. "chd-set-set-brace", CALL .. "(\"settings-set:{\") [direct]", direct("settings-set:{"), E.reply("err:bad-request payload: 1:1 unterminated object"))
