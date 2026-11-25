@@ -389,8 +389,8 @@ do
     local okV, inHook, poll = C.valid, X._inHook, G._poll
     C.valid = function(o) return type(o) == "table" and o.__alive == true end
     X._inHook = function() return false end
-    local screenOpen, zs, drawn = true, nil, true
-    G._poll = function(host) if host == "settings" then return nil end return screenOpen and { GetFullName = function() return "CreateServer_C /Engine/Transient.CS_1" end } or nil end
+    local screenOpen, zs, drawn, settingsOpen = true, nil, true, false
+    G._poll = function(host) if host == "settings" then return settingsOpen and {} or nil end return screenOpen and { GetFullName = function() return "CreateServer_C /Engine/Transient.CS_1" end } or nil end
     ModRef = { GetSharedVariable = function() return zs end, SetSharedVariable = function() end }
     -- the game's preset name box: an EditableTextBox instance; focused = typing
     local nameBox = { __alive = true, focused = false, GetFullName = function() return "EditableTextBox /Engine/Transient.CS_1.WidgetTree.NameBox" end,
@@ -443,6 +443,20 @@ do
     counts.back = 8; T._gkTick()
     screenOpen = true
     ok(backs == 3, "story 3 game back: the screen closed: nothing")
+    -- the Settings overlay open (key rebinding): dropped, named
+    T._gkTick()
+    local b0 = T._S.gameBacks
+    settingsOpen = true
+    counts.back = 9; T._gkTick()
+    settingsOpen = false
+    ok(backs == 3 and T._S.gameBacks == b0 and T._S.gameBackDropWhy:find("Settings", 1, true), "story 3 game back: the Settings overlay open: dropped", T._S.gameBackDropWhy)
+    -- a core window open now (<core>.ui.screenOpenZ holds a z): dropped, named
+    T._gkTick()
+    zs = "107"
+    counts.back = 10; T._gkTick()
+    zs = nil
+    ok(backs == 3 and T._S.gameBacks == b0 and T._S.gameBackDropWhy:find("window", 1, true), "story 3 game back: a core window open: dropped", T._S.gameBackDropWhy)
+    T._gkTick(); T._gkTick()
     -- a DLL without the back count (six values): nothing, never an error
     _G.Nucleus_TabKeysCount = function() return "0", "0", "true", "0", "0", "0" end
     T._GK.last = nil
