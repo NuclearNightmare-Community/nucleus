@@ -4688,7 +4688,7 @@ do
     for i = 1, 40 do X.remove(lines[i]) end
     tick()
     card = SC.stats().card
-    ok(card.overflow == false and sw.Inner.h == card.bodyH and sw.Inner.w == card.innerW, "story 3 no overflow: Inner is the body (no bar)", sw.Inner.h)
+    ok(card.overflow == false and sw.Inner.h == math.floor(card.bodyH) - 1 and sw.Inner.w == card.innerW, "story 3 no overflow: Inner a whole unit under the body (no bar)", sw.Inner.h)
     -- the tabs area: the bar in TabRow, the top bar shown, the body shorter by tabBar + rule
     local bodyNoTabs = card.bodyH
     local bar = TABS.create{ id = "p3tabs", place = { screen = W, area = "tabs" }, tabs = { { id = "a", label = "INSTALLED" }, { id = "b", label = "BROWSE" } },

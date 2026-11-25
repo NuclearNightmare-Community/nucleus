@@ -545,6 +545,19 @@ local function refitPanel(rec, w, W, H)
     if not vw then vw, vh = 1920, 1080 end -- before the viewport is known: the design canvas (the tick fits it again)
     local host = C.windowHost(rec.id)
     local tabs, banner = areaShown(host, "tabs"), areaShown(host, "banner")
+    local V = C.VIS
+    -- the areas shown or collapsed first (only when that changes), so the measures below see them
+    local visKey = tostring(tabs) .. "|" .. tostring(banner)
+    if rec.areaVisKey ~= visKey then
+        local okV, errV = pcall(function()
+            C.count(); w.TabArea:SetVisibility(tabs and V.SelfHitTestInvisible or V.Collapsed)
+            C.count(); w.TabRule:SetVisibility(tabs and V.HitTestInvisible or V.Collapsed)
+            C.count(); w.BannerArea:SetVisibility(banner and V.SelfHitTestInvisible or V.Collapsed)
+        end)
+        if okV then rec.areaVisKey = visKey
+        else C.warnOnce("panel areas", "window '%s': showing its panel areas failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(errV)) end
+        pcall(function() C.count(); w:ForceLayoutPrepass() end)
+    end
     local tw, thh = 0, 0
     local okT, ds = pcall(function() return w.TitleBlock:GetDesiredSize() end)
     if okT and ds then tw, thh = tonumber(ds.X) or 0, tonumber(ds.Y) or 0 end
@@ -559,23 +572,21 @@ local function refitPanel(rec, w, W, H)
     local bodyH = math.max(L.body.b - L.body.t, 0)
     local overflow = H > bodyH + 0.5
     local contentW = overflow and math.max(innerW - th.scroll.thickness - th.space.xs, 0) or innerW
-    local ih = math.max(bodyH, H)
+    -- content that fits: Inner a whole unit under the body (Slate rounds a fractional body to the pixel, and a body a
+    -- fraction shorter than Inner scrolled by 1 and showed its bar)
+    local ih = overflow and H or math.max(math.floor(bodyH) - 1, 0)
     -- a short or narrow screen shrinks the card (SC._panelLayout): the panel's design, so no WARN; the body scrolls
     rec.card ={ w = contentW, h = ih, contentW = W, contentH = H, vw = vw, vh = vh, clamped = L.clamped, fixed = true, hintH = hintH,
         panel = true, bodyH = bodyH, innerW = innerW, overflow = overflow }
     rec.panelRects = L
     local key = string.format("panel|%.2f|%.2f|%.2f|%.2f|%.2f|%s|%s|%d", contentW, ih, innerW, bodyH, L.card.t, tostring(tabs), tostring(banner), hintH)
     if key == rec.cardKey then return end
-    local V = C.VIS
     local ok, err = pcall(function()
         C.count(); w.Inner:SetWidthOverride(contentW)
         C.count(); w.Inner:SetHeightOverride(ih)
         C.count(); w.BodyBox:SetWidthOverride(innerW)
         C.count(); w:SetCardTop(L.card.t, bodyH)
         C.count(); w.HintBox:SetWidthOverride(innerW)
-        C.count(); w.TabArea:SetVisibility(tabs and V.SelfHitTestInvisible or V.Collapsed)
-        C.count(); w.TabRule:SetVisibility(tabs and V.HitTestInvisible or V.Collapsed)
-        C.count(); w.BannerArea:SetVisibility(banner and V.SelfHitTestInvisible or V.Collapsed)
     end)
     if ok then rec.cardKey = key
     else C.warnOnce("panel size", "window '%s': sizing its panel failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
@@ -803,6 +814,7 @@ local function closeOne(rec, reason, event)
     pcall(HI.detach, rec) -- core story 55: the hint bar's widgets went with the window's
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
+    rec.areaVisKey = nil -- UI design system story 3: its panel areas too
     rec.lookId, rec.lookRowId = nil, nil -- core story 28: the focus look went with the widgets; nothing stays recorded
     if rec.returnRef then pcall(C.free, rec.returnRef) end -- core story 46: freed at every close (a hand-back took it first)
     rec.returnRef = nil

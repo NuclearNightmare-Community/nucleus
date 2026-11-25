@@ -26,6 +26,13 @@
 -- right. On a game screen back must be a function: a click on BACK calls back(handle) (through C.callDependent; a throw
 -- logs one WARN per bar). One hint bar per game screen. The glyphs follow the last-used device as in a window: read
 -- again on the screen's 500 ms tick (and on every key and click core sees).
+--
+-- UI design system story 3: a panel window (screen.open's title) always shows the footer: without a bar of the
+-- dependent's, core's own (HI.panelDefault: no items, B BACK when the window has close = true), replaced by the
+-- dependent's hints.create and made again when that bar is removed. An icon-only hint's box includes the item padding
+-- (lbrb's Q draws as large as E); a glyph swap uses the bar's own theme. On a game screen, Escape and the gamepad's B
+-- run the bar's back once per press (tabs.lua's key loop through TABS._gameBack: the native preprocessor's back count),
+-- never while a text box types or a core window is open, and only while the bar is drawn (feature ui.hints.gameBack).
 local BASE = (...):gsub("%.ui%.hints$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")

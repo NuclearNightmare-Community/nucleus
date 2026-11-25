@@ -44,6 +44,16 @@
 -- (ui/tabs.lua T.count) is what is drawn: the marker rows of the screen whose dot shows and whose widget chain is drawn
 -- (a row in the collapsed stash, another tab's, isn't), plus the shown dots of the screen's game grids on drawn items
 -- (ui/game/grid.lua's marker). With 0, X opens nothing.
+--
+-- UI design system story 3 (core 61; features ui.place.tab, ui.game.tabs.othersTab): another mod's rows. An element
+-- another mod places in this container can name a tab with place.tab; its core.ui publishes the name in the shared
+-- variable <core>.ui.gametab.<its mod tag>.<its id> (text.lua X._gameTabSync), read here from the widget's tag (GT._otherTab,
+-- bounded and pattern-checked). The row shows on that tab only; a row naming no tab, or an unknown one (one WARN per
+-- mod and id), joins othersTab (create's new option, a tab id; default the first tab). Other mods' rows a switch puts
+-- aside wait in the stash like this mod's; one that joins the box after the last arrange (its own insert pass) is
+-- moved to its tab on the screen's 500 ms tick (the box's child count changed). The container's ScrollBox shows its
+-- bar only on overflow (SetAlwaysShowScrollbar(false), once per open), and the row holding keyboard focus is scrolled
+-- into view (ScrollWidgetIntoView, no animation) on the key loop's tick.
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -366,7 +376,7 @@ local function arrange(rec, s, box, scrollTop)
     local inStash = children(stash)
     -- Game children (no core tag) by name; this mod's elements of the container by id; other widgets (another mod's)
     -- stay where they are and follow at the end of every tab.
-    local game, names, mine, others = {}, {}, {}, {}
+    local game, names, mine, others, stay = {}, {}, {}, {}, {}
     local barAddr = barW:GetAddress()
     local function sort(c, where)
         local a = c:GetAddress()
@@ -380,6 +390,8 @@ local function arrange(rec, s, box, scrollTop)
                 -- UI design system story 3 (core 61): another mod's widget, in the box or put aside by an earlier switch
                 local mod, oid, tab = GT._otherTab(tag)
                 others[#others + 1] = { w = c, where = where, key = "o:" .. (#others + 1), mod = mod, id = oid, tab = tab }
+            elseif where == "box" then
+                stay[#stay + 1] = c -- this mod's widget of another place: left where it is, at the end (its insert pass moves it)
             end
             return
         end
@@ -422,6 +434,7 @@ local function arrange(rec, s, box, scrollTop)
         elseif key:sub(1, 2) == "o:" then ws[#ws + 1] = { w = byKey[key].w, key = key } -- UI design system story 3
         else local m = mine[key:sub(3)] ws[#ws + 1] = { w = m.w, key = key, el = m.el } end
     end
+    for _, c in ipairs(stay) do ws[#ws + 1] = { w = c, key = "o" } end
     -- This mod's fresh widgets of the container that are in neither box and not wanted: into the stash (held there,
     -- so they live until their tab shows).
     do

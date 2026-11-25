@@ -25,6 +25,11 @@
 -- side "right", align "center", absolute anchor "top-left", inset = gap. Elements of one mod in the same corner (of
 -- the same host and region) stack in creation order: the first sits inset from both edges, each later one gap after
 -- the previous; absolute elements and hidden ones take no space. No cross-mod stacking in v0.
+--
+-- UI design system story 3: { screen = <panel window>, area = "tabs" | "banner" } (a window opened with a title; area
+-- goes with screen only, exclusive with corner, near and absolute): the element joins the panel's top bar (centred) or
+-- banner area (the card's inner width) instead of the canvas (screen.lua X._areaBoxOf). A game container intent takes
+-- tab = <tab id> (1-32 bytes of %w_.-): the tab of the container's game tab bar the element joins (core 61).
 local BASE = (...):gsub("%.ui%.place$", "")
 local C = require(BASE .. ".ui.common")
 

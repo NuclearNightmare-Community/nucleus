@@ -261,7 +261,7 @@ return function(X)
                 local w = win("pn")
                 local stat = mod("screen").stats().card or {}
                 local endOff = w and try(function() return w.Body:GetScrollOffsetOfEnd() end) or -1
-                check(stat.overflow == false and endOff == 0, "SCROLL %s none after shortening (content %.0f, body %.0f, end %.0f)", theme,
+                check(stat.overflow == false and endOff >= 0 and endOff < 0.5, "SCROLL %s none after shortening (content %.0f, body %.0f, end %.1f)", theme,
                     stat.contentH or -1, stat.bodyH or -1, endOff)
             end)
             escBack(theme)
@@ -292,7 +292,8 @@ return function(X)
             if fi then pcall(function() tw.Text:SetFont({ FontObject = fi.FontObject, Size = 16, TypefaceFontName = FName("Default"), LetterSpacing = 0 }) end) end -- R1, R2
             local ot = elW("pnb.r2.t")
             if ot then pcall(function() ot.Slot:SetVerticalAlignment(0) end) end -- R3: drawn from the row's top
-            if w then pcall(function() w:SetCardTop(10, 300) end) end -- R4: the card under the title block
+            -- R4: the title block moved down onto the card (core sets its padding only when the window opens)
+            if w then pcall(function() w.TitleBlock.Slot:SetPadding({ Left = 400, Top = 300, Right = 0, Bottom = 0 }) end) end
             local nw = elW("pnb.n")
             if nw then pcall(function() nw.Slot:SetHorizontalAlignment(1) nw.Frame:SetWidthOverride(320) end) end -- R6
             local q = w and try(function() return w.HintLeft:GetChildAt(0) end)

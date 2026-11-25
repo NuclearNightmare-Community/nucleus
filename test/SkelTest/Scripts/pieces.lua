@@ -104,9 +104,9 @@ return function(X)
                 return a, b
             end, E.ret("nil, \"not a CommonInputSubsystem\"", function(r) return r[1] == nil and r[2] == "not a CommonInputSubsystem" end))
             case(P .. "pc-count-arg", nC .. "(1)", f(Cn, 1), E.err(nC .. ": expected 0 arguments, got 1"))
-            case(P .. "pc-count-ok", nC .. "()", f(Cn), E.ret("two counts, armed, seen, y, x", function(r) -- core story 59: y, x appended
-                return r.n == 6 and tonumber(r[1]) ~= nil and tonumber(r[2]) ~= nil and (r[3] == "true" or r[3] == "false") and tonumber(r[4]) ~= nil
-                    and tonumber(r[5]) ~= nil and tonumber(r[6]) ~= nil end))
+            case(P .. "pc-count-ok", nC .. "()", f(Cn), E.ret("two counts, armed, seen, y, x, back", function(r) -- core story 59: y, x appended; UI design system story 3: back
+                return r.n == 7 and tonumber(r[1]) ~= nil and tonumber(r[2]) ~= nil and (r[3] == "true" or r[3] == "false") and tonumber(r[4]) ~= nil
+                    and tonumber(r[5]) ~= nil and tonumber(r[6]) ~= nil and tonumber(r[7]) ~= nil end))
             case(P .. "pc-has", "core.has(ui.screen.size, ui.screen.dismiss, ui.tabs, ui.hints, ui.device)", function()
                 local c = core()
                 return c.has("ui.screen.size") and c.has("ui.screen.dismiss") and c.has("ui.tabs") and c.has("ui.hints") and c.has("ui.device")
