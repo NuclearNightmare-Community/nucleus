@@ -325,7 +325,7 @@ $badInput += @(
     "#1|\[$N\] WARN settings: ${Peer}: settings\.json is corrupt "
     "!\[$N\] WARN settings: $T"
     "!\[$N\] WARN settings: .*could not write"
-    "!\[$N\] settings: ${N}: "   # core's own folder declares no settings: no values-file line for it
+    "!\[$N\] WARN settings: ${N}: "   # UI design system story 1: core declares its own Theme setting; its values file is never a problem
     "\[$Peer\] PEERGET peer\.level ok=true value=2\s*$"
     "#1|\[$Peer\] PEERSET $T test\.count=42 ok=true result=true\s*$"
     "#1|\[$T\] SETWATCH menu1 key=test\.count value=42 "
@@ -904,25 +904,26 @@ $menuChecks = $started + @(
     "\[$T\] OK KFOCUS KBM kbm\.g1 "
     # Core story 28: the focused row shows the selection, the others their worn strip; the focused dimmed icon-only gear
     # has a focus face; after DOWN both move to row 2. Core story 30: the strong selection (an instance of it with the
-    # theme's fill colours).
-    "\[$T\] OK KLOOK row: the focused row kbm\.r1 shows the strong selection "
+    # theme's fill colours). UI design system story 1: KBM is nightmare (the default), whose band is alpha 0: the focused
+    # row keeps its own worn strip and only the gear shows the selection (the strong look's path is in focus_test.lua).
+    "\[$T\] OK KLOOK row: the focused row kbm\.r1 shows no band, its own worn strip "
     "\[$T\] OK KLOOK row: the unfocused row kbm\.r2 shows its worn strip "
     "\[$T\] OK KLOOK face: the focused gear kbm\.g1 shows a focus face "
     "\[$T\] OK KLOOK face off: the unfocused gear kbm\.g2 has no face "
     "\[$T\] OK KFOCUS KBM kbm\.g2 "
-    "\[$T\] OK KLOOK row: the focused row kbm\.r2 shows the strong selection "
+    "\[$T\] OK KLOOK row: the focused row kbm\.r2 shows no band, its own worn strip "
     "\[$T\] OK KLOOK row: the unfocused row kbm\.r1 shows its worn strip "
     "\[$T\] OK KLOOK face: the focused gear kbm\.g2 shows a focus face "
     "\[$T\] OK KLOOK face off: the unfocused gear kbm\.g1 has no face "
     # Core story 36: the pointer moves onto row 4: focus, face and band there, row 2 its worn strip (its second OK line:
     # the first is the opening step's); a DOWN key continues to row 5.
     "\[$T\] OK KFOCUS KBM kbm\.g4 "
-    "\[$T\] OK KLOOK row: the focused row kbm\.r4 shows the strong selection "
+    "\[$T\] OK KLOOK row: the focused row kbm\.r4 shows no band, its own worn strip "
     "#2|\[$T\] OK KLOOK row: the unfocused row kbm\.r2 shows its worn strip "
     "\[$T\] OK KLOOK face: the focused gear kbm\.g4 shows a focus face "
     "#2|\[$T\] OK KLOOK face off: the unfocused gear kbm\.g2 has no face "
     "\[$T\] OK KFOCUS KBM kbm\.g5 "
-    "\[$T\] OK KLOOK row: the focused row kbm\.r5 shows the strong selection "
+    "\[$T\] OK KLOOK row: the focused row kbm\.r5 shows no band, its own worn strip "
     "\[$T\] OK KLOOK row: the unfocused row kbm\.r4 shows its worn strip "
     "\[$T\] OK KLOOK face: the focused gear kbm\.g5 shows a focus face "
     "\[$T\] OK KLOOK face off: the unfocused gear kbm\.g4 has no face "
@@ -1050,6 +1051,22 @@ foreach ($id in 'notice-notable', 'notice-level', 'row-onreset-nomarker', 'tabs-
                 'row-marker-ok', 'tabs-second-reset', 'open-x-resetbar', 'tabs-reset-zero', 'tabs-reset-two', 'tabs-reset-noonreset', 'tabs-reset-removed',
                 'tabs-onreset-actionsx') {
     $menuChecks += "\[$T\] OK CASE pieces\.pc-$id "
+}
+# UI design system story 1: the theme switch (test/SkelTest/Scripts/themes.lua TH.steps), after story 59's steps: one
+# window with one element of each kind read back in nucleus, then nightmare, then nucleus forced by the player setting;
+# every kind changed and matched its theme's tokens; the th-* cases again; one WARN for the bad shared setting.
+$menuChecks += @(
+    "\[$T\] THEMESW nucleus text "
+    "\[$T\] THEMESW nightmare list "
+    "\[$T\] OK THEMEFORCED nucleus "
+    "\[$T\] OK THEMEKEEP "
+    "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(10 kinds\)$"
+    "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
+    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches)"
+)
+foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
+                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
+    $menuChecks += "\[$T\] OK CASE pieces\.th-$id "
 }
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
 foreach ($id in 'style-key', 'overflow-bad', 'overflow-num', 'overflow-button', 'overflow-panel', 'overflow-list', 'overflow-row', 'overflow-clip-ok',
@@ -1342,6 +1359,16 @@ foreach ($p in 'menu1', 'match1') {
     }
 }
 $badInput += "\[$T\] OK CASE menu1\.gt-container "
+# UI design system story 1 (themes.lua TH.cases): screen.open's theme, style.theme, ui.theme.get / names and a bad
+# shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
+                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.th-$id "
+    }
+    foreach ($id in 'get', 'names') { $badInput += "\[$T\] OK CASE $p\.off-th-$id " }
+}
+$badInput += "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
 # CGS story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (test/SkelTest/Scripts/gamegrid.lua
 # GG.cases); the container-class case needs the create-server screen's class (menu1 only).
 foreach ($p in 'menu1', 'match1') {

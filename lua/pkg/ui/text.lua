@@ -168,13 +168,45 @@ local function warnFirst(key, fmt, err, ...)
     C.warnOnce(key, fmt, table.unpack(args, 1, args.n + 1))
 end
 
--- Story 21: the look an element is drawn in: its style's look, else the game's on the menu and screen hosts and the
--- plain one elsewhere.
+-- Story 21: the look an element is drawn in. UI design system story 1: the look follows the element's resolved theme
+-- (C.themeOf: the player setting, its own style.theme, its window's, the default): "game" for a theme drawn with the
+-- game's materials (nightmare), "plain" for a flat one (nucleus). X._themeOf(el) -> the theme's tokens.
 local function lookOf(el)
-    if el.style.look then return el.style.look end
-    return C.gameHost(C.hostOf(el)) and "game" or "plain"
+    return C.themeOf(el).flat and "plain" or "game"
 end
 X._lookOf = lookOf
+X._themeOf = C.themeOf
+-- The theme's spacing for an element's gap, padding and inset names (theme.gap / theme.padding): resolved again on
+-- every attach, style change and placement, since a window's theme is decided when it opens. A plain button face (no
+-- background in its style) and its hover and pressed colours are the theme's too.
+function X._respace(el)
+    local th = C.themeOf(el)
+    local s = el.style
+    if type(s) == "table" then
+        if s.padName and th.padding[s.padName] then s.pad = th.padding[s.padName] end
+        local bp = s.bgName and th.background[s.bgName]
+        if bp then s.r, s.g, s.b, s.a = bp.r, bp.g, bp.b, bp.a end
+        if s.autoFace then
+            local b = th.button
+            s.r, s.g, s.b, s.a = b.r, b.g, b.b, b.a
+        end
+        if s.hover and s.pressed then
+            local h, q = th.buttonHover, th.buttonPressed
+            s.hover.r, s.hover.g, s.hover.b, s.hover.a = h.r, h.g, h.b, h.a
+            s.pressed.r, s.pressed.g, s.pressed.b, s.pressed.a = q.r, q.g, q.b, q.a
+        end
+    end
+    if el.gap and th.gap[el.gap] then el.gapUnits = th.gap[el.gap] end
+    local pl = el.place
+    if type(pl) == "table" then
+        if pl.gap and th.gap[pl.gap] then pl.gapUnits = th.gap[pl.gap] end
+        if pl.inset and th.gap[pl.inset] then pl.insetUnits = th.gap[pl.inset] end
+    end
+    if el.sizeAuto and el.kind == "checkbox" then
+        local n = th.checkboxSize + 0.0
+        if not (el.iconSize and el.iconSize.w == n and el.iconSize.h == n) then el.iconSize = { w = n, h = n } end
+    end
+end
 
 -- A game asset for the look (assets.lua): the cache only inside a hook; nil (plain look, one WARN) when missing.
 local function gameAsset(key) return A.get(key) end
@@ -190,7 +222,8 @@ local function gameAsset(key) return A.get(key) end
 function X._rowPad(el)
     local p = el.style and el.style.pad or 0
     if el.kind ~= "row" or el.like or not (el.panel and el.panel.kind == "list" and not el.panel.removed) then return p, p end
-    return p + (theme.listRowPadX or 0), p + (theme.listRowPadY or 0)
+    local th = C.themeOf(el)
+    return p + (th.listRowPadX or 0), p + (th.listRowPadY or 0)
 end
 function X._applyRowPad(el, w)
     local x, y = X._rowPad(el)
@@ -211,7 +244,7 @@ local function backgroundStyle(el, w, fresh)
     if game and el.kind == "row" and not s.explicitBg then
         local mat = gameAsset("mat:strip")
         if mat then
-            local t = theme.game.rowTint
+            local t = C.themeOf(el).rowTint
             local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(mat, t.r, t.g, t.b, t.a, s.pad) end)
             if ok then el.matBg = true; X._applyRowPad(el, w) return end
             warnFirst("style:" .. el.id, "%s '%s': the game look's background failed (is %s's pak current?): %s", err, el.kind, el.id, C.NAME)
@@ -229,30 +262,122 @@ local function backgroundStyle(el, w, fresh)
 end
 X._backgroundStyle = backgroundStyle -- core story 28: focus.lua restores a row's own background
 
--- Story 21: a text's font and colour in the game look (style.font, default body); back to the generator's defaults
--- (white, drop shadow, size 18) when it goes plain again.
-local PLAIN_TEXT = { size = 18, r = 1, g = 1, b = 1, a = 1, shadowA = 0.85 }
-local function textLook(el, w, fresh)
-    if lookOf(el) == "game" then
-        local f = theme.game.textFonts[el.style.font or "body"]
-        local font = gameAsset("font:" .. f.font)
-        if font then
-            local c = theme.game.text
-            local ok, err = pcall(function()
-                C.count(); w:SetFontObject(font, f.size)
-                C.count(); w:SetTextColor(c.r, c.g, c.b, c.a, theme.game.shadowA)
-            end)
-            if ok then el.gameText = true else warnFirst("look:" .. el.id, "text '%s': the game look failed (is %s's pak current?): %s", err, el.id, C.NAME) end
+-- UI design system story 1: a control's value face (choice, slider, text box): the theme's value role in the game look
+-- (the worn strip in controlTint) or the flat one (plainControl). Returns the look key it drew ("game" | "plain"), or
+-- nil when nothing changed. setFont(w, font, size, colour) draws the value's font and colour (each kind's own setter).
+function X._controlLook(el, w, setFont)
+    local th = C.themeOf(el)
+    local r = th.controlFont
+    local game = not th.flat
+    if game then
+        local strip, font = gameAsset("mat:strip"), gameAsset("font:" .. r.font)
+        if strip and font then
+            if el.lookKey == "game" then return nil end
+            local t = th.controlTint
+            C.count(); w:SetBackgroundMaterial(strip, t.r, t.g, t.b, t.a, 0)
+            setFont(w, font, r.size, r.color)
+            el.lookKey, el.gameText = "game", true
+            return "game"
         end
+    end
+    if el.lookKey == "plain" then return nil end
+    local bg = th.plainControl
+    C.count(); w:SetBackgroundSolid()
+    C.count(); w:SetBackground(bg.r, bg.g, bg.b, bg.a)
+    local font = gameAsset("font:" .. r.font) or gameAsset("font:Engine")
+    if font then setFont(w, font, r.size, r.color) end
+    el.lookKey, el.gameText = "plain", false
+    return "plain"
+end
+-- The typed text's colour in a slider's number box and a text box: their EditableText is generated in
+-- theme.coreGen.boxText, so the Background's content tint (which SetFocusLook also sets) carries the theme's value
+-- colour (focused: its hover colour). Called after every SetFocusLook on them (focus.lua) and by their look.
+function X._boxTint(el, w, focused)
+    local th = C.themeOf(el)
+    local base = theme.coreGen.boxText
+    local c = focused and th.textHover or th.controlText
+    local key = th.name .. (focused and "/on" or "/off")
+    if not th.flat then
+        -- the generator's own tints draw the game look (white off, FocusTint on): put back after a flat theme's
+        local prev = el.boxTintKey and theme.themes[el.boxTintKey:match("^[^/]+")]
+        if prev and prev.flat then
+            local t = focused and theme.coreGen.focusTint or theme.WHITE
+            C.count(); w.Background:SetContentColorAndOpacity({ R = t.r, G = t.g, B = t.b, A = t.a })
+        end
+        el.boxTintKey = key
         return
     end
-    if el.gameText then
-        el.gameText = nil
-        pcall(function()
-            local font = gameAsset("font:Engine") -- the engine's default font (Roboto), at the generator's size
-            if font then C.count(); w:SetFontObject(font, PLAIN_TEXT.size) end
-            C.count(); w:SetTextColor(PLAIN_TEXT.r, PLAIN_TEXT.g, PLAIN_TEXT.b, PLAIN_TEXT.a, PLAIN_TEXT.shadowA)
+    C.count(); w.Background:SetContentColorAndOpacity({ R = c.r / base.r, G = c.g / base.g, B = c.b / base.b, A = c.a })
+    el.boxTintKey = key
+end
+-- The look values the CoreGen widgets bake in, set through their children's engine functions when the element's theme
+-- differs from the generator (theme.coreGen): a choice's Frame minimum width and arrow brushes (the Button's background
+-- colour multiplies them), the EditableText's slot padding, the slider's number box gap. el.bakedKey: the theme set.
+function X._applyBaked(el, w)
+    local th = C.themeOf(el)
+    if el.bakedKey == th.name then return end
+    local g = theme.coreGen
+    local ok, err = pcall(function()
+        if el.kind == "choice" then
+            if th.choiceMinWidth ~= g.choiceMinWidth or el.bakedKey then C.count(); w.Frame:SetMinDesiredWidth(th.choiceMinWidth + 0.0) end
+            local h = th.arrowHover
+            if h.a ~= g.arrowHover.a or h.r ~= g.arrowHover.r or el.bakedKey then
+                local k = h.a / g.arrowHover.a
+                for _, b in ipairs({ w.Prev, w.Next }) do C.count(); b:SetBackgroundColor({ R = h.r, G = h.g, B = h.b, A = k }) end
+            end
+        elseif el.kind == "slider" or el.kind == "textbox" then
+            local p = el.kind == "slider" and th.sliderBox.framePad or th.textboxPad
+            local d = el.kind == "slider" and g.boxPad or g.textboxPad
+            if p.x ~= d.x or p.y ~= d.y or el.bakedKey then
+                C.count(); w.Box.Slot:SetPadding({ Left = p.x, Top = p.y, Right = p.x, Bottom = p.y })
+            end
+            if el.kind == "slider" and (th.sliderBox.gap ~= g.sliderGap or el.bakedKey) then
+                C.count(); w.BoxSize.Slot:SetPadding({ Left = th.sliderBox.gap, Top = 0, Right = 0, Bottom = 0 })
+            end
+        end
+    end)
+    if ok then el.bakedKey = th.name
+    else warnFirst("baked:" .. el.id, "%s '%s': its theme's sizes were not applied (is %s's pak current?): %s", err, el.kind, el.id, C.NAME) end
+end
+
+-- UI design system story 1: a text's role (style.font: a role name, or story 21's title / heading / body / small mapped
+-- to one; default body) in its theme: the role's Alumni Sans face, size, colour, case and tracking. A face that can't be
+-- loaded draws in the engine font (Roboto) at the role's size (assets.lua logged one WARN per asset). el.textKey: the
+-- theme and role the widget shows now.
+function X._roleOf(el)
+    local th = C.themeOf(el)
+    return theme.roleOf(th, el.style and el.style.font or "body") or th.type.body, th
+end
+-- The text as its role shows it (upper case for an upper-case role; Lua's upper changes ASCII letters only).
+function X._cased(el, s)
+    local r = X._roleOf(el)
+    if r.case == "upper" and type(s) == "string" then return s:upper() end
+    return s
+end
+local function textLook(el, w, fresh)
+    local r, th = X._roleOf(el)
+    local key = th.name .. "/" .. tostring(el.style.font or "body")
+    if fresh or el.textKey ~= key then
+        local font = gameAsset("font:" .. r.font)
+        local face = font or gameAsset("font:Engine")
+        local c = r.color
+        local ok, err = pcall(function()
+            if face then
+                C.count(); w:SetFontObject(face, r.size)
+                if font and r.tracking ~= 0 then
+                    C.count(); w.Text:SetFont({ FontObject = font, Size = r.size, TypefaceFontName = FName("Default"), LetterSpacing = r.tracking })
+                end
+            end
+            C.count(); w:SetTextColor(c.r, c.g, c.b, c.a, th.shadowA)
         end)
+        if ok then el.textKey, el.gameText = (font and key or nil), font ~= nil
+        else warnFirst("look:" .. el.id, "text '%s': its theme's look failed (is %s's pak current?): %s", err, el.id, C.NAME) end
+    end
+    -- the role's case: an upper-case role shows its text upper case
+    local t = X._cased(el, el.text)
+    if t ~= el.casedText and el.text ~= nil then
+        local okT = pcall(function() C.count(); w:SetText(t) end)
+        if okT then el.casedText = t end
     end
 end
 
@@ -353,7 +478,9 @@ local KIND = {
     text = {
         pkg = C.TEXT_PKG, short = C.TEXT_SHORT, cls = C.TEXT_CLASS, toolTipTag = true,
         content = function(el, w, fresh)
-            if not (fresh and el.text == "") then C.count(); w:SetText(el.text) end
+            local t = X._cased(el, el.text) -- UI design system story 1: in its role's case
+            if not (fresh and t == "") then C.count(); w:SetText(t) end
+            el.casedText = t
             applyTooltip(el, w, fresh)
         end,
         style = function(el, w, fresh)
@@ -477,22 +604,39 @@ end
 -- Resolves a style to { r, g, b, a, pad } (colour 0..1, padding in canvas units). kind (default "text") picks the
 -- error prefix and the defaults: text has no box, a panel is dim with normal padding (story 14), a button is the
 -- theme's face with its hover and pressed colours (story 15).
+-- UI design system story 1: style.theme ("nightmare" | "nucleus") draws the element (and what it holds) in that theme;
+-- story 21's style.look stays as its alias (game = nightmare, plain = nucleus), never both. Padding names and a
+-- button's default face are the element's theme's (X._respace, on every attach: col.padName, col.autoFace).
 local LOOKS = { game = true, plain = true }
 local STYLE_KEYS = { background = true, padding = true, look = true, font = true, overflow = true,
-    minWidth = true, align = true } -- UI-18 (Mod Manager v2 story 9): a text's minimum width and justification
+    minWidth = true, align = true, -- UI-18 (Mod Manager v2 story 9): a text's minimum width and justification
+    theme = true } -- UI design system story 1
 local OVERFLOWS = { ellipsis = true, clip = true }
+X.THEME_LIST = table.concat(theme.names, ", ")
+-- A theme name (screen.open's theme, style.theme) or a clean error "<pre>: theme must be one of nightmare, nucleus, got
+-- <value>" (the value cut to 32 characters).
+function X._validTheme(v, pre, what)
+    if type(v) ~= "string" or theme.themes[v] == nil then
+        C.fail("%s: %s must be one of %s, got %s", pre, what or "theme", X.THEME_LIST, C.describe(v))
+    end
+    return v
+end
+X._FONT_LIST = table.concat(theme.textFontNames, ", ") .. ", or a role: " .. table.concat(theme.roleNames, ", ")
 function X.resolveStyle(style, kind)
     kind = kind or "text"
     local pre = C.UI .. "." .. kind
     if style == nil then
-        if kind == "text" then return { r = 0, g = 0, b = 0, a = 0, pad = 0 } end
+        if kind == "text" then
+            local n = theme.game.background.none
+            return { r = n.r, g = n.g, b = n.b, a = n.a, pad = theme.game.padding.none, padName = "none" }
+        end
         if kind == "panel" then style = theme.panelDefault
         elseif kind == "list" then style = theme.listDefault
         else style = {} end
     end
     if type(style) ~= "table" then C.fail("%s: style must be a table { background = ..., padding = ... }, got %s", pre, C.describe(style)) end
     for k in pairs(style) do
-        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, look, minWidth, overflow, padding)", pre, C.describe(k)) end
+        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, look, minWidth, overflow, padding, theme)", pre, C.describe(k)) end
     end
     -- UI-18: minWidth (an integer 0..1024, canvas units) and align (left, center, right), on a text only.
     local minWidth, align = style.minWidth, style.align
@@ -512,23 +656,26 @@ function X.resolveStyle(style, kind)
         if kind ~= "text" then C.fail("%s: style key overflow is available on text only", pre) end
         if type(overflow) ~= "string" or not OVERFLOWS[overflow] then C.fail("%s: unknown overflow %s (valid: ellipsis, clip)", pre, C.describe(overflow)) end
     end
-    -- Story 21: the look (nil: the host's default) and, on a text, its font (game look only).
-    local look = style.look
+    -- UI design system story 1: the theme (nil: the window's, else the default), or story 21's look as its alias.
+    local look, th = style.look, style.theme
+    if th ~= nil and look ~= nil then C.fail("%s: style.theme and style.look are exclusive", pre) end
     if look ~= nil and (type(look) ~= "string" or not LOOKS[look]) then C.fail("%s: unknown look %s (valid: game, plain)", pre, C.describe(look)) end
+    if th ~= nil then X._validTheme(th, pre) end
+    th = th or (look and theme.lookAlias[look]) or nil
+    -- A text's font: a role of the type scale, or story 21's title / heading / body / small (mapped to roles).
     local font = style.font
     if font ~= nil then
-        if kind ~= "text" then C.fail("%s: unknown style key 'font' (valid: background, look, padding; font is for text)", pre) end
-        if type(font) ~= "string" or not theme.game.textFonts[font] then
-            C.fail("%s: unknown font %s (valid: %s)", pre, C.describe(font), table.concat(theme.game.textFontNames, ", "))
+        if kind ~= "text" then C.fail("%s: unknown style key 'font' (valid: background, look, padding, theme; font is for text)", pre) end
+        if type(font) ~= "string" or not theme.roleOf(theme.game, font) then
+            C.fail("%s: unknown font %s (valid: %s)", pre, C.describe(font), X._FONT_LIST)
         end
-        if look == "plain" then C.fail("%s: font needs look = 'game' (got look 'plain')", pre) end
     end
     local bg, col = style.background, nil
     if bg == nil then bg = kind == "button" and theme.button or "none" end
     if type(bg) == "string" then
         local p = theme.background[bg]
         if not p then C.fail("%s: unknown background %s (valid: %s, or { r = 0..1, g = 0..1, b = 0..1, a = 0..1 })", pre, C.describe(bg), table.concat(theme.backgroundNames, ", ")) end
-        col = { r = p.r, g = p.g, b = p.b, a = p.a }
+        col = { r = p.r, g = p.g, b = p.b, a = p.a, bgName = bg } -- the preset in its theme's colours (X._respace)
     elseif type(bg) == "table" then
         for k in pairs(bg) do
             if k ~= "r" and k ~= "g" and k ~= "b" and k ~= "a" then C.fail("%s: unknown background key %s (valid: r, g, b, a)", pre, C.describe(k)) end
@@ -545,11 +692,16 @@ function X.resolveStyle(style, kind)
     if type(pad) ~= "string" or theme.padding[pad] == nil then
         C.fail("%s: unknown padding %s (valid: %s)", pre, C.describe(pad), table.concat(theme.paddingNames, ", "))
     end
-    col.pad = theme.padding[pad]
+    -- the default theme's units; X._respace puts the element's theme's in on every attach
+    local units = theme.resolve(th)
+    col.pad, col.padName = units.padding[pad], pad
     col.look, col.font, col.explicitBg, col.overflow = look, font, style.background ~= nil, overflow
+    col.theme = th
     col.minWidth, col.align = minWidth, align -- UI-18
     if kind == "button" then
-        local h, q = theme.buttonHover, theme.buttonPressed
+        col.autoFace = style.background == nil -- the theme's face (X._respace)
+        if col.autoFace then local b = units.button; col.r, col.g, col.b, col.a = b.r, b.g, b.b, b.a end
+        local h, q = units.buttonHover, units.buttonPressed
         col.hover = { r = h.r, g = h.g, b = h.b, a = h.a }
         col.pressed = { r = q.r, g = q.g, b = q.b, a = q.a }
     end
@@ -769,7 +921,7 @@ local function applyGaps(p)
                 -- list's children keep theme.listInset clear of its right edge (the scrollbar side).
                 local left, right = pad, 0
                 if horiz and fixed then left, right = pad * 0.75, pad * 0.25 end
-                local inset = (not horiz and p.kind == "list") and theme.listInset or 0
+                local inset = (not horiz and p.kind == "list") and C.themeOf(p).listInset or 0
                 -- Core story 33: in a game-style row's holder (which takes the game control's Fill slot) a child with no
                 -- fill fills it too, as the game's control does (its picker's ScaleBox then scales like the game's).
                 local fill = ch.fill or (p.like and 1.0 or nil)
@@ -966,6 +1118,7 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
         C.stats.attachReused = C.stats.attachReused + 1
     end
     el.lastHow = how
+    X._respace(el) -- UI design system story 1: the theme decided at its window's open
     t = C.pt()
     KIND[el.kind].content(el, w, fresh)
     C.pa("attach.text", t)
@@ -2197,14 +2350,15 @@ end
 -- Core's game look for a row whose like isn't a game row (Design Note 4).
 local function fallbackLook(el, w, parts, fresh)
     backgroundStyle(el, w, fresh) -- the worn strip (rowTint), as every game-look row
-    local f = theme.game.textFonts.body
+    local th = C.themeOf(el)
+    local f = th.type.body
     local font = gameAsset("font:" .. f.font)
-    local c = theme.game.text
+    local c = th.text
     for _, t in ipairs({ parts.label, parts.help }) do
         if font then C.count(); t:SetFont({ FontObject = font, Size = f.size, TypefaceFontName = FName("Default"), LetterSpacing = 0 }) end
         C.count(); t:SetColorAndOpacity({ SpecifiedColor = { R = c.r, G = c.g, B = c.b, A = c.a }, ColorUseRule = 0 })
     end
-    local lf = theme.game.likeFallback
+    local lf = th.likeFallback
     local function m(p) return { Left = p.l, Top = p.t, Right = p.r, Bottom = p.b } end
     local zero = { Left = 0, Top = 0, Right = 0, Bottom = 0 }
     copySlot(parts.label, { pad = m(lf.labelPad), size = { SizeRule = SIZE_RULE_FILL, Value = 1 }, va = VALIGN_CENTER }, el, "label")
@@ -2714,6 +2868,7 @@ function X._new(kind, id, fields, place)
     C.order[#C.order + 1] = el
     C.handleOf[el.handle] = el
     ensureHost(el)
+    X._respace(el)
     attachNow(el, "create")
     hostChanged(C.hostOf(el))
     return el
@@ -2847,9 +3002,10 @@ end
 function X._setStyle(el, s)
     -- core story 47: a wrapped text has no overflow (a multi-line ellipsis is unverified)
     if el.wrap and s.overflow ~= nil then C.fail("%s.text: style key overflow can't be used with wrap", C.UI) end
-    if sameFull(s, el.style) and s.look == el.style.look and s.font == el.style.font and s.explicitBg == el.style.explicitBg
+    if sameFull(s, el.style) and s.look == el.style.look and s.theme == el.style.theme and s.font == el.style.font and s.explicitBg == el.style.explicitBg
         and s.overflow == el.style.overflow and s.minWidth == el.style.minWidth and s.align == el.style.align then return end
     el.style = s
+    X._respace(el) -- UI design system story 1: its theme's padding and face
     local w = liveWidget(el)
     if w then
         KIND[el.kind].style(el, w, false)
@@ -3022,6 +3178,7 @@ placeImpl = function(el, pl)
     end
     el.place = pl
     el.slotKey, el.nearAbsent = nil, false
+    X._respace(el) -- UI design system story 1: the gap and inset in its theme's units
     if liveWidget(el) then
         local obj, canvas = liveHost(pl.host)
         if obj then

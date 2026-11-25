@@ -50,6 +50,9 @@ local PRESET_NAMES = "options, primary"
 local STYLE_KEYS = { preset = true, textColor = true, hoverColor = true, fontSize = true, bold = true, italic = true }
 local STYLE_KEY_NAMES = "bold, fontSize, hoverColor, italic, preset, textColor"
 -- fontSize: about 70% to 130% of the measured preset size (OPTIONS: AlumniSans-SemiBold 22, research 9.1).
+-- UI design system story 1: the entry draws no theme. It is the game's own UI_Button_Master_C with the game's own style
+-- class copied from OPTIONS (or the first button), so its look and these bounds stay relative to the game's measured
+-- label: a theme value here would drift from the menu column it sits in.
 E.FONT_MIN, E.FONT_MAX = 16, 28
 local DEBOUNCE_US = 250000
 local MAX_DELTA = 400            -- a column growth beyond this is not one button: measured wrong
