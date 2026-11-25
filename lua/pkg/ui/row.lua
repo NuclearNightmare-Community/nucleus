@@ -49,7 +49,6 @@ local H = require(BASE .. ".ui.hud")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local St = require(BASE .. ".ui.strings")
-local theme = require(BASE .. ".ui.theme")
 
 local R = {}
 local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,

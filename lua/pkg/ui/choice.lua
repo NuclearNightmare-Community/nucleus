@@ -40,7 +40,6 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
-local theme = require(BASE .. ".ui.theme")
 local G = require(BASE .. ".ui.game") -- core story 33: the game choice's hook check on the game screens' ticks
 
 local CH = {}

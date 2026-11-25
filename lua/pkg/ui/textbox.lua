@@ -35,7 +35,6 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
-local theme = require(BASE .. ".ui.theme")
 
 local TB = {}
 local MIN_W, MAX_W = 64, 1024 -- validation bounds (the default width is the theme's textboxWidth)
