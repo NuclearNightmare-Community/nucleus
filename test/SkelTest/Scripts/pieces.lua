@@ -312,7 +312,8 @@ return function(X)
         -- tabs, hints: window PCT
         step("pieces: tabs open", function()
             local ui = UI()
-            S.WT = ui.screen.open{ id = "pct", size = { w = 1000, h = 560 } }
+            -- UI design system story 1: in nucleus, whose tab underline is the accent (nightmare's is alpha 0: TABFOCUS reads it)
+            S.WT = ui.screen.open{ id = "pct", size = { w = 1000, h = 560 }, theme = "nucleus" }
             S.tabs = ui.tabs.create{ id = "pct.tabs", place = { screen = S.WT, corner = "top-left" },
                 tabs = { { id = "one", label = "ONE" }, { id = "two", label = "TWO", disabled = true }, { id = "three", label = "THREE", badge = "(2)" } },
                 selected = "one", onSelect = function(id, how) S.sel[#S.sel + 1] = id .. ":" .. how end }

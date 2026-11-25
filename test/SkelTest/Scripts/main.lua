@@ -680,6 +680,7 @@ local function offThreadCases(phase)
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
+                SETS.TH.offThread(P) -- UI design system story 1: core.ui.theme
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true
@@ -982,8 +983,13 @@ local function mmCases(P, f)
     -- look and font
     local ST = UI .. ".text: "
     mcase("mm-look-bad", "ui.text.create{ style = { look = 'shiny' } }", f(T.create, { id = "bm2", style = { look = "shiny" } }), E.err(ST .. "unknown look 'shiny' (valid: game, plain)"))
-    mcase("mm-font-bad", "ui.text.create{ style = { look = 'game', font = 'huge' } }", f(T.create, { id = "bm2", style = { look = "game", font = "huge" } }), E.err(ST .. "unknown font 'huge' (valid: title, heading, body, small)"))
-    mcase("mm-font-plain", "ui.text.create{ style = { look = 'plain', font = 'title' } }", f(T.create, { id = "bm2", style = { look = "plain", font = "title" } }), E.err(ST .. "font needs look = 'game' (got look 'plain')"))
+    mcase("mm-font-bad", "ui.text.create{ style = { look = 'game', font = 'huge' } }", f(T.create, { id = "bm2", style = { look = "game", font = "huge" } }), E.err(ST .. "unknown font 'huge' (valid: title, heading, body, small, or a role: body, button, caption, eyebrow, keyHint, meta, rowTitle, tab, value, windowTitle)"))
+    -- UI design system story 1: every theme has the type scale, so a font with look plain (nucleus) is allowed
+    mcase("mm-font-plain", "ui.text.create{ style = { look = 'plain', font = 'title' } } [allowed]", function()
+        local h = T.create{ id = "bm2", style = { look = "plain", font = "title" } }
+        T.remove(h)
+        return true
+    end, E.ret("true", function(r) return r[1] == true end))
     if tm then
         mcase("mm-font-game-ok", "ui.text.setStyle(t, { look = 'game', font = 'heading' }) [control]", f(T.setStyle, tm, { look = "game", font = "heading" }), E.none)
         T.remove(tm)
@@ -2064,6 +2070,7 @@ local function badInputCases(phase)
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
+    SETS.TH.cases(phase) -- UI design system story 1: themes
     offThreadCases(phase)
 end
 
@@ -5729,7 +5736,12 @@ local function buildMenu()
             local bs = try(function() return oname(rs.Background.Background.ResourceObject) end) or "?"
             local bo = try(function() return oname(ro.Background.Background.ResourceObject) end) or "?"
             local tg = require(LO .. ".ui.theme").game
-            if tg.focusRowStrong then
+            if tg.focusRowTint.a <= 0 then
+                -- UI design system story 1: nightmare (the window's default) draws no band (a Nucleus addition, alpha 0):
+                -- the focused row keeps its own worn strip; only the focused control shows the selection
+                check(bs:find("M_NN_WornStrip", 1, true) ~= nil and bs:find("CinematicSelection", 1, true) == nil,
+                    "KLOOK row: the focused row kbm.r%d shows no band, its own worn strip (%s)", sel, bs)
+            elseif tg.focusRowStrong then
                 -- Core story 30: the strong look, an instance of the selection material with the theme's fill colours.
                 local mi = try(function() return rs.Background.Background.ResourceObject end)
                 local par = try(function() return oname(mi.Parent) end) or "?"
@@ -6188,6 +6200,7 @@ local function buildMenu()
     MM.reorderSteps()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
+    SETS.TH.steps() -- UI design system story 1: the theme switch (themes.lua)
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
@@ -6230,6 +6243,9 @@ SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, 
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- CGS story 22: a game screen's HorizontalBox laid out as rows (gamegrid.lua): the gg-* bad-input cases.
 SETS.GG = dofile(scriptDir .. "\\gamegrid.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- UI design system story 1: themes and tokens (themes.lua): the th-* bad-input cases and the menu scenario's THEMESWITCH.
+SETS.TH = dofile(scriptDir .. "\\themes.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).

@@ -184,6 +184,8 @@ function X._respace(el)
     local s = el.style
     if type(s) == "table" then
         if s.padName and th.padding[s.padName] then s.pad = th.padding[s.padName] end
+        local bp = s.bgName and th.background[s.bgName]
+        if bp then s.r, s.g, s.b, s.a = bp.r, bp.g, bp.b, bp.a end
         if s.autoFace then
             local b = th.button
             s.r, s.g, s.b, s.a = b.r, b.g, b.b, b.a
@@ -673,7 +675,7 @@ function X.resolveStyle(style, kind)
     if type(bg) == "string" then
         local p = theme.background[bg]
         if not p then C.fail("%s: unknown background %s (valid: %s, or { r = 0..1, g = 0..1, b = 0..1, a = 0..1 })", pre, C.describe(bg), table.concat(theme.backgroundNames, ", ")) end
-        col = { r = p.r, g = p.g, b = p.b, a = p.a }
+        col = { r = p.r, g = p.g, b = p.b, a = p.a, bgName = bg } -- the preset in its theme's colours (X._respace)
     elseif type(bg) == "table" then
         for k in pairs(bg) do
             if k ~= "r" and k ~= "g" and k ~= "b" and k ~= "a" then C.fail("%s: unknown background key %s (valid: r, g, b, a)", pre, C.describe(k)) end

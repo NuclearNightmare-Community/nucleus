@@ -286,7 +286,9 @@ local function build(d)
     t.pressed = { material = d.pressed.material, color = copy(pressedC) }
     local sp = d.space
     -- story 8's background presets and padding names, on the space scale
-    t.background = { none = rgba(0, 0, 0, 0), dim = rgba(0, 0, 0, 0.35), dark = rgba(0, 0, 0, 0.70) }
+    -- the preset names in the theme's colours: nightmare story 8's 35% and 70% black, nucleus its surface and panel
+    t.background = d.flat and { none = rgba(0, 0, 0, 0), dim = copy(col.surface), dark = copy(col.panel) }
+        or { none = rgba(0, 0, 0, 0), dim = rgba(0, 0, 0, 0.35), dark = rgba(0, 0, 0, 0.70) }
     t.padding = { none = 0, tight = sp.xs, normal = sp.s, loose = sp.m }
     t.gap = { compact = sp.xs, tight = sp.s, normal = sp.l, loose = sp.xxl }
     -- Story 15: a plain (flat) button's face, hover and pressed colours; a disabled one is drawn at disabledOpacity.
