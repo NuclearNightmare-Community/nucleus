@@ -1221,6 +1221,7 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
         elseif not el.place.container then C.count(); container:AddChildToCanvas(w) end
         C.pa("attach.add", t)
         how, fresh = "created", true
+        el.underOn = nil -- UI design system story 3: a new widget shows no underline until setLook draws it
         C.stats.attachCreated = C.stats.attachCreated + 1
     else
         C.stats.attachReused = C.stats.attachReused + 1
@@ -2018,7 +2019,7 @@ local function releaseHost(host, keepPath)
         freeRef(el); dropParts(el)
         el.attached, el.slotKey, el.appliedVis, el.stackHeight, el.padKey = false, nil, nil, nil, nil
         el.nearRect, el.jpath, el.sizeKey, el.matBg, el.gameText = nil, nil, nil, nil, nil
-        el.selBg, el.faceOn = nil, nil -- core story 28: the focus highlight and face went with the widget
+        el.selBg, el.faceOn, el.underOn = nil, nil, nil -- core story 28: the focus highlight and face went with the widget (story 3: the underline too)
         if el.appliedEnabled ~= nil then el.appliedEnabled = nil end
     end)
     return freed
@@ -2969,7 +2970,7 @@ function X._gameTabKey(modTag, id) return C.LOWER .. ".ui.gametab." .. tostring(
 function X._gameTabSync(el)
     local want = ""
     if not el.removed and not el.panel and type(el.place) == "table" and el.place.container and el.place.tab then want = el.place.tab end
-    if want == (el.gameTabPub or "") then return end
+    if el.gameTabPub ~= nil and want == el.gameTabPub then return end -- the first sync always writes ("" clears a stale value)
     local ok = pcall(function() ModRef:SetSharedVariable(X._gameTabKey(C.modTag, el.id), want) end)
     if ok then el.gameTabPub = want end
 end

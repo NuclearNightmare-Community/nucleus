@@ -513,14 +513,13 @@ local function setLook(el, on)
     -- UI design system story 3: the text box's underline on (look "underline") or off (any other look)
     if look == "underline" or el.underOn then
         local want = look == "underline"
-        local okA, addr = pcall(function() return w:GetAddress() end)
-        addr = okA and addr or nil
-        if want ~= (el.underOn ~= nil and el.underOn == addr) then -- el.underOn: the widget that shows it (a new one doesn't)
+        -- el.underOn: the element's live widget shows it (cleared whenever a fresh widget is attached: text.lua)
+        if want ~= (el.underOn == true) then
             local tb = C.themeOf(el).textbox
             local c = tb.underline
             local okU = X._setter("SetUnderline", function() C.count(); w:SetUnderline(c.r, c.g, c.b, want and c.a or 0, tb.underlineH) end)
-            el.underOn = (okU and want) and addr or nil
-        elseif not want then el.underOn = nil end
+            el.underOn = (okU and want) or nil
+        end
     end
     if el.faceOn and look ~= "face" then
         local okS, errS = pcall(X.KIND[el.kind].style, el, w, false) -- it clears faceOn
@@ -737,7 +736,8 @@ local function scrollIntoView(el)
             else S.scrolls = S.scrolls + 1 end
         end
     end
-    pcall(bodyScroll, el, item)
+    local okB, errB = pcall(bodyScroll, el, item)
+    if not okB then C.warnOnce("body scroll", "scrolling a focused element into the panel body failed: %s", firstLine(errB)) end
 end
 
 local function backIdOf(rec) return "#close:" .. rec.id end
@@ -981,6 +981,7 @@ local hold = nil  -- { recId, id (the element the key went down on), rowId, list
 local carry = nil -- { recId, rowId, listId, id (refocused after), pickup = { the list's children at the pickup } }
 F._hold = function() return hold end
 F._carry = function() return carry end
+F._testHoldCarry = function(h, c) hold, carry = h, c end -- unit tests only (UI design system story 3)
 local function now() return C.micros and C.micros() or 0 end
 
 -- The row an element would carry (a grip row is its own) and its list: a movable row of a reorderable list in this

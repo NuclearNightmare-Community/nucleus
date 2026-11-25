@@ -4728,7 +4728,31 @@ do
     T.move()
     T.hover(T.tagged("p3lr"))
     ok(rec.focusId == "p3b2", "story 3 hover: a pointer into the layout row focuses TURN OFF under it, not the column's CONFIGURE", rec.focusId)
-    b2w.Btn.IsHovered = nil
+    -- the UI tick in mouse mode: focus follows the pointer to another control of the focused line
+    local RO = require("nucleus.ui.reorder")
+    local function follow(setup)
+        FO.focusOn(C.els["p3b1"])
+        FO._input("mouse")
+        b2w.Btn.IsHovered = function() return true end
+        local undo = setup and setup() or nil
+        local n0 = FO.stats().hoverFollows or 0
+        local hfd = sw.HasFocusedDescendants
+        sw.HasFocusedDescendants = function() return true end -- focus is inside the window (the fake's chain stops short)
+        FO.tick(rec, sw)
+        sw.HasFocusedDescendants = hfd
+        if undo then undo() end
+        b2w.Btn.IsHovered = nil
+        return rec.focusId, (FO.stats().hoverFollows or 0) - n0
+    end
+    local fid, nf = follow()
+    ok(fid == "p3b2" and nf == 1, "story 3 tick: in mouse mode focus follows the pointer to TURN OFF (hoverFollows +1)", tostring(fid) .. " " .. nf)
+    fid, nf = follow(function() FO._testHoldCarry({ recId = "TV" }, nil) return function() FO._testHoldCarry(nil, nil) end end)
+    ok(fid == "p3b1" and nf == 0, "story 3 tick: a hold: nothing moves", tostring(fid))
+    fid, nf = follow(function() FO._testHoldCarry(nil, { recId = "other" }) return function() FO._testHoldCarry(nil, nil) end end)
+    ok(fid == "p3b1" and nf == 0, "story 3 tick: a carry: nothing moves", tostring(fid))
+    local dragging = RO.dragging
+    fid, nf = follow(function() RO.dragging = function() return true end return function() RO.dragging = dragging end end)
+    ok(fid == "p3b1" and nf == 0, "story 3 tick: a drag: nothing moves", tostring(fid))
     -- focus moved by keys scrolls the element into the body's view
     local sc0 = sw.scrolled or 0
     local f0 = rec.focusId

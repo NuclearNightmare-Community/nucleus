@@ -304,5 +304,108 @@ do
     C.log = oldLog
 end
 
+-- UI design system story 3 (core 61) on a fake box: arrange puts another mod's row naming "world" on WORLD only (the
+-- stash otherwise), the ScrollBox's bar on overflow only, boxTick moves a late joiner, focusScroll scrolls once per focus
+-- change, remove (restoreBox) brings the other mod's row back into the box.
+do
+    local X = require("nucleus.ui.text")
+    local G = require("nucleus.ui.game")
+    local saved = { X._liveWidget, X._coreTagOf, X._elOfTag, X._saveSlot, X._restoreSlot, X._pickersOf, X._restorePickers, X._afterInsert,
+        X._gameBox, G._canvasOf, G._poll, C.ref, C.deref, C.free, ModRef.GetSharedVariable, StaticConstructObject }
+    local addr = 0x5000
+    local function W(name, cls, tag)
+        addr = addr + 16
+        local w = { ok = true, name = name, cls = cls or "Overlay", children = {}, addr = addr, tag = tag }
+        function w:GetAddress() return self.addr end
+        function w:GetFName() return { ToString = function() return self.name end } end
+        function w:GetClass() local c = self.cls return { GetFName = function() return { ToString = function() return c end } end } end
+        function w:GetChildrenCount() return #self.children end
+        function w:GetChildAt(i) return self.children[i + 1] end
+        function w:RemoveChild(c)
+            for i, x in ipairs(self.children) do if x == c then table.remove(self.children, i) c.parent = nil return true end end
+            return false
+        end
+        function w:AddChild(c)
+            if c.parent then c.parent:RemoveChild(c) end
+            c.parent = self
+            self.children[#self.children + 1] = c
+            c.Slot = { SetPadding = function() end }
+            return c.Slot
+        end
+        function w:GetParent() return self.parent end
+        function w:HasFocusedDescendants() return self.focused == true end
+        function w:HasKeyboardFocus() return false end
+        function w:RemoveFromParent() if self.parent then self.parent:RemoveChild(self) end end
+        function w:SetVisibility(v) self.vis = v end
+        return w
+    end
+    local scroll = W("ScrollBox_54", "ScrollBox")
+    scroll.into, scroll.always = 0, nil
+    function scroll:ScrollToStart() end
+    function scroll:SetAlwaysShowScrollbar(v) self.always = v end
+    function scroll:ScrollWidgetIntoView() self.into = self.into + 1 end
+    local box = W(BOX, "VerticalBox")
+    scroll:AddChild(box)
+    local barW = W("Bar", "WBP_NucleusPanel_C", "nucleus:Test:gtf")
+    local o28, o31 = W("Overlay_28"), W("Overlay_31")
+    local other = W("WpRow", "WBP_NucleusRow_C", "nucleus:Waypoints:wp-row")
+    for _, c in ipairs({ barW, o28, o31, other }) do box:AddChild(c) end
+    local canvas = W("CanvasPanel_21", "CanvasPanel")
+    function canvas:AddChildToCanvas(c) return self:AddChild(c) end
+    local s = { ok = true, GetFullName = function() return "CreateServer_C /Engine/Transient.CS_9" end }
+    local vars = { ["nucleus.ui.gametab.Waypoints.wp-row"] = "world", ["nucleus.ui.gametab.Waypoints.late"] = "world" }
+    ModRef.GetSharedVariable = function(_, k) return vars[k] end
+    TEMPLATE["/Script/UMG.VerticalBox"] = "Class"
+    StaticConstructObject = function() return W("Stash", "VerticalBox") end
+    X._liveWidget = function(e) return e and e.w end
+    X._coreTagOf = function(c) return c.tag end
+    X._elOfTag = function() return nil end
+    X._saveSlot, X._restoreSlot = function() return {} end, function() end
+    X._pickersOf, X._restorePickers, X._afterInsert = function() return {} end, function() end, function() end
+    X._gameBox = function() return box end
+    G._canvasOf = function() return canvas end
+    G._poll = function() return s end
+    C.ref, C.deref, C.free = function(o) return o end, function(h) return h end, function() end
+    local g2 = GT._validGroups({ match = { "Overlay_28" }, world = { "Overlay_31" } }, TABS, HOST, BOX, P)
+    local rec = { id = "gtf", host = HOST, container = BOX, tabs = TABS, groups = g2, fallback = "match", othersTab = "match", initial = "match",
+        slots = {}, bar = { id = "gtf", selected = "match", w = barW } }
+    local function names(b) local t = {} for _, c in ipairs(b.children) do t[#t + 1] = c.name end return table.concat(t, ",") end
+    GT._arrange(rec, s, box, false)
+    local stash = GT._stashIfAny(rec)
+    ok(names(box) == "Bar,Overlay_28" and other.parent == stash, "named tab live: on MATCH the row naming world waits in the stash", names(box))
+    ok(scroll.always == false, "named tab live: a new open sets the ScrollBox's bar to show on overflow only")
+    rec.bar.selected = "world"
+    GT._arrange(rec, s, box, true)
+    ok(names(box) == "Bar,Overlay_31,WpRow", "named tab live: on WORLD the row shows, at the tab's end", names(box))
+    rec.bar.selected = "match"
+    GT._arrange(rec, s, box, true)
+    ok(names(box) == "Bar,Overlay_28" and other.parent == stash, "named tab live: back on MATCH it goes to the stash again", names(box))
+    -- a late joiner (its own insert pass appended it) moves to its tab on the 500 ms tick
+    local late = W("Late", "WBP_NucleusRow_C", "nucleus:Waypoints:late")
+    box:AddChild(late)
+    local n0 = GT._S.lateArranges or 0
+    GT._boxTick(rec, s)
+    ok(late.parent == stash and names(box) == "Bar,Overlay_28" and (GT._S.lateArranges or 0) == n0 + 1, "named tab live: boxTick moves a late joiner to its tab", names(box))
+    GT._boxTick(rec, s)
+    ok((GT._S.lateArranges or 0) == n0 + 1, "named tab live: boxTick with no change arranges nothing")
+    -- focus scrolled into view once per change
+    box.focused, o28.focused = true, true
+    GT._focusScroll(rec)
+    GT._focusScroll(rec)
+    ok(scroll.into == 1, "named tab live: focusScroll scrolls the focused row once", scroll.into)
+    o28.focused, barW.focused = false, true
+    GT._focusScroll(rec)
+    ok(scroll.into == 2, "named tab live: a focus change scrolls again", scroll.into)
+    box.focused, barW.focused = false, false
+    -- remove: restoreBox brings the other mod's rows (stashed) back into the box
+    local h = {}
+    GT._recs.gtf, GT.handleOf[h] = rec, rec
+    rec.handle = h
+    GT.remove(h)
+    ok(other.parent == box and late.parent == box and o31.parent == box and o28.parent == box, "named tab live: remove puts the stashed rows back into the box", names(box))
+    X._liveWidget, X._coreTagOf, X._elOfTag, X._saveSlot, X._restoreSlot, X._pickersOf, X._restorePickers, X._afterInsert,
+        X._gameBox, G._canvasOf, G._poll, C.ref, C.deref, C.free, ModRef.GetSharedVariable, StaticConstructObject = table.unpack(saved, 1, 16)
+end
+
 print(string.format("game_tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
