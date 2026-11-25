@@ -4822,6 +4822,39 @@ do
     ok(ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "match", "story 3 named tab: a re-place with only another tab republishes it")
     X.remove(gt)
     ok(ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "", "story 3 named tab: cleared at remove")
+    -- UI design system story 4: a window above a panel collapses the panel's title block; on top again, it shows
+    local VIS = C.VIS
+    local WM = SC.open{ id = "TV", theme = "nucleus", title = "Mod Manager", eyebrow = "Field" }
+    tick()
+    local swm, recm = T.screenOf("TV"), C.windows["TV"]
+    local top0 = swm.cardTop and swm.cardTop[1]
+    ok(swm.TitleBlock.vis == VIS.HitTestInvisible and not recm.titleHidden, "story 4 title: the panel alone shows its title block")
+    local WC = SC.open{ id = "TV2", theme = "nucleus", title = "Waypoints", eyebrow = "Configure", size = { w = 900, h = 660 } }
+    tick()
+    local swc = T.screenOf("TV2")
+    ok(swm.TitleBlock.vis == VIS.Collapsed and recm.titleHidden == true, "story 4 title: a panel opened above collapses the lower panel's title block")
+    ok(swc.TitleBlock.vis == VIS.HitTestInvisible, "story 4 title: the upper panel's title block shows")
+    swm.TitleBlock.GetDesiredSize = function() return vec(0, 0) end -- collapsed: Slate measures nothing
+    recm.cardKey = nil
+    SC._refit(recm, true)
+    ok(swm.cardTop and swm.cardTop[1] == top0, "story 4 title: the lower card keeps its place while its title is collapsed", swm.cardTop and swm.cardTop[1])
+    recm.cardLater = nil
+    SC._flushCards() -- a restyle (SetTitleBlock shows the block) keeps it collapsed
+    ok(swm.TitleBlock.vis == VIS.Collapsed, "story 4 title: still collapsed after a restyle")
+    swm.TitleBlock.GetDesiredSize = function() return vec(300, 96) end
+    SC.close(WC)
+    tick()
+    ok(swm.TitleBlock.vis == VIS.HitTestInvisible and not recm.titleHidden, "story 4 title: the upper panel closed, the lower title block shows again")
+    -- a plain window above (a confirm) hides it too; closing that window by Back shows it again
+    local WP = SC.open{ id = "TV3", theme = "nucleus" }
+    tick()
+    ok(swm.TitleBlock.vis == VIS.Collapsed, "story 4 title: a plain window above collapses it too")
+    T.key(T.screenOf("TV3"), INV_DIR, A.back)
+    tick()
+    ok(not SC.isOpen(WP) and swm.TitleBlock.vis == VIS.HitTestInvisible, "story 4 title: Back closes the plain window; the title shows again")
+    -- closing the panel and opening it again: shown and measured afresh
+    SC.close(WM)
+    ok(recm.titleHidden == nil and recm.titleSize == nil, "story 4 title: a close clears the title state")
     SC.unwatch(wt)
     WBL.Create = baseCreate
 end

@@ -89,6 +89,9 @@
 -- footer: with no hint bar of the dependent's, core's own with only B BACK at the right (close ~= false; hints.lua
 -- HI.panelDefault). BACK, Escape and the gamepad's B are one action: close with reason "close". A window without title
 -- is exactly as before (no rules, no title, no scroll).
+-- UI design system story 4: while a window of the same mod is open above a panel, the panel's title block is collapsed
+-- (two titles at the screen's top left would overlap); it shows again when the panel is the top window again. The card
+-- doesn't move.
 local BASE = (...):gsub("%.ui%.screen$", "")
 local C = require(BASE .. ".ui.common")
 local M = require(BASE .. ".ui.menu")
@@ -191,10 +194,23 @@ local function nextZ()
     return z
 end
 
+-- UI design system story 4: a panel's title block shows only while the panel is this mod's top window. A window opened
+-- above it collapses it (two panels' titles share the screen's top left and would overlap); it shows again when the
+-- panel is on top again (a close above it). rec.titleHidden keeps the state; refitPanel keeps the card where it was
+-- (rec.titleSize, the block's last measure while shown), and panelLook's SetTitleBlock (which shows the block) applies
+-- it again.
+local function titleBlockShown(rec, w, shown)
+    if not (rec and rec.panelOn and w) then return end
+    rec.titleHidden = not shown or nil
+    pcall(function() C.count(); w.TitleBlock:SetVisibility(shown and C.VIS.HitTestInvisible or C.VIS.Collapsed) end)
+end
+SC._titleBlockShown = titleBlockShown
+
 -- Only the top window takes input: Visible on top, HitTestInvisible below.
 local function setTop(rec, top)
     local w = widgetOf(rec)
     if w then pcall(function() w:SetVisibility(top and C.VIS.Visible or C.VIS.HitTestInvisible) end) end
+    titleBlockShown(rec, w, top) -- UI design system story 4
 end
 
 -- Core story 27: focus goes to the window's remembered element, else its first focusable, else the window (focus.lua).
@@ -559,8 +575,13 @@ local function refitPanel(rec, w, W, H)
         pcall(function() C.count(); w:ForceLayoutPrepass() end)
     end
     local tw, thh = 0, 0
-    local okT, ds = pcall(function() return w.TitleBlock:GetDesiredSize() end)
-    if okT and ds then tw, thh = tonumber(ds.X) or 0, tonumber(ds.Y) or 0 end
+    if rec.titleHidden and rec.titleSize then
+        tw, thh = rec.titleSize[1], rec.titleSize[2] -- UI design system story 4: collapsed under a window; the card stays
+    else
+        local okT, ds = pcall(function() return w.TitleBlock:GetDesiredSize() end)
+        if okT and ds then tw, thh = tonumber(ds.X) or 0, tonumber(ds.Y) or 0 end
+        if thh > 0 then rec.titleSize = { tw, thh } end
+    end
     local bh = 0
     if banner then
         local okB, bs = pcall(function() return w.BannerArea:GetDesiredSize() end)
@@ -713,6 +734,7 @@ local function panelLook(w, rec, th)
         C.count(); w:SetTitleBlock(et, tt, ef, er.size, ec.r, ec.g, ec.b, ec.a, tf, tr.size, tc.r, tc.g, tc.b, tc.a, pt.titleLeft, pt.titleTop, gap)
     end)
     pcall(function() C.count(); w.Eyebrow:SetVisibility(rec.eyebrow and C.VIS.HitTestInvisible or C.VIS.Collapsed) end)
+    if rec.titleHidden then titleBlockShown(rec, w, false) end -- UI design system story 4: SetTitleBlock showed it
     -- tracking (Slate letter spacing): no setter takes it; the TextBlock's own SetFont
     for _, p in ipairs({ { w = "Eyebrow", r = er, f = ef }, { w = "Title", r = tr, f = tf } }) do
         if p.r.tracking ~= 0 and p.f then
@@ -815,6 +837,7 @@ local function closeOne(rec, reason, event)
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
     rec.areaVisKey = nil -- UI design system story 3: its panel areas too
+    rec.titleHidden, rec.titleSize = nil, nil -- UI design system story 4: the next open's title block is shown and measured again
     rec.lookId, rec.lookRowId = nil, nil -- core story 28: the focus look went with the widgets; nothing stays recorded
     if rec.returnRef then pcall(C.free, rec.returnRef) end -- core story 46: freed at every close (a hand-back took it first)
     rec.returnRef = nil
