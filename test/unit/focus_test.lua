@@ -3954,6 +3954,8 @@ do
     ok(TABS.count(C.els["r59t"]) == 2, "59 tab reset: the count is the shown dots of the window", TABS.count(C.els["r59t"]))
     -- X: the confirm with its texts, RESET TAB focused
     ok(akey(rw, 1) == true and C.windows["#reset"] and C.windows["#reset"].open, "59 tab reset: X opens the confirm")
+    ok(C.windows["#reset"].theme == nil and C.themeOfWindow(C.windows["#reset"]).name == "nightmare",
+        "UI design system story 1: a bar in a window with no theme opens its confirm in nightmare")
     local cw2 = T.screenOf("#reset")
     ok(C.els["#reset:title"].text == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and C.els["#reset:body"].text == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.",
         "59 TABRESET the confirm's title and body", C.els["#reset:title"].text .. " / " .. C.els["#reset:body"].text)
@@ -4251,6 +4253,66 @@ do
     WBL.Create = baseCreate
     X._resetSetters()
     FO._noChip = true
+end
+
+-- ---------------------------------------------------------------- UI design system story 1, review loop 2
+-- An identical setStyle in a nucleus window is no change (its theme units compared, not nightmare's); an upper-case
+-- role's text (title) shows upper case, body its own case; a tab bar's reset confirm in a nucleus window is nucleus.
+do
+    T.restoreNightmare()
+    local TABS = require("nucleus.ui.tabs")
+    local W = SC.open{ id = "RL2", theme = "nucleus" }
+    local h = X.create{ id = "rl2t", text = "hello There", place = { screen = W, corner = "top-left" }, style = { background = "dim", padding = "normal" } }
+    tick()
+    local el = C.els["rl2t"]
+    ok(el.style.pad == theme.themes.nucleus.padding.normal, "review 2: the text's padding in nucleus units", tostring(el.style.pad))
+    X.setStyle(h, { background = "dim", padding = "normal" })
+    local n0 = C.stats.uobjectCalls
+    X.setStyle(h, { background = "dim", padding = "normal" })
+    ok(C.stats.uobjectCalls == n0, "review 2: the same setStyle again in a nucleus window makes no UObject call (no restyle)")
+    -- X._cased: the title role draws upper case, body its own case
+    X.setStyle(h, { font = "title" })
+    tick()
+    local w = T.tagged("rl2t")
+    ok(w and w.text == "HELLO THERE", "review 2: style.font title shows the text upper case", tostring(w and w.text))
+    X.setStyle(h, { font = "body" })
+    tick()
+    ok(w.text == "hello There", "review 2: back to body, the text in its own case", tostring(w.text))
+    -- the #reset confirm in the bar's window's theme
+    local bar = TABS.create{ id = "rl2b", place = { screen = W, corner = "top-right" }, tabs = { { id = "a", label = "A" }, { id = "b", label = "B" } },
+        selected = "a", onSelect = function() end, onReset = function() end }
+    local L = LS.create{ id = "rl2l", place = { screen = W, corner = "bottom-left" }, size = { 400, 200 } }
+    local r = RS.create{ id = "rl2r", place = { list = L }, marker = true, onReset = function() end }
+    B.create{ id = "rl2rb", label = "V", place = { row = r }, onClick = function() end }
+    tick()
+    RS.setMarker(r, true)
+    TABS.reset(bar)
+    ok(C.windows["#reset"] and C.windows["#reset"].open and C.windows["#reset"].theme == "nucleus",
+        "review 2: a bar in a nucleus window opens its #reset confirm in nucleus", tostring(C.windows["#reset"] and C.windows["#reset"].theme))
+    if C.windows["#reset"] and C.windows["#reset"].open then SC.close(C.windows["#reset"].handle) end
+    SC.close(W)
+    -- a nucleus window's key-hint bar: HI.heightOf is the bar (40) plus nucleus's gap (12), and the HintBox slot's top
+    -- padding is that gap (CoreGen bakes 8)
+    local HI = require("nucleus.ui.hints")
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if w.__class == "WBP_NucleusScreen_C" and w.HintBox then
+            w.HintBox.Slot = { SetPadding = function(sl, m) sl.pad = { m.Left, m.Top, m.Right, m.Bottom } end }
+        end
+        return w
+    end
+    local WH = SC.open{ id = "RL2H", theme = "nucleus" }
+    HI.create{ id = "rl2h", place = { screen = WH }, items = { { key = "a", label = "SELECT" } } }
+    tick()
+    local NUh = theme.themes.nucleus.hints
+    local sw = T.screenOf("RL2H")
+    ok(NUh.height == 40 and NUh.gap == 12 and HI.heightOf(C.windows["RL2H"]) == 52, "review 2: a nucleus window's hint bar takes 40 + 12", tostring(HI.heightOf(C.windows["RL2H"])))
+    ok(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2] == 12, "review 2: the HintBox slot's top padding is nucleus's 12",
+        tostring(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2]))
+    SC.close(WH)
+    WBL.Create = baseCreate
 end
 
 print(string.format("focus_test: %d passed, %d failed", pass, failN))

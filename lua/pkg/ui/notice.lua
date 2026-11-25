@@ -124,11 +124,12 @@ local function apply(el, w, fresh)
     local bgKey = string.format("%.4f,%.4f,%.4f,%.4f", bg.r, bg.g, bg.b, bg.a)
     if d.bg ~= bgKey then
         C.count(); w.Background:SetBrushColor(rgba(bg))
-        if d.pad ~= tt.name then
-            C.count(); w.Background:SetPadding({ Left = th.padX, Top = 0, Right = th.padX, Bottom = 0 })
-            d.pad = tt.name
-        end
         d.bg = bgKey
+    end
+    -- the theme's padding, apart from the colour (warn's background is the same in both themes)
+    if d.pad ~= tt.name then
+        C.count(); w.Background:SetPadding({ Left = th.padX, Top = 0, Right = th.padX, Bottom = 0 })
+        d.pad = tt.name
     end
     -- the icon: hidden (its space kept) in the empty slot; a texture not cached inside a hook waits for the UI tick
     local iconKey = empty and "none" or (icon .. "@" .. el.level)
