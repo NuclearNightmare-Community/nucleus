@@ -330,6 +330,58 @@ function C.hostOf(el)
 end
 function C.isContainer(el) return el.children ~= nil end
 
+-- ---- themes (UI design system story 1): which token set an element draws with.
+-- Resolution: the player's Theme setting (CAP-8, a window's forcedTheme, read once when it opened), then the element's
+-- own style.theme (or its container's: a row in a nucleus panel is nucleus), then its window's theme (screen.open's
+-- theme), then the default (nightmare) on every host. Elements on the game's own screens (createServer) never take the
+-- player setting: they sit among the game's rows. Never raises.
+local TH = require(BASE .. ".ui.theme")
+C.TH = TH
+function C.windowOfHost(host)
+    if type(host) == "string" and host:sub(1, 7) == "screen#" then return C.windows[host:sub(8)] end
+    return nil
+end
+function C.themeNameOf(el)
+    if type(el) ~= "table" then return TH.DEFAULT end
+    local okH, host = pcall(C.hostOf, el)
+    local rec = okH and C.windowOfHost(host) or nil
+    if rec and rec.forcedTheme then return rec.forcedTheme end
+    local e, n = el, 0
+    while e and n < 6 do
+        local s = e.style
+        if type(s) == "table" and s.theme then return s.theme end
+        e = e.panel
+        n = n + 1
+    end
+    if rec and rec.theme then return rec.theme end
+    return TH.DEFAULT
+end
+function C.themeOf(el)
+    if #TH.problems > 0 and not C._themeProblemsLogged then
+        C._themeProblemsLogged = true
+        for _, p in ipairs(TH.problems) do C.warnOnce("theme:" .. p, "%s", p) end
+    end
+    return TH.themes[C.themeNameOf(el)] or TH.themes[TH.DEFAULT]
+end
+-- A window's own theme (its card, backdrop and key-hint bar): the player setting it opened with, else its theme, else
+-- the default. nil rec: the default (a game screen's pieces).
+function C.themeOfWindow(rec)
+    local n = rec and (rec.forcedTheme or rec.theme) or TH.DEFAULT
+    return TH.themes[n] or TH.themes[TH.DEFAULT]
+end
+
+-- CAP-8: the player's Theme setting, as core's own Lua state publishes it in the shared variable <core>.ui.theme
+-- ("auto" | "nightmare" | "nucleus"; main.lua). -> a theme name, or nil for auto. Anything else (a missing variable
+-- before core publishes, a bad value) is auto, with one WARN for a bad value. Read at every window open.
+C.THEME_KEY = C.LOWER .. ".ui.theme"
+function C.playerTheme()
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(C.THEME_KEY) end)
+    if not ok or v == nil or v == "auto" or v == "" then return nil end
+    if type(v) == "string" and TH.themes[v] then return v end
+    C.warnOnce("theme setting", "the Theme setting %s is not one of auto, nightmare, nucleus; using auto", C.describe(v))
+    return nil
+end
+
 local ARTICLE = { text = "a text element", panel = "a panel", button = "a button", list = "a list", row = "a row", image = "an image",
     checkbox = "a checkbox", choice = "a choice", slider = "a slider", -- Mod Manager story 4: the controls
     textbox = "a text box", -- Mod Manager v2 story 4

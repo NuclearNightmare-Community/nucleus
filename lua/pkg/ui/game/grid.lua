@@ -60,7 +60,8 @@ local DOT_KEY = "mark:dot"
 -- EHorizontalAlignment Right, EVerticalAlignment Top (SlateCore_enums)
 local HA_RIGHT, VA_TOP = 3, 1
 local NAME_MAX = 64
-local ROWS_MAX, GAP_MAX, GAP_DEFAULT = 8, 32, 4
+local ROWS_MAX, GAP_MAX = 8, 32 -- validation bounds (the default gap is the theme's gridGap)
+local GAP_DEFAULT = theme.game.gridGap -- a game screen's pieces draw in nightmare
 -- EUINavigation Left / Right, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
 local NAV_LEFT, NAV_RIGHT, NAV_STOP = 0, 1, 3
 local FILL = 0 -- EHorizontalAlignment / EVerticalAlignment Fill
@@ -495,7 +496,8 @@ local function setDot(db, on)
     if img then
         local col = theme.marker.color
         pcall(function() C.count(); img:SetBrushFromTexture(tex, false) end)
-        pcall(function() C.count(); img:SetBrushTintColor({ SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 0 }) end)
+        local wh = theme.WHITE -- the brush untinted; the marker colour is the image's
+        pcall(function() C.count(); img:SetBrushTintColor({ SpecifiedColor = { R = wh.r, G = wh.g, B = wh.b, A = wh.a }, ColorUseRule = 0 }) end)
         pcall(function() C.count(); img:SetColorAndOpacity({ R = col.r, G = col.g, B = col.b, A = col.a }) end)
     end
     pcall(function() C.count(); db:SetVisibility(C.VIS.HitTestInvisible) end)

@@ -947,7 +947,7 @@ local function mmCases(P, f)
     -- screen: no window without the title-screen menu; handles that aren't windows
     local SW = UI .. ".screen."
     mcase("mm-screen-open-none", "ui.screen.open()", f(U.screen.open), E.err(SW .. "open: expected a table { id = ..., close = ... }, got nil"))
-    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)"))
+    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size, theme)"))
     mcase("mm-screen-open-noid", "ui.screen.open{}", f(U.screen.open, {}), E.err(SW .. "open: id must be a string, got nil"))
     mcase("mm-screen-open-close", "ui.screen.open{ id = 'w', close = 'yes' }", f(U.screen.open, { id = "w", close = "yes" }), E.err(SW .. "open: close must be a boolean or nil, got 'yes'"))
     mcase("mm-screen-open-nomenu", "ui.screen.open{ id = 'w' } [no title-screen menu]", f(U.screen.open, { id = "w" }), E.err(SW .. "open: the title-screen menu is not open (windows open only over it)"))
@@ -1171,7 +1171,7 @@ local function uiCases(phase)
     case(P .. "style-bgbool", "create{ style = { background = true } }", f(T.create, { id = "bi", style = { background = true } }), E.err(ST .. "background must be a preset name or a colour table, got boolean"))
     case(P .. "style-pad5", "create{ style = { padding = 5 } }", f(T.create, { id = "bi", style = { padding = 5 } }), E.err(ST .. "unknown padding 5 (valid: none, tight, normal, loose)"))
     case(P .. "style-padhuge", "create{ style = { padding = 'huge' } }", f(T.create, { id = "bi", style = { padding = "huge" } }), E.err(ST .. "unknown padding 'huge'"))
-    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
+    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)"))
     -- core story 47: wrap (bad widths, a changed width, overflow with wrap both ways)
     local WR = CR .. "wrap must be a number from 32 to 4096 (canvas units), got "
     for _, b in ipairs({ { "str", "'360'", "360", "'360'" }, { "0", "0", 0, "0" }, { "31", "31", 31, "31" }, { "4097", "4097", 4097, "4097" },
@@ -4392,7 +4392,7 @@ local function buildMenu()
             local function btn(o) o.id = o.id or "ic.badb"; o.place = o.place or rp; o.onClick = o.onClick or nop return f(B.create, o) end
             local TH = "tooltip needs a host with a cursor (journal, menu, screen), got 'hud'"
             -- text style: overflow
-            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
+            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)"))
             icase("overflow-bad", "ui.text.setStyle(t, { overflow = 'fade' })", f(T.setStyle, IC.ver, { overflow = "fade" }), E.err(ST .. "unknown overflow 'fade' (valid: ellipsis, clip)"))
             icase("overflow-num", "ui.text.setStyle(t, { overflow = 1 })", f(T.setStyle, IC.ver, { overflow = 1 }), E.err(ST .. "unknown overflow 1 (valid: ellipsis, clip)"))
             icase("overflow-button", "ui.button.create{ style = { overflow = 'clip' } }", btn({ label = "x", style = { overflow = "clip" } }), E.err(UIP .. ".button: style key overflow is available on text only"))

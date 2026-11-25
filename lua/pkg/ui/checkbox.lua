@@ -56,6 +56,7 @@ X.KIND.checkbox = {
 local function applyState(el, w)
     sync(el)
     B._applyIcon(el, w, false)
+    if el.colorKey ~= "focus" then B._applyColors(el, w) end -- UI design system story 1: the ticked / unticked tints
 end
 
 -- A click that passed the button hook's checks (its own tag and live widget, enabled, visible, not a repeat).
@@ -146,7 +147,8 @@ function K.create(opts, ...)
         -- Same id: the new state, callback, size, tooltip, enabled state and intent; visibility unchanged.
         el.onChange = opts.onChange
         local resize = el.iconSize.w ~= size
-        el.checked, el.iconSize, el.tooltip = checked, { w = size, h = size }, tooltip
+        el.checked, el.iconSize, el.tooltip, el.sizeAuto = checked, { w = size, h = size }, tooltip, opts.size == nil
+        X._respace(el) -- the theme's default size
         local w = X._liveWidget(el)
         if w then
             local ok, err = pcall(function()
@@ -166,7 +168,7 @@ function K.create(opts, ...)
     if place.panelEl then X._checkJoin(place.panelEl, "checkbox", "checkbox.create", nil, tooltip ~= nil) end
     el = X._new("checkbox", id, { checked = checked, onChange = opts.onChange, enabled = enabled, tooltip = tooltip,
         icon = sourceFor(checked), label = "", iconSize = { w = size, h = size }, dimmed = false,
-        style = X.resolveStyle(nil, "button") }, place)
+        style = X.resolveStyle(nil, "button"), sizeAuto = opts.size == nil }, place)
     return el.handle
 end
 
@@ -201,7 +203,7 @@ function K.setEnabled(h, enabled)
     if w then
         local ok, err = pcall(function()
             C.count(); w:SetEnabledState(enabled)
-            C.count(); w:SetRenderOpacity(enabled and 1 or theme.disabledOpacity)
+            C.count(); w:SetRenderOpacity(enabled and 1 or X._themeOf(el).disabledOpacity)
             el.appliedEnabled = enabled
         end)
         if not ok then C.warnOnce("enabled:" .. el.id, "checkbox '%s': SetEnabledState failed: %s", el.id, firstLine(err)) end

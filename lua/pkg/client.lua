@@ -53,7 +53,9 @@ local uiOk, uiErr = pcall(function()
              -- core story 60 (core 0.38.0): a tab bar over a game screen's own rows (core.ui.game.tabs)
              ["game.tabs"] = require(BASE .. ".ui.game.tabs"),
              -- CGS story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (core.ui.game.grid)
-             ["game.grid"] = require(BASE .. ".ui.game.grid") }
+             ["game.grid"] = require(BASE .. ".ui.game.grid"),
+             -- UI design system story 1: core.ui.theme (get, names)
+             themes = require(BASE .. ".ui.themes") }
 end)
 
 local NAME, LOWER = V.name, V.name:lower()

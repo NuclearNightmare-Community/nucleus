@@ -167,37 +167,46 @@ end }
 local function applyEnabled(el, w)
     if el.appliedEnabled == el.enabled then return end
     C.count(); w:SetEnabledState(el.enabled)
-    C.count(); w:SetRenderOpacity(el.enabled and 1 or theme.disabledOpacity)
+    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
     el.appliedEnabled = el.enabled
 end
 
--- Story 21: the game's look on a button widget (the menu's secondary buttons: M_NN_WornStrip at alpha 0.52, the
--- cinematic selection on hover and press, AlumniSans-SemiBold 22 in the menu's text colours, padding 12/4/12/4, at
--- least 44 high). False when an asset is missing (the caller keeps the plain look; assets.lua warned once).
--- Story 24: dimmed, the face doesn't light up on hover either (the strip in every state).
-local function styleGame(w, dimmed)
-    local g = theme.game
+-- Story 21: the game's look on a button widget: M_NN_WornStrip (theme buttonTint; nightmare: the screen buttons'
+-- 0.72), the cinematic selection on hover and press, the theme's button role (nightmare: AlumniSans-ExtraBold 22 in
+-- the menu's text colours), its padding and minimum height. False when an asset is missing (the caller keeps the flat
+-- look; assets.lua warned once). Story 24: dimmed, the face doesn't light up on hover either (the strip in every state).
+local function styleGame(el, w, dimmed)
+    local g = X._themeOf(el)
     local strip, sel = A.get("mat:strip"), A.get("mat:selection")
-    local font = A.get("font:" .. g.buttonFont.font)
+    local r = g.buttonFont
+    local font = A.get("font:" .. r.font)
     if not (strip and sel and font) then return false end
-    local t, pd, n, h = g.buttonTint, g.buttonPadding, g.text, g.textHover
+    local t, pd, n, h = g.buttonTint, g.buttonPadding, r.color, r.hot
     C.count(); w:SetMaterials(strip, dimmed and strip or sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
-    C.count(); w:SetLabelLook(font, g.buttonFont.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.shadowA)
+    C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.shadowA)
     return true
 end
-function B._styleGame(w, dimmed)
-    local ok, res = pcall(styleGame, w, dimmed)
+function B._styleGame(el, w, dimmed)
+    local ok, res = pcall(styleGame, el, w, dimmed)
     if not ok then C.warnOnce("game button", "a game-look button failed (is %s's pak current?): %s", C.NAME, firstLine(res)) return false end
     return res
 end
 
--- Story 24: the label's and the icon's colours (normal, hover): dimmed, both the game's disabled colour; else the
--- game's text colours on a game face, white on a plain one (the generator's). el.colorKey: what the widget has now.
+-- Story 24: the label's and the icon's colours (normal, hover): dimmed, both the theme's disabled colour; else the
+-- button role's colours on a game face; on a flat face the role's colour and, hovered (on the accent), the accent's ink.
+-- el.colorKey: what the widget has now.
 -- Core story 42: ownColors(el) -> key, normal, hover: the colours its own style gives it (also a chipped checkbox's).
+-- UI design system story 1: a checkbox's icon in its theme's checkbox tints (nightmare: the Settings menu's).
 local function ownColors(el)
-    if el.dimmed then return "dim", theme.dimmed, theme.dimmed
-    elseif el.gameFace then return "game", theme.game.text, theme.game.textHover end
-    return "plain", theme.white, theme.white
+    local th = X._themeOf(el)
+    if el.dimmed then return "dim/" .. th.name, th.dimmed, th.dimmed end
+    if el.kind == "checkbox" and th.checkboxTints then
+        local ct = th.checkboxTints
+        if el.checked then return "on/" .. th.name, ct.on, ct.onHover end
+        return "off/" .. th.name, ct.off, ct.offHover
+    end
+    if el.gameFace then return "game/" .. th.name, th.buttonFont.color, th.buttonFont.hot end
+    return "plain/" .. th.name, th.buttonFont.color, th.color.accentInk
 end
 local function applyColors(el, w)
     local key, n, h = ownColors(el)
@@ -205,6 +214,8 @@ local function applyColors(el, w)
     C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
     el.colorKey = key
 end
+B._ownColors = ownColors
+B._applyColors = applyColors
 
 local function iconOnly(el) return el.icon ~= nil and el.label == "" end
 
@@ -217,7 +228,7 @@ local function iconOnly(el) return el.icon ~= nil and el.label == "" end
 local backGone = false
 local function iconBack(el, w, show)
     if backGone and show then return end
-    local c = theme.game.focusChipBack
+    local c = X._themeOf(el).focusChipBack
     local ok, err = pcall(function() C.count(); w:SetIconBack(show, c.r, c.g, c.b, c.a) end)
     if ok then el.backOn = show or nil return end
     backGone, el.backOn = true, nil
@@ -274,7 +285,6 @@ applyIconLater = function(el, w)
     X._resized(el)
 end
 
-local PLAIN_LABEL = { size = 18 }
 local style -- below
 -- The content of a button widget (story 4: shared with the checkbox, which registers no hook here: the poll does).
 local function content(el, w, fresh)
@@ -299,11 +309,11 @@ local styleBase -- below
 -- UI-18: a selected button's face: the selection material in both states (the game look; an icon-only game one too),
 -- else its hover colours as its normal ones. Raises on a failed widget call.
 local function selectedFace(el, w)
-    local g = theme.game
+    local g = X._themeOf(el)
     if el.gameLook or (el.gameFace and el.styledIconOnly) then
         local sel = A.get("mat:selection")
         if not sel then return false end
-        local t = g.buttonTint
+        local t = g.selectionTint
         if el.styledIconOnly then
             C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, 0, 0, 0, 0, 0)
         else
@@ -326,8 +336,20 @@ style = function(el, w, fresh)
         if not ok then C.warnOnce("selected:" .. el.id, "button '%s': its selected look failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
     end
 end
+-- UI design system story 1: a flat face's label in the theme's button role (its Alumni Sans face, the engine font
+-- when that can't be loaded). el.labelKey: the theme whose label the widget shows now.
+local function flatLabel(el, w)
+    local th = X._themeOf(el)
+    if el.labelKey == th.name then return end
+    local r = th.buttonFont
+    local font = A.get("font:" .. r.font) or A.get("font:Engine")
+    if not font then return end
+    local n, h = r.color, th.color.accentInk
+    C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, th.shadowA)
+    el.labelKey, el.colorKey = th.name, nil
+end
 styleBase = function(el, w, fresh)
-    if fresh then el.colorKey = "plain" end -- the generator's white label
+    if fresh then el.colorKey, el.labelKey = "plain", nil end -- the generator's white label
     el.faceOn = nil -- core story 28: a re-style draws the button's own look (the UI tick puts a focus face back)
     -- Core story 39: and no focus chip (its render scales back to 1; the UI tick puts the chip back while it is wanted).
     el.chipOn = nil
@@ -341,10 +363,10 @@ styleBase = function(el, w, fresh)
     local only = iconOnly(el)
     el.styledIconOnly = only
     local game = X._lookOf(el) == "game" and not s.explicitBg
-    -- Story 21: the game look unless the style names its own background (then the colours, with the game's label).
+    -- Story 21: the game look unless the style names its own background (then the colours, with the theme's label).
     if game and not only then
-        if B._styleGame(w, el.dimmed) then
-            el.gameLook, el.gameFace, el.colorKey = true, true, "game" -- SetLabelLook set the game's colours
+        if B._styleGame(el, w, el.dimmed) then
+            el.gameLook, el.gameFace, el.colorKey, el.labelKey = true, true, "game/" .. X._themeOf(el).name, nil -- SetLabelLook set the role's colours
             local okC, errC = pcall(applyColors, el, w)
             if not okC then C.warnOnce("colors:" .. el.id, "button '%s': colours not applied (is %s's pak current?): %s", el.id, C.NAME, firstLine(errC)) end
             return
@@ -353,18 +375,15 @@ styleBase = function(el, w, fresh)
     local ok, err = pcall(function()
         if game and only then
             -- Story 24: an icon-only button in the game look has no face; its icon is the button.
-            C.count(); w:SetColors(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            local z = X._themeOf(el).background.none
+            C.count(); w:SetColors(z.r, z.g, z.b, z.a, z.r, z.g, z.b, z.a, z.r, z.g, z.b, z.a, 0)
         else
             -- Story 24: dimmed, hover doesn't light the face up; icon only, no content padding.
             local hv = el.dimmed and s or h
             C.count(); w:SetColors(s.r, s.g, s.b, s.a, hv.r, hv.g, hv.b, hv.a, p.r, p.g, p.b, p.a, only and 0 or s.pad)
         end
-        if el.gameLook then
-            -- Back from the game look: the generator's label (the engine font at 18, white, with its shadow).
-            local font = A.get("font:Engine")
-            if font then C.count(); w:SetLabelLook(font, PLAIN_LABEL.size, 1, 1, 1, 1, 1, 1, 1, 1, 0.85); el.colorKey = "plain" end
-            el.gameLook = nil
-        end
+        el.gameLook = nil
+        if not only then flatLabel(el, w) end
         el.gameFace = game and only
         applyColors(el, w)
     end)
@@ -383,11 +402,11 @@ end
 -- Applies the face (before SetFocusLook(true): SetMaterials and SetColors turn FocusLook off). False when the game's
 -- material is missing (no face; assets.lua warned once). Raises on a failed widget call (the caller logs it once).
 function B._focusFace(el, w)
-    local g = theme.game
+    local g = X._themeOf(el)
     if el.gameFace and el.styledIconOnly then
         local sel = A.get("mat:selection")
         if not sel then return false end
-        local t = g.buttonTint
+        local t = g.selectionTint
         -- the icon-only Box keeps its width and height overrides: no padding, no minimum height
         C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, 0, 0, 0, 0, 0)
     elseif el.gameLook then
@@ -400,8 +419,8 @@ function B._focusFace(el, w)
         C.count(); w:SetColors(s.r, s.g, s.b, s.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a, el.styledIconOnly and 0 or s.pad)
     end
     if el.dimmed then
-        local n, h = theme.white, theme.white
-        if el.gameFace then n, h = g.text, g.textHover end
+        local n, h = g.buttonFont.color, g.color.accentInk
+        if el.gameFace then n, h = g.buttonFont.color, g.buttonFont.hot end
         el.colorKey = "focus"
         C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
     end
@@ -411,18 +430,18 @@ end
 
 -- Core story 39 (0.15.4): the focus chip. In the keys input mode (focus.lua), focus.lua draws a focused button
 -- or checkbox inside a row with the chip: mid (the chip instance, assets.lua A.focusChipMaterial) as its face (normal and
--- hover brush, theme.game.focusChipTint) with the padding and minimum height its own style gives it, or, without an
--- instance, the solid theme.game.focusChipSolid (SetColors, which has one padding and no minimum height: a game-look
--- labelled button keeps its focus face then, so its layout never moves); its label and icon in the chip's ink
--- (theme.game.focusChipInk, core story 41; el.colorKey = "focus": its own style puts its colours back). An icon-only
+-- hover brush, the theme's focusChipTint) with the padding and minimum height its own style gives it, or, without an
+-- instance (always in a flat theme), the solid focusChipSolid (SetColors, which has one padding and no minimum height:
+-- a game-look labelled button keeps its focus face then, so its layout never moves); its label and icon in the chip's
+-- ink (focusChipInk, derived from the accent; el.colorKey = "focus": its own style puts its colours back). An icon-only
 -- one also gets a render scale: Btn s = (size + 2p) / size per axis, Content 1 / s, so the chip reaches p units beyond
 -- the icon while the icon and the layout stay as they are. Core story 42 (0.17.1): a checkbox's content keeps its own
--- colours (ownColors: dimmed, the game's text / text hover, or white) on the chip, and its IconBack shows behind the
--- icon in theme.game.focusChipBack (iconBack): its inside stays dark, the chip is the ring around it.
+-- colours (ownColors) on the chip, and its IconBack shows behind the icon in focusChipBack (iconBack): its inside
+-- stays dark, the chip is the ring around it. UI design system story 1: every value is the element's theme's.
 -- Sets el.chipOn ("strong" | "solid") once the face is on. False when no chip can be drawn now. Raises on a failed
 -- widget call (the caller logs it once).
 function B._chip(el, w, mid, p)
-    local g = theme.game
+    local g = X._themeOf(el)
     if mid then
         local t = g.focusChipTint
         local l, tp, r, b, mh

@@ -58,6 +58,23 @@ local REV_KEY = LOWER .. ".settings.rev"
 local settingsRev = math.tointeger(ModRef:GetSharedVariable(REV_KEY)) or 0
 ModRef:SetSharedVariable(REV_KEY, settingsRev)
 local settingsReady = false
+-- <core>.ui.theme (UI design system story 1, CAP-8, add-only): the player's Theme setting, core's own "theme" setting
+-- ("auto" | "nightmare" | "nucleus"; mod.json). Published at start and after every settings write; every mod's core.ui
+-- reads it when one of its windows opens (common.lua C.playerTheme; anything else there counts as auto, with one WARN).
+-- The settings store already refuses a bad stored value (one WARN, the default auto).
+local THEME_KEY = LOWER .. ".ui.theme"
+local function publishTheme()
+    local v = "auto"
+    if settingsReady then
+        local ok, desc = pcall(SETTINGS.describe, NAME) -- core's own folder under Mods/
+        if ok and type(desc) == "table" and type(desc.settings) == "table" then
+            for _, e in ipairs(desc.settings) do
+                if e.key == "theme" and type(e.value) == "string" then v = e.value end
+            end
+        end
+    end
+    pcall(function() ModRef:SetSharedVariable(THEME_KEY, v) end)
+end
 local inputReady = false
 local netReady = false
 local playersReady = false
@@ -266,11 +283,12 @@ local function start()
     else
         local okI, errI = pcall(SETTINGS.init, {
             modsDir = scriptDir:match("^(.*)[/\\][^/\\]+[/\\][Ss]cripts$"), core = NAME, log = log, rev = settingsRev, world = worldName,
-            publishRev = function(n) settingsRev = n; ModRef:SetSharedVariable(REV_KEY, n) end,
+            publishRev = function(n) settingsRev = n; ModRef:SetSharedVariable(REV_KEY, n); publishTheme() end,
         })
         if okI then settingsReady = true
         else log.error("settings service could not start: %s", tostring(errI):match("^[^\n]*")) end
     end
+    publishTheme() -- UI design system story 1: the player's Theme setting, for every mod's windows
 
     -- core.net (story 22): role none until the first world; its loop starts from the LoadMap post-hook.
     if not okNet then
