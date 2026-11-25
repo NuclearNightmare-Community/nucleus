@@ -95,12 +95,17 @@ return function(X)
         local e = el(id)
         return e and try(function() return mod("text")._liveWidget(e) end) or nil
     end
-    local function findTagged(cls, id)
-        local want = core().ui.text.tagOf(id)
-        for _, w in ipairs(FindAllOf(cls) or {}) do
-            if try(function() return w:IsValid() end) and try(function() return w.CoreTag:ToString() end) == want then return w end
-        end
-        return nil
+    -- The live widgets of a tab and of a window's first hint, through core's own records (a tag search could find a
+    -- closed window's widget the collector hasn't taken yet: the VM's first run read those).
+    local function liveTab(barId, tabId)
+        local e = el(barId)
+        local it = e and mod("tabs").itemOf(e, tabId)
+        return it and it.ref and try(function() return mod("common").deref(it.ref) end) or nil
+    end
+    local function liveHint(winId)
+        local rec = mod("common").windows[winId]
+        local w = rec and rec.ref and try(function() return mod("common").deref(rec.ref) end)
+        return w and try(function() return w.HintLeft:GetChildAt(0) end) or nil
     end
     local function col(c) return c and { r = c.R or c.r, g = c.G or c.g, b = c.B or c.b, a = c.A or c.a } or nil end
     local function fmt(c) return c and string.format("%.3f,%.3f,%.3f,%.2f", c.r or -1, c.g or -1, c.b or -1, c.a or -1) or "?" end
@@ -129,11 +134,11 @@ return function(X)
             r.bg = first({ function() return col(w.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end, function() return col(w.Btn.BackgroundColor) end })
             r.want = { size = T.type.button.size, color = T.type.button.color } -- its face (a brush in its style) is logged, not judged
         elseif kind == "tabs" then
-            local w = findTagged("WBP_" .. CORE .. "Tab_C", "#tab:th.tabs:a")
+            local w = liveTab("th.tabs", "a")
             r.size, r.color, r.bg = try(function() return fontOf(w.Label) end), try(function() return textCol(w.Label) end), try(function() return col(w.Plate.BrushColor) end)
             r.want = { size = T.tabs.font.size, color = T.tabs.selected, bg = T.tabs.plate }
         elseif kind == "hints" then
-            local w = findTagged("WBP_" .. CORE .. "Button_C", "#hint:th.hints:1:1")
+            local w = liveHint("th")
             r.size, r.color = try(function() return fontOf(w.Label) end), try(function() return textCol(w.Label) end)
             r.want = { size = T.hints.font.size, color = T.hints.ink }
         elseif kind == "notice" then
