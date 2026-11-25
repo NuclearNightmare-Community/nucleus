@@ -257,10 +257,14 @@ M.notice = {
 }
 -- Core story 59: a row's custom-value marker (row.lua): a column this wide at the row's left edge, and the dot (an
 -- 8-unit circle, WBP_<Core>Row's Dot showing Icons/T_Dot) in the tab badge's colour #e8b84a.
+-- CGS story 23 (core 0.41.0): a game grid item's dot (ui/game/grid.lua's marker): gridDot units, at the item's top-right
+-- corner gridDotPad units in from its top and right edges, in the same colour (Icons/T_Dot on a core Image).
 M.marker = {
     column = 16,
     dot = 8,
     color = { r = 0.8070, g = 0.4793, b = 0.0685, a = 1 },
+    gridDot = 10,
+    gridDotPad = 4,
 }
 
 -- Mod Manager story 4 (core 0.10.0): the controls. A checkbox shows the game's checkbox textures (falling back to core's

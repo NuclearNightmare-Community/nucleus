@@ -140,7 +140,7 @@ local base = function(o)
     return t
 end
 raises(create(5), P .. ": expected a table", "create(5)")
-raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onSelect, selected, tabs)", "create: an unknown key")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs)", "create: an unknown key")
 raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer), got 'menu'", "create: a host that isn't a game screen")
 raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
 local nine = {}
@@ -153,6 +153,8 @@ raises(create(base({ fallback = "nope" })), P .. ": fallback must be one of the 
 raises(create(base({ selected = "nope" })), P .. ": selected 'nope' is not one of the tabs", "create: selected unknown")
 raises(create(base({ onSelect = 5 })), P .. ": onSelect must be a function, got 5", "create: onSelect not a function")
 raises(create(base({ keys = "yes" })), P .. ": keys must be a boolean or nil, got 'yes'", "create: keys not a boolean")
+raises(create(base({ onReset = 5 })), P .. ": onReset must be a function or nil, got 5", "create: onReset not a function (CGS story 23)")
+raises(create(base({ onReset = true })), P .. ": onReset must be a function or nil, got boolean", "create: onReset true (CGS story 23)")
 -- a container of another class (the screen class loaded: its widget tree template answers)
 TEMPLATE.loaded = true
 TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.ScrollBox_54"] = "ScrollBox"
@@ -183,6 +185,28 @@ do
     GT.handleOf[h] = nil
 end
 
+
+-- CGS story 23: onReset reaches the dependent with the game tab bar's handle and the tab id (the core 55 bar's onReset
+-- is a wrapper; no onReset: none handed over); a removed bar or one recreated without onReset calls nothing.
+do
+    local got = {}
+    local rec = { id = "gtr", handle = { id = "gtr" } }
+    ok(GT._onResetOf(rec) == nil, "onReset: none given, none handed to the core 55 bar")
+    rec.onReset = function(h, tab) got[#got + 1] = { h = h, tab = tab } end
+    local wrap = GT._onResetOf(rec)
+    ok(type(wrap) == "function", "onReset: a wrapper handed to the core 55 bar")
+    wrap({ id = "the core 55 bar's handle" }, "enemies")
+    ok(#got == 1 and got[1].h == rec.handle and got[1].tab == "enemies", "onReset: the dependent gets the game tab bar's handle and the tab id")
+    rec.onReset = function(h, tab) got[#got + 1] = { h = h, tab = tab, second = true } end
+    wrap({}, "survival")
+    ok(#got == 2 and got[2].second and got[2].tab == "survival", "onReset: a create again with another onReset: the new one runs")
+    local okT, err = pcall(function() rec.onReset = function() error("dependent boom", 0) end wrap({}, "enemies") end)
+    ok(not okT and tostring(err) == "dependent boom", "onReset: a throw goes to tabs.lua's C.callDependent (its one WARN)")
+    rec.onReset = function(h, tab) got[#got + 1] = { h = h, tab = tab } end
+    rec.removed = true
+    wrap({}, "enemies")
+    ok(#got == 2, "onReset: a removed bar calls nothing")
+end
 
 -- CGS story 22: Up and Down Stop on the container's ancestor just below the root widget (the CONFIGURE panel)
 do

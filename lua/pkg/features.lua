@@ -90,6 +90,10 @@ M.HAND = {
     -- lobby sync story 1 (core 0.40.0, Net-3): the host's mod list, new functions of the core.net module (and its
     -- constant net.SCOPE, data the rule skips)
     "net.hostMods", "net.watchHostMods",
+    -- CGS story 23 (core 0.41.0): game.tabs.create{ onReset } (X on the screen opens core 59's confirm; its count is what
+    -- is drawn) and game.grid.create{ marker } with game.grid.setMarker / game.grid.marker (ui.game.tabs and
+    -- ui.game.grid are modules, so by hand)
+    "ui.game.tabs.reset", "ui.game.grid.marker",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -152,6 +156,8 @@ M.UI = {
     -- Custom Game Settings story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (ui.game.grid, a
     -- module, is listed by the rule)
     { "game.grid.create", "game.grid", "create" }, { "game.grid.remove", "game.grid", "remove" },
+    -- CGS story 23 (core 0.41.0): the grid items' custom-value dots
+    { "game.grid.setMarker", "game.grid", "setMarker" }, { "game.grid.marker", "game.grid", "marker" },
     -- core story 55 (core 0.36.0): tab bars, key-hint bars, the last-used device and its test override
     { "tabs.create", "tabs", "create" }, { "tabs.select", "tabs", "select" }, { "tabs.selected", "tabs", "selected" },
     { "tabs.setBadge", "tabs", "setBadge" }, { "tabs.setDisabled", "tabs", "setDisabled" }, { "tabs.setKeys", "tabs", "setKeys" },

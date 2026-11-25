@@ -65,8 +65,15 @@ function Wm:SetWidthOverride(v) self.wo = v end
 function Wm:SetHeightOverride(v) self.ho = v end
 function Wm:ForceLayoutPrepass() end
 function Wm:GetDesiredSize() return { X = self.dw or 0, Y = self.dh or 0 } end
+-- CGS story 23: visibility (a fresh widget reads Visible, 0) and the dot image's brush
+function Wm:SetVisibility(v) self.vis = v end
+function Wm:GetVisibility() return self.vis or 0 end
+function Wm:SetBrushFromTexture(t) self.tex = t end
+function Wm:SetBrushTintColor(c) self.brushTint = c end
+function Wm:SetColorAndOpacity(c) self.color = c end
 
-local CLASSES = { ["/Script/UMG.VerticalBox"] = "VerticalBox", ["/Script/UMG.HorizontalBox"] = "HorizontalBox", ["/Script/UMG.SizeBox"] = "SizeBox" }
+local CLASSES = { ["/Script/UMG.VerticalBox"] = "VerticalBox", ["/Script/UMG.HorizontalBox"] = "HorizontalBox", ["/Script/UMG.SizeBox"] = "SizeBox",
+    ["/Script/UMG.Overlay"] = "Overlay", ["/Script/UMG.Image"] = "Image" }
 function StaticFindObject(path)
     if CLASSES[path] then return { ok = true, clsName = CLASSES[path] } end
     if TEMPLATE[path] then return W(TEMPLATE[path], "t") end
@@ -344,6 +351,156 @@ do
         "missing: one WARN naming the container", warns[#warns])
 end
 
+-- ---------------------------------------------------------------- CGS story 23: the items' dots (marker)
+-- With marker every item sits in a core Overlay (GridMark_) with a 10-unit dot box (GridDot_, top-right, collapsed) over
+-- it; setMarker shows a position's dot (core's T_Dot in the marker colour), the state is drawn at every pass and every
+-- open; nothing is written on a game card; the dots shown on drawn items are the game tab bar's extra count; remove
+-- unwraps the cards; setMarker / marker validate.
+do
+    local A = require("nucleus.ui.assets")
+    local T = require("nucleus.ui.tabs")
+    local theme = require("nucleus.ui.theme")
+    local TEX = { ok = true, name = "T_Dot" }
+    local texOn = true
+    local getOrig = A.get
+    A.get = function(k) if k == "mark:dot" then return texOn and TEX or nil, "uncached" end return getOrig(k) end
+    local sm = screen("/Engine/Transient.CreateServer_C_M")
+    local bm = W("HorizontalBox", BOX)
+    local outer = W("Overlay", "Overlay_738") -- the tab's group entry above the box
+    outer:AddChild(bm)
+    local cm = cards(bm, 10)
+    local tm = { tile("m-leech", sm), tile("m-dog", sm), tile("m-player", sm), tile("m-monster", sm) }
+    local rm = { id = "mgrid", host = HOST, container = BOX, rows = 2, gap = 2, slots = {}, marker = true, marks = {} }
+    rm.handle = setmetatable({}, {})
+    GR.handleOf[rm.handle] = rm
+    GR._recs[rm.id] = rm
+    local res = GR._arrange(rm, sm, bm)
+    ok(res == "built", "marker: built", res)
+    local g = gridOfBox(bm)
+    local function cell(pos)
+        local row = g.kids[pos <= 7 and 1 or 2]
+        return row.kids[pos <= 7 and pos or pos - 7]
+    end
+    local allMarks, dotsOk = true, true
+    for pos = 1, 14 do
+        local c = cell(pos)
+        if not (c and c.cls == "Overlay" and tostring(c.name):find("GridMark_", 1, true)) then allMarks = false end
+        local db = c and c.kids[2]
+        if not (db and db.cls == "SizeBox" and db.wo == theme.marker.gridDot and db.ho == theme.marker.gridDot and db.vis == 1
+            and db.Slot.ha == 3 and db.Slot.va == 1 and db.kids[1] and db.kids[1].cls == "Image" and db.kids[1].vis == 3) then dotsOk = false end
+    end
+    ok(allMarks, "marker: every item of the 2 x 7 in a marker overlay")
+    ok(dotsOk, "marker: each overlay's second child a 10-unit dot box at the top-right, collapsed, its image hit-test invisible")
+    ok(cell(1).kids[1] == cm[1] and cell(10).kids[1] == cm[10], "marker: a card is the overlay's first child (under the dot)")
+    ok(cell(11).kids[1].cls == "SizeBox" and cell(11).kids[1].kids[1] == tm[1].w and cell(11).kids[1].wo == 128,
+        "marker: a tile's frame (the card's size) is the overlay's first child")
+    ok(theme.marker.gridDot == 10, "theme: a grid dot is 10 units")
+    local touched = false
+    for _, c in ipairs(cm) do if c.vis ~= nil or next(c.nav) or c.tex then touched = true end end
+    ok(not touched, "marker: nothing written on a game card (visibility, navigation, brush)")
+    ok(GR._isMark(cell(3)) and not GR._isMark(cm[3]), "isMark: core's overlay, not a card")
+
+    -- setMarker / marker: position 2 (a card) and 11 (the first tile)
+    GR.setMarker(rm.handle, 2, true)
+    GR.setMarker(rm.handle, 11, true)
+    local d2, d11 = cell(2).kids[2], cell(11).kids[2]
+    ok(d2.vis == 3 and d2.kids[1].tex == TEX and d11.vis == 3 and cell(1).kids[2].vis == 1, "setMarker: positions 2 and 11 show their dot, the others not")
+    local col = d2.kids[1].color
+    ok(col and math.abs(col.R - theme.marker.color.r) < 1e-6 and math.abs(col.G - theme.marker.color.g) < 1e-6, "setMarker: the dot in the marker colour")
+    ok(GR.marker(rm.handle, 2) == true and GR.marker(rm.handle, 11) == true and GR.marker(rm.handle, 3) == false, "marker: the state per position")
+    local n2 = GR._countHost(HOST)
+    ok(n2 == 2 and GR._countHost("otherHost") == 0, "count: 2 dots shown on drawn items of createServer", n2)
+    cm[2].vis = 1
+    local n1 = GR._countHost(HOST)
+    ok(n1 == 1, "count: a card the game collapsed doesn't count", n1)
+    cm[2].vis = nil
+    outer.vis = 1
+    ok(GR._countHost(HOST) == 0, "count: the grid in a collapsed ancestor (another tab's, the stash) counts nothing")
+    outer.vis = nil
+    local found = false
+    for _, f in ipairs(T._extraCount) do if f == GR._countHost then found = true end end
+    ok(found, "count: the grid's count is in the tabs' extra counts")
+
+    -- a kept pass (a reopen of the same screen) draws the state again; a dot hidden by hand comes back
+    d2.vis = 1
+    for _ = 1, 3 do res = GR._arrange(rm, sm, bm) end
+    ok(res == "kept" and gridOfBox(bm) == g and cell(2).kids[2].vis == 3, "kept pass: no rebuild, the dots drawn from the state", res)
+    GR.setMarker(rm.handle, 2, false)
+    ok(cell(2).kids[2].vis == 1 and GR.marker(rm.handle, 2) == false and GR._countHost(HOST) == 1, "setMarker false: the dot collapsed")
+    GR.setMarker(rm.handle, 2, true)
+
+    -- the texture not cached (inside a hook): collapsed and waiting; the next draw shows it
+    texOn = false
+    GR.setMarker(rm.handle, 5, true)
+    ok(cell(5).kids[2].vis == 1 and rm.dotWait == true, "texture uncached: the dot waits (collapsed), the UI tick retries")
+    texOn = true
+    GR._applyMarks(rm)
+    ok(cell(5).kids[2].vis == 3 and rm.dotWait == nil, "texture cached: the waiting dot shows")
+    GR.setMarker(rm.handle, 5, false)
+
+    -- a new open (another screen): rebuilt in new overlays, the dots drawn from the state
+    local sm2 = screen("/Engine/Transient.CreateServer_C_M2")
+    local bm2 = W("HorizontalBox", BOX)
+    local cm2 = cards(bm2, 10)
+    res = GR._arrange(rm, sm2, bm2)
+    g = gridOfBox(bm2)
+    ok(res == "built" and cell(2).kids[1] == cm2[2] and cell(2).kids[2].vis == 3 and cell(11).kids[2].vis == 3 and cell(1).kids[2].vis == 1,
+        "new open: the dots of positions 2 and 11 drawn again", res)
+    -- the stash list sees the overlays and the frames in them
+    local list = GR._manager(rm).stash(sm2)
+    ok(type(list) == "table" and #list == 2 + 14 + 4, "manager.stash: the rows, the 14 overlays and the 4 frames", list and #list)
+
+    -- marker off by a create again (dirty): rebuilt without overlays
+    rm.marker, rm.marks, rm.dirty = false, {}, true
+    res = GR._arrange(rm, sm2, bm2)
+    g = gridOfBox(bm2)
+    ok(res == "built" and g.kids[1].kids[1] == cm2[1] and g.kids[2].kids[4].cls == "SizeBox", "marker off: items straight in the rows again", res)
+    rm.marker, rm.dirty = true, true
+    res = GR._arrange(rm, sm2, bm2)
+    g = gridOfBox(bm2)
+    ok(res == "built" and GR._isMark(g.kids[1].kids[1]), "marker on again: wrapped again", res)
+
+    -- remove: the cards back in the box in the game's order, no overlay left
+    G._poll = function() return sm2 end
+    X._gameBox = function() return bm2 end
+    GR.remove(rm.handle)
+    local names = {}
+    for _, c in ipairs(bm2.kids) do names[#names + 1] = c.name end
+    ok(table.concat(names, " ") == "EnemySlot_Button_C_0 EnemySlot_Button_C_1 EnemySlot_Button_C_2 EnemySlot_Button_C_3 EnemySlot_Button_C_4 EnemySlot_Button_C_5 EnemySlot_Button_C_6 EnemySlot_Button_C_7 EnemySlot_Button_C_8 BatSlot_Button1_C_0 Btn_m-leech Btn_m-dog Btn_m-player Btn_m-monster",
+        "remove: the cards unwrapped in the game's order, then the tiles", table.concat(names, " "))
+    ok(GR._countHost(HOST) == 0, "remove: nothing counts any more")
+    G._poll = function() return nil end
+
+    -- setMarker / marker validation
+    local PS, PM = "nucleus.ui.game.grid.setMarker", "nucleus.ui.game.grid.marker"
+    raises(function() GR.setMarker(rm.handle, 1, true) end, PS .. ": game grid 'mgrid' was removed", "setMarker: a removed grid")
+    raises(function() GR.marker(rm.handle, 1) end, PM .. ": game grid 'mgrid' was removed", "marker: a removed grid")
+    local rp = { id = "plain", host = HOST, container = "HB_9", rows = 2, gap = 4, slots = {}, marks = {} }
+    rp.handle = setmetatable({}, {})
+    GR.handleOf[rp.handle] = rp
+    local rk = { id = "marked", host = HOST, container = "HB_8", rows = 2, gap = 4, slots = {}, marks = {}, marker = true }
+    rk.handle = setmetatable({}, {})
+    GR.handleOf[rk.handle] = rk
+    raises(function() GR.setMarker(rp.handle, 1, true) end, PS .. ": game grid 'plain' was created without marker (create it with marker = true)", "setMarker: a grid without marker")
+    raises(function() GR.marker(rp.handle, 1) end, PM .. ": game grid 'plain' was created without marker", "marker: a grid without marker")
+    raises(function() GR.setMarker(rk.handle, 0, true) end, PS .. ": pos must be an integer 1 to 64, got 0", "setMarker: pos 0")
+    raises(function() GR.setMarker(rk.handle, 65, true) end, PS .. ": pos must be an integer 1 to 64, got 65", "setMarker: pos 65")
+    raises(function() GR.setMarker(rk.handle, 1.5, true) end, PS .. ": pos must be an integer 1 to 64, got 1.5", "setMarker: pos 1.5")
+    raises(function() GR.setMarker(rk.handle, "1", true) end, PS .. ": pos must be an integer 1 to 64, got '1'", "setMarker: pos a string")
+    raises(function() GR.setMarker(rk.handle, 1, "yes") end, PS .. ": on must be a boolean, got 'yes'", "setMarker: on not a boolean")
+    raises(function() GR.setMarker(rk.handle, 1) end, PS .. ": expected 3 arguments (handle, pos, on), got 2", "setMarker: 2 arguments")
+    raises(function() GR.setMarker({}, 1, true) end, PS .. ": not a game grid handle", "setMarker({})")
+    raises(function() GR.setMarker(nil, 1, true) end, PS .. ": expected a game grid handle, got nil", "setMarker(nil)")
+    raises(function() GR.marker(rk.handle, 0) end, PM .. ": pos must be an integer 1 to 64, got 0", "marker: pos 0")
+    raises(function() GR.marker(rk.handle) end, PM .. ": expected 2 arguments (handle, pos), got 1", "marker: 1 argument")
+    ok(next(rk.marks) == nil, "setMarker: the refused calls changed nothing")
+    GR.setMarker(rk.handle, 64, true)
+    ok(GR.marker(rk.handle, 64) == true, "setMarker: pos 64 kept with no grid on screen (drawn at the next open)")
+    GR.handleOf[rp.handle], GR.handleOf[rk.handle] = nil, nil
+    for _, el in ipairs(tm) do el.removed = true end
+    A.get = getOrig
+end
+
 -- ---------------------------------------------------------------- create's validation
 local P = "nucleus.ui.game.grid.create"
 local function create(o) return function() return GR.create(o) end end
@@ -352,9 +509,11 @@ local function base(o)
     for k, v in pairs(o or {}) do t[k] = v end
     return t
 end
-raises(create(5), P .. ": expected a table { container, gap, host, id, rows }, got 5", "create(5)")
+raises(create(5), P .. ": expected a table { container, gap, host, id, marker, rows }, got 5", "create(5)")
 raises(function() GR.create(base(), 1) end, P .. ": expected 1 argument (a table), got 2", "create: two arguments")
-raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, gap, host, id, rows)", "create: an unknown key")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, gap, host, id, marker, rows)", "create: an unknown key")
+raises(create(base({ marker = "yes" })), P .. ": marker must be a boolean or nil, got 'yes'", "create: marker not a boolean (CGS story 23)")
+raises(create(base({ marker = 1 })), P .. ": marker must be a boolean or nil, got 1", "create: marker a number (CGS story 23)")
 raises(create(base({ id = 5 })), "nucleus.ui.game.grid.create: id must be a string, got 5", "create: id not a string")
 raises(create(base({ host = "hud" })), P .. ": host must be a game screen (createServer), got 'hud'", "create: host hud")
 raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")

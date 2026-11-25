@@ -324,5 +324,50 @@ do
     C.valid, X._inHook, G._poll = okV, inHook, poll
 end
 
+-- CGS story 23 (core 0.41.0): a game tab bar's count is what is drawn: a marker row whose widget chain is drawn counts,
+-- a row in core's collapsed stash (another tab's) doesn't, and T._extraCount adds the host's grid dots; a window bar
+-- counts as before (no drawn check, no extra).
+do
+    local C = require("nucleus.ui.common")
+    local X = require("nucleus.ui.text")
+    C.bind{ mod = "TestMod", log = { warn = function() end, debug = function() end, info = function() end },
+        ref = function() return 7 end, deref = function(h) return h end, free = function() end, micros = function() return 10 ^ 9 end }
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    local okV = C.valid
+    C.valid = function(o) return type(o) == "table" and o.__alive == true end
+    local function W(vis, parent)
+        return { __alive = true, vis = vis, parent = parent, IsValid = function() return true end,
+            GetVisibility = function(self) return self.vis end, GetParent = function(self) return self.parent end }
+    end
+    local box = W(0, W(3, nil))              -- VerticalBox_202 in the panel, drawn
+    local stash = W(1, W(0, nil))            -- core's collapsed stash on the root canvas
+    local function row(id, parent, host)
+        return { kind = "row", id = id, marker = true, markerOn = true, attached = true, visible = true, removed = false,
+            place = { host = host or "createServer" }, ref = W(0, parent), handle = { id = id }, onReset = function() end }
+    end
+    local shown, stashed = row("r-cold", box), row("r-enemyDamage", stash)
+    C.order[1], C.order[2] = shown, stashed
+    local gbar = { kind = "tabs", id = "tabs", removed = false, place = { host = "createServer" }, gameTabs = {} }
+    local wbar = { kind = "tabs", id = "wtabs", removed = false, place = { host = "createServer" } }
+    ok(T.count(gbar) == 1, "23 TABCOUNT: a game bar counts the drawn row only (the stashed one is another tab's)", T.count(gbar))
+    ok(T.count(wbar) == 2, "23: a bar without gameTabs counts as before (no drawn check)", T.count(wbar))
+    stashed.ref = W(0, box)
+    ok(T.count(gbar) == 2, "23: the row back in the box counts again", T.count(gbar))
+    local hosts = {}
+    T._extraCount[#T._extraCount + 1] = function(host) hosts[#hosts + 1] = host return 3 end
+    local n5 = T.count(gbar)
+    ok(n5 == 5 and hosts[1] == "createServer" and #hosts == 1, "23: a game bar adds T._extraCount's grid dots of its host", n5)
+    local n2 = T.count(wbar)
+    ok(n2 == 2 and #hosts == 1, "23: a window bar asks no extra count", n2)
+    T._extraCount[#T._extraCount] = function() error("boom") end
+    ok(T.count(gbar) == 2, "23: an extra count that throws adds nothing", T.count(gbar))
+    T._extraCount[#T._extraCount] = nil
+    ok(T._drawnWidget(nil) == false and T._drawnWidget(W(2, nil)) == false and T._drawnWidget(W(4, W(3, nil))) == true,
+        "23: drawnWidget: nil, Hidden, a drawn chain")
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    C.valid = okV
+    local _ = X
+end
+
 print(string.format("tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

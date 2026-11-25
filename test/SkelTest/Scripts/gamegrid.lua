@@ -4,7 +4,10 @@
 --                  id on the same container, a replace with the same id, forged handles, and core.has("ui.game.grid").
 --                  The container-class case needs the create-server screen's class loaded (it is with the title
 --                  menu), so it runs at the menu phases only.
--- The live paths (the cards in rows, clicks, pad focus, a reopen) are Custom Game Settings' screen scenario.
+--                  CGS story 23 (core 0.41.0): marker not a boolean, setMarker / marker with a bad pos, on or argument
+--                  count, on a grid made without marker and on a removed grid (each raises and changes nothing), and
+--                  core.has("ui.game.grid.marker").
+-- The live paths (the cards in rows, clicks, pad focus, a reopen, the dots) are Custom Game Settings' screen scenario.
 return function(X)
     local GG = {}
     local case, E, step, CORE = X.case, X.E, X.step, X.CORE
@@ -22,8 +25,10 @@ return function(X)
                 for k, v in pairs(o) do t[k] = v end
                 return function() return UI.game.grid.create(t) end
             end
-            case(P .. "gg-notable", "game.grid.create(5)", f(UI.game.grid.create, 5), E.err(GC .. "expected a table { container, gap, host, id, rows }, got 5"))
-            case(P .. "gg-unknown", "game.grid.create{ cols = 7 }", gg({ cols = 7 }), E.err(GC .. "unknown key 'cols' (valid: container, gap, host, id, rows)"))
+            case(P .. "gg-notable", "game.grid.create(5)", f(UI.game.grid.create, 5), E.err(GC .. "expected a table { container, gap, host, id, marker, rows }, got 5"))
+            case(P .. "gg-unknown", "game.grid.create{ cols = 7 }", gg({ cols = 7 }), E.err(GC .. "unknown key 'cols' (valid: container, gap, host, id, marker, rows)"))
+            case(P .. "gg-marker-str", "game.grid.create{ marker = 'yes' }", gg({ marker = "yes" }), E.err(GC .. "marker must be a boolean or nil, got 'yes'"))
+            case(P .. "gg-marker-num", "game.grid.create{ marker = 1 }", gg({ marker = 1 }), E.err(GC .. "marker must be a boolean or nil, got 1"))
             case(P .. "gg-rows0", "game.grid.create{ rows = 0 }", gg({ rows = 0 }), E.err(GC .. "rows must be an integer 1 to 8, got 0"))
             case(P .. "gg-rows9", "game.grid.create{ rows = 9 }", gg({ rows = 9 }), E.err(GC .. "rows must be an integer 1 to 8, got 9"))
             case(P .. "gg-rowsfrac", "game.grid.create{ rows = 1.5 }", gg({ rows = 1.5 }), E.err(GC .. "rows must be an integer 1 to 8, got 1.5"))
@@ -59,6 +64,56 @@ return function(X)
             case(P .. "gg-remove-nil", "game.grid.remove(nil)", f(UI.game.grid.remove, nil), E.err(LOW .. ".ui.game.grid.remove: expected a game grid handle, got nil"))
             case(P .. "gg-remove-two", "game.grid.remove({}, 1)", f(UI.game.grid.remove, {}, 1), E.err(LOW .. ".ui.game.grid.remove: expected 1 argument (handle), got 2"))
             case(P .. "gg-has", "core.has('ui.game.grid')", function() return core().has("ui.game.grid") end, E.ret("true", function(r) return r[1] == true end))
+            -- CGS story 23: setMarker / marker
+            local SM, MK = LOW .. ".ui.game.grid.setMarker: ", LOW .. ".ui.game.grid.marker: "
+            -- with a marker grid made and removed inside the case: fn(h) runs on it, its error (or "no error") returned
+            local function onGrid(marker, fn)
+                return function()
+                    local h = UI.game.grid.create({ id = "ggm", host = "createServer", container = "ENEMYSLOTBOX", rows = 2, marker = marker })
+                    local ok, err = pcall(fn, h)
+                    local okS, state = pcall(UI.game.grid.marker, h, 1)
+                    UI.game.grid.remove(h)
+                    if ok then return "no error" end
+                    return tostring(err) .. ((marker and okS and state ~= false) and " [state changed]" or "")
+                end
+            end
+            local function raised(text) return E.ret(text, function(r) return tostring(r[1]):find(text, 1, true) ~= nil and not tostring(r[1]):find("[state changed]", 1, true) end) end
+            case(P .. "gg-sm-pos0", "game.grid.setMarker(h, 0, true)", onGrid(true, function(h) UI.game.grid.setMarker(h, 0, true) end),
+                raised(SM .. "pos must be an integer 1 to 64, got 0"))
+            case(P .. "gg-sm-pos65", "game.grid.setMarker(h, 65, true)", onGrid(true, function(h) UI.game.grid.setMarker(h, 65, true) end),
+                raised(SM .. "pos must be an integer 1 to 64, got 65"))
+            case(P .. "gg-sm-posfrac", "game.grid.setMarker(h, 1.5, true)", onGrid(true, function(h) UI.game.grid.setMarker(h, 1.5, true) end),
+                raised(SM .. "pos must be an integer 1 to 64, got 1.5"))
+            case(P .. "gg-sm-on", "game.grid.setMarker(h, 1, 'yes')", onGrid(true, function(h) UI.game.grid.setMarker(h, 1, "yes") end),
+                raised(SM .. "on must be a boolean, got 'yes'"))
+            case(P .. "gg-sm-argc", "game.grid.setMarker(h, 1)", onGrid(true, function(h) UI.game.grid.setMarker(h, 1) end),
+                raised(SM .. "expected 3 arguments (handle, pos, on), got 2"))
+            case(P .. "gg-sm-nomarker", "game.grid.setMarker on a grid made without marker", onGrid(nil, function(h) UI.game.grid.setMarker(h, 1, true) end),
+                raised(SM .. "game grid 'ggm' was created without marker (create it with marker = true)"))
+            case(P .. "gg-mk-nomarker", "game.grid.marker on a grid made without marker", onGrid(nil, function(h) return UI.game.grid.marker(h, 1) end),
+                raised(MK .. "game grid 'ggm' was created without marker"))
+            case(P .. "gg-mk-pos", "game.grid.marker(h, 0)", onGrid(true, function(h) return UI.game.grid.marker(h, 0) end),
+                raised(MK .. "pos must be an integer 1 to 64, got 0"))
+            case(P .. "gg-mk-removed", "game.grid.marker on a removed grid", function()
+                local h = UI.game.grid.create({ id = "ggm", host = "createServer", container = "ENEMYSLOTBOX", rows = 2, marker = true })
+                UI.game.grid.remove(h)
+                return UI.game.grid.marker(h, 1)
+            end, E.err(MK .. "game grid 'ggm' was removed"))
+            case(P .. "gg-sm-removed", "game.grid.setMarker on a removed grid", function()
+                local h = UI.game.grid.create({ id = "ggm", host = "createServer", container = "ENEMYSLOTBOX", rows = 2, marker = true })
+                UI.game.grid.remove(h)
+                return UI.game.grid.setMarker(h, 1, true)
+            end, E.err(SM .. "game grid 'ggm' was removed"))
+            case(P .. "gg-sm-forged", "game.grid.setMarker({}, 1, true)", f(UI.game.grid.setMarker, {}, 1, true), E.err(SM .. "not a game grid handle"))
+            case(P .. "gg-mk-nil", "game.grid.marker(nil, 1)", f(UI.game.grid.marker, nil, 1), E.err(MK .. "expected a game grid handle, got nil"))
+            case(P .. "gg-sm-good", "game.grid.setMarker(h, 3, true); marker(h, 3) [a valid set reads back]", function()
+                local h = UI.game.grid.create({ id = "ggm", host = "createServer", container = "ENEMYSLOTBOX", rows = 2, marker = true })
+                UI.game.grid.setMarker(h, 3, true)
+                local v = UI.game.grid.marker(h, 3)
+                UI.game.grid.remove(h)
+                return v
+            end, E.ret("true", function(r) return r[1] == true end))
+            case(P .. "gg-has-marker", "core.has('ui.game.grid.marker')", function() return core().has("ui.game.grid.marker") end, E.ret("true", function(r) return r[1] == true end))
         end)
     end
     return GG

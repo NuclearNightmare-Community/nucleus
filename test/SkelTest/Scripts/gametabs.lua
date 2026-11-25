@@ -4,6 +4,7 @@
 --                  container, fn.enemyTooltip without a status): shapes that raise and leave nothing made, forged
 --                  handles, and core.has for the four new names. The container-class case needs the create-server
 --                  screen's class loaded (it is with the title menu), so it runs at the menu phases only.
+--                  CGS story 23 (core 0.41.0): onReset that isn't a function, and core.has("ui.game.tabs.reset").
 -- The live paths (the rows moved per tab, the keys, the hint bar on the screen) are Custom Game Settings' screen scenario.
 return function(X)
     local GT = {}
@@ -28,7 +29,9 @@ return function(X)
             local nine = {}
             for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
             case(P .. "gt-notable", "game.tabs.create(5)", f(UI.game.tabs.create, 5), E.err(GC .. "expected a table"))
-            case(P .. "gt-unknown", "game.tabs.create{ tab = 1 }", gt({ tab = 1 }), E.err(GC .. "unknown key 'tab' (valid: container, fallback, groups, host, id, keys, onSelect, selected, tabs)"))
+            case(P .. "gt-unknown", "game.tabs.create{ tab = 1 }", gt({ tab = 1 }), E.err(GC .. "unknown key 'tab' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs)"))
+            case(P .. "gt-onreset-num", "game.tabs.create{ onReset = 5 }", gt({ onReset = 5 }), E.err(GC .. "onReset must be a function or nil, got 5"))
+            case(P .. "gt-onreset-str", "game.tabs.create{ onReset = 'x' }", gt({ onReset = "x" }), E.err(GC .. "onReset must be a function or nil, got 'x'"))
             case(P .. "gt-nine", "game.tabs.create{ 9 tabs }", gt({ tabs = nine, selected = "k1", groups = {} }), E.err(GC .. "tabs has 9 entries, 1 to 8 allowed"))
             case(P .. "gt-dup", "game.tabs.create{ a, a }", gt({ tabs = { { id = "a", label = "A" }, { id = "a", label = "B" } }, selected = "a", groups = {} }),
                 E.err(GC .. "tabs[2].id 'a' is used twice"))
@@ -80,6 +83,7 @@ return function(X)
                 return true
             end, E.ret("true", function(r) return r[1] == true end))
             case(P .. "gt-tip-status-num", "fn.enemyTooltip{ status = 1 }", f(core().fn.enemyTooltip, { status = 1 }), E.err("fn.enemyTooltip: status must be a boolean, got 1"))
+            case(P .. "gt-has-reset", "core.has('ui.game.tabs.reset')", function() return core().has("ui.game.tabs.reset") end, E.ret("true", function(r) return r[1] == true end))
             case(P .. "gt-has", "core.has(ui.game.tabs, ui.game.keys, ui.hints.game, fn.enemyTooltip.optionalStatus)", function()
                 local c = core()
                 return c.has("ui.game.tabs") and c.has("ui.game.keys") and c.has("ui.hints.game") and c.has("fn.enemyTooltip.optionalStatus")

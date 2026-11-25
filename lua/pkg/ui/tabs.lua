@@ -542,8 +542,8 @@ end
 
 -- Core story 60: whether a bar's widget and every panel above it are drawn (Visible, HitTestInvisible or
 -- SelfHitTestInvisible), walking at most 32 parents: a game tab bar in a panel the game hides (CONFIGURE closed) isn't.
-local function drawnChain(el)
-    local w = X._liveWidget(el)
+-- CGS story 23 (core 0.41.0): the walk for any widget (a grid item's), valid during the call.
+local function drawnWidget(w)
     if not w then return false end
     for _ = 1, 32 do
         local okV, v = pcall(function() return w:GetVisibility() end)
@@ -554,7 +554,9 @@ local function drawnChain(el)
     end
     return true
 end
+local function drawnChain(el) return drawnWidget(X._liveWidget(el)) end
 T._drawnChain = drawnChain
+T._drawnWidget = drawnWidget
 
 -- Core story 60: a game tab bar's focus look follows Slate's keyboard focus (its tabs are buttons the game screen's own
 -- navigation reaches): read on the key loop's tick (33 ms).
@@ -793,12 +795,27 @@ function T.resetBar(host)
     return nil
 end
 
+-- CGS story 23 (core 0.41.0): more shown dots on a game screen, besides marker rows: functions fn(host) -> count of
+-- dots shown on drawn widgets of that host (ui/game/grid.lua adds its items' dots). Read only for a game tab bar.
+T._extraCount = {}
+
 -- Core story 59: the custom values of the selected tab: the rows on the bar's host whose dot shows (row.lua).
+-- CGS story 23 (core 0.41.0): on a game tab bar (ui/game/tabs.lua) only what is drawn counts: a row waiting in core's
+-- collapsed stash (another tab's) doesn't, and the shown dots of the host's game grids on drawn items do.
 function T.count(el)
     local host = C.hostOf(el)
+    local game = el.gameTabs ~= nil
     local n = 0
     for _, o in ipairs(C.order) do
-        if o.kind == "row" and o.marker and o.markerOn and not o.removed and C.hostOf(o) == host and RW._dotShown(o) then n = n + 1 end
+        if o.kind == "row" and o.marker and o.markerOn and not o.removed and C.hostOf(o) == host and RW._dotShown(o)
+            and (not game or drawnChain(o)) then n = n + 1 end
+    end
+    if game then
+        for _, fn in ipairs(T._extraCount) do
+            local ok, k = pcall(fn, host)
+            if ok and math.type(k) == "integer" and k > 0 then n = n + k end
+            if not ok then C.warnOnce("tab count extra", "tab bar '%s': counting the grid dots failed: %s", el.id, firstLine(k)) end
+        end
     end
     return n
 end
