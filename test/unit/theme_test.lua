@@ -271,6 +271,35 @@ SHARED["nucleus.ui.theme"] = 7
 ok(C.playerTheme() == nil and C.playerTheme() == nil and warns("the Theme setting") == 1, "setting 7 (not a string): auto, no second WARN")
 SHARED["nucleus.ui.theme"] = nil
 C.windows.W, C.windows.N = nil, nil
+
+-- The accent's ink (continued): a failing accent (#777777: neither ink reaches 4.5:1) is named once in problems, and a
+-- core.ui bound to that theme module logs it as exactly one WARN across two themeOf calls.
+do
+    local path = ROOT .. "/lua/pkg/ui/theme.lua"
+    local f = assert(io.open(path, "rb"))
+    local src = f:read("a")
+    f:close()
+    local n
+    src, n = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#777777")')
+    local T3 = assert(load(src, "=theme-grey"))()
+    local hits = 0
+    for _, p in ipairs(T3.problems) do if p:find("theme nucleus: no ink reaches 4.5:1", 1, true) then hits = hits + 1 end end
+    ok(n == 1 and #T3.problems == 1 and hits == 1, "grey accent: one 'theme nucleus: no ink reaches 4.5:1' problem", table.concat(T3.problems, "; "))
+    local savedTH, savedC = package.loaded["nucleus.ui.theme"], package.loaded["nucleus.ui.common"]
+    package.loaded["nucleus.ui.theme"], package.loaded["nucleus.ui.common"] = T3, nil
+    local C3 = require("nucleus.ui.common")
+    package.loaded["nucleus.ui.theme"], package.loaded["nucleus.ui.common"] = savedTH, savedC
+    local L3 = { lines = {} }
+    for _, lv in ipairs({ "info", "warn", "error", "debug" }) do
+        L3[lv] = function(fmt, ...) L3.lines[#L3.lines + 1] = lv:upper() .. " " .. string.format(fmt, ...) end
+    end
+    C3.bind{ mod = "TestMod", log = L3, ref = function() return 1 end, deref = function() return nil end, free = function() end, micros = function() return 0 end }
+    local el = { kind = "text", style = {}, place = { host = "hud" } }
+    local a, b = C3.themeOf(el), C3.themeOf(el)
+    local w = 0
+    for _, l in ipairs(L3.lines) do if l:find("^WARN ") and l:find("theme nucleus: no ink reaches 4.5:1", 1, true) then w = w + 1 end end
+    ok(C3 ~= C and a == T3.themes.nightmare and b == a and w == 1, "grey accent: themeOf logs it as exactly one WARN across two calls", w)
+end
 ok(C.themeOfWindow(nil) == NM and C.themeOfWindow({ theme = "nucleus" }) == NU and C.themeOfWindow({ theme = "nightmare", forcedTheme = "nucleus" }) == NU,
     "themeOfWindow: the default, its theme, the setting first")
 

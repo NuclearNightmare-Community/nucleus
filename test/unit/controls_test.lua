@@ -547,6 +547,21 @@ do
         "checkbox set(true): the ticked tints and pressed tint")
     CK.set(cb, false)
 end
+-- attempt 2 review: a nucleus checkbox's hover face is the accent, so its ticked icon hovered is the accent's ink
+do
+    local NU = theme.themes.nucleus
+    local Wn = SC.open{ id = "Wnck", theme = "nucleus" }
+    local ln = LS.create{ id = "lstn", place = { screen = Wn, absolute = { anchor = "center", x = 0, y = 0 } }, size = { 700, 500 } }
+    local rn = RS.create{ id = "rown", place = { list = ln } }
+    CK.create{ id = "cbn", place = { row = rn }, checked = true, onChange = T.rec("cbn") }
+    tick()
+    local w, a, k = T.tagged("cbn"), NU.color.accent, NU.color.accentInk
+    ok(w.colors and T.near(w.colors[5], a.r) and T.near(w.colors[6], a.g) and T.near(w.colors[8], a.a),
+        "checkbox nucleus: its hover face is the accent")
+    ok(w.content and T.near(w.content[1], a.r) and T.near(w.content[5], k.r) and T.near(w.content[6], k.g) and T.near(w.content[7], k.b),
+        "checkbox nucleus ticked: the accent, hovered the accent's ink (the tick stays visible on the accent face)")
+    SC.close(Wn)
+end
 local n0 = C.stats.uobjectCalls
 CK.set(cb, false)
 ok(C.stats.uobjectCalls == n0, "checkbox set: the same state again makes no UObject call")
