@@ -54,6 +54,14 @@
 -- NearbyInside (the box itself first, then every box it overlaps or touches within M.INSIDE_GAP: M.insideLinks), and
 -- Box:SetBoxExtent(half extent, true) last, so a pawn already standing there gets the right flags. Not replicated
 -- (stock boxes are level actors; their overlaps run on the host for every pawn).
+-- Core story 54: vehicles and fuel. Snowmobile (BP_Snowmobile_C) and Snowcat (BP_Snowcat_C), one kind per class, each
+-- with Fuel (0..100, the game's scale) and InfiniteFuel; FuelPump (GasPump_Interactable_C, no settings); and the gas can
+-- as Item value 2 (Item_GasCanster_C, its class default Fuel 100). The host spawns a vehicle at the marker's location +
+-- M.VEHICLE_LIFT Z with the marker's yaw only, then overrides BeginPlay's random fuel roll with the game's own silent
+-- reliable multicast (SetFuelLevelMulti on the snowmobile, SetFuel on the snowcat). Vehicles replicate by their class;
+-- nothing is made to replicate. An InfiniteFuel vehicle is kept full from the 1 s loop (part FUEL, host only): one core
+-- weak handle per vehicle in W.fuel, never a UObject; below M.FUEL_KEEP it gets the setter with 100 (a perk's 200 is
+-- left alone); a gone vehicle is dropped and its handle freed. The pump spawns at the marker's full transform.
 local BASE = (...):gsub("%.map%.setup$", "")
 local V = require(BASE .. ".version")
 local REF = require(BASE .. ".ref")
@@ -82,11 +90,16 @@ M.GAME = {
     showcase = { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
     -- core story 52
     inside = { "/Game/Gameplay/FrostbiteSystem/BP_Inside", "BP_Inside_C" },
+    -- core story 54
+    snowmobile = { "/Game/Snowmobile/Blueprints/BP_Snowmobile", "BP_Snowmobile_C" },
+    snowcat = { "/Game/Snowmobile/Blueprints/BP_Snowcat", "BP_Snowcat_C" },
+    pump = { "/Game/Gameplay/gassation/GasPump_Interactable", "GasPump_Interactable_C" },
+    GasCan = { "/Game/Gameplay/Items/Item_GasCanster", "Item_GasCanster_C" },
 }
 M.GAME_ORDER = { "service", "Painkillers", "Flashlight", "manager", "intel", "radio", "generator", "lever", "spawner", "waypoint", "sky",
-    "classified", "door", "showcase", "inside" }
+    "classified", "door", "showcase", "inside", "snowmobile", "snowcat", "pump", "GasCan" }
 -- E_MarkerItem (core's golden layout, add-only): value -> GAME key.
-M.ITEM = { [0] = "Painkillers", [1] = "Flashlight" }
+M.ITEM = { [0] = "Painkillers", [1] = "Flashlight", [2] = "GasCan" }
 -- GameStartService_C's ten start arrays; all ten must be filled.
 M.STARTS = { "BaseCampStarts", "ResearchCenterStarts", "AirportStarts", "SlaughterHouseStarts", "BaseCampStarts2",
     "OilRigStarts", "ShelterStarts", "UndergroundStarts", "MedbayStarts", "DrillingRigStarts" }
@@ -98,6 +111,15 @@ M.LIMIT = { markers = 256, starts = 1024, equipment = 64, area = 128, id = 64, l
 -- Core story 52: Inside boxes this close (uu) or closer are linked through NearbyInside (overlapping, touching, or a
 -- wall up to this thick between them).
 M.INSIDE_GAP = 50
+-- Core story 54: the vehicle kinds. A vehicle spawns this far (uu) above its marker, with the marker's yaw only (as stock
+-- and the bunker map's test place them); setter is the game's reliable multicast that sets Fuel silently.
+M.VEHICLE_LIFT = 100
+M.VEHICLES = {
+    { kind = "Snowmobile", key = "snowmobile", setter = "SetFuelLevelMulti" },
+    { kind = "Snowcat", key = "snowcat", setter = "SetFuel" },
+}
+M.FUEL_MAX = 100 -- the game's scale (gauges map 0..100)
+M.FUEL_KEEP = 99 -- the keeper refills below this (the drain is about 0.42/s while driving)
 -- Position check tolerance: the float round trip of a spawn transform.
 M.EPS = 0.01
 
@@ -512,7 +534,9 @@ local function finish()
     publish(n > 0 and string.format("failed %d %s", n, W.world) or ("done " .. W.world))
 end
 local function newWorld(wp)
-    W = { world = wp, done = {}, deferred = {}, spawned = {}, filled = {}, objects = 0, fails = 0, poss = 0 }
+    -- Core story 54: the previous world's fuel keeper handles are freed (the vehicles are gone with it).
+    for _, e in ipairs(W.fuel or {}) do pcall(REF.free, e.h) end
+    W = { fuel = {}, world = wp, done = {}, deferred = {}, spawned = {}, filled = {}, objects = 0, fails = 0, poss = 0 }
     publish(wp and ("pending " .. wp) or "none")
 end
 local function ok(fmt, ...) W.objects = (W.objects or 0) + 1 log.info("OK " .. fmt, ...) end
@@ -679,7 +703,7 @@ end
 -- section whose 4th element is "loadmap" runs in the LoadMap phase only: the BeginPlay phase skips it without deferring.
 local SECTIONS = {} -- { name, keys, fn [, "loadmap"] }
 local KIND_SECTION = { Item = "items", Intel = "intel", Computer = "computer", Lever = "lever", EnemySpawner = "spawner", EnemyWaypoint = "waypoints", Generator = "generator",
-    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase", Inside = "inside" }
+    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase", Inside = "inside", FuelPump = "pump", Snowmobile = "vehicle", Snowcat = "vehicle" }
 
 SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     local list, over = {}, false
@@ -718,7 +742,7 @@ SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     posCheck(svc, at, r, "GameStartService_C", sm)
 end }
 
-SECTIONS[#SECTIONS + 1] = { "items", { "Painkillers", "Flashlight" }, function(world, cls)
+SECTIONS[#SECTIONS + 1] = { "items", { "Painkillers", "Flashlight", "GasCan" }, function(world, cls)
     for _, m in ipairs(markersOf("Item", W.world)) do
         local raw = try(function() return m.Item end)
         local kind, why = M.itemKind(raw)
@@ -1024,6 +1048,103 @@ SECTIONS[#SECTIONS + 1] = { "inside", { "inside" }, function(world, cls)
     end
 end }
 
+-- A number for a log line (also the sky's and the vehicles').
+local function fmtv(v)
+    if type(v) ~= "number" then return tostring(v) end
+    if v ~= v then return "nan" end -- not the C library's spelling ("-nan(ind)" on Windows)
+    return string.format("%g", v)
+end
+
+-- Core story 54: fuel pumps (GasPump_Interactable_C) at the marker's full transform. The class replicates by its
+-- defaults (DORM_Initial); its refuelling is the game's own native menu (NN_GasPump). Its BeginPlay rolls the pump's own
+-- Fuel (the VM demo-solo run read 33.48 right after the spawn, class default 100), as on stock maps, so the readback
+-- wants a number in 0..M.FUEL_MAX, not 100.
+SECTIONS[#SECTIONS + 1] = { "pump", { "pump" }, function(world, cls)
+    for _, m in ipairs(markersOf("FuelPump", W.world)) do
+        local p, at, r = spawnAt(world, cls.pump, m, M.GAME.pump[2])
+        if p then
+            W.spawned[pathOf(m)] = pathOf(p)
+            local rep = try(function() return p.bReplicates end)
+            local fuel = try(function() return p.Fuel end)
+            local hasComp = alive(try(function() return p.NN_GasPump end))
+            if rep == true and type(fuel) == "number" and fuel >= 0 and fuel <= M.FUEL_MAX and hasComp then
+                ok("WIRE pump %s marker=%s at %s bReplicates=true Fuel=%.2f NN_GasPump=ok", M.GAME.pump[2], fname(m), vec(at), fuel)
+            else
+                fail("WIRE pump %s marker=%s at %s: bReplicates=%s Fuel=%s NN_GasPump=%s (want true, 0..100, a component)", M.GAME.pump[2], fname(m), vec(at),
+                    tostring(rep), fmtv(fuel), hasComp and "ok" or "missing")
+            end
+            posCheck(p, at, r, M.GAME.pump[2], m)
+        end
+    end
+end }
+
+-- Core story 54: a vehicle marker's settings: Fuel (a number in 0..M.FUEL_MAX) and InfiniteFuel (a boolean). Returns
+-- fuel, infinite, or nil, nil and why (pure; unit-tested).
+function M.checkVehicle(fuel, infinite)
+    if type(fuel) ~= "number" or fuel ~= fuel or fuel < 0 or fuel > M.FUEL_MAX then
+        return nil, nil, string.format("Fuel %s isn't a number in 0..%d", quote(fuel == nil and "unreadable" or fmtv(fuel)), M.FUEL_MAX)
+    end
+    if type(infinite) ~= "boolean" then
+        return nil, nil, string.format("InfiniteFuel is %s, not a boolean", quote(infinite == nil and "unreadable" or type(infinite)))
+    end
+    return fuel, infinite
+end
+-- Core story 54: the vehicles. Each kind's class is loaded only when the level has its markers, so a class that doesn't
+-- load fails only its own kind. At BeginPlay a missing class defers the whole section (nothing spawned yet).
+SECTIONS[#SECTIONS + 1] = { "vehicle", {}, function(world, _, phase)
+    local plan = {}
+    for _, v in ipairs(M.VEHICLES) do
+        local ms = markersOf(v.kind, W.world)
+        if #ms > 0 then
+            local c, why = loadClass(v.key, phase ~= "beginplay")
+            if not c and phase == "beginplay" then return "defer" end
+            plan[#plan + 1] = { v = v, ms = ms, cls = c, why = why }
+        end
+    end
+    for _, p in ipairs(plan) do
+        local v, cn = p.v, M.GAME[p.v.key][2]
+        local lower = v.kind:lower()
+        if not p.cls then
+            fail("WIRE vehicle: class %s.%s did not load (%s); no %s spawned", M.GAME[v.key][1], cn, tostring(p.why), v.kind)
+        else
+            for _, m in ipairs(p.ms) do
+                local fuel, infinite, why = M.checkVehicle(try(function() return m.Fuel end), try(function() return m.InfiniteFuel end))
+                local loc = try(function() return xyz(m:K2_GetActorLocation()) end)
+                local yaw = try(function() return m:K2_GetActorRotation().Yaw end)
+                if not fuel then fail("WIRE %s %s: %s; skipped", lower, fname(m), why)
+                elseif not (finiteVec(loc) and finite(yaw)) then fail("WIRE %s %s: transform unreadable; skipped", lower, fname(m))
+                else
+                    local at = { X = loc.X, Y = loc.Y, Z = loc.Z + M.VEHICLE_LIFT }
+                    local a, _, r = spawnAt(world, p.cls, m, cn, { Pitch = 0, Yaw = yaw, Roll = 0 }, at)
+                    if a then
+                        W.spawned[pathOf(m)] = pathOf(a)
+                        posCheck(a, at, r, cn, m) -- right after the spawn, before physics settles it
+                        local okS, errS = pcall(function() a[v.setter](a, fuel) end)
+                        local got = try(function() return a.Fuel end)
+                        local rep = try(function() return a.bReplicates end)
+                        if not okS then
+                            fail("WIRE %s %s marker=%s fuel setter: %s %s; it keeps the game's random fuel %s", lower, cn, fname(m), v.setter, firstLine(errS), fmtv(got))
+                        elseif type(got) ~= "number" or math.abs(got - fuel) > M.EPS or rep ~= true then
+                            fail("WIRE %s %s marker=%s at %s: fuel=%s (want %.2f) bReplicates=%s (want true); the vehicle stays", lower, cn, fname(m), vec(at),
+                                type(got) == "number" and string.format("%.2f", got) or fmtv(got), fuel, tostring(rep))
+                        else
+                            ok("WIRE %s %s marker=%s at %s fuel=%.2f infinite=%s bReplicates=true", lower, cn, fname(m), vec(at), got, tostring(infinite))
+                            if infinite then
+                                local okR, h = pcall(REF.ref, a)
+                                if okR and h ~= nil then
+                                    W.fuel[#W.fuel + 1] = { h = h, cls = cn, setter = v.setter, marker = fname(m), refills = 0 }
+                                else
+                                    fail("FUEL %s marker=%s: no weak handle (%s); InfiniteFuel isn't kept", cn, fname(m), okR and "nil" or firstLine(h))
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+end }
+
 -- Last: its Equipment names the actors spawned from other markers. During BeginPlay it waits (returns "defer") while
 -- a section it depends on is deferred.
 SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, phase)
@@ -1082,11 +1203,6 @@ end }
 
 -- Story 8: the sky (LoadMap phase only). Checked in this order: a live sky already in this world (left alone, whatever
 -- the Sky markers), exactly one Sky marker, a StartHour in 0..24.
-local function fmtv(v)
-    if type(v) ~= "number" then return tostring(v) end
-    if v ~= v then return "nan" end -- not the C library's spelling ("-nan(ind)" on Windows)
-    return string.format("%g", v)
-end
 function M.checkHour(h)
     if type(h) ~= "number" or h ~= h or h == math.huge or h == -math.huge then return false end
     return h >= 0 and h < 24
@@ -1319,9 +1435,38 @@ local function cabinTick()
     end
 end
 
+-- Core story 54, host: the InfiniteFuel keeper. Each vehicle is a weak handle; a gone one is dropped (handle freed, one
+-- WARN line). Below M.FUEL_KEEP it gets its setter with M.FUEL_MAX; above M.FUEL_MAX (a perk's 200) it is left alone.
+-- The first refill of each vehicle is one OK FUEL line, the rest are counted.
+local function fuelTick()
+    for i = #W.fuel, 1, -1 do
+        local e = W.fuel[i]
+        local a = try(function() return REF.deref(e.h) end)
+        if not alive(a) then
+            table.remove(W.fuel, i)
+            pcall(REF.free, e.h)
+            log.warn("FUEL %s marker=%s gone; dropped from the keeper", e.cls, e.marker)
+        else
+            local f = try(function() return a.Fuel end)
+            if type(f) == "number" and f == f and f < M.FUEL_KEEP then
+                local okS, errS = pcall(function() a[e.setter](a, M.FUEL_MAX) end)
+                if not okS then
+                    table.remove(W.fuel, i)
+                    pcall(REF.free, e.h)
+                    fail("FUEL %s marker=%s: %s failed (%s); no longer kept", e.cls, e.marker, e.setter, firstLine(errS))
+                else
+                    e.refills = e.refills + 1
+                    if e.refills == 1 then log.info("OK FUEL kept %s marker=%s %.2f -> %d", e.cls, e.marker, f, M.FUEL_MAX) end
+                end
+            end
+        end
+    end
+end
+
 -- One loop tick: every part under pcall, a fault logged once per part and world.
 local PARTS = {
     { "TRAITOR", function() return W.host end, traitorTick },
+    { "FUEL", function() return W.host end, fuelTick },
     { "AREANAME", function() return not W.host end, areaNameTick },
     { "CABIN", function() return true end, cabinTick },
 }

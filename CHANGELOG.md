@@ -2,6 +2,23 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.42.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For map makers: snowmobiles, snowcats, fuel pumps and gas cans on custom maps.
+
+### Added
+
+- Core story 54: the map marker kinds `BP_Marker_Snowmobile`, `BP_Marker_Snowcat` and `BP_Marker_FuelPump`, appended to the frozen layout (`unreal/map-markers.layout` gains their blocks and `E_MarkerItem` gains `2 NewEnumerator2 "GasCan"`, its `E_MAX` entry moving to 3; every other line is unchanged). Both vehicle kinds have `Fuel` (a real, 0..100, default 100, set on the class default object so the golden layout shows `default="100.000000"`) and `InfiniteFuel` (a boolean). On the host a vehicle spawns at its marker + 100 Z with the marker's yaw only; right after `SpawnActor` (whose BeginPlay rolls a random fuel) the game's silent reliable multicast sets the marker's `Fuel` (`SetFuelLevelMulti` on `BP_Snowmobile_C`, `SetFuel` on `BP_Snowcat_C`), read back as `OK WIRE <kind> <class> marker=<m> at <loc> fuel=<f> infinite=<bool> bReplicates=true` with an `OK POS` against the lifted, yaw-only transform. A bad `Fuel` or `InfiniteFuel` is `FAIL WIRE <kind> <marker>: ...; skipped`; a setter that isn't callable is `FAIL WIRE ... fuel setter: ...` (the vehicle keeps the game's random fuel). An `InfiniteFuel` vehicle is kept full from the 1 s loop (new part `FUEL`, host only, one core weak handle per vehicle): below 99 it gets the setter with 100 (`OK FUEL kept ...` once per vehicle), a perk's 200 is left alone, a gone vehicle is dropped and its handle freed. A fuel pump is `GasPump_Interactable_C` at the marker's full transform (`OK WIRE pump ... bReplicates=true Fuel=<f> NN_GasPump=ok`; its BeginPlay rolls its own fuel, as on stock maps, so any 0..100 passes). Item value 2 is the gas can (`Item_GasCanster_C`, its class default `Fuel` 100). No class is made to replicate.
+  - The `map_setup` unit cases: lift and yaw-only placement, the fuel held after BeginPlay's roll, the pump's full transform, the gas can, the keeper (refills below 99, ignores 99 and 200, a vehicle without InfiniteFuel untouched, a gone one dropped once with its handle freed, a throwing setter, handles freed on a new world), every bad `Fuel` and `InfiniteFuel`, a missing setter, a readback off by 0.5, a missing snowcat or pump class (only that kind fails), the BeginPlay deferral, a client.
+- CoreGen: a marker setting's real class default (`FMarkerVar.DefaultReal`, logged `MARKER ... default <name>=<value>`).
+
+### Changed
+
+- The `ORDER game state BeginPlay` line's section list names `pump` and `vehicle` too (after `inside`, before `generator`); the preload loads 19 game classes.
+- `build.ps1`'s blueprint step expects 20 map files (19 markers and `E_MarkerItem`).
+
 ## [Unreleased] - 0.41.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

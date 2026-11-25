@@ -106,6 +106,10 @@ local GAMECLASSES = {
     { "/Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice", "DoorOffice_C" },
     { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
     { "/Game/Gameplay/FrostbiteSystem/BP_Inside", "BP_Inside_C" },
+    { "/Game/Snowmobile/Blueprints/BP_Snowmobile", "BP_Snowmobile_C" },
+    { "/Game/Snowmobile/Blueprints/BP_Snowcat", "BP_Snowcat_C" },
+    { "/Game/Gameplay/gassation/GasPump_Interactable", "GasPump_Interactable_C" },
+    { "/Game/Gameplay/Items/Item_GasCanster", "Item_GasCanster_C" },
 }
 local unloadable = {}  -- class name -> true: GetAsset fails
 local getAssets = 0
@@ -124,7 +128,7 @@ local function dropClass(name) local full = SHORT[name] if full and objects[full
 newObj("/Game/Mods/Nucleus/Map/BP_Marker_Start.BP_Marker_Start_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 newObj("/Game/FirstPerson/Blueprints/BP_FirstPersonGameState.BP_FirstPersonGameState_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 for _, k in ipairs({ "Start", "Item", "Intel", "Computer", "Generator", "Lever", "EnemySpawner", "EnemyWaypoint", "Landing", "Map", "Location", "Sky",
-    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside" }) do
+    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside", "Snowmobile", "Snowcat", "FuelPump" }) do
     defClass("/Game/Mods/Nucleus/Map/BP_Marker_" .. k, "BP_Marker_" .. k .. "_C")
 end
 defClass("/Script/Engine.PlayerStart", "PlayerStart")
@@ -153,6 +157,12 @@ local spawnRefuse = nil
 local SKY = { calls = 0, throwWrite = false, readOffset = 0, failSpawn = false, groundDz = 0, groundDx = 0 }
 -- core story 52: the Inside boxes' writes in order, SetReplicates calls on them, a SetBoxExtent that throws
 local INSIDE = { events = {}, setReplicates = 0, throwExtent = false }
+-- core story 54: the vehicles' fakes. BeginPlay's random fuel roll runs inside SpawnActor (roll: snowmobile 37.5, snowcat
+-- 63.25); the setters (SetFuelLevelMulti, SetFuel) are absent with noSetter, throw with throwSetter, and leave Fuel off
+-- by readOffset; calls counts every setter call (keeper ones included); setReplicates counts SetReplicates on any of
+-- the four classes.
+local VEH = { roll = { BP_Snowmobile_C = 37.5, BP_Snowcat_C = 63.25 }, noSetter = false, throwSetter = false, readOffset = 0, calls = {}, setReplicates = 0 }
+local VEH_SETTER = { BP_Snowmobile_C = "SetFuelLevelMulti", BP_Snowcat_C = "SetFuel" }
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
     IsStandalone = function() return NET.standalone end,
@@ -182,6 +192,27 @@ local function newWorld(path)
         -- the lever, the classified lever and the showcase helicopter don't replicate as spawned (V8.2.3 class defaults)
         a.bReplicates = name ~= "Lever_Actor_C" and name ~= "Lever_Classified_C" and name ~= "Helicopter_BP_Showcase_Landing_C"
         if name == "DoorOffice_C" then a["Locked?"] = false end
+        -- core story 54: vehicles replicate by their class and roll their fuel at BeginPlay; the pump and the gas can
+        -- keep their class default Fuel 100, and the pump has its native NN_GasPump component
+        if VEH_SETTER[name] then
+            a.Fuel = VEH.roll[name]
+            a.Destroyed = false
+            a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
+            local an = a.__meta.GetFName():ToString()
+            if not VEH.noSetter then
+                a[VEH_SETTER[name]] = function(self, v)
+                    VEH.calls[#VEH.calls + 1] = an .. " " .. VEH_SETTER[name] .. " " .. tostring(v)
+                    if VEH.throwSetter then error(VEH_SETTER[name] .. " refused (test)", 0) end
+                    self.Fuel = v + VEH.readOffset
+                end
+            end
+        end
+        if name == "GasPump_Interactable_C" then
+            a.Fuel = VEH.pumpFuel or 100 -- BeginPlay rolls the pump's own fuel (the VM run read 33.48)
+            a.NN_GasPump = newObj(a.__meta.__path .. ".NN_GasPump", "/Script/NuclearNightmare.NNGasPumpComponent")
+            a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
+        end
+        if name == "Item_GasCanster_C" then a.Fuel = 100 end
         -- core story 52: BP_Inside_C doesn't replicate (level actors); its Box (default extent 32) and the order of the
         -- writes the setup makes (INSIDE.events: "noheater|nearby|extent <actor>")
         if name == "BP_Inside_C" then
@@ -362,7 +393,8 @@ end
 -- ---------------------------------------------------------------- pure checks
 ok(MS.itemKind(0) == "Painkillers" and MS.itemKind(1) == "Flashlight", "item: 0 Painkillers, 1 Flashlight")
 ok(MS.itemKind(1.0) == "Flashlight", "item: a float 1.0 is 1")
-for _, bad in ipairs({ 2, -1, 0.5, 255, "1", true, 0 / 0 }) do ok(MS.itemKind(bad) == nil, "item: refused " .. tostring(bad)) end
+ok(MS.itemKind(2) == "GasCan", "item: 2 GasCan (core story 54)")
+for _, bad in ipairs({ 3, -1, 0.5, 255, "1", true, 0 / 0 }) do ok(MS.itemKind(bad) == nil, "item: refused " .. tostring(bad)) end
 ok(MS.itemKind(nil) == nil, "item: refused nil")
 ok(MS.checkText("Demo North", 128) == true, "text: plain")
 ok(MS.checkText("", 128) == false and MS.checkText("", 128, true) == true, "text: empty only when allowed")
@@ -543,7 +575,7 @@ local intelBefore
 load(w2, s2, { beforeLoadMap = function() intelBefore = count('^OK WIRE intel ') end })
 ok(intelBefore == 0, "deferred: no intel at BeginPlay")
 ok(count("deferred until the map has loaded %(classes not in memory%): intel") == 1, "deferred: logged")
-ok(count("^ORDER .*present=true spawned before it: computer,door,generator,inside,items,lever,service,showcase,spawner,waypoints") == 1, "deferred: ORDER names what was there first")
+ok(count("^ORDER .*present=true spawned before it: computer,door,generator,inside,items,lever,pump,service,showcase,spawner,vehicle,waypoints") == 1, "deferred: ORDER names what was there first")
 ok(count('^OK WIRE intel BP_CM_V4_C ') == 2 and count("^FAIL") == 0, "deferred: intel spawned in the LoadMap post-hook")
 
 -- the generator waits for a deferred kind it lists
@@ -1173,7 +1205,7 @@ do
     unloadable.Ultra_Dynamic_Sky_C = nil
     ok(okL and count("^FAIL WIRE sky: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky%.Ultra_Dynamic_Sky_C did not load") == 1 and count("^FAIL") == 1, "sky class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1, "sky class missing: no sky, the rest wired")
-    ok(count("MAPSETUP preload: 14 of 15 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
+    ok(count("MAPSETUP preload: 18 of 19 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
 end
 
 -- a client and a standalone game: no sky
@@ -1760,7 +1792,7 @@ do
     ok(#INSIDE.events == 12 and lastOther < firstExtent and INSIDE.events[1]:find("^noheater") and INSIDE.events[5]:find("^nearby"), "inside: NoHeater, NearbyInside, then SetBoxExtent", table.concat(INSIDE.events, " | "))
     ok(INSIDE.setReplicates == 0 and heated and heated.bReplicates == false, "inside: not made to replicate")
     ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "inside: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
-    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,service,showcase,spawner,waypoints") == 1, "inside: ORDER lists the inside section", table.concat(lines("^ORDER"), " | "))
+    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,service,showcase,spawner,vehicle,waypoints") == 1, "inside: ORDER lists the inside section", table.concat(lines("^ORDER"), " | "))
     ok(MS.signal() == "done " .. wp, "inside: signal done", MS.signal())
 end
 
@@ -1837,6 +1869,214 @@ do
     local w, s = insideLevel("/Game/Mods/DemoMap/Maps/L_InsideClient.L_InsideClient")
     load(w, s)
     ok(ofClass(w, "BP_Inside_C") == 0 and count("WIRE inside") == 0, "inside client: nothing spawned")
+    NET.server, NET.standalone = true, false
+end
+
+-- ================================================================ core story 54: vehicles, the fuel pump and the gas can
+do
+    local V = MS.checkVehicle
+    ok(V(40, false) == 40 and select(2, V(0, true)) == true and V(100, false) == 100, "vehicle settings: 40, 0 and 100 accepted")
+    for _, c in ipairs({ { 0 / 0, "Fuel nan isn't a number in 0..100" }, { -1, "Fuel -1 isn't a number in 0..100" }, { 100.5, "Fuel 100.5 isn't a number in 0..100" },
+        { "40", "Fuel 40 isn't a number in 0..100" }, { nil, "Fuel unreadable isn't a number in 0..100" } }) do
+        local a, b, why = V(c[1], false)
+        ok(a == nil and b == nil and why == c[2], "vehicle settings: refused " .. tostring(c[1]), why)
+    end
+    local a, _, why = V(50, 1)
+    ok(a == nil and why == "InfiniteFuel is number, not a boolean", "vehicle settings: InfiniteFuel 1 refused", why)
+    a, _, why = V(50, nil)
+    ok(a == nil and why == "InfiniteFuel is unreadable, not a boolean", "vehicle settings: InfiniteFuel unset refused", why)
+end
+-- The kit's demo spots: a snowmobile (Fuel 40, the marker pitched and rolled: the vehicle takes its yaw only), a snowcat
+-- (InfiniteFuel), a pump (pitched: it takes the full rotation) and a gas can (Item 2).
+local function vehicleMarker(w, kind, name, at, r, fields)
+    local m = marker(w, kind, name, at, 0, fields)
+    local rr = r or { Pitch = 0, Yaw = 0, Roll = 0 }
+    m.__meta.K2_GetActorRotation = function() return { Pitch = rr.Pitch, Yaw = rr.Yaw, Roll = rr.Roll } end
+    return m
+end
+local function vehicleLevel(path, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    vehicleMarker(w, "Snowmobile", "DM_Snowmobile", { 3400, 1800, 0 }, { Pitch = 10, Yaw = 30, Roll = 5 }, { Fuel = 40, InfiniteFuel = false })
+    vehicleMarker(w, "Snowcat", "DM_Snowcat", { 3400, -1900, 0 }, { Pitch = 0, Yaw = -90, Roll = 0 }, { Fuel = 100, InfiniteFuel = true })
+    vehicleMarker(w, "FuelPump", "DM_FuelPump", { 3400, 2800, 0 }, { Pitch = 5, Yaw = 15, Roll = 0 })
+    marker(w, "Item", "DM_Item_GasCan", { -1600, -2400, 0 }, 0, { Item = 2 })
+    if opts.extra then opts.extra(w) end
+    return w, s
+end
+local function fuelOf(w, n) local a = spawnedOf(w, n) return a and a.Fuel end
+
+-- the demo: lifted, yaw only, the fuel held after BeginPlay's roll, the pump and the can wired, OK POS for each
+do
+    local wp = "/Game/Mods/DemoMap/Maps/L_Vehicles.L_Vehicles"
+    local w, s = vehicleLevel(wp)
+    spawnedCount, VEH.calls, VEH.setReplicates = 0, {}, 0
+    local refs0 = refs
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "vehicles: no Lua error escapes", errL)
+    ok(count("^FAIL") == 0, "vehicles: no FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count("^OK WIRE snowmobile BP_Snowmobile_C marker=DM_Snowmobile at %(3400,1800,100%) fuel=40%.00 infinite=false bReplicates=true$") == 1, "vehicles: the snowmobile at fuel 40", table.concat(lines("WIRE snow"), " | "))
+    ok(count("^OK WIRE snowcat BP_Snowcat_C marker=DM_Snowcat at %(3400,%-1900,100%) fuel=100%.00 infinite=true bReplicates=true$") == 1, "vehicles: the snowcat at fuel 100, infinite")
+    ok(count("^OK WIRE pump GasPump_Interactable_C marker=DM_FuelPump at %(3400,2800,0%) bReplicates=true Fuel=100%.00 NN_GasPump=ok$") == 1, "vehicles: the pump", table.concat(lines("pump"), " | "))
+    ok(count("^OK WIRE item marker=DM_Item_GasCan Item=2 Item_GasCanster_C at %(%-1600,%-2400,0%) ") == 1, "vehicles: the gas can is Item 2")
+    for _, c in ipairs({ { "BP_Snowmobile_C", "DM_Snowmobile" }, { "BP_Snowcat_C", "DM_Snowcat" }, { "GasPump_Interactable_C", "DM_FuelPump" }, { "Item_GasCanster_C", "DM_Item_GasCan" } }) do
+        ok(count("^OK POS " .. c[1] .. " marker=" .. c[2] .. " distance=0%.000 yaw=0%.000$") == 1, "vehicles: OK POS " .. c[2])
+    end
+    local sm, sc, pump, can = spawnedOf(w, "DM_Snowmobile"), spawnedOf(w, "DM_Snowcat"), spawnedOf(w, "DM_FuelPump"), spawnedOf(w, "DM_Item_GasCan")
+    local sl, sr = sm and sm:K2_GetActorLocation(), sm and sm:K2_GetActorRotation()
+    ok(sl and sl.X == 3400 and sl.Y == 1800 and sl.Z == 100, "vehicles: lifted 100 uu", sl and (sl.X .. "," .. sl.Y .. "," .. sl.Z))
+    ok(sr and sr.Pitch == 0 and sr.Yaw == 30 and sr.Roll == 0, "vehicles: the marker's yaw only", sr and (sr.Pitch .. "," .. sr.Yaw .. "," .. sr.Roll))
+    local pr, pl = pump and pump:K2_GetActorRotation(), pump and pump:K2_GetActorLocation()
+    ok(pr and pr.Pitch == 5 and pr.Yaw == 15 and pl.Z == 0, "vehicles: the pump at the marker's full transform")
+    ok(sm and sm.Fuel == 40 and sc and sc.Fuel == 100 and can and can.Fuel == 100, "vehicles: fuel 40 and 100 after BeginPlay's roll; the can keeps 100")
+    ok(#VEH.calls == 2 and VEH.calls[1]:find("SetFuelLevelMulti 40", 1, true) and VEH.calls[2]:find("SetFuel 100", 1, true), "vehicles: each through its own setter, once", table.concat(VEH.calls, " | "))
+    ok(VEH.setReplicates == 0, "vehicles: nothing made to replicate")
+    ok(#MS.state().fuel == 1 and refs == refs0 + 1, "vehicles: one keeper handle (the snowcat)", #MS.state().fuel)
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "vehicles: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,service,showcase,spawner,vehicle,waypoints") == 1, "vehicles: ORDER lists pump and vehicle", table.concat(lines("^ORDER"), " | "))
+    ok(MS.signal() == "done " .. wp, "vehicles: signal done", MS.signal())
+    ok(MS.start(w), "vehicles: the loop starts")
+
+    -- the keeper: nothing while full; below 99 back to 100 (one OK line for the first refill); 99 and 200 left alone;
+    -- the snowmobile (not infinite) never touched
+    logs, VEH.calls = {}, {}
+    tick()
+    ok(#VEH.calls == 0, "keeper: a full tank is left alone")
+    sc.Fuel = 50 tick()
+    ok(sc.Fuel == 100 and count("^OK FUEL kept BP_Snowcat_C marker=DM_Snowcat 50%.00 %-> 100$") == 1, "keeper: 50 -> 100, one OK line", table.concat(logs, " | "))
+    sc.Fuel = 30 tick()
+    ok(sc.Fuel == 100 and count("^OK FUEL") == 1 and #VEH.calls == 2, "keeper: the second refill is silent", #VEH.calls)
+    sc.Fuel = 99 tick()
+    ok(sc.Fuel == 99 and #VEH.calls == 2, "keeper: 99 isn't below the threshold")
+    sc.Fuel = 98.9 tick()
+    ok(sc.Fuel == 100 and #VEH.calls == 3, "keeper: 98.9 is refilled")
+    sc.Fuel = 200 tick()
+    ok(sc.Fuel == 200 and #VEH.calls == 3, "keeper: a perk's 200 is left alone")
+    sm.Fuel = 10 tick()
+    ok(sm.Fuel == 10 and #VEH.calls == 3, "keeper: a vehicle without InfiniteFuel isn't kept")
+    -- the vehicle is destroyed: dropped once, its handle freed
+    local frees0 = frees
+    kill(sc)
+    tick() tick()
+    ok(count("^WARN FUEL BP_Snowcat_C marker=DM_Snowcat gone; dropped from the keeper$") == 1 and frees == frees0 + 1 and #MS.state().fuel == 0, "keeper: a gone vehicle dropped once, handle freed", table.concat(lines("FUEL"), " | "))
+    ok(count("^FAIL") == 0, "keeper: no FAIL line")
+    MS.stop()
+end
+
+-- a keeper setter that throws: one FAIL FUEL line, the vehicle no longer kept; a new world frees the handles left
+do
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehKeep.L_VehKeep")
+    load(w, s)
+    local sc = spawnedOf(w, "DM_Snowcat")
+    logs = {}
+    VEH.throwSetter = true
+    sc.Fuel = 20 tick() tick()
+    VEH.throwSetter = false
+    ok(count("^FAIL FUEL BP_Snowcat_C marker=DM_Snowcat: SetFuel failed %(SetFuel refused %(test%)%); no longer kept$") == 1 and #MS.state().fuel == 0, "keeper: a throwing setter fails once and drops it", table.concat(logs, " | "))
+    local w2, s2 = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehKeep2.L_VehKeep2")
+    load(w2, s2)
+    ok(#MS.state().fuel == 1, "keeper: the next world keeps its own snowcat")
+    local frees0 = frees
+    local w3, s3 = demoLevel("/Game/Mods/DemoMap/Maps/L_VehKeep3.L_VehKeep3")
+    load(w3, s3)
+    ok(frees == frees0 + 1 and #MS.state().fuel == 0, "keeper: a new world frees the previous world's handles", frees - frees0)
+end
+
+-- bad settings: that marker skipped, the others (and the rest of the level) wired
+for i, c in ipairs({
+    { "Fuel NaN", "Snowmobile", { Fuel = 0 / 0, InfiniteFuel = false }, "^FAIL WIRE snowmobile DM_VehBad: Fuel nan isn't a number in 0%.%.100; skipped$" },
+    { "Fuel below 0", "Snowmobile", { Fuel = -5, InfiniteFuel = false }, "^FAIL WIRE snowmobile DM_VehBad: Fuel %-5 isn't a number in 0%.%.100; skipped$" },
+    { "Fuel over 100", "Snowcat", { Fuel = 150, InfiniteFuel = false }, "^FAIL WIRE snowcat DM_VehBad: Fuel 150 isn't a number in 0%.%.100; skipped$" },
+    { "Fuel a string", "Snowcat", { Fuel = "full", InfiniteFuel = false }, "^FAIL WIRE snowcat DM_VehBad: Fuel full isn't a number in 0%.%.100; skipped$" },
+    { "InfiniteFuel a number", "Snowmobile", { Fuel = 50, InfiniteFuel = 1 }, "^FAIL WIRE snowmobile DM_VehBad: InfiniteFuel is number, not a boolean; skipped$" },
+    { "InfiniteFuel unset", "Snowcat", { Fuel = 50 }, "^FAIL WIRE snowcat DM_VehBad: InfiniteFuel is unreadable, not a boolean; skipped$" },
+}) do
+    local wp = "/Game/Mods/DemoMap/Maps/L_VehBad" .. i .. ".L_VehBad" .. i
+    local w, s = vehicleLevel(wp, { extra = function(lw) vehicleMarker(lw, c[2], "DM_VehBad", { 0, 5000, 0 }, nil, c[3]) end })
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "vehicle " .. c[1] .. ": no Lua error escapes", errL)
+    ok(count(c[4]) == 1 and count("^FAIL") == 1, "vehicle " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(spawnedOf(w, "DM_VehBad") == nil and count("^OK WIRE snowmobile ") == 1 and count("^OK WIRE snowcat ") == 1 and count("^OK WIRE pump ") == 1, "vehicle " .. c[1] .. ": skipped, the others wired")
+    restWired("vehicle " .. c[1])
+    ok(MS.signal() == "failed 1 " .. wp, "vehicle " .. c[1] .. ": signal failed 1", MS.signal())
+end
+
+-- the pump's own fuel as BeginPlay rolled it (0..100) is fine; one that isn't a number in 0..100 fails its WIRE line
+for _, c in ipairs({ { 33.4819, true }, { 0 / 0, false }, { 150, false } }) do
+    VEH.pumpFuel = c[1]
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_PumpFuel" .. tostring(c[2]) .. tostring(c[1]):gsub("%W", "") .. ".L_PumpFuel")
+    load(w, s)
+    VEH.pumpFuel = nil
+    if c[2] then ok(count("^OK WIRE pump GasPump_Interactable_C marker=DM_FuelPump at %(3400,2800,0%) bReplicates=true Fuel=33%.48 NN_GasPump=ok$") == 1 and count("^FAIL") == 0, "pump: its rolled fuel 33.48 is fine", table.concat(lines("pump"), " | "))
+    else ok(count("^FAIL WIRE pump GasPump_Interactable_C marker=DM_FuelPump .* %(want true, 0%.%.100, a component%)$") == 1 and count("^OK POS GasPump_Interactable_C ") == 1, "pump: fuel " .. tostring(c[1]) .. " fails its WIRE line, still placed", table.concat(lines("pump"), " | ")) end
+end
+
+-- the setter missing: the vehicle stays with the game's random fuel and isn't kept
+do
+    VEH.noSetter = true
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehNoSetter.L_VehNoSetter")
+    local okL, errL = pcall(load, w, s)
+    VEH.noSetter = false
+    ok(okL, "setter missing: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE snowmobile BP_Snowmobile_C marker=DM_Snowmobile fuel setter: SetFuelLevelMulti .*; it keeps the game's random fuel 37%.5$") == 1
+        and count("^FAIL WIRE snowcat BP_Snowcat_C marker=DM_Snowcat fuel setter: SetFuel .*; it keeps the game's random fuel 63%.25$") == 1 and count("^FAIL") == 2,
+        "setter missing: one FAIL line per vehicle", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "BP_Snowmobile_C") == 1 and ofClass(w, "BP_Snowcat_C") == 1 and fuelOf(w, "DM_Snowcat") == 63.25 and #MS.state().fuel == 0, "setter missing: the vehicles stay, none kept")
+    ok(count("^OK POS BP_Snowmobile_C ") == 1 and count("^OK WIRE pump ") == 1, "setter missing: still placed, the pump wired")
+end
+-- a readback off by more than 0.01: FAIL WIRE, the vehicle stays
+do
+    VEH.readOffset = 0.5
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehReadback.L_VehReadback")
+    load(w, s)
+    VEH.readOffset = 0
+    ok(count("^FAIL WIRE snowmobile BP_Snowmobile_C marker=DM_Snowmobile at %(3400,1800,100%): fuel=40%.50 %(want 40%.00%) bReplicates=true %(want true%); the vehicle stays$") == 1
+        and count("^FAIL") == 2 and ofClass(w, "BP_Snowmobile_C") == 1 and #MS.state().fuel == 0, "readback off: FAIL WIRE, the vehicle stays", table.concat(lines("^FAIL"), " | "))
+end
+
+-- a class missing for good: only that kind fails
+do
+    dropClass("BP_Snowcat_C") unloadable.BP_Snowcat_C = true
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehClass.L_VehClass")
+    local okL, errL = pcall(load, w, s)
+    unloadable.BP_Snowcat_C = nil
+    ok(okL, "snowcat class missing: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE vehicle: class /Game/Snowmobile/Blueprints/BP_Snowcat%.BP_Snowcat_C did not load %(not found%); no Snowcat spawned$") == 1 and count("^FAIL") == 1,
+        "snowcat class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "BP_Snowcat_C") == 0 and count("^OK WIRE snowmobile ") == 1 and count("^OK WIRE pump ") == 1 and count("^OK WIRE item marker=DM_Item_GasCan ") == 1, "snowcat class missing: the others wired")
+    restWired("snowcat class missing")
+end
+do
+    dropClass("GasPump_Interactable_C") unloadable.GasPump_Interactable_C = true
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_PumpClass.L_PumpClass")
+    local okL, errL = pcall(load, w, s)
+    unloadable.GasPump_Interactable_C = nil
+    ok(okL, "pump class missing: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE pump: class /Game/Gameplay/gassation/GasPump_Interactable%.GasPump_Interactable_C did not load %(not found%); nothing of it spawned$") == 1 and count("^FAIL") == 1,
+        "pump class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count("^OK WIRE snowmobile ") == 1 and count("^OK WIRE snowcat ") == 1, "pump class missing: the vehicles wired")
+end
+-- not in memory at BeginPlay: deferred, wired after the map load
+do
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehDefer.L_VehDefer")
+    MS.preload() -- the pump's class again (the case above left it unloaded)
+    dropClass("BP_Snowmobile_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("^OK WIRE snow") end })
+    ok(before == 0 and count("deferred until the map has loaded %(classes not in memory%): vehicle") == 1, "vehicle deferred: waits at BeginPlay", table.concat(lines("MAPSETUP"), " | "))
+    ok(count("^FAIL") == 0 and count("^OK WIRE snowmobile ") == 1 and count("^OK WIRE snowcat ") == 1, "vehicle deferred: wired after the map load", table.concat(lines("^FAIL"), " | "))
+end
+-- a client spawns nothing and keeps nothing
+do
+    NET.server, NET.standalone = false, false
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehClient.L_VehClient")
+    VEH.calls = {}
+    load(w, s)
+    MS.start(w)
+    tick(3)
+    ok(ofClass(w, "BP_Snowmobile_C") == 0 and ofClass(w, "BP_Snowcat_C") == 0 and ofClass(w, "GasPump_Interactable_C") == 0 and count("WIRE snow") == 0, "vehicle client: nothing spawned")
+    ok(#VEH.calls == 0 and #MS.state().fuel == 0 and count("FUEL") == 0, "vehicle client: no keeper")
+    MS.stop()
     NET.server, NET.standalone = true, false
 end
 
