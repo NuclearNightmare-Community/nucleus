@@ -136,7 +136,7 @@ local ROWCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusRow.WBP_NucleusRow_C")
 local SCREENCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusScreen.WBP_NucleusScreen_C")
 F.assets = {}
 for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-ExtraBold_Font", "/Game/Fonts/Remaster/AlumniSans-SemiBold_Font.AlumniSans-SemiBold_Font",
-    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Engine/EngineFonts/Roboto.Roboto",
+    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font", "/Engine/EngineFonts/Roboto.Roboto",
     "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip.M_NN_WornStrip", "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection.M_NN_CinematicSelection" }) do
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
@@ -171,6 +171,8 @@ local function newButtonW()
     function w:SetRenderOpacity(o) self.opacity = o end
     function w:SetColors(...) self.colors = { ... } end
     function w:SetMaterials(n, h, ...) self.mats = { n, h, ... } end
+    function w:SetFaceTints(...) self.faceTints = { ... } end
+    function w:SetPressedColor(...) self.pressedColor = { ... } end
     function w:SetLabelLook(f, ...) self.labelLook = { f, ... } end
     -- core story 27: the inner Button takes keyboard focus; the widget shows its focus look
     w.Btn = obj({ __class = "Button" }, w.__path .. ".WidgetTree.Btn")
@@ -476,7 +478,7 @@ ok(ent.styleSet == STYLE_SECONDARY and ent.unhovered == 1, "style through the un
 ok(ent.ButtonText.ColorAndOpacity.SpecifiedColor.R == 0.82, "text colour: OPTIONS's copied over the white the unhover left")
 ok(ent["Button Text"].s == "MANAGE MODS", "label: en")
 ok(m1.page.children[1] and m1.page.children[1].text == "corner" and X.isShown(mtext), "first menu: the corner text attached in page 0")
-ok(m1.page.children[1].font and m1.page.children[1].font.__asset == "AlumniSans-Regular_Font" and m1.page.children[1].color[5] == 0, "game look: menu text in AlumniSans, no shadow")
+ok(m1.page.children[1].font and m1.page.children[1].font.__asset == "AlumniSans-Medium_Font" and m1.page.children[1].color[5] == 0, "game look (nightmare): menu text in AlumniSans Medium (the game's body), no shadow")
 ok(M.isOpen(), "menu.isOpen")
 
 -- a Construct fires (no hook: nothing; the generic hook body: nothing of the entry's or the text's), then the poll
@@ -709,8 +711,9 @@ raises(function() X.create{ id = "t3", place = { screen = 5, corner = "top-left"
 raises(function() X.create{ id = "t3", place = { host = "screen", corner = "top-left" } } end, PL .. "host 'screen' needs screen = <window handle>", "host screen without a window")
 raises(function() X.create{ id = "t3", place = { host = "moon", corner = "top-left" } } end, PL .. "unknown host 'moon' (valid: createServer, hud, journal, menu, screen)", "unknown host")
 raises(function() X.create{ id = "t3", style = { look = "shiny" } } end, "nucleus.ui.text: unknown look 'shiny' (valid: game, plain)", "unknown look")
-raises(function() X.create{ id = "t3", style = { look = "game", font = "huge" } } end, "nucleus.ui.text: unknown font 'huge' (valid: title, heading, body, small)", "unknown font")
-raises(function() X.create{ id = "t3", style = { look = "plain", font = "title" } } end, "nucleus.ui.text: font needs look = 'game' (got look 'plain')", "font with the plain look")
+raises(function() X.create{ id = "t3", style = { look = "game", font = "huge" } } end, "nucleus.ui.text: unknown font 'huge' (valid: title, heading, body, small, or a role: body, button, caption, eyebrow, keyHint, meta, rowTitle, tab, value, windowTitle)", "unknown font")
+ok(pcall(X.create, { id = "t3", style = { look = "plain", font = "title" } }) and C.els["t3"] ~= nil, "font with the plain look: allowed (UI design system story 1: every theme has the type scale)")
+X.remove(C.els["t3"].handle)
 ok(next(P.elements("menu")) == nil and next(P.elements("screen")) == nil, "elements(menu|screen): none")
 -- panel functions take lists and rows
 ok(pcall(require("nucleus.ui.panel").setVisible, l2, false) and pcall(require("nucleus.ui.panel").isShown, r2), "panel.setVisible / isShown take a list and a row")
@@ -803,14 +806,22 @@ PNm.remove(pb); PNm.remove(pr)
 
 -- ---------------------------------------------------------------- (c) game look back to plain: engine font at 18, plain colours
 local mtw = widgetTagged("mt")
-ok(mtw and mtw.font and mtw.font.__asset == "AlumniSans-Regular_Font", "plain switch: the menu text starts in the game look")
+ok(mtw and mtw.font and mtw.font.__asset == "AlumniSans-Medium_Font", "plain switch: the menu text starts in the game look (nightmare)")
 X.setStyle(mtext, { look = "plain" })
-ok(mtw.font.__asset == "Roboto" and mtw.size == 18 and mtw.color[1] == 1 and mtw.color[4] == 1 and mtw.color[5] == 0.85, "plain switch: text back to Roboto 18, white with its shadow")
+do
+    local nb = C.TH.themes.nucleus.type.body
+    ok(mtw.font.__asset == "AlumniSans-" .. nb.font .. "_Font" and mtw.size == nb.size and mtw.color[1] == nb.color.r and mtw.color[4] == 1 and mtw.color[5] == 0,
+        "plain switch: plain is nucleus: its body role (Alumni Sans Regular 18, #cfd6dc), no shadow")
+end
 local gb = B.create{ id = "gb", label = "G", place = { screen = WT, corner = "bottom-left" }, onClick = function() end }
 local gbw = widgetTagged("gb")
 ok(gbw and gbw.mats ~= nil, "plain switch: the window button starts in the game look")
 X._setStyle(C.handleOf[gb], X.resolveStyle({ look = "plain" }, "button"))
-ok(gbw.labelLook[1].__asset == "Roboto" and gbw.labelLook[2] == 18 and gbw.labelLook[3] == 1 and gbw.labelLook[11] == 0.85 and gbw.colors ~= nil, "plain switch: button label Roboto 18 white with shadow, plain colours")
+do
+    local nr = C.TH.themes.nucleus.type.button
+    ok(gbw.labelLook[1].__asset == "AlumniSans-" .. nr.font .. "_Font" and gbw.labelLook[2] == nr.size and gbw.labelLook[3] == nr.color.r and gbw.labelLook[11] == 0 and gbw.colors ~= nil,
+        "plain switch: plain is nucleus: the button role's label (SemiBold 20, #cfd6dc), no shadow, flat colours")
+end
 SC.close(WT)
 X.setStyle(mtext, nil) -- back to the host default (game) for the asset-missing case below
 
@@ -858,13 +869,13 @@ kill(m9); tick()
 ok(mev[4] and mev[4].e == "lost" and mev[4].m == nil, "watcher: lost with menu nil")
 
 -- ---------------------------------------------------------------- asset missing: plain look, one WARN
-F.missing["/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font"] = true
+F.missing["/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font"] = true
 A._reset()
 local m8 = build(8)
 tick(); tick()
 local tw = m8.page.children[1]
-ok(tw and tw.text == "corner" and tw.font == nil, "asset missing: the text attaches in the plain look")
-ok(countLogs("WARN the game font AlumniSans-Regular_Font (/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font) could not be loaded") == 1, "asset missing: one WARN")
+ok(tw and tw.text == "corner" and tw.font and tw.font.__asset == "Roboto" and tw.size == 22, "asset missing: the text attaches in the engine font at its role's size")
+ok(countLogs("WARN the game font AlumniSans-Medium_Font (/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font) could not be loaded") == 1, "asset missing: one WARN")
 
 -- ---------------------------------------------------------------- story 35: no pop-in (the column hidden until the entry is in)
 local KEY = E._HOLD_KEY

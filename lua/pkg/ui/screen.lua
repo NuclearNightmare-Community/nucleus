@@ -490,10 +490,11 @@ local function refit(rec, prepass)
             end
         end
     end
-    local W, H = SC._hug(items, theme.window.stackGap)
+    local wt = C.themeOfWindow(rec).window -- UI design system story 1
+    local W, H = SC._hug(items, wt.stackGap)
     local cw, ch, clamped = W, H, false
     local vw, vh = viewportOf(w)
-    local pad, margin = theme.window.padding, theme.window.margin
+    local pad, margin = wt.padding, wt.margin
     local hintH = HI.heightOf(rec) -- core story 55: the key-hint bar under Inner
     if rec.size then
         -- Core story 55: a fixed card: Inner from the outer size, never from the content.
@@ -505,7 +506,7 @@ local function refit(rec, prepass)
         end
         if (W > cw + 0.5 or H > ch + 0.5) and not rec.clipWarned then
             rec.clipWarned = true
-            local over = SC._overflowing(items, theme.window.stackGap, cw, ch)
+            local over = SC._overflowing(items, wt.stackGap, cw, ch)
             C.log.warn("window '%s': '%s' reaches past the card's inner box (%.0f x %.0f; the content needs %.0f x %.0f); what lies outside is clipped",
                 rec.id, over and over.id or "?", cw, ch, W, H)
         end
@@ -543,12 +544,11 @@ local function refit(rec, prepass)
 end
 SC._refit = refit
 
--- The card's look: theme.window's colour (the game look's, or the plain one when the game look's assets can't be
--- loaded) and padding.
-local function styleCard(w)
-    local game = A.get("mat:strip") ~= nil
-    local bg = game and theme.window.background.game or theme.window.background.plain
-    local pad = theme.window.padding
+-- The card's look: its window's theme (C.themeOfWindow: the player setting it opened with, its theme, the default):
+-- the panel colour and padding (theme.window).
+local function styleCard(w, rec)
+    local wt = C.themeOfWindow(rec).window
+    local bg, pad = wt.background, wt.padding
     local ok, err = pcall(function()
         local card = w.Card
         C.count(); card:SetBrushColor({ R = bg.r, G = bg.g, B = bg.b, A = bg.a })
@@ -803,7 +803,8 @@ local function newHandle(id)
     })
 end
 
-local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true, size = true, dismiss = true }
+local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true, size = true, dismiss = true,
+    theme = true } -- UI design system story 1
 local SIZE_W, SIZE_H = { 320, 3840 }, { 240, 2160 } -- core story 55: the card's outer size, canvas units
 local ACTION_KEYS = { x = true, y = true, lb = true, rb = true } -- UI-18
 
@@ -868,13 +869,14 @@ function SC.open(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., close = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, id, over, returnTo, size)", pre, C.describe(k)) end
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, id, over, returnTo, size, theme)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "screen.open")
     if opts.close ~= nil and type(opts.close) ~= "boolean" then C.fail("%s: close must be a boolean or nil, got %s", pre, C.describe(opts.close)) end
     local actions = validActions(opts.actions, pre)
     local size = validSize(opts.size, pre) -- core story 55
     local dismiss = validDismiss(opts.dismiss, opts.close, pre)
+    local themeName = opts.theme ~= nil and X._validTheme(opts.theme, pre) or nil -- UI design system story 1
     if actions and (actions.lb or actions.rb) then
         local bar = TABS.keyedAny(C.windowHost(id)) -- shown or hidden (a hidden one shown later would take LB/RB)
         if bar then C.fail("%s: actions.lb and actions.rb can't be used while window '%s' has a keyed tab bar '%s' (tabs.setKeys(h, false) first)", pre, id, bar.id) end
@@ -885,7 +887,8 @@ function SC.open(opts, ...)
     end
     local over = validOver(opts.over, pre) -- core story 46
     checkReturnTo(opts.returnTo, over, pre)
-    return SC._openWindow(id, { close = opts.close, actions = actions, size = size, dismiss = dismiss, over = over, returnTo = opts.returnTo }, pre)
+    return SC._openWindow(id, { close = opts.close, actions = actions, size = size, dismiss = dismiss, over = over, returnTo = opts.returnTo,
+        theme = themeName }, pre)
 end
 
 -- Core story 59: a window's record, made at its first open (or by core's own windows before it).
@@ -932,6 +935,9 @@ function SC._openWindow(id, o, pre)
     rec.close = o.close ~= false
     rec.actions = actions -- UI-18
     rec.size, rec.dismiss, rec.clipWarned = size, dismiss, false -- core story 55 (a fresh open)
+    -- UI design system story 1: its theme (nil: the default) and the player's Theme setting (CAP-8), read now: a change
+    -- applies when a window next opens; an open window keeps its look
+    rec.theme, rec.forcedTheme = o.theme, C.playerTheme()
     if not o.internal then
         local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
         if not okB then C.warnOnce("back button", "window '%s': its BACK button failed: %s", id, tostring(errB):match("^[^\n]*")) end
@@ -942,9 +948,10 @@ function SC._openWindow(id, o, pre)
     if not C.valid(w) then C.fail("%s: creating %s failed", pre, C.SCREEN_SHORT) end
     pcall(function() w:SetTag(C.LOWER .. ":" .. C.modTag .. ":#screen:" .. id) end)
     pcall(function() w:SetIsFocusable(true) end)
-    local bd = theme.backdrop
+    local wth = C.themeOfWindow(rec)
+    local bd = wth.backdrop
     pcall(function() w:SetBackdrop(bd.r, bd.g, bd.b, bd.a) end)
-    styleCard(w)
+    styleCard(w, rec)
     rec.z = nextZ()
     addOpenZ(rec.z)
     w:AddToViewport(rec.z)
@@ -1194,7 +1201,10 @@ function SC._confirm(spec)
         end
     end
     RC.opens = RC.opens + 1
-    return SC._openWindow(RC.id, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true }, C.UI .. ".tabs.reset")
+    -- UI design system story 1: the confirm in the bar's window's theme (a bar on a game screen: none, the default)
+    local barRec = C.windowOfHost(spec.host)
+    return SC._openWindow(RC.id, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true,
+        theme = barRec and barRec.theme or nil }, C.UI .. ".tabs.reset")
 end
 TABS._confirm = function(spec) return SC._confirm(spec) end
 SC._RC = RC

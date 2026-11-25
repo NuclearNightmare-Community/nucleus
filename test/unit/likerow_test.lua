@@ -141,7 +141,7 @@ local ROWCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusRow.WBP_NucleusRow_C")
 local SCREENCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusScreen.WBP_NucleusScreen_C")
 F.assets = {}
 for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-ExtraBold_Font", "/Game/Fonts/Remaster/AlumniSans-SemiBold_Font.AlumniSans-SemiBold_Font",
-    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Engine/EngineFonts/Roboto.Roboto",
+    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font", "/Engine/EngineFonts/Roboto.Roboto",
     "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip.M_NN_WornStrip", "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection.M_NN_CinematicSelection" }) do
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
@@ -176,6 +176,8 @@ local function newButtonW()
     function w:SetRenderOpacity(o) self.opacity = o end
     function w:SetColors(...) self.colors = { ... } end
     function w:SetMaterials(n, h, ...) self.mats = { n, h, ... } end
+    function w:SetFaceTints(...) self.faceTints = { ... } end
+    function w:SetPressedColor(...) self.pressedColor = { ... } end
     function w:SetLabelLook(f, ...) self.labelLook = { f, ... } end
     return w
 end
@@ -457,6 +459,7 @@ function T.newChoiceW()
     w.valueSets = 0
     function w:SetValueText(t) self.value = t; self.valueSets = self.valueSets + 1 end
     function w:SetArrows(p, n, ...) self.arrows = { p, n, ... } end
+    function w:SetArrowTints(...) self.arrowTints = { ... } end
     function w:SetValueLook(f, size, ...) self.look = { f, size, ... } end
     function w:SetRenderOpacity(o) self.opacity = o end
     return w
@@ -1041,8 +1044,8 @@ do
     local p3 = Q.parts(w3)
     ok(p3.n == 3 and p3.label.text == "Not Like" and p3.help.text == "?", "like missing: label and \"?\" present")
     ok(w3.mat == Q.STRIP and w3.Background.Brush == nil, "like missing: core's worn strip (game look), nothing copied")
-    ok(p3.label.Font and p3.label.Font.FontObject == Q.REGULAR and p3.label.Font.Size == 22 and p3.help.Font.FontObject == Q.REGULAR,
-        "like missing: theme body font (Regular 22) on the label and the \"?\"")
+    ok(p3.label.Font and p3.label.Font.FontObject == Q.MEDIUM and p3.label.Font.Size == 22 and p3.help.Font.FontObject == Q.MEDIUM,
+        "like missing: nightmare's body role (Medium 22, the game's body) on the label and the \"?\"")
     ok(p3.label.ColorAndOpacity.SpecifiedColor.R == theme.game.text.r, "like missing: the menu's text colour")
     ok(countLogs("WARN ui createServer: row 'nr.r3' is like 'Overlay_NOPE', which is not a game row on the open screen (no widget of that name is in the open screen); it is drawn in Nucleus's game look") == 1,
         "like missing: one WARN naming it")

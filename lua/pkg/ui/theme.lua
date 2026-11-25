@@ -1,147 +1,93 @@
--- Core's theme (story 8, "Style"): the presets every mod's elements share, so mods using presets look the same and a
--- later setting can restyle them all at once. Values are plain numbers: colours 0..1, padding in canvas units.
--- Explicit colours in a style override the theme. Read-only for callers; core may change the values in a minor version.
+-- Core's themes (UI design system story 1): every look value core.ui draws with, as named token sets, so a window's
+-- theme switches every element's sizes, colours and backgrounds with no per-screen code. Two themes ship:
+--   nightmare  the game's own UI, from the game measurements in the workspace's docs/game-ui-components.md (3.3-3.16
+--              and the gap table); the default for any window or element that names no theme
+--   nucleus    the approved Mod UI Mockups (board DS_Tokens): flat panels, Alumni Sans, one red accent
+-- Every component reads only the resolved theme of its element (common.lua C.themeOf). Values are plain numbers:
+-- sizes in canvas units on a 1080-tall canvas, colours linear { r, g, b, a } (sRGB hex goes through M.srgb, the one
+-- conversion). Read-only for callers: core.ui.theme.get(name) returns a deep copy; nothing registers or changes a
+-- theme at runtime (no theme files in v1).
+--
+-- Each theme has the same keys (theme_test checks it):
+--   name, flat (true: solid colours, no game materials)
+--   font     { ExtraBold, SemiBold, Medium, Regular }: asset paths (package and asset name, AssetRegistryHelpers:GetAsset)
+--   type     roles { windowTitle, eyebrow, tab, rowTitle, value, body, meta, caption, button, keyHint }, each
+--            { font, size, color, case ("upper" | "none"), tracking (Slate letter spacing, 1/1000 em) }; tab and button
+--            also hot (hover / focus) and tab selected
+--   color    { text, strong, hot, dim, placeholder, accent, accentInk, divider, separator, panel, surface, plate,
+--            rowFocus, custom, ok, error, banner = { info, warn, error, paused } = { bg, border, ink } }
+--   space    { xs, s, m, l, xl, xxl }; gap and padding names map to it (gapUnits, padUnits)
+--   focus    { underline, chipPad }; hover, pressed: the hover and pressed looks
+--   and the component tables every module reads (window, tabs, hints, notice, marker, reorder, icons, checkbox,
+--   controls, button faces, the focus chip and band, ...), derived from the tokens above.
+-- Nucleus additions the game doesn't have (the focused-row band, the focus chip, the tab underline, the drag line) keep
+-- their code paths in nightmare but are alpha 0, and its keyboard and pad focus is the game's selection material.
 local M = {}
 
-M.background = {
-    none = { r = 0, g = 0, b = 0, a = 0 },     -- no box (the default: exactly the unstyled widget)
-    dim  = { r = 0, g = 0, b = 0, a = 0.35 },  -- black at 35%
-    dark = { r = 0, g = 0, b = 0, a = 0.70 },  -- black at 70%
+-- ---------------------------------------------------------------- colour helpers
+
+local function lin(c)
+    c = c / 255
+    if c <= 0.04045 then return c / 12.92 end
+    return ((c + 0.055) / 1.055) ^ 2.4
+end
+local function round4(x) return math.floor(x * 10000 + 0.5) / 10000 end
+-- srgb("#rrggbb"[, a]) -> the linear colour { r, g, b, a } (a default 1): ((c/255 + 0.055) / 1.055)^2.4, the one
+-- conversion every mockup hex goes through. Raises on a malformed hex (theme data only, never caller input).
+function M.srgb(hex, a)
+    local r, g, b = tostring(hex):match("^#(%x%x)(%x%x)(%x%x)$")
+    if not r then error("theme.srgb: not a #rrggbb colour: " .. tostring(hex), 2) end
+    return { r = round4(lin(tonumber(r, 16))), g = round4(lin(tonumber(g, 16))), b = round4(lin(tonumber(b, 16))), a = a or 1 }
+end
+local srgb = M.srgb
+local function rgba(r, g, b, a) return { r = r, g = g, b = b, a = a == nil and 1 or a } end -- an already linear colour
+local function copy(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
+local function alpha(c, a) return { r = c.r, g = c.g, b = c.b, a = a } end
+M.WHITE = rgba(1, 1, 1, 1)
+M.INK_DARK = srgb("#101418") -- the dark ink candidate (the panel as drawn in the VM shot of core story 41)
+
+-- WCAG relative luminance of a linear colour, and the contrast ratio of two.
+local function luminance(c) return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b end
+function M.contrast(a, b)
+    local la, lb = luminance(a), luminance(b)
+    if la < lb then la, lb = lb, la end
+    return (la + 0.05) / (lb + 0.05)
+end
+-- ink(accent) -> ink, ratio, ok: whichever of white or #101418 contrasts more with the accent (white on a tie); ok when
+-- the ratio is at least 4.5:1 (when neither reaches it the theme is built anyway and M.problems names it; core.ui logs
+-- one WARN).
+M.MIN_CONTRAST = 4.5
+function M.ink(accent)
+    local w, d = M.contrast(accent, M.WHITE), M.contrast(accent, M.INK_DARK)
+    local ink, ratio = M.WHITE, w
+    if d > w then ink, ratio = M.INK_DARK, d end
+    return copy(ink), ratio, ratio >= M.MIN_CONTRAST
+end
+M.problems = {} -- strings: a theme whose accent ink is under 4.5:1 (core.ui logs each once)
+
+-- ---------------------------------------------------------------- shared data (not look values)
+
+local FONT_DIR = "/Game/Fonts/Remaster/AlumniSans-"
+local function fontPath(face) return { pkg = FONT_DIR .. face .. "_Font", name = "AlumniSans-" .. face .. "_Font" } end
+local FONTS = { ExtraBold = fontPath("ExtraBold"), SemiBold = fontPath("SemiBold"), Medium = fontPath("Medium"),
+    Regular = fontPath("Regular") }
+local MATERIALS = {
+    strip     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip", name = "M_NN_WornStrip" },
+    selection = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection", name = "M_NN_CinematicSelection" },
 }
-M.backgroundNames = { "none", "dim", "dark" }
+M.roleNames = { "body", "button", "caption", "eyebrow", "keyHint", "meta", "rowTitle", "tab", "value", "windowTitle" }
+-- style.font's names before the type scale (story 21), mapped to roles.
+M.fontAlias = { title = "windowTitle", heading = "rowTitle", body = "body", small = "meta" }
+M.textFontNames = { "title", "heading", "body", "small" }
+M.spaceNames = { "xs", "s", "m", "l", "xl", "xxl" }
+-- Gap and padding names on the space scale (story 9's tight 8 / normal 16 / loose 32 and core story 27's compact 4 are
+-- nightmare's s / l / xxl / xs; padding none / tight / normal / loose are 0 / xs / s / m).
+M.gapSpace = { compact = "xs", tight = "s", normal = "l", loose = "xxl" }
+M.padSpace = { none = false, tight = "xs", normal = "s", loose = "m" }
 
-M.padding = { none = 0, tight = 4, normal = 8, loose = 12 }
-M.paddingNames = { "none", "tight", "normal", "loose" }
-
--- Padding when a style has a background but names no padding, so a box never hugs the text.
-M.paddingWithBackground = "normal"
-
--- Story 14: a panel with no style is still a visible box.
-M.panelDefault = { background = "dim", padding = "normal" }
-
--- Story 15: buttons. The background is the button's face (a style's background replaces it); hover and pressed are
--- the theme's, whatever the face. A disabled button keeps its face and is drawn at disabledOpacity.
-M.button        = { r = 0.10, g = 0.10, b = 0.10, a = 0.85 }
-M.buttonHover   = { r = 0.24, g = 0.24, b = 0.24, a = 0.90 }
-M.buttonPressed = { r = 0.04, g = 0.04, b = 0.04, a = 0.95 }
-M.buttonPadding = "tight"
-M.disabledOpacity = 0.45
-
--- Story 21 (Mod Manager story 2): lists, rows and windows.
-M.listDefault = { background = "dim", padding = "normal" } -- an unstyled list is a visible box, like a panel
-M.listInset = 4 -- core story 27: a list's children keep 4 units clear of its right edge (nothing cut at the scrollbar side)
--- Core story 39 (0.15.4, the user's answer 2026-11-18): a row in a list is a little taller, so a 28-unit icon no longer
--- fills it: listRowPadY more padding above and below its content than its style gives, and listRowPadX on each side
--- (the list's scroll area clips at its edge, so the focus chip on a row's first control needs room there too). The
--- focus chip uses that room.
-M.listRowPadY = 4
-M.listRowPadX = 4
-M.backdrop = { r = 0, g = 0, b = 0, a = 0.85 }               -- a window's backdrop over the whole viewport
--- Core story 27 (core 0.12.0): the card a window's content sits on, centred and hugging the content plus padding.
--- Internal: dependents can't set it. background.game in the game look, background.plain when the game look's assets
--- can't be loaded; margin: the least space left between the card and each viewport edge (larger content is clamped).
-M.window = {
-    background = { game = { r = 0.012, g = 0.016, b = 0.020, a = 0.92 }, plain = { r = 0.05, g = 0.05, b = 0.05, a = 0.90 } },
-    padding = 24,
-    margin = 32,
-    stackGap = 16,   -- between two non-empty corner stacks side by side or one above the other (the hug rule)
-}
-
--- Story 21: the game's own look (style.look = "game", the default on the menu and screen hosts), copied from the
--- title screen's Remaster styles (docs/mod-manager-research.md 1.4). The game's assets are referenced by path and
--- loaded at runtime; nothing of the game's is shipped. An asset that fails to load leaves that element in the plain
--- look (one WARN per asset).
-M.game = {
-    fonts = {   -- asset paths: package and asset name (AssetRegistryHelpers:GetAsset)
-        ExtraBold = { pkg = "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font", name = "AlumniSans-ExtraBold_Font" },
-        SemiBold  = { pkg = "/Game/Fonts/Remaster/AlumniSans-SemiBold_Font", name = "AlumniSans-SemiBold_Font" },
-        Regular   = { pkg = "/Game/Fonts/Remaster/AlumniSans-Regular_Font", name = "AlumniSans-Regular_Font" },
-    },
-    materials = {
-        strip     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip", name = "M_NN_WornStrip" },
-        selection = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection", name = "M_NN_CinematicSelection" },
-    },
-    -- text styles: style.font on a game-look text (default body)
-    textFonts = {
-        title   = { font = "ExtraBold", size = 34 },
-        heading = { font = "SemiBold", size = 26 },
-        body    = { font = "Regular", size = 22 },
-        small   = { font = "Regular", size = 18 },
-    },
-    textFontNames = { "title", "heading", "body", "small" },
-    buttonFont = { font = "SemiBold", size = 22 },         -- the menu's secondary buttons (OPTIONS, QUIT)
-    text         = { r = 0.82, g = 0.85, b = 0.84, a = 1 },
-    textHover    = { r = 0.96, g = 0.97, b = 0.94, a = 1 },
-    textDisabled = { r = 0.36, g = 0.41, b = 0.43, a = 0.55 },
-    shadowA = 0,                                           -- the game's texts have no shadow
-    buttonTint = { r = 1, g = 1, b = 1, a = 0.52 },        -- M_NN_WornStrip on a button
-    rowTint = { r = 1, g = 1, b = 1, a = 0.72 },           -- M_NN_WornStrip behind a row
-    -- Core story 30 (0.12.2): the focused row's strong look, a full-row band. On: a dynamic instance of the selection
-    -- material (M_NN_CinematicSelection, whose own fill is near-black) with these fill colours, in focusRowTint.
-    -- false: 0.12.1's look (the selection material itself, in rowTint). The colours are the story's start values,
-    -- chosen for a visible dark red band under light text.
-    focusRowStrong = true,
-    focusRowColors = {                                     -- the material's vector parameters, set on the instance
-        CinematicBaseColor = { r = 0.10, g = 0.012, b = 0.006, a = 1 },
-        CinematicWearColor = { r = 0.16, g = 0.02, b = 0.01, a = 1 },
-    },
-    focusRowTint = { r = 1, g = 1, b = 1, a = 1 },         -- the workspace's docs/game-ui-components.md 3.3: hovered M_NN_CinematicSelection, tint alpha 1.0
-    -- Core story 38 (0.16.0): drag to reorder. accent: the insertion line; carryRowColors: a row picked up with the
-    -- keyboard or gamepad (a third instance of the selection material, hotter than the band, in focusRowTint).
-    accent = { r = 0.96, g = 0.97, b = 0.94, a = 1 },
-    carryRowColors = {
-        CinematicBaseColor = { r = 0.30, g = 0.06, b = 0.02, a = 1 },
-        CinematicWearColor = { r = 0.45, g = 0.10, b = 0.03, a = 1 },
-    },
-    -- Core story 39 (0.15.4): the focus chip. While the keyboard or gamepad owns the focus, the focused control inside a
-    -- row draws its own face (button, checkbox) or background (choice, slider) with a second instance of the selection
-    -- material, its fill clearly brighter than the band (focusChipColors, in focusChipTint), its icon or text in
-    -- focusChipInk (story 41).
-    -- Without an instance (none alive inside core's key and click handling, or creating it failed) the chip is the solid
-    -- focusChipSolid (a brush colour, no asset). An icon-only control's chip reaches focusChipPad units beyond its icon
-    -- (at most half the row's gap and the row's own padding, listRowPadX / listRowPadY included). The colours were
-    -- retuned from the first VM shots (2026-11-18) to a light red; core story 41 (0.15.5) made it light blue, because the
-    -- red was hard to tell from the game's red tick behind a ticked checkbox. Shown only while the input mode is keys
-    -- (focus.lua).
-    -- focusChipColor is the one chip colour: #6dd5ed, linear (the material's vector parameters and Slate brush colours
-    -- are FLinearColor): sRGB c/255 -> ((c/255 + 0.055) / 1.055)^2.4 = 109 -> 0.1529, 213 -> 0.6654, 237 -> 0.8469.
-    -- focusChipColors (base and wear) and focusChipSolid are derived from it below; focusChipInk (the chip's icon, label,
-    -- choice value and slider number) is set with the derived values below.
-    focusChipColor = { r = 0.1529, g = 0.6654, b = 0.8469, a = 1 },
-    focusChipTint = { r = 1, g = 1, b = 1, a = 1 },
-    focusChipPad = 4,
-    buttonPadding = { l = 12, t = 4, r = 12, b = 4 },
-    buttonMinHeight = 44,
-    -- Mod Manager story 4: the controls. A choice's value and arrows and a slider's number box in AlumniSans (the
-    -- Settings menu's body font) in the menu's text colours, on the worn strip; the slider's bar and handle copied from
-    -- the Settings menu's own slider (its widget-tree template, read live), else WBP_<Core>Slider's generated copy of it
-    -- (bar 2 px (0.44, 0.51, 0.52, 0.8), hover (0.7, 0.79, 0.79, 1); handle 8x20 (0.86, 0.92, 0.89, 1), hover (1, 1, 0.97, 1)).
-    controlFont = { font = "Regular", size = 22 },
-    controlTint = { r = 1, g = 1, b = 1, a = 0.52 },       -- M_NN_WornStrip behind a choice and a slider's number box
-    sliderTemplate = { pkg = "/Game/Graphics/MainMenu/SettingsMenu", name = "SettingsMenu_C", sub = "WidgetTree.Slider" },
-    -- Core story 33 (0.15.0): game-style rows. The game's tooltip widget (the create-server screen's "?" tooltips; its
-    -- Description FText is shown, wrapped at 400) and the game's picker (choice widget = "game"); and the look a
-    -- game-style row falls back to when its like row isn't a game row: the worn strip (rowTint), the body font in the
-    -- menu's text colour, these slots (HorizontalBoxSlot padding l, t, r, b; size Fill 1 for the label, Auto otherwise;
-    -- vertical alignment Center).
-    tooltipWidget = { pkg = "/Game/HexTree/Widgets/Elements/W_ToolTip3", name = "W_ToolTip3_C" },
-    -- Core story 48: the game's enemy tooltip panel (the create-world cards' GetToolTipWidget makes one; its labels are
-    -- bindings on its fields Name, Diffculty, Description and Status, read on every paint), made by core.fn for a tip.
-    enemyTooltipWidget = { pkg = "/Game/HexTree/Widgets/Elements/W_ToolTip_EnemySelect", name = "W_ToolTip_EnemySelect_C" },
-    pickerWidget = { pkg = "/Game/Graphics/MainMenu/Components/MultipleSelectBox", name = "MultipleSelectBox_C" },
-    likeFallback = { labelPad = { l = 12, t = 4, r = 12, b = 4 }, helpPad = { l = 8, t = 0, r = 12, b = 0 } },
-}
-
--- Core story 38 (0.16.0): drag to reorder rows in a list. edge: the auto-scroll zone at a list's top and bottom (units);
--- speed: the auto-scroll speed at the edge itself (units per second, proportional to the pointer's depth in the zone);
--- lineH: the insertion line's height; lift: a carried row's render translation to the right; sourceOpacity: a dragged
--- row's opacity while its copy follows the pointer; holdMs: how long A or Enter is held on a row to pick it up (a
--- shorter press is a tap: the control's own action); loopMs: the drag and hold loop's period.
-M.reorder = { edge = 32, speed = 600, lineH = 2, lift = 8, sourceOpacity = 0.4, holdMs = 400, loopMs = 16 }
-
--- Story 24 (core 0.8.0, Mod Manager CAP-2): images and icons. Core's own icons are white on transparent 128x128
--- textures in core's pak (/Game/Mods/<Core>/Icons/T_<Key in CamelCase>), tinted at runtime; key -> asset name.
-M.icons = {
+-- Story 24: images and icons. Core's own icons are white on transparent 128x128 textures in core's pak
+-- (/Game/Mods/<Core>/Icons/T_<Key in CamelCase>), tinted at runtime; key -> asset name.
+local ICONS = {
     gear = "T_Gear", ["checkbox-on"] = "T_CheckboxOn", ["checkbox-off"] = "T_CheckboxOff",
     lock = "T_Lock", warning = "T_Warning", restart = "T_Restart",
     -- Mod Manager story 12 (core 0.21.0): where a mod runs (mod.json scope), and unknown.
@@ -170,59 +116,6 @@ M.gameTextureNames = {
     "/Game/HexTree/Widgets/reset-icon.reset-icon",
     "/Game/HexTree/Textures/T_Question.T_Question",
 }
-M.imageSize = 32                                   -- an image's default size (square), canvas units
-M.iconSize = 24                                    -- a button icon's default size
-M.iconGap = 8                                      -- between a button's icon and its label (core's widget, fixed)
-M.imageTint = { r = 1, g = 1, b = 1, a = 1 }       -- an image's default tint: the texture as it is
-M.dimmed = M.game.textDisabled                     -- dimmed = true: the game's disabled colour
-M.white = { r = 1, g = 1, b = 1, a = 1 }           -- a plain button's label and icon (the generator's)
--- Core story 41 (0.15.5): the focus chip's derived values (theme.game.focusChipColor above). Readers such as Mod
--- Manager's screen driver read focusChipColors.CinematicBaseColor: the table keeps story 39's shape.
-do
-    local g = M.game
-    local function copy(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
-    g.focusChipColors = {                          -- the material's vector parameters, set on the chip instance
-        CinematicBaseColor = copy(g.focusChipColor),
-        CinematicWearColor = copy(g.focusChipColor),
-    }
-    g.focusChipSolid = copy(g.focusChipColor)      -- the chip without an instance (a brush colour)
-    -- the content on the chip (story 41): near-black, sRGB #101418 (the panel as drawn in the VM shot), linear, because
-    -- white read poorly on the light blue in the first VM shot (sp-mm-chip-cfg.png: white gear on #6dd5ed, contrast about
-    -- 1.7:1)
-    g.focusChipInk = { r = 0.0052, g = 0.0070, b = 0.0091, a = 1 }
-    -- Core story 42 (0.17.1): behind a chipped checkbox's icon (WBP_<Core>Button's IconBack), so its transparent inside
-    -- stays as dark as unfocused instead of showing the light chip: the panel as an unfocused checkbox shows it through
-    -- its inside (the card, theme.window's game background, over the row), measured in the VM shot as sRGB #101418,
-    -- linear; opaque. Its own value: a later change to focusChipInk's contrast must not change the checkbox's inside.
-    g.focusChipBack = { r = 0.0052, g = 0.0070, b = 0.0091, a = 1 }
-end
-
--- Core story 55 (the approved mockups, "Shared Nucleus pieces"): a tab bar (tabs.lua). Colours from the mockup's sRGB
--- hex, linear as story 41 converts them ((c/255 + 0.055) / 1.055)^2.4: idle text #9aa3ab; hover or focus: a 2-unit
--- underline #d0443a and text #eaeeed; selected: plate #2c3034 and text #ffffff (focused too: plate and underline); a
--- badge after the label #e8b84a; disabled: text at theme.dimmed, no hover look. The label in the game's button font.
-M.tabs = {
-    idle      = { r = 0.3231, g = 0.3663, b = 0.4072, a = 1 },
-    hot       = { r = 0.8228, g = 0.8550, b = 0.8469, a = 1 },
-    underline = { r = 0.6308, g = 0.0578, b = 0.0423, a = 1 },
-    plate     = { r = 0.0252, g = 0.0296, b = 0.0343, a = 1 },
-    selected  = { r = 1, g = 1, b = 1, a = 1 },
-    badge     = { r = 0.8070, g = 0.4793, b = 0.0685, a = 1 },
-    none      = { r = 0, g = 0, b = 0, a = 0 },
-    font      = { font = "SemiBold", size = 22 },
-    padX = 16, padY = 6, gap = 4, -- the plate's padding around the label; the space between two tabs
-}
--- Core story 55: the key-hint bar (hints.lua), full width at the bottom of a window's card under a 1-unit rule.
--- height: the bar's fixed height (WBP_<Core>Screen's HintBox); gap: the space above it (CoreGen's, fixed); glyph: each
--- glyph's size (at least 18 px at 1080p, XAG 101); itemGap: between two hints. Glyphs are drawn untinted (white).
-M.hints = {
-    height = 40,
-    gap = 8,
-    glyph = 28,
-    itemGap = 16,
-    rule = { r = 1, g = 1, b = 1, a = 0.18 },
-    font = { font = "SemiBold", size = 20 },
-}
 -- Core story 55: the glyphs, a subset of Kenney's Input Prompts 1.5A (CC0, art/glyphs/README.md), in core's pak as
 -- /Game/Mods/<Core>/Glyphs/T_<name>. glyphs[device][key] -> the texture names a hint key shows (lbrb: two; b is
 -- BACK's own: core's nav keys, Escape on the keyboard).
@@ -235,44 +128,328 @@ M.glyphs = {
 M.glyphNames = { "keyboard_arrows", "keyboard_e", "keyboard_enter", "keyboard_escape", "keyboard_q", "keyboard_x", "keyboard_y",
     "xbox_button_a", "xbox_button_b", "xbox_button_x", "xbox_button_y", "xbox_dpad", "xbox_lb", "xbox_rb" }
 M.hintKeys = { "a", "dpad", "lb", "lbrb", "rb", "x", "y" } -- the keys a hint item names (b is BACK's own)
-
--- Core story 59 (core 0.37.0, the approved mockups' States board): the notice bar (notice.lua). A fixed height whatever
--- its content; minWidth: a hugging notice's least width; per level the background and the text and icon tint (sRGB from
--- the mockup, linear as story 41 converts them: info #14283b / #b8d8f3, warn #3b2f14 / #f3dfa8, error #3b1614 /
--- #f3b4aa) and core's icon (24 units, so colour isn't the only signal, XAG 102). padX: the space at both ends; gap:
--- between the icon, the text and the action. The text in the game's button font.
-M.notice = {
-    height = 40,
-    minWidth = 320,
-    icon = 24,
-    padX = 12,
-    gap = 10,
-    font = { font = "SemiBold", size = 20 },
-    levels = {
-        info  = { bg = { r = 0.0070, g = 0.0212, b = 0.0437, a = 1 }, ink = { r = 0.4793, g = 0.6867, b = 0.8963, a = 1 }, icon = "info" },
-        warn  = { bg = { r = 0.0437, g = 0.0284, b = 0.0070, a = 1 }, ink = { r = 0.8963, g = 0.7379, b = 0.3916, a = 1 }, icon = "warning" },
-        error = { bg = { r = 0.0437, g = 0.0080, b = 0.0070, a = 1 }, ink = { r = 0.8963, g = 0.4564, b = 0.4020, a = 1 }, icon = "error" },
-    },
-    levelNames = { "error", "info", "warn" },
-}
--- Core story 59: a row's custom-value marker (row.lua): a column this wide at the row's left edge, and the dot (an
--- 8-unit circle, WBP_<Core>Row's Dot showing Icons/T_Dot) in the tab badge's colour #e8b84a.
--- CGS story 23 (core 0.41.0): a game grid item's dot (ui/game/grid.lua's marker): gridDot units, at the item's top-right
--- corner gridDotPad units in from its top and right edges, in the same colour (Icons/T_Dot on a core Image).
-M.marker = {
-    column = 16,
-    dot = 8,
-    color = { r = 0.8070, g = 0.4793, b = 0.0685, a = 1 },
-    gridDot = 10,
-    gridDotPad = 4,
-}
-
--- Mod Manager story 4 (core 0.10.0): the controls. A checkbox shows the game's checkbox textures (falling back to core's
--- checkbox-on / checkbox-off icons when they can't be loaded), sizes 16-64 (default 28).
+-- Mod Manager story 4 (core 0.10.0): a checkbox shows the game's checkbox textures (falling back to core's
+-- checkbox-on / checkbox-off icons when they can't be loaded).
 M.checkboxOn = { game = "/Game/Graphics/MainMenu/Textures/checkbox_ticked.checkbox_ticked" }
 M.checkboxOff = { game = "/Game/Graphics/MainMenu/Textures/checkbox_unticked.checkbox_unticked" }
-M.checkboxSize = 28
-M.plainControl = { r = 0.10, g = 0.10, b = 0.10, a = 0.85 } -- a plain-look choice's and number box's background (a button's face)
-M.plainControlFont = 18                                      -- the engine font's size in the plain look (the generator's)
+-- Background preset names (story 8) and padding names, in their error-text order.
+M.backgroundNames = { "none", "dim", "dark" }
+M.paddingNames = { "none", "tight", "normal", "loose" }
+M.paddingWithBackground = "normal" -- a style with a background but no padding never hugs its text
+M.buttonPadding = "tight"         -- a plain-face button's padding name
+M.panelDefault = { background = "dim", padding = "normal" } -- story 14: an unstyled panel is a visible box
+M.listDefault = { background = "dim", padding = "normal" }  -- story 21: an unstyled list too
+-- Core story 51 and the others: the game's widgets core reads live (by path at runtime, never shipped).
+local WIDGETS = {
+    sliderTemplate = { pkg = "/Game/Graphics/MainMenu/SettingsMenu", name = "SettingsMenu_C", sub = "WidgetTree.Slider" },
+    tooltipWidget = { pkg = "/Game/HexTree/Widgets/Elements/W_ToolTip3", name = "W_ToolTip3_C" },
+    enemyTooltipWidget = { pkg = "/Game/HexTree/Widgets/Elements/W_ToolTip_EnemySelect", name = "W_ToolTip_EnemySelect_C" },
+    pickerWidget = { pkg = "/Game/Graphics/MainMenu/Components/MultipleSelectBox", name = "MultipleSelectBox_C" },
+}
+
+-- What the CoreGen widgets bake in (CoreGenCommandlet.cpp; story 55 kept the generator's defaults): core.ui sets a
+-- theme's value through the child widget's own engine function only where it differs from these. boxText: the slider's
+-- and the text box's EditableText colour (their Background's content tint draws a theme's colour from it);
+-- focusTint: SetFocusLook's content tint on those; arrowHover / arrowPressed: a choice's arrow brushes (a Button's
+-- background colour multiplies them); choiceMinWidth: the choice's Frame; boxPad / textboxPad: the EditableText's
+-- slot padding; sliderGap: the space before the slider's number box; tabUnderline: WBP_<Core>Tab's underline height.
+M.coreGen = {
+    boxText = rgba(0.82, 0.85, 0.84, 1), focusTint = rgba(1.170732, 1.141176, 1.119048, 1),
+    arrowHover = rgba(1, 1, 1, 0.10), arrowPressed = rgba(1, 1, 1, 0.18),
+    choiceMinWidth = 160, boxPad = { x = 4, y = 2 }, textboxPad = { x = 8, y = 4 }, sliderGap = 8, tabUnderline = 2,
+    sliderBoxW = 112, -- WBP_<Core>Slider's BoxSize before SetBoxWidth
+    tabUnderlineW = 8, -- WBP_<Core>Tab's underline brush width (it fills the tab)
+}
+
+-- ---------------------------------------------------------------- the token sets
+
+-- A role: { font, size, color, case, tracking } (plus hot / selected where the role has them).
+local function role(font, size, color, case, tracking, extra)
+    local r = { font = font, size = size, color = color, case = case or "none", tracking = tracking or 0 }
+    for k, v in pairs(extra or {}) do r[k] = v end
+    return r
+end
+
+-- nightmare: the game's own UI (docs/game-ui-components.md). Game colours are linear already (the exported json).
+local GAME_TEXT, GAME_HOT, GAME_STRONG = rgba(0.82, 0.85, 0.84), rgba(0.96, 0.97, 0.94), rgba(0.91, 0.94, 0.94)
+local GAME_DIM, GAME_CAPTION = rgba(0.36, 0.41, 0.43, 0.55), rgba(0.49, 0.58, 0.61)
+-- nucleus's one accent (the approved mockups): every use derives from it, in both themes (nightmare carries it only in
+-- the focus chip's material colours, which it never draws: Mod Manager's driver reads theme.game.focusChipColors)
+local N_ACCENT = srgb("#d0443a")
+local NIGHTMARE = {
+    name = "nightmare",
+    flat = false,
+    type = {
+        windowTitle = role("ExtraBold", 40, GAME_TEXT, "upper"),                 -- 3.6: screen title ExtraBold 40-44
+        eyebrow     = role("SemiBold", 18, GAME_CAPTION, "upper"),               -- 3.6: captions above titles
+        tab         = role("Regular", 22, GAME_TEXT, "none", 0, { hot = GAME_HOT, selected = GAME_HOT }), -- 3.4 Tab style
+        rowTitle    = role("Medium", 22, GAME_TEXT),                             -- 3.2 / 3.6: row label Medium 22
+        value       = role("Medium", 22, GAME_TEXT),                             -- 3.9: selector value Medium 22
+        body        = role("Medium", 22, GAME_TEXT),                             -- 3.6: body Medium 22
+        meta        = role("Medium", 16, GAME_TEXT),                             -- 3.2: friends status Medium 16
+        caption     = role("SemiBold", 16, GAME_CAPTION, "upper"),               -- 3.6: SemiBold 16-18, dim
+        button      = role("ExtraBold", 22, GAME_TEXT, "none", 0, { hot = GAME_HOT }), -- 3.3: screen buttons ExtraBold 22
+        keyHint     = role("SemiBold", 20, GAME_TEXT),                           -- 3.6: secondary label SemiBold 20
+    },
+    color = {
+        text = GAME_TEXT, strong = GAME_STRONG, hot = GAME_HOT, dim = GAME_DIM, placeholder = GAME_CAPTION,
+        accent = rgba(0.96, 0.97, 0.94, 0), -- no accent: the game's own looks (alpha 0, nothing drawn in it)
+        divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
+        panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card (story 2 draws the worn panel)
+        surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
+        plate = srgb("#2c3034"),                   -- a selected tab (story 2 draws the selection material)
+        rowFocus = rgba(0.10, 0.012, 0.006, 0),    -- the focused-row band: a Nucleus addition, alpha 0
+        custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = rgba(1, 0.083, 0.083), -- 3.2: INVITE's failure red
+        banner = {
+            info  = { bg = srgb("#14283b"), border = srgb("#2f5a85"), ink = srgb("#b8d8f3") },
+            warn  = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
+            error = { bg = srgb("#3b1614"), border = srgb("#8a3b33"), ink = srgb("#f3b4aa") },
+            paused = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
+        },
+    },
+    space = { xs = 4, s = 8, m = 12, l = 16, xl = 22, xxl = 32 },
+    focus = { underline = 2, chipPad = 0 },
+    -- 3.3 / 3.16: hover, pressed, selected and keyboard / pad focus are M_NN_CinematicSelection at 1.0 / 0.82 / 1.0 / 1.0
+    hover = { material = "selection", color = rgba(1, 1, 1, 1.0) },
+    pressed = { material = "selection", color = rgba(1, 1, 1, 0.82) },
+    stripAlpha = 0.72,       -- 3.3: M_NN_WornStrip at 0.72 on screen buttons and rows
+    controlAlpha = 0.52,     -- 3.9 / story 26: the strip behind a choice's value and a number box (story 2: G4)
+    checkboxSize = 22,       -- 3.7: Settings' checkboxes
+    -- 3.7: Settings' six tints (checked / hovered / pressed; unchecked / hovered / pressed)
+    checkboxTints = { on = rgba(0.88, 0.95, 0.93, 1), onHover = rgba(1, 1, 0.97, 1), onPressed = rgba(0.70, 0.78, 0.77, 1),
+        off = rgba(0.55, 0.62, 0.62, 0.8), offHover = rgba(0.88, 0.95, 0.93, 1), offPressed = rgba(0.70, 0.78, 0.77, 1) },
+    buttonPad = { l = 12, t = 4, r = 12, b = 4 }, buttonMinHeight = 44, -- 3.3: 128x44 boxes, padding 12/4
+}
+
+-- nucleus: the approved mockups (board DS_Tokens): game size = mockup px x 1.125, spacing mockup px x 1.5.
+local N_STRONG, N_TEXT, N_DIM = srgb("#eaeeed"), srgb("#cfd6dc"), srgb("#9aa3ab")
+local NUCLEUS = {
+    name = "nucleus",
+    flat = true,
+    type = {
+        windowTitle = role("ExtraBold", 40, N_STRONG, "upper", 28),
+        eyebrow     = role("Regular", 15, srgb("#b9c6d6"), "upper"),
+        tab         = role("SemiBold", 22, N_DIM, "none", 0, { hot = N_STRONG, selected = srgb("#ffffff") }),
+        rowTitle    = role("SemiBold", 22, N_STRONG),
+        value       = role("Medium", 22, srgb("#ffffff")),
+        body        = role("Regular", 18, N_TEXT),
+        meta        = role("Regular", 16, N_DIM),
+        caption     = role("Regular", 15, N_DIM, "upper"),
+        button      = role("SemiBold", 20, N_TEXT, "none", 0, { hot = srgb("#ffffff") }),
+        keyHint     = role("SemiBold", 16, N_TEXT),
+    },
+    color = {
+        text = N_TEXT, strong = N_STRONG, hot = srgb("#ffffff"), dim = N_DIM, placeholder = srgb("#858d95"),
+        accent = N_ACCENT,
+        divider = srgb("#3a3f44"), separator = srgb("#23262a"),
+        panel = srgb("#17191b"), surface = srgb("#1d2023"), plate = srgb("#2c3034"), rowFocus = srgb("#22262a"),
+        custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = srgb("#f08070"),
+        banner = {
+            info  = { bg = srgb("#1d3550"), border = srgb("#2f5a85"), ink = srgb("#cfe2f6") },
+            warn  = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
+            error = { bg = srgb("#3d1a17"), border = srgb("#8a3b33"), ink = srgb("#f6c7c0") },
+            paused = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
+        },
+    },
+    space = { xs = 6, s = 12, m = 18, l = 24, xl = 33, xxl = 48 },
+    focus = { underline = 2, chipPad = 4 },
+    -- the accent covers hover, keyboard and pad focus, selection marks and on states
+    hover = { material = "none", color = "accent" },
+    pressed = { material = "none", color = "accent" },
+    stripAlpha = 0, controlAlpha = 0,
+    checkboxSize = 28,
+    -- on and onHover: "accent" (an on state; build() puts the accent in, so a swap recolours them)
+    checkboxTints = { on = "accent", onHover = "accent", onPressed = rgba(1, 1, 1, 1),
+        off = alpha(N_DIM, 1), offHover = rgba(1, 1, 1, 1), offPressed = rgba(1, 1, 1, 1) },
+    buttonPad = { l = 18, t = 6, r = 18, b = 6 }, buttonMinHeight = 44,
+}
+
+-- build(def) -> a full theme: the tokens plus the component tables, every one derived from the tokens.
+local function build(d)
+    local t = { name = d.name, flat = d.flat, type = d.type, space = d.space, focus = d.focus }
+    local col = d.color
+    t.color = col
+    col.accentInk = (function()
+        local ink, ratio, ok = M.ink(col.accent)
+        if col.accent.a > 0 and not ok then
+            M.problems[#M.problems + 1] = string.format("theme %s: no ink reaches %.1f:1 on its accent (best %.2f:1)", d.name, M.MIN_CONTRAST, ratio)
+        end
+        return ink
+    end)()
+    t.font = FONTS
+    t.fonts = FONTS                 -- assets.lua's name (story 21)
+    t.materials = MATERIALS
+    t.case = {}                     -- role -> "upper" | "none" (readers that only need the case)
+    for k, r in pairs(d.type) do t.case[k] = r.case end
+    local hoverC = d.hover.color == "accent" and col.accent or d.hover.color
+    local pressedC = d.pressed.color == "accent" and col.accent or d.pressed.color
+    t.hover = { material = d.hover.material, color = copy(hoverC) }
+    t.pressed = { material = d.pressed.material, color = copy(pressedC) }
+    local sp = d.space
+    -- story 8's background presets and padding names, on the space scale
+    -- the preset names in the theme's colours: nightmare story 8's 35% and 70% black, nucleus its surface and panel
+    t.background = d.flat and { none = rgba(0, 0, 0, 0), dim = copy(col.surface), dark = copy(col.panel) }
+        or { none = rgba(0, 0, 0, 0), dim = rgba(0, 0, 0, 0.35), dark = rgba(0, 0, 0, 0.70) }
+    t.padding = { none = 0, tight = sp.xs, normal = sp.s, loose = sp.m }
+    t.gap = { compact = sp.xs, tight = sp.s, normal = sp.l, loose = sp.xxl }
+    -- Story 15: a plain (flat) button's face, hover and pressed colours; a disabled one is drawn at disabledOpacity.
+    t.button = d.flat and copy(col.surface) or rgba(0.10, 0.10, 0.10, 0.85)
+    t.buttonHover = d.flat and copy(hoverC) or rgba(0.24, 0.24, 0.24, 0.90)
+    t.buttonPressed = d.flat and copy(pressedC) or rgba(0.04, 0.04, 0.04, 0.95)
+    t.disabledOpacity = 0.45
+    t.listInset = 4                 -- core story 27: a list's children keep clear of its right edge (not a look: room)
+    t.listRowPadY = sp.xs           -- core story 39: a row in a list is a little taller (the focus chip's room)
+    t.listRowPadX = sp.xs
+    t.backdrop = rgba(0, 0, 0, 0.85)
+    -- Core story 27: the card a window's content sits on (margin: the least space to each viewport edge).
+    t.window = { background = copy(col.panel), padding = d.flat and sp.l or 24, margin = 32, stackGap = sp.l }
+    t.dimmed = copy(col.dim)        -- dimmed = true: the theme's disabled colour
+    t.white = copy(M.WHITE)
+    t.imageTint = copy(M.WHITE)     -- an image's default tint: the texture as it is
+    t.imageNoTint = alpha(M.WHITE, 0) -- an image without a texture draws nothing
+    t.imageSize, t.iconSize, t.iconGap = 32, 24, 8
+    t.checkboxSize = d.checkboxSize
+    t.checkboxTints = {}
+    for k, c in pairs(d.checkboxTints) do t.checkboxTints[k] = c == "accent" and copy(col.accent) or copy(c) end
+    -- the game look's (non-flat) and the flat look's control colours
+    local ty = d.type
+    t.textFonts = {}
+    for alias, r in pairs(M.fontAlias) do t.textFonts[alias] = ty[r] end
+    t.textFontNames = M.textFontNames
+    t.text = copy(col.text)
+    t.textHover = copy(col.hot)
+    t.textDisabled = copy(col.dim)
+    t.shadowA = 0                   -- the game's texts and the mockups' have no shadow
+    t.buttonFont = ty.button
+    t.buttonTint = rgba(1, 1, 1, d.stripAlpha)  -- M_NN_WornStrip on a button
+    t.rowTint = rgba(1, 1, 1, d.stripAlpha)     -- M_NN_WornStrip behind a row
+    t.selectionTint = copy(t.hover.color)       -- M_NN_CinematicSelection as a face or a row's selection
+    t.buttonPadding = d.buttonPad
+    t.buttonMinHeight = d.buttonMinHeight
+    t.controlFont = ty.value
+    t.controlTint = rgba(1, 1, 1, d.controlAlpha)
+    t.plainControl = copy(col.surface)          -- a flat choice's, number box's and text box's background
+    t.plainControlFont = ty.value.size
+    t.controlText = copy(ty.value.color)        -- a control's value / number / typed text
+    t.arrowHover = d.flat and alpha(col.accent, 0.35) or rgba(1, 1, 1, 0.10) -- a choice's arrows (CoreGen's 0.10 / 0.18)
+    t.arrowPressed = d.flat and alpha(col.accent, 0.6) or rgba(1, 1, 1, 0.18)
+    t.arrowPad = { x = 10, y = 2 }
+    t.choiceMinWidth = 160
+    t.sliderBox = { w = 112, hintW = 200, framePad = { x = 4, y = 2 }, gap = 8 } -- story 26: the number box (16-character hint)
+    t.textboxWidth = 320            -- Mod Manager v2 story 4: a text box's default width
+    t.textboxPad = { x = 8, y = 4 }
+    -- Core story 30: the focused row's band (a Nucleus addition): an instance of the selection material in the game
+    -- look, a solid rowFocus in a flat one; alpha 0 in nightmare (the row keeps its own background).
+    t.focusRowStrong = true
+    t.focusRowColors = { CinematicBaseColor = copy(col.rowFocus), CinematicWearColor = copy(col.rowFocus) }
+    t.focusRowTint = rgba(1, 1, 1, col.rowFocus.a)
+    t.focusRowSolid = copy(col.rowFocus)
+    -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
+    t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
+    t.carryRowColors = d.flat and { CinematicBaseColor = copy(col.plate), CinematicWearColor = copy(col.plate) }
+        or { CinematicBaseColor = rgba(0.30, 0.06, 0.02, 1), CinematicWearColor = rgba(0.45, 0.10, 0.03, 1) }
+    t.carrySolid = d.flat and copy(col.plate) or rgba(0.45, 0.10, 0.03, 1)
+    -- Core story 39 / 41: the focus chip (a Nucleus addition): the accent, with the ink derived from it; alpha 0 in
+    -- nightmare, whose keyboard and pad focus is the selection material (the control's own focus look).
+    local chipC = d.flat and col.accent or N_ACCENT
+    local chip = alpha(chipC, d.flat and 1 or 0)
+    t.focusChipColor = copy(chipC)
+    t.focusChipColors = { CinematicBaseColor = copy(chipC), CinematicWearColor = copy(chipC) }
+    t.focusChipTint = rgba(1, 1, 1, chip.a)
+    t.focusChipSolid = chip
+    t.focusChipPad = d.focus.chipPad
+    t.focusChipInk = copy(col.accentInk)
+    t.focusChipBack = d.flat and copy(col.panel) or rgba(0.0052, 0.0070, 0.0091, 1) -- story 42: a chipped checkbox's inside
+    t.sliderTemplate, t.tooltipWidget = WIDGETS.sliderTemplate, WIDGETS.tooltipWidget
+    t.enemyTooltipWidget, t.pickerWidget = WIDGETS.enemyTooltipWidget, WIDGETS.pickerWidget
+    -- Core story 33: a game-style row's fallback slots (HorizontalBoxSlot padding).
+    t.likeFallback = { labelPad = { l = 12, t = 4, r = 12, b = 4 }, helpPad = { l = 8, t = 0, r = 12, b = 0 } }
+    -- Core story 55: a tab bar. hover or focus: the underline (a Nucleus addition; alpha 0 in nightmare) and hot text;
+    -- selected: the plate and the selected text; badge: custom; disabled: dim, no hover.
+    t.tabs = {
+        idle = copy(ty.tab.color), hot = copy(ty.tab.hot), selected = copy(ty.tab.selected),
+        underline = alpha(col.accent, d.flat and 1 or 0), underlineH = d.focus.underline,
+        plate = copy(col.plate), badge = copy(col.custom), none = rgba(0, 0, 0, 0),
+        font = ty.tab, padX = sp.l, padY = sp.xs + 2, gap = sp.xs,
+    }
+    -- Core story 55: the key-hint bar (fixed 40 high, 28-unit glyphs: story 55's sizing rules stay).
+    t.hints = {
+        height = 40, gap = sp.s, glyph = 28, itemGap = sp.l, rule = copy(col.divider), font = ty.keyHint,
+        ink = copy(ty.keyHint.color), none = rgba(0, 0, 0, 0),
+        hover = d.flat and alpha(col.accent, 0.35) or rgba(1, 1, 1, 0.10),
+        pressed = d.flat and alpha(col.accent, 0.6) or rgba(1, 1, 1, 0.18), itemPad = 2,
+    }
+    -- Core story 59: the notice bar (fixed 40 high, a 24-unit icon: story 59's sizing rules stay). Per level the
+    -- background and the text and icon tint (col.banner) and core's icon.
+    local b = col.banner
+    t.notice = {
+        height = 40, minWidth = 320, icon = 24, padX = sp.m, gap = sp.m - 2, font = d.flat and ty.body or ty.keyHint,
+        levels = {
+            info  = { bg = copy(b.info.bg), ink = copy(b.info.ink), border = copy(b.info.border), icon = "info" },
+            warn  = { bg = copy(b.warn.bg), ink = copy(b.warn.ink), border = copy(b.warn.border), icon = "warning" },
+            error = { bg = copy(b.error.bg), ink = copy(b.error.ink), border = copy(b.error.border), icon = "error" },
+        },
+        levelNames = { "error", "info", "warn" },
+    }
+    -- Core story 59 / CGS story 23: the custom-value marker (16-unit column and 8-unit dot: story 59's sizing rules).
+    t.marker = { column = 16, dot = 8, color = copy(col.custom), gridDot = 10, gridDotPad = 4 }
+    -- Core story 38: drag to reorder (edge: the auto-scroll zone; speed: units per second at the edge; lineH: the
+    -- insertion line; lift: a carried row's shift right; sourceOpacity: a dragged row's; holdMs: the hold that picks a
+    -- row up; loopMs: the drag loop's period).
+    t.reorder = { edge = 32, speed = 600, lineH = d.focus.underline, lift = sp.s, sourceOpacity = 0.4, holdMs = 400, loopMs = 16 }
+    t.icons = ICONS
+    -- the game grid's default gap (CGS story 22: 0..32, 4) and a game tab bar's underline height
+    t.gridGap = sp.xs
+    t.gameBarGap = sp.xs           -- CGS story 22: below a game tab bar (ENEMIES with its 2 x 7 grid fits at 720p)
+    -- entry.lua scales relative to the game's own label (the menu column's button), not to a theme: see entry.lua.
+    return t
+end
+
+M.themes = { nightmare = build(NIGHTMARE), nucleus = build(NUCLEUS) }
+M.names = { "nightmare", "nucleus" }
+M.DEFAULT = "nightmare"
+-- the legacy look names (style.look = "game" | "plain") until Mod Manager and Custom Game Settings move to theme
+M.lookAlias = { game = "nightmare", plain = "nucleus" }
+
+-- resolve(name) -> the theme table (nil: the default). Raises on an unknown name (callers validate first).
+function M.resolve(name)
+    if name == nil then return M.themes[M.DEFAULT] end
+    local t = M.themes[name]
+    if not t then error("theme.resolve: unknown theme " .. tostring(name), 2) end
+    return t
+end
+-- A role of a theme (a style.font alias or a role name); nil when it is neither.
+function M.roleOf(th, name)
+    if type(name) ~= "string" then return nil end
+    return th.type[M.fontAlias[name] or name]
+end
+-- Space units of a gap / padding name in a theme (nil for an unknown name).
+function M.gapUnits(th, name) return th.gap[name] end
+function M.padUnits(th, name) return th.padding[name] end
+
+-- deep copy (core.ui.theme.get): a caller's changes never reach the theme
+local function deep(v, seen)
+    if type(v) ~= "table" then return v end
+    seen = seen or {}
+    if seen[v] then return seen[v] end
+    local out = {}
+    seen[v] = out
+    for k, x in pairs(v) do out[deep(k, seen)] = deep(x, seen) end
+    return out
+end
+M.deepCopy = deep
+
+-- ---------------------------------------------------------------- compatibility (every name a reader used before)
+-- theme.game is nightmare (story 21's game look); the top-level tables are nightmare's. theme.focusChipColors keeps
+-- story 39's shape (Mod Manager's screen driver reads CinematicBaseColor) and takes the nucleus accent.
+local N = M.themes.nightmare
+M.game = N
+M.focusChipColors = M.themes.nucleus.focusChipColors
+M.textFonts = N.textFonts
+for _, k in ipairs({ "background", "padding", "button", "buttonHover", "buttonPressed", "disabledOpacity", "listInset",
+    "listRowPadY", "listRowPadX", "backdrop", "window", "reorder", "icons", "imageSize", "iconSize", "iconGap", "imageTint",
+    "dimmed", "white", "tabs", "hints", "notice", "marker", "checkboxSize", "plainControl", "plainControlFont" }) do
+    M[k] = N[k]
+end
 
 return M

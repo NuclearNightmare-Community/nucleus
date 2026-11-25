@@ -84,7 +84,7 @@ return function(X)
             case(P .. "pc-size-key", "screen.open{ size = { w, h, d } }", f(UI.screen.open, { id = "pcs", size = { w = 1000, h = 500, d = 1 } }), E.err(SO .. "unknown key 'd' in size (valid: h, w)"))
             case(P .. "pc-dismiss-x", "screen.open{ dismiss = 'x' }", f(UI.screen.open, { id = "pcs", dismiss = "x" }), E.err(SO .. "dismiss must be 'outside' or nil, got 'x'"))
             case(P .. "pc-dismiss-close", "screen.open{ dismiss, close = false }", f(UI.screen.open, { id = "pcs", dismiss = "outside", close = false }), E.err(SO .. "dismiss = 'outside' needs close = true"))
-            case(P .. "pc-open-unknown", "screen.open{ modal = true }", f(UI.screen.open, { id = "pcs", modal = true }), E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)"))
+            case(P .. "pc-open-unknown", "screen.open{ modal = true }", f(UI.screen.open, { id = "pcs", modal = true }), E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size, theme)"))
             -- the game-screen key natives (core story 55's Spec Change Log entry)
             local nA, nC = CORE .. "_TabKeysArm", CORE .. "_TabKeysCount"
             local function A(...) return _G[nA](...) end
@@ -312,7 +312,8 @@ return function(X)
         -- tabs, hints: window PCT
         step("pieces: tabs open", function()
             local ui = UI()
-            S.WT = ui.screen.open{ id = "pct", size = { w = 1000, h = 560 } }
+            -- UI design system story 1: in nucleus, whose tab underline is the accent (nightmare's is alpha 0: TABFOCUS reads it)
+            S.WT = ui.screen.open{ id = "pct", size = { w = 1000, h = 560 }, theme = "nucleus" }
             S.tabs = ui.tabs.create{ id = "pct.tabs", place = { screen = S.WT, corner = "top-left" },
                 tabs = { { id = "one", label = "ONE" }, { id = "two", label = "TWO", disabled = true }, { id = "three", label = "THREE", badge = "(2)" } },
                 selected = "one", onSelect = function(id, how) S.sel[#S.sel + 1] = id .. ":" .. how end }

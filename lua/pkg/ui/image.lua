@@ -239,10 +239,11 @@ local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g
 
 -- The tint the widget should have: none (alpha 0) without a texture, the game's disabled colour when dimmed, else the
 -- style's tint. el.tintKey: what the widget has now (nil: unknown, as on a fresh widget).
-local NO_TINT = { r = 1, g = 1, b = 1, a = 0 }
+
 local function applyTint(el, w, fresh)
     if fresh then el.tintKey = nil end
-    local c = (not el.hasTex) and NO_TINT or ((el.dimmed or el.placeholder) and theme.dimmed or el.tint)
+    local th = X._themeOf(el) -- UI design system story 1: its theme's dimmed colour
+    local c = (not el.hasTex) and th.imageNoTint or ((el.dimmed or el.placeholder) and th.dimmed or el.tint)
     local key = colourKey(c)
     if key == el.tintKey then return end
     C.count(); w:SetImageTint(c.r, c.g, c.b, c.a)

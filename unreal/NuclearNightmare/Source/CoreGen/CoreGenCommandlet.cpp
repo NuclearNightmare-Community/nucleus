@@ -742,6 +742,80 @@ namespace
 		return G.OnlyOutput(Mk);
 	}
 
+	/** A Break <Struct> node fed from Src; returns it (its output pins are named after the struct's members). */
+	UK2Node_BreakStruct* BreakOf(FGraph& G, UScriptStruct* Struct, UEdGraphPin* Src)
+	{
+		FGraphNodeCreator<UK2Node_BreakStruct> BC(*G.G);
+		UK2Node_BreakStruct* Br = BC.CreateNode(false);
+		Br->StructType = Struct;
+		G.Place(Br);
+		BC.Finalize();
+		UEdGraphPin* BrIn = nullptr;
+		for (UEdGraphPin* P : Br->Pins) if (P->Direction == EGPD_Input) { BrIn = P; break; }
+		checkf(BrIn, TEXT("No input pin on Break %s"), *Struct->GetName());
+		G.Link(Src, BrIn);
+		return Br;
+	}
+
+	/**
+	 * UI design system story 1: a Make <Struct> whose members come from a Break of the same struct (by name), except
+	 * the ones in Set (member -> a pin of the member's type). Returns the Make node's output pin.
+	 */
+	UEdGraphPin* MakeFromBreak(FGraph& G, UScriptStruct* Struct, UK2Node_BreakStruct* Br, const TMap<FName, UEdGraphPin*>& Set)
+	{
+		UK2Node_MakeStruct* Mk = G.MakeStruct(Struct);
+		int32 Wired = 0, Overridden = 0;
+		for (UEdGraphPin* P : Mk->Pins)
+		{
+			if (P->Direction != EGPD_Input || P->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec) continue;
+			if (UEdGraphPin* const* From = Set.Find(P->PinName)) { G.Link(*From, P); ++Overridden; continue; }
+			UEdGraphPin* Out = Br->FindPin(P->PinName, EGPD_Output);
+			if (Out) { G.Link(Out, P); ++Wired; }
+		}
+		checkf(Wired > 0 && Overridden == Set.Num(), TEXT("Making %s wired %d members and %d of %d overrides"), *Struct->GetName(),
+			Wired, Overridden, Set.Num());
+		return G.OnlyOutput(Mk);
+	}
+
+	/** A copy of a Slate brush (pin) with TintColor = Make SlateColor(SpecifiedColor = the colour pin); its output pin. */
+	UEdGraphPin* BrushTinted(FGraph& G, UEdGraphPin* Brush, UEdGraphPin* LinearColor)
+	{
+		UK2Node_BreakStruct* Br = BreakOf(G, FSlateBrush::StaticStruct(), Brush);
+		return MakeFromBreak(G, FSlateBrush::StaticStruct(), Br, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, LinearColor)}});
+	}
+
+	/**
+	 * UI design system story 1: Button Var's style with some state brushes re-tinted (state member -> colour pin), then
+	 * Var.SetStyle(it) and Var.SetBackgroundColor(white), so each tint is absolute (the background colour multiplies every
+	 * brush). Returns the two call nodes in exec order.
+	 */
+	TPair<UK2Node_CallFunction*, UK2Node_CallFunction*> RetintButton(FGraph& G, FName Var, const TArray<TPair<FName, UEdGraphPin*>>& States)
+	{
+		UK2Node_VariableGet* GetBtn = G.Get(Var);
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UButton::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(GetBtn, Var, GetStyle, PN_Self);
+		UK2Node_BreakStruct* Br = BreakOf(G, FButtonStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetStyle")));
+		TMap<FName, UEdGraphPin*> Set;
+		for (const TPair<FName, UEdGraphPin*>& S : States)
+		{
+			Set.Add(S.Key, BrushTinted(G, Br->FindPinChecked(S.Key, EGPD_Output), S.Value));
+		}
+		UEdGraphPin* Style = MakeFromBreak(G, FButtonStyle::StaticStruct(), Br, Set);
+		UK2Node_CallFunction* SetS = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetStyle));
+		G.Link(GetBtn, Var, SetS, PN_Self);
+		G.Link(Style, G.Pin(SetS, TEXT("InStyle")));
+		UK2Node_CallFunction* White = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, MakeColor));
+		for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) G.Default(White, FName(Ch), TEXT("1.0"));
+		UK2Node_CallFunction* Tint = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetBackgroundColor));
+		G.Link(GetBtn, Var, Tint, PN_Self);
+		G.Link(White, PN_Ret, Tint, TEXT("InBackgroundColor"));
+		return {SetS, Tint};
+	}
+
 	/**
 	 * The window's key override, UUserWidget::OnPreviewKeyDown (a BlueprintImplementableEvent with a return value, so a
 	 * function graph): NavDir and NavAction from the key event (as ints), Escape and Gamepad_FaceButton_Right always
@@ -955,6 +1029,16 @@ namespace
 	 *                                       default) in colour (R, G, B, A), HitTestInvisible when Show, else Collapsed.
 	 *                                       Lua shows it only behind a chipped checkbox, so its transparent inside stays
 	 *                                       dark on the light chip. It changes no size: IconBox's overrides size it
+	 * UI design system story 1 (the game's hover and pressed alphas, a checkbox's pressed tint; the defaults unchanged):
+	 *   SetFaceTints(NR, NG, NB, NA, HR, HG, HB, HA, PR, PG, PB, PA: Float)   Btn's current style with the Normal and
+	 *                                       Disabled brushes tinted N, Hovered H and Pressed P, then
+	 *                                       Btn.SetBackgroundColor(white): each state's tint is its own (SetMaterials'
+	 *                                       one tint multiplies all of them). Lua calls it right after SetMaterials;
+	 *                                       SetFocusLook saves and swaps the re-tinted style like any other
+	 *   SetPressedColor(Use: Bool, R, G, B, A: Float)   UsePressedColor = Use, PressedTextColor = (R, G, B, A). With
+	 *                                       Use, Btn.OnPressed draws the label and the icon in PressedTextColor and
+	 *                                       Btn.OnReleased in HoverTextColor (focused or hovered) or NormalTextColor;
+	 *                                       without it (the default) pressing changes no colour, as before
 	 * Lua draws it disabled at the theme's opacity (SetRenderOpacity on the widget), its icon included.
 	 */
 	UWidgetBlueprint* BuildButton(const FString& Dir, const FString& Core)
@@ -963,7 +1047,8 @@ namespace
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString ClickFn = Core + TEXT("_OnClicked");
 		CheckNames({TEXT("SetLabel"), TEXT("SetEnabledState"), TEXT("SetColors"), TEXT("SetTag"), *ClickFn,
-			TEXT("SetMaterials"), TEXT("SetLabelLook"), TEXT("SetIcon"), TEXT("ClearIcon"), TEXT("SetContentColors"), TEXT("SetFocusLook"), TEXT("SetIconBack")});
+			TEXT("SetMaterials"), TEXT("SetLabelLook"), TEXT("SetIcon"), TEXT("ClearIcon"), TEXT("SetContentColors"), TEXT("SetFocusLook"), TEXT("SetIconBack"),
+			TEXT("SetFaceTints"), TEXT("SetPressedColor")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
@@ -1045,6 +1130,9 @@ namespace
 		// Core story 27: the focus look (SetFocusLook) and the style it replaced.
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("FocusLook"), BoolT(), TEXT("false"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("SavedStyle"), PinType(UEdGraphSchema_K2::PC_Struct, FButtonStyle::StaticStruct()));
+		// UI design system story 1: the pressed content colour (SetPressedColor), off by default.
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("UsePressedColor"), BoolT(), TEXT("false"));
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("PressedTextColor"), LinearColorT(), WhiteColor);
 
 		// The functions need the compiled widget variables, so compile first.
 		FFunc SetLabel = AddFunction(WBP, TEXT("SetLabel"), {{TEXT("NewLabel"), StrT()}}, {});
@@ -1089,8 +1177,39 @@ namespace
 		FFunc SetFocus = AddFunction(WBP, TEXT("SetFocusLook"), {{TEXT("Focused"), BoolT()}}, {});
 		FFunc SetBack = AddFunction(WBP, TEXT("SetIconBack"), {{TEXT("Show"), BoolT()}, {TEXT("R"), RealT()}, {TEXT("G"), RealT()},
 			{TEXT("B"), RealT()}, {TEXT("A"), RealT()}}, {});
+		FParams TintsIn;
+		for (const TCHAR* State : {TEXT("N"), TEXT("H"), TEXT("P")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) TintsIn.Add({FName(FString(State) + Ch), RealT()});
+		}
+		FFunc SetTints = AddFunction(WBP, TEXT("SetFaceTints"), TintsIn, {});
+		FFunc SetPressed = AddFunction(WBP, TEXT("SetPressedColor"), {{TEXT("Use"), BoolT()}, {TEXT("R"), RealT()}, {TEXT("G"), RealT()},
+			{TEXT("B"), RealT()}, {TEXT("A"), RealT()}}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
+		{
+			// UI design system story 1: SetFaceTints(N, H, P): Btn's style re-tinted per state, its background colour white.
+			FGraph G(WBP, SetTints.G);
+			UK2Node_CallFunction* N = ColorFrom(G, SetTints.Entry, TEXT("N"));
+			UK2Node_CallFunction* H = ColorFrom(G, SetTints.Entry, TEXT("H"));
+			UK2Node_CallFunction* P = ColorFrom(G, SetTints.Entry, TEXT("P"));
+			TPair<UK2Node_CallFunction*, UK2Node_CallFunction*> Calls = RetintButton(G, TEXT("Btn"), {
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Normal), G.Pin(N, PN_Ret)},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Disabled), G.Pin(N, PN_Ret)},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), G.Pin(H, PN_Ret)},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), G.Pin(P, PN_Ret)}});
+			G.Chain({SetTints.Entry, Calls.Key, Calls.Value});
+		}
+		{
+			// UI design system story 1: SetPressedColor(Use, R, G, B, A): the two variables.
+			FGraph G(WBP, SetPressed.G);
+			UK2Node_VariableSet* SetUse = G.Set(TEXT("UsePressedColor"));
+			G.Link(SetPressed.Entry, TEXT("Use"), SetUse, TEXT("UsePressedColor"));
+			UK2Node_CallFunction* Make = ColorFrom(G, SetPressed.Entry, TEXT(""));
+			UK2Node_VariableSet* SetC = G.Set(TEXT("PressedTextColor"));
+			G.Link(Make, PN_Ret, SetC, TEXT("PressedTextColor"));
+			G.Chain({SetPressed.Entry, SetUse, SetC});
+		}
 		{
 			// Core story 42: SetIconBack(Show, R, G, B, A): IconBack's colour, then HitTestInvisible (Show) or Collapsed.
 			FGraph G(WBP, SetBack.G);
@@ -1410,6 +1529,55 @@ namespace
 				G.Link(GetIcon, TEXT("Icon"), SetI, PN_Self);
 				G.Link(Pick, PN_Ret, SetI, TEXT("InColorAndOpacity"));
 				G.Chain({HoverBound, SetC, SetI});
+			}
+			// UI design system story 1: with UsePressedColor, Btn.OnPressed draws the label and the icon in
+			// PressedTextColor; Btn.OnReleased in HoverTextColor when focused or hovered, else NormalTextColor.
+			for (const bool bPress : {true, false})
+			{
+				FMulticastDelegateProperty* PressDelegate = FindFProperty<FMulticastDelegateProperty>(UButton::StaticClass(),
+					bPress ? TEXT("OnPressed") : TEXT("OnReleased"));
+				check(PressDelegate);
+				FGraphNodeCreator<UK2Node_ComponentBoundEvent> PC(*EG);
+				UK2Node_ComponentBoundEvent* Ev = PC.CreateNode(false);
+				Ev->InitializeComponentBoundEventParams(BtnProp, PressDelegate);
+				G.Place(Ev);
+				PC.Finalize();
+				UK2Node_VariableGet* GetUse = G.Get(TEXT("UsePressedColor"));
+				UK2Node_IfThenElse* Br = G.Branch();
+				G.Link(GetUse, TEXT("UsePressedColor"), Br, UEdGraphSchema_K2::PN_Condition);
+				UEdGraphPin* Color = nullptr;
+				if (bPress)
+				{
+					Color = G.Pin(G.Get(TEXT("PressedTextColor")), TEXT("PressedTextColor"));
+				}
+				else
+				{
+					UK2Node_VariableGet* GetBtn = G.Get(TEXT("Btn"));
+					UK2Node_CallFunction* Hov = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, IsHovered));
+					G.Link(GetBtn, TEXT("Btn"), Hov, PN_Self);
+					UK2Node_VariableGet* GetFL = G.Get(TEXT("FocusLook"));
+					UK2Node_CallFunction* Or = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR));
+					G.Link(Hov, PN_Ret, Or, TEXT("A"));
+					G.Link(GetFL, TEXT("FocusLook"), Or, TEXT("B"));
+					UK2Node_VariableGet* GetH = G.Get(TEXT("HoverTextColor"));
+					UK2Node_VariableGet* GetN = G.Get(TEXT("NormalTextColor"));
+					UK2Node_CallFunction* Pick = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, SelectColor));
+					G.Link(GetH, TEXT("HoverTextColor"), Pick, TEXT("A"));
+					G.Link(GetN, TEXT("NormalTextColor"), Pick, TEXT("B"));
+					G.Link(Or, PN_Ret, Pick, TEXT("bPickA"));
+					Color = G.Pin(Pick, PN_Ret);
+				}
+				UK2Node_VariableGet* GetLabel = G.Get(TEXT("Label"));
+				UK2Node_CallFunction* SetC = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
+				G.Link(GetLabel, TEXT("Label"), SetC, PN_Self);
+				G.Link(SlateColorOf(G, Color), G.Pin(SetC, TEXT("InColorAndOpacity")));
+				UK2Node_VariableGet* GetIcon = G.Get(TEXT("Icon"));
+				UK2Node_CallFunction* SetI = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
+				G.Link(GetIcon, TEXT("Icon"), SetI, PN_Self);
+				G.Link(Color, G.Pin(SetI, TEXT("InColorAndOpacity")));
+				G.Link(Ev, PN_Then, Br, PN_Exec);
+				G.Link(Br, UEdGraphSchema_K2::PN_Then, SetC, PN_Exec);
+				G.Link(SetC, PN_Then, SetI, PN_Exec);
 			}
 		}
 
@@ -2343,6 +2511,9 @@ namespace
 	 *                                       nothing else; each dependent's Lua post-hooks them by full path (story 15's
 	 *                                       click pattern)
 	 *   SetFocusLook(Focused: Bool)         core story 27: Background's content tint (theme text -> hover colour) on or off
+	 *   SetArrowTints(HR, HG, HB, HA, PR, PG, PB, PA: Float)   UI design system story 1: Prev's and Next's style with
+	 *                                       the Hovered brush tinted H and the Pressed brush P, their background colour
+	 *                                       white (each tint absolute; the generated 0.10 / 0.18 stay the defaults)
 	 * Core story 27: the class default is focusable (the choice takes keyboard focus); its arrows are not.
 	 */
 	UWidgetBlueprint* BuildChoice(const FString& Dir, const FString& Core)
@@ -2351,7 +2522,8 @@ namespace
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString PrevFn = Core + TEXT("_OnPrev"), NextFn = Core + TEXT("_OnNext");
 		CheckNames({TEXT("SetValueText"), TEXT("SetArrows"), TEXT("SetValueLook"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"),
-			TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetTag"), *PrevFn, *NextFn, TEXT("SetFocusLook")});
+			TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetTag"), *PrevFn, *NextFn, TEXT("SetFocusLook"),
+			TEXT("SetArrowTints")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
@@ -2418,11 +2590,30 @@ namespace
 		FFunc OnPrev = AddFunction(WBP, FName(PrevFn), {}, {});
 		FFunc OnNext = AddFunction(WBP, FName(NextFn), {}, {});
 		FFunc Focus = AddTintFocusLook(WBP);
+		FParams ArrowTintsIn;
+		for (const TCHAR* State : {TEXT("H"), TEXT("P")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) ArrowTintsIn.Add({FName(FString(State) + Ch), RealT()});
+		}
+		FFunc SetArrowTints = AddFunction(WBP, TEXT("SetArrowTints"), ArrowTintsIn, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTintFocusLook(WBP, Focus);
 		FillBackground(WBP, SetBg, SetPad);
 		FillBackgroundMaterial(WBP, Mat);
 		FillTag(WBP, SetTag);
+		{
+			// UI design system story 1: SetArrowTints(H, P): each arrow's Hovered and Pressed brushes re-tinted.
+			FGraph G(WBP, SetArrowTints.G);
+			UK2Node_CallFunction* H = ColorFrom(G, SetArrowTints.Entry, TEXT("H"));
+			UK2Node_CallFunction* P = ColorFrom(G, SetArrowTints.Entry, TEXT("P"));
+			TPair<UK2Node_CallFunction*, UK2Node_CallFunction*> A = RetintButton(G, TEXT("Prev"), {
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), G.Pin(H, PN_Ret)},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), G.Pin(P, PN_Ret)}});
+			TPair<UK2Node_CallFunction*, UK2Node_CallFunction*> B = RetintButton(G, TEXT("Next"), {
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), G.Pin(H, PN_Ret)},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), G.Pin(P, PN_Ret)}});
+			G.Chain({SetArrowTints.Entry, A.Key, A.Value, B.Key, B.Value});
+		}
 		FillCounter(WBP, OnPrev, TEXT("PrevCount"));
 		FillCounter(WBP, OnNext, TEXT("NextCount"));
 		{

@@ -92,6 +92,9 @@ if SCENARIO == "bad-input" then
     try("pre-panel-create", "ui.panel.create{ id = 'early' } [before connect]", "panel", "create", { id = "early" })
     try("pre-panel-move", "ui.panel.move({}, {}, 1) [before connect]", "panel", "move", {}, {}, 1)
     try("pre-button-create", "ui.button.create{ id = 'early' } [before connect]", "button", "create", { id = "early" })
+    -- UI design system story 1: core.ui.theme (ui/themes.lua)
+    try("pre-th-get", "ui.theme.get('nucleus') [before connect]", "themes", "get", "nucleus")
+    try("pre-th-names", "ui.theme.names() [before connect]", "themes", "names")
 end
 -- Core story 31: the game-screen functions before connect (bad-input and createserver; reported by gamescreen.lua).
 -- In a field of PRE_CONNECT: main.lua is at the 200-locals limit.
@@ -680,6 +683,7 @@ local function offThreadCases(phase)
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
+                SETS.TH.offThread(P) -- UI design system story 1: core.ui.theme
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true
@@ -947,7 +951,7 @@ local function mmCases(P, f)
     -- screen: no window without the title-screen menu; handles that aren't windows
     local SW = UI .. ".screen."
     mcase("mm-screen-open-none", "ui.screen.open()", f(U.screen.open), E.err(SW .. "open: expected a table { id = ..., close = ... }, got nil"))
-    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)"))
+    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size, theme)"))
     mcase("mm-screen-open-noid", "ui.screen.open{}", f(U.screen.open, {}), E.err(SW .. "open: id must be a string, got nil"))
     mcase("mm-screen-open-close", "ui.screen.open{ id = 'w', close = 'yes' }", f(U.screen.open, { id = "w", close = "yes" }), E.err(SW .. "open: close must be a boolean or nil, got 'yes'"))
     mcase("mm-screen-open-nomenu", "ui.screen.open{ id = 'w' } [no title-screen menu]", f(U.screen.open, { id = "w" }), E.err(SW .. "open: the title-screen menu is not open (windows open only over it)"))
@@ -982,8 +986,13 @@ local function mmCases(P, f)
     -- look and font
     local ST = UI .. ".text: "
     mcase("mm-look-bad", "ui.text.create{ style = { look = 'shiny' } }", f(T.create, { id = "bm2", style = { look = "shiny" } }), E.err(ST .. "unknown look 'shiny' (valid: game, plain)"))
-    mcase("mm-font-bad", "ui.text.create{ style = { look = 'game', font = 'huge' } }", f(T.create, { id = "bm2", style = { look = "game", font = "huge" } }), E.err(ST .. "unknown font 'huge' (valid: title, heading, body, small)"))
-    mcase("mm-font-plain", "ui.text.create{ style = { look = 'plain', font = 'title' } }", f(T.create, { id = "bm2", style = { look = "plain", font = "title" } }), E.err(ST .. "font needs look = 'game' (got look 'plain')"))
+    mcase("mm-font-bad", "ui.text.create{ style = { look = 'game', font = 'huge' } }", f(T.create, { id = "bm2", style = { look = "game", font = "huge" } }), E.err(ST .. "unknown font 'huge' (valid: title, heading, body, small, or a role: body, button, caption, eyebrow, keyHint, meta, rowTitle, tab, value, windowTitle)"))
+    -- UI design system story 1: every theme has the type scale, so a font with look plain (nucleus) is allowed
+    mcase("mm-font-plain", "ui.text.create{ style = { look = 'plain', font = 'title' } } [allowed]", function()
+        local h = T.create{ id = "bm2", style = { look = "plain", font = "title" } }
+        T.remove(h)
+        return true
+    end, E.ret("true", function(r) return r[1] == true end))
     if tm then
         mcase("mm-font-game-ok", "ui.text.setStyle(t, { look = 'game', font = 'heading' }) [control]", f(T.setStyle, tm, { look = "game", font = "heading" }), E.none)
         T.remove(tm)
@@ -1171,7 +1180,7 @@ local function uiCases(phase)
     case(P .. "style-bgbool", "create{ style = { background = true } }", f(T.create, { id = "bi", style = { background = true } }), E.err(ST .. "background must be a preset name or a colour table, got boolean"))
     case(P .. "style-pad5", "create{ style = { padding = 5 } }", f(T.create, { id = "bi", style = { padding = 5 } }), E.err(ST .. "unknown padding 5 (valid: none, tight, normal, loose)"))
     case(P .. "style-padhuge", "create{ style = { padding = 'huge' } }", f(T.create, { id = "bi", style = { padding = "huge" } }), E.err(ST .. "unknown padding 'huge'"))
-    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
+    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)"))
     -- core story 47: wrap (bad widths, a changed width, overflow with wrap both ways)
     local WR = CR .. "wrap must be a number from 32 to 4096 (canvas units), got "
     for _, b in ipairs({ { "str", "'360'", "360", "'360'" }, { "0", "0", 0, "0" }, { "31", "31", 31, "31" }, { "4097", "4097", 4097, "4097" },
@@ -1392,12 +1401,13 @@ local function preConnectCases()
         local UI = CORE:lower() .. ".ui"
         local want = { create = "text.create", watch = "hud.watch", find = "hud.find", elements = "elements", overlaps = "debug.overlaps",
             ["pre-journal-watch"] = "journal.watch", ["pre-journal-isopen"] = "journal.isOpen",
-            ["pre-panel-create"] = "panel.create", ["pre-panel-move"] = "panel.move", ["pre-button-create"] = "button.create" }
+            ["pre-panel-create"] = "panel.create", ["pre-panel-move"] = "panel.move", ["pre-button-create"] = "button.create",
+            ["pre-th-get"] = "theme.get", ["pre-th-names"] = "theme.names" }
         for _, r in ipairs(PRE_CONNECT) do
             case(r.id, r.desc, function() if not r.ok then error(r.err, 0) end return "no error" end,
                 E.err(UI .. ": " .. tostring(want[r.id] or want[r.fn]) .. " called before connect"))
         end
-        check(#PRE_CONNECT == 10, "CASES before-connect recorded=%d (expected 10)", #PRE_CONNECT)
+        check(#PRE_CONNECT == 12, "CASES before-connect recorded=%d (expected 12)", #PRE_CONNECT)
         for _, r in ipairs(PRE_NATIVE) do
             case(r.id, r.desc, function() if not r.ok then error(r.err, 0) end return "no error" end,
                 E.err(tostring(r.name) .. ": no object at /Game/NoSuch/NNNoManager.NNNoManager"))
@@ -1926,8 +1936,10 @@ function SETS.cases(phase)
     case(P .. "set-describe-nil", "settings.describe(nil)", f(ST.describe)(nil), E.err(FN .. "describe: folder must be a string, got nil"))
     case(P .. "set-describe-unknown", "settings.describe('NoSuchModXyz')", f(ST.describe)("NoSuchModXyz"),
         E.ret("nil, 'unknown-mod ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^unknown%-mod ") ~= nil end))
-    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [no settings]", f(ST.describe)(CORE),
-        E.ret("nil, 'no-settings ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^no%-settings ") ~= nil end))
+    -- UI design system story 1: core declares one setting of its own, theme (auto, nightmare, nucleus)
+    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme setting]", f(ST.describe)(CORE),
+        E.ret("one setting, theme, default auto", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 1
+            and d.settings[1].key == "theme" and d.settings[1].default == "auto" end))
     case(P .. "set-describe-own", "settings.describe('" .. ME .. "')", f(ST.describe)(ME), E.ret("7 settings, test.preset read-only", function(r)
         local d = r[1]
         return type(d) == "table" and d.folder == ME and #d.settings == 7 and d.settings[7].key == "test.preset" and d.settings[7].readOnly == true
@@ -1936,7 +1948,7 @@ function SETS.cases(phase)
     case(P .. "set-setfor-dots", "settings.setFor('..\\\\x', 'a', 1)", f(ST.setFor)("..\\x", "a", 1), E.err(FN .. "setFor: folder '..\\x' must match"))
     case(P .. "set-setfor-65", "settings.setFor(<65 chars>, 'a', 1)", f(ST.setFor)(string.rep("a", 65), "a", 1), E.err(FN .. "setFor: folder '"))
     case(P .. "set-setfor-unknown", "settings.setFor('NoSuchModXyz', 'a', 1)", f(ST.setFor)("NoSuchModXyz", "a", 1), E.err(FN .. "setFor: unknown-mod "))
-    case(P .. "set-setfor-core", "settings.setFor('" .. CORE .. "', 'a', 1)", f(ST.setFor)(CORE, "a", 1), E.err(FN .. "setFor: no-settings "))
+    case(P .. "set-setfor-core", "settings.setFor('" .. CORE .. "', 'a', 1)", f(ST.setFor)(CORE, "a", 1), E.err(FN .. "setFor: unknown key 'a' in " .. CORE))
     case(P .. "set-setfor-peer-99", "settings.setFor('" .. SETS.PEER .. "', 'peer.level', 99)", f(ST.setFor)(SETS.PEER, "peer.level", 99),
         E.err(FN .. "setFor: bad value: peer.level must be from 1 to 9"))
     case(P .. "set-setfor-num", "settings.setFor(5, 'a', 1)", f(ST.setFor)(5, "a", 1), E.err(FN .. "setFor: folder must be a string, got number"))
@@ -1953,7 +1965,7 @@ function SETS.cases(phase)
     case(P .. "chd-set-get-slash", CALL .. "(\"settings-get:a/b\") [direct]", direct("settings-get:a/b"), E.reply("err:bad-request "))
     case(P .. "chd-set-get-65", CALL .. "(\"settings-get:\"..<65 chars>) [direct]", direct("settings-get:" .. string.rep("a", 65)), E.reply("err:bad-request "))
     case(P .. "chd-set-get-unknown", CALL .. "(\"settings-get:NoSuchModXyz\") [direct]", direct("settings-get:NoSuchModXyz"), E.reply("err:unknown-mod NoSuchModXyz"))
-    case(P .. "chd-set-get-core", CALL .. "(\"settings-get:" .. CORE .. "\") [direct]", direct("settings-get:" .. CORE), E.reply("err:no-settings "))
+    case(P .. "chd-set-get-core", CALL .. "(\"settings-get:" .. CORE .. "\") [direct]", direct("settings-get:" .. CORE), E.reply("ok:{\"id\":"))
     case(P .. "chd-set-get-own", CALL .. "(\"settings-get:" .. ME .. "\") [direct]", direct("settings-get:" .. ME), E.reply("ok:{\"id\":"))
     case(P .. "chd-set-set-none", CALL .. "(\"settings-set\") [direct]", direct("settings-set"), E.reply("err:bad-request "))
     case(P .. "chd-set-set-brace", CALL .. "(\"settings-set:{\") [direct]", direct("settings-set:{"), E.reply("err:bad-request payload: 1:1 unterminated object"))
@@ -2064,6 +2076,7 @@ local function badInputCases(phase)
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
+    SETS.TH.cases(phase) -- UI design system story 1: themes
     offThreadCases(phase)
 end
 
@@ -4392,7 +4405,7 @@ local function buildMenu()
             local function btn(o) o.id = o.id or "ic.badb"; o.place = o.place or rp; o.onClick = o.onClick or nop return f(B.create, o) end
             local TH = "tooltip needs a host with a cursor (journal, menu, screen), got 'hud'"
             -- text style: overflow
-            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding)"))
+            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)"))
             icase("overflow-bad", "ui.text.setStyle(t, { overflow = 'fade' })", f(T.setStyle, IC.ver, { overflow = "fade" }), E.err(ST .. "unknown overflow 'fade' (valid: ellipsis, clip)"))
             icase("overflow-num", "ui.text.setStyle(t, { overflow = 1 })", f(T.setStyle, IC.ver, { overflow = 1 }), E.err(ST .. "unknown overflow 1 (valid: ellipsis, clip)"))
             icase("overflow-button", "ui.button.create{ style = { overflow = 'clip' } }", btn({ label = "x", style = { overflow = "clip" } }), E.err(UIP .. ".button: style key overflow is available on text only"))
@@ -5729,7 +5742,12 @@ local function buildMenu()
             local bs = try(function() return oname(rs.Background.Background.ResourceObject) end) or "?"
             local bo = try(function() return oname(ro.Background.Background.ResourceObject) end) or "?"
             local tg = require(LO .. ".ui.theme").game
-            if tg.focusRowStrong then
+            if tg.focusRowTint.a <= 0 then
+                -- UI design system story 1: nightmare (the window's default) draws no band (a Nucleus addition, alpha 0):
+                -- the focused row keeps its own worn strip; only the focused control shows the selection
+                check(bs:find("M_NN_WornStrip", 1, true) ~= nil and bs:find("CinematicSelection", 1, true) == nil,
+                    "KLOOK row: the focused row kbm.r%d shows no band, its own worn strip (%s)", sel, bs)
+            elseif tg.focusRowStrong then
                 -- Core story 30: the strong look, an instance of the selection material with the theme's fill colours.
                 local mi = try(function() return rs.Background.Background.ResourceObject end)
                 local par = try(function() return oname(mi.Parent) end) or "?"
@@ -5785,6 +5803,49 @@ local function buildMenu()
             UI.screen.close(KB.MM)
             UI.screen.unwatch(KB.stok)
             check(#liveAll(SCREEN_SHORT) == 0, "KBEND every window closed")
+            return msAfter(0.8), 3
+        end)
+        -- UI design system story 1 (review loop 1): the same kind of rows in a nucleus window, focused with keys: the
+        -- focused row's solid rowFocus band and the focused gear's accent chip are drawn (nightmare draws neither, above).
+        step("kb: nucleus rows", function()
+            KB.MN = UI.screen.open{ id = "KBN", close = true, theme = "nucleus" }
+            UI.text.create{ id = "kbn.h", text = "MANAGE MODS", place = { screen = KB.MN, corner = "top-left" }, style = { font = "title" } }
+            local L = UI.list.create{ id = "kbn.list", place = { screen = KB.MN, corner = "top-left" }, size = { w = 720, h = 300 } }
+            for i = 1, 3 do
+                local r = UI.row.create{ id = "kbn.r" .. i, place = { list = L } }
+                UI.text.create{ id = "kbn.n" .. i, text = "A MOD NUMBER " .. i, place = { row = r, fill = 4 } }
+                UI.button.create{ id = "kbn.g" .. i, icon = { icon = "gear" }, iconSize = 28, dimmed = true, place = { row = r }, onClick = hit("kbn.g" .. i) }
+            end
+            return msAfter(1.5), 4
+        end)
+        KB.nuLook = function(sel, other)
+            local function row(i)
+                local _, c = screenWith("kbn.h")
+                return childTagged(prop(childTagged(c, "kbn.list"), "VBox"), "kbn.r" .. i)
+            end
+            local NU = require(LO .. ".ui.theme").themes.nucleus
+            local near = function(a, b) return type(a) == "number" and math.abs(a - b) < 0.01 end
+            local function is(c, want) return c ~= nil and near(c.R, want.r) and near(c.G, want.g) and near(c.B, want.b) end
+            local rs, ro = row(sel), row(other)
+            local bs = try(function() return rs.Background.BrushColor end)
+            local bo = try(function() return ro.Background.BrushColor end)
+            check(is(bs, NU.color.rowFocus) and not is(bo, NU.color.rowFocus),
+                "KLOOK nucleus row: the focused row kbn.r%d shows the solid rowFocus band (%s), kbn.r%d not (%s)", sel, col(bs), other, col(bo))
+            local gs = childTagged(prop(rs, "HBox"), "kbn.g" .. sel)
+            local go = childTagged(prop(ro, "HBox"), "kbn.g" .. other)
+            local fs = try(function() return gs.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor end)
+            local fo = try(function() return go.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor end)
+            check(is(fs, NU.color.accent) and not is(fo, NU.color.accent),
+                "KLOOK nucleus chip: the focused gear kbn.g%d shows the accent chip (%s), kbn.g%d not (%s)", sel, col(fs), other, col(fo))
+        end
+        kkey("DOWN", "nucleus down", function()
+            kfocus("KBN", "kbn.g2")
+            KB.nuLook(2, 1)
+        end)
+        shot("kb-nucleus-rows")
+        step("kb: nucleus close", function()
+            UI.screen.close(KB.MN)
+            check(#liveAll(SCREEN_SHORT) == 0, "KBNEND every window closed")
             return msAfter(0.8), 3
         end)
     end
@@ -6188,6 +6249,7 @@ local function buildMenu()
     MM.reorderSteps()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
+    SETS.TH.steps() -- UI design system story 1: the theme switch (themes.lua)
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
@@ -6230,6 +6292,9 @@ SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, 
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- CGS story 22: a game screen's HorizontalBox laid out as rows (gamegrid.lua): the gg-* bad-input cases.
 SETS.GG = dofile(scriptDir .. "\\gamegrid.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- UI design system story 1: themes and tokens (themes.lua): the th-* bad-input cases and the menu scenario's THEMESWITCH.
+SETS.TH = dofile(scriptDir .. "\\themes.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).

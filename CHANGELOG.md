@@ -9,8 +9,39 @@ Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 For players: on Create World, a mod can mark the settings that differ from Default (a dot on a row, on an enemy card,
 and after a tab's name) and reset a whole tab with X.
 
+Also for players: a Theme setting for Nucleus (Auto, Nightmare, Nucleus) picks the look of every mod window. Mod windows
+that name no look now match the game's own screens more closely (its fonts and button tints, the game's selection
+highlight on the focused control, no red band or chip).
+
 ### Added
 
+- UI design system story 1 (features `ui.theme`, `ui.screen.theme`, `ui.style.theme`): themes.
+  - Two token sets with identical keys in `lua/pkg/ui/theme.lua`: `nightmare`, the game's own UI from the game
+    measurements (the default for every window and element that names no theme, on every host), and `nucleus`, the
+    approved mockups' flat look. Tokens: `font` (Alumni Sans by path, Medium added), `type` roles (windowTitle, eyebrow,
+    tab, rowTitle, value, body, meta, caption, button, keyHint as `{ font, size, color, case, tracking }`), `color`
+    (one accent `#d0443a` in nucleus, its ink computed for at least 4.5:1, banners), `space`, `focus`, `hover`,
+    `pressed`, and every component table. Every `core.ui` component draws from its element's resolved theme.
+  - `core.ui.screen.open{ ..., theme = "nightmare" | "nucleus" }` and any element's `style.theme` (inherited by what a
+    container holds). `style.look` stays as an alias (`game` = nightmare, `plain` = nucleus); both raise
+    `style.theme and style.look are exclusive`. A text's `style.font` also takes a role name.
+  - Core's own setting `theme` (`auto`, `nightmare`, `nucleus`; mod.json `settings`), published as the shared variable
+    `<core>.ui.theme`; read when a window opens, it overrides every window's theme (game-screen rows excepted); a bad
+    value is `auto` with one WARN.
+  - `core.ui.theme.get(name)` (a deep copy) and `core.ui.theme.names()`.
+  - CoreGen setters for looks no engine function reaches (the generated defaults unchanged): `WBP_<core>Button`
+    `SetFaceTints(N, H, P)` (each state's face tint its own: nightmare's strip at 0.72, the selection at 1.0 hovered and
+    selected, 0.82 pressed) and `SetPressedColor(Use, R, G, B, A)` (a checkbox's pressed tint, the Settings menu's);
+    `WBP_<core>Choice` `SetArrowTints(H, P)` (the arrows' hover and pressed brushes apart: nucleus's accent at 0.35 and
+    0.6). An older pak without them logs one WARN and keeps one tint for every state.
+  - Nightmare's keyboard and pad focus on a choice, slider or text box in a row: the game's selection material
+    (`M_NN_CinematicSelection` at the theme's `selectionTint`) as its background, no chip padding and no red; leaving
+    focus puts its own look back.
+  - Tests: `theme_test` (key sets, the mockup and game values, the resolution order, the ink, the accent swap, a lint
+    for look literals in `lua/pkg/ui`), theme blocks in `focus_test` and `tabs_test`, the `th-*` bad-input cases and
+    the menu scenario's `THEMESWITCH` (themes.lua: every field judged, the window card included), the `pre-th-get` /
+    `pre-th-names` before-connect cases, and a nucleus pass of the keyboard focus looks (`KLOOK nucleus`: the band and
+    the chip drawn).
 - Custom Game Settings story 23: custom-value dots and tab reset on a game screen (features `ui.game.tabs.reset`,
   `ui.game.grid.marker`).
   - `core.ui.game.tabs.create{ ..., onReset = fn(handle, tabId) | nil }`: handed to the underlying core 55 bar, so X on
@@ -29,6 +60,24 @@ and after a tab's name) and reset a whole tab with X.
 
 ### Changed
 
+- UI design system story 1: an element or window that names no theme is `nightmare`, the game's measured look, on
+  every host: body text Medium 22 (was Regular 22), `title` ExtraBold 40 (was 34), core buttons ExtraBold 22 labels on
+  the worn strip at 0.72 (was SemiBold on 0.52), checkboxes 22 with the Settings menu's tints (was 28), the key-hint
+  labels and the notice text in the theme's colours. Nightmare draws none of the Nucleus additions: the focused-row
+  band, the focus chip, the tab underline and the drag line are alpha 0, and keyboard and pad focus shows the
+  control's own focus look (the game's selection material). HUD and Journal texts are in the game's font too.
+- The focus chip's colour is the nucleus accent `#d0443a` with white ink (was `#6dd5ed` with near-black ink);
+  `theme.focusChipColors.CinematicBaseColor` keeps its shape. In nucleus a ticked checkbox is the accent too (an on state).
+- Roles with `case = "upper"` (windowTitle, eyebrow, caption) draw their text in upper case, so existing text with
+  `style.font = "title"` now shows in upper case (ASCII letters only).
+- A key-hint bar sits its theme's `hints.gap` below the window's content (nightmare 8 as before, nucleus 12), the space
+  core reserves for it. A tab bar's reset confirm opens in the bar's window's theme.
+- On a face that isn't the game's in a non-flat theme (a nightmare button with its own background, a dimmed plain
+  one), the hover label is the button role's hot colour, not the accent's ink.
+- `style.look = "plain"` is now `nucleus` (Alumni Sans in the mockups' colours on flat faces), not the engine font; a
+  `style.font` with `look = "plain"` is allowed. Changed texts: `unknown style key` lists `theme`; `screen.open`'s
+  unknown-key list adds `theme`; `unknown font` lists the roles.
+- Gap and padding names are units of the element's theme's space scale (nightmare keeps 4, 8, 16, 32 and 0, 4, 8, 12).
 - A game tab bar's reset count is what is drawn: a marker row in core's collapsed stash (another tab's) no longer
   counts, and the shown dots of the screen's game grids on drawn items do. Window bars count as before.
 

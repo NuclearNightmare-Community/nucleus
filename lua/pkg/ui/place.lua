@@ -30,11 +30,16 @@ local C = require(BASE .. ".ui.common")
 
 local P = {}
 
-local GAP = { tight = 8, normal = 16, loose = 32 }
+-- Gap names (story 9: tight, normal, loose) on the default theme's space scale (theme.gap: s, l, xxl); an element's
+-- own theme's units are put in on every attach and placement (text.lua X._respace), since its window's theme is decided
+-- when it opens.
+local TH = C.TH
+local DEF = TH.resolve().gap
+local GAP = { tight = DEF.tight, normal = DEF.normal, loose = DEF.loose }
 local GAP_NAMES = "tight, normal, loose"
--- Core story 27: a list's and a row's gap between children also takes "compact" (4 units; a list's default). Placement
+-- Core story 27: a list's and a row's gap between children also takes "compact" (xs; a list's default). Placement
 -- intents and panels keep GAP.
-local LIST_GAP = { compact = 4, tight = 8, normal = 16, loose = 32 }
+local LIST_GAP = { compact = DEF.compact, tight = DEF.tight, normal = DEF.normal, loose = DEF.loose }
 local LIST_GAP_NAMES = "compact, tight, normal, loose"
 local CORNERS = {
     ["top-left"]     = { ax = 0, ay = 0, sx = 1,  sy = 1 },
@@ -105,7 +110,7 @@ for k in pairs(C.GAME_SCREENS) do HOSTS[k] = true end
 local CONTAINER_KEYS = { "panel", "list", "row" }
 local FILL_MIN, FILL_MAX = 0.1, 16
 
-P.DEFAULT = { host = "hud", corner = "top-right", gap = "normal", gapUnits = 16, offset = { x = 0, y = 0 } }
+P.DEFAULT = { host = "hud", corner = "top-right", gap = "normal", gapUnits = GAP.normal, offset = { x = 0, y = 0 } }
 
 local function bad(fmt, ...) C.fail("%s.place: " .. fmt, C.UI, ...) end
 
