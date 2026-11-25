@@ -19,7 +19,8 @@
 --   space    { xs, s, m, l, xl, xxl }; gap and padding names map to it (gapUnits, padUnits)
 --   focus    { underline, chipPad }; hover, pressed: the hover and pressed looks
 --   and the component tables every module reads (window, tabs, hints, notice, marker, reorder, icons, checkbox,
---   controls, button faces, the focus chip and band, ...), derived from the tokens above.
+--   controls, button faces, the focus chip and band, ...), derived from the tokens above; story 2 (CAP-7): scroll,
+--   window.material, brush, choice and sound (see build()).
 -- Nucleus additions the game doesn't have (the focused-row band, the focus chip, the tab underline, the drag line) keep
 -- their code paths in nightmare but are alpha 0, and its keyboard and pad focus is the game's selection material.
 local M = {}
@@ -74,7 +75,19 @@ local FONTS = { ExtraBold = fontPath("ExtraBold"), SemiBold = fontPath("SemiBold
 local MATERIALS = {
     strip     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip", name = "M_NN_WornStrip" },
     selection = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection", name = "M_NN_CinematicSelection" },
+    -- UI design system story 2: the worn panel of the game's Settings pane, a nightmare window's card (loaded lazily)
+    panel     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1", name = "M_NN_WornPanel1" },
 }
+-- UI design system story 2: the game's UI sounds (3.3, 3.18) and the selector's arrow textures (3.9), by path at
+-- runtime and never shipped (each in the workspace's tools/diff-dumps.watch.json). Loaded lazily (assets.lua).
+local SOUNDS = {
+    pressed = { pkg = "/Game/Hyper/ResourcePack/Sounds/UI_Sounds/mouse_click_pressed", name = "mouse_click_pressed" },
+}
+local ARROWS = {
+    left  = { pkg = "/Game/Graphics/MainMenu/Components/textures/arrow_left", name = "arrow_left" },
+    right = { pkg = "/Game/Graphics/MainMenu/Components/textures/arrow_right", name = "arrow_right" },
+}
+M.sounds, M.arrows = SOUNDS, ARROWS
 M.roleNames = { "body", "button", "caption", "eyebrow", "keyHint", "meta", "rowTitle", "tab", "value", "windowTitle" }
 -- style.font's names before the type scale (story 21), mapped to roles.
 M.fontAlias = { title = "windowTitle", heading = "rowTitle", body = "body", small = "meta" }
@@ -159,6 +172,10 @@ M.coreGen = {
     choiceMinWidth = 160, boxPad = { x = 4, y = 2 }, textboxPad = { x = 8, y = 4 }, sliderGap = 8, tabUnderline = 2,
     sliderBoxW = 112, -- WBP_<Core>Slider's BoxSize before SetBoxWidth
     tabUnderlineW = 8, -- WBP_<Core>Tab's underline brush width (it fills the tab)
+    -- UI design system story 2: what the choice draws before its story 2 setters (glyph arrows dimmed at the ends, no
+    -- value padding): SetArrowTextures, SetEndMode and SetValuePadding are called only where a theme differs, or on a
+    -- theme switch (SetArrowGlyphs and SetEndMode(false) put these back).
+    choiceArrows = "glyph", choiceEnds = "dim", choiceValuePad = { l = 0, t = 0, r = 0, b = 0 },
 }
 
 -- ---------------------------------------------------------------- the token sets
@@ -195,7 +212,7 @@ local NIGHTMARE = {
         text = GAME_TEXT, strong = GAME_STRONG, hot = GAME_HOT, dim = GAME_DIM, placeholder = GAME_CAPTION,
         accent = rgba(0.96, 0.97, 0.94, 0), -- no accent: the game's own looks (alpha 0, nothing drawn in it)
         divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
-        panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card (story 2 draws the worn panel)
+        panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card when M_NN_WornPanel1 can't be loaded (window.material)
         surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
         plate = srgb("#2c3034"),                   -- a selected tab (story 2 draws the selection material)
         rowFocus = rgba(0.10, 0.012, 0.006, 0),    -- the focused-row band: a Nucleus addition, alpha 0
@@ -213,12 +230,30 @@ local NIGHTMARE = {
     hover = { material = "selection", color = rgba(1, 1, 1, 1.0) },
     pressed = { material = "selection", color = rgba(1, 1, 1, 0.82) },
     stripAlpha = 0.72,       -- 3.3: M_NN_WornStrip at 0.72 on screen buttons and rows
-    controlAlpha = 0.52,     -- 3.9 / story 26: the strip behind a choice's value and a number box (story 2: G4)
+    controlAlpha = 0.52,     -- story 26: the strip behind a slider's number box and a text box (a choice: choice.valueTint)
     checkboxSize = 22,       -- 3.7: Settings' checkboxes
     -- 3.7: Settings' six tints (checked / hovered / pressed; unchecked / hovered / pressed)
     checkboxTints = { on = rgba(0.88, 0.95, 0.93, 1), onHover = rgba(1, 1, 0.97, 1), onPressed = rgba(0.70, 0.78, 0.77, 1),
         off = rgba(0.55, 0.62, 0.62, 0.8), offHover = rgba(0.88, 0.95, 0.93, 1), offPressed = rgba(0.70, 0.78, 0.77, 1) },
     buttonPad = { l = 12, t = 4, r = 12, b = 4 }, buttonMinHeight = 44, -- 3.3: 128x44 boxes, padding 12/4
+    -- UI design system story 2 (CAP-7): the looks no colour can reach, from the game.
+    -- 3.1: the Settings menu's GraphicsScroll: a faint RoundedBox track, a 5-unit RoundedBox thumb, no texture, the
+    -- outline colour on both (its width unset, as the game's); slotA: the track's end images (UMG's default, which the
+    -- game keeps: 1)
+    scroll = { track = rgba(0.05, 0.07, 0.075, 0.35), thumb = rgba(0.35, 0.43, 0.44, 0.70), thumbHover = rgba(0.63, 0.74, 0.73, 0.90),
+        thumbDrag = rgba(0.82, 0.91, 0.88, 1.0), outline = rgba(0.48, 0.56, 0.57, 0.15), size = 4, thickness = 5, slotA = 1 },
+    -- 3.13: the card is M_NN_WornPanel1 drawn as a Box, white at alpha 1, over the backdrop
+    windowMaterial = { on = true, key = "panel", tint = rgba(1, 1, 1, 1) },
+    -- 3.3 / 3.13: every worn strip and selection face is a 9-slice Box 128x44, margin 0.24; the panel 128x128, 0.22
+    brush = { strip = { on = true, w = 128, h = 44, margin = 0.24 }, selection = { on = true, w = 128, h = 44, margin = 0.24 },
+        panel = { on = true, w = 128, h = 128, margin = 0.22 } },
+    -- 3.9: MultipleSelectBox_C: texture arrows 14 x 27.57 in (0.88, 0.94, 0.94) at 0.72 / 1.0 / 0.9, padding 6/4/6/4
+    -- (pressed 6/5/6/3), collapsed at the ends; the value (type.value, Medium 22) padded 12/0/12/0 on no background
+    choice = { arrows = "texture", ends = "collapse", arrowSize = { w = 14, h = 27.57 }, arrowTint = rgba(0.88, 0.94, 0.94, 1),
+        arrowAlpha = { normal = 0.72, hovered = 1.0, pressed = 0.9 }, arrowPad = { l = 6, t = 4, r = 6, b = 4 },
+        arrowPressedPad = { l = 6, t = 5, r = 6, b = 3 }, valuePad = { l = 12, t = 0, r = 12, b = 0 }, valueTint = rgba(1, 1, 1, 0) },
+    -- 3.3 / 3.18: the screen buttons' pressed sound; no hovered sound (only the game's key selectors have one)
+    sound = { pressed = "pressed", hovered = false },
 }
 
 -- nucleus: the approved mockups (board DS_Tokens): game size = mockup px x 1.125, spacing mockup px x 1.5.
@@ -262,6 +297,19 @@ local NUCLEUS = {
     checkboxTints = { on = "accent", onHover = "accent", onPressed = rgba(1, 1, 1, 1),
         off = alpha(N_DIM, 1), offHover = rgba(1, 1, 1, 1), offPressed = rgba(1, 1, 1, 1) },
     buttonPad = { l = 18, t = 6, r = 18, b = 6 }, buttonMinHeight = 44,
+    -- UI design system story 2: the flat look keeps its flat card, strips and glyph arrows dimmed at the ends; its own
+    -- scrollbar is a flat 4-unit thumb in the divider colour (hovered dim, dragged the accent), no track, no outline;
+    -- the game's pressed sound (silent clicks next to the game's would be a defect), no hovered sound.
+    scroll = { track = "none", thumb = "divider", thumbHover = "dim", thumbDrag = "accent", outline = rgba(0, 0, 0, 0),
+        size = 4, thickness = 4, slotA = 0 },
+    windowMaterial = { on = false, key = "panel", tint = rgba(1, 1, 1, 1) },
+    brush = { strip = { on = false, w = 128, h = 44, margin = 0.24 }, selection = { on = false, w = 128, h = 44, margin = 0.24 },
+        panel = { on = false, w = 128, h = 128, margin = 0.22 } },
+    -- story 1's glyphs (the generator's arrow style: padding 10/2) dimmed at the ends; the value on its flat face
+    choice = { arrows = "glyph", ends = "dim", arrowSize = { w = 14, h = 27.57 }, arrowTint = rgba(1, 1, 1, 1),
+        arrowAlpha = { normal = 1, hovered = 1, pressed = 1 }, arrowPad = { l = 10, t = 2, r = 10, b = 2 },
+        arrowPressedPad = { l = 10, t = 2, r = 10, b = 2 }, valuePad = { l = 0, t = 0, r = 0, b = 0 }, valueTint = rgba(1, 1, 1, 0) },
+    sound = { pressed = "pressed", hovered = false },
 }
 
 -- build(def) -> a full theme: the tokens plus the component tables, every one derived from the tokens.
@@ -346,9 +394,11 @@ local function build(d)
     t.focusRowSolid = copy(col.rowFocus)
     -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
-    t.carryRowColors = d.flat and { CinematicBaseColor = copy(col.plate), CinematicWearColor = copy(col.plate) }
-        or { CinematicBaseColor = rgba(0.30, 0.06, 0.02, 1), CinematicWearColor = rgba(0.45, 0.10, 0.03, 1) }
-    t.carrySolid = d.flat and copy(col.plate) or rgba(0.45, 0.10, 0.03, 1)
+    -- UI design system story 2: nightmare has no accent, so its carried row is the selection material at selectionTint
+    -- in the game's strong text colour (no red); nucleus's the plate.
+    local carryC = d.flat and col.plate or col.strong
+    t.carryRowColors = { CinematicBaseColor = copy(carryC), CinematicWearColor = copy(carryC) }
+    t.carrySolid = copy(carryC)
     -- Core story 39 / 41: the focus chip (a Nucleus addition): the accent, with the ink derived from it; alpha 0 in
     -- nightmare, whose keyboard and pad focus is the selection material (the control's own focus look).
     local chipC = d.flat and col.accent or N_ACCENT
@@ -401,6 +451,35 @@ local function build(d)
     -- the game grid's default gap (CGS story 22: 0..32, 4) and a game tab bar's underline height
     t.gridGap = sp.xs
     t.gameBarGap = sp.xs           -- CGS story 22: below a game tab bar (ENEMIES with its 2 x 7 grid fits at 720p)
+    -- UI design system story 2 (CAP-7): the scrollbar, the card's material, the 9-slice brushes, the choice's arrows and
+    -- value, the UI sounds (theme.coreGen: what the widgets draw before these setters).
+    --   scroll        { track, thumb, thumbHover, thumbDrag, outline: colours; size: the RoundedBox image size;
+    --                 thickness: the thumb's; slotA: the track's end images, 1 keeps UMG's as the game does, 0 hides them }
+    --   window.material { on, key (a theme.materials key), tint }: the card's material, drawn as brush[key]
+    --   brush[key]    { on, w, h, margin }: on, that material is a 9-slice Box of that size; off, the stretched Image
+    --   choice        { arrows "texture" | "glyph", ends "collapse" | "dim", arrowSize, arrowTint, arrowAlpha (normal,
+    --                 hovered, pressed), arrowPad, arrowPressedPad, valuePad, valueTint (the strip behind the value) }
+    --   sound         { pressed, hovered }: theme.sounds keys, or false (silent)
+    local sc = d.scroll
+    local function named(v)
+        if v == "none" then return alpha(col.divider, 0) end
+        if type(v) == "string" then return copy(col[v]) end
+        return copy(v)
+    end
+    t.scroll = { track = named(sc.track), thumb = named(sc.thumb), thumbHover = named(sc.thumbHover), thumbDrag = named(sc.thumbDrag),
+        outline = named(sc.outline), size = sc.size, thickness = sc.thickness, slotA = sc.slotA }
+    t.window.material = { on = d.windowMaterial.on, key = d.windowMaterial.key, tint = copy(d.windowMaterial.tint) }
+    t.brush = {}
+    for k, b in pairs(d.brush) do t.brush[k] = { on = b.on, w = b.w, h = b.h, margin = b.margin } end
+    local ch = d.choice
+    local function pad4(p) return { l = p.l, t = p.t, r = p.r, b = p.b } end
+    t.choice = { arrows = ch.arrows, ends = ch.ends, arrowSize = { w = ch.arrowSize.w, h = ch.arrowSize.h },
+        arrowTint = copy(ch.arrowTint),
+        arrowAlpha = { normal = ch.arrowAlpha.normal, hovered = ch.arrowAlpha.hovered, pressed = ch.arrowAlpha.pressed },
+        arrowPad = pad4(ch.arrowPad), arrowPressedPad = pad4(ch.arrowPressedPad), valuePad = pad4(ch.valuePad),
+        valueTint = copy(ch.valueTint) }
+    t.sound = { pressed = d.sound.pressed, hovered = d.sound.hovered }
+    t.sounds, t.arrows = SOUNDS, ARROWS
     -- entry.lua scales relative to the game's own label (the menu column's button), not to a theme: see entry.lua.
     return t
 end

@@ -140,6 +140,12 @@ for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
 
+-- UI design system story 2: the worn panel, the selector's arrow textures and the pressed sound (loaded by path)
+for _, a in ipairs({ "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1",
+    "/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left", "/Game/Graphics/MainMenu/Components/textures/arrow_right.arrow_right",
+    "/Game/Hyper/ResourcePack/Sounds/UI_Sounds/mouse_click_pressed.mouse_click_pressed" }) do
+    F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
+end
 -- Core's widgets
 local function tagged(w)
     w.tag = ""
@@ -149,6 +155,17 @@ local function tagged(w)
     function w:SetBackgroundPadding(p) self.pad = p end
     function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.matTint = { r, g, b, a }; self.pad = p end
     function w:SetBackgroundSolid() self.mat = nil end
+    -- UI design system story 2's setters (CoreGen): recorded; the Box ones draw like the Image ones they replace
+    function w:SetBackgroundBox(m, r, g, b, a, p, sx, sy, mg) self.box = { sx, sy, mg }; return self:SetBackgroundMaterial(m, r, g, b, a, p) end
+    function w:SetMaterialsBox(n, h, r, g, b, a, l, t, rr, bb, mh, sx, sy, mg) self.matBox = { sx, sy, mg }; return self:SetMaterials(n, h, r, g, b, a, l, t, rr, bb, mh) end
+    function w:SetScrollLook(...) self.scrollLook = { ... } end
+    function w:SetSounds(p, h) self.sounds = { p, h }; self.soundCalls = (self.soundCalls or 0) + 1 end
+    function w:SetArrowTextures(...) self.arrowTex = { ... }; self.arrowsDrawn = "texture" end
+    function w:SetArrowGlyphs() self.arrowTex = nil; self.arrowsDrawn = "glyph"; self.glyphCalls = (self.glyphCalls or 0) + 1 end
+    function w:SetEndMode(c) self.endMode = c end
+    function w:SetValuePadding(...) self.valuePad = { ... } end
+    function w:SetCardBox(m, ...) self.cardBox = { m, ... }; self.cardSolid = nil end
+    function w:SetCardSolid(...) self.cardSolid = { ... }; self.cardBox = nil end
     return w
 end
 local function newText()

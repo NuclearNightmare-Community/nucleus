@@ -160,6 +160,54 @@ do
         and NM.gap.loose == 32 and NM.gap.compact == 4, "nightmare space: story 9's gaps (tight 8, normal 16, loose 32, compact 4)")
 end
 
+-- ---------------------------------------------------------------- UI design system story 2 (CAP-7): the fidelity looks
+do
+    -- nightmare: the game's values (docs/game-ui-components.md 3.1, 3.3, 3.9, 3.13, 3.18)
+    local s = NM.scroll
+    ok(rgbIs(s.track, 0.05, 0.07, 0.075, 0.35) and rgbIs(s.thumb, 0.35, 0.43, 0.44, 0.70) and rgbIs(s.thumbHover, 0.63, 0.74, 0.73, 0.90)
+        and rgbIs(s.thumbDrag, 0.82, 0.91, 0.88, 1.0) and rgbIs(s.outline, 0.48, 0.56, 0.57, 0.15) and s.size == 4 and s.thickness == 5
+        and s.slotA == 1, "nightmare scroll: Settings' GraphicsScroll (track, thumb 0.70 / 0.90 / 1.0, outline, RoundedBox 4, thickness 5) (3.1)")
+    local m = NM.window.material
+    ok(m.on == true and m.key == "panel" and rgbIs(m.tint, 1, 1, 1, 1) and NM.materials.panel.pkg == "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1"
+        and NM.brush.panel.on and NM.brush.panel.w == 128 and NM.brush.panel.h == 128 and near(NM.brush.panel.margin, 0.22),
+        "nightmare window.material: M_NN_WornPanel1, a Box 128 x 128, margin 0.22, white (3.13)")
+    for _, k in ipairs({ "strip", "selection" }) do
+        local b = NM.brush[k]
+        ok(b.on and b.w == 128 and b.h == 44 and near(b.margin, 0.24), "nightmare brush." .. k .. ": a Box 128 x 44, margin 0.24 (3.3)")
+    end
+    local c = NM.choice
+    ok(c.arrows == "texture" and c.ends == "collapse" and c.arrowSize.w == 14 and near(c.arrowSize.h, 27.57) and rgbIs(c.arrowTint, 0.88, 0.94, 0.94)
+        and near(c.arrowAlpha.normal, 0.72) and near(c.arrowAlpha.hovered, 1.0) and near(c.arrowAlpha.pressed, 0.9)
+        and c.arrowPad.l == 6 and c.arrowPad.t == 4 and c.arrowPad.r == 6 and c.arrowPad.b == 4 and c.arrowPressedPad.t == 5 and c.arrowPressedPad.b == 3
+        and c.valuePad.l == 12 and c.valuePad.t == 0 and c.valuePad.r == 12 and c.valuePad.b == 0 and c.valueTint.a == 0
+        and NM.controlFont == NM.type.value and NM.type.value.font == "Medium" and NM.type.value.size == 22,
+        "nightmare choice: arrow_left / arrow_right 14 x 27.57 at 0.72 / 1.0 / 0.9, padding 6/4 (pressed 6/5/6/3), collapsed ends, the value Medium 22 padded 12 on no background (3.9)")
+    ok(TH.arrows.left.pkg == "/Game/Graphics/MainMenu/Components/textures/arrow_left" and TH.arrows.right.name == "arrow_right",
+        "the arrow textures by path")
+    ok(NM.sound.pressed == "pressed" and NM.sound.hovered == false and TH.sounds.pressed.pkg == "/Game/Hyper/ResourcePack/Sounds/UI_Sounds/mouse_click_pressed",
+        "nightmare sound: mouse_click_pressed on press, no hovered sound (3.3, 3.18)")
+    -- the carry look: no red (story 1's deferred item): the strong text colour
+    for _, cc in ipairs({ NM.carrySolid, NM.carryRowColors.CinematicBaseColor, NM.carryRowColors.CinematicWearColor }) do
+        ok(rgbIs(cc, 0.91, 0.94, 0.94, 1) and math.abs(cc.r - cc.g) < 0.05, "nightmare carry: the game's strong text colour (0.91, 0.94, 0.94), no red")
+    end
+    -- nucleus: the flat look, its own scrollbar, the same pressed sound
+    local u = NU.scroll
+    ok(u.track.a == 0 and hexIs(u.thumb, "#3a3f44") and u.thumbHover.r == NU.color.dim.r and u.thumbDrag.r == NU.color.accent.r
+        and u.thumbDrag.g == NU.color.accent.g and u.outline.a == 0 and u.thickness == 4 and u.slotA == 0,
+        "nucleus scroll: no track, a flat 4-unit thumb in divider / dim / accent, no outline, no end images")
+    ok(NU.window.material.on == false and NU.brush.strip.on == false and NU.brush.selection.on == false and NU.brush.panel.on == false,
+        "nucleus: the flat card and flat strips (no Box)")
+    ok(NU.choice.arrows == "glyph" and NU.choice.ends == "dim" and NU.choice.valuePad.l == 0 and NU.choice.valuePad.r == 0,
+        "nucleus choice: the < > glyphs dimmed at the ends, no value padding (story 1's look)")
+    ok(NU.sound.pressed == "pressed" and NU.sound.hovered == false, "nucleus sound: the same pressed sound, no hovered sound")
+    ok(hexIs(NU.carrySolid, "#2c3034"), "nucleus carry: the plate, as story 1")
+    -- what the widgets draw before the story 2 setters
+    local g = TH.coreGen
+    ok(g.choiceArrows == "glyph" and g.choiceEnds == "dim" and g.choiceValuePad.l == 0, "coreGen: the choice's glyphs, dimmed ends, no value padding")
+    -- an accent swap recolours the dragged thumb (it names the accent)
+    ok(NU.scroll.thumbDrag.r == NU.color.accent.r, "nucleus scroll: the dragged thumb is the accent")
+end
+
 -- ---------------------------------------------------------------- the fixed sizes stay (stories 55 and 59)
 for _, th in ipairs({ NM, NU }) do
     ok(th.hints.height == 40 and th.notice.height == 40 and th.hints.glyph == 28 and th.notice.icon == 24 and th.marker.column == 16,
@@ -412,7 +460,15 @@ local PATTERNS = {
     { "SetBackground%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
     { "SetImageTint%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
     { "SetBackdrop%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    -- UI design system story 2's setters: every number they take is a theme token (any non-zero literal, 0.35 too,
+    -- as the first argument or a later one; added below)
 }
+for _, n in ipairs({ "SetBackgroundBox", "SetMaterialsBox", "SetScrollLook", "SetCardBox", "SetCardSolid", "SetArrowTextures",
+    "SetValuePadding", "SetArrowTints" }) do
+    local NUM = "%d*%.?%d*[1-9][%d%.]*%s*[,%)]"
+    PATTERNS[#PATTERNS + 1] = { n .. "%(%s*" .. NUM, "a look literal (" .. n .. ")" }
+    PATTERNS[#PATTERNS + 1] = { n .. "%([^%)]-,%s*" .. NUM, "a look literal (" .. n .. ")" }
+end
 local function uiFiles()
     local list = {}
     local p = io.popen((package.config:sub(1, 1) == "\\" and 'dir /b /s "' .. ROOT:gsub("/", "\\") .. '\\lua\\pkg\\ui\\*.lua"')
@@ -457,6 +513,20 @@ do
         for _, pat in ipairs(PATTERNS) do if line:find(pat[1]) then hits = hits + 1 break end end
     end
     ok(hits == 3, "lint: a probe's colour, size and padding literals are found; comments and strings are not", hits)
+    -- UI design system story 2: a literal in each new setter is found; token arguments are not
+    local probes = {
+        "w:SetBackgroundBox(m, t.r, t.g, t.b, t.a, 0, 128, b.h, b.margin)", "w:SetMaterialsBox(n, h, t.r, t.g, t.b, t.a, l, tp, r, b, mh, bx.w, 44, bx.margin)",
+        "w:SetScrollLook(tr.r, tr.g, tr.b, 0.35, n.r)", "w:SetCardBox(mat, t.r, t.g, t.b, t.a, 128, b.h, b.margin)", "w:SetCardSolid(0.012, bg.g, bg.b, bg.a)",
+        "w:SetArrowTextures(l, r, 14, s.h, t.r)", "w:SetValuePadding(12, vp.t, vp.r, vp.b)", "w:SetValuePadding(vp.l, vp.t, 12, vp.b)",
+        "w:SetArrowTints(h.r, h.g, h.b, 0.1, q.r)",
+    }
+    local clean = { "w:SetBackgroundBox(mat, t.r, t.g, t.b, t.a, pad, b.w, b.h, b.margin)", "w:SetValuePadding(vp.l, vp.t, vp.r, vp.b)",
+        "w:SetEndMode(ch.ends == \"collapse\")", "w:SetSounds(p, h)" }
+    local function hit(line) for _, pat in ipairs(PATTERNS) do if line:find(pat[1]) then return true end end return false end
+    local miss = {}
+    for _, l in ipairs(probes) do if not hit(l) then miss[#miss + 1] = l end end
+    for _, l in ipairs(clean) do if hit(l) then miss[#miss + 1] = "(clean) " .. l end end
+    ok(#miss == 0, "lint: each story 2 setter's literal is found, its token arguments are not", table.concat(miss, " | "))
 end
 
 print(string.format("theme_test: %d passed, %d failed", pass, failN))

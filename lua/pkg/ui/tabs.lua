@@ -251,6 +251,19 @@ local function applyTab(el, it, w)
             it.fontOn = tt.name
         end
     end
+    -- UI design system story 2 (G13): the theme's click sound (WBP_<Core>Tab SetSounds). A sound not cached yet (a core button loads it) is
+    -- set by the next restyle (a hover, a selection); an old pak clicks silently (X._setter's one WARN).
+    if it.soundOn ~= tt.name then
+        local s = tt.sound
+        local p, whyP = nil, nil
+        if s.pressed then p, whyP = A.get("snd:" .. s.pressed, true) end
+        local h, whyH = nil, nil
+        if s.hovered then h, whyH = A.get("snd:" .. s.hovered, true) end
+        if whyP ~= "uncached" and whyH ~= "uncached" then
+            X._setter("SetSounds", function() C.count(); w:SetSounds(p, h) end)
+            it.soundOn = tt.name -- an old pak or a sound that can't be loaded: not tried again for this tab and theme
+        end
+    end
 end
 
 local function restyle(el, only)
@@ -315,7 +328,7 @@ local function build(el, w, fresh)
     local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     for _, it in ipairs(el.items) do
         if it.ref then pcall(C.free, it.ref) it.ref = nil end
-        it.attached, it.lookKey, it.textKey, it.enabledKey, it.fontOn, it.padOn, it.hovered = false, nil, nil, nil, nil, nil, false
+        it.attached, it.lookKey, it.textKey, it.enabledKey, it.fontOn, it.padOn, it.hovered, it.soundOn = false, nil, nil, nil, nil, nil, false, nil
         C.count()
         local tw = wbl:Create(w, cls, owner)
         if not C.valid(tw) then error("creating " .. C.TAB_SHORT .. " failed") end

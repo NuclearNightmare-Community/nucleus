@@ -81,6 +81,7 @@ local X = require(BASE .. ".ui.text")
 local B = require(BASE .. ".ui.button")
 local S = require(BASE .. ".ui.strings")
 local A = require(BASE .. ".ui.assets")
+local H = require(BASE .. ".ui.hud") -- UI design system story 2: the card's material on the next UI tick
 local P = require(BASE .. ".ui.place")
 local F = require(BASE .. ".ui.focus")
 local G = require(BASE .. ".ui.game")
@@ -546,16 +547,65 @@ SC._refit = refit
 
 -- The card's look: its window's theme (C.themeOfWindow: the player setting it opened with, its theme, the default):
 -- the panel colour and padding (theme.window).
+-- UI design system story 2 (G2): a theme whose window.material is on draws that material (nightmare: M_NN_WornPanel1)
+-- as its brush[key] Box in the material's tint (SetCardBox), else the flat panel colour (SetCardSolid). A material that
+-- can't be loaded: the flat card (assets.lua's one WARN); missed inside a hook: the flat card now and the material on
+-- the next UI tick (cardLater). An old pak: SetBrushColor as before (X._setter's one WARN). rec.cardLook: "box" |
+-- "solid" | "color".
+local cardLater = {} -- window id -> rec: a card to style again on the next UI tick
+local cardKeep = nil
+local function cardSync()
+    if next(cardLater) ~= nil then
+        if not cardKeep then cardKeep = H._keep() end
+    elseif cardKeep then
+        local k = cardKeep
+        cardKeep = nil
+        H._release(k)
+    end
+end
 local function styleCard(w, rec)
-    local wt = C.themeOfWindow(rec).window
+    local th = C.themeOfWindow(rec)
+    local wt = th.window
     local bg, pad = wt.background, wt.padding
     local ok, err = pcall(function()
         local card = w.Card
-        C.count(); card:SetBrushColor({ R = bg.r, G = bg.g, B = bg.b, A = bg.a })
+        local m, done = wt.material, false
+        if m.on then
+            local mat, why = A.get("mat:" .. m.key)
+            local b = th.brush[m.key]
+            if mat and b then
+                local t = m.tint
+                done = X._setter("SetCardBox", function() C.count(); w:SetCardBox(mat, t.r, t.g, t.b, t.a, b.w, b.h, b.margin) end)
+                if done then rec.cardLook = "box" end
+            elseif why == "uncached" then
+                cardLater[rec.id] = rec
+                cardSync()
+            end
+        end
+        if not done then
+            if X._setter("SetCardSolid", function() C.count(); w:SetCardSolid(bg.r, bg.g, bg.b, bg.a) end) then rec.cardLook = "solid"
+            else
+                C.count(); card:SetBrushColor({ R = bg.r, G = bg.g, B = bg.b, A = bg.a })
+                rec.cardLook = "color"
+            end
+        end
         C.count(); card:SetPadding({ Left = pad, Top = pad, Right = pad, Bottom = pad })
     end)
     if not ok then C.warnOnce("card look", "a window's card look failed (is %s's pak current?): %s", C.NAME, firstLine(err)) end
 end
+local function flushCards()
+    if next(cardLater) == nil then cardSync() return nil end
+    local recs = {}
+    for id, rec in pairs(cardLater) do recs[#recs + 1] = rec; cardLater[id] = nil end
+    for _, rec in ipairs(recs) do
+        local w = rec.open and widgetOf(rec)
+        if w then styleCard(w, rec) end
+    end
+    cardSync()
+    return nil
+end
+H._host{ poll = function() end, dispatch = flushCards, reset = function() for k in pairs(cardLater) do cardLater[k] = nil end cardSync() end }
+SC._flushCards = flushCards -- unit tests
 
 -- ---------------------------------------------------------------- BACK (core story 27)
 

@@ -211,6 +211,19 @@ local function laterSync()
     end
 end
 function I._later(el, fn) later[el] = fn; laterSync() end
+-- UI design system story 2: fn too, after what already waits for el (a game asset of its theme's look, a sound or an
+-- arrow texture, missed inside a hook next to its icon). The same fn twice runs once.
+function I._laterAlso(el, fn)
+    local prev = later[el]
+    if prev == nil or prev == fn then later[el] = fn
+    else
+        local both
+        both = function(e, w) prev(e, w); fn(e, w) end
+        later[el] = both
+    end
+    laterSync()
+end
+X._laterAlso = I._laterAlso
 local function flushLater()
     if next(later) == nil then laterSync() return nil end
     local items = {}

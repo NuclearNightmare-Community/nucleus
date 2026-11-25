@@ -1070,8 +1070,14 @@ $menuChecks += @(
     "\[$T\] OK THEMEKEEP "
     "\[$T\] THEMESW nucleus card "
     "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(11 kinds\)$"
+    # UI design system story 2 (CAP-7): the fidelity looks read back from the widgets, per theme (nucleus first, its
+    # reopen after nightmare too), and the game's Settings opened for the side-by-side shot
+    "\[$T\] FIDELITY nightmare thickness=5(\.0+)? .*card=M_NN_WornPanel1/Box button=Box/.* row=Box/.* arrows=arrow_left,arrow_right left=Collapsed sound=mouse_click_pressed,mouse_click_pressed,mouse_click_pressed$"
+    "#2|\[$T\] OK FIDELITY nucleus the flat card and faces, glyph arrows dimmed at the ends, its own scrollbar, the pressed sound$"
+    "\[$T\] OK FIDELITY nightmare Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound$"
+    "\[$T\] OK THSETTINGS the game's Settings opened for the side-by-side shot"
     "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
-    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches|per-state tints|the selection look failed)"
+    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches|per-state tints|the theme setter [A-Za-z]+ failed|the selection look failed)"
 )
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
                 'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {

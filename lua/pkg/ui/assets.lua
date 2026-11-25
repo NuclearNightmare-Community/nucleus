@@ -65,6 +65,19 @@ do
     SPEC["cls:msb"] = { pkg = p.pkg, name = p.name, lazy = true, what = "the game's picker " .. p.name,
         after = "game choices (widget = 'game') stay empty" }
 end
+-- UI design system story 2 (CAP-7): a nightmare window's card material (M_NN_WornPanel1), the selector's arrow
+-- textures and the pressed sound, loaded only once a window, a choice or a clickable widget used them. Inside a hook a
+-- miss is "uncached": the widget keeps today's look and its kind applies it again on the next UI tick.
+SPEC["mat:panel"].lazy = true
+SPEC["mat:panel"].after = "windows keep the flat card"
+for k, v in pairs(theme.game.arrows) do
+    SPEC["tex:arrow-" .. k] = { pkg = v.pkg, name = v.name, lazy = true, what = "the game texture " .. v.name,
+        after = "choices keep the < > arrows" }
+end
+for k, v in pairs(theme.game.sounds) do
+    SPEC["snd:" .. k] = { pkg = v.pkg, name = v.name, lazy = true, what = "the game sound " .. v.name,
+        after = "core's buttons, checkboxes, choice arrows and tabs click silently" }
+end
 -- Core story 48: the game's enemy tooltip panel, made for a core.fn tip (fn.lua). Loaded only once a tip is used.
 do
     local t = theme.game.enemyTooltipWidget

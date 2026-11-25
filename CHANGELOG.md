@@ -13,6 +13,11 @@ Also for players: a Theme setting for Nucleus (Auto, Nightmare, Nucleus) picks t
 that name no look now match the game's own screens more closely (its fonts and button tints, the game's selection
 highlight on the focused control, no red band or chip).
 
+Also for players: in the Nightmare look, mod windows now look like the game's Settings menu: its worn panel behind the
+window, its slim scrollbar, the game's worn strips drawn without stretching, and the game's arrows on option pickers
+(hidden at the first and last option, as the game's). Mod buttons, checkboxes, option arrows and tabs click with the
+game's own sound, in both looks.
+
 ### Added
 
 - UI design system story 1 (features `ui.theme`, `ui.screen.theme`, `ui.style.theme`): themes.
@@ -42,6 +47,35 @@ highlight on the focused control, no red band or chip).
     the menu scenario's `THEMESWITCH` (themes.lua: every field judged, the window card included), the `pre-th-get` /
     `pre-th-names` before-connect cases, and a nucleus pass of the keyboard focus looks (`KLOOK nucleus`: the band and
     the chip drawn).
+- UI design system story 2 (CAP-7): nightmare's fidelity looks, which no token value could reach. They need the
+  recooked pak; an older pak keeps the old look with the one `theme setters` WARN, and a game asset that can't be
+  loaded keeps that look with one WARN for the asset (assets by path at runtime, loaded lazily, never shipped; each in
+  the workspace's `tools/diff-dumps.watch.json`).
+  - Tokens (both themes, same keys; read through `core.ui.theme.get`): `scroll`, `window.material`, `brush`, `choice`,
+    `sound`, with `theme.sounds` and `theme.arrows` (the paths).
+  - Nightmare: a list's scrollbar is the Settings menu's `GraphicsScroll` (a faint RoundedBox track, a 5-unit thumb
+    (0.35, 0.43, 0.44, 0.70), hovered 0.90, dragged 1.0, the outline colour, no texture); a window's card is
+    `M_NN_WornPanel1` as a 9-slice Box 128 x 128, margin 0.22, white, over the backdrop; every `M_NN_WornStrip` and
+    `M_NN_CinematicSelection` face (buttons, the checkbox, rows, the slider's and text box's faces, the choice's value,
+    focus faces, a carried row, the lifted copy) is a 9-slice Box 128 x 44, margin 0.24; a choice shows the game's
+    `arrow_left` / `arrow_right` (14 x 27.57, (0.88, 0.94, 0.94) at 0.72 / 1.0 / 0.9, padding 6/4/6/4, pressed
+    6/5/6/3) collapsed at the ends, its value Medium 22 padded 12/0/12/0 on no background.
+  - Nucleus: its own scrollbar (a flat 4-unit thumb in the divider colour, hovered dim, dragged the accent, no track);
+    the card, faces, glyph arrows and dimmed ends as before.
+  - Both: `mouse_click_pressed` when a core button, checkbox, choice arrow or tab is pressed; no hover sound (as the
+    game's screen buttons and selector arrows).
+  - CoreGen setters (the generator's defaults unchanged): `SetBackgroundBox(Material, R, G, B, A, Padding, SizeX, SizeY,
+    Margin)` on every widget with `SetBackgroundMaterial`; `WBP_<core>Button` `SetMaterialsBox(...)` and
+    `SetSounds(Pressed, Hovered)` (kept by every later `SetColors` / `SetMaterials`); `WBP_<core>List`
+    `SetScrollLook(T, N, H, D, O, Size, Thickness, SlotA)`; `WBP_<core>Screen` `SetCardBox` and `SetCardSolid`;
+    `WBP_<core>Choice` `SetArrowTextures`, `SetArrowGlyphs`, `SetEndMode(Collapse)`, `SetValuePadding` and `SetSounds`;
+    `WBP_<core>Tab` `SetSounds`. The CoreGen log lists them per widget (`SETTERS`). Every one is set again when a
+    window opens, so a window reopened in another theme shows that theme's looks.
+  - Tests: `theme_test` (the nightmare and nucleus values, the carry colours, a lint pattern per new setter),
+    `focus_test` (a nightmare window's card, scrollbar, Box faces, texture arrows collapsed at index 1 and the sounds;
+    its nucleus reopen with `SetCardSolid` and `SetArrowGlyphs`; an old pak; a missing arrow texture and panel); the
+    menu scenario's `FIDELITY` lines read back from the widgets (`OK FIDELITY nightmare`, `OK FIDELITY nucleus`) and
+    the shot `th-game-settings` of the game's Settings next to `th-nightmare`.
 - Custom Game Settings story 23: custom-value dots and tab reset on a game screen (features `ui.game.tabs.reset`,
   `ui.game.grid.marker`).
   - `core.ui.game.tabs.create{ ..., onReset = fn(handle, tabId) | nil }`: handed to the underlying core 55 bar, so X on
@@ -60,6 +94,9 @@ highlight on the focused control, no red band or chip).
 
 ### Changed
 
+- UI design system story 2: the nightmare carried row (keys or a pad) is the selection material at `selectionTint` in
+  the game's strong text colour (0.91, 0.94, 0.94): `carryRowColors` and `carrySolid` lose their red. The theme
+  setters' WARN names the setter (`the theme setter <name> failed ...`).
 - UI design system story 1: an element or window that names no theme is `nightmare`, the game's measured look, on
   every host: body text Medium 22 (was Regular 22), `title` ExtraBold 40 (was 34), core buttons ExtraBold 22 labels on
   the worn strip at 0.72 (was SemiBold on 0.52), checkboxes 22 with the Settings menu's tints (was 28), the key-hint

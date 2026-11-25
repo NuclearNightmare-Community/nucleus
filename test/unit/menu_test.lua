@@ -141,6 +141,12 @@ for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
 
+-- UI design system story 2: the worn panel, the selector's arrow textures and the pressed sound (loaded by path)
+for _, a in ipairs({ "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1",
+    "/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left", "/Game/Graphics/MainMenu/Components/textures/arrow_right.arrow_right",
+    "/Game/Hyper/ResourcePack/Sounds/UI_Sounds/mouse_click_pressed.mouse_click_pressed" }) do
+    F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
+end
 -- Core's widgets
 local function tagged(w)
     w.tag = ""
@@ -150,6 +156,17 @@ local function tagged(w)
     function w:SetBackgroundPadding(p) self.pad = p end
     function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.matTint = { r, g, b, a }; self.pad = p end
     function w:SetBackgroundSolid() self.mat = nil end
+    -- UI design system story 2's setters (CoreGen): recorded; the Box ones draw like the Image ones they replace
+    function w:SetBackgroundBox(m, r, g, b, a, p, sx, sy, mg) self.box = { sx, sy, mg }; return self:SetBackgroundMaterial(m, r, g, b, a, p) end
+    function w:SetMaterialsBox(n, h, r, g, b, a, l, t, rr, bb, mh, sx, sy, mg) self.matBox = { sx, sy, mg }; return self:SetMaterials(n, h, r, g, b, a, l, t, rr, bb, mh) end
+    function w:SetScrollLook(...) self.scrollLook = { ... } end
+    function w:SetSounds(p, h) self.sounds = { p, h }; self.soundCalls = (self.soundCalls or 0) + 1 end
+    function w:SetArrowTextures(...) self.arrowTex = { ... }; self.arrowsDrawn = "texture" end
+    function w:SetArrowGlyphs() self.arrowTex = nil; self.arrowsDrawn = "glyph"; self.glyphCalls = (self.glyphCalls or 0) + 1 end
+    function w:SetEndMode(c) self.endMode = c end
+    function w:SetValuePadding(...) self.valuePad = { ... } end
+    function w:SetCardBox(m, ...) self.cardBox = { m, ... }; self.cardSolid = nil end
+    function w:SetCardSolid(...) self.cardSolid = { ... }; self.cardBox = nil end
     return w
 end
 local function newText()
@@ -525,8 +542,8 @@ ok(wa and wa.inViewport and wa.vis == 0 and wa.z == 101 and F.focus == wa.Canvas
 ok(wa.Canvas.children[1] and wa.Canvas.children[1].label == "BACK" and wa.Canvas.children[1].mats, "open A: core's BACK button, game look, BACK")
 ok(wa.Canvas.children[1].tag:find(":#close:A", 1, true) and wa.Canvas.children[1].Slot.anchors.Minimum.X == 0 and wa.Canvas.children[1].Slot.anchors.Minimum.Y == 1,
     "open A: BACK keeps the #close: tag, in the card's bottom-left corner")
-ok(wa.Card.color and math.abs(wa.Card.color.A - 0.92) < 1e-9 and wa.Card.padding.Left == 24 and wa.Inner.w and wa.Inner.w > 0 and wa.Inner.h > 0,
-    "open A: the card's colour and padding; Inner sized to the content", wa.Inner.w)
+ok(wa.cardBox and wa.cardBox[6] == 128 and wa.Card.padding.Left == 24 and wa.Inner.w and wa.Inner.w > 0 and wa.Inner.h > 0,
+    "open A: the card's worn panel (UI design system story 2) and padding; Inner sized to the content", wa.Inner.w)
 ok(wa.Canvas.children[1].focusLook == true, "open A: the focused BACK shows its focus look")
 ok(SC.open{ id = "A" } == A1, "open A again: the same handle, nothing changes")
 local list = LS.create{ id = "lst", place = { screen = A1, absolute = { anchor = "center", x = 0, y = 0 } }, size = { 600, 400 } }
