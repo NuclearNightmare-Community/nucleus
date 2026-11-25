@@ -92,6 +92,9 @@ if SCENARIO == "bad-input" then
     try("pre-panel-create", "ui.panel.create{ id = 'early' } [before connect]", "panel", "create", { id = "early" })
     try("pre-panel-move", "ui.panel.move({}, {}, 1) [before connect]", "panel", "move", {}, {}, 1)
     try("pre-button-create", "ui.button.create{ id = 'early' } [before connect]", "button", "create", { id = "early" })
+    -- UI design system story 1: core.ui.theme (ui/themes.lua)
+    try("pre-th-get", "ui.theme.get('nucleus') [before connect]", "themes", "get", "nucleus")
+    try("pre-th-names", "ui.theme.names() [before connect]", "themes", "names")
 end
 -- Core story 31: the game-screen functions before connect (bad-input and createserver; reported by gamescreen.lua).
 -- In a field of PRE_CONNECT: main.lua is at the 200-locals limit.
@@ -1398,12 +1401,13 @@ local function preConnectCases()
         local UI = CORE:lower() .. ".ui"
         local want = { create = "text.create", watch = "hud.watch", find = "hud.find", elements = "elements", overlaps = "debug.overlaps",
             ["pre-journal-watch"] = "journal.watch", ["pre-journal-isopen"] = "journal.isOpen",
-            ["pre-panel-create"] = "panel.create", ["pre-panel-move"] = "panel.move", ["pre-button-create"] = "button.create" }
+            ["pre-panel-create"] = "panel.create", ["pre-panel-move"] = "panel.move", ["pre-button-create"] = "button.create",
+            ["pre-th-get"] = "theme.get", ["pre-th-names"] = "theme.names" }
         for _, r in ipairs(PRE_CONNECT) do
             case(r.id, r.desc, function() if not r.ok then error(r.err, 0) end return "no error" end,
                 E.err(UI .. ": " .. tostring(want[r.id] or want[r.fn]) .. " called before connect"))
         end
-        check(#PRE_CONNECT == 10, "CASES before-connect recorded=%d (expected 10)", #PRE_CONNECT)
+        check(#PRE_CONNECT == 12, "CASES before-connect recorded=%d (expected 12)", #PRE_CONNECT)
         for _, r in ipairs(PRE_NATIVE) do
             case(r.id, r.desc, function() if not r.ok then error(r.err, 0) end return "no error" end,
                 E.err(tostring(r.name) .. ": no object at /Game/NoSuch/NNNoManager.NNNoManager"))
@@ -5799,6 +5803,49 @@ local function buildMenu()
             UI.screen.close(KB.MM)
             UI.screen.unwatch(KB.stok)
             check(#liveAll(SCREEN_SHORT) == 0, "KBEND every window closed")
+            return msAfter(0.8), 3
+        end)
+        -- UI design system story 1 (review loop 1): the same kind of rows in a nucleus window, focused with keys: the
+        -- focused row's solid rowFocus band and the focused gear's accent chip are drawn (nightmare draws neither, above).
+        step("kb: nucleus rows", function()
+            KB.MN = UI.screen.open{ id = "KBN", close = true, theme = "nucleus" }
+            UI.text.create{ id = "kbn.h", text = "MANAGE MODS", place = { screen = KB.MN, corner = "top-left" }, style = { font = "title" } }
+            local L = UI.list.create{ id = "kbn.list", place = { screen = KB.MN, corner = "top-left" }, size = { w = 720, h = 300 } }
+            for i = 1, 3 do
+                local r = UI.row.create{ id = "kbn.r" .. i, place = { list = L } }
+                UI.text.create{ id = "kbn.n" .. i, text = "A MOD NUMBER " .. i, place = { row = r, fill = 4 } }
+                UI.button.create{ id = "kbn.g" .. i, icon = { icon = "gear" }, iconSize = 28, dimmed = true, place = { row = r }, onClick = hit("kbn.g" .. i) }
+            end
+            return msAfter(1.5), 4
+        end)
+        KB.nuLook = function(sel, other)
+            local function row(i)
+                local _, c = screenWith("kbn.h")
+                return childTagged(prop(childTagged(c, "kbn.list"), "VBox"), "kbn.r" .. i)
+            end
+            local NU = require(LO .. ".ui.theme").themes.nucleus
+            local near = function(a, b) return type(a) == "number" and math.abs(a - b) < 0.01 end
+            local function is(c, want) return c ~= nil and near(c.R, want.r) and near(c.G, want.g) and near(c.B, want.b) end
+            local rs, ro = row(sel), row(other)
+            local bs = try(function() return rs.Background.BrushColor end)
+            local bo = try(function() return ro.Background.BrushColor end)
+            check(is(bs, NU.color.rowFocus) and not is(bo, NU.color.rowFocus),
+                "KLOOK nucleus row: the focused row kbn.r%d shows the solid rowFocus band (%s), kbn.r%d not (%s)", sel, col(bs), other, col(bo))
+            local gs = childTagged(prop(rs, "HBox"), "kbn.g" .. sel)
+            local go = childTagged(prop(ro, "HBox"), "kbn.g" .. other)
+            local fs = try(function() return gs.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor end)
+            local fo = try(function() return go.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor end)
+            check(is(fs, NU.color.accent) and not is(fo, NU.color.accent),
+                "KLOOK nucleus chip: the focused gear kbn.g%d shows the accent chip (%s), kbn.g%d not (%s)", sel, col(fs), other, col(fo))
+        end
+        kkey("DOWN", "nucleus down", function()
+            kfocus("KBN", "kbn.g2")
+            KB.nuLook(2, 1)
+        end)
+        shot("kb-nucleus-rows")
+        step("kb: nucleus close", function()
+            UI.screen.close(KB.MN)
+            check(#liveAll(SCREEN_SHORT) == 0, "KBNEND every window closed")
             return msAfter(0.8), 3
         end)
     end

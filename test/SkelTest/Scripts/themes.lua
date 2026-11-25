@@ -4,8 +4,9 @@
 --                  (unknown, exclusive with look), ui.theme.get / names, and an invalid shared Theme setting (auto, one
 --                  WARN); with phase "pieces" (the menu scenario, where windows open) also the window-open cases
 --   steps()        the menu scenario's switch check: one window holding one element of each kind (text, button, tabs,
---                  hints, notice, slider, choice, textbox, checkbox, list) opened with nucleus, every element's read-back
---                  font size, text colour and background logged (THEMESW), closed, reopened with nightmare, logged
+--                  hints, notice, slider, choice, textbox, checkbox, list) and the window's card opened with nucleus,
+--                  every element's read-back font size, text colour and background logged (THEMESW; review loop 1:
+--                  every field judged, the slider's and text box's typed-text tint too), closed, reopened with nightmare, logged
 --                  again; then the player's Theme setting nucleus (core's own setting, through core.settings.setFor) and
 --                  the window opened asking for nightmare (THEMEFORCED nucleus), the setting put back to auto; then
 --                  THEMESWITCH: every kind's values changed and match its theme's tokens. Shots th-nucleus, th-nightmare.
@@ -89,7 +90,7 @@ return function(X)
 
     -- ---------------------------------------------------------------- the switch check (menu scenario)
     local S = { runs = {} }
-    local KINDS = { "text", "button", "tabs", "hints", "notice", "slider", "choice", "textbox", "checkbox", "list" }
+    local KINDS = { "text", "button", "tabs", "hints", "notice", "slider", "choice", "textbox", "checkbox", "list", "card" }
     local function el(id) return mod("common").els[id] end
     local function widget(id)
         local e = el(id)
@@ -150,7 +151,12 @@ return function(X)
             r.size = try(function() return w.Box.WidgetStyle.Font.Size end)
             r.color = try(function() return col(w.Background.ContentColorAndOpacity) end) -- the tint over the generated colour
             r.bg = try(function() return col(w.Background.BrushColor) end)
-            r.want = { size = T.controlFont.size, bg = T.flat and T.plainControl or nil }
+            -- the typed text's tint: a flat theme's value colour over the generator's boxText (text.lua X._boxTint); the
+            -- game look the generator's own (white)
+            local base = mod("theme").coreGen.boxText
+            local c = T.controlText
+            r.want = { size = T.controlFont.size, bg = T.flat and T.plainControl or nil,
+                color = T.flat and { r = c.r / base.r, g = c.g / base.g, b = c.b / base.b, a = c.a } or { r = 1, g = 1, b = 1, a = 1 } }
         elseif kind == "choice" then
             local w = widget("th.choice")
             r.size, r.color, r.bg = try(function() return fontOf(w.Value) end), try(function() return textCol(w.Value) end), try(function() return col(w.Background.BrushColor) end)
@@ -166,17 +172,35 @@ return function(X)
             r.size, r.color = try(function() return fontOf(t.Text) end), try(function() return textCol(t.Text) end)
             r.bg = try(function() return col(w.Background.BrushColor) end)
             r.want = { size = T.type.body.size, color = T.type.body.color, bg = T.background.dim }
+        elseif kind == "card" then
+            -- review loop 1: the window's card (screen.lua styleCard: the theme's window background)
+            local rec = mod("common").windows["th"]
+            local w = rec and rec.ref and try(function() return mod("common").deref(rec.ref) end)
+            r.bg = try(function() return col(w.Card.BrushColor) end)
+            r.want = { bg = T.window.background }
         end
         return r
     end
     local function near(a, b) return a and b and math.abs(a - b) < 0.01 end
-    local function colNear(a, b) return a and b and near(a.r, b.r) and near(a.g, b.g) and near(a.b, b.b) end
-    -- Whether a read matches its tokens (a value the widget didn't answer is not judged; at least one must answer).
+    -- colours: r, g, b within 0.01 and the alpha within 0.02 (the card's 0.92 and 1 differ only there)
+    local function colNear(a, b)
+        return a and b and near(a.r, b.r) and near(a.g, b.g) and near(a.b, b.b)
+            and (type(a.a) ~= "number" or type(b.a) ~= "number" or math.abs(a.a - b.a) < 0.02)
+    end
+    -- Whether a read matches its tokens. Review loop 1: every field the kind has tokens for is judged, and a token
+    -- whose value the widget didn't answer counts against it (a read is the proof); at least one must be read.
     local function matches(r)
         local n, good = 0, true
-        if r.size ~= nil and r.want.size then n = n + 1; good = good and near(r.size, r.want.size) end
-        if r.color ~= nil and r.want.color and r.kind ~= "slider" and r.kind ~= "textbox" then n = n + 1; good = good and colNear(r.color, r.want.color) end
-        if r.bg ~= nil and r.want.bg then n = n + 1; good = good and colNear(r.bg, r.want.bg) end
+        for _, k in ipairs({ "size", "color", "bg" }) do
+            local want = r.want[k]
+            if want ~= nil then
+                if r[k] == nil then good = false
+                else
+                    n = n + 1
+                    if k == "size" then good = good and near(r[k], want) else good = good and colNear(r[k], want) end
+                end
+            end
+        end
         return n > 0 and good, n
     end
     local function differs(a, b)

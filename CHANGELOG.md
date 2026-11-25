@@ -29,9 +29,19 @@ highlight on the focused control, no red band or chip).
     `<core>.ui.theme`; read when a window opens, it overrides every window's theme (game-screen rows excepted); a bad
     value is `auto` with one WARN.
   - `core.ui.theme.get(name)` (a deep copy) and `core.ui.theme.names()`.
+  - CoreGen setters for looks no engine function reaches (the generated defaults unchanged): `WBP_<core>Button`
+    `SetFaceTints(N, H, P)` (each state's face tint its own: nightmare's strip at 0.72, the selection at 1.0 hovered and
+    selected, 0.82 pressed) and `SetPressedColor(Use, R, G, B, A)` (a checkbox's pressed tint, the Settings menu's);
+    `WBP_<core>Choice` `SetArrowTints(H, P)` (the arrows' hover and pressed brushes apart: nucleus's accent at 0.35 and
+    0.6). An older pak without them logs one WARN and keeps one tint for every state.
+  - Nightmare's keyboard and pad focus on a choice, slider or text box in a row: the game's selection material
+    (`M_NN_CinematicSelection` at the theme's `selectionTint`) as its background, no chip padding and no red; leaving
+    focus puts its own look back.
   - Tests: `theme_test` (key sets, the mockup and game values, the resolution order, the ink, the accent swap, a lint
     for look literals in `lua/pkg/ui`), theme blocks in `focus_test` and `tabs_test`, the `th-*` bad-input cases and
-    the menu scenario's `THEMESWITCH` (themes.lua).
+    the menu scenario's `THEMESWITCH` (themes.lua: every field judged, the window card included), the `pre-th-get` /
+    `pre-th-names` before-connect cases, and a nucleus pass of the keyboard focus looks (`KLOOK nucleus`: the band and
+    the chip drawn).
 - Custom Game Settings story 23: custom-value dots and tab reset on a game screen (features `ui.game.tabs.reset`,
   `ui.game.grid.marker`).
   - `core.ui.game.tabs.create{ ..., onReset = fn(handle, tabId) | nil }`: handed to the underlying core 55 bar, so X on
@@ -57,7 +67,13 @@ highlight on the focused control, no red band or chip).
   band, the focus chip, the tab underline and the drag line are alpha 0, and keyboard and pad focus shows the
   control's own focus look (the game's selection material). HUD and Journal texts are in the game's font too.
 - The focus chip's colour is the nucleus accent `#d0443a` with white ink (was `#6dd5ed` with near-black ink);
-  `theme.focusChipColors.CinematicBaseColor` keeps its shape.
+  `theme.focusChipColors.CinematicBaseColor` keeps its shape. In nucleus a ticked checkbox is the accent too (an on state).
+- Roles with `case = "upper"` (windowTitle, eyebrow, caption) draw their text in upper case, so existing text with
+  `style.font = "title"` now shows in upper case (ASCII letters only).
+- A key-hint bar sits its theme's `hints.gap` below the window's content (nightmare 8 as before, nucleus 12), the space
+  core reserves for it. A tab bar's reset confirm opens in the bar's window's theme.
+- On a face that isn't the game's in a non-flat theme (a nightmare button with its own background, a dimmed plain
+  one), the hover label is the button role's hot colour, not the accent's ink.
 - `style.look = "plain"` is now `nucleus` (Alumni Sans in the mockups' colours on flat faces), not the engine font; a
   `style.font` with `look = "plain"` is allowed. Changed texts: `unknown style key` lists `theme`; `screen.open`'s
   unknown-key list adds `theme`; `unknown font` lists the roles.

@@ -238,8 +238,9 @@ foreach ($p in 'menu1', 'match1') {
         $badInput += "\[$T\] OK CASE $p\.off-ui-$id "
     }
 }
-foreach ($id in 'pre-create', 'pre-watch', 'pre-find', 'pre-elements', 'pre-overlaps', 'pre-journal-watch', 'pre-journal-isopen', 'pre-panel-create', 'pre-panel-move', 'pre-button-create', 'pre-game-watch', 'pre-game-unwatch', 'pre-game-isopen') { $badInput += "\[$T\] OK CASE $id " }
-$badInput += "\[$T\] OK CASES before-connect recorded=10"
+foreach ($id in 'pre-create', 'pre-watch', 'pre-find', 'pre-elements', 'pre-overlaps', 'pre-journal-watch', 'pre-journal-isopen', 'pre-panel-create', 'pre-panel-move', 'pre-button-create', 'pre-game-watch', 'pre-game-unwatch', 'pre-game-isopen',
+            'pre-th-get', 'pre-th-names') { $badInput += "\[$T\] OK CASE $id " }   # pre-th-*: UI design system story 1
+$badInput += "\[$T\] OK CASES before-connect recorded=12"
 $badInput += "\[$T\] OK CASES game before-connect recorded=3"   # core story 31
 # Story 18: versioning. connect's bad needs (AC 5), the compatibility rule on this core (AC 1-3), core.has and
 # core.features (AC 4) and the deprecated op (AC 8), in both worlds.
@@ -929,6 +930,11 @@ $menuChecks = $started + @(
     "\[$T\] OK KLOOK face off: the unfocused gear kbm\.g4 has no face "
     "\[$T\] OK KHOVER the band followed the mouse \(hooked true, hovers [1-9]"
     "\[$T\] OK KBEND every window closed"
+    # UI design system story 1 (review loop 1): window KBN in nucleus, focused with keys: the band and the chip drawn.
+    "\[$T\] OK KFOCUS KBN kbn\.g2 "
+    "\[$T\] OK KLOOK nucleus row: the focused row kbn\.r2 shows the solid rowFocus band "
+    "\[$T\] OK KLOOK nucleus chip: the focused gear kbn\.g2 shows the accent chip "
+    "\[$T\] OK KBNEND every window closed"
     # Core story 55: windows pcf and pcb log their expected card WARNs (checked below), so they are left out here.
     "!\[$T\] WARN (?!window 'pcf': 'pcf\.t\d+' reaches past the card's inner box |window 'pcb': its size \(3840 x 2160\) is larger than the viewport allows; ).*(window key|focus look|focus face|focus highlight|restoring its own|focus window|focus tick|focusing it failed|focused row|keyboard focus|input mode|clicked element|card|re-fit|BACK button|NavHandled|window rows|hover handling|focus chip|list row)"
     # Core story 38 (UI-16): window RO, drag to reorder. The ro-* group (below), then the real mouse (r3 between r5 and
@@ -1054,15 +1060,17 @@ foreach ($id in 'notice-notable', 'notice-level', 'row-onreset-nomarker', 'tabs-
 }
 # UI design system story 1: the theme switch (test/SkelTest/Scripts/themes.lua TH.steps), after story 59's steps: one
 # window with one element of each kind read back in nucleus, then nightmare, then nucleus forced by the player setting;
-# every kind changed and matched its theme's tokens; the th-* cases again; one WARN for the bad shared setting.
+# every kind changed and matched its theme's tokens (review loop 1: every field read, the slider's and text box's
+# typed-text tint too, and the window card's colour); the th-* cases again; one WARN for the bad shared setting.
 $menuChecks += @(
     "\[$T\] THEMESW nucleus text "
     "\[$T\] THEMESW nightmare list "
-    "\[$T\] OK THEMEFORCED nucleus "
+    "\[$T\] OK THEMEFORCED nucleus \(asked nightmare; setting nucleus, via settings\)"   # review loop 1: a real settings write
     "\[$T\] OK THEMEKEEP "
-    "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(10 kinds\)$"
+    "\[$T\] THEMESW nucleus card "
+    "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(11 kinds\)$"
     "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
-    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches)"
+    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches|per-state tints|the selection look failed)"
 )
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
                 'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
