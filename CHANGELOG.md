@@ -94,9 +94,10 @@ game's own sound, in both looks.
 
 ### Changed
 
-- UI design system story 2: the nightmare carried row (keys or a pad) is the selection material at `selectionTint` in
-  the game's strong text colour (0.91, 0.94, 0.94): `carryRowColors` and `carrySolid` lose their red. The theme
-  setters' WARN names the setter (`the theme setter <name> failed ...`).
+- UI design system story 2: a nightmare row carried with keys or a pad is the plain selection material at
+  `selectionTint` (the game's own selection look; no carry instance), so it has no red band; `carryRowColors` and
+  `carrySolid` are the game's strong text colour (0.91, 0.94, 0.94). The theme setters' WARN names the setter
+  (`the theme setter <name> failed ...`).
 - UI design system story 1: an element or window that names no theme is `nightmare`, the game's measured look, on
   every host: body text Medium 22 (was Regular 22), `title` ExtraBold 40 (was 34), core buttons ExtraBold 22 labels on
   the worn strip at 0.72 (was SemiBold on 0.52), checkboxes 22 with the Settings menu's tints (was 28), the key-hint

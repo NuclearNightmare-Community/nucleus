@@ -957,7 +957,11 @@ local function carryLook(rec, row, on)
     if not w then return end
     if on then
         -- UI design system story 1: the theme's carry look: a flat theme's solid carrySolid; in the game look the carry
-        -- instance (in the selection's tint), else the strong band while its theme draws one, else the plain selection
+        -- instance (in the selection's tint), else the strong band while its theme draws one, else the plain selection.
+        -- UI design system story 2: a game-look theme with no accent (nightmare) carries a row in the game's own
+        -- selection look, the plain M_NN_CinematicSelection at selectionTint (no instance: in carryRowColors, the strong
+        -- text colour, it is a white band the row's label can't be read on); from the cache in the key path, the tick
+        -- puts it on after a miss
         local th = C.themeOf(row)
         if th.flat then
             if not (row.selBg == "carry" and row.carryBg == "solid") then
@@ -974,15 +978,17 @@ local function carryLook(rec, row, on)
             end
         else
             local mid, look = nil, nil
-            local okC, m = pcall(A.carryRowMaterial, w, hookDepth > 0)
-            if okC and m then mid, look = m, "carry" end
+            if th.color.accent.a > 0 then
+                local okC, m = pcall(A.carryRowMaterial, w, hookDepth > 0)
+                if okC and m then mid, look = m, "carry" end
+            end
             if not mid and th.focusRowTint.a > 0 then
                 local okS, sm = pcall(A.focusRowMaterial, w, true)
                 if okS and sm then mid, look = sm, "strong" end
             end
-            if not mid then mid, look = A.get("mat:selection"), "plain" end
+            if not mid then mid, look = A.get("mat:selection", hookDepth > 0), "plain" end
             if mid and not (row.selBg == "carry" and row.carryBg == look) then
-                local t = look == "plain" and th.rowTint or (look == "carry" and th.selectionTint or th.focusRowTint)
+                local t = (look == "plain" or look == "carry") and th.selectionTint or th.focusRowTint
                 local ok, err = pcall(X._bgMaterial, th, w, mid, "selection", t, row.style.pad)
                 if ok then
                     X._applyRowPad(row, w)
