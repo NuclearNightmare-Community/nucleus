@@ -4430,15 +4430,17 @@ namespace
 	const TCHAR* TranslucentBoxMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent");
 
 	/**
-	 * The sixteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
-	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside.
+	 * The nineteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
+	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside; core
+	 * story 54 Snowmobile, Snowcat and FuelPump.
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
-		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter"), TEXT("Inside") };
+		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter"), TEXT("Inside"),
+		TEXT("Snowmobile"), TEXT("Snowcat"), TEXT("FuelPump") };
 
 	/** E_MarkerItem's values, in order (the byte value is the index). Only ever appended; the map service maps each to the game's item class. */
-	const TCHAR* const MarkerItems[] = { TEXT("Painkillers"), TEXT("Flashlight") };
+	const TCHAR* const MarkerItems[] = { TEXT("Painkillers"), TEXT("Flashlight"), TEXT("GasCan") };
 
 	FEdGraphPinType ArrayOf(FEdGraphPinType T)
 	{
@@ -4494,6 +4496,8 @@ namespace
 		double Min = 0, Max = 0; // ClampMin/ClampMax when Min < Max
 		/** A boolean setting whose class default is true (set on the CDO after compile, so the golden layout shows it). */
 		bool bDefaultTrue = false;
+		/** Core story 54: a real setting's class default (set on the CDO after compile, so the golden layout shows it); 0 leaves it. */
+		double DefaultReal = 0;
 	};
 
 	struct FMarkerKind
@@ -4547,7 +4551,7 @@ namespace
 	/**
 	 * /Game/Mods/<Core>/Map/BP_Marker_<Kind>: an Actor with DefaultSceneRoot, then Preview_S0..S7 (StaticMeshComponent) and
 	 * Preview_K0..K1 (SkeletalMeshComponent), all editor-only and empty except Preview_S0's box on kinds with a visible
-	 * mesh, then an editor-only billboard Icon (every kind, so all sixteen share one component list). Then the kind's
+	 * mesh, then an editor-only billboard Icon (every kind, so all nineteen share one component list). Then the kind's
 	 * instance-editable settings. No logic: only Start has an (empty) enabled ReceiveBeginPlay, which the map service hooks.
 	 */
 	UBlueprint* BuildMarker(const FString& MapDir, const FMarkerKind& K)
@@ -4620,6 +4624,15 @@ namespace
 			P->SetPropertyValue_InContainer(C->GetDefaultObject(), true);
 			UE_LOG(LogCoreGen, Display, TEXT("MARKER %s default %s=%d"), *Name, V.Name, P->GetPropertyValue_InContainer(C->GetDefaultObject()) ? 1 : 0);
 		}
+		// Core story 54: real defaults the same way (a placed vehicle marker reads Fuel 100 until the author changes it).
+		for (const FMarkerVar& V : K.Vars)
+		{
+			if (V.DefaultReal == 0) continue;
+			FDoubleProperty* P = FindFProperty<FDoubleProperty>(C, FName(V.Name));
+			checkf(P, TEXT("%s: %s is not a real"), *Name, V.Name);
+			P->SetPropertyValue_InContainer(C->GetDefaultObject(), V.DefaultReal);
+			UE_LOG(LogCoreGen, Display, TEXT("MARKER %s default %s=%f"), *Name, V.Name, P->GetPropertyValue_InContainer(C->GetDefaultObject()));
+		}
 		const bool bOwnBegin = C->FindFunctionByName(TEXT("ReceiveBeginPlay"), EIncludeSuperFlag::ExcludeSuper) != nullptr;
 		if (bOwnBegin != K.bBeginPlay)
 		{
@@ -4636,7 +4649,7 @@ namespace
 		return Save(BP) ? BP : nullptr;
 	}
 
-	/** The sixteen markers and E_MarkerItem under /Game/Mods/<Core>/Map/ (the settings' types follow the demo's BP_DM_*Marker). */
+	/** The nineteen markers and E_MarkerItem under /Game/Mods/<Core>/Map/ (the settings' types follow the demo's BP_DM_*Marker). */
 	bool BuildMarkers(const FString& Dir)
 	{
 		const FString MapDir = Dir / TEXT("Map");
@@ -4679,6 +4692,15 @@ namespace
 			// scale (Scale X/Y/Z = the room in metres). Heated (default true) is the game's NoHeater inverted.
 			{ TEXT("Inside"), FVector(100, 100, 100), TEXT("/Engine/EditorResources/S_Emitter.S_Emitter"), { { TEXT("Heated"), BoolT(), true, 0.0, 0.0, true } }, false,
 				TranslucentBoxMaterialPath },
+			// Core story 54. The game's vehicles, one kind per class so each marker previews its real vehicle. Fuel is the
+			// starting fuel on the game's 0..100 scale (default 100); InfiniteFuel keeps it full (for testing). The host spawns
+			// them 100 uu up with the marker's yaw only.
+			{ TEXT("Snowmobile"), FVector(300, 120, 120), TEXT("/Engine/EditorResources/S_Thruster.S_Thruster"),
+				{ { TEXT("Fuel"), RealT(), true, 0.0, 100.0, false, 100.0 }, { TEXT("InfiniteFuel"), BoolT() } } },
+			{ TEXT("Snowcat"), FVector(600, 300, 280), TEXT("/Engine/EditorResources/S_KPrismatic.S_KPrismatic"),
+				{ { TEXT("Fuel"), RealT(), true, 0.0, 100.0, false, 100.0 }, { TEXT("InfiniteFuel"), BoolT() } } },
+			// The gas station pump (GasPump_Interactable_C); it refuels through the game's own menu. No settings.
+			{ TEXT("FuelPump"), FVector(80, 60, 180), TEXT("/Engine/EditorResources/S_RadForce.S_RadForce"), {} },
 		};
 		check(Kinds.Num() == UE_ARRAY_COUNT(MarkerKinds));
 		for (int32 I = 0; I < Kinds.Num(); ++I)
