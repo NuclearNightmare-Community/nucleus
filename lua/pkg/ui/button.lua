@@ -285,7 +285,7 @@ local function applyIcon(el, w, fresh)
     local tex, key = nil, nil
     if el.icon then
         tex, key = I._resolve(el.icon)
-        if key == "pending" then I._later(el, applyIconLater) return end -- inside a hook, not cached: the next UI tick
+        if key == "pending" then I._laterAlso(el, applyIconLater) return end -- inside a hook, not cached: the next UI tick (after a queued sound)
     end
     local sz = el.iconSize
     local want = tex and string.format("%s@%gx%g", key, sz.w, sz.h) or false
@@ -377,7 +377,8 @@ end
 B._selectedFace = selectedFace
 -- UI design system story 2 (G13): the theme's click sound on a button or a checkbox (WBP_<Core>Button SetSounds keeps
 -- it through every later SetColors / SetMaterials), once per widget and theme; missed inside a hook, the next UI tick.
-local function soundsLater(el, w) X._applySounds(el, w, X._themeOf(el), nil) end
+local soundsLater
+soundsLater = function(el, w) X._applySounds(el, w, X._themeOf(el), soundsLater) end -- still uncached: again next tick
 function B._sounds(el, w, fresh)
     if fresh then el.soundKey = nil end
     X._applySounds(el, w, X._themeOf(el), soundsLater)

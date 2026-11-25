@@ -252,7 +252,7 @@ return function(X)
             tostring(f.thick), fmt(f.thumb), f.card, f.cardDraw, f.btnDraw, tostring(f.btnMargin), f.rowDraw, tostring(f.rowMargin),
             f.left, f.right, f.leftVis, f.sndButton, f.sndArrow, f.sndTab)
         local game = T.window.material.on
-        local snd = T.sounds[T.sound.pressed].name
+        local snd = T.sound.pressed and T.sounds[T.sound.pressed] and T.sounds[T.sound.pressed].name or "none"
         local bad = {}
         local function want(c, what) if not c then bad[#bad + 1] = what end end
         want(near(f.thick, T.scroll.thickness), "thickness")

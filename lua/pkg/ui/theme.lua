@@ -173,8 +173,8 @@ M.coreGen = {
     sliderBoxW = 112, -- WBP_<Core>Slider's BoxSize before SetBoxWidth
     tabUnderlineW = 8, -- WBP_<Core>Tab's underline brush width (it fills the tab)
     -- UI design system story 2: what the choice draws before its story 2 setters (glyph arrows dimmed at the ends, no
-    -- value padding): SetArrowTextures, SetEndMode and SetValuePadding are called only where a theme differs, or on a
-    -- theme switch (SetArrowGlyphs and SetEndMode(false) put these back).
+    -- value padding). choice.lua sets its theme's arrows (SetArrowTextures or SetArrowGlyphs), end mode (SetEndMode)
+    -- and value padding (SetValuePadding) on every fresh widget and every theme change, whatever these say.
     choiceArrows = "glyph", choiceEnds = "dim", choiceValuePad = { l = 0, t = 0, r = 0, b = 0 },
 }
 

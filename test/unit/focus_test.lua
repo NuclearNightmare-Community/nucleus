@@ -152,11 +152,12 @@ local function tagged(w)
     w.CoreTag = setmetatable({}, { __index = function(_, k) if k == "ToString" then return function() return w.tag end end end })
     function w:SetBackground(r, g, b, a) self.bg = { r, g, b, a } end
     function w:SetBackgroundPadding(p) self.pad = p end
-    function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.matTint = { r, g, b, a }; self.pad = p end
-    function w:SetBackgroundSolid() self.mat = nil end
+    function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.matTint = { r, g, b, a }; self.pad = p; self.box = nil end
+    function w:SetBackgroundSolid() self.mat = nil; self.box = nil end
     -- UI design system story 2's setters (CoreGen): recorded; the Box ones draw like the Image ones they replace
-    function w:SetBackgroundBox(m, r, g, b, a, p, sx, sy, mg) self.box = { sx, sy, mg }; return self:SetBackgroundMaterial(m, r, g, b, a, p) end
-    function w:SetMaterialsBox(n, h, r, g, b, a, l, t, rr, bb, mh, sx, sy, mg) self.matBox = { sx, sy, mg }; return self:SetMaterials(n, h, r, g, b, a, l, t, rr, bb, mh) end
+    -- (the Image and solid setters clear the recorded Box; the Box ones forward, then record it)
+    function w:SetBackgroundBox(m, r, g, b, a, p, sx, sy, mg) local x = self:SetBackgroundMaterial(m, r, g, b, a, p); self.box = { sx, sy, mg }; return x end
+    function w:SetMaterialsBox(n, h, r, g, b, a, l, t, rr, bb, mh, sx, sy, mg) local x = self:SetMaterials(n, h, r, g, b, a, l, t, rr, bb, mh); self.matBox = { sx, sy, mg }; return x end
     function w:SetScrollLook(...) self.scrollLook = { ... } end
     function w:SetSounds(p, h) self.sounds = { p, h }; self.soundCalls = (self.soundCalls or 0) + 1 end
     function w:SetArrowTextures(...) self.arrowTex = { ... }; self.arrowsDrawn = "texture" end
@@ -184,8 +185,8 @@ local function newButtonW()
     function w:SetLabel(t) self.label = t end
     function w:SetEnabledState(e) self.enabled = e end
     function w:SetRenderOpacity(o) self.opacity = o end
-    function w:SetColors(...) self.colors = { ... } end
-    function w:SetMaterials(n, h, ...) self.mats = { n, h, ... } end
+    function w:SetColors(...) self.colors = { ... }; self.matBox = nil end
+    function w:SetMaterials(n, h, ...) self.mats = { n, h, ... }; self.matBox = nil end
     function w:SetFaceTints(...) self.faceTints = { ... } end
     function w:SetPressedColor(...) self.pressedColor = { ... } end
     function w:SetLabelLook(f, ...) self.labelLook = { f, ... } end
@@ -1172,8 +1173,14 @@ do
     tick(); T.key(wr, D.down, INV_ACT); T.key(wr, D.up, INV_ACT)
     ok(T.agree("r28g1") and countLogs("the focus highlight failed") == n0 + 1, "story 28 throwing setter: logged once only")
     w1.throwBg = false
+    -- UI design system story 2: the throwing widget also failed SetBackgroundBox (X._setter gives it up for this Lua
+    -- state, as an old pak); the later blocks check the Box again
+    X._resetSetters()
+    C.forgetWarning("theme setters")
     tick()
     ok(T.selected("r28r1"), "story 28 throwing setter fixed: the tick highlights the row")
+    local b28 = T.tagged("r28r1").box
+    ok(b28 and b28[1] == 128 and b28[2] == 44 and T.near(b28[3], 0.24), "UI design system story 2: the focused row's band (rowLook) is a Box 128 x 44, margin 0.24")
     -- Dimmed labelled buttons: a game-look one gets its undimmed game face, a plain-look one its hover colours
     local r7 = RS.create{ id = "r28r7", place = { list = L } }
     B.create{ id = "r28d7", label = "DIM", dimmed = true, place = { row = r7 }, onClick = T.rec("r28d7") }
@@ -2280,7 +2287,8 @@ do
             w.HBox = newBox("HorizontalBox", w.__path .. ".WidgetTree.HBox", true)
             w.Background = { SetPadding = function(s, m) s.pad = { m.Left, m.Top, m.Right, m.Bottom } end }
             function w:SetLiftSize(W, H) self.size = { W, H } end
-            function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.pad = p end
+            function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.pad = p; self.box = nil end
+            function w:SetBackgroundBox(m, r, g, b, a, p, sx, sy, mg) self:SetBackgroundMaterial(m, r, g, b, a, p); self.box = { sx, sy, mg } end
             function w:SetBackground(r, g, b, a) self.bg = { r, g, b, a } end
             function w:SetBackgroundPadding(p) self.pad = p end
             F.lifts = (F.lifts or 0) + 1
@@ -2581,8 +2589,8 @@ do
     -- M_NN_CinematicSelection at selectionTint, a 9-slice Box (no carry instance: no red, no white band)
     local cw3 = T.tagged("r38r3")
     ok(C.els["r38r3"].carryBg == "plain" and C.els["r38r3"].selBg == "carry" and T.selected("r38r3") and cw3.matTint
-        and T.near(cw3.matTint[4], theme.game.selectionTint.a),
-        "story 38 tick: the carried row shows the selection material at selectionTint", C.els["r38r3"].carryBg)
+        and T.near(cw3.matTint[4], theme.game.selectionTint.a) and cw3.box and cw3.box[1] == 128 and cw3.box[2] == 44 and T.near(cw3.box[3], 0.24),
+        "story 38 tick: the carried row shows the selection material at selectionTint, a Box 128 x 44, margin 0.24 (UI design system story 2)", C.els["r38r3"].carryBg)
     loads, gets = AS.stats.loads, F.getAssets
     ok(T.keyUp(wr, A.accept) == true and #T.cbs == 1 and T.cbs[1].ids == "r38r1 r38r2 r38r4 r38r5 r38r3 r38r6 r38r7 r38r8 r38r9 r38r10" and T.cbs[1].h == L,
         "story 38 drop: one onReorder(list, ids) with the new order", T.cbs[1] and T.cbs[1].ids)
@@ -2737,6 +2745,7 @@ do
     ok(#lift.HBox.children == 1 and lift.HBox.children[1].text == "MOD 3" and lift.HBox.children[1].Slot.Size.SizeRule == 1 and lift.HBox.children[1].Slot.Size.Value == 4,
         "story 38 lift: a copy of the row's text, its fill weight")
     ok(lift.size and lift.size[2] == rw.h and lift.mat ~= nil, "story 38 lift: the row's size, the band's look", lift.size and table.concat(lift.size, "x"))
+    ok(lift.box and lift.box[1] == 128 and lift.box[2] == 44 and T.near(lift.box[3], 0.24), "UI design system story 2: the lifted copy's band is a Box 128 x 44, margin 0.24")
     ok(AS.stats.loads == loads and F.getAssets == gets, "story 38 drag start: no asset load in the hook", F.getAssets - gets)
     ok(T.agree("r38r3") and C.inDispatch == 0, "story 38 drag: focus and the band on r3")
     T.at("r38l", (T.rowY("r38r5", true) + T.rowY("r38r6", true)) / 2)
@@ -4301,7 +4310,8 @@ do
         tick()
         local w = T.tagged(k)
         ok(C.els[k].chipOn == "sel" and FO._lookOf(C.els[k], true) == "sel" and w.mat == T.SEL and w.matTint
-            and T.near(w.matTint[1], sel.r) and T.near(w.matTint[4], sel.a) and w.pad == 0,
+            and T.near(w.matTint[1], sel.r) and T.near(w.matTint[4], sel.a) and w.pad == 0
+            and w.box and w.box[1] == 128 and w.box[2] == 44 and T.near(w.box[3], 0.24), -- UI design system story 2: a Box
             "review 1 nightmare, keys: " .. k .. "'s background is M_NN_CinematicSelection at selectionTint, padding 0", tostring(C.els[k].chipOn))
         ok(w.focusLook == true, "review 1 nightmare, keys: " .. k .. " also shows its own focus look")
     end
@@ -4501,7 +4511,7 @@ do
     CH.set(chh, 1)
     CH.setEnabled(chh, false)
     ok(cw.endMode == false and cw.prevVis == "Visible" and cw.nextVis == "Visible",
-        "story 2 nightmare: a disabled choice keeps both arrows shown (dimmed), SetEndMode(false)")
+        "story 2 nightmare: a disabled choice keeps both arrows in place, not collapsed (they draw nothing: no Disabled texture, as the game's), SetEndMode(false)")
     CH.setEnabled(chh, true)
     ok(cw.endMode == true and cw.prevVis == "Collapsed" and cw.nextVis == "Visible", "story 2 nightmare: enabled again, the end arrow collapses again")
     CH.set(chh, 2)
@@ -4532,7 +4542,7 @@ do
     sl = lw.scrollLook
     ok(sl and sl[4] == 0 and T.near(sl[5], u.thumb.r) and T.near(sl[13], NU.color.accent.r) and sl[20] == 0 and sl[22] == 4 and sl[23] == 0,
         "story 2 nucleus: a flat 4-unit thumb (divider, dragged the accent), no track, no outline, no end images")
-    ok(rw.box == nil or rw.mat == nil, "story 2 nucleus: no Box (the flat row)")
+    ok(rw.box == nil, "story 2 nucleus reopen: no Box (the flat row)")
     ok(bw.sounds and bw.sounds[1] == CLICK, "story 2 nucleus: the same pressed sound")
     SC.close(C.windows["TV"].handle)
     -- an old pak: one WARN for the theme setters, today's look (SetBackgroundMaterial, SetMaterials, the card's colour)
@@ -4557,6 +4567,8 @@ do
     require("nucleus.ui.assets")._reset() -- the cache forgets the texture (as after a map change)
     local wa = countLogs("arrow_left")
     local W4 = build("S4", "nightmare")
+    ok(T.tagged("S4ch").endMode ~= true and T.tagged("S4ch").prevVis ~= "Collapsed",
+        "story 2: arrow_left missing: the glyphs stay dimmed at the ends (no SetEndMode(true), not collapsed)")
     ok(T.tagged("S4ch").arrowTex == nil and C.els["S4ch"].arrowsDrawn == "glyph" and countLogs("arrow_left") == wa + 1,
         "story 2: arrow_left missing: the choice keeps the < > glyphs, one WARN for the asset", countLogs("arrow_left") - wa)
     SC.close(W4)
@@ -4572,6 +4584,27 @@ do
         "story 2: M_NN_WornPanel1 missing: the flat card in color.panel, one WARN for the asset", countLogs("M_NN_WornPanel1") - wp)
     SC.close(W5)
     F.missing["/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1"] = nil
+    -- Inside core's dispatch (as a dependent's click) with nothing cached: the flat card, the glyph arrows and no sound
+    -- now; the next UI tick puts the worn panel, the arrow textures and the click sound on, and the button's icon retry
+    -- queued with its sound still runs (I._laterAlso keeps both)
+    require("nucleus.ui.assets")._reset()
+    C.inDispatch = 1
+    local W6 = SC.open{ id = "TV", theme = "nightmare" }
+    local h6 = CH.create{ id = "S6ch", options = { "A", "B" }, selected = 1, place = { screen = W6, corner = "top-left" }, onChange = T.rec("S6ch") }
+    B.create{ id = "S6b", label = "GO", icon = { icon = "gear" }, iconSize = 28, place = { screen = W6, corner = "top-right" }, onClick = T.rec("S6b") }
+    tick()
+    C.inDispatch = 0
+    local s6, c6, b6 = T.screenOf("TV"), T.tagged("S6ch"), T.tagged("S6b")
+    ok(s6 and s6.cardBox == nil and s6.cardSolid ~= nil and c6 and c6.arrowTex == nil and C.els["S6ch"].arrowsDrawn == "glyph"
+        and b6 and b6.sounds == nil and b6.icon == nil and c6.sounds == nil,
+        "story 2 in a hook, nothing cached: the flat card, the glyph arrows, no sound and no icon yet")
+    tick()
+    ok(s6.cardBox and s6.cardBox[1] == PANEL, "story 2 the next UI tick: the worn panel (cardLater)")
+    ok(c6.arrowTex and c6.arrowTex[1] == LEFT and C.els["S6ch"].arrowsDrawn == "texture" and c6.sounds and c6.sounds[1] == CLICK,
+        "story 2 the next UI tick: the choice's arrow textures and click sound (fidelityLater)")
+    ok(b6.sounds and b6.sounds[1] == CLICK and b6.icon ~= nil, "story 2 the next UI tick: the button's click sound and its icon (both queued, I._laterAlso)")
+    CH.remove(h6)
+    SC.close(W6)
     WBL.Create = baseCreate
 end
 

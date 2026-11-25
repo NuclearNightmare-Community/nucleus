@@ -573,7 +573,7 @@ local function styleCard(w, rec)
         if m.on then
             local mat, why = A.get("mat:" .. m.key)
             local b = th.brush[m.key]
-            if mat and b then
+            if mat and b and b.on then
                 local t = m.tint
                 done = X._setter("SetCardBox", function() C.count(); w:SetCardBox(mat, t.r, t.g, t.b, t.a, b.w, b.h, b.margin) end)
                 if done then rec.cardLook = "box" end
