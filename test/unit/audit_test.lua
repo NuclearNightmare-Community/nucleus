@@ -104,6 +104,15 @@ local all = D._auditRules({
 local seen = {}
 for _, f in ipairs(all) do seen[f.rule] = true end
 ok(seen.R1 and seen.R2 and seen.R3 and seen.R4 and seen.R5 and seen.R6 and seen.R7, "the broken set: R1 to R7 each reported", rules(all))
+-- UI design system story 4: a list row is audited only while it lies inside its list's box (2 units): one scrolled out
+-- of the list keeps the box Slate last drew it with
+local list = box(100, 200, 900, 700)
+ok(D._inClip(box(110, 210, 890, 260), list), "clip: a row inside the list")
+ok(D._inClip(box(98, 198, 902, 702), list), "clip: within 2 units")
+ok(not D._inClip(box(110, 170, 890, 220), list), "clip: a row cut at the list's top is skipped")
+ok(not D._inClip(box(110, 680, 890, 730), list), "clip: a row cut at the list's bottom is skipped")
+ok(not D._inClip(box(110, 120, 890, 170), list), "clip: a row scrolled out above is skipped")
+
 -- the hex and luminance helpers
 ok(D._srgbHex(theme.srgb("#eaeeed")) == "#eaeeed" and D._srgbHex(theme.srgb("#9aa3ab")) == "#9aa3ab", "srgbHex: the mockup colours round-trip")
 ok(D._lum(T.meta.color) < D._lum(T.rowTitle.color), "nucleus meta is dimmer than rowTitle (luminance)")
