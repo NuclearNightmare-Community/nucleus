@@ -325,7 +325,7 @@ $badInput += @(
     "#1|\[$N\] WARN settings: ${Peer}: settings\.json is corrupt "
     "!\[$N\] WARN settings: $T"
     "!\[$N\] WARN settings: .*could not write"
-    "!\[$N\] settings: ${N}: "   # core's own folder declares no settings: no values-file line for it
+    "!\[$N\] WARN settings: ${N}: "   # UI design system story 1: core declares its own Theme setting; its values file is never a problem
     "\[$Peer\] PEERGET peer\.level ok=true value=2\s*$"
     "#1|\[$Peer\] PEERSET $T test\.count=42 ok=true result=true\s*$"
     "#1|\[$T\] SETWATCH menu1 key=test\.count value=42 "

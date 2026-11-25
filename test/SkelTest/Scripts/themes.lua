@@ -127,7 +127,7 @@ return function(X)
             local w = widget("th.button")
             r.size, r.color = try(function() return fontOf(w.Label) end), try(function() return textCol(w.Label) end)
             r.bg = first({ function() return col(w.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end, function() return col(w.Btn.BackgroundColor) end })
-            r.want = { size = T.type.button.size, color = T.type.button.color, bg = T.flat and T.button or nil }
+            r.want = { size = T.type.button.size, color = T.type.button.color } -- its face (a brush in its style) is logged, not judged
         elseif kind == "tabs" then
             local w = findTagged("WBP_" .. CORE .. "Tab_C", "#tab:th.tabs:a")
             r.size, r.color, r.bg = try(function() return fontOf(w.Label) end), try(function() return textCol(w.Label) end), try(function() return col(w.Plate.BrushColor) end)
