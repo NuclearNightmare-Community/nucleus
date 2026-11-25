@@ -464,7 +464,8 @@ local PATTERNS = {
     -- as the first argument or a later one; added below)
 }
 for _, n in ipairs({ "SetBackgroundBox", "SetMaterialsBox", "SetScrollLook", "SetCardBox", "SetCardSolid", "SetArrowTextures",
-    "SetValuePadding", "SetArrowTints" }) do
+    "SetValuePadding", "SetArrowTints",
+    "SetTitleBlock", "SetCardTop", "SetTabBar", "SetUnderline" }) do -- UI design system story 3's setters too
     local NUM = "%d*%.?%d*[1-9][%d%.]*%s*[,%)]"
     PATTERNS[#PATTERNS + 1] = { n .. "%(%s*" .. NUM, "a look literal (" .. n .. ")" }
     PATTERNS[#PATTERNS + 1] = { n .. "%([^%)]-,%s*" .. NUM, "a look literal (" .. n .. ")" }
@@ -527,6 +528,41 @@ do
     for _, l in ipairs(probes) do if not hit(l) then miss[#miss + 1] = l end end
     for _, l in ipairs(clean) do if hit(l) then miss[#miss + 1] = "(clean) " .. l end end
     ok(#miss == 0, "lint: each story 2 setter's literal is found, its token arguments are not", table.concat(miss, " | "))
+    -- UI design system story 3: the panel's and the text box's setters likewise
+    local probes3 = { "w:SetTitleBlock(et, tt, ef, 15, ec.r, ec.g, ec.b, ec.a, tf, tr.size, tc.r, tc.g, tc.b, tc.a, pt.titleLeft, pt.titleTop, gap)",
+        "w:SetTitleBlock(et, tt, ef, er.size, ec.r, ec.g, ec.b, ec.a, tf, tr.size, tc.r, tc.g, tc.b, tc.a, 72, pt.titleTop, gap)",
+        "w:SetCardTop(168, bodyH)", "w:SetTabBar(78, d.r, d.g, d.b, d.a, pt.rule)", "w:SetTabBar(pt.tabBar, d.r, d.g, d.b, d.a, 1)",
+        "w:SetUnderline(c.r, c.g, c.b, 0.5, tb.underlineH)" }
+    local clean3 = { "w:SetTitleBlock(et, tt, ef, er.size, ec.r, ec.g, ec.b, ec.a, tf, tr.size, tc.r, tc.g, tc.b, tc.a, pt.titleLeft, pt.titleTop, gap)",
+        "w:SetCardTop(L.card.t, bodyH)", "w:SetTabBar(pt.tabBar, d.r, d.g, d.b, d.a, pt.rule)", "w:SetUnderline(c.r, c.g, c.b, want and c.a or 0, tb.underlineH)" }
+    local miss3 = {}
+    for _, l in ipairs(probes3) do if not hit(l) then miss3[#miss3 + 1] = l end end
+    for _, l in ipairs(clean3) do if hit(l) then miss3[#miss3 + 1] = "(clean) " .. l end end
+    ok(#miss3 == 0, "lint: each story 3 setter's literal is found, its token arguments are not", table.concat(miss3, " | "))
+end
+
+-- ---------------------------------------------------------------- UI design system story 3: the panel and text box tokens
+do
+    local NM, NU = TH.themes.nightmare, TH.themes.nucleus
+    for _, th in ipairs({ NM, NU }) do
+        local p = th.panel
+        ok(p.titleLeft == 72 and p.titleTop == 42 and p.titleGap == 30 and p.w == 1500 and p.h == 876 and p.tabBar == 78 and p.rule == 1
+            and p.bottomMargin == 36 and p.eyebrowGap == th.space.xs, th.name .. ": panel pins (DS_Panel x 1.5; titleGap at least 30)")
+        ok(th.textbox.underlineH == th.focus.underline and th.textbox.underlineH == 2, th.name .. ": the text box underline is 2 units (focus.underline)")
+    end
+    local keys = {}
+    for k in pairs(NM.panel) do keys[#keys + 1] = k end
+    table.sort(keys)
+    local keysU = {}
+    for k in pairs(NU.panel) do keysU[#keysU + 1] = k end
+    table.sort(keysU)
+    ok(table.concat(keys, ",") == table.concat(keysU, ",") and table.concat(keys, ",") == "bottomMargin,eyebrowGap,h,rule,tabBar,titleGap,titleLeft,titleTop,w",
+        "panel: the same keys in both themes", table.concat(keys, ","))
+    for _, k in ipairs({ "titleLeft", "titleTop", "titleGap", "w", "h", "tabBar", "rule", "bottomMargin" }) do
+        ok(NM.panel[k] == NU.panel[k], "panel: " .. k .. " is the same in both themes")
+    end
+    ok(NU.textbox.underline.r == NU.color.accent.r and NU.textbox.underline.a == 1, "nucleus: the text box underline is the accent")
+    ok(NM.textbox.underline.a == 0, "nightmare: no underline (alpha 0: its focus is the game's selection material)")
 end
 
 print(string.format("theme_test: %d passed, %d failed", pass, failN))
