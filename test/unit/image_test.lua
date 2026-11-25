@@ -474,7 +474,7 @@ local rowW = T.tagged("row")
 ok(rowW and #rowW.HBox.children == 5 and rowW.HBox.children[1] == T.boxW and rowW.HBox.children[5] == T.gearW, "row: five cells in order")
 ok(T.nameW.Slot.Size.SizeRule == 1 and T.nameW.Slot.Size.Value == 4 and T.verW.Slot.Size.Value == 1 and T.boxW.Slot.Size.SizeRule == 0, "row: fill 4 and 1 for the texts, Auto for the image")
 ok(T.boxW.Slot.VerticalAlignment == 2 and T.gapW.Slot.VerticalAlignment == 2 and T.gearW.Slot.VerticalAlignment == 2, "row: the images and the icon-only button keep their size (centred across the row)")
-ok(T.nameW.Slot.VerticalAlignment == 0 and T.verW.Slot.VerticalAlignment == 0, "row: texts keep the 0.7.0 slot (fill)")
+ok(T.nameW.Slot.VerticalAlignment == 2 and T.verW.Slot.VerticalAlignment == 2 and T.nameW.Slot.HorizontalAlignment ~= 2, "row: texts keep their own height, centred across the row (UI design system story 3), their width as before")
 -- core icon
 ok(T.boxW.tex and T.boxW.tex.__asset == "T_CheckboxOn" and T.boxW.size[1] == 28 and T.boxW.size[2] == 28, "core icon: checkbox-on at 28x28 from core's pak")
 ok(T.tintIs(T.boxW.tint, theme.imageTint), "core icon: white (the texture as it is)")

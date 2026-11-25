@@ -240,11 +240,19 @@ function X._applyRowPad(el, w)
     if not ok then warnFirst("rowpad:" .. el.id, "%s '%s': the list row's padding was not applied (is %s's pak current?): %s", err, el.kind, el.id, C.NAME) end
 end
 
+-- UI design system story 3 (CAP-3, MM note 5): a layout row (not in a list, no like) has no default worn strip: only a
+-- list row (core story 21's game look) and a game-style row keep it; an explicit style.background is drawn as given.
+function X._rowStrip(el)
+    if el.kind ~= "row" then return false end
+    if el.like then return true end
+    local p = el.panel
+    return p ~= nil and p.kind == "list" and not p.removed
+end
 local function backgroundStyle(el, w, fresh)
     local s = el.style
     el.selBg = nil
     local game = lookOf(el) == "game"
-    if game and el.kind == "row" and not s.explicitBg then
+    if game and el.kind == "row" and not s.explicitBg and X._rowStrip(el) then
         local mat = gameAsset("mat:strip")
         if mat then
             local th = C.themeOf(el)
@@ -1015,7 +1023,10 @@ local function applyGaps(p)
                 -- Core story 33: in a game-style row's holder (which takes the game control's Fill slot) a child with no
                 -- fill fills it too, as the game's control does (its picker's ScaleBox then scales like the game's).
                 local fill = ch.fill or (p.like and 1.0 or nil)
-                local key = (isRow and (tostring(pad) .. "/" .. tostring(fill)) or tostring(pad)) .. (fixed and "/k" or "") .. (inset > 0 and ("/i" .. inset) or "")
+                -- UI design system story 3 (CAP-3, MM note 1): a text in a horizontal box keeps its own height, centred on
+                -- the row (a Fill slot drew it from the row's top, above a centred icon or checkbox)
+                local mid = horiz and ch.kind == "text" and not fixed
+                local key = (isRow and (tostring(pad) .. "/" .. tostring(fill)) or tostring(pad)) .. (fixed and "/k" or "") .. (inset > 0 and ("/i" .. inset) or "") .. (mid and "/m" or "")
                 if ch.padKey ~= key then
                     local ok, err = pcall(function()
                         C.count()
@@ -1033,6 +1044,10 @@ local function applyGaps(p)
                                 w.Slot:SetHorizontalAlignment(fixed and 1 or 0)
                             end
                             ch.alignKept = fixed
+                        end
+                        if mid or ch.midKept then -- story 3: centred across the row, its width as before (Fill)
+                            C.count(); w.Slot:SetVerticalAlignment(mid and 2 or 0)
+                            ch.midKept = mid or nil
                         end
                     end)
                     if ok then ch.padKey = key else warnFirst("gap:" .. p.id, "panel '%s': setting a child's gap failed: %s", err, p.id) end
@@ -1130,6 +1145,8 @@ local function attachOne(el, hostObj, container, byId, reason, report, steps)
     return res
 end
 attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
+    -- UI design system story 3: an element placed in a panel window's area joins that area's box, not the canvas
+    if not el.panel and el.place.area and X._areaBoxOf then container = X._areaBoxOf(el, hostObj) or container end
     local tStep = steps and C.micros()
     local tCreate = 0
     local t = C.pt()
@@ -1200,6 +1217,7 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
         t = C.pt()
         -- Core story 32: an element in a game container joins it in the insert pass, at its position (never appended here).
         if el.panel then C.count(); container:AddChild(w)
+        elseif el.place.area and X._areaJoin and X._areaJoin(el, container, w) then -- UI design system story 3: the area's box
         elseif not el.place.container then C.count(); container:AddChildToCanvas(w) end
         C.pa("attach.add", t)
         how, fresh = "created", true
@@ -2849,6 +2867,8 @@ ensureGame = function(host)
         local okQ, errQ = pcall(runQueued, host, s)
         if not okQ then C.warnOnce("insert queue " .. host, "ui %s: the queued insert pass failed: %s", host, firstLineOf(errQ)) end
         X._tickHost(host, s)
+        local okA, errA = pcall(D.auditPoll, "game", host) -- UI design system story 3: a driver's audit request
+        if not okA then C.warnOnce("audit poll " .. host, "ui %s: reading the audit request failed: %s", host, firstLineOf(errA)) end
     end)
 end
 X._ensureGame = function(host) ensureGame(host) end
@@ -2941,6 +2961,19 @@ function X._checkGameOnly(el, pl, fn, isLike, kind)
 end
 
 -- A new element of a kind: registered, in creation order. place is a validated intent ({ panelEl = ... } for a panel).
+-- UI design system story 3 (core 61): an element this mod places in a game container with place.tab names the tab of the
+-- container's game tab bar it joins (that bar can belong to another mod's Lua state). It is published in the shared
+-- variable <core>.ui.gametab.<this mod's tag>.<element id> (both parts tag-safe: the key is never built from anything
+-- read off another mod or player) while the element is placed so, "" otherwise (re-placed, removed). Never raises.
+function X._gameTabKey(modTag, id) return C.LOWER .. ".ui.gametab." .. tostring(modTag) .. "." .. tostring(id) end
+function X._gameTabSync(el)
+    local want = ""
+    if not el.removed and not el.panel and type(el.place) == "table" and el.place.container and el.place.tab then want = el.place.tab end
+    if want == (el.gameTabPub or "") then return end
+    local ok = pcall(function() ModRef:SetSharedVariable(X._gameTabKey(C.modTag, el.id), want) end)
+    if ok then el.gameTabPub = want end
+end
+
 function X._new(kind, id, fields, place)
     C.seq = C.seq + 1
     local el = fields
@@ -2957,6 +2990,7 @@ function X._new(kind, id, fields, place)
     C.els[id] = el
     C.order[#C.order + 1] = el
     C.handleOf[el.handle] = el
+    X._gameTabSync(el) -- UI design system story 3 (core 61)
     ensureHost(el)
     X._respace(el)
     attachNow(el, "create")
@@ -3005,6 +3039,7 @@ local function removeEl(el, underRemovedPanel)
     if w and not underRemovedPanel then removeWidget(w) end -- a child goes with its panel's widget
     freeRef(el); dropParts(el)
     el.removed, el.attached = true, false
+    X._gameTabSync(el) -- UI design system story 3 (core 61): the named tab cleared
     -- Core story 50: a kind's own clean-up for a removed element (an image drops its file's use), never raising.
     local kd = KIND[el.kind]
     if kd and kd.removed then pcall(kd.removed, el) end
@@ -3057,7 +3092,7 @@ local function shown(el)
         if not ad then return false end
         local obj, drawn = ad.poll()
         if not obj or not drawn then return false end
-        container = ad.canvas(obj)
+        container = (el.place.area and X._areaBoxOf and X._areaBoxOf(el, obj)) or ad.canvas(obj) -- story 3: an area's box
     end
     if not container then return false end
     local okP, p = pcall(function() return w:GetParent() end)
@@ -3221,6 +3256,7 @@ P.place = function(h, intent)
     local pl = P.validate(intent)
     local before = C.hostOf(el)
     placeImpl(el, pl)
+    X._gameTabSync(el) -- UI design system story 3 (core 61): the named tab, for the owner of the game tab bar
     hostChanged(before)
     local after = C.hostOf(el)
     if after ~= before then hostChanged(after) end
@@ -3258,6 +3294,14 @@ placeImpl = function(el, pl)
         el.place = pl
         ensureHost(el)
         attachNow(el, "place on host " .. pl.host)
+        return
+    end
+    -- UI design system story 3: into, out of or between a panel window's areas: out of its box, attached again
+    if el.place.area ~= pl.area then
+        detach(el)
+        el.place = pl
+        ensureHost(el)
+        attachNow(el, "place in area " .. tostring(pl.area or "canvas"))
         return
     end
     -- Core story 32: into, out of, or within a game container: the same place changes nothing; any other takes the

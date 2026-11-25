@@ -140,7 +140,7 @@ local base = function(o)
     return t
 end
 raises(create(5), P .. ": expected a table", "create(5)")
-raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs)", "create: an unknown key")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs)", "create: an unknown key")
 raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer), got 'menu'", "create: a host that isn't a game screen")
 raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
 local nine = {}

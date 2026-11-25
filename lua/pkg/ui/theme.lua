@@ -20,7 +20,8 @@
 --   focus    { underline, chipPad }; hover, pressed: the hover and pressed looks
 --   and the component tables every module reads (window, tabs, hints, notice, marker, reorder, icons, checkbox,
 --   controls, button faces, the focus chip and band, ...), derived from the tokens above; story 2 (CAP-7): scroll,
---   window.material, brush, choice and sound (see build()).
+--   window.material, brush, choice and sound (see build()); story 3 (CAP-2, CAP-3): panel (the standard panel's
+--   geometry) and textbox (the focus underline).
 -- Nucleus additions the game doesn't have (the focused-row band, the focus chip, the tab underline, the drag line) keep
 -- their code paths in nightmare but are alpha 0, and its keyboard and pad focus is the game's selection material.
 local M = {}
@@ -312,6 +313,10 @@ local NUCLEUS = {
     sound = { pressed = "pressed", hovered = false },
 }
 
+-- UI design system story 3: the standard panel (Mod UI Mockups, board DS_Panel at 1280x720: px x 1.5), one set for both
+-- themes (the frame's geometry is the same; its colours and fonts are each theme's).
+local PANEL = { titleLeft = 72, titleTop = 42, titleGap = 30, w = 1500, h = 876, tabBar = 78, rule = 1, bottomMargin = 36 }
+
 -- build(def) -> a full theme: the tokens plus the component tables, every one derived from the tokens.
 local function build(d)
     local t = { name = d.name, flat = d.flat, type = d.type, space = d.space, focus = d.focus }
@@ -481,6 +486,18 @@ local function build(d)
         valueTint = copy(ch.valueTint) }
     t.sound = { pressed = d.sound.pressed, hovered = d.sound.hovered }
     t.sounds, t.arrows = SOUNDS, ARROWS
+    -- UI design system story 3 (CAP-2): the standard panel's geometry, canvas units on a 1080-tall canvas (the approved
+    -- mockup DS_Panel's px x 1.5), the same in both themes:
+    --   titleLeft, titleTop  the title block's top-left corner (eyebrow above the title, outside the card)
+    --   titleGap             the least space between the title block's bottom and the card's top (CAP-2: at least 30)
+    --   w, h                 the default card size (outer, as screen.open's size)
+    --   tabBar               the top bar's height (the tab bar centred in it); rule the dividers' height (color.divider)
+    --   bottomMargin         the least space under the card (a short screen shrinks the card, never moves it up)
+    t.panel = { titleLeft = PANEL.titleLeft, titleTop = PANEL.titleTop, titleGap = PANEL.titleGap, w = PANEL.w, h = PANEL.h,
+        tabBar = PANEL.tabBar, rule = PANEL.rule, bottomMargin = PANEL.bottomMargin, eyebrowGap = sp.xs }
+    -- UI design system story 3 (CAP-3): a text box shows keyboard focus as an underline on its bottom edge and never
+    -- fills: the accent, focus.underline units high, in nucleus; alpha 0 in nightmare (its focus is the game's selection).
+    t.textbox = { underline = d.flat and copy(col.accent) or alpha(col.accent, 0), underlineH = d.focus.underline }
     -- entry.lua scales relative to the game's own label (the menu column's button), not to a theme: see entry.lua.
     return t
 end

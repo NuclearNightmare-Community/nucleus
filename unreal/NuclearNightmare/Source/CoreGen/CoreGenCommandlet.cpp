@@ -1747,6 +1747,75 @@ namespace
 		return WBP;
 	}
 
+	/** UI design system story 2 (G1): SetScrollLook's parameters (T, N, H, D, O as R/G/B/A each, Size, Thickness, SlotA). */
+	FFunc AddScrollLook(UBlueprint* BP)
+	{
+		FParams ScrollIn;
+		for (const TCHAR* Part : {TEXT("T"), TEXT("N"), TEXT("H"), TEXT("D"), TEXT("O")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) ScrollIn.Add({FName(FString(Part) + Ch), RealT()});
+		}
+		ScrollIn.Add({TEXT("Size"), RealT()});
+		ScrollIn.Add({TEXT("Thickness"), RealT()});
+		ScrollIn.Add({TEXT("SlotA"), RealT()});
+		return AddFunction(BP, TEXT("SetScrollLook"), ScrollIn, {});
+	}
+	/** SetScrollLook's graph on the ScrollBox variable ScrollVar (the list's Scroll; UI design system story 3: a panel's Body). */
+	void FillScrollLook(UWidgetBlueprint* WBP, const FFunc& SetScroll, FName ScrollVar)
+	{
+		// UI design system story 2 (G1): SetScrollLook(T, N, H, D, O: RGBA, Size, Thickness, SlotA). Scroll's
+		// WidgetBarStyle with its vertical and horizontal background (the track) a RoundedBox of Size x Size in T, the
+		// normal, hovered and dragged thumbs RoundedBoxes in N, H and D, all with outline colour O and FixedRadius
+		// (outline width unset, as the game's), the four track end images (UMG's default) tinted (1, 1, 1, SlotA);
+		// then Scroll.SetScrollbarThickness((Thickness, Thickness)), which sizes the thumb. The style is written
+		// straight into the property (Slate's scroll bar draws from it), as CopySliderStyle does.
+		FGraph G(WBP, SetScroll.G);
+		UK2Node_VariableGet* GetScroll = G.Get(ScrollVar);
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetBarStyle"), UScrollBox::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(GetScroll, ScrollVar, GetStyle, PN_Self);
+		UK2Node_BreakStruct* Br = BreakOf(G, FScrollBarStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetBarStyle")));
+		UK2Node_MakeStruct* Outline = G.MakeStruct(FSlateBrushOutlineSettings::StaticStruct());
+		G.Link(SlateColorOf(G, G.Pin(ColorFrom(G, SetScroll.Entry, TEXT("O")), PN_Ret)),
+			G.Pin(Outline, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Color)));
+		G.Default(Outline, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, RoundingType), TEXT("FixedRadius"));
+		UEdGraphPin* Size = Vec2Of(G, G.Pin(SetScroll.Entry, TEXT("Size")), G.Pin(SetScroll.Entry, TEXT("Size")));
+		auto Rounded = [&](const TCHAR* Prefix) -> UEdGraphPin*
+		{
+			return BrushOf(G, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Size},
+				{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, G.Pin(ColorFrom(G, SetScroll.Entry, Prefix), PN_Ret))},
+				{GET_MEMBER_NAME_CHECKED(FSlateBrush, OutlineSettings), G.OnlyOutput(Outline)}},
+				{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("RoundedBox")}});
+		};
+		UEdGraphPin* Track = Rounded(TEXT("T"));
+		UK2Node_CallFunction* SlotTint = ColorAlphaFrom(G, SetScroll.Entry, TEXT("SlotA"), TEXT("1.0"), TEXT("1.0"), TEXT("1.0"));
+		auto SlotImage = [&](FName Member) { return BrushTinted(G, Br->FindPinChecked(Member, EGPD_Output), G.Pin(SlotTint, PN_Ret)); };
+		UEdGraphPin* Style = MakeFromBreak(G, FScrollBarStyle::StaticStruct(), Br, {
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBackgroundImage), Track},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBackgroundImage), Track},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, NormalThumbImage), Rounded(TEXT("N"))},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HoveredThumbImage), Rounded(TEXT("H"))},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, DraggedThumbImage), Rounded(TEXT("D"))},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalTopSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalTopSlotImage))},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBottomSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBottomSlotImage))},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalTopSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalTopSlotImage))},
+			{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBottomSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBottomSlotImage))}});
+		FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+		UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
+		SetStyle->VariableReference.SetExternalMember(TEXT("WidgetBarStyle"), UScrollBox::StaticClass());
+		G.Place(SetStyle);
+		SC.Finalize();
+		G.Link(GetScroll, ScrollVar, SetStyle, PN_Self);
+		G.Link(Style, G.Pin(SetStyle, TEXT("WidgetBarStyle")));
+		UK2Node_CallFunction* Thick = G.Call(UScrollBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(UScrollBox, SetScrollbarThickness));
+		G.Link(GetScroll, ScrollVar, Thick, PN_Self);
+		G.Link(Vec2Of(G, G.Pin(SetScroll.Entry, TEXT("Thickness")), G.Pin(SetScroll.Entry, TEXT("Thickness"))), G.Pin(Thick, TEXT("NewScrollbarThickness")));
+		G.Chain({SetScroll.Entry, SetStyle, Thick});
+	}
+
 	/**
 	 * WBP_<Core>List (story 2, Mod Manager v1): SizeBox "Box" -> Border "Background" -> ScrollBox "Scroll" -> VerticalBox
 	 * "VBox". Lua puts the list's children into VBox (in its order, rebuilt like a panel's); the ScrollBox is Visible so
@@ -1826,73 +1895,13 @@ namespace
 		FMaterialFns Mat = AddBackgroundMaterial(WBP);
 		FFunc SetSize = AddFunction(WBP, TEXT("SetListSize"), {{TEXT("W"), RealT()}, {TEXT("H"), RealT()}}, {});
 		FFunc OnDrop = AddFunction(WBP, FName(DropFn), {}, {});
-		FParams ScrollIn;
-		for (const TCHAR* Part : {TEXT("T"), TEXT("N"), TEXT("H"), TEXT("D"), TEXT("O")})
-		{
-			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) ScrollIn.Add({FName(FString(Part) + Ch), RealT()});
-		}
-		ScrollIn.Add({TEXT("Size"), RealT()});
-		ScrollIn.Add({TEXT("Thickness"), RealT()});
-		ScrollIn.Add({TEXT("SlotA"), RealT()});
-		FFunc SetScroll = AddFunction(WBP, TEXT("SetScrollLook"), ScrollIn, {});
+		FFunc SetScroll = AddScrollLook(WBP);
 		if (!Compile(WBP)) return nullptr;
 		FillBackground(WBP, SetBg, SetPad);
 		FillTag(WBP, SetTag);
 		FillBackgroundMaterial(WBP, Mat);
 		FillCounter(WBP, OnDrop, TEXT("DropCount"));
-		{
-			// UI design system story 2 (G1): SetScrollLook(T, N, H, D, O: RGBA, Size, Thickness, SlotA). Scroll's
-			// WidgetBarStyle with its vertical and horizontal background (the track) a RoundedBox of Size x Size in T, the
-			// normal, hovered and dragged thumbs RoundedBoxes in N, H and D, all with outline colour O and FixedRadius
-			// (outline width unset, as the game's), the four track end images (UMG's default) tinted (1, 1, 1, SlotA);
-			// then Scroll.SetScrollbarThickness((Thickness, Thickness)), which sizes the thumb. The style is written
-			// straight into the property (Slate's scroll bar draws from it), as CopySliderStyle does.
-			FGraph G(WBP, SetScroll.G);
-			UK2Node_VariableGet* GetScroll = G.Get(TEXT("Scroll"));
-			FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
-			UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
-			GetStyle->VariableReference.SetExternalMember(TEXT("WidgetBarStyle"), UScrollBox::StaticClass());
-			G.Place(GetStyle);
-			GC.Finalize();
-			G.Link(GetScroll, TEXT("Scroll"), GetStyle, PN_Self);
-			UK2Node_BreakStruct* Br = BreakOf(G, FScrollBarStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetBarStyle")));
-			UK2Node_MakeStruct* Outline = G.MakeStruct(FSlateBrushOutlineSettings::StaticStruct());
-			G.Link(SlateColorOf(G, G.Pin(ColorFrom(G, SetScroll.Entry, TEXT("O")), PN_Ret)),
-				G.Pin(Outline, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Color)));
-			G.Default(Outline, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, RoundingType), TEXT("FixedRadius"));
-			UEdGraphPin* Size = Vec2Of(G, G.Pin(SetScroll.Entry, TEXT("Size")), G.Pin(SetScroll.Entry, TEXT("Size")));
-			auto Rounded = [&](const TCHAR* Prefix) -> UEdGraphPin*
-			{
-				return BrushOf(G, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Size},
-					{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, G.Pin(ColorFrom(G, SetScroll.Entry, Prefix), PN_Ret))},
-					{GET_MEMBER_NAME_CHECKED(FSlateBrush, OutlineSettings), G.OnlyOutput(Outline)}},
-					{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("RoundedBox")}});
-			};
-			UEdGraphPin* Track = Rounded(TEXT("T"));
-			UK2Node_CallFunction* SlotTint = ColorAlphaFrom(G, SetScroll.Entry, TEXT("SlotA"), TEXT("1.0"), TEXT("1.0"), TEXT("1.0"));
-			auto SlotImage = [&](FName Member) { return BrushTinted(G, Br->FindPinChecked(Member, EGPD_Output), G.Pin(SlotTint, PN_Ret)); };
-			UEdGraphPin* Style = MakeFromBreak(G, FScrollBarStyle::StaticStruct(), Br, {
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBackgroundImage), Track},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBackgroundImage), Track},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, NormalThumbImage), Rounded(TEXT("N"))},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HoveredThumbImage), Rounded(TEXT("H"))},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, DraggedThumbImage), Rounded(TEXT("D"))},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalTopSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalTopSlotImage))},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBottomSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBottomSlotImage))},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalTopSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalTopSlotImage))},
-				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBottomSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBottomSlotImage))}});
-			FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
-			UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
-			SetStyle->VariableReference.SetExternalMember(TEXT("WidgetBarStyle"), UScrollBox::StaticClass());
-			G.Place(SetStyle);
-			SC.Finalize();
-			G.Link(GetScroll, TEXT("Scroll"), SetStyle, PN_Self);
-			G.Link(Style, G.Pin(SetStyle, TEXT("WidgetBarStyle")));
-			UK2Node_CallFunction* Thick = G.Call(UScrollBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(UScrollBox, SetScrollbarThickness));
-			G.Link(GetScroll, TEXT("Scroll"), Thick, PN_Self);
-			G.Link(Vec2Of(G, G.Pin(SetScroll.Entry, TEXT("Thickness")), G.Pin(SetScroll.Entry, TEXT("Thickness"))), G.Pin(Thick, TEXT("NewScrollbarThickness")));
-			G.Chain({SetScroll.Entry, SetStyle, Thick});
-		}
+		FillScrollLook(WBP, SetScroll, TEXT("Scroll"));
 		{
 			FGraph G(WBP, SetSize.G);
 			UK2Node_VariableGet* GetBox = G.Get(TEXT("Box"));
@@ -2460,6 +2469,25 @@ namespace
 	 *   SetCardBox(Material, R, G, B, A, SizeX, SizeY, Margin: Float)   Card's brush the material as a 9-slice Box, its
 	 *                                       brush colour (R, G, B, A)
 	 *   SetCardSolid(R, G, B, A: Float)     Card's solid brush back, in (R, G, B, A)
+	 * UI design system story 3 (the standard panel; every widget below is Collapsed by default, so a window that never
+	 * calls these setters looks and lays out as before): CardBox is [SizeBox "TabArea" -> HorizontalBox "TabRow" (the
+	 * tab bar's place, centred), Image "TabRule" (the divider under it), VerticalBox "BannerArea" (a notice or a row at
+	 * the card's inner width), SizeBox "BodyBox" -> ScrollBox "Body" (the scrolling body, empty until panel mode), Inner,
+	 * HintBox]; Root also holds VerticalBox "TitleBlock" (top left, outside the card) -> [TextBlock "Eyebrow", TextBlock
+	 * "Title"].
+	 *   SetPanelMode(On: Bool)              On: Inner moves into Body and BodyBox shows. Off: BodyBox, TitleBlock, TabArea,
+	 *                                       TabRule and BannerArea Collapsed, Inner and HintBox back at CardBox's end with
+	 *                                       their generated slots (today's tree), Card centred with no padding again
+	 *   SetTitleBlock(EyebrowText, TitleText: String, EFont: Object, ESize, ER, EG, EB, EA, TFont: Object, TSize, TR, TG,
+	 *                 TB, TA, Left, Top, Gap: Float)   both texts, fonts (FontInfo(Font, Size)) and colours; TitleBlock's
+	 *                                       Root slot padding (Left, Top), Title's top padding Gap; TitleBlock shown
+	 *                                       (Lua collapses an empty eyebrow)
+	 *   SetCardTop(Top, MaxHeight: Float)   Card's Root slot VAlign Top with Top padding; BodyBox's height MaxHeight (the
+	 *                                       body's room under the card's fixed parts)
+	 *   SetTabBar(Height, RuleR, RuleG, RuleB, RuleA, RuleH: Float)   TabArea's height, TabRule's colour and height (Lua
+	 *                                       shows or collapses both)
+	 *   ScrollIntoView(Widget: Widget)      Body.ScrollWidgetIntoView(Widget, no animation, into view)
+	 *   SetScrollLook(...)                  the list's setter (UI design system story 2), on Body
 	 */
 	UWidgetBlueprint* BuildScreen(const FString& Dir, const FString& Core)
 	{
@@ -2468,7 +2496,8 @@ namespace
 		const FString NavFn = Core + TEXT("_OnNav");
 		const FString NavUpFn = Core + TEXT("_OnNavUp"); // core story 38
 		const FString BackdropFn = Core + TEXT("_OnBackdrop"); // core story 55
-		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn, *BackdropFn, TEXT("SetCardBox"), TEXT("SetCardSolid")});
+		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn, *BackdropFn, TEXT("SetCardBox"), TEXT("SetCardSolid"),
+			TEXT("SetPanelMode"), TEXT("SetTitleBlock"), TEXT("SetCardTop"), TEXT("SetTabBar"), TEXT("ScrollIntoView"), TEXT("SetScrollLook")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UOverlay* Root = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
@@ -2506,6 +2535,68 @@ namespace
 		BoxSlot->SetPadding(FMargin(0.f));
 		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
 		BoxSlot->SetVerticalAlignment(VAlign_Fill);
+		// UI design system story 3: the panel's parts before Inner, each Collapsed (no space) until Lua shows it.
+		USizeBox* TabArea = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TabArea"));
+		TabArea->SetVisibility(ESlateVisibility::Collapsed);
+		TabArea->SetHeightOverride(78.f);
+		TabArea->bIsVariable = true;
+		{
+			UVerticalBoxSlot* S = CastChecked<UVerticalBoxSlot>(CardBox->AddChild(TabArea));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
+		UHorizontalBox* TabRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TabRow"));
+		TabRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		TabRow->bIsVariable = true;
+		{
+			USizeBoxSlot* S = CastChecked<USizeBoxSlot>(TabArea->AddChild(TabRow));
+			S->SetHorizontalAlignment(HAlign_Center);
+			S->SetVerticalAlignment(VAlign_Center);
+		}
+		UImage* TabRule = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TabRule"));
+		TabRule->SetVisibility(ESlateVisibility::Collapsed);
+		{
+			FSlateBrush RuleBrush;
+			RuleBrush.ImageSize = FVector2D(8.f, 1.f);
+			TabRule->SetBrush(RuleBrush);
+		}
+		TabRule->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.18f));
+		TabRule->bIsVariable = true;
+		{
+			UVerticalBoxSlot* S = CastChecked<UVerticalBoxSlot>(CardBox->AddChild(TabRule));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Top);
+		}
+		UVerticalBox* BannerArea = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("BannerArea"));
+		BannerArea->SetVisibility(ESlateVisibility::Collapsed);
+		BannerArea->bIsVariable = true;
+		{
+			UVerticalBoxSlot* S = CastChecked<UVerticalBoxSlot>(CardBox->AddChild(BannerArea));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Top);
+		}
+		USizeBox* BodyBox = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BodyBox"));
+		BodyBox->SetVisibility(ESlateVisibility::Collapsed);
+		BodyBox->bIsVariable = true;
+		{
+			UVerticalBoxSlot* S = CastChecked<UVerticalBoxSlot>(CardBox->AddChild(BodyBox));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Left);
+			S->SetVerticalAlignment(VAlign_Top);
+		}
+		UScrollBox* Body = T->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("Body"));
+		Body->SetVisibility(ESlateVisibility::Visible); // the mouse wheel reaches it
+		Body->SetOrientation(Orient_Vertical);
+		Body->SetAlwaysShowScrollbar(false);            // the bar only when the content is taller than the body
+		Body->bIsVariable = true;
+		{
+			USizeBoxSlot* S = CastChecked<USizeBoxSlot>(BodyBox->AddChild(Body));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
 		USizeBox* Inner = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Inner"));
 		Inner->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		Inner->SetWidthOverride(320.f);
@@ -2566,8 +2657,28 @@ namespace
 			S->SetHorizontalAlignment(Side == HintLeft ? HAlign_Left : HAlign_Right);
 			S->SetVerticalAlignment(VAlign_Center);
 		}
+		// UI design system story 3: the title block, outside the card at the screen's top left (Lua sets its padding).
+		UVerticalBox* TitleBlock = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TitleBlock"));
+		TitleBlock->SetVisibility(ESlateVisibility::Collapsed);
+		TitleBlock->bIsVariable = true;
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(Root->AddChild(TitleBlock));
+			S->SetHorizontalAlignment(HAlign_Left);
+			S->SetVerticalAlignment(VAlign_Top);
+		}
+		for (const TCHAR* N : {TEXT("Eyebrow"), TEXT("Title")})
+		{
+			UTextBlock* Tx = T->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), N);
+			Tx->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Tx->bIsVariable = true;
+			UVerticalBoxSlot* S = CastChecked<UVerticalBoxSlot>(TitleBlock->AddChild(Tx));
+			S->SetHorizontalAlignment(HAlign_Left);
+			S->SetVerticalAlignment(VAlign_Top);
+		}
 		for (const TCHAR* W : {TEXT("Root"), TEXT("Backdrop"), TEXT("Card"), TEXT("CardBox"), TEXT("Inner"), TEXT("Canvas"), TEXT("HintBox"),
-		                       TEXT("HintCol"), TEXT("HintRule"), TEXT("HintRow"), TEXT("HintLeft"), TEXT("HintRight")}) WBP->OnVariableAdded(W);
+		                       TEXT("HintCol"), TEXT("HintRule"), TEXT("HintRow"), TEXT("HintLeft"), TEXT("HintRight"),
+		                       TEXT("TabArea"), TEXT("TabRow"), TEXT("TabRule"), TEXT("BannerArea"), TEXT("BodyBox"), TEXT("Body"),
+		                       TEXT("TitleBlock"), TEXT("Eyebrow"), TEXT("Title")}) WBP->OnVariableAdded(W);
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavDir"), IntT(), TEXT("7"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavAction"), IntT(), TEXT("3"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NavHandled"), BoolT(), TEXT("false"));
@@ -2588,8 +2699,168 @@ namespace
 			{TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
 		FFunc SetCardSolid = AddFunction(WBP, TEXT("SetCardSolid"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
 			{TEXT("A"), RealT()}}, {});
+		// UI design system story 3: the standard panel's setters.
+		FFunc SetPanelMode = AddFunction(WBP, TEXT("SetPanelMode"), {{TEXT("On"), BoolT()}}, {});
+		FFunc SetTitleBlock = AddFunction(WBP, TEXT("SetTitleBlock"), {{TEXT("EyebrowText"), StrT()}, {TEXT("TitleText"), StrT()},
+			{TEXT("EFont"), ObjT(UObject::StaticClass())}, {TEXT("ESize"), RealT()}, {TEXT("ER"), RealT()}, {TEXT("EG"), RealT()}, {TEXT("EB"), RealT()},
+			{TEXT("EA"), RealT()}, {TEXT("TFont"), ObjT(UObject::StaticClass())}, {TEXT("TSize"), RealT()}, {TEXT("TR"), RealT()}, {TEXT("TG"), RealT()},
+			{TEXT("TB"), RealT()}, {TEXT("TA"), RealT()}, {TEXT("Left"), RealT()}, {TEXT("Top"), RealT()}, {TEXT("Gap"), RealT()}}, {});
+		FFunc SetCardTop = AddFunction(WBP, TEXT("SetCardTop"), {{TEXT("Top"), RealT()}, {TEXT("MaxHeight"), RealT()}}, {});
+		FFunc SetTabBar = AddFunction(WBP, TEXT("SetTabBar"), {{TEXT("Height"), RealT()}, {TEXT("RuleR"), RealT()}, {TEXT("RuleG"), RealT()},
+			{TEXT("RuleB"), RealT()}, {TEXT("RuleA"), RealT()}, {TEXT("RuleH"), RealT()}}, {});
+		FFunc ScrollIntoView = AddFunction(WBP, TEXT("ScrollIntoView"), {{TEXT("Widget"), ObjT(UWidget::StaticClass())}}, {});
+		FFunc SetBodyScroll = AddScrollLook(WBP);
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
+		FillScrollLook(WBP, SetBodyScroll, TEXT("Body"));
+		{
+			// SetPanelMode(On). On: Inner.RemoveFromParent, Body.AddChild(Inner), BodyBox SelfHitTestInvisible. Off: the
+			// panel's parts Collapsed, HintBox and Inner taken out and added back to CardBox (Inner, then HintBox: today's
+			// tree) with their generated slots, Card's Root slot centred with no padding.
+			FGraph G(WBP, SetPanelMode.G);
+			UK2Node_IfThenElse* Br = G.Branch();
+			G.Link(SetPanelMode.Entry, TEXT("On"), Br, UEdGraphSchema_K2::PN_Condition);
+			G.Chain({SetPanelMode.Entry, Br});
+			auto Remove = [&](const TCHAR* Var)
+			{
+				UK2Node_CallFunction* N = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, RemoveFromParent));
+				G.Link(G.Get(Var), Var, N, PN_Self);
+				return N;
+			};
+			auto Vis = [&](const TCHAR* Var, const TCHAR* V)
+			{
+				UK2Node_CallFunction* N = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+				G.Link(G.Get(Var), Var, N, PN_Self);
+				G.Default(N, TEXT("InVisibility"), V);
+				return N;
+			};
+			// On
+			UK2Node_CallFunction* OutInner = Remove(TEXT("Inner"));
+			UK2Node_CallFunction* Into = G.Call(UPanelWidget::StaticClass(), FName(TEXT("AddChild")));
+			G.Link(G.Get(TEXT("Body")), TEXT("Body"), Into, PN_Self);
+			G.Link(G.Get(TEXT("Inner")), TEXT("Inner"), Into, TEXT("Content"));
+			UK2Node_CallFunction* ShowBody = Vis(TEXT("BodyBox"), TEXT("SelfHitTestInvisible"));
+			G.Link(Br, UEdGraphSchema_K2::PN_Then, OutInner, PN_Exec);
+			G.Chain({OutInner, Into, ShowBody});
+			// Off
+			TArray<UEdGraphNode*> Off;
+			for (const TCHAR* Part : {TEXT("BodyBox"), TEXT("TitleBlock"), TEXT("TabArea"), TEXT("TabRule"), TEXT("BannerArea")}) Off.Add(Vis(Part, TEXT("Collapsed")));
+			Off.Add(Remove(TEXT("HintBox")));
+			Off.Add(Remove(TEXT("Inner")));
+			auto AddBack = [&](const TCHAR* Var, float Top, const TCHAR* HAlign, const TCHAR* VAlign)
+			{
+				UK2Node_CallFunction* Add = G.Call(UVerticalBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(UVerticalBox, AddChildToVerticalBox));
+				G.Link(G.Get(TEXT("CardBox")), TEXT("CardBox"), Add, PN_Self);
+				G.Link(G.Get(Var), Var, Add, TEXT("Content"));
+				UK2Node_CallFunction* Pad = G.Call(UVerticalBoxSlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UVerticalBoxSlot, SetPadding));
+				G.Link(Add, PN_Ret, Pad, PN_Self);
+				G.Default(Pad, TEXT("InPadding"), FString::Printf(TEXT("(Left=0.000000,Top=%f,Right=0.000000,Bottom=0.000000)"), Top));
+				UK2Node_CallFunction* HA = G.Call(UVerticalBoxSlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UVerticalBoxSlot, SetHorizontalAlignment));
+				G.Link(Add, PN_Ret, HA, PN_Self);
+				G.Default(HA, TEXT("InHorizontalAlignment"), HAlign);
+				UK2Node_CallFunction* VA = G.Call(UVerticalBoxSlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UVerticalBoxSlot, SetVerticalAlignment));
+				G.Link(Add, PN_Ret, VA, PN_Self);
+				G.Default(VA, TEXT("InVerticalAlignment"), VAlign);
+				Off.Append({Add, Pad, HA, VA});
+			};
+			AddBack(TEXT("Inner"), 0.f, TEXT("HAlign_Left"), TEXT("VAlign_Top"));
+			AddBack(TEXT("HintBox"), 8.f, TEXT("HAlign_Fill"), TEXT("VAlign_Fill"));
+			UK2Node_CallFunction* OffSlot = G.Call(UWidgetLayoutLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetLayoutLibrary, SlotAsOverlaySlot));
+			G.Link(G.Get(TEXT("Card")), TEXT("Card"), OffSlot, TEXT("Widget"));
+			UK2Node_CallFunction* CardV = G.Call(UOverlaySlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UOverlaySlot, SetVerticalAlignment));
+			G.Link(OffSlot, PN_Ret, CardV, PN_Self);
+			G.Default(CardV, TEXT("InVerticalAlignment"), TEXT("VAlign_Center"));
+			UK2Node_CallFunction* CardP = G.Call(UOverlaySlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UOverlaySlot, SetPadding));
+			G.Link(OffSlot, PN_Ret, CardP, PN_Self);
+			G.Default(CardP, TEXT("InPadding"), TEXT("(Left=0.000000,Top=0.000000,Right=0.000000,Bottom=0.000000)"));
+			Off.Append({CardV, CardP});
+			G.Link(Br, UEdGraphSchema_K2::PN_Else, Off[0], PN_Exec);
+			for (int32 i = 1; i < Off.Num(); ++i) G.Link(Off[i - 1], PN_Then, Off[i], PN_Exec);
+		}
+		{
+			// SetTitleBlock(...): the Eyebrow's and the Title's texts, fonts (FontInfo(Font, Size)) and colours; TitleBlock's
+			// Root slot padding (Left, Top, 0, 0); Title's slot top padding Gap; TitleBlock HitTestInvisible.
+			FGraph G(WBP, SetTitleBlock.G);
+			TArray<UEdGraphNode*> Seq = {SetTitleBlock.Entry};
+			UK2Node_CallFunction* Zero = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Conv_IntToDouble));
+			G.Default(Zero, TEXT("InInt"), TEXT("0"));
+			for (const bool bEyebrow : {true, false})
+			{
+				const TCHAR* Var = bEyebrow ? TEXT("Eyebrow") : TEXT("Title");
+				const FString P = bEyebrow ? TEXT("E") : TEXT("T");
+				UK2Node_CallFunction* ToText = G.Call(UKismetTextLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetTextLibrary, Conv_StringToText));
+				G.Link(SetTitleBlock.Entry, bEyebrow ? TEXT("EyebrowText") : TEXT("TitleText"), ToText, TEXT("InString"));
+				UK2Node_CallFunction* SetT = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetText));
+				G.Link(G.Get(Var), Var, SetT, PN_Self);
+				G.Link(ToText, PN_Ret, SetT, TEXT("InText"));
+				UK2Node_CallFunction* SetF = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetFont));
+				G.Link(G.Get(Var), Var, SetF, PN_Self);
+				G.Link(FontInfoOf(G, G.Pin(SetTitleBlock.Entry, FName(P + TEXT("Font"))), G.Pin(SetTitleBlock.Entry, FName(P + TEXT("Size")))), G.Pin(SetF, TEXT("InFontInfo")));
+				UK2Node_CallFunction* SetC = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
+				G.Link(G.Get(Var), Var, SetC, PN_Self);
+				G.Link(SlateColorOf(G, G.Pin(ColorFrom(G, SetTitleBlock.Entry, P), PN_Ret)), G.Pin(SetC, TEXT("InColorAndOpacity")));
+				Seq.Append({SetT, SetF, SetC});
+			}
+			UK2Node_CallFunction* BlockSlot = G.Call(UWidgetLayoutLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetLayoutLibrary, SlotAsOverlaySlot));
+			G.Link(G.Get(TEXT("TitleBlock")), TEXT("TitleBlock"), BlockSlot, TEXT("Widget"));
+			UK2Node_CallFunction* BlockPad = G.Call(UOverlaySlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UOverlaySlot, SetPadding));
+			G.Link(BlockSlot, PN_Ret, BlockPad, PN_Self);
+			G.Link(MarginOf(G, G.Pin(SetTitleBlock.Entry, TEXT("Left")), G.Pin(SetTitleBlock.Entry, TEXT("Top")), G.Pin(Zero, PN_Ret), G.Pin(Zero, PN_Ret)),
+				G.Pin(BlockPad, TEXT("InPadding")));
+			UK2Node_CallFunction* TitleSlot = G.Call(UWidgetLayoutLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetLayoutLibrary, SlotAsVerticalBoxSlot));
+			G.Link(G.Get(TEXT("Title")), TEXT("Title"), TitleSlot, TEXT("Widget"));
+			UK2Node_CallFunction* TitlePad = G.Call(UVerticalBoxSlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UVerticalBoxSlot, SetPadding));
+			G.Link(TitleSlot, PN_Ret, TitlePad, PN_Self);
+			G.Link(MarginOf(G, G.Pin(Zero, PN_Ret), G.Pin(SetTitleBlock.Entry, TEXT("Gap")), G.Pin(Zero, PN_Ret), G.Pin(Zero, PN_Ret)), G.Pin(TitlePad, TEXT("InPadding")));
+			UK2Node_CallFunction* Show = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+			G.Link(G.Get(TEXT("TitleBlock")), TEXT("TitleBlock"), Show, PN_Self);
+			G.Default(Show, TEXT("InVisibility"), TEXT("HitTestInvisible"));
+			Seq.Append({BlockPad, TitlePad, Show});
+			for (int32 i = 1; i < Seq.Num(); ++i) G.Link(Seq[i - 1], PN_Then, Seq[i], PN_Exec);
+		}
+		{
+			// SetCardTop(Top, MaxHeight): Card's Root slot VAlign Top, padding (0, Top, 0, 0); BodyBox's height MaxHeight.
+			FGraph G(WBP, SetCardTop.G);
+			UK2Node_CallFunction* Zero = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Conv_IntToDouble));
+			G.Default(Zero, TEXT("InInt"), TEXT("0"));
+			UK2Node_CallFunction* TopSlot = G.Call(UWidgetLayoutLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetLayoutLibrary, SlotAsOverlaySlot));
+			G.Link(G.Get(TEXT("Card")), TEXT("Card"), TopSlot, TEXT("Widget"));
+			UK2Node_CallFunction* CardV = G.Call(UOverlaySlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UOverlaySlot, SetVerticalAlignment));
+			G.Link(TopSlot, PN_Ret, CardV, PN_Self);
+			G.Default(CardV, TEXT("InVerticalAlignment"), TEXT("VAlign_Top"));
+			UK2Node_CallFunction* CardP = G.Call(UOverlaySlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UOverlaySlot, SetPadding));
+			G.Link(TopSlot, PN_Ret, CardP, PN_Self);
+			G.Link(MarginOf(G, G.Pin(Zero, PN_Ret), G.Pin(SetCardTop.Entry, TEXT("Top")), G.Pin(Zero, PN_Ret), G.Pin(Zero, PN_Ret)), G.Pin(CardP, TEXT("InPadding")));
+			UK2Node_CallFunction* SetH = G.Call(USizeBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(USizeBox, SetHeightOverride));
+			G.Link(G.Get(TEXT("BodyBox")), TEXT("BodyBox"), SetH, PN_Self);
+			G.Link(SetCardTop.Entry, TEXT("MaxHeight"), SetH, TEXT("InHeightOverride"));
+			G.Chain({SetCardTop.Entry, CardV, CardP, SetH});
+		}
+		{
+			// SetTabBar(Height, RuleR, RuleG, RuleB, RuleA, RuleH): TabArea's height; TabRule's colour and desired size (8 x RuleH).
+			FGraph G(WBP, SetTabBar.G);
+			UK2Node_CallFunction* SetH = G.Call(USizeBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(USizeBox, SetHeightOverride));
+			G.Link(G.Get(TEXT("TabArea")), TEXT("TabArea"), SetH, PN_Self);
+			G.Link(SetTabBar.Entry, TEXT("Height"), SetH, TEXT("InHeightOverride"));
+			UK2Node_CallFunction* SetC = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
+			G.Link(G.Get(TEXT("TabRule")), TEXT("TabRule"), SetC, PN_Self);
+			G.Link(ColorFrom(G, SetTabBar.Entry, TEXT("Rule")), PN_Ret, SetC, TEXT("InColorAndOpacity"));
+			UK2Node_CallFunction* Eight = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Conv_IntToDouble));
+			G.Default(Eight, TEXT("InInt"), TEXT("8"));
+			UK2Node_CallFunction* SetS = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetDesiredSizeOverride));
+			G.Link(G.Get(TEXT("TabRule")), TEXT("TabRule"), SetS, PN_Self);
+			G.Link(Vec2Of(G, G.Pin(Eight, PN_Ret), G.Pin(SetTabBar.Entry, TEXT("RuleH"))), G.Pin(SetS, TEXT("DesiredSize")));
+			G.Chain({SetTabBar.Entry, SetH, SetC, SetS});
+		}
+		{
+			// ScrollIntoView(Widget): Body.ScrollWidgetIntoView(Widget, false, IntoView, 0).
+			FGraph G(WBP, ScrollIntoView.G);
+			UK2Node_CallFunction* Sc = G.Call(UScrollBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(UScrollBox, ScrollWidgetIntoView));
+			G.Link(G.Get(TEXT("Body")), TEXT("Body"), Sc, PN_Self);
+			G.Link(ScrollIntoView.Entry, TEXT("Widget"), Sc, TEXT("WidgetToFind"));
+			G.Default(Sc, TEXT("AnimateScroll"), TEXT("false"));
+			G.Chain({ScrollIntoView.Entry, Sc});
+		}
 		FillCounter(WBP, OnNav, TEXT("NavCount"));
 		FillCounter(WBP, OnNavUp, TEXT("NavUpCount"));
 		FillCounter(WBP, OnBackdrop, TEXT("BackdropCount"));
@@ -3417,6 +3688,9 @@ namespace
 	 *                                        Box.OnTextCommitted call them and nothing else; each dependent's Lua
 	 *                                        post-hooks them by full path and reads Box itself
 	 *   SetFocusLook(Focused: Bool)          Background's content tint (theme text -> hover colour) on or off
+	 *   SetUnderline(R, G, B, A, Height: Float)   UI design system story 3: Image "Underline" (Frame -> Overlay "Layers" ->
+	 *                                        [Background, Underline], bottom, full width; Collapsed by default): its colour
+	 *                                        and height, shown while A > 0 (a nucleus text box's focus look)
 	 * The class default is focusable (the field takes keyboard focus; Accept on it gives Box the keyboard focus).
 	 */
 	UWidgetBlueprint* BuildTextbox(const FString& Dir, const FString& Core)
@@ -3426,7 +3700,7 @@ namespace
 		const FString ChangedFn = Core + TEXT("_OnTextboxChanged"), CommitFn = Core + TEXT("_OnTextboxCommit");
 		CheckNames({TEXT("SetBoxText"), TEXT("SetHint"), TEXT("SetWidth"), TEXT("SetEnabledState"), TEXT("SetBoxLook"),
 			TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"),
-			TEXT("SetTag"), *ChangedFn, *CommitFn, TEXT("SetFocusLook")});
+			TEXT("SetTag"), *ChangedFn, *CommitFn, TEXT("SetFocusLook"), TEXT("SetUnderline")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
@@ -3434,10 +3708,31 @@ namespace
 		Frame->SetWidthOverride(320.f);
 		Frame->bIsVariable = true;
 		T->RootWidget = Frame;
+		// UI design system story 3: an Overlay "Layers" between Frame and Background, so the focus underline can sit at the
+		// box's bottom edge (its slots give Background what Frame's slot gave it: Fill across, centred).
+		UOverlay* Layers = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Layers"));
+		Layers->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Layers->bIsVariable = true;
+		USizeBoxSlot* LayersSlot = CastChecked<USizeBoxSlot>(Frame->AddChild(Layers));
+		LayersSlot->SetHorizontalAlignment(HAlign_Fill);
+		LayersSlot->SetVerticalAlignment(VAlign_Center);
 		UBorder* Background = RootBackground(T);
-		USizeBoxSlot* BgSlot = CastChecked<USizeBoxSlot>(Frame->AddChild(Background));
+		UOverlaySlot* BgSlot = CastChecked<UOverlaySlot>(Layers->AddChild(Background));
 		BgSlot->SetHorizontalAlignment(HAlign_Fill);
 		BgSlot->SetVerticalAlignment(VAlign_Center);
+		UImage* Underline = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Underline"));
+		Underline->SetVisibility(ESlateVisibility::Collapsed);
+		{
+			FSlateBrush LineBrush;
+			LineBrush.ImageSize = FVector2D(8.f, 2.f);
+			Underline->SetBrush(LineBrush);
+		}
+		Underline->bIsVariable = true;
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(Layers->AddChild(Underline));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Bottom);
+		}
 		UEditableText* Box = T->ConstructWidget<UEditableText>(UEditableText::StaticClass(), TEXT("Box"));
 		{
 			FEditableTextStyle St = Box->WidgetStyle;
@@ -3457,7 +3752,7 @@ namespace
 		TextSlot->SetPadding(FMargin(8.f, 4.f));
 		TextSlot->SetHorizontalAlignment(HAlign_Fill);
 		TextSlot->SetVerticalAlignment(VAlign_Center);
-		for (const TCHAR* W : {TEXT("Frame"), TEXT("Background"), TEXT("Box")}) WBP->OnVariableAdded(W);
+		for (const TCHAR* W : {TEXT("Frame"), TEXT("Layers"), TEXT("Background"), TEXT("Underline"), TEXT("Box")}) WBP->OnVariableAdded(W);
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("ChangeCount"), IntT(), TEXT("0"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("CommitCount"), IntT(), TEXT("0"));
 
@@ -3473,6 +3768,8 @@ namespace
 		FFunc OnChanged = AddFunction(WBP, FName(ChangedFn), {}, {});
 		FFunc OnCommit = AddFunction(WBP, FName(CommitFn), {}, {});
 		FFunc Focus = AddTintFocusLook(WBP);
+		FFunc SetUnderline = AddFunction(WBP, TEXT("SetUnderline"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
+			{TEXT("A"), RealT()}, {TEXT("Height"), RealT()}}, {}); // UI design system story 3
 		if (!Compile(WBP)) return nullptr;
 		FillTintFocusLook(WBP, Focus);
 		FillBackground(WBP, SetBg, SetPad);
@@ -3480,6 +3777,34 @@ namespace
 		FillTag(WBP, SetTag);
 		FillCounter(WBP, OnChanged, TEXT("ChangeCount"));
 		FillCounter(WBP, OnCommit, TEXT("CommitCount"));
+		{
+			// SetUnderline(R, G, B, A, Height): Underline's colour and desired size (8 x Height), then HitTestInvisible when
+			// A > 0, else Collapsed (the focus underline of a nucleus text box; nightmare never shows it).
+			FGraph G(WBP, SetUnderline.G);
+			UK2Node_VariableGet* GetLine = G.Get(TEXT("Underline"));
+			UK2Node_CallFunction* SetC = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
+			G.Link(GetLine, TEXT("Underline"), SetC, PN_Self);
+			G.Link(ColorFrom(G, SetUnderline.Entry, TEXT("")), PN_Ret, SetC, TEXT("InColorAndOpacity"));
+			UK2Node_CallFunction* Eight = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Conv_IntToDouble));
+			G.Default(Eight, TEXT("InInt"), TEXT("8"));
+			UK2Node_CallFunction* SetS = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetDesiredSizeOverride));
+			G.Link(GetLine, TEXT("Underline"), SetS, PN_Self);
+			G.Link(Vec2Of(G, G.Pin(Eight, PN_Ret), G.Pin(SetUnderline.Entry, TEXT("Height"))), G.Pin(SetS, TEXT("DesiredSize")));
+			UK2Node_CallFunction* Pos = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Greater_DoubleDouble));
+			G.Link(SetUnderline.Entry, TEXT("A"), Pos, TEXT("A"));
+			G.Default(Pos, TEXT("B"), TEXT("0.0"));
+			UK2Node_IfThenElse* Br = G.Branch();
+			G.Link(Pos, PN_Ret, Br, UEdGraphSchema_K2::PN_Condition);
+			UK2Node_CallFunction* Show = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+			G.Link(GetLine, TEXT("Underline"), Show, PN_Self);
+			G.Default(Show, TEXT("InVisibility"), TEXT("HitTestInvisible"));
+			UK2Node_CallFunction* Hide = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+			G.Link(GetLine, TEXT("Underline"), Hide, PN_Self);
+			G.Default(Hide, TEXT("InVisibility"), TEXT("Collapsed"));
+			G.Chain({SetUnderline.Entry, SetC, SetS, Br});
+			G.Link(Br, UEdGraphSchema_K2::PN_Then, Show, PN_Exec);
+			G.Link(Br, UEdGraphSchema_K2::PN_Else, Hide, PN_Exec);
+		}
 		{
 			// SetBoxText(NewText): Box.SetText(Conv_StringToText(NewText)).
 			FGraph G(WBP, SetText.G);
@@ -4533,13 +4858,14 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!LogStory2Setters(BuildList(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetScrollLook")})) return 1;
 	if (!LogStory2Setters(BuildRow(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	if (!LogStory2Setters(BuildLift(Dir, Core), {TEXT("SetBackgroundBox")})) return 1; // core story 38: the lifted copy of a dragged row
-	if (!LogStory2Setters(BuildScreen(Dir, Core), {TEXT("SetCardBox"), TEXT("SetCardSolid")})) return 1;
+	if (!LogStory2Setters(BuildScreen(Dir, Core), {TEXT("SetCardBox"), TEXT("SetCardSolid"), TEXT("SetPanelMode"), TEXT("SetTitleBlock"),
+		TEXT("SetCardTop"), TEXT("SetTabBar"), TEXT("ScrollIntoView"), TEXT("SetScrollLook")})) return 1; // UI design system story 3: the panel
 	if (!BuildImage(Dir, Core)) return 1;
 	// Mod Manager story 4 (core 0.10.0): the choice and the slider (the checkbox is an icon-only button).
 	if (!LogStory2Setters(BuildChoice(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetArrowTextures"), TEXT("SetArrowGlyphs"), TEXT("SetEndMode"), TEXT("SetValuePadding"), TEXT("SetSounds")})) return 1;
 	if (!LogStory2Setters(BuildSlider(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	// Mod Manager v2 story 4 (core 0.25.0): the single-line text box.
-	if (!LogStory2Setters(BuildTextbox(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
+	if (!LogStory2Setters(BuildTextbox(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetUnderline")})) return 1;
 	// Core story 55: one tab of a tab bar.
 	if (!LogStory2Setters(BuildTab(Dir, Core), {TEXT("SetSounds")})) return 1;
 	// Core story 59: the notice bar.

@@ -4,7 +4,7 @@
 // UE4SS mod in the shipping game (no exported symbols), so core takes that registered preprocessor and gives its object
 // a copy of its own vtable in which HandleKeyDownEvent is core's: core's function counts the key (a first press of Q,
 // E, Gamepad_LeftShoulder or Gamepad_RightShoulder; core story 59: Y, X, Gamepad_FaceButton_Top or
-// Gamepad_FaceButton_Left too; repeats are not counted) and then calls the original, whose answer
+// Gamepad_FaceButton_Left too; UI design system story 3: Escape or Gamepad_FaceButton_Right; repeats are not counted) and then calls the original, whose answer
 // it returns unchanged. Nothing is consumed and no other slot changes. The object's own vtable is put back when the DLL
 // unloads (hot reload), when the object still carries core's copy.
 //
@@ -16,11 +16,12 @@
 //       dumped offsets: OnInputMethodChanged at 0x68 = 0x30 base + 0x18 event + 0x10 TSharedPtr + 0x10 ticker handle),
 //       its vtable inside the game's image, and its GetDebugName() returning "CommonInput". Any mismatch is nil, reason
 //       and nothing is changed (a game patch that moves the member makes the keys stay in-window only).
-//   <Core>_TabKeysCount() -> prev, next, armed, seen, y, x (six strings: two counts, "true" | "false", three counts)
+//   <Core>_TabKeysCount() -> prev, next, armed, seen, y, x, back (seven strings: two counts, "true" | "false", four counts)
 //       the total first presses seen since the DLL loaded (prev: Q or LB; next: E or RB), whether it is armed, how
 //       many first presses of any key the preprocessor saw (repeats aren't counted; a diagnostic: it runs), and (core
 //       story 59, appended so the first four stay as they were) the first presses of Y or Gamepad_FaceButton_Top and
-//       of X or Gamepad_FaceButton_Left. Each Lua state keeps its own last totals (no reset, so dependents never take
+//       of X or Gamepad_FaceButton_Left, and (UI design system story 3, appended after them) the first presses of Escape or
+//       Gamepad_FaceButton_Right (a game screen hint bar's BACK). Each Lua state keeps its own last totals (no reset, so dependents never take
 //       each other's presses). Touches no UObject: any thread.
 // Lua decides what a press does (a keyed bar on an open createServer, no text box typing, no Settings overlay, no
 // core window over it; core story 59: Y resets the focused marker row, X opens a reset bar's confirm): the preprocessor

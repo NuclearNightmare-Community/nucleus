@@ -173,6 +173,23 @@ local function labelString(v, pre, what)
     if bad then C.fail("%s: %s has the control byte 0x%02X at byte %d (plain text on one line)", pre, what, v:byte(bad), bad) end
     return v
 end
+-- UI design system story 3: a window's title or eyebrow (what: "title" | "eyebrow"), the same rules as a game-style row's
+-- label: a string or a per-language table (en required), each 1 to 64 bytes of plain text on one line. Returns a
+-- per-language copy.
+function S.validateText(v, pre, what)
+    if type(v) == "string" then return { en = labelString(v, pre, what) } end
+    if type(v) ~= "table" then
+        C.fail("%s: %s must be a string of 1 to %d bytes or a table of them by language, like { en = \"MODS\" }, got %s", pre, what, S.MAX_BYTES, C.describe(v))
+    end
+    local n, out = 0, {}
+    for k, s in pairs(v) do
+        n = n + 1
+        checkLangs(v, pre, what, n, k)
+        out[k] = labelString(s, pre, what .. "." .. k)
+    end
+    if out.en == nil then C.fail("%s: %s needs an en string (the fallback)", pre, what) end
+    return out
+end
 function S.validateRowLabel(label, pre)
     if type(label) == "string" then return { en = labelString(label, pre, "label") } end
     if type(label) ~= "table" then

@@ -3494,7 +3494,7 @@ do
     T.bad(function() SC.open{ id = "S55X", size = "big" } end, SO .. "size must be a table", "55 bad size type")
     T.bad(function() SC.open{ id = "S55X", dismiss = "x" } end, SO .. "dismiss must be 'outside' or nil, got 'x'", "55 bad dismiss")
     T.bad(function() SC.open{ id = "S55X", dismiss = "outside", close = false } end, SO .. "dismiss = 'outside' needs close = true", "55 dismiss without close")
-    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, id, over, returnTo, size, theme)", "55 unknown key lists size and dismiss")
+    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)", "55 unknown key lists size and dismiss")
     ok(#SC._order() == n0 and C.windows["S55X"] == nil, "55 bad shapes: no window opened")
 
     -- tabs: three, the middle disabled, in a window with a list row
