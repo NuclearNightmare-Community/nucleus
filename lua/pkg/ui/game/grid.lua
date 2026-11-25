@@ -499,6 +499,7 @@ local function setDot(db, on)
         pcall(function() C.count(); img:SetColorAndOpacity({ R = col.r, G = col.g, B = col.b, A = col.a }) end)
     end
     pcall(function() C.count(); db:SetVisibility(C.VIS.HitTestInvisible) end)
+    S.dotsShown = S.dotsShown + 1
     return true
 end
 
@@ -552,7 +553,7 @@ local function countHost(host)
                         local okI, vi = pcall(function() return c:GetVisibility() end)
                         local okM, vm = pcall(function() return mark:GetVisibility() end)
                         local okB, vb = pcall(function() return db and db:GetVisibility() end)
-                        if okI and okM and okB and db and C.drawn(tonumber(vi) or 0) and C.drawn(tonumber(vm) or 0)
+                        if okI and okM and okB and db and C.drawn(tonumber(vi) or 1) and C.drawn(tonumber(vm) or 1)
                             and C.drawn(tonumber(vb) or 1) then
                             n = n + 1
                         end

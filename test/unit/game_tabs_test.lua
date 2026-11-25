@@ -208,6 +208,35 @@ do
     ok(#got == 2, "onReset: a removed bar calls nothing")
 end
 
+-- CGS story 23: GT.create hands onReset to the core 55 bar (tabs.create, captured here): the bar's onReset runs the
+-- dependent's with the game tab bar's handle and the tab id; a create again with the same id and no onReset hands none,
+-- and the old wrapper then runs nothing.
+do
+    local createOrig = T.create
+    local seen, barEl = {}, { id = "gto", kind = "tabs" }
+    local barH = {}
+    T.create = function(o) seen[#seen + 1] = o C.handleOf[barH] = barEl return barH end
+    local calls = {}
+    local o = { id = "gto", host = HOST, container = "VB_9", tabs = { { id = "match", label = "MATCH" }, { id = "enemies", label = "ENEMIES" } },
+        groups = {}, selected = "match", onSelect = fn, onReset = function(h, tab) calls[#calls + 1] = { h = h, tab = tab } end }
+    local okC, h = pcall(GT.create, o)
+    ok(okC and #seen == 1 and type(seen[1].onReset) == "function", "create{ onReset }: the core 55 bar gets an onReset", okC and #seen or h)
+    if okC and seen[1] and seen[1].onReset then
+        seen[1].onReset(barH, "enemies")
+        ok(#calls == 1 and calls[1].h == h and calls[1].tab == "enemies", "the bar's onReset runs the dependent's with the game handle and the tab id")
+        local oldWrap = seen[1].onReset
+        o.onReset = nil
+        local okC2, h2 = pcall(GT.create, o)
+        ok(okC2 and h2 == h and #seen == 2 and seen[2].onReset == nil, "create again without onReset: the bar gets none", okC2 and #seen or h2)
+        oldWrap(barH, "enemies")
+        ok(#calls == 1, "create again without onReset: the old wrapper runs nothing")
+        pcall(GT.remove, h)
+    end
+    T.create = createOrig
+    C.handleOf[barH] = nil
+    GT._reset()
+end
+
 -- CGS story 22: Up and Down Stop on the container's ancestor just below the root widget (the CONFIGURE panel)
 do
     local n = 0
