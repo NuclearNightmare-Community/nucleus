@@ -1056,7 +1056,9 @@ local function fmtv(v)
 end
 
 -- Core story 54: fuel pumps (GasPump_Interactable_C) at the marker's full transform. The class replicates by its
--- defaults (DORM_Initial); its refuelling is the game's own native menu (NN_GasPump).
+-- defaults (DORM_Initial); its refuelling is the game's own native menu (NN_GasPump). Its BeginPlay rolls the pump's own
+-- Fuel (the VM demo-solo run read 33.48 right after the spawn, class default 100), as on stock maps, so the readback
+-- wants a number in 0..M.FUEL_MAX, not 100.
 SECTIONS[#SECTIONS + 1] = { "pump", { "pump" }, function(world, cls)
     for _, m in ipairs(markersOf("FuelPump", W.world)) do
         local p, at, r = spawnAt(world, cls.pump, m, M.GAME.pump[2])
@@ -1065,10 +1067,10 @@ SECTIONS[#SECTIONS + 1] = { "pump", { "pump" }, function(world, cls)
             local rep = try(function() return p.bReplicates end)
             local fuel = try(function() return p.Fuel end)
             local hasComp = alive(try(function() return p.NN_GasPump end))
-            if rep == true and type(fuel) == "number" and math.abs(fuel - M.FUEL_MAX) <= M.EPS and hasComp then
+            if rep == true and type(fuel) == "number" and fuel >= 0 and fuel <= M.FUEL_MAX and hasComp then
                 ok("WIRE pump %s marker=%s at %s bReplicates=true Fuel=%.2f NN_GasPump=ok", M.GAME.pump[2], fname(m), vec(at), fuel)
             else
-                fail("WIRE pump %s marker=%s at %s: bReplicates=%s Fuel=%s NN_GasPump=%s (want true, 100, a component)", M.GAME.pump[2], fname(m), vec(at),
+                fail("WIRE pump %s marker=%s at %s: bReplicates=%s Fuel=%s NN_GasPump=%s (want true, 0..100, a component)", M.GAME.pump[2], fname(m), vec(at),
                     tostring(rep), fmtv(fuel), hasComp and "ok" or "missing")
             end
             posCheck(p, at, r, M.GAME.pump[2], m)

@@ -208,7 +208,7 @@ local function newWorld(path)
             end
         end
         if name == "GasPump_Interactable_C" then
-            a.Fuel = 100
+            a.Fuel = VEH.pumpFuel or 100 -- BeginPlay rolls the pump's own fuel (the VM run read 33.48)
             a.NN_GasPump = newObj(a.__meta.__path .. ".NN_GasPump", "/Script/NuclearNightmare.NNGasPumpComponent")
             a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
         end
@@ -1999,6 +1999,16 @@ for i, c in ipairs({
     ok(spawnedOf(w, "DM_VehBad") == nil and count("^OK WIRE snowmobile ") == 1 and count("^OK WIRE snowcat ") == 1 and count("^OK WIRE pump ") == 1, "vehicle " .. c[1] .. ": skipped, the others wired")
     restWired("vehicle " .. c[1])
     ok(MS.signal() == "failed 1 " .. wp, "vehicle " .. c[1] .. ": signal failed 1", MS.signal())
+end
+
+-- the pump's own fuel as BeginPlay rolled it (0..100) is fine; one that isn't a number in 0..100 fails its WIRE line
+for _, c in ipairs({ { 33.4819, true }, { 0 / 0, false }, { 150, false } }) do
+    VEH.pumpFuel = c[1]
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_PumpFuel" .. tostring(c[2]) .. tostring(c[1]):gsub("%W", "") .. ".L_PumpFuel")
+    load(w, s)
+    VEH.pumpFuel = nil
+    if c[2] then ok(count("^OK WIRE pump GasPump_Interactable_C marker=DM_FuelPump at %(3400,2800,0%) bReplicates=true Fuel=33%.48 NN_GasPump=ok$") == 1 and count("^FAIL") == 0, "pump: its rolled fuel 33.48 is fine", table.concat(lines("pump"), " | "))
+    else ok(count("^FAIL WIRE pump GasPump_Interactable_C marker=DM_FuelPump .* %(want true, 0%.%.100, a component%)$") == 1 and count("^OK POS GasPump_Interactable_C ") == 1, "pump: fuel " .. tostring(c[1]) .. " fails its WIRE line, still placed", table.concat(lines("pump"), " | ")) end
 end
 
 -- the setter missing: the vehicle stays with the game's random fuel and isn't kept
