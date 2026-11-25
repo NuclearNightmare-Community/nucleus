@@ -1297,7 +1297,8 @@ $intercept = $started + @(
     "\[$T\] OK FNPRERELOAD 2 rules of $T and 0 of others installed"
     "\[$T\] FNRELOAD "
     "\[$N\] native: intercept: released 2 rule\(s\) of $T \(Lua stopped\)"
-    "\[$N\] native: unloading: unregistered 3 hooks, dropped \d+ handles, released 0 intercepts"
+    # Core story 57: five hooks since the evac's two callbacks (was 3).
+    "\[$N\] native: unloading: unregistered 5 hooks, dropped \d+ handles, released 0 intercepts"
     "#2|\[$N\] native: loaded, version $Ver "
     "\[$T\] OK FN2EMPTY after the reload FnList is empty \(0 bytes, 0 rules\)"
     "\[$T\] OK FN2TOGGLE card A toggles again"
@@ -1409,6 +1410,17 @@ foreach ($p in 'menu1', 'match1') {
     }
 }
 $badInput += "\[$T\] OK CASE menu1\.gt-container "
+# Core story 57 (core 0.43.0): <Core>_MapEvac's bad-input group (test/SkelTest/Scripts/evac.lua EV.cases), in both
+# worlds: every argument check is one clean error, a well-formed pair arms or is refused as not loaded, then the table
+# is cleared; off the game thread it is refused. Its two callbacks are registered once at start.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'count-1', 'count-5', 'count-7', 'count-11', 'count-390', 'count-6000', 'type-str', 'type-numstr', 'type-nil', 'type-bool',
+                    'type-table', 'type-func', 'type-obj', 'type-second', 'nan', 'inf', 'neginf', 'big', 'bigneg', 'maxint', 'pair', 'clear', 'clear-again') {
+        $badInput += "\[$T\] OK CASE $p\.evac-$id "
+    }
+    foreach ($id in 'clear', 'bad') { $badInput += "\[$T\] OK CASE $p\.off-evac-$id " }
+}
+$badInput += "\[$N\] native: evac: callbacks registered"
 # UI design system story 1 (themes.lua TH.cases): screen.open's theme, style.theme, ui.theme.get / names and a bad
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {

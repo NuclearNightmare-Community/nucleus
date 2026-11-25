@@ -682,6 +682,7 @@ local function offThreadCases(phase)
                 SETS.PA.offThread(P) -- Mod Manager v2 story 11
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
+                SETS.EV.offThread(P) -- core story 57: the evac native
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
                 SETS.TH.offThread(P) -- UI design system story 1: core.ui.theme
                 SETS.PN.offThread(P) -- UI design system story 3: core.ui.debug.audit
@@ -2074,6 +2075,7 @@ local function badInputCases(phase)
     SETS.PA.badInput(phase) -- Mod Manager v2 story 11
     SETS.IMG.cases(phase) -- core story 50
     SETS.PC.cases(phase) -- core story 55
+    SETS.EV.cases(phase) -- core story 57
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
@@ -6293,6 +6295,8 @@ SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step,
 -- Core story 55: shared UI pieces (pieces.lua): the pc-* bad-input cases and the menu scenario's FIXSIZE ... NODISMISS steps.
 SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request })
+-- Core story 57: the evac native (evac.lua): the evac-* bad-input cases and their off-thread pair.
+SETS.EV = dofile(scriptDir .. "\\evac.lua")({ case = case, E = E, step = step, CORE = CORE })
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
