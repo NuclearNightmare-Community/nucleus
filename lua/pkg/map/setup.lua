@@ -1636,7 +1636,8 @@ function M.onLoadMap(world)
         if host then fail("WIRE the start marker's BeginPlay never ran in %s (hook missing?); setting up now, after the game state's BeginPlay", wp) end
     end
     W.host = host
-    M.evacArm(world)
+    local okE, errE = pcall(M.evacArm, world) -- optional: a fault here must not stop the host setup below
+    if not okE then fail("EVAC arming raised: %s; the evac helicopter flies as the game makes it", firstLine(errE)) end
     if not host then finish() return end
     if next(W.deferred) == nil and W.loadMapDone then return end
     W.loadMapDone = true
