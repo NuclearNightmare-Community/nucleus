@@ -72,6 +72,9 @@ highlight on the focused control, no red band or chip).
   `style.font = "title"` now shows in upper case (ASCII letters only).
 - A key-hint bar sits its theme's `hints.gap` below the window's content (nightmare 8 as before, nucleus 12), the space
   core reserves for it. A tab bar's reset confirm opens in the bar's window's theme.
+- On the accent face in nucleus the label and icon are the accent's ink: a ticked checkbox hovered, a selected (UI-18)
+  button. In nightmare a grip row (a reorderable list's row) focused with keys or a pad shows the game's selection
+  material at `selectionTint` as its background; a row that only holds the focused control keeps no band.
 - On a face that isn't the game's in a non-flat theme (a nightmare button with its own background, a dimmed plain
   one), the hover label is the button role's hot colour, not the accent's ink.
 - `style.look = "plain"` is now `nucleus` (Alumni Sans in the mockups' colours on flat faces), not the engine font; a

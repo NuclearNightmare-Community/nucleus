@@ -213,7 +213,8 @@ local function ownColors(el)
     if el.dimmed then return "dim/" .. th.name, th.dimmed, th.dimmed end
     if el.kind == "checkbox" and th.checkboxTints then
         local ct = th.checkboxTints
-        if el.checked then return "on/" .. th.name, ct.on, ct.onHover end
+        -- on a flat theme the hover face is the accent (th.buttonHover), so a ticked icon hovered is the accent's ink
+        if el.checked then return "on/" .. th.name, ct.on, (th.flat and not el.gameFace) and th.color.accentInk or ct.onHover end
         return "off/" .. th.name, ct.off, ct.offHover
     end
     if el.gameFace then return "game/" .. th.name, th.buttonFont.color, th.buttonFont.hot end
@@ -348,6 +349,13 @@ local function selectedFace(el, w)
     else
         local h, p = el.style.hover, el.style.pressed
         C.count(); w:SetColors(h.r, h.g, h.b, h.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a, el.styledIconOnly and 0 or el.style.pad)
+        if g.flat then
+            -- on a flat theme that face is the accent: the label and icon in the accent's ink while selected (its own
+            -- style puts its colours back: applyColors sees another key)
+            local k = g.color.accentInk
+            C.count(); w:SetContentColors(k.r, k.g, k.b, k.a, k.r, k.g, k.b, k.a)
+            el.colorKey = "selected/" .. g.name
+        end
     end
     el.selOn = true
     return true

@@ -4115,6 +4115,79 @@ do
     FO._noChip = true
 end
 
+-- ---------------------------------------------------------------- UI design system story 1, attempt 2 review
+-- nightmare (band alpha 0): a grip row focused itself with keys shows the game's selection material at selectionTint
+-- as its background, restored on unfocus; a row that only holds the focused control keeps no band.
+do
+    T.restoreNightmare()
+    FO._noChip = false
+    local NMt = theme.themes.nightmare
+    local W = SC.open{ id = "GRN" }
+    local wr = T.screenOf("GRN")
+    local L = LS.create{ id = "grnl", place = { screen = W, corner = "top-left" }, size = { 600, 200 }, reorderable = true,
+        onReorder = function() end }
+    local r1 = RS.create{ id = "grnr1", place = { list = L } }
+    X.create{ id = "grnn1", text = "MOD 1", place = { row = r1, fill = 4 } }
+    local r2 = RS.create{ id = "grnr2", place = { list = L } }
+    X.create{ id = "grnn2", text = "MOD 2", place = { row = r2, fill = 4 } }
+    CK.create{ id = "grnc2", place = { row = r2 }, onChange = T.rec("grnc2") }
+    tick(); tick()
+    FO._input("keys")
+    ok(T.agree("grnr1"), "nightmare grip row: focused itself with keys", SC.stats().focus)
+    local g1 = T.tagged("grnr1")
+    ok(T.selected("grnr1") and g1.matTint and T.near(g1.matTint[4], NMt.selectionTint.a) and C.els["grnr1"].selBg == "plain",
+        "nightmare grip row: the game's selection material at selectionTint as its background")
+    ok(T.key(wr, D.down, INV_ACT) and T.agree("grnc2"), "nightmare grip row: Down to row 2's checkbox", SC.stats().focus)
+    ok(not T.selected("grnr1") and C.els["grnr1"].selBg == nil, "nightmare grip row: its own background again on unfocus")
+    ok(not T.selected("grnr2") and C.els["grnr2"].selBg == nil and C.windows["GRN"].lookRowId == nil,
+        "nightmare: a row that only holds the focused control keeps no band")
+    SC.close(W)
+    FO._noChip = true
+end
+-- nucleus (next to TH2c): a checkbox re-created with the same id, first size = 40 then no size, goes back to the
+-- theme's checkboxSize 28 (icon and box) with a resize
+do
+    T.restoreNightmare()
+    local NU = theme.themes.nucleus
+    local W = SC.open{ id = "CKR", theme = "nucleus" }
+    local L = LS.create{ id = "ckrl", place = { screen = W, corner = "top-left" }, size = { 600, 200 } }
+    local r = RS.create{ id = "ckrr", place = { list = L } }
+    CK.create{ id = "ckrc", size = 40, place = { row = r }, onChange = T.rec("ckrc") }
+    tick()
+    local w = T.tagged("ckrc")
+    ok(w.icon and w.icon[2] == 40 and w.icon[3] == 40 and w.Box.wo == 40, "nucleus checkbox size = 40: icon and box 40")
+    local resized, real = 0, X._resized
+    X._resized = function(el, ...) if el.id == "ckrc" then resized = resized + 1 end return real(el, ...) end
+    CK.create{ id = "ckrc", place = { row = r }, onChange = T.rec("ckrc") }
+    X._resized = real
+    tick()
+    w = T.tagged("ckrc")
+    ok(NU.checkboxSize == 28 and w.icon[2] == 28 and w.icon[3] == 28 and w.Box.wo == 28 and w.Box.ho == 28,
+        "nucleus checkbox re-created with no size: back to the theme's 28 (icon and box)", w.icon[2], w.Box.wo)
+    ok(resized == 1 and C.els["ckrc"].iconSize.w == 28, "nucleus checkbox re-created with no size: one resize", resized)
+    SC.close(W)
+end
+-- nucleus: a selected (UI-18) button's face is the accent, so its label is the accent's ink while selected (4.5:1);
+-- unselected, its own colours again
+do
+    T.restoreNightmare()
+    local NU = theme.themes.nucleus
+    local W = SC.open{ id = "SLN", theme = "nucleus" }
+    local L = LS.create{ id = "slnl", place = { screen = W, corner = "top-left" }, size = { 600, 200 } }
+    local r = RS.create{ id = "slnr", place = { list = L } }
+    local b = B.create{ id = "slnb", label = "TAB", place = { row = r }, selected = true, onClick = function() end }
+    tick()
+    local w, k, a = T.tagged("slnb"), NU.color.accentInk, NU.color.accent
+    ok(w.colors and T.near(w.colors[1], a.r) and T.near(w.colors[2], a.g), "nucleus selected button: the accent face")
+    ok(w.content and T.near(w.content[1], k.r) and T.near(w.content[2], k.g) and T.near(w.content[3], k.b) and T.near(w.content[5], k.r),
+        "nucleus selected button: its label in the accent's ink")
+    ok(theme.contrast(a, k) >= 4.5, "nucleus selected button: ink on the accent at least 4.5:1", theme.contrast(a, k))
+    B.setSelected(b, false)
+    local n = NU.buttonFont.color
+    ok(T.near(w.content[1], n.r) and T.near(w.content[2], n.g), "nucleus selected button: unselected, its own label colour again")
+    SC.close(W)
+end
+
 -- ---------------------------------------------------------------- UI design system story 1, review loop 1
 -- A nucleus slider's and text box's typed text (unfocused, focused) and its reset in nightmare; a nucleus choice's
 -- arrows (SetArrowTints, an old pak's fallback) on both switches; gap names on each theme's space scale; nightmare's

@@ -536,14 +536,20 @@ end
 -- rowTint. row.selBg records which ("strong" | "plain" | "solid"), so the UI tick upgrades a plain one (hookDepth:
 -- above). UI design system story 1: the band is a Nucleus addition: a theme whose band is alpha 0 (nightmare) shows
 -- none (the row keeps its own background; only the focused control shows the selection), a flat theme (nucleus) draws
--- it as its solid focusRowSolid.
-local function rowLook(row, on)
+-- it as its solid focusRowSolid. A grip row focused itself (self) in such a theme shows the game's selection material
+-- at selectionTint as its background (the plain look below), as a focused control does; a row that only holds the
+-- focused control keeps no band.
+local function rowLook(row, on, self)
     local w = widgetOf(row)
     if not w then return false end
     if on then
         local th = C.themeOf(row)
-        if th.focusRowTint.a <= 0 then return false end
-        if th.flat then
+        local selfSel = false
+        if th.focusRowTint.a <= 0 then
+            if not self then return false end
+            selfSel = true
+        end
+        if th.flat and not selfSel then
             if row.selBg == "solid" then return true end
             local c = th.focusRowSolid
             local okS, errS = pcall(function()
@@ -557,7 +563,7 @@ local function rowLook(row, on)
             S.rowLooks = S.rowLooks + 1
             return true
         end
-        local strong = th.focusRowStrong == true
+        local strong = th.focusRowStrong == true and not selfSel
         if row.selBg == "strong" or (row.selBg and not strong) then return true end
         local m, t, look = nil, nil, nil
         if strong then
@@ -566,7 +572,7 @@ local function rowLook(row, on)
         end
         if not m then
             if row.selBg then return true end -- already the plain selection; the tick tries the strong look again
-            m, t, look = A.get("mat:selection"), th.rowTint, "plain"
+            m, t, look = A.get("mat:selection"), selfSel and th.selectionTint or th.rowTint, "plain"
         end
         if not m then return false end
         local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(m, t.r, t.g, t.b, t.a, row.style.pad) end)
@@ -593,7 +599,7 @@ local function setRow(rec, el)
         if old and not old.removed and old.kind == "row" then rowLook(old, false) end
         rec.lookRowId = nil
     end
-    if row and rowLook(row, true) then rec.lookRowId = row.id end
+    if row and rowLook(row, true, row == el) then rec.lookRowId = row.id end
 end
 F._setRow = setRow
 
