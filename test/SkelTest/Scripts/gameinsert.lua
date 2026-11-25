@@ -38,7 +38,7 @@ return function(X, GS)
             local function mk(place) return function() return U.text.create{ id = "gins", text = "x", place = place } end end
             local L65 = string.rep("a", 65)
             local ONE = "container needs exactly one of after, before, index or at"
-            local KEYS = "(valid keys: after, at, before, container, host, index)"
+            local KEYS = "(valid keys: after, at, before, container, host, index, tab)"
             local rows = {
                 { "cont-num", "container = 5", { host = HOST, container = 5, after = "Overlay_28" }, "container must be a game widget's name (a string), got 5" },
                 { "cont-empty", "container = ''", { host = HOST, container = "", after = "Overlay_28" }, "container must not be empty" },

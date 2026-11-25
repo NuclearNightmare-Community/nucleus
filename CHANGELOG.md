@@ -19,6 +19,11 @@ window, its slim scrollbar, the game's worn strips drawn without stretching, and
 game's own sound, in both looks. Nucleus windows keep their flat look and get a slim flat scrollbar. The new looks need the
 recooked Nucleus pak that ships with this version.
 
+Also for players: ESC (and B on a pad) now goes back on Create World's CONFIGURE panel, as its footer says. Mod windows
+can use a standard frame (a title outside the window, centred tabs, dividers, a scrolling body, a key-hint footer);
+only the focused control highlights now (not its whole row), labels sit centred on their checkboxes and icons, and the
+Q and E key glyphs are the same size.
+
 ### Added
 
 - UI design system story 1 (features `ui.theme`, `ui.screen.theme`, `ui.style.theme`): themes.
@@ -92,8 +97,60 @@ recooked Nucleus pak that ships with this version.
   - Tests: `game_grid_test` (wrap and unwrap, dots across passes and opens, the count, validation), `game_tabs_test`
     (`onReset` reaches the dependent with the game handle and tab id), `tabs_test` (the game-bar count); the
     `gg-marker-*`, `gg-sm-*`, `gg-mk-*`, `gt-onreset-*` and `has` bad-input cases.
+- UI design system story 3 (CAP-2, CAP-3, CAP-4, core 61; features `ui.screen.title`, `ui.place.area`, `ui.place.tab`,
+  `ui.game.tabs.othersTab`, `ui.hints.gameBack`, `ui.debug.audit`). Needs the recooked pak and the rebuilt DLL that
+  ship with this version.
+  - The standard panel: `core.ui.screen.open{ ..., title = <text>, eyebrow = <text> }` (a string or a per-language table,
+    1 to 64 bytes; `eyebrow` needs `title`; a fresh open). The title block (eyebrow above the title, the theme's
+    `eyebrow` and `windowTitle` roles) sits at the screen's top left outside the card; the card is centred across, its
+    top 30 units under the title block, its outer size `size` (default 1500 x 876), shrunk on a short screen so 36 units
+    stay under it. Inside: a 78-unit top bar with a tab bar placed `{ screen = w, area = "tabs" }` centred in it and a
+    divider under it (shown while it holds one), a banner area (`area = "banner"`: a notice or a row at the card's inner
+    width), a scrolling body (its bar only on overflow, theme.scroll's look; focus moved by keys scrolls the element
+    into view; never the clip WARN) and the key-hint footer with its rule. A panel always has the footer: with no hint
+    bar of the dependent's, core's own with only B BACK (when `close ~= false`). BACK, Escape and B are one action.
+  - Tokens: `theme.panel` (titleLeft 72, titleTop 42, titleGap 30, w 1500, h 876, tabBar 78, rule 1, bottomMargin 36,
+    eyebrowGap) and `theme.textbox.underline` / `underlineH` (the nucleus accent, 2 units; alpha 0 in nightmare).
+  - CoreGen: `WBP_<core>Screen` gains the Collapsed `TitleBlock` (Eyebrow, Title), `TabArea` (TabRow), `TabRule`,
+    `BannerArea`, `BodyBox` (Body, a ScrollBox) and the setters `SetPanelMode(On)`, `SetTitleBlock(...)`,
+    `SetCardTop(Top, MaxHeight)`, `SetTabBar(Height, Rule RGBA, RuleH)`, `ScrollIntoView(Widget)` and `SetScrollLook`;
+    `WBP_<core>Textbox` gains an Overlay `Layers` and a Collapsed Image `Underline` with `SetUnderline(R, G, B, A,
+    Height)`. A window without a title is laid out exactly as before.
+  - Named Create World tabs (core 61): an element another mod places in a game container that holds a game tab bar can
+    name its tab with `place.tab = <tab id>`; it is published in the shared variable `<core>.ui.gametab.<mod>.<id>`
+    (cleared at remove), and the bar's owner shows the row on that tab only. A row that names no tab, or an unknown one
+    (one WARN per mod and id), joins the new `game.tabs.create{ othersTab = <tab id> }` (default: the first tab). A
+    row joining after the open goes to its tab on the screen's next tick. The container's ScrollBox shows its bar only on
+    overflow and scrolls the row holding keyboard focus into view.
+  - ESC and B on a game screen: the native preprocessor also counts first presses of Escape and
+    Gamepad_FaceButton_Right (`<core>_TabKeysCount` appends `back` after y and x). While a game screen's hint bar with
+    `back` is drawn, a new press calls `back` once (through `C.callDependent`), never while a text box types or a core
+    window is open (on the tick before it as well), nor while the Settings overlay is open. This fixes Create World's
+    dead ESC BACK (CW 1) through Custom Game Settings' existing back.
+  - `core.ui.debug.audit{ screen = <window> | host = "createServer", label }` -> `{ elements, faults }`: logs `AUDIT
+    <label> el=... kind=... role=... size=... color=#... box=l,t,r,b` per drawn element, `AUDIT <label> FAULT <rule>
+    ...` per fault and a `done` line, and judges R1 to R7 (value larger than its row title, meta not smaller and dimmer
+    than its title, a text off its icon's centre, the title block on the card, a focus look wider than its control, a
+    banner narrower than the card, unequal glyphs in one hint). Driver mods ask any mod's state for it through the
+    shared variable `<core>.ui.audit` = `"<seq> <label> <mod or *>"` (bounded, pattern-parsed; a malformed value is
+    ignored with one WARN per state).
+  - Tests: `screen_size_test` (`SC._panelLayout` at 1920x1080 and 1280x720, with and without an eyebrow), the new
+    `audit_test` (each rule failing and passing, the request reader), story 3 blocks in `focus_test`, `game_tabs_test`,
+    `tabs_test` and `theme_test` (pins, key sets, the lint over the new setters); the `pn-*` bad-input cases and the menu
+    scenario's `PANELGAP`, `TABCENTER`, `RULES`, `BANNERW`, `SCROLL`, `GLYPHS`, `ESCBACK` (both themes), `AUDITGOOD` and
+    `AUDITBROKEN` (test/SkelTest/Scripts/panel.lua).
 
 ### Changed
+
+- UI design system story 3 (CAP-3), in both themes: hovering a row focuses the control under the pointer (never the
+  row's current column), and in mouse mode focus follows the pointer between the controls of a row; the focused-row
+  band is drawn only on list rows and grip rows (never a layout row of buttons); a layout row (not in a list, not
+  game-style) draws no default worn strip; a text in a row keeps its own height, vertically centred on the row (it was
+  drawn from the row's top beside a checkbox or icon); an icon-only hint's box includes the item padding, so lbrb's Q
+  draws as large as E; a hint bar's glyph swap reads its window's theme; a nucleus text box shows focus as a 2-unit
+  accent underline and never fills (nightmare keeps the game's selection look). Changed texts: `screen.open`'s
+  unknown-key list adds `eyebrow` and `title`; place's adds `area` and `tab` (and its container list `tab`);
+  `game.tabs.create`'s adds `othersTab`. The native `tab keys: armed` line names Escape and FaceRight too.
 
 - UI design system story 2: a nightmare row carried with keys or a pad is the plain selection material at
   `selectionTint` (the game's own selection look; no carry instance), so it has no red band; `carryRowColors` and

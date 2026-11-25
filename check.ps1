@@ -1007,7 +1007,7 @@ $menuChecks += @(
     "\[$T\] OK NODISMISS open "
     "\[$T\] OK PCSTATS "
     # The Spec Change Log entry of 2026-11-23: a keyed tab bar on createServer through core's native input preprocessor.
-    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true Y true FaceTop true X true FaceLeft true\)"
+    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true Y true FaceTop true X true FaceLeft true Escape true FaceRight true\)"
     "\[$T\] OK GAMEARM armed=true "
     "\[$T\] OK GAMETABKEY 3 1 3 "
     "\[$T\] OK GAMETABTYPE nochange \(Q while the text box types: no switch; dropped because a text box is typing"
@@ -1082,6 +1082,41 @@ $menuChecks += @(
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
                 'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
     $menuChecks += "\[$T\] OK CASE pieces\.th-$id "
+}
+# UI design system story 3: the standard panel (test/SkelTest/Scripts/panel.lua PN.steps), after story 1's steps: a
+# nucleus panel, then the same window reopened in nightmare, each matrix row a logged check in both themes; the audit on
+# the good fixture (0 faults) and on the broken one (R1 to R7 each); the pn-* cases with the window ones; one WARN for
+# the malformed audit request, no clip or clamp WARN for a panel, no WARN of the new paths.
+foreach ($th in 'nucleus', 'nightmare') {
+    $menuChecks += @(
+        "\[$T\] OK PANELGAP $th "
+        "\[$T\] OK TABCENTER $th "
+        "\[$T\] OK RULES $th "
+        "\[$T\] OK BANNERW $th "
+        "\[$T\] OK GLYPHS $th "
+        "\[$T\] OK SCROLL $th bar on overflow "
+        "\[$T\] OK SCROLL $th focus on the last row scrolled the body"
+        "\[$T\] OK SCROLL $th none after shortening "
+        "\[$T\] OK ESCBACK $th escape=1 back=1 "
+    )
+}
+$menuChecks += @(
+    "\[$T\] OK AUDITGOOD ran elements=\d+ faults=0"
+    "\[$T\] AUDIT pn-good el=\S+ kind=text role=rowTitle size=\d+ color=#[0-9a-f]{6} box=\S+"
+    "\[$T\] AUDIT pn-good done elements=\d+ faults=0"
+    "\[$T\] OK AUDITBROKEN R1 R2 R3 R4 R5 R6 R7 "
+    "\[$T\] AUDIT pn-broken done elements=\d+ faults=[1-9]\d*"
+    "\[$T\] OK PNDONE "
+    "#1|\[$T\] WARN the audit request 'zz' is malformed"
+    "!\[$T\] FAIL (PNWIN|PNPOINT)"
+    "!\[$T\] WARN window 'pnb?': .*(reaches past|is larger than the viewport)"
+    "!\[$T\] WARN .*(panel size|its panel|title block|is not a panel now|audit poll|game tabs tick|focus scroll|scrolling the focused row|game screen's back|theme setter (SetPanelMode|SetTitleBlock|SetTabBar|ScrollIntoView|SetUnderline))"
+)
+foreach ($id in 'title-num', 'title-empty', 'title-long', 'title-noen', 'eyebrow-notitle', 'eyebrow-num', 'area-side', 'area-corner', 'area-absolute',
+                'area-nowin', 'area-gap', 'tab-num', 'tab-empty', 'tab-long', 'tab-path', 'tab-nogame', 'otherstab', 'otherstab-num', 'audit-notable',
+                'audit-unknown', 'audit-notarget', 'audit-both', 'audit-label', 'audit-label-long', 'audit-forged', 'audit-host', 'audit-hostclosed',
+                'request-bad', 'none-made', 'has', 'area-nopanel', 'area-host', 'audit-closed') {
+    $menuChecks += "\[$T\] OK CASE pieces\.pn-$id "
 }
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
 foreach ($id in 'style-key', 'overflow-bad', 'overflow-num', 'overflow-button', 'overflow-panel', 'overflow-list', 'overflow-row', 'overflow-clip-ok',
@@ -1384,6 +1419,19 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'get', 'names') { $badInput += "\[$T\] OK CASE $p\.off-th-$id " }
 }
 $badInput += "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
+# UI design system story 3 (panel.lua PN.cases): screen.open's title and eyebrow, place's area and tab, game.tabs'
+# othersTab, debug.audit and a malformed audit request, in both worlds; debug.audit off the game thread; one WARN for
+# the malformed request (one per Lua state).
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'title-num', 'title-empty', 'title-long', 'title-noen', 'eyebrow-notitle', 'eyebrow-num', 'area-side', 'area-corner', 'area-absolute',
+                    'area-nowin', 'area-gap', 'tab-num', 'tab-empty', 'tab-long', 'tab-path', 'tab-nogame', 'otherstab', 'otherstab-num', 'audit-notable',
+                    'audit-unknown', 'audit-notarget', 'audit-both', 'audit-label', 'audit-label-long', 'audit-forged', 'audit-host', 'audit-hostclosed',
+                    'request-bad', 'none-made', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.pn-$id "
+    }
+    $badInput += "\[$T\] OK CASE $p\.off-pn-audit "
+}
+$badInput += "#1|\[$T\] WARN the audit request 'zz' is malformed"
 # CGS story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (test/SkelTest/Scripts/gamegrid.lua
 # GG.cases); the container-class case needs the create-server screen's class (menu1 only).
 foreach ($p in 'menu1', 'match1') {

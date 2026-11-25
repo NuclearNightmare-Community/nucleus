@@ -540,7 +540,7 @@ SC._areaShown = areaShown
 -- max(body, content) high, so the body scrolls only when the content is taller. Never the clip WARN.
 local function refitPanel(rec, w, W, H)
     local th = C.themeOfWindow(rec)
-    local wt, pt = th.window, th.panel
+    local wt = th.window
     local vw, vh = viewportOf(w)
     if not vw then vw, vh = 1920, 1080 end -- before the viewport is known: the design canvas (the tick fits it again)
     local host = C.windowHost(rec.id)
@@ -560,11 +560,8 @@ local function refitPanel(rec, w, W, H)
     local overflow = H > bodyH + 0.5
     local contentW = overflow and math.max(innerW - th.scroll.thickness - th.space.xs, 0) or innerW
     local ih = math.max(bodyH, H)
-    if L.clamped then
-        C.warnOnce("size:" .. rec.id, "window '%s': its panel card (%d x %d) is larger than the viewport allows; the card is clamped to %.0f x %.0f",
-            rec.id, (rec.size and rec.size.w) or pt.w, (rec.size and rec.size.h) or pt.h, L.card.r - L.card.l, L.card.b - L.card.t)
-    end
-    rec.card = { w = contentW, h = ih, contentW = W, contentH = H, vw = vw, vh = vh, clamped = L.clamped, fixed = true, hintH = hintH,
+    -- a short or narrow screen shrinks the card (SC._panelLayout): the panel's design, so no WARN; the body scrolls
+    rec.card ={ w = contentW, h = ih, contentW = W, contentH = H, vw = vw, vh = vh, clamped = L.clamped, fixed = true, hintH = hintH,
         panel = true, bodyH = bodyH, innerW = innerW, overflow = overflow }
     rec.panelRects = L
     local key = string.format("panel|%.2f|%.2f|%.2f|%.2f|%.2f|%s|%s|%d", contentW, ih, innerW, bodyH, L.card.t, tostring(tabs), tostring(banner), hintH)
