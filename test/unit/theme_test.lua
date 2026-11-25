@@ -1,0 +1,429 @@
+-- Unit tests for UI design system story 1 (core's themes, lua/pkg/ui/theme.lua), no engine:
+--   * both themes (nightmare, nucleus) have identical key sets, every level deep
+--   * nucleus matches the approved mockups' tokens (Design Notes), nightmare the game measurements, and nightmare's
+--     Nucleus additions (the focused-row band, the focus chip, the tab underline, the drag line) are alpha 0
+--   * the resolution order: the player setting (CAP-8), an element's style.theme, its window's, the default; the game
+--     screens' rows ignore the setting; a bad shared setting is auto with one WARN
+--   * the accent's ink reaches 4.5:1, and changing only nucleus.color.accent in theme.lua recolours every derived use
+--   * core.ui.theme.get / names: deep copies, clean errors
+--   * a lint: no font-size, colour or padding literal in lua/pkg/ui/**/*.lua outside theme.lua (validation bounds and
+--     the allow-list below excepted)
+-- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/theme_test.lua  (here: MiKTeX's texlua)
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.41.0", floor = "0.1.0" } end
+table.insert(package.searchers, 2, function(name)
+    local rest = name:match("^nucleus%.(.+)$")
+    if not rest then return nil end
+    local path = ROOT .. "/lua/pkg/" .. rest:gsub("%.", "/") .. ".lua"
+    local f = io.open(path, "r")
+    if not f then return "\n\tno file " .. path end
+    f:close()
+    return assert(loadfile(path)), path
+end)
+function NotifyOnNewObject() end
+function RegisterHook() return 1, 1 end
+function RegisterLoadMapPostHook() end
+function StaticFindObject() return { IsValid = function() return false end } end
+function FindAllOf() return {} end
+function LoopInGameThreadWithDelay() return 1 end
+function FName(s) return s end
+local SHARED = {}
+ModRef = { GetSharedVariable = function(_, k) return SHARED[k] end, SetSharedVariable = function(_, k, v) SHARED[k] = v end }
+
+local TH = require("nucleus.ui.theme")
+local C = require("nucleus.ui.common")
+
+local pass, failN = 0, 0
+local function ok(cond, name, detail)
+    if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
+end
+local function raises(f, text, name)
+    local r, e = pcall(f)
+    ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
+end
+local function near(a, b) return math.abs(a - b) < 0.0006 end
+local function lin(c) c = c / 255; return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4 end
+local function hexIs(col, hex, a)
+    local r, g, b = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+    return col ~= nil and near(col.r, lin(tonumber(r, 16))) and near(col.g, lin(tonumber(g, 16))) and near(col.b, lin(tonumber(b, 16)))
+        and near(col.a, a or 1)
+end
+local function rgbIs(col, r, g, b, a) return col ~= nil and near(col.r, r) and near(col.g, g) and near(col.b, b) and near(col.a, a or 1) end
+
+local NM, NU = TH.themes.nightmare, TH.themes.nucleus
+
+-- ---------------------------------------------------------------- identical key sets
+local function keysOf(t, prefix, out, stack)
+    stack = stack or {}
+    if stack[t] then return out end -- a cycle only (shared tables are walked at every path)
+    stack[t] = true
+    for k, v in pairs(t) do
+        local p = prefix .. "." .. tostring(k)
+        out[p] = type(v)
+        if type(v) == "table" then keysOf(v, p, out, stack) end
+    end
+    stack[t] = nil
+    return out
+end
+do
+    local a, b = keysOf(NM, "", {}), keysOf(NU, "", {})
+    local missing = {}
+    for k, ty in pairs(a) do if b[k] ~= ty then missing[#missing + 1] = "nucleus" .. k end end
+    for k, ty in pairs(b) do if a[k] ~= ty then missing[#missing + 1] = "nightmare" .. k end end
+    table.sort(missing)
+    ok(#missing == 0, "keys: both themes have identical key sets (and value types) at every level", table.concat(missing, ", "))
+    for _, k in ipairs({ "font", "type", "color", "space", "focus", "hover", "pressed", "tabs", "hints", "notice", "marker", "window",
+        "reorder", "icons" }) do
+        ok(type(NM[k]) == "table" and type(NU[k]) == "table", "keys: both themes have " .. k)
+    end
+    for _, r in ipairs(TH.roleNames) do
+        local x = NU.type[r]
+        ok(x and type(x.font) == "string" and type(x.size) == "number" and type(x.color) == "table" and (x.case == "upper" or x.case == "none")
+            and type(x.tracking) == "number", "type." .. r .. ": { font, size, color, case, tracking }")
+    end
+    for _, k in ipairs({ "text", "strong", "dim", "placeholder", "accent", "accentInk", "divider", "separator", "panel", "surface",
+        "plate", "rowFocus", "custom", "ok", "error" }) do
+        ok(type(NU.color[k]) == "table" and type(NU.color[k].r) == "number", "color." .. k)
+    end
+    for _, k in ipairs({ "info", "warn", "error", "paused" }) do
+        local bn = NU.color.banner[k]
+        ok(bn and bn.bg and bn.border and bn.ink, "color.banner." .. k .. " = { bg, border, ink }")
+    end
+    for _, f in ipairs({ "ExtraBold", "SemiBold", "Medium", "Regular" }) do
+        ok(NU.font[f].pkg == "/Game/Fonts/Remaster/AlumniSans-" .. f .. "_Font" and NM.font[f].pkg == NU.font[f].pkg,
+            "font." .. f .. ": the game's Alumni Sans by path, both themes")
+    end
+end
+
+-- ---------------------------------------------------------------- nucleus: the mockups (Design Notes)
+do
+    local T = NU.type
+    local function roleIs(r, font, size, hex, case)
+        local x = T[r]
+        return x.font == font and x.size == size and hexIs(x.color, hex) and x.case == (case or "none")
+    end
+    ok(roleIs("windowTitle", "ExtraBold", 40, "#eaeeed", "upper") and T.windowTitle.tracking > 0, "nucleus windowTitle: ExtraBold 40 #eaeeed, upper, tracked")
+    ok(roleIs("eyebrow", "Regular", 15, "#b9c6d6", "upper"), "nucleus eyebrow: Regular 15 #b9c6d6, upper")
+    ok(roleIs("tab", "SemiBold", 22, "#9aa3ab") and hexIs(T.tab.hot, "#eaeeed") and hexIs(T.tab.selected, "#ffffff"), "nucleus tab: SemiBold 22, idle / hot / selected")
+    ok(roleIs("rowTitle", "SemiBold", 22, "#eaeeed"), "nucleus rowTitle: SemiBold 22 #eaeeed")
+    ok(roleIs("value", "Medium", 22, "#ffffff"), "nucleus value: Medium 22 #ffffff")
+    ok(roleIs("body", "Regular", 18, "#cfd6dc"), "nucleus body: Regular 18 #cfd6dc")
+    ok(roleIs("meta", "Regular", 16, "#9aa3ab"), "nucleus meta: Regular 16 #9aa3ab")
+    ok(roleIs("caption", "Regular", 15, "#9aa3ab", "upper"), "nucleus caption: Regular 15 #9aa3ab, upper")
+    ok(roleIs("button", "SemiBold", 20, "#cfd6dc") and hexIs(T.button.hot, "#ffffff"), "nucleus button: SemiBold 20 #cfd6dc, focused #ffffff (the drawn 20, not the stale 16)")
+    ok(roleIs("keyHint", "SemiBold", 16, "#cfd6dc"), "nucleus keyHint: SemiBold 16 #cfd6dc")
+    local c = NU.color
+    ok(hexIs(c.panel, "#17191b") and hexIs(c.surface, "#1d2023") and hexIs(c.plate, "#2c3034") and hexIs(c.rowFocus, "#22262a"),
+        "nucleus colours: panel (opaque), surface, plate, rowFocus")
+    ok(hexIs(c.divider, "#3a3f44") and hexIs(c.separator, "#23262a") and hexIs(c.placeholder, "#858d95"), "nucleus colours: divider, separator, placeholder")
+    ok(hexIs(c.custom, "#e8b84a") and hexIs(c.ok, "#6fd06f") and hexIs(c.error, "#f08070"), "nucleus colours: custom, ok, error")
+    ok(hexIs(c.accent, "#d0443a") and rgbIs(c.accentInk, 1, 1, 1), "nucleus accent #d0443a, its ink white")
+    local b = c.banner
+    ok(hexIs(b.info.bg, "#1d3550") and hexIs(b.info.border, "#2f5a85") and hexIs(b.info.ink, "#cfe2f6"), "nucleus banner info")
+    ok(hexIs(b.warn.bg, "#3b2f14") and hexIs(b.warn.border, "#7a6124") and hexIs(b.warn.ink, "#f3dfa8"), "nucleus banner warn")
+    ok(hexIs(b.paused.bg, "#3b2f14") and hexIs(b.paused.border, "#7a6124") and hexIs(b.paused.ink, "#f3dfa8"), "nucleus banner paused (as warn)")
+    ok(hexIs(b.error.bg, "#3d1a17") and hexIs(b.error.border, "#8a3b33") and hexIs(b.error.ink, "#f6c7c0"), "nucleus banner error")
+    local s = NU.space
+    ok(s.xs == 6 and s.s == 12 and s.m == 18 and s.l == 24 and s.xl == 33 and s.xxl == 48, "nucleus space: mockup 4 8 12 16 22 32 x 1.5")
+    ok(NU.focus.underline == 2 and NU.tabs.underlineH == 2 and NU.flat == true, "nucleus focus: a 2-unit underline; flat")
+    -- every use of the accent
+    ok(hexIs(NU.tabs.underline, "#d0443a") and hexIs(NU.focusChipSolid, "#d0443a") and hexIs(NU.focusChipColors.CinematicBaseColor, "#d0443a")
+        and hexIs(NU.accent, "#d0443a") and hexIs(NU.buttonHover, "#d0443a") and hexIs(NU.hover.color, "#d0443a"),
+        "nucleus: the tab underline, the focus chip, the drag line and hover are the accent")
+    ok(rgbIs(NU.focusChipInk, 1, 1, 1), "nucleus: what is drawn on the accent is white")
+    ok(NU.window.background.a == 1 and hexIs(NU.window.background, "#17191b"), "nucleus window: a flat opaque #17191b panel")
+end
+
+-- ---------------------------------------------------------------- nightmare: the game measurements
+do
+    local T = NM.type
+    ok(T.body.font == "Medium" and T.body.size == 22 and rgbIs(T.body.color, 0.82, 0.85, 0.84), "nightmare body: Medium 22 (0.82, 0.85, 0.84) (3.6)")
+    ok(T.windowTitle.font == "ExtraBold" and T.windowTitle.size >= 40 and T.windowTitle.size <= 44, "nightmare windowTitle: ExtraBold 40-44 (3.6)")
+    ok(T.caption.font == "SemiBold" and T.caption.size >= 16 and T.caption.size <= 18
+        and (rgbIs(T.caption.color, 0.49, 0.58, 0.61) or rgbIs(T.caption.color, 0.36, 0.41, 0.43)), "nightmare caption: SemiBold 16-18 in the dim colours (3.6)")
+    ok(T.button.font == "ExtraBold" and T.button.size == 22 and rgbIs(T.button.hot, 0.96, 0.97, 0.94), "nightmare button: ExtraBold 22, hover (0.96, 0.97, 0.94) (3.3)")
+    ok(near(NM.buttonTint.a, 0.72) and near(NM.rowTint.a, 0.72), "nightmare: M_NN_WornStrip at 0.72 on buttons and rows (3.3)")
+    ok(NM.checkboxSize == 22 and rgbIs(NM.checkboxTints.on, 0.88, 0.95, 0.93) and rgbIs(NM.checkboxTints.offHover, 0.88, 0.95, 0.93)
+        and rgbIs(NM.checkboxTints.off, 0.55, 0.62, 0.62, 0.8), "nightmare checkbox: 22 with the Settings menu's tints (3.7)")
+    ok(NM.hover.material == "selection" and near(NM.hover.color.a, 1.0) and near(NM.pressed.color.a, 0.82),
+        "nightmare hover / pressed: M_NN_CinematicSelection at 1.0 / 0.82 (3.3)")
+    ok(NM.flat == false, "nightmare: the game look (materials)")
+    -- the Nucleus additions: alpha 0
+    ok(NM.focusRowTint.a == 0 and NM.color.rowFocus.a == 0, "nightmare: the focused-row band is alpha 0")
+    ok(NM.focusChipSolid.a == 0 and NM.focusChipTint.a == 0 and NM.focusChipPad == 0, "nightmare: the focus chip is alpha 0, focusChipPad 0")
+    ok(NM.tabs.underline.a == 0, "nightmare: the tab underline is alpha 0")
+    ok(NM.accent.a == 0 and NM.color.accent.a == 0, "nightmare: the drag line is alpha 0; no accent")
+    ok(NM.space.xs == 4 and NM.space.s == 8 and NM.space.l == 16 and NM.space.xxl == 32 and NM.gap.tight == 8 and NM.gap.normal == 16
+        and NM.gap.loose == 32 and NM.gap.compact == 4, "nightmare space: story 9's gaps (tight 8, normal 16, loose 32, compact 4)")
+end
+
+-- ---------------------------------------------------------------- the fixed sizes stay (stories 55 and 59)
+for _, th in ipairs({ NM, NU }) do
+    ok(th.hints.height == 40 and th.notice.height == 40 and th.hints.glyph == 28 and th.notice.icon == 24 and th.marker.column == 16,
+        th.name .. ": the 40-unit hint bar and notice, the 28-unit glyph, the 24-unit notice icon, the 16-unit marker column")
+end
+
+-- ---------------------------------------------------------------- compatibility
+ok(TH.game == NM and TH.textFonts == NM.textFonts and TH.tabs == NM.tabs, "compat: theme.game is nightmare (story 21's game look)")
+ok(TH.textFonts.title == NM.type.windowTitle and TH.textFonts.heading == NM.type.rowTitle and TH.textFonts.body == NM.type.body
+    and TH.textFonts.small == NM.type.meta, "compat: style.font's names map to roles")
+do
+    local b = TH.focusChipColors.CinematicBaseColor
+    ok(b and hexIs(b, "#d0443a") and b.a == 1 and type(b.r) == "number", "compat: theme.focusChipColors.CinematicBaseColor is the nucleus accent { r, g, b, a }")
+    local g = TH.game.focusChipColors.CinematicBaseColor
+    ok(g and hexIs(g, "#d0443a"), "compat: theme.game.focusChipColors.CinematicBaseColor (Mod Manager's driver) is the accent too")
+end
+ok(TH.lookAlias.game == "nightmare" and TH.lookAlias.plain == "nucleus", "compat: look game = nightmare, plain = nucleus")
+
+-- ---------------------------------------------------------------- the accent's ink
+do
+    local ink, ratio, good = TH.ink(TH.srgb("#d0443a"))
+    ok(rgbIs(ink, 1, 1, 1) and ratio >= 4.5 and good, "ink(#d0443a): white, at least 4.5:1", string.format("%.2f", ratio))
+    ink, ratio, good = TH.ink(TH.srgb("#6dd5ed"))
+    ok(hexIs(ink, "#101418") and ratio >= 4.5 and good, "ink(#6dd5ed): #101418 (white reads poorly on the light blue)", string.format("%.2f", ratio))
+    ink, ratio, good = TH.ink(TH.srgb("#777777"))
+    ok(not good and ratio < 4.5, "ink(#777777): neither reaches 4.5:1 (core logs one WARN for such a theme)", string.format("%.2f", ratio))
+    ok(#TH.problems == 0, "the shipped themes have no ink problem", table.concat(TH.problems, "; "))
+end
+
+-- Changing only nucleus.color.accent in theme.lua (here: its source with the one hex swapped) recolours every use.
+do
+    local path = ROOT .. "/lua/pkg/ui/theme.lua"
+    local f = assert(io.open(path, "rb"))
+    local src = f:read("a")
+    f:close()
+    local n
+    src, n = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#6dd5ed")')
+    ok(n == 1, "swap: nucleus's accent is one value in theme.lua (N_ACCENT)", n)
+    local T2 = assert(load(src, "=theme-swapped"))()
+    local U = T2.themes.nucleus
+    ok(hexIs(U.color.accent, "#6dd5ed"), "swap: the accent token")
+    ok(hexIs(U.focusChipColors.CinematicBaseColor, "#6dd5ed") and hexIs(U.focusChipColors.CinematicWearColor, "#6dd5ed")
+        and hexIs(U.focusChipSolid, "#6dd5ed") and hexIs(U.focusChipColor, "#6dd5ed"), "swap: the focus chip (focusChipColors, solid) recoloured")
+    ok(hexIs(T2.focusChipColors.CinematicBaseColor, "#6dd5ed") and hexIs(T2.game.focusChipColors.CinematicBaseColor, "#6dd5ed"),
+        "swap: theme.focusChipColors (Mod Manager's driver) recoloured")
+    ok(hexIs(U.tabs.underline, "#6dd5ed"), "swap: the tab underline recoloured")
+    ok(hexIs(U.accent, "#6dd5ed") and hexIs(U.buttonHover, "#6dd5ed") and hexIs(U.buttonPressed, "#6dd5ed") and hexIs(U.hover.color, "#6dd5ed"),
+        "swap: the drag line, hover and pressed recoloured")
+    ok(near(U.arrowHover.r, U.color.accent.r) and near(U.hints.hover.r, U.color.accent.r), "swap: the choice arrows' and the key hints' hover recoloured")
+    ok(hexIs(U.focusChipInk, "#101418") and hexIs(U.color.accentInk, "#101418"), "swap: the ink follows (#101418 on the light blue)")
+    ok(not hexIs(U.color.rowFocus, "#6dd5ed") and hexIs(U.color.rowFocus, "#22262a"), "swap: rowFocus is its own token (the focused row's band, #22262a)")
+end
+
+-- ---------------------------------------------------------------- srgb and resolve
+ok(hexIs(TH.srgb("#d0443a"), "#d0443a") and near(TH.srgb("#d0443a").r, 0.6308), "srgb: #d0443a -> (0.6308, 0.0578, 0.0423)")
+raises(function() TH.srgb("d0443a") end, "theme.srgb: not a #rrggbb colour", "srgb: a malformed hex raises")
+ok(TH.resolve(nil) == NM and TH.resolve("nucleus") == NU, "resolve: nil is the default (nightmare)")
+raises(function() TH.resolve("dark") end, "unknown theme dark", "resolve: an unknown name raises")
+ok(TH.roleOf(NU, "title") == NU.type.windowTitle and TH.roleOf(NU, "value") == NU.type.value and TH.roleOf(NU, "huge") == nil, "roleOf: an alias, a role, nothing")
+
+-- ---------------------------------------------------------------- resolution order (common.lua)
+local L = { lines = {} }
+for _, lv in ipairs({ "info", "warn", "error", "debug" }) do
+    L[lv] = function(fmt, ...) L.lines[#L.lines + 1] = lv:upper() .. " " .. string.format(fmt, ...) end
+end
+C.bind{ mod = "TestMod", log = L, ref = function() return 1 end, deref = function() return nil end, free = function() end, micros = function() return 0 end }
+local function warns(p) local n = 0 for _, l in ipairs(L.lines) do if l:find(p, 1, true) then n = n + 1 end end return n end
+C.windows.W = { id = "W", theme = "nightmare" }
+C.windows.N = { id = "N" }
+local inW = { kind = "text", style = {}, place = { host = "screen#W" } }
+local inN = { kind = "text", style = {}, place = { host = "screen#N" } }
+local hud = { kind = "text", style = {}, place = { host = "hud" } }
+local game = { kind = "row", style = {}, place = { host = "createServer" } }
+local own = { kind = "text", style = { theme = "nucleus" }, place = { host = "screen#W" } }
+local row = { kind = "row", style = { theme = "nucleus" }, place = { host = "screen#W" }, children = {} }
+local inRow = { kind = "text", style = {}, panel = row, place = { inPanel = true } }
+local sib = { kind = "text", style = {}, place = { host = "screen#W" } }
+ok(C.themeNameOf(inN) == "nightmare" and C.themeNameOf(hud) == "nightmare" and C.themeNameOf(game) == "nightmare",
+    "resolve: no theme anywhere is nightmare, on every host")
+ok(C.themeNameOf(inW) == "nightmare", "resolve: the window's theme")
+C.windows.W.theme = "nucleus"
+ok(C.themeNameOf(inW) == "nucleus" and C.themeOf(inW) == NU, "resolve: screen.open{ theme = 'nucleus' }: its elements are nucleus")
+C.windows.W.theme = "nightmare"
+ok(C.themeNameOf(own) == "nucleus" and C.themeNameOf(sib) == "nightmare", "resolve: an element's style.theme in a nightmare window; its sibling stays")
+ok(C.themeNameOf(inRow) == "nucleus", "resolve: a container's style.theme reaches what it holds")
+-- the player setting (CAP-8): read at each window's open (screen.lua stores it as the window's forcedTheme)
+SHARED["nucleus.ui.theme"] = "nucleus"
+ok(C.playerTheme() == "nucleus", "setting: nucleus")
+C.windows.W.forcedTheme = C.playerTheme()
+ok(C.themeNameOf(inW) == "nucleus" and C.themeNameOf(sib) == "nucleus", "setting nucleus: a window asking for nightmare opens as nucleus")
+C.windows.W.forcedTheme = "nightmare"
+ok(C.themeNameOf(own) == "nightmare", "setting nightmare: it beats an element's own style.theme too (player setting first)")
+ok(C.themeNameOf(game) == "nightmare", "setting: the game screens' rows ignore it (they stay nightmare)")
+ok(C.themeNameOf(hud) == "nightmare", "setting: elements outside windows don't take it (CAP-8: Nucleus-drawn windows)")
+-- a change while open: the window keeps what it opened with
+C.windows.W.forcedTheme = "nucleus"
+SHARED["nucleus.ui.theme"] = "nightmare"
+ok(C.themeNameOf(inW) == "nucleus", "setting changed while open: the open window keeps its look until reopened")
+ok(C.playerTheme() == "nightmare", "setting changed: the next open reads the new value")
+SHARED["nucleus.ui.theme"] = "auto"
+ok(C.playerTheme() == nil, "setting auto: no override")
+SHARED["nucleus.ui.theme"] = nil
+ok(C.playerTheme() == nil, "setting not published yet: auto")
+SHARED["nucleus.ui.theme"] = "dark"
+ok(C.playerTheme() == nil and warns("the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto") == 1, "setting 'dark': auto, one WARN")
+SHARED["nucleus.ui.theme"] = 7
+ok(C.playerTheme() == nil and C.playerTheme() == nil and warns("the Theme setting") == 1, "setting 7 (not a string): auto, no second WARN")
+SHARED["nucleus.ui.theme"] = nil
+C.windows.W, C.windows.N = nil, nil
+ok(C.themeOfWindow(nil) == NM and C.themeOfWindow({ theme = "nucleus" }) == NU and C.themeOfWindow({ theme = "nightmare", forcedTheme = "nucleus" }) == NU,
+    "themeOfWindow: the default, its theme, the setting first")
+
+-- ---------------------------------------------------------------- style.theme and look (text.lua's resolveStyle)
+local X = require("nucleus.ui.text")
+do
+    local s = X.resolveStyle({ theme = "nucleus" })
+    ok(s.theme == "nucleus", "style.theme: kept")
+    s = X.resolveStyle({ look = "plain" })
+    ok(s.theme == "nucleus" and s.look == "plain", "style.look plain: the same as theme = 'nucleus'")
+    s = X.resolveStyle({ look = "game" })
+    ok(s.theme == "nightmare", "style.look game: nightmare")
+    raises(function() X.resolveStyle({ theme = "nightmare", look = "plain" }) end, "nucleus.ui.text: style.theme and style.look are exclusive", "style: both keys refused")
+    raises(function() X.resolveStyle({ theme = "dark" }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got 'dark'", "style.theme: unknown")
+    raises(function() X.resolveStyle({ theme = 5 }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got 5", "style.theme: a number")
+    raises(function() X.resolveStyle({ theme = {} }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got table", "style.theme: a table")
+    raises(function() X.resolveStyle({ theme = true }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got boolean", "style.theme: a boolean")
+    raises(function() X.resolveStyle({ theme = string.rep("x", 300) }) end, "got '" .. string.rep("x", 32) .. "'...", "style.theme: a 300-character string, cut in the message")
+end
+ok(pcall(X.resolveStyle, { theme = "nucleus" }, "button") and pcall(X.resolveStyle, { theme = "nightmare" }, "panel"), "style.theme: on any kind")
+ok(pcall(X.resolveStyle, { font = "windowTitle" }) and pcall(X.resolveStyle, { font = "eyebrow", theme = "nucleus" }), "style.font: a role name")
+ok(pcall(X.resolveStyle, { look = "plain", font = "title" }), "style.font with look plain: allowed (both themes have the type scale)")
+
+-- ---------------------------------------------------------------- core.ui.theme
+local TS = require("nucleus.ui.themes")
+do
+    local copy = TS.get("nucleus")
+    ok(copy ~= NU and copy.color ~= NU.color and hexIs(copy.color.accent, "#d0443a"), "theme.get: a deep copy")
+    copy.color.accent.r = 0
+    copy.type.body.size = 99
+    ok(hexIs(NU.color.accent, "#d0443a") and NU.type.body.size == 18, "theme.get: changing the copy changes nothing")
+    ok(TS.get("nightmare").name == "nightmare", "theme.get: nightmare")
+    local names = TS.names()
+    ok(#names == 2 and names[1] == "nightmare" and names[2] == "nucleus", "theme.names: nightmare, nucleus")
+    names[1] = "x"
+    ok(TS.names()[1] == "nightmare", "theme.names: a new list each call")
+    local G = "nucleus.ui.theme.get: name must be one of nightmare, nucleus, got "
+    raises(function() TS.get(nil) end, G .. "nil", "theme.get(nil)")
+    raises(function() TS.get(7) end, G .. "7", "theme.get(7)")
+    raises(function() TS.get("x") end, G .. "'x'", "theme.get('x')")
+    raises(function() TS.get("nucleus", 1) end, "nucleus.ui.theme.get: expected 1 argument (name), got 2", "theme.get: two arguments")
+    raises(function() TS.names(1) end, "nucleus.ui.theme.names: expected 0 arguments, got 1", "theme.names: an argument")
+end
+
+-- ---------------------------------------------------------------- the lint: look values only in theme.lua
+-- Every lua/pkg/ui/**/*.lua but theme.lua, comments and strings stripped, is searched for look literals: a colour
+-- table or struct with a number (r = 0.5, R = 1), a font size (Size = 18, SetFontObject(f, 18)), a non-zero padding
+-- (Left = 4, SetPadding(8), SetBackgroundPadding(8)) and number arguments to the colour setters (SetColors,
+-- SetBackground, SetLabelLook, SetContentColors, SetTextColor, SetArrows, SetValueLook, SetBoxLook, SetTabFont).
+-- Validation bounds (SIZE_MIN / MAX, SIZE_W / H, GAP_MAX, ...) never match these shapes. ALLOW: file:line text that
+-- is not a look value, with the reason.
+local ALLOW = {
+}
+local function strip(src)
+    local out, i, n = {}, 1, #src
+    while i <= n do
+        local c = src:sub(i, i)
+        if c == "-" and src:sub(i, i + 1) == "--" then
+            local lvl = src:match("^%-%-%[(=*)%[", i)
+            if lvl then
+                local _, e = src:find("%]" .. lvl .. "%]", i)
+                local body = src:sub(i, e or n)
+                out[#out + 1] = (body:gsub("[^\n]", ""))
+                i = (e or n) + 1
+            else
+                local e = src:find("\n", i, true) or (n + 1)
+                i = e
+            end
+        elseif c == '"' or c == "'" then
+            local j = i + 1
+            while j <= n do
+                local d = src:sub(j, j)
+                if d == "\\" then j = j + 2
+                elseif d == c then break
+                else j = j + 1 end
+            end
+            out[#out + 1] = c .. c
+            i = j + 1
+        elseif c == "[" and src:match("^%[=*%[", i) then
+            local lvl = src:match("^%[(=*)%[", i)
+            local _, e = src:find("%]" .. lvl .. "%]", i)
+            local body = src:sub(i, e or n)
+            out[#out + 1] = '""' .. (body:gsub("[^\n]", ""))
+            i = (e or n) + 1
+        else
+            out[#out + 1] = c
+            i = i + 1
+        end
+    end
+    return table.concat(out)
+end
+local PATTERNS = {
+    { "%f[%w_]r%s*=%s*%-?[%d%.]+%s*,%s*g%s*=", "a colour literal" }, { "%f[%w_]R%s*=%s*%-?[%d%.]+%s*,%s*G%s*=", "a colour literal" },
+    { "%f[%w_][gbaGBA]%s*=%s*%-?[%d%.]+%s*[,}]%s*[gbaGBA]%s*=%s*%-?[%d%.]", "a colour literal" },
+    { "%f[%w_]Size%s*=%s*%d", "a font size literal" },
+    { "%f[%w_]LetterSpacing%s*=%s*[1-9]", "a tracking literal" },
+    { "%f[%w_]Left%s*=%s*[1-9]", "a padding literal" }, { "%f[%w_]Top%s*=%s*[1-9]", "a padding literal" },
+    { "%f[%w_]Right%s*=%s*[1-9]", "a padding literal" }, { "%f[%w_]Bottom%s*=%s*[1-9]", "a padding literal" },
+    { "SetPadding%(%s*[1-9]", "a padding literal" }, { "SetBackgroundPadding%(%s*[1-9]", "a padding literal" },
+    { "%f[%w_]tight%s*=%s*[1-9]", "a spacing literal" }, { "%f[%w_]normal%s*=%s*[1-9]", "a spacing literal" },
+    { "%f[%w_]loose%s*=%s*[1-9]", "a spacing literal" }, { "%f[%w_]compact%s*=%s*[1-9]", "a spacing literal" },
+    { "%f[%w_][gG]ap%s*=%s*[1-9]", "a spacing literal" }, { "%f[%w_][pP]ad%a*%s*=%s*[1-9]", "a padding literal" },
+    { "SetFontObject%([^,%)]+,%s*%d", "a font size literal" }, { "SetTabFont%([^,%)]+,%s*%d", "a font size literal" },
+    { "SetValueLook%([^,%)]+,%s*%d", "a font size literal" }, { "SetBoxLook%([^,%)]+,%s*%d", "a font size literal" },
+    { "SetLabelLook%([^%)]-,%s*[1-9%.][%d%.]*%s*[,%)]", "a colour or size literal" },
+    { "SetColors%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    { "SetContentColors%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    { "SetTextColor%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    { "SetArrows%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    { "SetBackground%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    { "SetImageTint%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+    { "SetBackdrop%([^%)]-[,%(]%s*[1-9%.][%d%.]*%s*[,%)]", "a colour literal" },
+}
+local function uiFiles()
+    local list = {}
+    local p = io.popen((package.config:sub(1, 1) == "\\" and 'dir /b /s "' .. ROOT:gsub("/", "\\") .. '\\lua\\pkg\\ui\\*.lua"')
+        or ('find "' .. ROOT .. '/lua/pkg/ui" -name "*.lua"'))
+    if p then
+        for line in p:lines() do
+            line = line:gsub("%c+$", "")
+            if line ~= "" then list[#list + 1] = (line:gsub("\\", "/")) end
+        end
+        p:close()
+    end
+    return list
+end
+do
+    local files = uiFiles()
+    ok(#files >= 25, "lint: the ui modules were found", #files)
+    local found = {}
+    for _, path in ipairs(files) do
+        local rel = path:match("lua/pkg/ui/.+$") or path
+        if not rel:match("/theme%.lua$") then
+            local f = io.open(path, "rb")
+            local code = strip(f:read("a"))
+            f:close()
+            local ln = 0
+            for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+                ln = ln + 1
+                for _, pat in ipairs(PATTERNS) do
+                    if line:find(pat[1]) then
+                        local key = rel .. ":" .. ln
+                        if not ALLOW[key] then found[#found + 1] = key .. " " .. pat[2] .. ": " .. line:gsub("^%s+", ""):sub(1, 100) end
+                        break
+                    end
+                end
+            end
+        end
+    end
+    ok(#found == 0, "lint: no font-size, colour or padding literal in lua/pkg/ui outside theme.lua", "\n  " .. table.concat(found, "\n  "))
+    -- the lint finds what it looks for
+    local probe = strip('local c = { r = 0.5, g = 1, b = 1, a = 1 } -- r = 9\nw:SetFontObject(font, 18)\nlocal s = "Left = 4"\nx:SetPadding({ Left = 8 })')
+    local hits = 0
+    for line in (probe .. "\n"):gmatch("([^\n]*)\n") do
+        for _, pat in ipairs(PATTERNS) do if line:find(pat[1]) then hits = hits + 1 break end end
+    end
+    ok(hits == 3, "lint: a probe's colour, size and padding literals are found; comments and strings are not", hits)
+end
+
+print(string.format("theme_test: %d passed, %d failed", pass, failN))
+if failN > 0 then os.exit(1) end

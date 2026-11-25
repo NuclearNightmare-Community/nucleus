@@ -134,7 +134,7 @@ local ROWCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusRow.WBP_NucleusRow_C")
 local SCREENCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusScreen.WBP_NucleusScreen_C")
 F.assets = {}
 for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-ExtraBold_Font", "/Game/Fonts/Remaster/AlumniSans-SemiBold_Font.AlumniSans-SemiBold_Font",
-    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Engine/EngineFonts/Roboto.Roboto",
+    "/Game/Fonts/Remaster/AlumniSans-Regular_Font.AlumniSans-Regular_Font", "/Game/Fonts/Remaster/AlumniSans-Medium_Font.AlumniSans-Medium_Font", "/Engine/EngineFonts/Roboto.Roboto",
     "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip.M_NN_WornStrip", "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection.M_NN_CinematicSelection" }) do
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
@@ -513,9 +513,11 @@ T.row = RS.create{ id = "row", place = { list = T.list } }
 local cb = CK.create{ id = "cb", place = { row = T.row }, onChange = T.rec("cb") }
 local cbw = T.tagged("cb")
 ok(cbw and cbw.__class == "WBP_NucleusButton_C", "checkbox: an icon-only button widget")
-ok(T.iconPath(cbw) == T.UNTICKED and cbw.icon[2] == 28 and cbw.icon[3] == 28, "checkbox: the game's unticked texture at 28x28", T.iconPath(cbw))
-ok(cbw.Box.wo == 28 and cbw.Label.vis == 1 and cbw.colors and cbw.colors[4] == 0, "checkbox: its box exactly 28, no label, no face (game look)")
-ok(cbw.content and T.near(cbw.content[1], theme.game.text.r) and T.near(cbw.content[5], theme.game.textHover.r), "checkbox: lit on hover like an icon-only button")
+-- UI design system story 1: nightmare's checkbox is the Settings menu's, 22 with its six tints (unticked: off / offHover)
+local CB = theme.game.checkboxSize
+ok(T.iconPath(cbw) == T.UNTICKED and cbw.icon[2] == CB and cbw.icon[3] == CB and CB == 22, "checkbox: the game's unticked texture at 22x22", T.iconPath(cbw))
+ok(cbw.Box.wo == CB and cbw.Label.vis == 1 and cbw.colors and cbw.colors[4] == 0, "checkbox: its box exactly 22, no label, no face (game look)")
+ok(cbw.content and T.near(cbw.content[1], theme.game.checkboxTints.off.r) and T.near(cbw.content[4], theme.game.checkboxTints.off.a) and T.near(cbw.content[5], theme.game.checkboxTints.offHover.r), "checkbox: the Settings menu's unticked tints, lit on hover")
 ok(cbw.Slot.VerticalAlignment == 2, "checkbox: keeps its size in a row")
 ok(CK.get(cb) == false, "checkbox: get() false by default")
 tick()

@@ -293,18 +293,18 @@ local function makeLift(row, rw, size)
         local lw = wbl:Create(rw, cls, X._ownerFor(rw))
         if not C.valid(lw) then error("creating " .. C.LIFT_SHORT .. " failed", 0) end
         C.count(); lw:SetLiftSize(size.w, size.h)
-        local g = theme.game
-        local mid = A.focusRowMaterial(rw, true)
+        local g = X._themeOf(row) -- UI design system story 1: the row's theme
+        local mid = (not g.flat and g.focusRowTint.a > 0) and A.focusRowMaterial(rw, true) or nil
         local pad = row.style and row.style.pad or 0
         if mid then
             C.count(); lw:SetBackgroundMaterial(mid, g.focusRowTint.r, g.focusRowTint.g, g.focusRowTint.b, g.focusRowTint.a, pad)
         else
-            local m = A.get("mat:selection", true)
+            local m = (not g.flat) and A.get("mat:selection", true) or nil
             if m then
                 C.count(); lw:SetBackgroundMaterial(m, g.rowTint.r, g.rowTint.g, g.rowTint.b, g.rowTint.a, pad)
             else
-                local c = g.focusRowColors.CinematicWearColor
-                C.count(); lw:SetBackground(c.r, c.g, c.b, 1)
+                local c = g.carrySolid
+                C.count(); lw:SetBackground(c.r, c.g, c.b, c.a)
                 C.count(); lw:SetBackgroundPadding(pad)
             end
         end
@@ -419,7 +419,7 @@ local function setLine(list, lw, y)
             return
         end
         if list.lineShown ~= true then
-            local a = theme.game.accent
+            local a = X._themeOf(list).accent -- UI design system story 1: alpha 0 in nightmare (a Nucleus addition)
             C.count(); line:SetColorAndOpacity({ R = a.r, G = a.g, B = a.b, A = a.a })
             C.count(); line:SetVisibility(C.VIS.HitTestInvisible)
             list.lineShown = true

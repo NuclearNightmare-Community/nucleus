@@ -35,10 +35,9 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
-local theme = require(BASE .. ".ui.theme")
 
 local TB = {}
-local MIN_W, MAX_W, DEFAULT_W = 64, 1024, 320
+local MIN_W, MAX_W = 64, 1024 -- validation bounds (the default width is the theme's textboxWidth)
 local MAX_CHARS, DEFAULT_CHARS, MAX_HINT = 256, 64, 64
 local COMMIT_SAME_US = 250000
 local CREATE_KEYS = { id = true, text = true, hint = true, place = true, width = true, maxChars = true, tooltip = true,
@@ -91,7 +90,7 @@ end
 local function applyEnabled(el, w)
     if el.appliedEnabled == el.enabled then return end
     C.count(); w:SetEnabledState(el.enabled)
-    C.count(); w:SetRenderOpacity(el.enabled and 1 or theme.disabledOpacity)
+    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
     el.appliedEnabled = el.enabled
 end
 
@@ -102,38 +101,28 @@ local function applyHint(el, w)
     el.appliedHint = hint
 end
 
+-- The width: the caller's, else the theme's default (theme.textboxWidth).
 local function applyWidth(el, w)
-    if el.appliedWidth == el.width then return end
-    C.count(); w:SetWidth(el.width)
-    el.appliedWidth = el.width
+    local width = el.width or X._themeOf(el).textboxWidth
+    if el.appliedWidth == width then return end
+    C.count(); w:SetWidth(width)
+    el.appliedWidth = width
 end
 
+-- The look (UI design system story 1): the theme's value role on the worn strip (nightmare) or on its flat control
+-- colour (nucleus), the typed text's colour through the box's content tint (X._boxTint); the values the widget bakes
+-- in where the theme's differ.
+local function setBoxFont(w, font, size) C.count(); w:SetBoxLook(font, size) end
 local function look(el, w)
-    local g = theme.game
-    if X._lookOf(el) == "game" then
-        local strip, font = A.get("mat:strip"), A.get("font:" .. g.controlFont.font)
-        if strip and font then
-            if el.lookKey == "game" then return end
-            local t = g.controlTint
-            C.count(); w:SetBackgroundMaterial(strip, t.r, t.g, t.b, t.a, 0)
-            C.count(); w:SetBoxLook(font, g.controlFont.size)
-            el.lookKey = "game"
-            return
-        end
-    end
-    if el.lookKey == "plain" then return end
-    local bg = theme.plainControl
-    C.count(); w:SetBackgroundSolid()
-    C.count(); w:SetBackground(bg.r, bg.g, bg.b, bg.a)
-    local font = A.get("font:Engine")
-    if font then C.count(); w:SetBoxLook(font, theme.plainControlFont) end
-    el.lookKey = "plain"
+    X._controlLook(el, w, setBoxFont)
+    X._boxTint(el, w, false)
+    X._applyBaked(el, w)
 end
 
 X.KIND.textbox = {
     pkg = C.TEXTBOX_PKG, short = C.TEXTBOX_SHORT, cls = C.TEXTBOX_CLASS,
     content = function(el, w, fresh)
-        if fresh then el.appliedHint, el.appliedEnabled, el.appliedWidth, el.lookKey = nil, true, nil, nil end
+        if fresh then el.appliedHint, el.appliedEnabled, el.appliedWidth, el.lookKey, el.bakedKey = nil, true, nil, nil, nil end
         applyWidth(el, w)
         showText(el, w)
         applyHint(el, w)
@@ -323,7 +312,7 @@ end }
 -- ---------------------------------------------------------------- validation
 
 local function validWidth(v, pre)
-    if v == nil then return DEFAULT_W end
+    if v == nil then return nil end -- the theme's default (applyWidth)
     if not finite(v) or v < MIN_W or v > MAX_W then
         C.fail("%s: width must be a number from %d to %d (canvas units) or nil, got %s", pre, MIN_W, MAX_W, C.describe(v))
     end
