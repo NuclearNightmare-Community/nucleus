@@ -6166,12 +6166,18 @@ local function buildMenu()
             local rw = rowW(6)
             local tx = try(function() return rw.RenderTransform.Translation.X end)
             local bg = try(function() return rw.Background.Background.ResourceObject end)
-            local base = try(function() return bg:K2_GetVectorParameterValue(FName("CinematicBaseColor")) end)
+            -- UI design system story 2: nightmare (no accent) carries in the plain M_NN_CinematicSelection (the material
+            -- itself, no instance); a theme with an accent in the carry instance in carryRowColors
+            local plain = TH.game.color.accent.a == 0
+            local full = bg and try(function() return bg:GetFullName() end) or "none"
+            local base = (not plain) and try(function() return bg:K2_GetVectorParameterValue(FName("CinematicBaseColor")) end) or nil
             local want = TH.game.carryRowColors.CinematicBaseColor
+            local looks = plain and full:find("^Material /Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection") ~= nil
+                or (base and math.abs(base.R - want.r) < 0.002 and math.abs(base.G - want.g) < 0.002)
             check(c ~= nil and c.rowId == "ro.r6" and try(function() return rw:HasKeyboardFocus() end) == true,
                 "ROFOCUS RO ro.r6 carried: the row picked up and its own widget focused (carry %s)", tostring(c and c.rowId))
-            check(type(tx) == "number" and math.abs(tx - TH.reorder.lift) < 0.01 and base and math.abs(base.R - want.r) < 0.002 and math.abs(base.G - want.g) < 0.002,
-                "ROCARRY r6 lifted %s units in the carry band (base %s,%s)", tostring(tx), tostring(base and base.R), tostring(base and base.G))
+            check(type(tx) == "number" and math.abs(tx - TH.reorder.lift) < 0.01 and looks,
+                "ROCARRY r6 lifted %s units in the carry band (%s)", tostring(tx), plain and full or ("base " .. tostring(base and base.R) .. "," .. tostring(base and base.G)))
         end)
         shot("ro-carry")
         rkey("key DOWN", "carry down 1", 0.8, function() check(order():find("7 6 8", 1, true) ~= nil and R.cb == R.cbBefore, "ROORDER carry down 1: %s (no callback yet)", order()) end)
