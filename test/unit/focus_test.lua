@@ -4228,6 +4228,7 @@ do
     local function build(id)
         local W = SC.open{ id = id, theme = "nucleus" }
         local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 400 } }
+        X.create{ id = id .. "pg", text = "corner", place = { screen = W, corner = "bottom-right", gap = "normal" } }
         local r1 = RS.create{ id = id .. "r1", place = { list = L }, gap = "normal" }
         CH.create{ id = id .. "ch", options = { "A", "B" }, selected = 1, place = { row = r1 }, onChange = T.rec(id .. "ch") }
         local r2 = RS.create{ id = id .. "r2", place = { list = L } }
@@ -4246,6 +4247,8 @@ do
     ok(arrowsAre(cw.arrowTints, NU.arrowHover, NU.arrowPressed) and cw.Prev.bgc == nil,
         "review 1 nucleus: the choice's arrows through SetArrowTints, hover and pressed each its own (accent 0.35 / 0.6)")
     ok(C.els["TVr1"].gapUnits == 24, "review 1 nucleus: gap normal is 24 units (space l)", tostring(C.els["TVr1"].gapUnits))
+    ok(C.els["TVpg"].place.gapUnits == 24,
+        "review 3 nucleus: a corner placement's gap normal is 24 units", tostring(C.els["TVpg"].place.gapUnits))
     ok(FO.focusOn(C.els["TVsl"]) and tintIs(sw.Background.tint, NU.textHover), "review 1 nucleus, mouse: the focused slider's number in the hover colour")
     ok(FO.focusOn(C.els["TVtb"]) and tintIs(tw.Background.tint, NU.textHover) and tintIs(sw.Background.tint, NU.controlText),
         "review 1 nucleus, mouse: the focused text box's text in the hover colour; the slider's back to the value colour")
@@ -4265,6 +4268,8 @@ do
         "review 1 nightmare reopen: the typed text is no longer nucleus's value colour")
     ok(arrowsAre(cw.arrowTints, g.arrowHover, g.arrowPressed) or cw.arrowTints == nil, "review 1 nightmare reopen: the arrows at the generator's 0.10 / 0.18 (or untouched on a fresh widget)")
     ok(C.els["TVr1"].gapUnits == 16, "review 1 nightmare reopen: gap normal is 16 units", tostring(C.els["TVr1"].gapUnits))
+    ok(C.els["TVpg"].place.gapUnits == 16,
+        "review 3 nightmare reopen: a corner placement's gap normal is 16 units", tostring(C.els["TVpg"].place.gapUnits))
     -- nightmare, keys: a focused choice, slider and text box show the game's selection material at selectionTint, no chip
     local sel = NMt.selectionTint
     for _, k in ipairs({ "TVch", "TVsl", "TVtb" }) do
