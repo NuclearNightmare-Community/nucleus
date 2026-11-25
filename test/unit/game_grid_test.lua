@@ -89,7 +89,12 @@ ModRef = { GetSharedVariable = function() return nil end, SetSharedVariable = fu
 local C = require("nucleus.ui.common")
 local X = require("nucleus.ui.text")
 local G = require("nucleus.ui.game")
+-- CGS story 23: the grid's UI-tick dispatch (H._host), captured while the grid module loads (the last host it registers)
+local Hud = require("nucleus.ui.hud")
+local hostReg, gridDispatch = Hud._host, nil
+Hud._host = function(h) gridDispatch = h.dispatch return hostReg(h) end
 local GR = require("nucleus.ui.game.grid")
+Hud._host = hostReg
 C.valid = function(o) return type(o) == "table" and o.ok == true end
 C.bound, C.mod, C.modTag = true, "Test", "Test"
 local warns = {}
@@ -434,6 +439,24 @@ do
     GR.setMarker(rm.handle, 5, true)
     ok(cell(5).kids[2].vis == 1 and rm.dotWait == true, "texture uncached: the dot waits (collapsed), the UI tick retries")
     texOn = true
+    -- the UI tick's retry: inside a hook it waits; outside it redraws the waiting grid
+    local inHookOrig = X._inHook
+    local shown0 = GR.stats().dotsShown
+    X._inHook = function() return true end
+    gridDispatch()
+    ok(cell(5).kids[2].vis == 1 and rm.dotWait == true, "UI tick inside a hook: the dot still waits")
+    X._inHook = function() return false end
+    gridDispatch()
+    ok(cell(5).kids[2].vis == 3 and rm.dotWait == nil, "UI tick outside a hook: the waiting dot shows")
+    ok(GR.stats().dotsShown > shown0, "stats: dotsShown counts the dots shown", GR.stats().dotsShown)
+    -- a removed grid is skipped
+    cell(5).kids[2].vis = 1
+    rm.dotWait, rm.removed = true, true
+    local marks0 = GR._S.marks
+    gridDispatch()
+    ok(GR._S.marks == marks0 and cell(5).kids[2].vis == 1, "UI tick: a removed grid is not redrawn")
+    rm.dotWait, rm.removed = nil, nil
+    X._inHook = inHookOrig
     GR._applyMarks(rm)
     ok(cell(5).kids[2].vis == 3 and rm.dotWait == nil, "texture cached: the waiting dot shows")
     GR.setMarker(rm.handle, 5, false)

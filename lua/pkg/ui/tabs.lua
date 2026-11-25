@@ -811,10 +811,10 @@ function T.count(el)
             and (not game or drawnChain(o)) then n = n + 1 end
     end
     if game then
-        for _, fn in ipairs(T._extraCount) do
+        for i, fn in ipairs(T._extraCount) do
             local ok, k = pcall(fn, host)
             if ok and math.type(k) == "integer" and k > 0 then n = n + k end
-            if not ok then C.warnOnce("tab count extra", "tab bar '%s': counting the grid dots failed: %s", el.id, firstLine(k)) end
+            if not ok then C.warnOnce("tab count extra " .. el.id .. " " .. i, "tab bar '%s': counting the grid dots failed: %s", el.id, firstLine(k)) end
         end
     end
     return n
