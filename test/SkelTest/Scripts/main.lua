@@ -684,6 +684,7 @@ local function offThreadCases(phase)
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
                 SETS.TH.offThread(P) -- UI design system story 1: core.ui.theme
+                SETS.PN.offThread(P) -- UI design system story 3: core.ui.debug.audit
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true
@@ -951,7 +952,7 @@ local function mmCases(P, f)
     -- screen: no window without the title-screen menu; handles that aren't windows
     local SW = UI .. ".screen."
     mcase("mm-screen-open-none", "ui.screen.open()", f(U.screen.open), E.err(SW .. "open: expected a table { id = ..., close = ... }, got nil"))
-    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size, theme)"))
+    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)"))
     mcase("mm-screen-open-noid", "ui.screen.open{}", f(U.screen.open, {}), E.err(SW .. "open: id must be a string, got nil"))
     mcase("mm-screen-open-close", "ui.screen.open{ id = 'w', close = 'yes' }", f(U.screen.open, { id = "w", close = "yes" }), E.err(SW .. "open: close must be a boolean or nil, got 'yes'"))
     mcase("mm-screen-open-nomenu", "ui.screen.open{ id = 'w' } [no title-screen menu]", f(U.screen.open, { id = "w" }), E.err(SW .. "open: the title-screen menu is not open (windows open only over it)"))
@@ -2077,6 +2078,7 @@ local function badInputCases(phase)
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
     SETS.TH.cases(phase) -- UI design system story 1: themes
+    SETS.PN.cases(phase) -- UI design system story 3: the panel, areas, named tabs, the audit
     offThreadCases(phase)
 end
 
@@ -6257,6 +6259,7 @@ local function buildMenu()
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
     -- UI design system story 1: the theme switch (themes.lua); story 2: its OPTIONS click for the game's Settings shot
     SETS.TH.steps({ clickOptions = function() clickAt("OPTIONS (themes)", widgetPoint(function() return prop(menu(), OPT) end)) end, liveOf = liveOf })
+    SETS.PN.steps() -- UI design system story 3: the standard panel, ESC/B and the audit (panel.lua)
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
@@ -6302,6 +6305,10 @@ SETS.GG = dofile(scriptDir .. "\\gamegrid.lua")({ case = case, E = E, step = ste
 -- UI design system story 1: themes and tokens (themes.lua): the th-* bad-input cases and the menu scenario's THEMESWITCH.
 SETS.TH = dofile(scriptDir .. "\\themes.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request })
+-- UI design system story 3: the standard panel, the component fixes, ESC/B and the UI audit (panel.lua): the pn-* cases
+-- and the menu scenario's PANELGAP ... ESCBACK, AUDITGOOD and AUDITBROKEN steps.
+SETS.PN = dofile(scriptDir .. "\\panel.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request, absR = absR })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).

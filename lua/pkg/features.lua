@@ -96,6 +96,10 @@ M.HAND = {
     "ui.game.tabs.reset", "ui.game.grid.marker",
     -- UI design system story 1: screen.open{ theme } and any element's style.theme (nightmare | nucleus; look stays its alias)
     "ui.screen.theme", "ui.style.theme",
+    -- UI design system story 3: screen.open{ title, eyebrow } (the standard panel), place's area (tabs, banner) and tab (a
+    -- named game tab), game.tabs.create's othersTab, ESC / B running a game hint bar's back, and debug.audit (ui.debug
+    -- is a module, so by hand)
+    "ui.screen.title", "ui.place.area", "ui.place.tab", "ui.game.tabs.othersTab", "ui.hints.gameBack", "ui.debug.audit",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -173,6 +177,7 @@ M.UI = {
     { "place", "place", "place" },
     { "elements", "place", "elements" },
     { "debug.overlaps", "debug", "overlaps" }, -- story 12: a diagnostic for testing a mod's UI
+    { "debug.audit", "debug", "audit" }, -- UI design system story 3: the UI audit
     -- UI design system story 1: the themes' tokens, read-only (ui.theme is a module: the rule lists "ui.theme")
     { "theme.get", "themes", "get" }, { "theme.names", "themes", "names" },
 }

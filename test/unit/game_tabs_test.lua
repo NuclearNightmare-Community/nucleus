@@ -140,7 +140,7 @@ local base = function(o)
     return t
 end
 raises(create(5), P .. ": expected a table", "create(5)")
-raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs)", "create: an unknown key")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs)", "create: an unknown key")
 raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer), got 'menu'", "create: a host that isn't a game screen")
 raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
 local nine = {}
@@ -259,6 +259,49 @@ do
         "panel rules: nothing else set (no Left / Right, no other widget)")
     ok(GT._panelRules(scr, FW("Loose")) == nil, "panel rules: a box not under the root: nothing set")
     ok(GT._panelRules({}, vb) == nil, "panel rules: no widget tree: nothing set")
+end
+
+-- ---------------------------------------------------------------- UI design system story 3 (core 61): named tabs
+-- Other mods' rows (their core widgets in the box or the stash) join the tab they name, else othersTab; an unknown name
+-- joins othersTab too and is reported once per (mod, id).
+do
+    raises(create(base({ othersTab = "moon" })), P .. ": othersTab must name one of its tabs, got 'moon'", "othersTab: not one of the tabs")
+    raises(create(base({ othersTab = 5 })), P .. ": othersTab must name one of its tabs, got 5", "othersTab: a number")
+    local r3 = { groups = g, fallback = "match", othersTab = "match", tabs = TABS }
+    local others = { { key = "o:1", tab = "world", mod = "Waypoints", id = "wp-row" }, { key = "o:2", tab = nil, mod = "Other", id = "x" },
+        { key = "o:3", tab = "moon", mod = "Moon", id = "m" } }
+    local function has(list, k) for _, v in ipairs(list) do if v == k then return true end end return false end
+    local wantW, _, _, bad = GT._plan(r3, { "Overlay_28" }, {}, "world", others)
+    ok(has(wantW, "o:1") and not has(wantW, "o:2") and not has(wantW, "o:3"), "named tab: WORLD shows the row that names it, only", table.concat(wantW, ","))
+    local wantM = GT._plan(r3, { "Overlay_28" }, {}, "match", others)
+    ok(not has(wantM, "o:1") and has(wantM, "o:2") and has(wantM, "o:3") and wantM[#wantM] == "o:3", "othersTab: MATCH shows the unnamed and the unknown, at its end", table.concat(wantM, ","))
+    local wantE = GT._plan(r3, { "Overlay_28" }, {}, "enemies", others)
+    ok(not has(wantE, "o:1") and not has(wantE, "o:2") and not has(wantE, "o:3"), "named tab: ENEMIES shows none of them (no longer at the end of every tab)")
+    ok(#bad == 1 and bad[1].id == "m", "unknown tab: reported (moon)")
+    local r4 = { groups = g, fallback = "match", othersTab = "world", tabs = TABS }
+    local wantW4 = GT._plan(r4, {}, {}, "world", others)
+    ok(has(wantW4, "o:2") and has(wantW4, "o:3") and has(wantW4, "o:1"), "othersTab = world: the unnamed and the unknown join WORLD")
+    -- the tab a tag names, from the placing mod's shared variable (bounded; malformed names none)
+    local vars = { ["nucleus.ui.gametab.Waypoints.wp-row"] = "world", ["nucleus.ui.gametab.Bad.x"] = "../../x", ["nucleus.ui.gametab.Long.x"] = string.rep("w", 33) }
+    local oldGet = ModRef.GetSharedVariable
+    ModRef.GetSharedVariable = function(_, k) return vars[k] end
+    local m, i, t = GT._otherTab("nucleus:Waypoints:wp-row")
+    ok(m == "Waypoints" and i == "wp-row" and t == "world", "otherTab: the tag's mod and id, the tab its mod published")
+    m, i, t = GT._otherTab("nucleus:Bad:x")
+    ok(m == "Bad" and t == nil, "otherTab: a malformed tab value names none")
+    ok(select(3, GT._otherTab("nucleus:Long:x")) == nil, "otherTab: a 33-byte value names none")
+    ok(GT._otherTab("other:Waypoints:wp") == nil and GT._otherTab(("nucleus:" .. string.rep("a", 300))) == nil and GT._otherTab(5) == nil,
+        "otherTab: another prefix, an overlong tag, a non-string: nothing")
+    ok(select(3, GT._otherTab("nucleus:None:y")) == nil, "otherTab: no variable published: no tab")
+    ModRef.GetSharedVariable = oldGet
+    -- one WARN per (mod, id)
+    local warns = 0
+    local oldLog = C.log
+    C.log = { warn = function() warns = warns + 1 end, info = function() end, debug = function() end }
+    GT._warnBadTabs({ id = "gt", othersTab = "match" }, bad)
+    GT._warnBadTabs({ id = "gt", othersTab = "match" }, bad)
+    ok(warns == 1, "unknown tab: one WARN per (mod, id)", warns)
+    C.log = oldLog
 end
 
 print(string.format("game_tabs_test: %d passed, %d failed", pass, failN))

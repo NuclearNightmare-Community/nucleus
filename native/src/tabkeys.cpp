@@ -63,9 +63,11 @@ namespace core_native::tabkeys
         std::atomic<bool> g_armed{false};
         std::atomic<uint64_t> g_prev{0}, g_next{0}, g_keys_seen{0};
         std::atomic<uint64_t> g_y{0}, g_x{0}; // core story 59: Y / Gamepad_FaceButton_Top, X / Gamepad_FaceButton_Left
-        // FName (ComparisonIndex | Number << 32) of Q, Gamepad_LeftShoulder, E, Gamepad_RightShoulder, and (core story
-        // 59) Y, Gamepad_FaceButton_Top, X, Gamepad_FaceButton_Left; 0 = unknown.
-        constexpr int k_names = 8;
+        std::atomic<uint64_t> g_back{0};      // UI design system story 3: Escape / Gamepad_FaceButton_Right
+        // FName (ComparisonIndex | Number << 32) of Q, Gamepad_LeftShoulder, E, Gamepad_RightShoulder, (core story 59) Y,
+        // Gamepad_FaceButton_Top, X, Gamepad_FaceButton_Left, and (UI design system story 3) Escape,
+        // Gamepad_FaceButton_Right; 0 = unknown.
+        constexpr int k_names = 10;
         std::atomic<uint64_t> g_name[k_names]{};
 
         // ---------------------------------------------------------------- SEH-guarded raw reads (plain values only)
@@ -137,6 +139,8 @@ namespace core_native::tabkeys
                     g_y.fetch_add(1, std::memory_order_relaxed);
                 else if (name == g_name[6].load(std::memory_order_relaxed) || name == g_name[7].load(std::memory_order_relaxed))
                     g_x.fetch_add(1, std::memory_order_relaxed);
+                else if (name == g_name[8].load(std::memory_order_relaxed) || name == g_name[9].load(std::memory_order_relaxed))
+                    g_back.fetch_add(1, std::memory_order_relaxed);
             }
             __except (seh_filter(GetExceptionCode()))
             {
@@ -260,6 +264,8 @@ namespace core_native::tabkeys
             g_name[5] = name_key(STR("Gamepad_FaceButton_Top"));
             g_name[6] = name_key(STR("X"));
             g_name[7] = name_key(STR("Gamepad_FaceButton_Left"));
+            g_name[8] = name_key(STR("Escape")); // UI design system story 3: a game screen's BACK
+            g_name[9] = name_key(STR("Gamepad_FaceButton_Right"));
             // A previous object (a new subsystem) gets its own vtable back first.
             if (g_obj && g_obj != obj && g_orig_vt) swap_vptr(g_obj, &g_table[1], g_orig_vt, &fault);
             std::memset(g_table, 0, sizeof(g_table));
@@ -282,9 +288,9 @@ namespace core_native::tabkeys
             g_obj = obj;
             g_orig_vt = orig;
             g_armed = true;
-            logf("tab keys: armed on the CommonInput preprocessor (key names Q {} LB {} E {} RB {} Y {} FaceTop {} X {} FaceLeft {})", g_name[0].load() != 0,
-                 g_name[1].load() != 0, g_name[2].load() != 0, g_name[3].load() != 0, g_name[4].load() != 0, g_name[5].load() != 0, g_name[6].load() != 0,
-                 g_name[7].load() != 0);
+            logf("tab keys: armed on the CommonInput preprocessor (key names Q {} LB {} E {} RB {} Y {} FaceTop {} X {} FaceLeft {} Escape {} FaceRight {})",
+                 g_name[0].load() != 0, g_name[1].load() != 0, g_name[2].load() != 0, g_name[3].load() != 0, g_name[4].load() != 0, g_name[5].load() != 0,
+                 g_name[6].load() != 0, g_name[7].load() != 0, g_name[8].load() != 0, g_name[9].load() != 0);
             Result r;
             r.kind = Result::Kind::String;
             r.text = "armed";
@@ -299,7 +305,8 @@ namespace core_native::tabkeys
             Result r;
             r.kind = Result::Kind::Texts;
             r.texts = {std::to_string(g_prev.load()), std::to_string(g_next.load()), g_armed.load() ? "true" : "false",
-                       std::to_string(g_keys_seen.load()), std::to_string(g_y.load()), std::to_string(g_x.load())}; // core story 59: y, x appended
+                       std::to_string(g_keys_seen.load()), std::to_string(g_y.load()), std::to_string(g_x.load()), // core story 59: y, x appended
+                       std::to_string(g_back.load())}; // UI design system story 3: back appended after y and x
             return r;
         });
     }

@@ -137,6 +137,7 @@ local want = {
     "ui.choice", "ui.choice.create", "ui.choice.game", "ui.choice.get", "ui.choice.isShown", "ui.choice.range", "ui.choice.remove", "ui.choice.set", "ui.choice.setEnabled",
     "ui.choice.setTooltip", "ui.choice.setVisible",
     "ui.debug",
+    "ui.debug.audit", -- UI design system story 3 (0.41.0): debug.audit, by hand (ui.debug is a module)
     "ui.device", -- core story 55 (0.36.0): core.ui.device, by the rule
     "ui.elements",
     "ui.focus", -- Mod Manager v2 story 9 (0.28.0): core.ui.focus, by the rule
@@ -147,11 +148,13 @@ local want = {
     "ui.game.grid", -- CGS story 22 (0.39.0): a module, by the rule
     "ui.game.grid.marker", -- CGS story 23 (0.41.0)
     "ui.game.isOpen", "ui.game.keys", "ui.game.tabs",
+    "ui.game.tabs.othersTab", -- UI design system story 3: game.tabs.create{ othersTab }
     "ui.game.tabs.reset", -- CGS story 23 (0.41.0)
     "ui.game.unwatch", "ui.game.watch",
     "ui.gap.compact",
     "ui.hints", -- core story 55: a module, by the rule
     "ui.hints.game", -- core story 60
+    "ui.hints.gameBack", -- UI design system story 3: ESC and B run a game hint bar's back
     "ui.hud",
     "ui.image", "ui.image.create", "ui.image.file", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
     "ui.image.status", -- core story 50 (0.33.0): ui.image.file, ui.image.status
@@ -166,7 +169,9 @@ local want = {
     "ui.panel.row", -- Mod Manager v2 story 9
     "ui.place",
     -- core story 32 (0.14.0): game containers
+    "ui.place.area", -- UI design system story 3: place = { screen, area = tabs | banner }
     "ui.place.container",
+    "ui.place.tab", -- UI design system story 3: place = { host, container, ..., tab } (a named game tab)
     "ui.row",
     -- core story 33 (0.15.0): game-style rows and the game's picker (ui.choice.game above)
     "ui.row.like",
@@ -182,6 +187,7 @@ local want = {
     "ui.screen.panel",
     "ui.screen.size", -- core story 55
     "ui.screen.theme", -- UI design system story 1 (0.41.0): screen.open{ theme }, by hand
+    "ui.screen.title", -- UI design system story 3: screen.open{ title, eyebrow } (the standard panel)
     "ui.slider", "ui.slider.create", "ui.slider.get", "ui.slider.isShown", "ui.slider.remove", "ui.slider.set", "ui.slider.setDefault", "ui.slider.setEnabled",
     "ui.slider.setTooltip", "ui.slider.setVisible",
     "ui.style.theme", -- UI design system story 1: style.theme on any element, by hand
@@ -195,7 +201,7 @@ local want = {
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible",
     "ui.theme" } -- UI design system story 1: core.ui.theme (get, names), a module, by the rule
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.41.0 feature list (UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.41.0 feature list (UI design system story 3's ui.screen.title, ui.place.area, ui.place.tab, ui.game.tabs.othersTab, ui.hints.gameBack and ui.debug.audit hand-named; UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
 -- UI design system story 1: a core before it answers false for ui.theme, ui.screen.theme and ui.style.theme; this one true.
 do
     local new = { ["ui.theme"] = true, ["ui.screen.theme"] = true, ["ui.style.theme"] = true }

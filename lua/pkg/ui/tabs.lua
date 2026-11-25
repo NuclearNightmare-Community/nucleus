@@ -632,18 +632,75 @@ local function gameY(host)
     return false
 end
 
+-- UI design system story 3 (CW 1): ESC and B on a game screen run its hint bar's back (hints.lua sets T._gameBack). A
+-- press is judged by the loop tick after it, when Escape may already have taken keyboard focus off a text box or closed
+-- a core window: so a press is dropped when a text box typed or a core window was open on the tick before it as well as
+-- now. The text boxes are the game's EditableText / EditableTextBox instances (FindAllOf, at most TY_MAX, found again
+-- every TY_TICKS ticks and on a new open of the screen), each checked for keyboard focus on every tick (weak handles).
+T._gameBack = nil
+local TY_MAX, TY_TICKS = 64, 90
+local TY = { refs = {}, age = 0, screen = nil }
+local function typingCached(screenPath)
+    TY.age = TY.age - 1
+    if TY.age <= 0 or TY.screen ~= screenPath then
+        for _, h in ipairs(TY.refs) do pcall(C.free, h) end
+        TY.refs, TY.age, TY.screen = {}, TY_TICKS, screenPath
+        for _, cls in ipairs({ "EditableText", "EditableTextBox" }) do
+            for _, w in ipairs(FindAllOf(cls) or {}) do
+                if #TY.refs >= TY_MAX then break end
+                local okP, path = pcall(C.pathOf, w)
+                if C.valid(w) and okP and type(path) == "string" and path:sub(1, 17) == "/Engine/Transient" then
+                    local okR, h = pcall(C.ref, w)
+                    if okR and h then TY.refs[#TY.refs + 1] = h end
+                end
+            end
+        end
+    end
+    for _, h in ipairs(TY.refs) do
+        local okD, w = pcall(C.deref, h)
+        if okD and w then
+            local ok, yes = pcall(C.call0, w, "HasKeyboardFocus")
+            if ok and yes == true then return true end
+        end
+    end
+    return false
+end
+T._typingCached = typingCached
+local function windowOpenNow()
+    local okZ, z = pcall(function() return ModRef:GetSharedVariable(C.LOWER .. ".ui.screenOpenZ") end)
+    return okZ and type(z) == "string" and z:find("%d") ~= nil
+end
+-- Pure: why a back press is dropped (nil: it runs). st = { screenOpen, drawn, winNow, winPrev, typNow, typPrev, settings }.
+function T._backDropWhy(st)
+    if not st.screenOpen then return "the screen is not open" end
+    if not st.drawn then return "its hint bar is not shown" end
+    if st.winNow or st.winPrev then return "a window of " .. C.NAME .. " is (or was just) open" end
+    if st.settings then return "the Settings overlay (key rebinding) is open" end
+    if st.typNow or st.typPrev then return "a text box is (or was just) typing" end
+    return nil
+end
+
 -- One loop tick (33 ms, game thread, outside any hook).
 local function gkTick()
     local el, host = keyedGame()
     local mrow, mhost = nil, nil
     if not el then mrow, mhost = markerGame() end
-    if not el and not mrow then
+    local bhost = T._gameBack and T._gameBack.any() or nil -- UI design system story 3
+    if not el and not mrow and not bhost then
         local h = GK.loop
         GK.loop, GK.last = nil, nil
         if h then pcall(CancelDelayedAction, h) end
         return
     end
-    host = host or mhost
+    host = host or mhost or bhost
+    -- UI design system story 3: what a back press needs to know about the tick before it
+    if bhost then
+        local s = G._poll(bhost)
+        GK.winPrev, GK.winNow = GK.winNow, windowOpenNow()
+        GK.typPrev = GK.typNow
+        local okT, typ = pcall(typingCached, s and C.pathOf(s) or nil)
+        GK.typNow = okT and typ == true
+    end
     if el and el.gameTabs then
         local okF, errF = pcall(gameFocusPoll, el)
         if not okF then C.warnOnce("tab focus poll", "tab bar '%s': its focus look failed: %s", el.id, firstLine(errF)) end
@@ -654,12 +711,17 @@ local function gkTick()
             local okD, errD = pcall(gt.onDrawn, drawnChain(el))
             if not okD then C.warnOnce("tab drawn", "tab bar '%s': following its panel failed: %s", el.id, firstLine(errD)) end
         end
+        if type(gt.onTick) == "function" then -- UI design system story 3: the focused row scrolled into view
+            local okT, errT = pcall(gt.onTick)
+            if not okT then C.warnOnce("tab focus scroll", "tab bar '%s': scrolling the focused row into view failed: %s", el.id, firstLine(errT)) end
+        end
     end
     local countFn = _G[COUNT_FN]
     if type(countFn) ~= "function" then return end
-    local okC, p, n, armed, _, y, x = pcall(countFn)
+    local okC, p, n, armed, _, y, x, bk = pcall(countFn)
     if not okC then C.warnOnce("tab keys count", "tab bars: %s failed: %s", COUNT_FN, firstLine(p)) return end
     p, n, y, x = tonumber(p) or 0, tonumber(n) or 0, tonumber(y) or 0, tonumber(x) or 0
+    bk = tonumber(bk) -- UI design system story 3: nil on a DLL older than the back count (Escape stays the game's)
     S.gameArmed = armed == "true"
     if not S.gameArmed then
         local now = C.micros and C.micros() or 0
@@ -681,11 +743,28 @@ local function gkTick()
         end
     end
     local last = GK.last
-    GK.last = { p = p, n = n, y = y, x = x }
+    GK.last = { p = p, n = n, y = y, x = x, bk = bk }
     if not last then return end
     local dp, dn = p - last.p, n - last.n
     local dy, dx = y - (last.y or y), x - (last.x or x) -- core story 59
+    local db = (bk and last.bk) and (bk - last.bk) or 0 -- UI design system story 3
     if not el then dp, dn = 0, 0 end -- no keyed bar: LB/RB aren't this state's
+    if db > 0 and bhost then
+        -- UI design system story 3: one back per tick (a second press in the same 33 ms is the same intent)
+        S.gameBackPresses = (S.gameBackPresses or 0) + db
+        local bar = T._gameBack.bar(bhost)
+        local okS, st = pcall(G._poll, "settings")
+        local why = T._backDropWhy({ screenOpen = G._poll(bhost) ~= nil, drawn = bar ~= nil, winNow = GK.winNow, winPrev = GK.winPrev,
+            typNow = GK.typNow, typPrev = GK.typPrev, settings = okS and st ~= nil })
+        if why then
+            S.gameBackDropped = (S.gameBackDropped or 0) + db
+            S.gameBackDropWhy = why
+        else
+            local okF, errF = pcall(T._gameBack.fire, bar)
+            if okF then S.gameBacks = (S.gameBacks or 0) + 1
+            else C.warnOnce("game back", "a game screen's back failed: %s", firstLine(errF)) end
+        end
+    end
     if dp <= 0 and dn <= 0 and dy <= 0 and dx <= 0 then return end
     local why = dropWhy(host, el)
     if why then
@@ -713,7 +792,7 @@ end
 T._gkTick = gkTick
 
 local function ensureGameKeys()
-    if GK.loop or not (keyedGame() or markerGame()) then return end
+    if GK.loop or not (keyedGame() or markerGame() or (T._gameBack and T._gameBack.any())) then return end
     if type(_G[COUNT_FN]) ~= "function" then
         C.warnOnce("tab keys native", "tab bars and row markers: %s's native part has no %s; on a game screen they take clicks only", C.NAME, COUNT_FN)
         return
@@ -738,7 +817,7 @@ local function uiDispatch()
         end
     end
     if any and not S.hooked then ensureHooks() end
-    if any or markerGame() then -- core story 59: Y on a game screen works without a tab bar
+    if any or markerGame() or (T._gameBack and T._gameBack.any()) then -- core story 59: Y on a game screen works without a tab bar; story 3: ESC / B
         local ok, err = pcall(ensureGameKeys)
         if not ok then C.warnOnce("tab keys", "tab bars: starting the game-screen keys failed: %s", firstLine(err)) end
     end

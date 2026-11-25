@@ -376,5 +376,88 @@ do
     local _ = X
 end
 
+-- UI design system story 3 (CW 1): Escape / the gamepad's B on a game screen runs its hint bar's back once per press,
+-- never while a text box types (now or on the tick before), a core window is (or was just) open, the bar isn't drawn
+-- or the screen is closed; a DLL without the back count changes nothing.
+do
+    local C = require("nucleus.ui.common")
+    local G = require("nucleus.ui.game")
+    local X = require("nucleus.ui.text")
+    C.bind{ mod = "TestMod", log = { warn = function() end, debug = function() end, info = function() end },
+        ref = function(o) return o end, deref = function(h) return h end, free = function() end, micros = function() return 10 ^ 9 end }
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    local okV, inHook, poll = C.valid, X._inHook, G._poll
+    C.valid = function(o) return type(o) == "table" and o.__alive == true end
+    X._inHook = function() return false end
+    local screenOpen, zs, drawn = true, nil, true
+    G._poll = function(host) if host == "settings" then return nil end return screenOpen and { GetFullName = function() return "CreateServer_C /Engine/Transient.CS_1" end } or nil end
+    ModRef = { GetSharedVariable = function() return zs end, SetSharedVariable = function() end }
+    -- the game's preset name box: an EditableTextBox instance; focused = typing
+    local nameBox = { __alive = true, focused = false, GetFullName = function() return "EditableTextBox /Engine/Transient.CS_1.WidgetTree.NameBox" end,
+        HasKeyboardFocus = function(self) return self.focused end }
+    local template = { __alive = true, GetFullName = function() return "EditableTextBox /Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.NameBox" end,
+        HasKeyboardFocus = function() error("never asked: a template isn't an instance") end }
+    FindAllOf = function(cls) if cls == "EditableTextBox" then return { template, nameBox } end return {} end
+    local backs = 0
+    local bar = { id = "cgs-hints", back = function() backs = backs + 1 end }
+    T._gameBack = {
+        any = function() return "createServer" end,
+        bar = function() return drawn and bar or nil end,
+        fire = function(b) b.back() return true end,
+    }
+    local counts = { back = 0 }
+    _G.Nucleus_TabKeysCount = function() return "0", "0", "true", "0", "0", "0", tostring(counts.back) end
+    T._GK.loop, T._GK.last, T._GK.pendingReset = nil, nil, nil
+    T._GK.winNow, T._GK.winPrev, T._GK.typNow, T._GK.typPrev = nil, nil, nil, nil
+    local started = 0
+    LoopInGameThreadWithDelay = function() started = started + 1 return 45 end
+    T._uiDispatch()
+    ok(started == 1, "story 3 game back: the UI poll starts the key loop for a game hint bar with back alone", started)
+    T._gkTick() -- the baseline
+    counts.back = 1; T._gkTick()
+    ok(backs == 1, "story 3 GAMEESC: one Escape (or B) runs back once", backs)
+    counts.back = 3; T._gkTick()
+    ok(backs == 2, "story 3 game back: two presses in one tick are one back", backs)
+    T._gkTick()
+    ok(backs == 2, "story 3 game back: no new press, no back")
+    -- typing: the name box holds focus on the tick before the press (Escape took it away before this tick)
+    nameBox.focused = true
+    T._gkTick()
+    nameBox.focused = false
+    counts.back = 4; T._gkTick()
+    ok(backs == 2 and T._S.gameBackDropWhy:find("typing", 1, true), "story 3 typing: Escape in the preset name box: back not called", T._S.gameBackDropWhy)
+    T._gkTick()
+    counts.back = 5; T._gkTick()
+    ok(backs == 3, "story 3 game back: after typing, the next press runs back")
+    -- a core window open (or closed by this very press)
+    zs = "101"; T._gkTick(); zs = nil
+    counts.back = 6; T._gkTick()
+    ok(backs == 3 and T._S.gameBackDropWhy:find("window", 1, true), "story 3 game back: a press that closed a core window doesn't also go back", T._S.gameBackDropWhy)
+    T._gkTick()
+    -- the bar not drawn (CONFIGURE closed), the screen closed
+    drawn = false
+    counts.back = 7; T._gkTick()
+    ok(backs == 3 and T._S.gameBackDropWhy:find("not shown", 1, true), "story 3 game back: the bar not drawn: nothing")
+    drawn = true
+    screenOpen = false
+    counts.back = 8; T._gkTick()
+    screenOpen = true
+    ok(backs == 3, "story 3 game back: the screen closed: nothing")
+    -- a DLL without the back count (six values): nothing, never an error
+    _G.Nucleus_TabKeysCount = function() return "0", "0", "true", "0", "0", "0" end
+    T._GK.last = nil
+    T._gkTick()
+    local okT = pcall(T._gkTick)
+    ok(okT and backs == 3, "story 3 game back: an older DLL (no back count): Escape stays the game's")
+    -- the pure drop rules
+    ok(T._backDropWhy({ screenOpen = true, drawn = true }) == nil, "back drop: nothing in the way: runs")
+    ok(T._backDropWhy({ screenOpen = true, drawn = true, typPrev = true }) ~= nil and T._backDropWhy({ screenOpen = true, drawn = true, winPrev = true }) ~= nil
+        and T._backDropWhy({ screenOpen = true, drawn = true, settings = true }) ~= nil, "back drop: typing before, a window before, the Settings overlay: dropped")
+    T._gameBack = nil
+    T._GK.loop, T._GK.last = nil, nil
+    for i = #C.order, 1, -1 do C.order[i] = nil end
+    C.valid, X._inHook, G._poll = okV, inHook, poll
+end
+
 print(string.format("tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

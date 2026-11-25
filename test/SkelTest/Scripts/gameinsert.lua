@@ -38,7 +38,7 @@ return function(X, GS)
             local function mk(place) return function() return U.text.create{ id = "gins", text = "x", place = place } end end
             local L65 = string.rep("a", 65)
             local ONE = "container needs exactly one of after, before, index or at"
-            local KEYS = "(valid keys: after, at, before, container, host, index)"
+            local KEYS = "(valid keys: after, at, before, container, host, index, tab)"
             local rows = {
                 { "cont-num", "container = 5", { host = HOST, container = 5, after = "Overlay_28" }, "container must be a game widget's name (a string), got 5" },
                 { "cont-empty", "container = ''", { host = HOST, container = "", after = "Overlay_28" }, "container must not be empty" },
@@ -68,7 +68,7 @@ return function(X, GS)
                 { "menu", "container on host menu", { host = "menu", container = VB, after = "Overlay_28" }, "container is not available on host 'menu' (game screens only: createServer)" },
                 { "journal", "container on host journal", { host = "journal", container = VB, after = "Overlay_28" }, "container is not available on host 'journal' (game screens only: createServer)" },
                 { "screen", "container on host screen", { host = "screen", container = VB, after = "Overlay_28" }, "container is not available on host 'screen' (game screens only: createServer)" },
-                { "key", "an unknown key with container", { host = HOST, container = VB, after = "Overlay_28", foo = 1 }, "unknown key 'foo' in an intent (valid keys: absolute, after, align, at, before, container, corner, fill, gap, host, index, inset" },
+                { "key", "an unknown key with container", { host = HOST, container = VB, after = "Overlay_28", foo = 1 }, "unknown key 'foo' in an intent (valid keys: absolute, after, align, area, at, before, container, corner, fill, gap, host, index, inset" },
                 { "nocont", "after without container", { host = HOST, after = "Overlay_28" }, "after needs container = <game widget name>" },
             }
             for _, r in ipairs(rows) do

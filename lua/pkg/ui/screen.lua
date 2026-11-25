@@ -74,6 +74,21 @@
 -- title, the body, and a row of RESET TAB (focused at the open) and CANCEL, made once and kept. RESET TAB closes it
 -- (reason "close"), then runs the bar's onReset; CANCEL closes it with no callback. Opened again while open, its texts
 -- and target change in place. open{ actions.x } raises on a window holding a tab bar with onReset (X is its key).
+--
+-- UI design system story 3 (CAP-2, feature ui.screen.title): the standard panel. open{ ..., title = <text>, eyebrow =
+-- <text> } (each a string or a table of strings by language, en required, 1 to 64 bytes; eyebrow needs title; both
+-- apply to a fresh open) makes the window a panel (WBP_<Core>Screen's SetPanelMode): the title block (the eyebrow
+-- above the title, in the theme's eyebrow and windowTitle roles) at the screen's top left outside the card
+-- (theme.panel's titleLeft, titleTop); the card centred across, its top the title block's bottom plus titleGap, its
+-- outer size size (default theme.panel's w x h), shrunk on a short screen so its bottom stays bottomMargin above the
+-- viewport's (SC._panelLayout); inside it the top bar (tabBar high, a tab bar placed { screen, area = "tabs" } centred
+-- in it, shown while one is), a rule in color.divider, the banner area ({ screen, area = "banner" }: a notice or a row
+-- at the card's inner width), the body and the key-hint footer with its rule. The body is a ScrollBox: Inner is the
+-- body's width and max(body, content hug) high, so the bar shows only when the content is taller (theme.scroll's look;
+-- no clip WARN), and focus moved by keys scrolls the focused element into view (focus.lua). A panel always shows the
+-- footer: with no hint bar of the dependent's, core's own with only B BACK at the right (close ~= false; hints.lua
+-- HI.panelDefault). BACK, Escape and the gamepad's B are one action: close with reason "close". A window without title
+-- is exactly as before (no rules, no title, no scroll).
 local BASE = (...):gsub("%.ui%.screen$", "")
 local C = require(BASE .. ".ui.common")
 local M = require(BASE .. ".ui.menu")
@@ -88,6 +103,7 @@ local G = require(BASE .. ".ui.game")
 local HI = require(BASE .. ".ui.hints") -- core story 55
 local TABS = require(BASE .. ".ui.tabs") -- core story 55
 local theme = require(BASE .. ".ui.theme")
+local D = require(BASE .. ".ui.debug") -- UI design system story 3: the audit requests, read on the window tick
 
 local SC = {}
 SC.MAX_OPEN = 8
@@ -449,6 +465,45 @@ function SC._overflowing(items, stackGap, w, h)
     return nil
 end
 
+-- UI design system story 3 (CAP-2): the standard panel's rectangles (pure, canvas units). vw, vh: the viewport; th: the
+-- window's theme; size: the card's outer size { w, h } (nil: theme.panel's w x h); hasEyebrow: whether an eyebrow sits
+-- above the title. parts (optional): { titleH = the title block's measured height (nil: estimated from the roles' sizes
+-- at PANEL_LINE units per size unit), titleW = its measured width, tabs = whether the top bar shows (default true),
+-- bannerH = the banner area's height (default 0), hintH = the footer's space (default theme.hints.height + gap) }.
+-- The title block sits at (titleLeft, titleTop); the card is centred across, its top the title block's bottom plus
+-- titleGap; on a short screen its height shrinks so its bottom stays bottomMargin above the viewport's (it never moves
+-- up over the title), across it is clamped to the viewport less window.margin each side. The body is the card's inner
+-- area under the top bar (tabBar + rule) and the banner, above the footer. Returns { title, card, body = { l, t, r, b },
+-- clamped }.
+SC.PANEL_LINE = 1.25
+function SC._panelLayout(vw, vh, th, size, hasEyebrow, parts)
+    parts = parts or {}
+    local pt, ty, wt = th.panel, th.type, th.window
+    local tl, tt = pt.titleLeft, pt.titleTop
+    local th0 = parts.titleH
+    if not th0 or th0 <= 0 then
+        th0 = ty.windowTitle.size * SC.PANEL_LINE
+        if hasEyebrow then th0 = th0 + ty.eyebrow.size * SC.PANEL_LINE + pt.eyebrowGap end
+    end
+    local title = { l = tl, t = tt, r = tl + math.max(parts.titleW or 0, 0), b = tt + th0 }
+    local sw, sh = (size and size.w) or pt.w, (size and size.h) or pt.h
+    local clamped = false
+    local maxW = vw - 2 * wt.margin
+    if maxW > 0 and sw > maxW then sw, clamped = maxW, true end
+    local top = title.b + pt.titleGap
+    local maxH = vh - top - pt.bottomMargin
+    if sh > maxH then sh, clamped = math.max(maxH, 0), true end
+    local cl = (vw - sw) / 2
+    local card = { l = cl, t = top, r = cl + sw, b = top + sh }
+    local pad = wt.padding
+    local tabs = parts.tabs ~= false
+    local hintH = parts.hintH or (th.hints.height + th.hints.gap)
+    local bt = card.t + pad + (tabs and (pt.tabBar + pt.rule) or 0) + (parts.bannerH or 0)
+    local bb = math.max(card.b - pad - hintH, bt)
+    local body = { l = card.l + pad, t = bt, r = card.r - pad, b = bb }
+    return { title = title, card = card, body = body, clamped = clamped }
+end
+
 -- The viewport in layout units (size / DPI scale), or nil.
 local function viewportOf(w)
     local ok, vs, sc = pcall(function()
@@ -469,6 +524,73 @@ local function sizeOf(w)
 end
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+
+-- UI design system story 3: whether a visible element of the window sits in its tabs or banner area.
+local function areaShown(host, area)
+    for _, el in ipairs(C.order) do
+        if not el.removed and not el.panel and el.place.host == host and el.place.area == area and el.visible then return true end
+    end
+    return false
+end
+SC._areaShown = areaShown
+
+-- UI design system story 3: a panel's card (refit's panel path; W, H: the body content's hug). The card keeps its outer
+-- size (rec.size, else theme.panel's) at SC._panelLayout's place; the body (BodyBox) is the room left under the top bar
+-- and the banner, above the footer; Inner is the body's width (less the scrollbar's while the content overflows) and
+-- max(body, content) high, so the body scrolls only when the content is taller. Never the clip WARN.
+local function refitPanel(rec, w, W, H)
+    local th = C.themeOfWindow(rec)
+    local wt = th.window
+    local vw, vh = viewportOf(w)
+    if not vw then vw, vh = 1920, 1080 end -- before the viewport is known: the design canvas (the tick fits it again)
+    local host = C.windowHost(rec.id)
+    local tabs, banner = areaShown(host, "tabs"), areaShown(host, "banner")
+    local V = C.VIS
+    -- the areas shown or collapsed first (only when that changes), so the measures below see them
+    local visKey = tostring(tabs) .. "|" .. tostring(banner)
+    if rec.areaVisKey ~= visKey then
+        local okV, errV = pcall(function()
+            C.count(); w.TabArea:SetVisibility(tabs and V.SelfHitTestInvisible or V.Collapsed)
+            C.count(); w.TabRule:SetVisibility(tabs and V.HitTestInvisible or V.Collapsed)
+            C.count(); w.BannerArea:SetVisibility(banner and V.SelfHitTestInvisible or V.Collapsed)
+        end)
+        if okV then rec.areaVisKey = visKey
+        else C.warnOnce("panel areas", "window '%s': showing its panel areas failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(errV)) end
+        pcall(function() C.count(); w:ForceLayoutPrepass() end)
+    end
+    local tw, thh = 0, 0
+    local okT, ds = pcall(function() return w.TitleBlock:GetDesiredSize() end)
+    if okT and ds then tw, thh = tonumber(ds.X) or 0, tonumber(ds.Y) or 0 end
+    local bh = 0
+    if banner then
+        local okB, bs = pcall(function() return w.BannerArea:GetDesiredSize() end)
+        bh = okB and bs and tonumber(bs.Y) or 0
+    end
+    local hintH = HI.heightOf(rec)
+    local L = SC._panelLayout(vw, vh, th, rec.size, rec.eyebrow ~= nil, { titleH = thh, titleW = tw, tabs = tabs, bannerH = bh, hintH = hintH })
+    local innerW = math.max(L.card.r - L.card.l - 2 * wt.padding, 0)
+    local bodyH = math.max(L.body.b - L.body.t, 0)
+    local overflow = H > bodyH + 0.5
+    local contentW = overflow and math.max(innerW - th.scroll.thickness - th.space.xs, 0) or innerW
+    -- content that fits: Inner a whole unit under the body (Slate rounds a fractional body to the pixel, and a body a
+    -- fraction shorter than Inner scrolled by 1 and showed its bar)
+    local ih = overflow and H or math.max(math.floor(bodyH) - 1, 0)
+    -- a short or narrow screen shrinks the card (SC._panelLayout): the panel's design, so no WARN; the body scrolls
+    rec.card ={ w = contentW, h = ih, contentW = W, contentH = H, vw = vw, vh = vh, clamped = L.clamped, fixed = true, hintH = hintH,
+        panel = true, bodyH = bodyH, innerW = innerW, overflow = overflow }
+    rec.panelRects = L
+    local key = string.format("panel|%.2f|%.2f|%.2f|%.2f|%.2f|%s|%s|%d", contentW, ih, innerW, bodyH, L.card.t, tostring(tabs), tostring(banner), hintH)
+    if key == rec.cardKey then return end
+    local ok, err = pcall(function()
+        C.count(); w.Inner:SetWidthOverride(contentW)
+        C.count(); w.Inner:SetHeightOverride(ih)
+        C.count(); w.BodyBox:SetWidthOverride(innerW)
+        C.count(); w:SetCardTop(L.card.t, bodyH)
+        C.count(); w.HintBox:SetWidthOverride(innerW)
+    end)
+    if ok then rec.cardKey = key
+    else C.warnOnce("panel size", "window '%s': sizing its panel failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
+end
 
 -- Sizes the card's inner area to the hug of the window's elements. prepass: lay the window out first (open, a change);
 -- the tick reads the sizes Slate cached. Calls Inner only when the size changed.
@@ -493,6 +615,7 @@ local function refit(rec, prepass)
     end
     local wt = C.themeOfWindow(rec).window -- UI design system story 1
     local W, H = SC._hug(items, wt.stackGap)
+    if rec.panelOn then return refitPanel(rec, w, W, H) end -- UI design system story 3: a panel scrolls, never clips
     local cw, ch, clamped = W, H, false
     local vw, vh = viewportOf(w)
     local pad, margin = wt.padding, wt.margin
@@ -563,6 +686,51 @@ local function cardSync()
         H._release(k)
     end
 end
+-- UI design system story 3: a panel's title block (eyebrow and title in their roles: font, size, colour, case, tracking,
+-- at theme.panel's titleLeft / titleTop), its top bar's height and rule, and its body's scrollbar (theme.scroll). A font
+-- not cached inside a hook: the card is styled again on the next UI tick (cardLater). Returns false when it waits.
+local function panelLook(w, rec, th)
+    local pt, ty, col = th.panel, th.type, th.color
+    local er, tr = ty.eyebrow, ty.windowTitle
+    local function font(r)
+        local f, why = A.get("font:" .. r.font)
+        if not f and why ~= "uncached" then f = A.get("font:Engine") end
+        return f, why
+    end
+    local ef, whyE = font(er)
+    local tf, whyT = font(tr)
+    if (not ef and whyE == "uncached") or (not tf and whyT == "uncached") then return false end
+    local function text(v, r)
+        if not v then return "" end
+        local s = S.pick(v)
+        if r.case == "upper" then s = s:upper() end
+        return s
+    end
+    local et, tt = text(rec.eyebrow, er), text(rec.title, tr)
+    local ec, tc = er.color, tr.color
+    local gap = rec.eyebrow and pt.eyebrowGap or 0
+    X._setter("SetTitleBlock", function()
+        C.count(); w:SetTitleBlock(et, tt, ef, er.size, ec.r, ec.g, ec.b, ec.a, tf, tr.size, tc.r, tc.g, tc.b, tc.a, pt.titleLeft, pt.titleTop, gap)
+    end)
+    pcall(function() C.count(); w.Eyebrow:SetVisibility(rec.eyebrow and C.VIS.HitTestInvisible or C.VIS.Collapsed) end)
+    -- tracking (Slate letter spacing): no setter takes it; the TextBlock's own SetFont
+    for _, p in ipairs({ { w = "Eyebrow", r = er, f = ef }, { w = "Title", r = tr, f = tf } }) do
+        if p.r.tracking ~= 0 and p.f then
+            pcall(function() C.count(); w[p.w]:SetFont({ FontObject = p.f, Size = p.r.size, TypefaceFontName = FName("Default"), LetterSpacing = p.r.tracking }) end)
+        end
+    end
+    local d = col.divider
+    X._setter("SetTabBar", function() C.count(); w:SetTabBar(pt.tabBar, d.r, d.g, d.b, d.a, pt.rule) end)
+    local s = th.scroll
+    X._setter("SetScrollLook", function()
+        local k, n, h, g, o = s.track, s.thumb, s.thumbHover, s.thumbDrag, s.outline
+        C.count(); w:SetScrollLook(k.r, k.g, k.b, k.a, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.r, g.g, g.b, g.a,
+            o.r, o.g, o.b, o.a, s.size, s.thickness, s.slotA)
+    end)
+    pcall(function() C.count(); w.Body:SetAlwaysShowScrollbar(false) end)
+    return true
+end
+
 local function styleCard(w, rec)
     local th = C.themeOfWindow(rec)
     local wt = th.window
@@ -590,6 +758,10 @@ local function styleCard(w, rec)
             end
         end
         C.count(); card:SetPadding({ Left = pad, Top = pad, Right = pad, Bottom = pad })
+        if rec.panelOn and not panelLook(w, rec, th) then -- UI design system story 3: a font missed inside a hook
+            cardLater[rec.id] = rec
+            cardSync()
+        end
     end)
     if not ok then C.warnOnce("card look", "a window's card look failed (is %s's pak current?): %s", C.NAME, firstLine(err)) end
 end
@@ -642,6 +814,7 @@ local function closeOne(rec, reason, event)
     pcall(HI.detach, rec) -- core story 55: the hint bar's widgets went with the window's
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
+    rec.areaVisKey = nil -- UI design system story 3: its panel areas too
     rec.lookId, rec.lookRowId = nil, nil -- core story 28: the focus look went with the widgets; nothing stays recorded
     if rec.returnRef then pcall(C.free, rec.returnRef) end -- core story 46: freed at every close (a hand-back took it first)
     rec.returnRef = nil
@@ -740,6 +913,10 @@ local function ensureMenu()
     end)
     -- A window widget that is gone while open (another mod removed it): lost.
     M._ticker(function()
+        if #order > 0 then -- UI design system story 3: a driver's audit request (<core>.ui.audit) for this state's windows
+            local okA, errA = pcall(D.auditPoll, "windows")
+            if not okA then C.warnOnce("audit poll", "reading the audit request failed: %s", firstLine(errA)) end
+        end
         for i = #order, 1, -1 do
             local rec = C.windows[order[i]]
             if rec then
@@ -854,7 +1031,8 @@ local function newHandle(id)
 end
 
 local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true, size = true, dismiss = true,
-    theme = true } -- UI design system story 1
+    theme = true, -- UI design system story 1
+    title = true, eyebrow = true } -- UI design system story 3: the standard panel
 local SIZE_W, SIZE_H = { 320, 3840 }, { 240, 2160 } -- core story 55: the card's outer size, canvas units
 local ACTION_KEYS = { x = true, y = true, lb = true, rb = true } -- UI-18
 
@@ -919,7 +1097,7 @@ function SC.open(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., close = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, id, over, returnTo, size, theme)", pre, C.describe(k)) end
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "screen.open")
     if opts.close ~= nil and type(opts.close) ~= "boolean" then C.fail("%s: close must be a boolean or nil, got %s", pre, C.describe(opts.close)) end
@@ -927,6 +1105,10 @@ function SC.open(opts, ...)
     local size = validSize(opts.size, pre) -- core story 55
     local dismiss = validDismiss(opts.dismiss, opts.close, pre)
     local themeName = opts.theme ~= nil and X._validTheme(opts.theme, pre) or nil -- UI design system story 1
+    -- UI design system story 3: title makes the window a standard panel; eyebrow (above the title) needs it
+    if opts.eyebrow ~= nil and opts.title == nil then C.fail("%s: eyebrow needs title (the eyebrow sits above a panel's title)", pre) end
+    local title = opts.title ~= nil and S.validateText(opts.title, pre, "title") or nil
+    local eyebrow = opts.eyebrow ~= nil and S.validateText(opts.eyebrow, pre, "eyebrow") or nil
     if actions and (actions.lb or actions.rb) then
         local bar = TABS.keyedAny(C.windowHost(id)) -- shown or hidden (a hidden one shown later would take LB/RB)
         if bar then C.fail("%s: actions.lb and actions.rb can't be used while window '%s' has a keyed tab bar '%s' (tabs.setKeys(h, false) first)", pre, id, bar.id) end
@@ -938,7 +1120,7 @@ function SC.open(opts, ...)
     local over = validOver(opts.over, pre) -- core story 46
     checkReturnTo(opts.returnTo, over, pre)
     return SC._openWindow(id, { close = opts.close, actions = actions, size = size, dismiss = dismiss, over = over, returnTo = opts.returnTo,
-        theme = themeName }, pre)
+        theme = themeName, title = title, eyebrow = eyebrow }, pre)
 end
 
 -- Core story 59: a window's record, made at its first open (or by core's own windows before it).
@@ -988,6 +1170,9 @@ function SC._openWindow(id, o, pre)
     -- UI design system story 1: its theme (nil: the default) and the player's Theme setting (CAP-8), read now: a change
     -- applies when a window next opens; an open window keeps its look
     rec.theme, rec.forcedTheme = o.theme, C.playerTheme()
+    -- UI design system story 3: a fresh open with a title is a panel (its default footer: BACK alone, when close)
+    rec.title, rec.eyebrow, rec.panelOn = o.title, o.eyebrow, false
+    pcall(HI.panelDefault, rec)
     if not o.internal then
         local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
         if not okB then C.warnOnce("back button", "window '%s': its BACK button failed: %s", id, tostring(errB):match("^[^\n]*")) end
@@ -998,6 +1183,9 @@ function SC._openWindow(id, o, pre)
     if not C.valid(w) then C.fail("%s: creating %s failed", pre, C.SCREEN_SHORT) end
     pcall(function() w:SetTag(C.LOWER .. ":" .. C.modTag .. ":#screen:" .. id) end)
     pcall(function() w:SetIsFocusable(true) end)
+    if rec.title then -- UI design system story 3: Inner into the scrolling body (an old pak: a plain window, one WARN)
+        rec.panelOn = X._setter("SetPanelMode", function() C.count(); w:SetPanelMode(true) end)
+    end
     local wth = C.themeOfWindow(rec)
     local bd = wth.backdrop
     pcall(function() w:SetBackdrop(bd.r, bd.g, bd.b, bd.a) end)
@@ -1127,7 +1315,7 @@ function SC.stats()
         returned = T.returned, -- core story 46: the last close's focus outcome
         dismissed = T.dismissed, backdropIgnored = T.backdropIgnored, -- core story 55
         card = card and { w = card.w, h = card.h, contentW = card.contentW, contentH = card.contentH, clamped = card.clamped,
-            fixed = card.fixed, hintH = card.hintH } or nil,
+            fixed = card.fixed, hintH = card.hintH, panel = card.panel, bodyH = card.bodyH, innerW = card.innerW, overflow = card.overflow } or nil,
         nav = F.stats() }
 end
 
@@ -1258,6 +1446,43 @@ function SC._confirm(spec)
 end
 TABS._confirm = function(spec) return SC._confirm(spec) end
 SC._RC = RC
+
+-- UI design system story 3: an element placed { screen, area } attaches into its panel window's TabRow ("tabs") or
+-- BannerArea ("banner") instead of the canvas (text.lua asks). A window that is no panel now (reopened without a title,
+-- or a pak without SetPanelMode): the canvas's top left, one WARN per element.
+X._areaBoxOf = function(el, w)
+    local rec = C.windows[el.place.window or ""]
+    if not (rec and rec.panelOn) then
+        C.warnOnce("area:" .. el.id, "%s '%s': window '%s' is not a panel now (opened without a title, or %s's pak is old); it sits at the canvas's top left",
+            el.kind, el.id, tostring(el.place.window), C.NAME)
+        return nil
+    end
+    local ok, box = pcall(C.prop, w, el.place.area == "tabs" and "TabRow" or "BannerArea")
+    return ok and C.valid(box) and box or nil
+end
+-- Adds w into an area box (true), or does nothing when box is the canvas (false: text.lua adds it there).
+X._areaJoin = function(el, box, w)
+    local okN, n = pcall(function() return box:GetFName():ToString() end)
+    if not okN or (n ~= "TabRow" and n ~= "BannerArea") then return false end
+    C.count(); box:AddChild(w)
+    pcall(function()
+        if n == "TabRow" then
+            C.count(); w.Slot:SetVerticalAlignment(2) -- centre
+        else
+            C.count(); w.Slot:SetHorizontalAlignment(0) -- Fill: the card's inner width
+        end
+    end)
+    return true
+end
+
+-- UI design system story 3: the open windows of this state, bottom first (the audit's request reader).
+function SC._openRecs()
+    local out = {}
+    for _, id in ipairs(order) do if C.windows[id] then out[#out + 1] = C.windows[id] end end
+    return out
+end
+SC._widgetOf = function(rec) return widgetOf(rec) end
+D._screen = SC -- the audit reaches windows through this (debug.lua can't require screen.lua: text.lua requires debug.lua)
 
 -- For unit tests only.
 function SC._order() return order end

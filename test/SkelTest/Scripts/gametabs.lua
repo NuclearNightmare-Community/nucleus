@@ -29,7 +29,7 @@ return function(X)
             local nine = {}
             for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
             case(P .. "gt-notable", "game.tabs.create(5)", f(UI.game.tabs.create, 5), E.err(GC .. "expected a table"))
-            case(P .. "gt-unknown", "game.tabs.create{ tab = 1 }", gt({ tab = 1 }), E.err(GC .. "unknown key 'tab' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs)"))
+            case(P .. "gt-unknown", "game.tabs.create{ tab = 1 }", gt({ tab = 1 }), E.err(GC .. "unknown key 'tab' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs)"))
             case(P .. "gt-onreset-num", "game.tabs.create{ onReset = 5 }", gt({ onReset = 5 }), E.err(GC .. "onReset must be a function or nil, got 5"))
             case(P .. "gt-onreset-str", "game.tabs.create{ onReset = 'x' }", gt({ onReset = "x" }), E.err(GC .. "onReset must be a function or nil, got 'x'"))
             case(P .. "gt-nine", "game.tabs.create{ 9 tabs }", gt({ tabs = nine, selected = "k1", groups = {} }), E.err(GC .. "tabs has 9 entries, 1 to 8 allowed"))

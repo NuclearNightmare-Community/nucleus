@@ -44,6 +44,16 @@
 -- (ui/tabs.lua T.count) is what is drawn: the marker rows of the screen whose dot shows and whose widget chain is drawn
 -- (a row in the collapsed stash, another tab's, isn't), plus the shown dots of the screen's game grids on drawn items
 -- (ui/game/grid.lua's marker). With 0, X opens nothing.
+--
+-- UI design system story 3 (core 61; features ui.place.tab, ui.game.tabs.othersTab): another mod's rows. An element
+-- another mod places in this container can name a tab with place.tab; its core.ui publishes the name in the shared
+-- variable <core>.ui.gametab.<its mod tag>.<its id> (text.lua X._gameTabSync), read here from the widget's tag (GT._otherTab,
+-- bounded and pattern-checked). The row shows on that tab only; a row naming no tab, or an unknown one (one WARN per
+-- mod and id), joins othersTab (create's new option, a tab id; default the first tab). Other mods' rows a switch puts
+-- aside wait in the stash like this mod's; one that joins the box after the last arrange (its own insert pass) is
+-- moved to its tab on the screen's 500 ms tick (the box's child count changed). The container's ScrollBox shows its
+-- bar only on overflow (SetAlwaysShowScrollbar(false), once per open), and the row holding keyboard focus is scrolled
+-- into view (ScrollWidgetIntoView, no animation) on the key loop's tick.
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -73,8 +83,9 @@ function GT._panelRules(s, box)
     return nil
 end
 local CREATE_KEYS = { id = true, host = true, container = true, tabs = true, groups = true, fallback = true, selected = true,
-    onSelect = true, keys = true, onReset = true } -- onReset: CGS story 23
-local KEY_LIST = "container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs"
+    onSelect = true, keys = true, onReset = true, -- onReset: CGS story 23
+    othersTab = true } -- UI design system story 3 (core 61)
+local KEY_LIST = "container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs"
 local GROUP_MAX = 64
 local NAME_MAX = 64
 
@@ -82,7 +93,9 @@ local recs = {}     -- id -> rec
 local byBox = {}    -- host .. "|" .. container -> rec
 GT.handleOf = setmetatable({}, { __mode = "k" })
 local warnedName = {} -- "host|container|name" -> true: one WARN per name per Lua state
+local warnedTab = {}  -- UI design system story 3: "mod|id" -> true: one WARN per other mod's element naming an unknown tab
 local stashSeq = 0
+local tickHosts = {} -- UI design system story 3: hosts whose 500 ms tick runs boxTick
 local S = { arranges = 0, rebuilds = 0, moved = 0, switches = 0, stashes = 0, unknown = 0, focusRescues = 0 }
 
 local function pre(fn) return C.UI .. ".game.tabs." .. fn end
@@ -195,7 +208,18 @@ end
 -- elements now (names: game widget names in box and stash; els: this mod's elements of the container, not the bar).
 -- Returns want (list of keys: "bar", "g:<name>", "e:<id>"), unknown (game names in no group or none), loose (elements
 -- in no group). Pure: the unit tests drive it.
-function GT._plan(rec, names, els, selectedId)
+-- UI design system story 3 (core 61): others (optional) are the other mods' core widgets of the box and stash, in order,
+-- each { key = "o:<n>", tab = <the tab it names, or nil>, mod, id }: each joins its named tab when that is one of
+-- rec.tabs, else rec.othersTab (an unknown name is listed in the fourth result, badTabs, for one WARN per (mod, id)),
+-- and shows at the end of that tab only. Returns want, unknown, loose, badTabs.
+function GT._resolveOther(rec, o)
+    if o.tab ~= nil then
+        for _, t in ipairs(rec.tabs) do if t.id == o.tab then return o.tab, false end end
+        return rec.othersTab, true
+    end
+    return rec.othersTab, false
+end
+function GT._plan(rec, names, els, selectedId, others)
     local known = {}
     for k, list in pairs(rec.groups) do
         for _, e in ipairs(list) do
@@ -218,7 +242,39 @@ function GT._plan(rec, names, els, selectedId)
         for _, n in ipairs(unknown) do add({ name = n }) end
         for _, el in ipairs(loose) do add({ el = el }) end
     end
-    return want, unknown, loose
+    local badTabs = {}
+    for _, o in ipairs(others or {}) do
+        local tab, bad = GT._resolveOther(rec, o)
+        if bad then badTabs[#badTabs + 1] = o end
+        if tab == selectedId then want[#want + 1] = o.key end
+    end
+    return want, unknown, loose, badTabs
+end
+
+-- UI design system story 3: one WARN per other mod's element (mod, id) naming a tab this bar doesn't have.
+function GT._warnBadTabs(rec, bad)
+    for _, o in ipairs(bad) do
+        local k = tostring(o.mod) .. "|" .. tostring(o.id)
+        if not warnedTab[k] then
+            warnedTab[k] = true
+            S.badTabs = (S.badTabs or 0) + 1
+            C.log.warn("game tabs '%s': %s's element '%s' names tab '%s', which is not one of this bar's; it shows on tab '%s'",
+                rec.id, tostring(o.mod), tostring(o.id), tostring(o.tab), rec.othersTab)
+        end
+    end
+end
+
+-- UI design system story 3 (core 61): the tab another mod's core widget names, from its tag ("<core>:<mod>:<id>") and
+-- the shared variable that mod's core.ui publishes (text.lua X._gameTabSync). Returns mod, id, tab (nil: none named).
+-- Bounded and pattern-checked: the tag is a local widget's, never another player's; a malformed one names no tab.
+local TAG_PREFIX = C.LOWER .. ":"
+function GT._otherTab(tag)
+    if type(tag) ~= "string" or #tag > 200 or tag:sub(1, #TAG_PREFIX) ~= TAG_PREFIX then return nil end
+    local mod, id = tag:sub(#TAG_PREFIX + 1):match("^([%w_.%-]+):([%w_.%-#:]+)$")
+    if not (mod and id) or #mod > 64 or #id > 64 then return nil end
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(X._gameTabKey(mod, id)) end)
+    if not (ok and type(v) == "string" and #v >= 1 and #v <= 32 and v:match("^[%w_.%-]+$")) then return mod, id, nil end
+    return mod, id, v
 end
 
 -- One WARN per unknown game child name per Lua state (host, container and name), naming it and the fallback tab.
@@ -320,7 +376,7 @@ local function arrange(rec, s, box, scrollTop)
     local inStash = children(stash)
     -- Game children (no core tag) by name; this mod's elements of the container by id; other widgets (another mod's)
     -- stay where they are and follow at the end of every tab.
-    local game, names, mine, others = {}, {}, {}, {}
+    local game, names, mine, others, stay = {}, {}, {}, {}, {}
     local barAddr = barW:GetAddress()
     local function sort(c, where)
         local a = c:GetAddress()
@@ -330,8 +386,12 @@ local function arrange(rec, s, box, scrollTop)
             local el = X._elOfTag(tag)
             if el and not el.removed and not el.panel and el.place.host == rec.host and el.place.container == rec.container then
                 mine[el.id] = { el = el, w = c, where = where }
+            elseif not el then
+                -- UI design system story 3 (core 61): another mod's widget, in the box or put aside by an earlier switch
+                local mod, oid, tab = GT._otherTab(tag)
+                others[#others + 1] = { w = c, where = where, key = "o:" .. (#others + 1), mod = mod, id = oid, tab = tab }
             elseif where == "box" then
-                others[#others + 1] = c
+                stay[#stay + 1] = c -- this mod's widget of another place: left where it is, at the end (its insert pass moves it)
             end
             return
         end
@@ -361,16 +421,20 @@ local function arrange(rec, s, box, scrollTop)
             if w then mine[el.id] = { el = el, w = w, where = "loose" } els[#els + 1] = el end
         end
     end
-    local want, unknown, loose = GT._plan(rec, names, els, rec.bar.selected)
+    local want, unknown, loose, badTabs = GT._plan(rec, names, els, rec.bar.selected, others)
     rec.extraNames, rec.extraEls = unknown, loose
     GT._warnUnknown(rec, unknown)
+    GT._warnBadTabs(rec, badTabs)
+    local byKey = {}
+    for _, o in ipairs(others) do byKey[o.key] = o end
     local ws = {}
     for _, key in ipairs(want) do
         if key == "bar" then ws[#ws + 1] = { w = barW, key = key }
         elseif key:sub(1, 2) == "g:" then ws[#ws + 1] = { w = game[key:sub(3)].w, key = key, name = key:sub(3) }
+        elseif key:sub(1, 2) == "o:" then ws[#ws + 1] = { w = byKey[key].w, key = key } -- UI design system story 3
         else local m = mine[key:sub(3)] ws[#ws + 1] = { w = m.w, key = key, el = m.el } end
     end
-    for _, c in ipairs(others) do ws[#ws + 1] = { w = c, key = "o" } end
+    for _, c in ipairs(stay) do ws[#ws + 1] = { w = c, key = "o" } end
     -- This mod's fresh widgets of the container that are in neither box and not wanted: into the stash (held there,
     -- so they live until their tab shows).
     do
@@ -450,11 +514,62 @@ local function arrange(rec, s, box, scrollTop)
     end
     if scrollTop then
         local okP, par = pcall(function() return box:GetParent() end)
-        if okP and C.valid(par) and classNameOf(par) == "ScrollBox" then pcall(function() C.count(); par:ScrollToStart() end) end
+        if okP and C.valid(par) and classNameOf(par) == "ScrollBox" then
+            pcall(function() C.count(); par:ScrollToStart() end)
+            -- UI design system story 3 (core 61): its bar only when the tab's rows overflow
+            if rec.barShownFor ~= sp then
+                local okA = pcall(function() C.count(); par:SetAlwaysShowScrollbar(false) end)
+                if okA then rec.barShownFor = sp end
+            end
+        end
     end
+    local okN, n = pcall(function() return box:GetChildrenCount() end)
+    rec.lastCount = okN and tonumber(n) or nil -- UI design system story 3: the 500 ms tick re-arranges when it changes
     return moved
 end
 GT._arrange = arrange
+
+-- UI design system story 3 (core 61): the screen's 500 ms tick: another mod's row that joined the box after the last
+-- arrange (its own insert pass) goes to its named tab now, not to the end of the tab shown.
+local function boxTick(rec, s)
+    if rec.removed or rec.screenPath ~= C.pathOf(s) then return end
+    local box = X._gameBox(rec.host, s, rec.container)
+    if not box then return end
+    local okN, n = pcall(function() return box:GetChildrenCount() end)
+    if okN and rec.lastCount and tonumber(n) ~= rec.lastCount then
+        S.lateArranges = (S.lateArranges or 0) + 1
+        arrange(rec, s, box, false)
+    end
+end
+GT._boxTick = boxTick
+
+-- UI design system story 3 (core 61): focus moved by keys (Slate's own navigation on the game screen) scrolls the row
+-- holding it into view in the container's ScrollBox (ScrollWidgetIntoView, no animation); polled on the key loop's
+-- tick (33 ms), one HasFocusedDescendants call while nothing in the box holds focus.
+local function focusScroll(rec)
+    if rec.removed then return end
+    local s = G._poll(rec.host)
+    if not s or rec.screenPath ~= C.pathOf(s) then return end
+    local box = X._gameBox(rec.host, s, rec.container)
+    if not box then return end
+    local okF, any = pcall(function() return box:HasFocusedDescendants() end)
+    if not (okF and any == true) then rec.focusAddr = nil return end
+    for _, c in ipairs(children(box)) do
+        if focusedIn(c) then
+            local a = c:GetAddress()
+            if a ~= rec.focusAddr then
+                rec.focusAddr = a
+                local okP, par = pcall(function() return box:GetParent() end)
+                if okP and C.valid(par) and classNameOf(par) == "ScrollBox" then
+                    local okS = pcall(function() C.count(); par:ScrollWidgetIntoView(c, false, 0, 0) end)
+                    if okS then S.focusScrolls = (S.focusScrolls or 0) + 1 end
+                end
+            end
+            return
+        end
+    end
+end
+GT._focusScroll = focusScroll
 
 -- text.lua's insert pass for a managed container (s, box: valid only in this call).
 local function manager(rec)
@@ -569,6 +684,12 @@ function GT.create(opts, ...)
     local okF = false
     for _, t in ipairs(tabs) do if t.id == fallback then okF = true end end
     if not okF then C.fail("%s: fallback must be one of the tab ids, got %s", p, C.describe(fallback)) end
+    -- UI design system story 3 (core 61): the tab other mods' rows join when they name none (or an unknown one)
+    local othersTab = opts.othersTab
+    if othersTab == nil then othersTab = tabs[1].id end
+    local okO = false
+    for _, t in ipairs(tabs) do if t.id == othersTab then okO = true end end
+    if not okO then C.fail("%s: othersTab must name one of its tabs, got %s", p, C.describe(othersTab)) end
     local sel = opts.selected
     if type(sel) ~= "string" then C.fail("%s: selected must be a tab id (a string), got %s", p, C.describe(sel)) end
     local st
@@ -597,6 +718,19 @@ function GT.create(opts, ...)
     local rec = existing or { id = id, host = host, container = container }
     rec.tabs, rec.groups, rec.fallback, rec.initial, rec.onSelect, rec.keys = tabs, groups, fallback, sel, opts.onSelect, keys
     rec.onReset = opts.onReset -- CGS story 23
+    rec.othersTab = othersTab -- UI design system story 3
+    rec.onTick = function() focusScroll(rec) end -- ui/tabs.lua's key loop: the focused row scrolled into view
+    if not tickHosts[host] then -- UI design system story 3: the screen's 500 ms tick (one per host and Lua state)
+        tickHosts[host] = true
+        pcall(G._ticker, host, function(s)
+            for _, r in pairs(recs) do
+                if r.host == host and not r.removed then
+                    local okT, errT = pcall(boxTick, r, s)
+                    if not okT then C.warnOnce("game tabs tick " .. r.id, "game tabs '%s': its tick failed: %s", r.id, firstLine(errT)) end
+                end
+            end
+        end)
+    end
     recs[id] = rec
     byBox[host .. "|" .. container] = rec
     X._setBoxManager(host, container, manager(rec))
@@ -681,6 +815,8 @@ local function restoreBox(rec, s, box)
     for _, c in ipairs(children(box)) do local n = nameOf(c) if n then byName[n] = c end end
     for _, c in ipairs(children(stash)) do local n = nameOf(c) if n then byName[n] = c end end
     local cur = children(box)
+    -- UI design system story 3: other mods' widgets put aside by a switch come back too (at the end, with the rest)
+    for _, c in ipairs(children(stash)) do if X._coreTagOf(c) then cur[#cur + 1] = c end end
     local picks = {}
     for _, n in ipairs(rec.orig or {}) do local c = byName[n] if c then picks[n] = X._pickersOf(c) end end
     for _, c in ipairs(cur) do pcall(function() C.count(); box:RemoveChild(c) end) end
@@ -727,5 +863,5 @@ function GT.stats()
     return out
 end
 GT._S, GT._recs = S, recs
-function GT._reset() for k in pairs(recs) do recs[k] = nil end for k in pairs(byBox) do byBox[k] = nil end for k in pairs(warnedName) do warnedName[k] = nil end end
+function GT._reset() for k in pairs(recs) do recs[k] = nil end for k in pairs(byBox) do byBox[k] = nil end for k in pairs(warnedName) do warnedName[k] = nil end for k in pairs(warnedTab) do warnedTab[k] = nil end end
 return GT

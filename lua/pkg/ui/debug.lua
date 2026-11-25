@@ -301,4 +301,414 @@ end
 
 -- For tests: the automatic check's state.
 function D._state() return { pending = pending, warnedPairs = warnedPairs, tick = dtick, ticking = ticking } end
+
+-- ---------------------------------------------------------------- UI design system story 3 (CAP-4): the UI audit
+--
+-- core.ui.debug.audit{ screen = <window> | host = "createServer", label = <^[A-Za-z0-9._-]{1,40}$> }
+--   -> { elements = n, faults = { { rule, id, detail }, ... } }
+-- Walks the window's elements (or this mod's elements on the open game screen) and logs, with the dependent's own log
+-- tag, one line per drawn element and one per fault, then a summary:
+--   AUDIT <label> el=<id> kind=<kind> role=<role> size=<n> color=#rrggbb box=l,t,r,b
+--   AUDIT <label> FAULT <rule> el=<id> detail=<detail>
+--   AUDIT <label> done elements=<n> faults=<n>
+-- (FAULT, not FAIL: a driver's own !FAIL check isn't tripped by a report.) Boxes are canvas units: <Core>_AbsTopLeft /
+-- _AbsBottomRight on core's ModActor class default object, less the window's own top left, divided by the viewport
+-- scale. A text's role comes from its style.font (X._roleOf's mapping), its size and colour from its live TextBlock (the
+-- role's when they can't be read); a control's value text is role "value", a hint's label "keyHint" and its glyphs
+-- "glyph" boxes. A text's drawn box ends at its top plus its desired height (a TextBlock in a Fill slot draws from its
+-- top). The rules (D._auditRules, pure; tolerance D.AUDIT_TOL = 2 units):
+--   R1 in one row, a value text is larger than the row's title (rowTitle)
+--   R2 a meta text isn't both smaller and dimmer (WCAG relative luminance) than the title of its row, else its panel or
+--      window (rowTitle, else windowTitle)
+--   R3 a text beside an image, icon or checkbox in a row: its drawn centre is off the nearest one's centre vertically
+--   R4 a panel's title block intersects its card
+--   R5 the widget drawing the focus or hover look (a band on a row that isn't a list row or a grip row) is wider than
+--      the focused control
+--   R6 a banner-area notice or row is narrower than the card's inner width
+--   R7 the glyphs of one hint differ in drawn height
+-- Errors (C.fail, "<core>.ui.debug.audit: "): not a table, an unknown key, not exactly one of screen and host, a bad
+-- label, a screen that isn't a window handle or isn't open, a host that isn't a game screen or isn't open.
+--
+-- Requests from a driver mod (any Lua state): the shared variable <core>.ui.audit = "<seq> <label> <mod or *>" (at most
+-- D.AUDIT_REQ_MAX bytes; seq 1 to 9 digits). Every core.ui state with an open window (screen.lua's UI tick) or a
+-- game-host element (the game screen's tick) reads it; when seq differs from the last one that state saw (its first
+-- read only records it) and the mod is its own (connect's mod or its tag) or *, it audits its open windows (each under
+-- the label; with more than one open, "<label>/<window id>") or its elements on the open game screen. A malformed value
+-- is ignored with one WARN per state. Parsed by pattern only, never used as a path.
+D.AUDIT_TOL = 2
+D.AUDIT_REQ_MAX = 80
+D.AUDIT_KEY = C.LOWER .. ".ui.audit"
+D.AUDIT_LABEL = "^[A-Za-z0-9._-]+$"
+D.AUDIT_LABEL_MAX = 40
+
+-- WCAG relative luminance of a linear colour.
+local function lum(c) return 0.2126 * (c.r or 0) + 0.7152 * (c.g or 0) + 0.0722 * (c.b or 0) end
+D._lum = lum
+local function boxH(b) return b.b - b.t end
+local function boxW(b) return b.r - b.l end
+local function midY(b) return (b.t + b.b) / 2 end
+
+-- items: { id, kind ("text" | "image" | "icon" | "checkbox" | "glyph" | "look" | "banner" | ...), role, size,
+-- color = { r, g, b }, box = { l, t, r, b }, drawn = { l, t, r, b } (a text's drawn box), row = <row id>, group =
+-- <row, panel or window id>, hint = <hint id> (a glyph), control = { l, t, r, b } (a look's focused control) }.
+-- ctx: { title = <box>, card = <box>, inner = <the card's inner width>, windowTitle = <item> }. Returns the faults
+-- { { rule, id, detail }, ... } in rule order.
+function D._auditRules(items, ctx)
+    ctx = ctx or {}
+    local tol = D.AUDIT_TOL
+    local faults = {}
+    local function fault(rule, id, fmt, ...) faults[#faults + 1] = { rule = rule, id = id, detail = string.format(fmt, ...) } end
+    local rowTitle, groupTitle = {}, {}
+    for _, it in ipairs(items) do
+        if it.kind == "text" and it.role == "rowTitle" then
+            if it.row and not rowTitle[it.row] then rowTitle[it.row] = it end
+            if it.group and not groupTitle[it.group] then groupTitle[it.group] = it end
+        end
+    end
+    -- R1
+    for _, it in ipairs(items) do
+        if it.kind == "text" and it.role == "value" and it.row and rowTitle[it.row] then
+            local t = rowTitle[it.row]
+            if (it.size or 0) > (t.size or 0) then fault("R1", it.id, "value %g > rowTitle %g", it.size, t.size) end
+        end
+    end
+    -- R2
+    for _, it in ipairs(items) do
+        if it.kind == "text" and it.role == "meta" then
+            local t = (it.row and rowTitle[it.row]) or (it.group and groupTitle[it.group]) or ctx.windowTitle
+            if t and t ~= it then
+                local smaller = (it.size or 0) < (t.size or 0)
+                local dimmer = lum(it.color or {}) < lum(t.color or {})
+                if not (smaller and dimmer) then
+                    fault("R2", it.id, "meta %g %s vs %s %g %s (needs smaller and dimmer)", it.size or 0, smaller and "smaller" or "not smaller",
+                        t.role or "title", t.size or 0, dimmer and "dimmer" or "not dimmer")
+                end
+            end
+        end
+    end
+    -- R3
+    local icons = {}
+    for _, it in ipairs(items) do
+        if it.row and (it.kind == "image" or it.kind == "icon" or it.kind == "checkbox") then
+            icons[it.row] = icons[it.row] or {}
+            table.insert(icons[it.row], it)
+        end
+    end
+    for _, it in ipairs(items) do
+        if it.kind == "text" and it.row and icons[it.row] then
+            local d = it.drawn or it.box
+            local best, bestDx = nil, math.huge
+            for _, ic in ipairs(icons[it.row]) do
+                local dx = math.min(math.abs(ic.box.l - d.r), math.abs(d.l - ic.box.r))
+                if dx < bestDx then best, bestDx = ic, dx end
+            end
+            local off = math.abs(midY(d) - midY(best.box))
+            if off > tol then fault("R3", it.id, "drawn centre %.1f off %s '%s' centre by %.1f", midY(d), best.kind, best.id, off) end
+        end
+    end
+    -- R4
+    if ctx.title and ctx.card and D.intersects(ctx.title, ctx.card) then
+        fault("R4", ctx.titleId or "#title", "title block %s intersects card %s", D.rectStr(ctx.title), D.rectStr(ctx.card))
+    end
+    -- R5
+    for _, it in ipairs(items) do
+        if it.kind == "look" and it.control and boxW(it.box) > boxW(it.control) + tol then
+            fault("R5", it.id, "look %.0f wide > control %.0f", boxW(it.box), boxW(it.control))
+        end
+    end
+    -- R6
+    if ctx.inner then
+        for _, it in ipairs(items) do
+            if it.kind == "banner" and boxW(it.box) < ctx.inner - tol then
+                fault("R6", it.id, "banner %.0f wide < card inner %.0f", boxW(it.box), ctx.inner)
+            end
+        end
+    end
+    -- R7
+    local hints, order = {}, {}
+    for _, it in ipairs(items) do
+        if it.kind == "glyph" and it.hint then
+            if not hints[it.hint] then hints[it.hint] = {} order[#order + 1] = it.hint end
+            table.insert(hints[it.hint], it)
+        end
+    end
+    for _, h in ipairs(order) do
+        local lo, hi = math.huge, -math.huge
+        for _, g in ipairs(hints[h]) do lo, hi = math.min(lo, boxH(g.box)), math.max(hi, boxH(g.box)) end
+        if hi - lo > tol then fault("R7", h, "glyph heights %.1f and %.1f", lo, hi) end
+    end
+    return faults
+end
+
+-- The request value v for a state whose mod is mine (connect's mod) and whose tag is myTag: { seq, label, mod } or nil,
+-- why (pure). nil, nil for no request (nil, "", not a string).
+function D._auditRequest(v, mine, myTag)
+    if v == nil or v == "" then return nil, nil end
+    if type(v) ~= "string" then return nil, "not a string" end
+    if #v > D.AUDIT_REQ_MAX then return nil, string.format("%d bytes, at most %d", #v, D.AUDIT_REQ_MAX) end
+    local seq, label, mod = v:match("^(%d+) ([A-Za-z0-9._%-]+) ([%w_.%-%*]+)$")
+    if not seq then return nil, "not '<seq> <label> <mod or *>'" end
+    if #seq > 9 then return nil, "seq has more than 9 digits" end
+    if #label > D.AUDIT_LABEL_MAX then return nil, "label longer than " .. D.AUDIT_LABEL_MAX end
+    if mod:find("*", 1, true) and mod ~= "*" then return nil, "mod is neither a name nor *" end
+    return { seq = seq, label = label, mod = mod, mine = mod == "*" or mod == mine or mod == myTag }
+end
+
+-- ---- the live collector (game thread)
+
+local function srgbHex(c)
+    local function ch(x)
+        x = math.max(0, math.min(1, tonumber(x) or 0))
+        local s = x <= 0.0031308 and x * 12.92 or 1.055 * x ^ (1 / 2.4) - 0.055
+        return math.floor(s * 255 + 0.5)
+    end
+    return string.format("#%02x%02x%02x", ch(c.r), ch(c.g), ch(c.b))
+end
+D._srgbHex = srgbHex
+
+-- A frame: the origin (the window's or screen's top left, absolute pixels) and the viewport scale.
+local function frameOf(cdo, root)
+    local o = absRect(cdo, root)
+    local sc = 1
+    local ok, v = pcall(function() return StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary"):GetViewportScale(root) end)
+    if ok and tonumber(v) and tonumber(v) > 0 then sc = tonumber(v) end
+    return { x = o.l, y = o.t, s = sc }
+end
+local function boxIn(cdo, fr, w)
+    local okR, r = pcall(absRect, cdo, w)
+    if not (okR and r and D.hasArea(r)) then return nil end
+    return { l = (r.l - fr.x) / fr.s, t = (r.t - fr.y) / fr.s, r = (r.r - fr.x) / fr.s, b = (r.b - fr.y) / fr.s }
+end
+local function drawnVisible(w)
+    local ok, v = pcall(function() return tonumber(w:GetVisibility()) end)
+    return ok and v ~= 1 and v ~= 2
+end
+
+-- One text item from a TextBlock tb (role name, default role table r for size and colour).
+local function textItem(cdo, fr, tb, id, roleName, r, extra)
+    if not (C.valid(tb) and drawnVisible(tb)) then return nil end
+    local okS, txt = pcall(function() return tb:GetText():ToString() end)
+    if okS and txt == "" then return nil end
+    local box = boxIn(cdo, fr, tb)
+    if not box then return nil end
+    local size = r and r.size or 0
+    local okF, fs = pcall(function() return tb.Font.Size end)
+    if okF and tonumber(fs) then size = tonumber(fs) end
+    local col = r and r.color or C.TH.WHITE
+    local okC, cc = pcall(function() local s = tb.ColorAndOpacity.SpecifiedColor return { r = s.R, g = s.G, b = s.B, a = s.A } end)
+    if okC and cc and tonumber(cc.r) then col = cc end
+    local drawn = { l = box.l, t = box.t, r = box.r, b = box.b }
+    local okD, ds = pcall(function() return tb:GetDesiredSize() end)
+    if okD and ds and tonumber(ds.Y) and tonumber(ds.Y) > 0 then drawn.b = math.min(box.t + tonumber(ds.Y), box.b) end
+    local it = { id = id, kind = "text", role = roleName, size = size, color = col, box = box, drawn = drawn }
+    for k, v in pairs(extra or {}) do it[k] = v end
+    return it
+end
+
+-- The role name of a text element (its style.font, mapped as X._roleOf maps it).
+local function roleName(el)
+    local TH = C.TH
+    local f = el.style and el.style.font or "body"
+    return TH.fontAlias[f] or f
+end
+
+-- Items of one element (and its children) on the frame fr; group: the window's (or panel's) id for R2.
+local function collectEl(cdo, fr, el, items, group, X)
+    if el.removed or not el.visible then return end
+    local w = el.ref and C.deref(el.ref)
+    if not w or not drawnVisible(w) then return end
+    local th = C.themeOf(el)
+    local row = (el.panel and el.panel.kind == "row") and el.panel.id or nil
+    local base = { row = row, group = row or group }
+    local k = el.kind
+    if k == "text" then
+        local it = textItem(cdo, fr, w.Text, el.id, roleName(el), select(1, X._roleOf(el)), base)
+        if it then items[#items + 1] = it end
+    elseif k == "image" then
+        local b = boxIn(cdo, fr, w)
+        if b then items[#items + 1] = { id = el.id, kind = "image", box = b, row = row, group = base.group } end
+    elseif k == "checkbox" or k == "button" then
+        local okI, icon = pcall(function() return w.Icon end)
+        if el.icon ~= nil or k == "checkbox" then
+            local b = okI and C.valid(icon) and drawnVisible(icon) and boxIn(cdo, fr, icon) or nil
+            if b then items[#items + 1] = { id = el.id, kind = k == "checkbox" and "checkbox" or "icon", box = b, row = row, group = base.group } end
+        end
+        if k == "button" and el.label and el.label ~= "" then
+            local okL, lb = pcall(function() return w.Label end)
+            local it = okL and textItem(cdo, fr, lb, el.id .. ".label", "button", th.type.button, base) or nil
+            if it then items[#items + 1] = it end
+        end
+    elseif k == "choice" or k == "gchoice" then
+        local okV, v = pcall(function() return w.Value end)
+        local it = okV and textItem(cdo, fr, v, el.id .. ".value", "value", th.type.value, base) or nil
+        if it then items[#items + 1] = it end
+    end
+    if el.place and el.place.area == "banner" and not el.panel then
+        local b = boxIn(cdo, fr, w)
+        if b then items[#items + 1] = { id = el.id, kind = "banner", box = b } end
+    end
+    local own = boxIn(cdo, fr, w)
+    if own and k ~= "text" and k ~= "choice" and k ~= "button" and k ~= "checkbox" and k ~= "image" then
+        items[#items + 1] = { id = el.id, kind = k, box = own, row = row, group = base.group, frame = true }
+    end
+    for _, ch in ipairs(el.children or {}) do
+        collectEl(cdo, fr, ch, items, (k == "panel") and el.id or group, X)
+    end
+end
+
+-- A hint bar's glyphs and labels (bar: hints.lua's record) on the frame.
+local function collectHints(cdo, fr, bar, items, th)
+    for _, e in ipairs(bar.built or {}) do
+        local hw = e.ref and C.deref(e.ref)
+        if hw then
+            local hid = bar.id .. ":" .. (e.back and "back" or tostring(e.item))
+            local okI, icon = pcall(function() return hw.Icon end)
+            local b = okI and C.valid(icon) and drawnVisible(icon) and boxIn(cdo, fr, icon) or nil
+            if b then items[#items + 1] = { id = hid .. "." .. tostring(e.slot), kind = "glyph", hint = hid, box = b } end
+            local okL, lb = pcall(function() return hw.Label end)
+            local it = okL and textItem(cdo, fr, lb, hid .. ".label", "keyHint", th.type.keyHint, {}) or nil
+            if it then items[#items + 1] = it end
+        end
+    end
+end
+
+local function logItems(label, items, faults)
+    for _, it in ipairs(items) do
+        local b = it.box
+        C.log.info("AUDIT %s el=%s kind=%s role=%s size=%s color=%s box=%.0f,%.0f,%.0f,%.0f", label, tostring(it.id), it.kind,
+            it.role or "-", it.size and string.format("%g", it.size) or "-", it.color and srgbHex(it.color) or "-", b.l, b.t, b.r, b.b)
+    end
+    for _, f in ipairs(faults) do C.log.info("AUDIT %s FAULT %s el=%s detail=%s", label, f.rule, tostring(f.id), f.detail) end
+    C.log.info("AUDIT %s done elements=%d faults=%d", label, #items, #faults)
+end
+
+-- Audits one open window record (screen.lua's) under label. Returns the result table.
+function D._auditWindow(rec, label)
+    local X = require(BASE .. ".ui.text")
+    local HI = require(BASE .. ".ui.hints")
+    local cdo = C.found(CDO)
+    if not cdo then error("core's ModActor is not loaded (no geometry)") end
+    local w = D._screen and D._screen._widgetOf(rec)
+    if not w then error("window '" .. rec.id .. "' has no live widget") end
+    local fr = frameOf(cdo, w)
+    local th = C.themeOfWindow(rec)
+    local host = C.windowHost(rec.id)
+    local items, ctx = {}, {}
+    for _, el in ipairs(C.order) do
+        if not el.panel and el.place.host == host then collectEl(cdo, fr, el, items, rec.id, X) end
+    end
+    local bar = HI._byWindow[rec.id]
+    if bar then collectHints(cdo, fr, bar, items, th) end
+    if rec.panelOn then
+        local okT, tb = pcall(function() return w.TitleBlock end)
+        ctx.title = okT and C.valid(tb) and drawnVisible(tb) and boxIn(cdo, fr, tb) or nil
+        ctx.titleId = "#title"
+        local okC, card = pcall(function() return w.Card end)
+        ctx.card = okC and boxIn(cdo, fr, card) or nil
+        if ctx.card then ctx.inner = (ctx.card.r - ctx.card.l) - 2 * th.window.padding end
+        for _, p in ipairs({ { "Eyebrow", "eyebrow" }, { "Title", "windowTitle" } }) do
+            local okW, t = pcall(function() return w[p[1]] end)
+            local it = okW and textItem(cdo, fr, t, "#" .. p[1]:lower(), p[2], th.type[p[2]], {}) or nil
+            if it then
+                items[#items + 1] = it
+                if p[2] == "windowTitle" then ctx.windowTitle = it end
+            end
+        end
+    end
+    -- R5: a band on a row that holds the focused control (a list row's or a grip row's band is the design's)
+    local row = rec.lookRowId and C.els[rec.lookRowId]
+    local focused = rec.lookId and C.els[rec.lookId]
+    if row and focused and row ~= focused and not (row.panel and row.panel.kind == "list") then
+        local rw, fw = row.ref and C.deref(row.ref), focused.ref and C.deref(focused.ref)
+        local rb, fb = rw and boxIn(cdo, fr, rw), fw and boxIn(cdo, fr, fw)
+        if rb and fb then items[#items + 1] = { id = row.id, kind = "look", box = rb, control = fb } end
+    end
+    local faults = D._auditRules(items, ctx)
+    logItems(label, items, faults)
+    return { elements = #items, faults = faults }
+end
+
+-- Audits this mod's elements on the open game screen host (s: the live screen) under label.
+function D._auditGame(host, s, label)
+    local X = require(BASE .. ".ui.text")
+    local HI = require(BASE .. ".ui.hints")
+    local cdo = C.found(CDO)
+    if not cdo then error("core's ModActor is not loaded (no geometry)") end
+    local fr = frameOf(cdo, s)
+    local items = {}
+    for _, el in ipairs(C.order) do
+        if not el.panel and el.place.host == host then collectEl(cdo, fr, el, items, host, X) end
+    end
+    local bar = HI._byGame[host]
+    if bar then collectHints(cdo, fr, bar, items, C.themeOfWindow(nil)) end
+    local faults = D._auditRules(items, {})
+    logItems(label, items, faults)
+    return { elements = #items, faults = faults }
+end
+
+local AUDIT_KEYS = { screen = true, host = true, label = true }
+function D.audit(opts, ...)
+    C.enter("debug.audit")
+    local pre = C.UI .. ".debug.audit"
+    if type(opts) ~= "table" then C.fail("%s: expected a table { screen = <window> | host = <game screen>, label = <label> }, got %s", pre, C.describe(opts)) end
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
+    for k in pairs(opts) do
+        if not AUDIT_KEYS[k] then C.fail("%s: unknown key %s (valid: host, label, screen)", pre, C.describe(k)) end
+    end
+    if (opts.screen == nil) == (opts.host == nil) then C.fail("%s: needs exactly one of screen (a window) or host (a game screen)", pre) end
+    local label = opts.label
+    if type(label) ~= "string" or #label < 1 or #label > D.AUDIT_LABEL_MAX or not label:match(D.AUDIT_LABEL) then
+        C.fail("%s: label must be 1 to %d of A-Z a-z 0-9 . _ -, got %s", pre, D.AUDIT_LABEL_MAX, C.describe(label))
+    end
+    if opts.screen ~= nil then
+        local rec = type(opts.screen) == "table" and C.windowOf[opts.screen] or nil
+        if not rec then C.fail("%s: screen must be a window handle (the handle that screen.open returned), got %s", pre, C.describe(opts.screen)) end
+        if not (rec.open and D._screen and D._screen._widgetOf(rec)) then C.fail("%s: window '%s' is not open", pre, rec.id) end
+        local ok, res = pcall(D._auditWindow, rec, label)
+        if not ok then C.fail("%s: auditing window '%s' failed: %s", pre, rec.id, tostring(res):match("^[^\n]*")) end
+        return res
+    end
+    local host = opts.host
+    if not C.gameScreen(host) then C.fail("%s: host must be a game screen (%s), got %s", pre, C.GAME_SCREEN_NAMES, C.describe(host)) end
+    local G = require(BASE .. ".ui.game")
+    local s = G._poll(host)
+    if not s then C.fail("%s: the %s screen is not open", pre, host) end
+    local ok, res = pcall(D._auditGame, host, s, label)
+    if not ok then C.fail("%s: auditing the %s screen failed: %s", pre, host, tostring(res):match("^[^\n]*")) end
+    return res
+end
+
+-- The request reader (screen.lua's UI tick: kind "windows"; text.lua's game screen tick: kind "game" with its host).
+local seen = {}
+function D.auditPoll(kind, host)
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(D.AUDIT_KEY) end)
+    if not ok then return end
+    local req, why = D._auditRequest(v, C.mod, C.modTag)
+    local key = kind == "game" and ("game:" .. tostring(host)) or "windows"
+    if not req then
+        if why then C.warnOnce("audit request", "the audit request %s is malformed (%s); ignored", C.describe(v), why) end
+        if seen[key] == nil then seen[key] = "" end
+        return
+    end
+    if seen[key] == nil then seen[key] = req.seq return end -- the first read only records it
+    if seen[key] == req.seq then return end
+    seen[key] = req.seq
+    if not req.mine then return end
+    if kind == "windows" then
+        local recs = D._screen and D._screen._openRecs() or {}
+        for _, rec in ipairs(recs) do
+            local label = #recs > 1 and (req.label .. "/" .. rec.id) or req.label
+            local okA, err = pcall(D._auditWindow, rec, label)
+            if not okA then C.log.warn("AUDIT %s: window '%s' could not be audited: %s", label, rec.id, tostring(err):match("^[^\n]*")) end
+        end
+    else
+        local G = require(BASE .. ".ui.game")
+        local s = G._poll(host)
+        if s then
+            local okA, err = pcall(D._auditGame, host, s, req.label)
+            if not okA then C.log.warn("AUDIT %s: the %s screen could not be audited: %s", req.label, host, tostring(err):match("^[^\n]*")) end
+        end
+    end
+end
+D._auditSeen = seen -- unit tests
 return D

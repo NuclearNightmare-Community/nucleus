@@ -3494,7 +3494,7 @@ do
     T.bad(function() SC.open{ id = "S55X", size = "big" } end, SO .. "size must be a table", "55 bad size type")
     T.bad(function() SC.open{ id = "S55X", dismiss = "x" } end, SO .. "dismiss must be 'outside' or nil, got 'x'", "55 bad dismiss")
     T.bad(function() SC.open{ id = "S55X", dismiss = "outside", close = false } end, SO .. "dismiss = 'outside' needs close = true", "55 dismiss without close")
-    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, id, over, returnTo, size, theme)", "55 unknown key lists size and dismiss")
+    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)", "55 unknown key lists size and dismiss")
     ok(#SC._order() == n0 and C.windows["S55X"] == nil, "55 bad shapes: no window opened")
 
     -- tabs: three, the middle disabled, in a window with a list row
@@ -4605,6 +4605,198 @@ do
     ok(b6.sounds and b6.sounds[1] == CLICK and b6.icon ~= nil, "story 2 the next UI tick: the button's click sound and its icon (both queued, I._laterAlso)")
     CH.remove(h6)
     SC.close(W6)
+    WBL.Create = baseCreate
+end
+
+-- ---------------------------------------------------------------- UI design system story 3 (CAP-2, CAP-3)
+-- The standard panel on the fake engine (title block, card top, body sizes and overflow, the areas, the default
+-- footer, ESC), and the component rules: the band only on list and grip rows, no strip on a layout row, the hover
+-- redirect, the text box underline, the icon-only hint's box, focus scrolled into the panel body, and bad input.
+do
+    T.restoreNightmare()
+    FO._noChip = false
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local TABS = require("nucleus.ui.tabs")
+    local HI = require("nucleus.ui.hints")
+    local NO = require("nucleus.ui.notice")
+    local TBm = require("nucleus.ui.textbox")
+    local NU = theme.themes.nucleus
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if w.__class == "WBP_NucleusScreen_C" then
+            w.panelCalls = {}
+            function w:SetPanelMode(on) self.panelMode = on; self.panelCalls[#self.panelCalls + 1] = "mode" end
+            function w:SetTitleBlock(...) self.titleBlock = { ... } end
+            function w:SetCardTop(top, h) self.cardTop = { top, h } end
+            function w:SetTabBar(...) self.tabBar = { ... } end
+            function w:ScrollIntoView(x) self.scrolled = (self.scrolled or 0) + 1; self.scrolledTo = x end
+            w.TitleBlock = T.inner(1)
+            w.TitleBlock.__alive = true
+            function w.TitleBlock:GetDesiredSize() return vec(300, 96) end
+            w.Eyebrow, w.Title = T.inner(1), T.inner(1)
+            function w.Eyebrow:SetFont(f) self.font = f end
+            function w.Title:SetFont(f) self.font = f end
+            w.TabArea, w.TabRule = T.inner(1), T.inner(1)
+            w.TabRow = newBox("HorizontalBox", w.__path .. ".WidgetTree.TabRow", true)
+            w.TabRow.__name = "TabRow"
+            w.BannerArea = newBox("VerticalBox", w.__path .. ".WidgetTree.BannerArea", false)
+            w.BannerArea.__name = "BannerArea"
+            w.BannerArea.vis = 1
+            local sv = w.BannerArea.SetVisibility
+            function w.BannerArea:SetVisibility(v) sv(self, v) end
+            w.BodyBox = T.inner(1)
+            w.Body = { SetAlwaysShowScrollbar = function(s, v) s.always = v end }
+            w.Inner.SetWidthOverride = function(s, v) s.w = v; s.calls = (s.calls or 0) + 1 end
+        end
+        return w
+    end
+    local closed = {}
+    local wt = SC.watch(function(_, info) if info.event == "closed" then closed[#closed + 1] = info.id .. ":" .. tostring(info.reason) end end)
+    T.vp = { w = 1920, h = 1080, scale = 1 }
+    -- a nucleus panel with an eyebrow
+    local W = SC.open{ id = "TV", theme = "nucleus", title = "Mods", eyebrow = "Nucleus" }
+    tick()
+    local sw = T.screenOf("TV")
+    local rec = C.windows["TV"]
+    ok(sw.panelMode == true and rec.panelOn == true, "story 3 panel: SetPanelMode(true) on a window opened with a title")
+    local tb = sw.titleBlock or {}
+    ok(tb[1] == "NUCLEUS" and tb[2] == "MODS" and tb[4] == NU.type.eyebrow.size and tb[10] == NU.type.windowTitle.size
+        and tb[15] == 72 and tb[16] == 42 and tb[17] == NU.panel.eyebrowGap, "story 3 panel: the title block in the eyebrow and windowTitle roles at 72,42 (upper case)",
+        table.concat({ tostring(tb[1]), tostring(tb[2]), tostring(tb[15]), tostring(tb[16]) }, ","))
+    ok(sw.Title.font and sw.Title.font.LetterSpacing == NU.type.windowTitle.tracking, "story 3 panel: the title's tracking through its own SetFont")
+    ok(sw.tabBar and sw.tabBar[1] == 78 and T.near(sw.tabBar[2], NU.color.divider.r) and sw.tabBar[6] == 1, "story 3 panel: the top bar 78 high, its rule 1 unit in color.divider")
+    ok(sw.cardTop and sw.cardTop[1] == 42 + 96 + 30, "story 3 panel: the card's top = the title block's bottom + 30", sw.cardTop and sw.cardTop[1])
+    local card = SC.stats().card
+    ok(card.panel and card.innerW == 1500 - 2 * NU.window.padding, "story 3 panel: the card 1500 wide (its inner width less the padding)", card.innerW)
+    local hintH = NU.hints.height + NU.hints.gap
+    ok(card.bodyH == 876 - 2 * NU.window.padding - hintH and sw.BodyBox.vis == 1, "story 3 panel: no tab bar yet: the body is the card less the padding and the footer; the top bar collapsed", card.bodyH)
+    ok(HI._byWindow["TV"] and HI._byWindow["TV"].default and HI.showsBack(rec), "story 3 panel: core's default footer with B BACK")
+    ok(C.els["#close:TV"] and C.els["#close:TV"].visible == false, "story 3 panel: no BACK button of core's own (the footer's B BACK)")
+    ok(#sw.HintRight.children == 1 and #sw.HintLeft.children == 0, "story 3 panel: the footer holds BACK alone, at the right")
+    -- overflow: 40 lines of text scroll, never clip, never the clip WARN
+    local clip0 = countLogs("reaches past the card's inner box")
+    local lines = {}
+    for i = 1, 40 do lines[i] = X.create{ id = "p3t" .. i, text = "line " .. i, place = { screen = W, corner = "top-left" } } end
+    tick()
+    card = SC.stats().card
+    ok(card.overflow == true and sw.Inner.h > card.bodyH and sw.Inner.h == card.contentH, "story 3 overflow: Inner is the content's height, taller than the body", tostring(sw.Inner.h) .. " / " .. tostring(card.bodyH))
+    ok(sw.Inner.w < card.innerW, "story 3 overflow: Inner leaves room for the scrollbar", sw.Inner.w)
+    ok(countLogs("reaches past the card's inner box") == clip0, "story 3 overflow: no clip WARN on a panel")
+    for i = 1, 40 do X.remove(lines[i]) end
+    tick()
+    card = SC.stats().card
+    ok(card.overflow == false and sw.Inner.h == math.floor(card.bodyH) - 1 and sw.Inner.w == card.innerW, "story 3 no overflow: Inner a whole unit under the body (no bar)", sw.Inner.h)
+    -- the tabs area: the bar in TabRow, the top bar shown, the body shorter by tabBar + rule
+    local bodyNoTabs = card.bodyH
+    local bar = TABS.create{ id = "p3tabs", place = { screen = W, area = "tabs" }, tabs = { { id = "a", label = "INSTALLED" }, { id = "b", label = "BROWSE" } },
+        selected = "a", onSelect = function() end, keys = false }
+    tick()
+    local bw = T.tagged("p3tabs")
+    ok(bw and bw.parent == sw.TabRow and bw.Slot.VerticalAlignment == 2, "story 3 tabs area: the bar sits in TabRow, centred")
+    ok(sw.TabArea.vis == 4 and sw.TabRule.vis == 3, "story 3 tabs area: the top bar and its rule shown")
+    ok(SC.stats().card.bodyH == bodyNoTabs - 78 - 1, "story 3 tabs area: the body under the bar and its rule", SC.stats().card.bodyH)
+    -- the banner: a notice at the card's inner width (its own width doesn't apply there)
+    local nb = NO.create{ id = "p3n", place = { screen = W, area = "banner" }, level = "warn", text = "MODS PAUSED", width = 320 }
+    tick()
+    local nw = T.tagged("p3n")
+    ok(nw and nw.parent == sw.BannerArea and nw.Slot.HorizontalAlignment == 0 and nw.Frame.wo == nil and nw.Frame.minW == 0,
+        "story 3 banner: the notice in BannerArea, filling it (no width override, no minimum)")
+    ok(sw.BannerArea.vis == 4 and SC.stats().card.bodyH < bodyNoTabs - 79, "story 3 banner: shown, the body shorter by its height")
+    ok(NO.isShown(nb) == true, "story 3 banner: isShown in its area")
+    -- the band only on list rows; no strip on a layout row
+    local lrow = RS.create{ id = "p3lr", place = { screen = W, corner = "top-left" } }
+    local b1 = B.create{ id = "p3b1", label = "CONFIGURE", place = { row = lrow }, onClick = function() end }
+    local b2 = B.create{ id = "p3b2", label = "TURN OFF", place = { row = lrow }, onClick = function() end }
+    local lst = LS.create{ id = "p3l", place = { screen = W, corner = "top-left" }, size = { 600, 200 } }
+    local listRow = RS.create{ id = "p3lsr", place = { list = lst } }
+    B.create{ id = "p3b3", label = "ONE", place = { row = listRow }, onClick = function() end }
+    tick()
+    ok(not X._rowStrip(C.els["p3lr"]) and X._rowStrip(C.els["p3lsr"]), "story 3 strip: a layout row has none, a list row keeps it")
+    ok(FO.focusOn(C.els["p3b1"]) and rec.lookRowId == nil, "story 3 band: a button in a layout row focused: no band on the row", rec.lookRowId)
+    ok(FO.focusOn(C.els["p3b3"]) and rec.lookRowId == "p3lsr", "story 3 band: a list row's control focused: its row's band")
+    -- the hover redirect: the control under the pointer, never the column
+    ok(FO._hoveredIn(FO.lines(C.windowHost("TV"), "#close:TV")[1].els) == nil, "story 3 hover: nothing hovered: none")
+    local b2w = T.tagged("p3b2")
+    b2w.Btn.IsHovered = function() return true end
+    local l = nil
+    for _, ln in ipairs(FO.lines(C.windowHost("TV"), "#close:TV")) do if ln.owner == "p3lr" then l = ln end end
+    ok(l and FO._hoveredIn(l.els) == C.els["p3b2"], "story 3 hover: the button whose Btn IsHovered")
+    FO.focusOn(C.els["p3b1"])
+    T.move()
+    T.hover(T.tagged("p3lr"))
+    ok(rec.focusId == "p3b2", "story 3 hover: a pointer into the layout row focuses TURN OFF under it, not the column's CONFIGURE", rec.focusId)
+    b2w.Btn.IsHovered = nil
+    -- focus moved by keys scrolls the element into the body's view
+    local sc0 = sw.scrolled or 0
+    local f0 = rec.focusId
+    T.key(sw, D.up, INV_ACT)
+    ok(rec.focusId ~= f0 and (sw.scrolled or 0) > sc0, "story 3 scroll: a key's focus move scrolls the panel body (ScrollIntoView)")
+    -- the text box: an underline in nucleus, never a chip; off again on unfocus
+    local tbox = TBm.create{ id = "p3tb", place = { screen = W, corner = "top-right" }, hint = "TYPE TO SEARCH" }
+    tick()
+    local tw = T.tagged("p3tb")
+    function tw:SetUnderline(r, g, b, a, h) self.under = { r, g, b, a, h } end
+    ok(FO.focusOn(C.els["p3tb"]) and tw.under and T.near(tw.under[4], NU.textbox.underline.a) and tw.under[5] == NU.textbox.underlineH
+        and C.els["p3tb"].chipOn == nil, "story 3 text box: focused, the accent underline (2 units) and no chip")
+    FO.focusOn(C.els["p3b1"])
+    ok(tw.under and tw.under[4] == 0, "story 3 text box: unfocused, the underline goes")
+    TBm.remove(tbox)
+    -- the icon-only hint: its box holds the glyph and the button's padding (Q = E)
+    local hb = HI.create{ id = "p3h", place = { screen = W }, items = { { key = "lbrb", label = "TABS" } } }
+    tick()
+    local q = T.tagged("#hint:p3h:1:1")
+    local e = T.tagged("#hint:p3h:1:2")
+    ok(q and q.Box.wo == NU.hints.glyph + 2 * NU.hints.itemPad and q.Box.ho == q.Box.wo and e and e.Box.wo == nil,
+        "story 3 hints: the icon-only Q's box is glyph + 2 x itemPad, E's (labelled) unchanged", q and q.Box.wo)
+    ok(HI._byWindow["TV"] and HI._byWindow["TV"].id == "p3h", "story 3 hints: the dependent's bar replaces core's footer")
+    HI.remove(hb)
+    ok(HI._byWindow["TV"] and HI._byWindow["TV"].default, "story 3 hints: removed, the panel's footer is core's again")
+    -- ESC / B: Back closes the panel with reason close; reopen and BACK clicks once
+    closed = {}
+    ok(T.key(sw, INV_DIR, A.back) and #closed == 1 and closed[1] == "TV:close", "story 3 ESC: Back closes the panel (reason close)", table.concat(closed, ","))
+    -- close = false: no B BACK and Escape does nothing
+    local W2 = SC.open{ id = "TV2", theme = "nucleus", title = "Mods", close = false }
+    tick()
+    local sw2 = T.screenOf("TV2")
+    closed = {}
+    ok(not HI.showsBack(C.windows["TV2"]) and #sw2.HintRight.children == 0, "story 3 close=false: the footer without BACK")
+    T.key(sw2, INV_DIR, A.back)
+    ok(#closed == 0 and SC.isOpen(W2), "story 3 close=false: Escape does nothing")
+    SC.close(W2)
+    -- a window without a title is as before
+    local W3 = SC.open{ id = "TV3" }
+    tick()
+    local sw3 = T.screenOf("TV3")
+    ok(sw3.panelMode == nil and sw3.titleBlock == nil and C.windows["TV3"].panelOn == false and not (HI._byWindow["TV3"] and HI._byWindow["TV3"].default),
+        "story 3: a window without title: no panel mode, no title block, no default footer")
+    -- bad input
+    local SO = "nucleus.ui.screen.open: "
+    T.bad(function() SC.open{ id = "TVX", title = 5 } end, SO .. "title must be a string of 1 to 64 bytes or a table of them by language, like { en = \"MODS\" }, got 5", "story 3 bad title: a number")
+    T.bad(function() SC.open{ id = "TVX", title = "" } end, SO .. "title must be a string of 1 to 64 bytes, got 0 bytes", "story 3 bad title: empty")
+    T.bad(function() SC.open{ id = "TVX", title = string.rep("a", 65) } end, SO .. "title must be a string of 1 to 64 bytes, got 65 bytes", "story 3 bad title: 65 bytes")
+    T.bad(function() SC.open{ id = "TVX", eyebrow = "X" } end, SO .. "eyebrow needs title (the eyebrow sits above a panel's title)", "story 3 bad: eyebrow without title")
+    T.bad(function() SC.open{ id = "TVX", title = { de = "X" } } end, SO .. "title needs an en string (the fallback)", "story 3 bad title: no en")
+    local PL = "nucleus.ui.place: "
+    T.bad(function() P.place(C.els["p3lr"] and C.els["p3lr"].handle or lrow, { screen = W3, area = "side" }) end, PL .. "area must be one of tabs, banner, got 'side'", "story 3 bad area: side")
+    T.bad(function() P.place(lrow, { screen = W3, area = "tabs" }) end, PL .. "area needs a panel window (window 'TV3' was opened without a title)", "story 3 bad area: not a panel")
+    T.bad(function() P.place(lrow, { screen = W3, area = "tabs", corner = "top-left" }) end, PL .. "area and corner are exclusive", "story 3 bad area: with corner")
+    T.bad(function() P.place(lrow, { area = "tabs" }) end, PL .. "area needs a panel window (place = { screen = <window>, area = 'tabs' })", "story 3 bad area: no screen")
+    T.bad(function() P.place(lrow, { screen = W3, corner = "top-left", tab = "world" }) end, PL .. "tab needs a game host (place = { host = <game screen>, container = <name>, at = 'end', tab = <tab id> })", "story 3 bad tab: no game host")
+    T.bad(function() P.place(lrow, { host = "createServer", container = "VerticalBox_0", at = "end", tab = 7 }) end, PL .. "tab must be a tab id (1 to 32 bytes of letters, digits, _ . -), got 7", "story 3 bad tab: a number")
+    T.bad(function() P.place(lrow, { host = "createServer", container = "VerticalBox_0", at = "end", tab = "" }) end, PL .. "tab must be a tab id (1 to 32 bytes of letters, digits, _ . -), got ''", "story 3 bad tab: empty")
+    T.bad(function() P.place(lrow, { host = "createServer", container = "VerticalBox_0", at = "end", tab = string.rep("t", 33) }) end,
+        PL .. "tab must be a tab id (1 to 32 bytes of letters, digits, _ . -), got '" .. string.rep("t", 32) .. "'...", "story 3 bad tab: 33 bytes")
+    SC.close(W3)
+    -- named tabs: placing with tab publishes <core>.ui.gametab.<mod>.<id>, removing clears it
+    local gt = X.create{ id = "p3gt", text = "TIME", place = { host = "createServer", container = "VerticalBox_0", at = "end", tab = "world" } }
+    ok(F.shared and F.shared[X._gameTabKey("TestMod", "p3gt")] == "world" or ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "world",
+        "story 3 named tab: published at place time")
+    X.remove(gt)
+    ok(ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "", "story 3 named tab: cleared at remove")
+    SC.unwatch(wt)
     WBL.Create = baseCreate
 end
 

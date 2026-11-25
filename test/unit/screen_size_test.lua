@@ -74,5 +74,45 @@ ok(over and over.id == "wide", "an absolute element wider than Inner is named")
 ok(SC._overflowing({}, 16, 10, 10) == nil, "no items: nothing overflows")
 local _ = W
 
+-- ---------------------------------------------------------------- UI design system story 3: the standard panel
+-- SC._panelLayout(vw, vh, theme, size, hasEyebrow, parts): the title block at (72, 42), the card centred across, its
+-- top the title block's bottom + 30, a short screen shrinking the card (bottomMargin kept), never over the title.
+for _, tn in ipairs({ "nightmare", "nucleus" }) do
+    local th = theme.themes[tn]
+    local pt = th.panel
+    ok(pt.titleLeft == 72 and pt.titleTop == 42 and pt.titleGap == 30 and pt.w == 1500 and pt.h == 876 and pt.tabBar == 78
+        and pt.rule == 1 and pt.bottomMargin == 36, tn .. ": panel tokens (DS_Panel x 1.5)")
+    for _, ey in ipairs({ true, false }) do
+        local what = tn .. (ey and " with an eyebrow" or " without")
+        -- 1920x1080 (a measured title block 96 high: the mockup's)
+        local L = SC._panelLayout(1920, 1080, th, nil, ey, { titleH = 96, titleW = 300 })
+        ok(L.title.l == 72 and L.title.t == 42 and L.title.b == 138, what .. ": title block at 72,42", L.title.b)
+        ok(L.card.t == L.title.b + 30, what .. ": card top = title bottom + 30", L.card.t)
+        ok(L.card.r - L.card.l == 1500 and L.card.b - L.card.t == 876 and math.abs((L.card.l + L.card.r) / 2 - 960) < 0.01, what .. ": card 1500x876 centred at 1920x1080",
+            string.format("%.1f,%.1f,%.1f,%.1f", L.card.l, L.card.t, L.card.r, L.card.b))
+        ok(1080 - L.card.b >= pt.bottomMargin and not L.clamped, what .. ": 36 under the card at 1080", 1080 - L.card.b)
+        ok(not (L.title.r > L.card.l and L.title.b > L.card.t), what .. ": the title block never intersects the card")
+        -- estimated title height (no measure)
+        local E = SC._panelLayout(1920, 1080, th, nil, ey, {})
+        local est = th.type.windowTitle.size * SC.PANEL_LINE + (ey and (th.type.eyebrow.size * SC.PANEL_LINE + pt.eyebrowGap) or 0)
+        ok(math.abs((E.title.b - E.title.t) - est) < 0.01 and E.card.t == E.title.b + 30, what .. ": an unmeasured title block is estimated from the roles", E.title.b)
+        -- 1280x720 at scale 1 (the VM's layout units): the card shrinks, its bottom 36 above the edge, top unchanged
+        local S = SC._panelLayout(1280, 720, th, nil, ey, { titleH = 96 })
+        ok(S.clamped and S.card.t == 168 and math.abs(S.card.b - (720 - 36)) < 0.01, what .. ": 1280x720 shrinks the card to the bottom margin", S.card.b)
+        ok(S.card.r - S.card.l == 1280 - 2 * th.window.margin, what .. ": 1280 wide: the card is the viewport less the margins", S.card.r - S.card.l)
+        ok(S.card.t >= S.title.b + 30, what .. ": 1280x720: the card never moves up over the title")
+        -- the body: under the top bar and its rule (and a banner), above the footer
+        local B = SC._panelLayout(1920, 1080, th, { w = 1500, h = 876 }, ey, { titleH = 96, tabs = true, bannerH = 40, hintH = 48 })
+        local pad = th.window.padding
+        ok(B.body.t == B.card.t + pad + pt.tabBar + pt.rule + 40 and B.body.b == B.card.b - pad - 48 and B.body.l == B.card.l + pad and B.body.r == B.card.r - pad,
+            what .. ": the body under the top bar and the banner, above the footer", string.format("%.1f..%.1f", B.body.t, B.body.b))
+        local NT = SC._panelLayout(1920, 1080, th, nil, ey, { titleH = 96, tabs = false })
+        ok(NT.body.t == NT.card.t + pad, what .. ": no tab bar: the body starts at the card's padding")
+    end
+    -- a tiny viewport never gives a negative card or body
+    local T = SC._panelLayout(400, 200, th, nil, true, { titleH = 96 })
+    ok(T.card.b >= T.card.t and T.body.b >= T.body.t, tn .. ": a tiny viewport never gives a negative card or body")
+end
+
 print(string.format("screen_size_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

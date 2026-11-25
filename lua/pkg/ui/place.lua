@@ -25,6 +25,11 @@
 -- side "right", align "center", absolute anchor "top-left", inset = gap. Elements of one mod in the same corner (of
 -- the same host and region) stack in creation order: the first sits inset from both edges, each later one gap after
 -- the previous; absolute elements and hidden ones take no space. No cross-mod stacking in v0.
+--
+-- UI design system story 3: { screen = <panel window>, area = "tabs" | "banner" } (a window opened with a title; area
+-- goes with screen only, exclusive with corner, near and absolute): the element joins the panel's top bar (centred) or
+-- banner area (the card's inner width) instead of the canvas (screen.lua X._areaBoxOf). A game container intent takes
+-- tab = <tab id> (1-32 bytes of %w_.-): the tab of the container's game tab bar the element joins (core 61).
 local BASE = (...):gsub("%.ui%.place$", "")
 local C = require(BASE .. ".ui.common")
 
@@ -101,8 +106,9 @@ local KEYS = {
 
 local ALL_KEYS = { host = true, corner = true, near = true, absolute = true, gap = true, side = true, align = true, offset = true, panel = true,
     region = true, inset = true, list = true, row = true, fill = true, screen = true,
-    container = true, after = true, before = true, index = true, at = true } -- core story 32
-local ALL_KEY_NAMES = "absolute, after, align, at, before, container, corner, fill, gap, host, index, inset, list, near, offset, panel, region, row, screen, side"
+    container = true, after = true, before = true, index = true, at = true, -- core story 32
+    area = true, tab = true } -- UI design system story 3
+local ALL_KEY_NAMES = "absolute, after, align, area, at, before, container, corner, fill, gap, host, index, inset, list, near, offset, panel, region, row, screen, side, tab"
 -- Core story 31: and the game screens (createServer).
 local HOSTS = { hud = true, journal = true, menu = true, screen = true }
 for k in pairs(C.GAME_SCREENS) do HOSTS[k] = true end
@@ -153,8 +159,8 @@ end
 -- Core story 32: a game container intent. container and anchors are widget names inside the open screen's tree (names,
 -- never paths); exactly one position; index 1-based over the game's children only (1..INDEX_MAX here; past the live
 -- container's end: the end, one WARN at attach).
-local INSERT_KEYS = { host = true, container = true, after = true, before = true, index = true, at = true }
-local INSERT_KEY_NAMES = "after, at, before, container, host, index"
+local INSERT_KEYS = { host = true, container = true, after = true, before = true, index = true, at = true, tab = true }
+local INSERT_KEY_NAMES = "after, at, before, container, host, index, tab"
 local POSITIONS = { "after", "before", "index", "at" }
 local NAME_MAX, INDEX_MAX = 64, 256
 P.INSERT_INDEX_MAX = INDEX_MAX
@@ -181,6 +187,7 @@ local function validateInsert(intent)
     if type(host) ~= "string" or not HOSTS[host] then bad("unknown host %s (valid: %s)", C.describe(host), C.HOST_NAMES) end
     if not C.gameScreen(host) then bad("container is not available on host '%s' (game screens only: %s)", host, C.GAME_SCREEN_NAMES) end
     local out = { host = host, container = widgetName(intent.container, "container") }
+    if intent.tab ~= nil then out.tab = P._validTab(intent.tab) end -- UI design system story 3 (core 61)
     if #got ~= 1 then
         bad("container needs exactly one of after, before, index or at (got %s)", #got == 0 and "none" or table.concat(got, " and "))
     end
@@ -202,7 +209,39 @@ end
 -- Whether two normalized intents put an element at the same place in the same game container (story 32).
 function P.sameInsert(a, b)
     return a.host == b.host and a.container == b.container and a.after == b.after and a.before == b.before
-        and a.index == b.index and a.at == b.at
+        and a.index == b.index and a.at == b.at and a.tab == b.tab
+end
+
+-- UI design system story 3 (CAP-2): a panel window's areas. { screen = <window>, area = "tabs" } puts an element (a tab
+-- bar) in the card's top bar, centred; "banner" (a notice or a row) under the tab divider, at the card's inner width.
+-- area goes with screen (and host = "screen") only; the window must be a panel (opened with a title).
+local AREAS = { tabs = true, banner = true }
+P.AREA_NAMES = "tabs, banner"
+local function validateArea(intent)
+    for _, k in ipairs({ "corner", "near", "absolute" }) do
+        if intent[k] ~= nil then bad("area and %s are exclusive", k) end
+    end
+    for k in pairs(intent) do
+        if k ~= "area" and k ~= "screen" and k ~= "host" then bad("%s is not allowed with area (valid keys: area, host, screen)", k) end
+    end
+    local a = intent.area
+    if type(a) ~= "string" or not AREAS[a] then bad("area must be one of %s, got %s", P.AREA_NAMES, C.describe(a)) end
+    if intent.host ~= nil and intent.host ~= "screen" then bad("area needs a panel window (place = { screen = <window>, area = '%s' }), got host %s", a, C.describe(intent.host)) end
+    if intent.screen == nil then bad("area needs a panel window (place = { screen = <window>, area = '%s' })", a) end
+    local rec = windowOf(intent.screen)
+    if not rec.title then bad("area needs a panel window (window '%s' was opened without a title)", rec.id) end
+    return { host = C.windowHost(rec.id), window = rec.id, area = a }
+end
+P._validateArea = validateArea
+
+-- UI design system story 3 (core 61): place.tab, the tab of the container's game tab bar an element joins: a tab id
+-- (1 to 32 bytes of letters, digits, _ . -; the bar's owner checks that it is one of its tabs). Raises.
+P.TAB_MAX = 32
+function P._validTab(v)
+    if type(v) ~= "string" or #v < 1 or #v > P.TAB_MAX or not v:match("^[%w_.%-]+$") then
+        bad("tab must be a tab id (1 to %d bytes of letters, digits, _ . -), got %s", P.TAB_MAX, C.describe(v))
+    end
+    return v
 end
 
 -- Validates an intent and returns a normalized copy (plain values only). Raises nucleus.ui.place: <problem>.
@@ -236,6 +275,9 @@ function P.validate(intent)
     if intent.container ~= nil or intent.after ~= nil or intent.before ~= nil or intent.index ~= nil or intent.at ~= nil then
         return validateInsert(intent)
     end
+    -- UI design system story 3: tab belongs to a game container; area to a panel window
+    if intent.tab ~= nil then bad("tab needs a game host (place = { host = <game screen>, container = <name>, at = 'end', tab = <tab id> })") end
+    if intent.area ~= nil then return validateArea(intent) end
     local kinds = {}
     if intent.corner ~= nil then kinds[#kinds + 1] = "corner" end
     if intent.near ~= nil then kinds[#kinds + 1] = "near" end

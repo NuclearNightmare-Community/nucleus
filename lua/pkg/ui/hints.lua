@@ -26,6 +26,13 @@
 -- right. On a game screen back must be a function: a click on BACK calls back(handle) (through C.callDependent; a throw
 -- logs one WARN per bar). One hint bar per game screen. The glyphs follow the last-used device as in a window: read
 -- again on the screen's 500 ms tick (and on every key and click core sees).
+--
+-- UI design system story 3: a panel window (screen.open's title) always shows the footer: without a bar of the
+-- dependent's, core's own (HI.panelDefault: no items, B BACK when the window has close = true), replaced by the
+-- dependent's hints.create and made again when that bar is removed. An icon-only hint's box includes the item padding
+-- (lbrb's Q draws as large as E); a glyph swap uses the bar's own theme. On a game screen, Escape and the gamepad's B
+-- run the bar's back once per press (tabs.lua's key loop through TABS._gameBack: the native preprocessor's back count),
+-- never while a text box types or a core window is open, and only while the bar is drawn (feature ui.hints.gameBack).
 local BASE = (...):gsub("%.ui%.hints$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -35,6 +42,7 @@ local F = require(BASE .. ".ui.focus")
 local St = require(BASE .. ".ui.strings")
 local P = require(BASE .. ".ui.place") -- core story 60: the game container intent
 local G = require(BASE .. ".ui.game")  -- core story 60: the game screen's tick
+local TABS = require(BASE .. ".ui.tabs") -- UI design system story 3: the game-screen key loop runs a bar's back
 local theme = require(BASE .. ".ui.theme")
 
 local HI = {}
@@ -140,8 +148,11 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     entry.shown = tex and name or nil
     local V = C.VIS
     if label == "" then
-        C.count(); hw.Box:SetWidthOverride(g)
-        C.count(); hw.Box:SetHeightOverride(g)
+        -- UI design system story 3 (CAP-3, MM note 8): the box holds the glyph and the button's padding (itemPad each
+        -- side), so an icon-only glyph (lbrb's Q) draws at the labelled one's size (E)
+        local b = g + 2 * ht.itemPad
+        C.count(); hw.Box:SetWidthOverride(b)
+        C.count(); hw.Box:SetHeightOverride(b)
         C.count(); hw.Label:SetVisibility(V.Collapsed)
         C.count(); hw.IconGap:SetVisibility(V.Collapsed)
     else
@@ -155,6 +166,31 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     end)
     entry.ref = C.ref(hw)
     bar.built[#bar.built + 1] = entry
+end
+
+-- UI design system story 3 (CAP-2): a panel (a window opened with a title) always shows the footer. Without a hint bar of
+-- the dependent's, core gives it its own: no items, B BACK at the right when the window has close = true (else only the
+-- rule). It is internal (no handle; never in core.ui), replaced by the dependent's hints.create on that window and made
+-- again when that bar is removed; a fresh open without a title drops it.
+function HI.panelDefault(rec)
+    local cur = byWindow[rec.id]
+    if not rec.title then
+        if cur and cur.default then HI._dropDefault(rec) end
+        return
+    end
+    if cur and not cur.default then return end
+    local back = rec.close == true
+    if cur then cur.back = back return end
+    local id = "#footer:" .. rec.id
+    local bar = { id = id, recId = rec.id, items = {}, back = back, built = {}, internal = {}, default = true }
+    bars[id], byWindow[rec.id] = bar, bar
+end
+function HI._dropDefault(rec)
+    local cur = byWindow[rec.id]
+    if not (cur and cur.default) then return end
+    freeBuilt(cur)
+    bars[cur.id] = nil
+    byWindow[rec.id] = nil
 end
 
 -- Whether the window shows the bar's B BACK (back on, and the window opened with close = true).
@@ -290,15 +326,7 @@ local function buildGame(bar, w)
         end)
     end
     bar.internal[tagId] = true
-    B._internal[tagId] = function()
-        if bar.removed then return end
-        S.backs = S.backs + 1
-        local ok, err = C.callDependent(bar.back, h)
-        if not ok then
-            S.throws = S.throws + 1
-            if not bar.warnedBack then bar.warnedBack = true C.log.warn("hint bar '%s' back: %s", bar.id, firstLine(err)) end
-        end
-    end
+    B._internal[tagId] = function() HI._gameBackFire(bar) end
     B._ensureHook()
     pcall(function() C.count(); box:SetVisibility(C.VIS.SelfHitTestInvisible) end)
     pcall(function() C.count(); w.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
@@ -306,6 +334,36 @@ local function buildGame(bar, w)
     S.builds = S.builds + 1
 end
 HI._buildGame = buildGame
+
+-- A game bar's back, once (a click on its B BACK; UI design system story 3: Escape or the gamepad's B on its screen):
+-- back(handle) through C.callDependent; a throw logs one WARN per bar and the bar keeps working.
+function HI._gameBackFire(bar)
+    if bar.removed or type(bar.back) ~= "function" then return false end
+    S.backs = S.backs + 1
+    local ok, err = C.callDependent(bar.back, bar.handle)
+    if not ok then
+        S.throws = S.throws + 1
+        if not bar.warnedBack then bar.warnedBack = true C.log.warn("hint bar '%s' back: %s", bar.id, firstLine(err)) end
+    end
+    return true
+end
+-- UI design system story 3 (CW 1): ESC and B on a game screen. tabs.lua's game-screen key loop (the native
+-- preprocessor's counts) asks for this state's game bar with back on a screen: any() -> host | nil (the loop runs while
+-- one exists); bar(host) -> the bar when its widget and every parent are drawn (CONFIGURE open), else nil; fire(bar).
+TABS._gameBack = {
+    any = function()
+        for host, bar in pairs(byGame) do if not bar.removed and type(bar.back) == "function" then return host end end
+        return nil
+    end,
+    bar = function(host)
+        local bar = byGame[host]
+        if not bar or bar.removed or type(bar.back) ~= "function" then return nil end
+        local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
+        if not (w and TABS._drawnWidget(w)) then return nil end
+        return bar
+    end,
+    fire = function(bar) return HI._gameBackFire(bar) end,
+}
 
 X.KIND.hintbar = {
     pkg = C.PANEL_PKG, short = C.PANEL_SHORT, cls = C.PANEL_CLASS,
@@ -323,7 +381,8 @@ X.KIND.hintbar = {
 local function swap(bar, device, cachedOnly)
     bar.device = device
     bar.pendingGlyph = false
-    local g = theme.hints.glyph
+    -- UI design system story 3: the bar's own theme (its window's; a game bar's the default), as build reads it
+    local g = C.themeOfWindow((not bar.game) and C.windows[bar.recId] or nil).hints.glyph
     for _, e in ipairs(bar.built) do
         local hw = e.ref and C.deref(e.ref)
         if hw then
@@ -520,7 +579,8 @@ function HI.create(opts, ...)
         C.fail("%s: back needs a window opened with close = true (window '%s' has close = false; pass back = false)", p, rec.id)
     end
     local cur = byWindow[rec.id]
-    if cur and cur.id ~= id then C.fail("%s: window '%s' already has hint bar '%s' (one per window)", p, rec.id, cur.id) end
+    if cur and cur.id ~= id and not cur.default then C.fail("%s: window '%s' already has hint bar '%s' (one per window)", p, rec.id, cur.id) end
+    if cur and cur.default then HI._dropDefault(rec) end -- UI design system story 3: the dependent's bar replaces core's footer
     local bar = bars[id]
     if bar and bar.game then C.fail("%s: id '%s' is already the hint bar of the %s screen", p, id, bar.host) end
     if bar and bar.recId ~= rec.id then C.fail("%s: id '%s' is already the hint bar of window '%s'", p, id, bar.recId) end
@@ -584,6 +644,7 @@ function HI.remove(h, ...)
             C.count(); w.HintBox:SetVisibility(C.VIS.Collapsed)
         end)
     end
+    if rec and rec.title then pcall(HI.panelDefault, rec) end -- UI design system story 3: a panel keeps a footer
     if rec and cb.changed then pcall(cb.changed, rec) end
 end
 
@@ -592,6 +653,6 @@ function HI.stats()
     for k, v in pairs(S) do out[k] = v end
     return out
 end
-HI._S, HI._bars, HI._byWindow = S, bars, byWindow
+HI._S, HI._bars, HI._byWindow, HI._byGame = S, bars, byWindow, byGame
 function HI._reset() for k in pairs(bars) do bars[k] = nil end for k in pairs(byWindow) do byWindow[k] = nil end for k in pairs(byGame) do byGame[k] = nil end end -- unit tests
 return HI

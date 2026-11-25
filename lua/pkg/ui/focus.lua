@@ -127,6 +127,15 @@
 -- * NavKey 1 (X / FaceButton_Left) with a bar with onReset and keys on shown in the window (tabs.lua T.resetBar): its
 --   reset confirm (none while no custom value shows), Handled; left to the box while a core text box types. Such a window
 --   has no actions.x (tabs.lua and screen.lua refuse the pair). LB/RB are unchanged.
+-- UI design system story 3 (CAP-3), in both themes:
+-- * Hover: a pointer moving into a row focuses the control under it (its widget's IsHovered), never the row's current
+--   column; on the row's own background, a list row's first control and a layout row nothing. In mouse mode the UI
+--   tick also follows the pointer between the controls of the focused line (a row's OnMouseEnter fires once).
+-- * The focused-row band is drawn only on a list's rows and on a grip row, never on a layout row, panel or window.
+-- * A text box in a theme whose textbox.underline shows (nucleus) shows focus as that underline on its bottom edge
+--   (WBP_<Core>Textbox SetUnderline) in both input modes, never a chip; nightmare keeps story 1's selection look.
+-- * In a panel window (screen.open's title) every focus move but a hover scrolls the element into the body's view
+--   (WBP_<Core>Screen ScrollIntoView), after a list's own scroll.
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -373,6 +382,9 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 local VALUE_KINDS = { choice = true, slider = true, textbox = true }
 local function lookOf(el, on)
     if not on then return "off" end
+    -- UI design system story 3 (CAP-3, MM note 5): a text box in a theme with a visible underline (nucleus) shows focus
+    -- as that underline on its bottom edge and never fills (no chip), in both input modes
+    if el.kind == "textbox" and C.themeOf(el).textbox.underline.a > 0 then return "underline" end
     -- UI design system story 1: no chip in a theme whose chip is alpha 0 (nightmare: the control's own focus look, the
     -- game's selection material, as the game's hover)
     if not F._noChip and mode == "keys" and CHIP_KINDS[el.kind] == true and rowOf(el) ~= nil then
@@ -498,6 +510,18 @@ local function setLook(el, on)
     -- style draws it again (SetColors / SetMaterials turn FocusLook off, so SetFocusLook below sets it afresh).
     local sel = el.chipOn == "sel" or el.chipOn == "selPending"
     if el.chipOn and look ~= (sel and "sel" or "chip") then chipOff(el, w) end
+    -- UI design system story 3: the text box's underline on (look "underline") or off (any other look)
+    if look == "underline" or el.underOn then
+        local want = look == "underline"
+        local okA, addr = pcall(function() return w:GetAddress() end)
+        addr = okA and addr or nil
+        if want ~= (el.underOn ~= nil and el.underOn == addr) then -- el.underOn: the widget that shows it (a new one doesn't)
+            local tb = C.themeOf(el).textbox
+            local c = tb.underline
+            local okU = X._setter("SetUnderline", function() C.count(); w:SetUnderline(c.r, c.g, c.b, want and c.a or 0, tb.underlineH) end)
+            el.underOn = (okU and want) and addr or nil
+        elseif not want then el.underOn = nil end
+    end
     if el.faceOn and look ~= "face" then
         local okS, errS = pcall(X.KIND[el.kind].style, el, w, false) -- it clears faceOn
         el.faceOn = nil
@@ -593,6 +617,9 @@ F._rowLook = rowLook
 -- (removed, or its widget gone) is forgotten without a call.
 local function setRow(rec, el)
     local row = rowOf(el)
+    -- UI design system story 3 (CAP-3, MM note 4): the focused-row band is drawn only on a list's rows and on a grip row
+    -- (a row focused itself), never on a layout row (a row of buttons), a panel or a window
+    if row and row ~= el and not (row.panel and row.panel.kind == "list" and not row.panel.removed) then row = nil end
     local cur = rec.lookRowId
     if cur and not (row and row.id == cur) then
         local old = C.els[cur]
@@ -679,21 +706,38 @@ function F.blur(rec)
 end
 
 -- The list a focused element sits in (a row in a list, or a list's own child) and the widget to scroll into view.
+-- UI design system story 3: and a panel window's scrolling body (WBP_<Core>Screen's ScrollIntoView) scrolls the focused
+-- element (its row in a list, or itself) into view.
+local function bodyScroll(el, item)
+    local host = C.hostOf(el)
+    if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return end
+    local rec = C.windows[host:sub(8)]
+    if not (rec and rec.open and rec.panelOn) then return end
+    local w = cb.windowWidget and cb.windowWidget(rec)
+    local iw = widgetOf(item) or widgetOf(el)
+    if not (w and iw) then return end
+    local ok = X._setter("ScrollIntoView", function() C.count(); w:ScrollIntoView(iw) end)
+    if ok then S.bodyScrolls = (S.bodyScrolls or 0) + 1 end
+end
+F._bodyScroll = bodyScroll
 local function scrollIntoView(el)
     local p = el.panel
-    if not p then return end
     local list, item = nil, el
-    if p.kind == "list" then list = p
-    elseif p.kind == "row" and p.panel and p.panel.kind == "list" then list, item = p.panel, p end
-    if not list then return end
-    local lw, iw = widgetOf(list), widgetOf(item)
-    if not (lw and iw) then return end
-    local ok, err = pcall(function()
-        local scroll = lw.Scroll
-        C.count(); scroll:ScrollWidgetIntoView(iw, false, 0, list.gapUnits or 0) -- IntoView, no animation
-    end)
-    if not ok then C.warnOnce("scroll into view", "scrolling a focused row into view failed: %s", firstLine(err)) return end
-    S.scrolls = S.scrolls + 1
+    if p and p.kind == "list" then list = p
+    elseif p and p.kind == "row" and p.panel and p.panel.kind == "list" then list, item = p.panel, p end
+    if p and p.kind == "row" and not list then item = p end
+    if list then
+        local lw, iw = widgetOf(list), widgetOf(item)
+        if lw and iw then
+            local ok, err = pcall(function()
+                local scroll = lw.Scroll
+                C.count(); scroll:ScrollWidgetIntoView(iw, false, 0, list.gapUnits or 0) -- IntoView, no animation
+            end)
+            if not ok then C.warnOnce("scroll into view", "scrolling a focused row into view failed: %s", firstLine(err))
+            else S.scrolls = S.scrolls + 1 end
+        end
+    end
+    pcall(bodyScroll, el, item)
 end
 
 local function backIdOf(rec) return "#close:" .. rec.id end
@@ -1243,6 +1287,14 @@ function F.tick(rec, w)
         end
         setLook(el, true); rec.lookId = el.id
         setRow(rec, el) -- story 28: the row's highlight back after a re-style
+        -- UI design system story 3 (CAP-3): in mouse mode a pointer resting on another control of the focused line (a
+        -- row's OnMouseEnter fires once, for the row): focus follows the control under it on this tick
+        if mode == "mouse" and not hold and not carry and not RO.dragging() then
+            local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
+            local li = F.find(lines, el)
+            local to = li and F._hoveredIn(lines[li].els) or nil
+            if to and to ~= el then focusEl(rec, to, lines, false, true) S.hoverFollows = (S.hoverFollows or 0) + 1 end
+        end
     elseif rec.lookRowId then setRow(rec, nil) end
 end
 
@@ -1566,6 +1618,19 @@ local function onNav(ctx)
 end
 F._onNav, F._navBody = onNav, navBody
 
+-- UI design system story 3: the element of els whose widget the pointer is over (UWidget:IsHovered on its target: a
+-- button's Btn, a control's own widget), or nil. Valid during the call.
+function F._hoveredIn(els)
+    for _, e in ipairs(els) do
+        local t = targetOf(e)
+        if t then
+            local ok, yes = pcall(C.call0, t, "IsHovered")
+            if ok and yes == true then return e end
+        end
+    end
+    return nil
+end
+
 -- Core story 36: the post-hook on WBP_<Core>Row's <Core>_OnHover (its OnMouseEnter). Silent (counted) for another mod's
 -- row, a stale widget, a row of a non-screen host, a closed or covered window, a row without a focusable line, an enter
 -- under a still pointer and the row already holding focus; nothing changes while focus is on a text box of the window
@@ -1606,12 +1671,16 @@ local function hoverBody(ctx)
     -- on (an ignored hover, above, changes nothing).
     acceptKey = nil
     input("mouse")
-    if cur ~= "window" and F.find(lines, cur) == li then -- the row already holds focus: the pointer owns it now
+    -- UI design system story 3 (CAP-3, MM note 4): the control under the pointer (its widget IsHovered), never the row's
+    -- column; none under it (the pointer on the row's own background): a list row's first control, a layout row nothing
+    local els = lines[li].els
+    local to = F._hoveredIn(els)
+    if cur ~= "window" and F.find(lines, cur) == li and (to == nil or to == cur) then -- the row already holds focus: the pointer owns it now
         rememberPointer()
         return ignore()
     end
-    local els = lines[li].els
-    local to = els[math.min((rec.focusPos and rec.focusPos.ci) or 1, #els)]
+    if not to and listRowOf(els[1]) then to = els[1] end
+    if not to then rememberPointer() return ignore() end
     if not focusEl(rec, to, lines, false, true) then return ignore() end -- no live target
     rec.openFresh = false
     S.hovers = S.hovers + 1

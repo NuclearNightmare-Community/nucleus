@@ -11,8 +11,10 @@
 -- any host intent (a host with a cursor: journal, menu, screen). Its children, text and buttons, go in with
 -- place = { row = <handle>, fill = 0.1..16 | nil }, at most 16: fill gives the child a Fill slot with that weight
 -- (equal weights across the rows of one list line up as columns, since every row has the list's width); no fill is
--- Auto (the child's own width). No list or row inside a row. In the game look (the default on menu and screen) a row
--- has the menu's worn-strip background.
+-- Auto (the child's own width). No list or row inside a row. In the game look (the default on menu and screen) a list's
+-- row has the menu's worn-strip background. UI design system story 3 (CAP-3): a layout row (not in a list, not
+-- game-style) has no default strip: with no explicit style.background it draws nothing behind its children, and the
+-- focused-row band is never drawn on it (focus.lua); a text in a row keeps its own height, vertically centred.
 --
 -- Core story 33 (0.15.0): a game-style row. like names one of the game's own rows on a game screen (createServer's
 -- Overlay_28, the Difficulty row); the row must sit directly on that game screen (its canvas or a game container, never

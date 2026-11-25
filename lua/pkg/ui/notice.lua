@@ -110,16 +110,20 @@ local function apply(el, w, fresh)
     local th = tt.notice
     local bg, ink, icon, empty = N._lookOf(el)
     S.applies = S.applies + 1
-    if d.width ~= (el.width or 0) then
+    -- UI design system story 3: in a panel's banner area the notice spans the card's inner width (its box slot fills;
+    -- width and the hug's minimum don't apply there)
+    local banner = not el.panel and type(el.place) == "table" and el.place.area == "banner"
+    local wkey = banner and -1 or (el.width or 0)
+    if d.width ~= wkey then
         local f = w.Frame
         C.count(); f:SetHeightOverride(th.height)
-        if el.width then
+        if el.width and not banner then
             C.count(); f:SetWidthOverride(el.width)
         else
             C.count(); f:ClearWidthOverride()
-            C.count(); f:SetMinDesiredWidth(th.minWidth)
+            C.count(); f:SetMinDesiredWidth(banner and 0 or th.minWidth)
         end
-        d.width = el.width or 0
+        d.width = wkey
     end
     local bgKey = string.format("%.4f,%.4f,%.4f,%.4f", bg.r, bg.g, bg.b, bg.a)
     if d.bg ~= bgKey then
