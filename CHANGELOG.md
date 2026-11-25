@@ -145,6 +145,8 @@ Q and E key glyphs are the same size.
 - UI design system story 4: while a window is open above a panel (another panel, or a plain dialog), the panel's
   title block is hidden, so two titles never overlap at the screen's top left; it shows again when the panel is the top
   window again. The card stays where it was. Lua only.
+- UI design system story 4: the UI audit skips a list row scrolled (wholly or partly) out of its list: Slate keeps the
+  box it last drew such a row with, and the audit judged that stale box (a false R3 on Mod Manager's list).
 - UI design system story 3 (CAP-3), in both themes: hovering a row focuses the control under the pointer (never the
   row's current column), and in mouse mode focus follows the pointer between the controls of a row; the focused-row
   band is drawn only on list rows and grip rows (never a layout row of buttons); a layout row (not in a list, not

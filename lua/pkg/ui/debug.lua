@@ -512,11 +512,24 @@ local function roleName(el)
     return TH.fontAlias[f] or f
 end
 
--- Items of one element (and its children) on the frame fr; group: the window's (or panel's) id for R2.
-local function collectEl(cdo, fr, el, items, group, X)
+-- UI design system story 4: whether box b lies wholly inside clip (a list's box), within the audit's tolerance. A list
+-- row outside its list's box is scrolled out of view, and Slate keeps the geometry it last drew it with: the audit
+-- skips it (and its children) rather than judge a stale box.
+function D._inClip(b, clip, tol)
+    tol = tol or D.AUDIT_TOL
+    return b.l >= clip.l - tol and b.t >= clip.t - tol and b.r <= clip.r + tol and b.b <= clip.b + tol
+end
+
+-- Items of one element (and its children) on the frame fr; group: the window's (or panel's) id for R2; clip: the box of
+-- the list el sits in directly (story 4: a row scrolled out of it is skipped).
+local function collectEl(cdo, fr, el, items, group, X, clip)
     if el.removed or not el.visible then return end
     local w = el.ref and C.deref(el.ref)
     if not w or not drawnVisible(w) then return end
+    if clip then
+        local ob = boxIn(cdo, fr, w)
+        if not (ob and D._inClip(ob, clip)) then return end
+    end
     local th = C.themeOf(el)
     local row = (el.panel and el.panel.kind == "row") and el.panel.id or nil
     local base = { row = row, group = row or group }
@@ -552,7 +565,7 @@ local function collectEl(cdo, fr, el, items, group, X)
         items[#items + 1] = { id = el.id, kind = k, box = own, row = row, group = base.group, frame = true }
     end
     for _, ch in ipairs(el.children or {}) do
-        collectEl(cdo, fr, ch, items, (k == "panel") and el.id or group, X)
+        collectEl(cdo, fr, ch, items, (k == "panel") and el.id or group, X, (k == "list") and own or nil)
     end
 end
 
