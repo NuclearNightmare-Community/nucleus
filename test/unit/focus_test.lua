@@ -4818,6 +4818,8 @@ do
     local gt = X.create{ id = "p3gt", text = "TIME", place = { host = "createServer", container = "VerticalBox_0", at = "end", tab = "world" } }
     ok(F.shared and F.shared[X._gameTabKey("TestMod", "p3gt")] == "world" or ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "world",
         "story 3 named tab: published at place time")
+    P.place(gt, { host = "createServer", container = "VerticalBox_0", at = "end", tab = "match" })
+    ok(ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "match", "story 3 named tab: a re-place with only another tab republishes it")
     X.remove(gt)
     ok(ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "", "story 3 named tab: cleared at remove")
     SC.unwatch(wt)
