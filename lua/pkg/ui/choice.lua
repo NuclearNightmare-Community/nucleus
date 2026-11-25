@@ -64,14 +64,16 @@ local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g
 
 -- The arrows: enabled at neither end while the choice is enabled; the on colour is the theme's text colour, the off
 -- colour its dimmed one. UI design system story 2: with the theme's choice.ends "collapse" (nightmare) an arrow at an
--- end is collapsed (WBP_<Core>Choice SetEndMode(true), read by SetArrows), as on the game's picker; a disabled choice
--- keeps both arrows shown and dimmed (SetEndMode(false) while it is disabled). el.endMode: what the widget has.
+-- end is collapsed (WBP_<Core>Choice SetEndMode(true), read by SetArrows), as on the game's picker, while it draws the
+-- game's texture arrows (el.arrowsDrawn; the glyph fallback keeps today's dimmed ends); a disabled choice keeps both
+-- arrows in place, not collapsed (SetEndMode(false) while it is disabled): texture arrows then draw nothing (their
+-- Disabled brush has no texture, as the game's), glyphs are dimmed. el.endMode: what the widget has.
 local function applyArrows(el, w)
     local prevOn = el.enabled and el.index > 1
     local nextOn = el.enabled and el.index < #el.options
     local th = X._themeOf(el)
     local on, off = th.text, th.dimmed
-    local collapse = th.choice.ends == "collapse" and el.enabled == true
+    local collapse = th.choice.ends == "collapse" and el.enabled == true and el.arrowsDrawn == "texture"
     local key = tostring(prevOn) .. tostring(nextOn) .. tostring(collapse) .. colourKey(on) .. colourKey(off)
     if key == el.arrowKey then return end
     if el.endMode ~= collapse then

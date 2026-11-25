@@ -380,7 +380,10 @@ function X._applySounds(el, w, th, later)
     end
     local p, whyP = get(th.sound.pressed)
     local h, whyH = get(th.sound.hovered)
-    if (whyP == "uncached" or whyH == "uncached") and later then X._laterAlso(el, later) return end
+    if whyP == "uncached" or whyH == "uncached" then
+        if later then X._laterAlso(el, later) end
+        return -- not set yet: the next try (later, a re-style) sets it
+    end
     X._setter("SetSounds", function() C.count(); w:SetSounds(p, h) end)
     el.soundKey = th.name -- an old pak or a sound that can't be loaded: not tried again for this widget and theme
 end

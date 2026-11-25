@@ -212,7 +212,7 @@ end
 
 local function key4(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
 
--- Draws one tab's look on its live widget (only what changed). Never loads an asset (the font from the cache).
+-- Draws one tab's look on its live widget (only what changed). Loads no asset but the click sound (outside a hook; the font from the cache).
 local function applyTab(el, it, w)
     local t = tabOf(el, it.tabId)
     if not t then return end
@@ -251,14 +251,14 @@ local function applyTab(el, it, w)
             it.fontOn = tt.name
         end
     end
-    -- UI design system story 2 (G13): the theme's click sound (WBP_<Core>Tab SetSounds). A sound not cached yet (a core button loads it) is
+    -- UI design system story 2 (G13): the theme's click sound (WBP_<Core>Tab SetSounds). A sound missed inside a hook is
     -- set by the next restyle (a hover, a selection); an old pak clicks silently (X._setter's one WARN).
     if it.soundOn ~= tt.name then
         local s = tt.sound
         local p, whyP = nil, nil
-        if s.pressed then p, whyP = A.get("snd:" .. s.pressed, true) end
+        if s.pressed then p, whyP = A.get("snd:" .. s.pressed) end
         local h, whyH = nil, nil
-        if s.hovered then h, whyH = A.get("snd:" .. s.hovered, true) end
+        if s.hovered then h, whyH = A.get("snd:" .. s.hovered) end
         if whyP ~= "uncached" and whyH ~= "uncached" then
             X._setter("SetSounds", function() C.count(); w:SetSounds(p, h) end)
             it.soundOn = tt.name -- an old pak or a sound that can't be loaded: not tried again for this tab and theme
