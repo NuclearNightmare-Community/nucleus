@@ -4432,7 +4432,7 @@ namespace
 	/**
 	 * The nineteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
 	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside; core
-	 * story 54 Snowmobile, Snowcat and FuelPump.
+	 * story 54 Snowmobile, Snowcat and FuelPump. Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
@@ -4659,8 +4659,11 @@ namespace
 		const FEdGraphPinType Actor = ObjT(AActor::StaticClass());
 		const FEdGraphPinType Vec = PinType(UEdGraphSchema_K2::PC_Struct, TBaseStructure<FVector>::Get());
 		const TArray<FMarkerKind> Kinds = {
-			// GameStartService_C; the map service hooks this class's ReceiveBeginPlay.
-			{ TEXT("Start"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_Player.S_Player"), {}, true },
+			// GameStartService_C; the map service hooks this class's ReceiveBeginPlay. Core story 56: the level's satellite lever
+			// pick rule, read by the host once per match: it keeps LeversMin..LeversMax of the Lever markers (at least 1), at
+			// least LeverGroupMin of every named Group. Off while LeversMax is 0 (every lever spawns).
+			{ TEXT("Start"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_Player.S_Player"),
+				{ { TEXT("LeversMin"), IntT(), true, 0.0, 64.0 }, { TEXT("LeversMax"), IntT(), true, 0.0, 64.0 }, { TEXT("LeverGroupMin"), IntT(), true, 0.0, 64.0 } }, true },
 			// An item lying on the floor.
 			{ TEXT("Item"), FVector(30, 30, 30), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("Item"), PinType(UEdGraphSchema_K2::PC_Byte, Items) } } },
 			// One classified intel; markers with the same AreaName make one area. TaskText: the Journal's task text.
@@ -4669,7 +4672,9 @@ namespace
 			{ TEXT("Computer"), FVector(40, 40, 30), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("LocationName"), Str }, { TEXT("Landing"), Actor }, { TEXT("ReinforcementStart"), ObjT(APlayerStart::StaticClass()) } } },
 			// A generator; Equipment lists the markers it powers.
 			{ TEXT("Generator"), FVector(150, 100, 120), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("LocationName"), Str }, { TEXT("Equipment"), ArrayOf(Actor) } } },
-			{ TEXT("Lever"), FVector(20, 20, 120), TEXT("/Engine/EditorResources/S_Trigger.S_Trigger"), {} },
+			// A satellite lever (Lever_Actor_C). Core story 56: Group names its group for the Start marker's pick rule (empty: no
+			// group, no minimum).
+			{ TEXT("Lever"), FVector(20, 20, 120), TEXT("/Engine/EditorResources/S_Trigger.S_Trigger"), { { TEXT("Group"), Str } } },
 			{ TEXT("EnemySpawner"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_Pawn.S_Pawn"), {} },
 			{ TEXT("EnemyWaypoint"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_NavP.S_NavP"), {} },
 			{ TEXT("Landing"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_TargetPoint.S_TargetPoint"), {} },

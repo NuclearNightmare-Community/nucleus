@@ -2,6 +2,17 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.44.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For map makers: the satellite levers can move between matches, as on stock maps.
+
+### Added
+
+- Core story 56: satellite lever spots picked at random. Settings appended to two marker kinds (`unreal/map-markers.layout` gains their lines; every existing line is unchanged): the Start marker's `LeversMin`, `LeversMax` and `LeverGroupMin` (integers, clamped 0..64 in the editor, default 0) and the Lever marker's `Group` (a string). The rule is off while `LeversMax` is 0: every lever spawns and the log is unchanged. With it on, once per match the host keeps k Lever markers, k = lo + pick(hi - lo + 1) - 1 with lo = max(`LeversMin`, 1, groups x `LeverGroupMin`) and hi = min(`LeversMax`, markers), at least `LeverGroupMin` from every named group (groups in name order, drawn without replacement, then the rest from every lever not yet kept), and spawns only those (`OK PICK levers kept <k> of <N> (min <a> max <b> groupMin <c>): <names>`, an `OK SKIP Lever marker=<m> group=<g> not picked` per unpicked marker). Nothing is destroyed and no RPC or replicated state is added: the game's `AllHavePoweredOn?` (`GetAllActorsOfClass`), the Journal's lever count and clients see only the spawned levers. A rule that can't be met (a value that isn't an integer 0..64, `LeversMin` > `LeversMax`, a group with fewer than `LeverGroupMin` levers, groups x `LeverGroupMin` > `LeversMax`, `LeversMin` > the markers) is one `FAIL PICK levers: <why>; kept all <N>` and every lever spawns. A bad `Group` (not printable ASCII of at most 128 characters) is one `FAIL PICK Lever marker=<m>: Group <why>; treated as no group`. A generator's `Equipment` entry naming an unpicked lever is left out with an `OK PICK` line; a generator whose `Equipment` names only unpicked levers is skipped with `OK SKIP ... Equipment only names unpicked levers` (no FAIL). New internal functions `M.planLevers` and `M.checkLeverRule` in `lua/pkg/map/setup.lua`; `M.checkEquipment` takes the unpicked set (no public API change).
+- Tests: `map_setup_test`'s story 56 block: every row of the story's matrix through `M.planLevers` with `pick` injected (rule off, no Start marker, no markers, every pick outcome of the 8-marker case with its group minimum, 500 default picks reaching k 2, 3 and 4, the group draws in name order, max above the marker count, each infeasible rule and bad value, a bad or non-string `Group`, an out-of-range pick), `checkEquipment` with unpicked levers, and the lever section in a level: only kept levers spawn, one pick per world (a doubled LoadMap, the BeginPlay deferral), a client never picks, the FAIL PICK cases spawn all, the generator's Equipment left out or skipped.
+
 ## [Unreleased] - 0.43.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

@@ -69,6 +69,13 @@
 -- Every other LoadMap clears them (the native with no arguments), so stock maps keep the game's own evac. The native's
 -- pre-callbacks then make each radio's HeliEventALL target its Landing and start the helicopter 50 m from it on the
 -- game's side, 250 m up (native/src/evac.hpp).
+-- Core story 56: satellite lever spots picked at random. The Start marker's LeversMin, LeversMax and LeverGroupMin and
+-- the Lever marker's Group: once per match the host keeps LeversMin..LeversMax of the Lever markers, at least
+-- LeverGroupMin of every named group (M.planLevers, M.pick), and spawns only those. The game's AllHavePoweredOn?
+-- (GetAllActorsOfClass) then counts only the spawned levers, on clients too (they replicate): nothing is destroyed, no
+-- RPC is added. Off while LeversMax is 0 (every lever spawns, the log unchanged). A rule that can't be met is one FAIL
+-- PICK line and every lever spawns. A generator's Equipment entry naming an unpicked lever is left out (OK line); a
+-- generator whose Equipment only names unpicked levers is skipped with an OK SKIP line.
 local BASE = (...):gsub("%.map%.setup$", "")
 local V = require(BASE .. ".version")
 local REF = require(BASE .. ".ref")
@@ -116,7 +123,8 @@ M.CORRECTIVE = "Corrective"
 M.MIN_STARTS = 20
 -- Caps on what a level may hold (every marker value is checked before use; map-setup.md "bad-input cases").
 M.LIMIT = { markers = 256, starts = 1024, equipment = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
-    insideExtent = 25000 } -- core story 52: an Inside box's half extent per axis, uu (the stock maximum is about 14,261)
+    insideExtent = 25000, -- core story 52: an Inside box's half extent per axis, uu (the stock maximum is about 14,261)
+    leverRule = 64, group = 128 } -- core story 56: the Start marker's lever rule values (0..64 each), a Lever marker's Group
 -- Core story 52: Inside boxes this close (uu) or closer are linked through NearbyInside (overlapping, touching, or a
 -- wall up to this thick between them).
 M.INSIDE_GAP = 50
@@ -271,11 +279,14 @@ function M.zoneText(summary)
 end
 -- A generator's Equipment entries { { path, kind, world } } (kind: the marker kind of the entry's class, or nil;
 -- world: whether it is in this level) against its own path and the spawned objects (marker path -> actor path).
--- Returns the actor paths, or nil and why (the first bad entry).
-function M.checkEquipment(entries, selfPath, spawned)
+-- Core story 56: unpicked (marker path -> true, optional) are the Lever markers the lever pick left out this match: such
+-- an entry is checked like the others, then left out and listed in dropped ({ { index, path } }).
+-- Returns the actor paths, nil and dropped; or nil and why (the first bad entry); or, when every entry was left out, nil,
+-- "Equipment only names unpicked levers", dropped, true (the generator is skipped without a failure).
+function M.checkEquipment(entries, selfPath, spawned, unpicked)
     if #entries == 0 then return nil, "Equipment is empty" end
     if #entries > M.LIMIT.equipment then return nil, string.format("Equipment has %d entries, cap %d", #entries, M.LIMIT.equipment) end
-    local out, seen = {}, {}
+    local out, seen, dropped = {}, {}, {}
     for i, e in ipairs(entries) do
         if not e.path then return nil, string.format("Equipment[%d] is empty or not a live actor", i) end
         if e.path == selfPath then return nil, string.format("Equipment[%d] names the generator itself", i) end
@@ -283,11 +294,15 @@ function M.checkEquipment(entries, selfPath, spawned)
         if not e.world then return nil, string.format("Equipment[%d] (%s) is not in this level", i, quote(e.path)) end
         if seen[e.path] then return nil, string.format("Equipment[%d] (%s) is listed twice", i, quote(e.path)) end
         seen[e.path] = true
-        local a = spawned[e.path]
-        if not a then return nil, string.format("Equipment[%d] (%s marker %s) has no spawned object", i, e.kind, quote(e.path)) end
-        out[#out + 1] = a
+        if unpicked and unpicked[e.path] then dropped[#dropped + 1] = { index = i, path = e.path }
+        else
+            local a = spawned[e.path]
+            if not a then return nil, string.format("Equipment[%d] (%s marker %s) has no spawned object", i, e.kind, quote(e.path)) end
+            out[#out + 1] = a
+        end
     end
-    return out
+    if #out == 0 then return nil, "Equipment only names unpicked levers", dropped, true end
+    return out, nil, dropped
 end
 -- An intel task's text: the marker's TaskText, or when empty "Recover the classified material: " + the id split at
 -- lower->upper case ("DemoIntelNorth" -> "... Demo Intel North"), as the demo loader derives it.
@@ -456,6 +471,88 @@ function M.insideLinks(boxes, gap)
         end
     end
     return out
+end
+
+-- ---------------------------------------------------------------- core story 56: the satellite lever pick (pure)
+-- The Start marker's rule { min, max, groupMin } (LeversMin, LeversMax, LeverGroupMin): each an integer 0..LIMIT.leverRule.
+-- Returns { min, max, groupMin } as integers, or nil and why (naming the setting).
+local RULE_FIELDS = { { "min", "LeversMin" }, { "max", "LeversMax" }, { "groupMin", "LeverGroupMin" } }
+function M.checkLeverRule(rule)
+    local out = {}
+    for _, f in ipairs(RULE_FIELDS) do
+        local v = type(rule) == "table" and rule[f[1]] or nil
+        local i = type(v) == "number" and math.tointeger(v) or nil
+        if not i or i < 0 or i > M.LIMIT.leverRule then
+            return nil, string.format("%s %s isn't an integer 0..%d", f[2], quote(v == nil and "unreadable" or numText(v)), M.LIMIT.leverRule)
+        end
+        out[f[1]] = i
+    end
+    return out
+end
+-- Which Lever markers the host keeps this match. levers: { { path, name, group } } (group: the marker's Group, "" for
+-- none); rule: the Start marker's { min, max, groupMin }, nil when there is no Start marker; pick(n) -> 1..n (default
+-- M.pick; an answer out of range counts as 1). The rule is off (every lever kept, no summary) without a rule, while
+-- max is 0, or with no Lever markers. Otherwise, with N levers and G named groups: lo = max(min, 1, G * groupMin),
+-- hi = min(max, N), k = lo + pick(hi - lo + 1) - 1; each group (in name order) first gets groupMin of its levers drawn
+-- without replacement, then the rest of k is drawn from every lever not yet kept. A Group that fails M.checkText
+-- (LIMIT.group) counts as no group and is listed in summary.badGroups. A rule that can't be met keeps every lever and
+-- returns the problem: a bad value, min > max, a group with fewer than groupMin levers, G * groupMin > max, min > N.
+-- Returns keep (path -> true), summary { n, k, min, max, groupMin, kept = { names }, unpicked = { { path, name,
+-- group } }, badGroups = { { name, why } } } | nil, problem | nil. kept and unpicked are in name order.
+function M.planLevers(levers, rule, pick)
+    pick = pick or M.pick
+    local list = {}
+    for _, l in ipairs(levers) do list[#list + 1] = l end
+    table.sort(list, byName)
+    local all = {}
+    for _, l in ipairs(list) do all[l.path] = true end
+    if rule == nil or rule.max == 0 or #list == 0 then return all, nil, nil end
+    local n = #list
+    local summary = { n = n, kept = {}, unpicked = {}, badGroups = {} }
+    local r, why = M.checkLeverRule(rule)
+    if not r then return all, summary, why end
+    summary.min, summary.max, summary.groupMin = r.min, r.max, r.groupMin
+    local groups, names, groupOf = {}, {}, {}
+    for _, l in ipairs(list) do
+        local g = l.group
+        local okG, whyG = M.checkText(g, M.LIMIT.group, true)
+        if not okG then summary.badGroups[#summary.badGroups + 1] = { name = l.name, why = whyG } g = "" end
+        groupOf[l.path] = g
+        if g ~= "" then
+            if not groups[g] then groups[g] = {} names[#names + 1] = g end
+            table.insert(groups[g], l)
+        end
+    end
+    table.sort(names)
+    if r.min > r.max then return all, summary, string.format("LeversMin %d > LeversMax %d", r.min, r.max) end
+    for _, g in ipairs(names) do
+        if #groups[g] < r.groupMin then return all, summary, string.format('group "%s" has %d of LeverGroupMin %d', g, #groups[g], r.groupMin) end
+    end
+    if #names * r.groupMin > r.max then return all, summary, string.format("%d groups x LeverGroupMin %d > LeversMax %d", #names, r.groupMin, r.max) end
+    if r.min > n then return all, summary, string.format("LeversMin %d > %d Lever markers", r.min, n) end
+    local lo, hi = math.max(r.min, 1, #names * r.groupMin), math.min(r.max, n)
+    if lo > hi then return all, summary, string.format("at least %d levers needed, at most %d possible", lo, hi) end -- not reached after the checks above
+    local function draw(m)
+        local i = pick(m)
+        if math.type(i) ~= "integer" or i < 1 or i > m then i = 1 end
+        return i
+    end
+    local k = lo + draw(hi - lo + 1) - 1
+    local keep, count = {}, 0
+    for _, g in ipairs(names) do
+        local pool = {}
+        for _, l in ipairs(groups[g]) do pool[#pool + 1] = l end
+        for _ = 1, r.groupMin do keep[table.remove(pool, draw(#pool)).path] = true count = count + 1 end
+    end
+    local pool = {}
+    for _, l in ipairs(list) do if not keep[l.path] then pool[#pool + 1] = l end end
+    while count < k do keep[table.remove(pool, draw(#pool)).path] = true count = count + 1 end
+    summary.k = k
+    for _, l in ipairs(list) do
+        if keep[l.path] then summary.kept[#summary.kept + 1] = l.name
+        else summary.unpicked[#summary.unpicked + 1] = { path = l.path, name = l.name, group = groupOf[l.path] } end
+    end
+    return keep, summary, nil
 end
 
 -- Yaw difference in degrees, normalized to [-180, 180).
@@ -958,9 +1055,38 @@ SECTIONS[#SECTIONS + 1] = { "computer", { "radio" }, function(world, cls)
     end
 end }
 
+-- Core story 56: this match's lever pick, once per world (host only: only the host's sections run), cached in W.levers
+-- as { keep = marker path -> true, unpicked = marker path -> true }. The rule is read from the world's one Start marker
+-- (none: off). Logs one OK PICK line and an OK SKIP line per unpicked marker, or one FAIL PICK line when the rule can't be
+-- met (every lever kept), and a FAIL PICK line per bad Group. Never touches a lever: unpicked ones are just not spawned.
+local function leverPick(ms)
+    if W.levers then return W.levers end
+    local sm = W.startMarker and StaticFindObject(W.startMarker)
+    local rule
+    if alive(sm) then
+        rule = { min = try(function() return sm.LeversMin end), max = try(function() return sm.LeversMax end), groupMin = try(function() return sm.LeverGroupMin end) }
+    end
+    local levers = {}
+    for _, m in ipairs(ms) do levers[#levers + 1] = { path = pathOf(m), name = fname(m), group = setting(m, "Group") } end
+    local keep, sum, problem = M.planLevers(levers, rule)
+    for _, b in ipairs(sum and sum.badGroups or {}) do fail("PICK Lever marker=%s: Group %s; treated as no group", b.name, b.why) end
+    if problem then fail("PICK levers: %s; kept all %d", problem, #levers)
+    elseif sum then
+        log.info("OK PICK levers kept %d of %d (min %d max %d groupMin %d): %s", sum.k, sum.n, sum.min, sum.max, sum.groupMin, table.concat(sum.kept, ", "))
+        for _, u in ipairs(sum.unpicked) do log.info("OK SKIP Lever marker=%s group=%s not picked", u.name, u.group ~= "" and u.group or "(none)") end
+    end
+    local unpicked = {}
+    for _, l in ipairs(levers) do if not keep[l.path] then unpicked[l.path] = true end end
+    W.levers = { keep = keep, unpicked = unpicked }
+    return W.levers
+end
+
 SECTIONS[#SECTIONS + 1] = { "lever", { "lever" }, function(world, cls)
-    for _, m in ipairs(markersOf("Lever", W.world)) do
-        local lever, at, r = spawnAt(world, cls.lever, m, "Lever_Actor_C")
+    local ms = markersOf("Lever", W.world)
+    local plan = leverPick(ms)
+    for _, m in ipairs(ms) do
+        local lever, at, r
+        if plan.keep[pathOf(m)] then lever, at, r = spawnAt(world, cls.lever, m, "Lever_Actor_C") end
         if lever then
             -- A runtime-spawned lever must replicate, or MultiInteract can't name it to clients.
             local rep = try(function() return lever.bReplicates end)
@@ -1212,8 +1338,15 @@ SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, p
         if p.entries then
             local name = setting(gm, "LocationName")
             local okN, whyN = M.checkText(name, M.LIMIT.location, true)
-            local eq, why = M.checkEquipment(p.entries, pathOf(gm), W.spawned)
+            -- Core story 56: Equipment entries naming a Lever marker the pick left out are dropped (an OK line each).
+            local eq, why, dropped, skip = M.checkEquipment(p.entries, pathOf(gm), W.spawned, W.levers and W.levers.unpicked)
+            if okN and (eq or skip) then
+                for _, d in ipairs(dropped or {}) do
+                    log.info("OK PICK BP_GeneratorGameplayNew_C marker=%s: Equipment[%d] (Lever marker %s) left out, not picked", fname(gm), d.index, quote(d.path:match("[%.:]([^%.:]+)$") or d.path))
+                end
+            end
             if not okN then fail("WIRE BP_GeneratorGameplayNew_C marker=%s: LocationName %s; skipped", fname(gm), whyN)
+            elseif skip then log.info("OK SKIP BP_GeneratorGameplayNew_C marker=%s: %s", fname(gm), why)
             elseif not eq then fail("WIRE BP_GeneratorGameplayNew_C marker=%s: %s; skipped", fname(gm), why)
             else
                 local objs = {}

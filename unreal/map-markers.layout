@@ -32,6 +32,9 @@ BP_Marker_Start member 9 Preview_S2 ObjectProperty</Script/Engine.StaticMeshComp
 BP_Marker_Start member 10 Preview_S1 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Start member 11 Preview_S0 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Start member 12 DefaultSceneRoot ObjectProperty</Script/Engine.SceneComponent> edit=0 transient=0 default="None"
+BP_Marker_Start member 13 LeversMin IntProperty edit=1 transient=0 ClampMin=0.0 ClampMax=64.0 default="0"
+BP_Marker_Start member 14 LeversMax IntProperty edit=1 transient=0 ClampMin=0.0 ClampMax=64.0 default="0"
+BP_Marker_Start member 15 LeverGroupMin IntProperty edit=1 transient=0 ClampMin=0.0 ClampMax=64.0 default="0"
 BP_Marker_Start function ExecuteUbergraph_<Self>
 BP_Marker_Start function ReceiveBeginPlay
 BP_Marker_Item parent /Script/Engine.Actor
@@ -168,6 +171,7 @@ BP_Marker_Lever member 8 Preview_S2 ObjectProperty</Script/Engine.StaticMeshComp
 BP_Marker_Lever member 9 Preview_S1 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Lever member 10 Preview_S0 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Lever member 11 DefaultSceneRoot ObjectProperty</Script/Engine.SceneComponent> edit=0 transient=0 default="None"
+BP_Marker_Lever member 12 Group StrProperty edit=1 transient=0 default=""
 BP_Marker_EnemySpawner parent /Script/Engine.Actor
 BP_Marker_EnemySpawner component 0 DefaultSceneRoot SceneComponent parent=None editoronly=0
 BP_Marker_EnemySpawner component 1 Preview_S0 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
