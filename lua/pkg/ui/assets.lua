@@ -33,6 +33,10 @@ for key, asset in pairs(theme.icons) do
     SPEC["tex:" .. key] = { pkg = C.ICON_DIR .. "/" .. asset, name = asset, lazy = true, what = C.NAME .. "'s icon " .. key,
         after = "images and icons that use it show nothing (is " .. C.NAME .. "'s pak current?)" }
 end
+-- CGS story 23 (core 0.41.0): the marker dot (Icons/T_Dot, CoreGen's row dot) on a game grid's items, loaded only once
+-- a grid with marker exists.
+SPEC["mark:dot"] = { pkg = C.ICON_DIR .. "/T_Dot", name = "T_Dot", lazy = true, what = C.NAME .. "'s marker dot T_Dot",
+    after = "game grid dots show nothing (is " .. C.NAME .. "'s pak current?)" }
 -- Core story 55: the key-hint glyphs (core's pak, Glyphs/T_<name>), preloaded once a hint bar used them.
 for _, name in ipairs(theme.glyphNames) do
     SPEC["glyph:" .. name] = { pkg = C.GLYPH_DIR .. "/T_" .. name, name = "T_" .. name, lazy = true, what = C.NAME .. "'s glyph " .. name,

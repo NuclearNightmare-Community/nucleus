@@ -1336,7 +1336,8 @@ foreach ($p in 'menu1', 'match1') {
     # container-class case needs the create-server screen's class, loaded with the title menu (menu1 only).
     foreach ($id in 'notable', 'unknown', 'nine', 'dup', 'entry', 'groupkey', 'twice', 'host', 'fallback', 'onselect', 'none-made',
                     'select-forged', 'selected-nil', 'setbadge-forged', 'setkeys-forged', 'remove-forged', 'remove-two',
-                    'hints-back', 'hints-noback', 'hints-at', 'hints-host', 'hints-key', 'hints-none-made', 'tip-nostatus', 'tip-status-num', 'has') {
+                    'hints-back', 'hints-noback', 'hints-at', 'hints-host', 'hints-key', 'hints-none-made', 'tip-nostatus', 'tip-status-num', 'has',
+                    'onreset-num', 'onreset-str', 'has-reset') { # onreset-*, has-reset: CGS story 23 (core 0.41.0)
         $badInput += "\[$T\] OK CASE $p\.gt-$id "
     }
 }
@@ -1345,7 +1346,10 @@ $badInput += "\[$T\] OK CASE menu1\.gt-container "
 # GG.cases); the container-class case needs the create-server screen's class (menu1 only).
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'notable', 'unknown', 'rows0', 'rows9', 'rowsfrac', 'gapneg', 'gapbig', 'host', 'name', 'id', 'other-id', 'replace',
-                    'none-made', 'remove-forged', 'remove-nil', 'remove-two', 'has') {
+                    'none-made', 'remove-forged', 'remove-nil', 'remove-two', 'has',
+                    # CGS story 23 (core 0.41.0): marker, setMarker, marker
+                    'marker-str', 'marker-num', 'sm-pos0', 'sm-pos65', 'sm-posfrac', 'sm-on', 'sm-argc', 'sm-nomarker', 'mk-nomarker', 'mk-pos',
+                    'mk-removed', 'sm-removed', 'sm-forged', 'mk-nil', 'sm-good', 'has-marker') {
         $badInput += "\[$T\] OK CASE $p\.gg-$id "
     }
 }

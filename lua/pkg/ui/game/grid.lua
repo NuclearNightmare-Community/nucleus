@@ -1,7 +1,9 @@
 -- Custom Game Settings story 22 (feature ui.game.grid): a game screen's HorizontalBox laid out as rows. Exposed as
 -- core.ui.game.grid:
---   create{ id, host, container, rows, gap } -> handle
+--   create{ id, host, container, rows, gap, marker } -> handle
 --   remove(handle)              every game child back in the box in the game's order, with its slot values
+--   setMarker(handle, pos, on)  CGS story 23 (core 0.41.0, feature ui.game.grid.marker): item pos's dot shown or not
+--   marker(handle, pos) -> bool
 --
 -- host is a game screen ("createServer"); container names a HorizontalBox of it (by widget name; another class raises
 -- when the screen's class is loaded, else it is checked at the open, one WARN); rows is an integer 1 to 8; gap 0 to 32
@@ -30,14 +32,33 @@
 --
 -- It works under core.ui.game.tabs: a group entry naming the container's ancestor (Overlay_738 for ENEMYSLOTBOX)
 -- moves the whole grid with it.
+--
+-- CGS story 23 (core 0.41.0, feature ui.game.grid.marker): custom-value dots on the items. marker = true | nil (a
+-- boolean; false is none). With marker, every item (a game child, or this mod's element in its frame) sits in a core
+-- Overlay with a dot above it: a SizeBox of theme.marker.gridDot units at the item's top-right corner (gridDotPad in
+-- from the edges) holding an Image of core's T_Dot in theme.marker.color, HitTestInvisible, collapsed until set. The
+-- item's click, tooltip and focus stay its own (the dot takes no input). setMarker(h, pos, on) and marker(h, pos):
+-- pos is the 1-based position in grid order (the game children in their game order, then this mod's elements in
+-- creation order), an integer 1 to 64; on a boolean. The state is kept per position and drawn at every pass and every
+-- open (a position past the items is kept, and drawn once an item is there). Both raise on a grid made without marker
+-- and on a removed grid. The game children are never changed (the overlay is core's); remove and a fallback take them
+-- out of the overlays. The dots shown on drawn items count in a game tab bar's reset confirm (ui/tabs.lua T.count).
 local BASE = (...):gsub("%.ui%.game%.grid$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
 local G = require(BASE .. ".ui.game")
+local H = require(BASE .. ".ui.hud")      -- CGS story 23: the UI tick (a dot whose texture waited for the cache)
+local A = require(BASE .. ".ui.assets")   -- CGS story 23: the dot's texture (core's T_Dot)
+local T = require(BASE .. ".ui.tabs")     -- CGS story 23: the reset confirm's count (T._extraCount, T._drawnWidget)
+local theme = require(BASE .. ".ui.theme")
 
 local GR = {}
-local CREATE_KEYS = { id = true, host = true, container = true, rows = true, gap = true }
-local KEY_LIST = "container, gap, host, id, rows"
+local CREATE_KEYS = { id = true, host = true, container = true, rows = true, gap = true, marker = true }
+local KEY_LIST = "container, gap, host, id, marker, rows"
+local POS_MAX = 64 -- CGS story 23: a marker position's range
+local DOT_KEY = "mark:dot"
+-- EHorizontalAlignment Right, EVerticalAlignment Top (SlateCore_enums)
+local HA_RIGHT, VA_TOP = 3, 1
 local NAME_MAX = 64
 local ROWS_MAX, GAP_MAX, GAP_DEFAULT = 8, 32, 4
 -- EUINavigation Left / Right, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
@@ -48,7 +69,8 @@ local recs = {}     -- id -> rec
 local byBox = {}    -- host .. "|" .. container -> rec
 GR.handleOf = setmetatable({}, { __mode = "k" })
 local seq = 0
-local S = { arranges = 0, builds = 0, skips = 0, restores = 0, few = 0, missing = 0, rules = 0 }
+local S = { arranges = 0, builds = 0, skips = 0, restores = 0, few = 0, missing = 0, rules = 0,
+    marks = 0, dotsShown = 0, dotWaits = 0 } -- CGS story 23
 
 local function pre(fn) return C.UI .. ".game.grid." .. fn end
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -124,6 +146,27 @@ local function isFrame(w)
     local n = nameOf(w)
     return n ~= nil and n:sub(1, #FRAME) == FRAME
 end
+-- CGS story 23: an item's marker Overlay (its first child the item or the item's frame, its second the dot's SizeBox).
+local MARK = C.NAME .. "GridMark_"
+local function isMark(w)
+    local n = nameOf(w)
+    return n ~= nil and n:sub(1, #MARK) == MARK
+end
+local DOT = C.NAME .. "GridDot_"
+local function isDot(w)
+    local n = nameOf(w)
+    return n ~= nil and n:sub(1, #DOT) == DOT
+end
+-- A grid row's child as (item or frame or nil, its marker overlay or nil).
+local function unmark(c)
+    if isMark(c) then
+        local first = children(c)[1]
+        if first and isDot(first) then first = nil end -- the item went: only the dot is left
+        return first, c
+    end
+    return c, nil
+end
+GR._isMark, GR._unmark = isMark, unmark
 
 -- Whether el is this mod's element placed in rec's container.
 local function ofRec(rec, el)
@@ -168,12 +211,15 @@ local function collect(rec, box, grid)
     end
     local rows = grid and children(grid) or {}
     for _, row in ipairs(rows) do
-        for _, c in ipairs(children(row)) do
-            if isFrame(c) then
+        for _, c0 in ipairs(children(row)) do
+            local c, mark = unmark(c0) -- CGS story 23: through a marker overlay
+            if c == nil then
+                -- an overlay whose item went: nothing to sort
+            elseif isFrame(c) then
                 local t = children(c)[1]
                 if t then sort(t, c, false, c) end
             else
-                sort(c, row, false, nil)
+                sort(c, mark or row, false, nil)
             end
         end
     end
@@ -222,10 +268,13 @@ local function asWanted(rec, box, grid, rows, items, split, others)
     for i, row in ipairs(rows) do
         local cs = children(row)
         if #cs ~= split[i] then return false end
-        for _, c in ipairs(cs) do
+        for _, c0 in ipairs(cs) do
             k = k + 1
             local it = items[k]
             if not it then return false end
+            -- CGS story 23: with marker every item sits in a marker overlay, without it none does
+            local c, mark = unmark(c0)
+            if (mark ~= nil) ~= (rec.marker == true) or c == nil then return false end
             if it.el then
                 if not isFrame(c) then return false end
                 local t = children(c)[1]
@@ -353,6 +402,29 @@ local function applyRules(rec)
 end
 GR._applyRules = applyRules
 
+-- CGS story 23: an item (a game child or a frame) in a marker overlay with its dot (collapsed); returns the overlay.
+local function wrapMark(s, content)
+    local mk = theme.marker
+    local ov = construct(s, "/Script/UMG.Overlay", "GridMark_")
+    pcall(function() C.count(); ov:SetVisibility(C.VIS.SelfHitTestInvisible) end)
+    C.count(); ov:AddChild(content)
+    local db = construct(s, "/Script/UMG.SizeBox", "GridDot_")
+    pcall(function() C.count(); db:SetWidthOverride(mk.gridDot) end)
+    pcall(function() C.count(); db:SetHeightOverride(mk.gridDot) end)
+    pcall(function() C.count(); db:SetVisibility(C.VIS.Collapsed) end)
+    local img = construct(s, "/Script/UMG.Image", "GridDotImg_")
+    pcall(function() C.count(); img:SetVisibility(C.VIS.HitTestInvisible) end)
+    C.count(); db:AddChild(img)
+    C.count()
+    local ds = ov:AddChild(db)
+    if ds ~= nil then
+        pcall(function() C.count(); ds:SetHorizontalAlignment(HA_RIGHT) end)
+        pcall(function() C.count(); ds:SetVerticalAlignment(VA_TOP) end)
+        pcall(function() C.count(); ds:SetPadding({ Left = 0, Top = mk.gridDotPad, Right = mk.gridDotPad, Bottom = 0 }) end)
+    end
+    return ov
+end
+
 local function build(rec, s, box, grid, items, split, others)
     S.builds = S.builds + 1
     local fr = frameSize(rec, items)
@@ -386,11 +458,13 @@ local function build(rec, s, box, grid, items, split, others)
                     pcall(function() C.count(); fs:SetHorizontalAlignment(FILL) end)
                     pcall(function() C.count(); fs:SetVerticalAlignment(FILL) end)
                 end
+                local put = rec.marker and wrapMark(s, f) or f -- CGS story 23
                 C.count()
-                pad(hb:AddChild(f), left, 0)
+                pad(hb:AddChild(put), left, 0)
             else
+                local put = rec.marker and wrapMark(s, it.w) or it.w -- CGS story 23
                 C.count()
-                gameSlot(rec, it, hb:AddChild(it.w), left)
+                gameSlot(rec, it, hb:AddChild(put), left)
             end
         end
     end
@@ -403,6 +477,95 @@ local function build(rec, s, box, grid, items, split, others)
     rec.dirty = false
 end
 
+-- ---------------------------------------------------------------- CGS story 23: the dots
+
+-- One dot (its SizeBox, valid during the call) shown or collapsed. Returns false when it should show but the texture
+-- is not in the cache yet (inside a hook or core's dispatch): the UI tick tries again.
+local function setDot(db, on)
+    if not on then
+        pcall(function() C.count(); db:SetVisibility(C.VIS.Collapsed) end)
+        return true
+    end
+    local tex = A.get(DOT_KEY)
+    if not tex then
+        pcall(function() C.count(); db:SetVisibility(C.VIS.Collapsed) end)
+        return false
+    end
+    local img = children(db)[1]
+    if img then
+        local col = theme.marker.color
+        pcall(function() C.count(); img:SetBrushFromTexture(tex, false) end)
+        pcall(function() C.count(); img:SetBrushTintColor({ SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 0 }) end)
+        pcall(function() C.count(); img:SetColorAndOpacity({ R = col.r, G = col.g, B = col.b, A = col.a }) end)
+    end
+    pcall(function() C.count(); db:SetVisibility(C.VIS.HitTestInvisible) end)
+    return true
+end
+
+-- Each position of rec's grid on this open: fn(pos, item or frame, marker overlay or nil). Returns the count.
+local function eachPos(rec, fn)
+    if rec.removed or not rec.gridRef then return 0 end
+    local okD, g = pcall(C.deref, rec.gridRef)
+    if not (okD and g) then return 0 end
+    local pos = 0
+    for _, row in ipairs(children(g)) do
+        for _, c0 in ipairs(children(row)) do
+            pos = pos + 1
+            local c, mark = unmark(c0)
+            fn(pos, c, mark, g)
+        end
+    end
+    return pos
+end
+
+-- Every dot of rec's grid on this open as rec.marks says (a pass, an open, setMarker, the UI tick).
+local function applyMarks(rec)
+    if not rec.marker then return end
+    S.marks = S.marks + 1
+    local wait = false
+    eachPos(rec, function(pos, _, mark)
+        local db = mark and children(mark)[2]
+        if db and isDot(db) then
+            if not setDot(db, rec.marks[pos] == true) then wait = true end
+        end
+    end)
+    if wait and not rec.dotWait then S.dotWaits = S.dotWaits + 1 end
+    rec.dotWait = wait or nil
+end
+GR._applyMarks = applyMarks
+
+local function guardedMarks(rec)
+    local ok, err = pcall(applyMarks, rec)
+    if not ok then C.warnOnce("game grid marks " .. rec.id, "game grid '%s': drawing its dots failed: %s", rec.id, firstLine(err)) end
+end
+
+-- ui/tabs.lua's count for a game tab bar on host: the dots shown on drawn items of host's grids.
+local function countHost(host)
+    local n = 0
+    for _, rec in pairs(recs) do
+        if rec.host == host and rec.marker and not rec.removed and rec.gridRef and next(rec.marks) ~= nil then
+            local okD, g = pcall(C.deref, rec.gridRef)
+            if okD and g and T._drawnWidget(g) then
+                eachPos(rec, function(pos, c, mark)
+                    if rec.marks[pos] and c and mark then
+                        local db = children(mark)[2]
+                        local okI, vi = pcall(function() return c:GetVisibility() end)
+                        local okM, vm = pcall(function() return mark:GetVisibility() end)
+                        local okB, vb = pcall(function() return db and db:GetVisibility() end)
+                        if okI and okM and okB and db and C.drawn(tonumber(vi) or 0) and C.drawn(tonumber(vm) or 0)
+                            and C.drawn(tonumber(vb) or 1) then
+                            n = n + 1
+                        end
+                    end
+                end)
+            end
+        end
+    end
+    return n
+end
+GR._countHost = countHost
+T._extraCount[#T._extraCount + 1] = countHost
+
 local function newOpen(rec, sp)
     rec.screenPath, rec.orig, rec.slots, rec.frame = sp, nil, {}, nil
     if rec.gridRef then pcall(C.free, rec.gridRef) rec.gridRef = nil end
@@ -413,6 +576,7 @@ end
 local function arrange(rec, s, box)
     if rec.removed then return "removed" end
     S.arranges = S.arranges + 1
+    rec.marks = rec.marks or {} -- CGS story 23
     local sp = C.pathOf(s)
     if rec.screenPath ~= sp then newOpen(rec, sp) end
     local cls = classNameOf(box)
@@ -435,6 +599,7 @@ local function arrange(rec, s, box)
     if asWanted(rec, box, grid, rows, items, split, others) then
         S.skips = S.skips + 1
         applyRules(rec)
+        guardedMarks(rec) -- CGS story 23: the dots as the state says (a reopen of the same screen too)
         for _, it in ipairs(items) do if it.el then X._afterInsert(it.el, it.w, s) end end
         return "kept"
     end
@@ -447,6 +612,7 @@ local function arrange(rec, s, box)
         plain(rec, s, box, mine)
         return "failed"
     end
+    guardedMarks(rec) -- CGS story 23: the new dots as the state says
     for _, it in ipairs(items) do if it.el then X._afterInsert(it.el, it.w, s) end end
     return "built"
 end
@@ -463,7 +629,12 @@ local function manager(rec)
             local out = {}
             for _, row in ipairs(children(g)) do
                 out[#out + 1] = row
-                for _, c in ipairs(children(row)) do if isFrame(c) then out[#out + 1] = c end end
+                for _, c0 in ipairs(children(row)) do
+                    -- CGS story 23: a marker overlay, and the frame in it
+                    local c, mark = unmark(c0)
+                    if mark then out[#out + 1] = mark end
+                    if c and isFrame(c) then out[#out + 1] = c end
+                end
             end
             return out
         end,
@@ -551,6 +722,9 @@ function GR.create(opts, ...)
     local container = widgetName(opts.container, "container", p)
     local rows = validRows(opts.rows, p)
     local gap = validGap(opts.gap, p)
+    -- CGS story 23: marker = true | nil (false: none)
+    if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", p, C.describe(opts.marker)) end
+    local marker = opts.marker == true
     local key = host .. "|" .. container
     local other = byBox[key]
     if other and other.id ~= id and not other.removed then C.fail("%s: %s's '%s' already has game grid '%s' (one per container)", p, host, container, other.id) end
@@ -569,6 +743,9 @@ function GR.create(opts, ...)
     local rec = existing or { id = id, host = host, container = container, slots = {}, handle = keepHandle }
     if keepHandle then GR.handleOf[keepHandle] = rec end
     rec.rows, rec.gap = rows, gap
+    rec.marker = marker -- CGS story 23: the per-position state stays across a create again with marker
+    if not marker or not rec.marks then rec.marks = {} end
+    if marker then pcall(A.get, DOT_KEY) end -- the dot's texture cached (and preloaded on every map from now on)
     if existing then rec.dirty = true end
     recs[id] = rec
     byBox[key] = rec
@@ -592,6 +769,60 @@ function GR.remove(h, ...)
     if rec.removed then return end -- idempotent
     drop(rec)
 end
+
+-- ---------------------------------------------------------------- CGS story 23: setMarker, marker
+
+local function recOf(h, fn)
+    if type(h) ~= "table" then C.fail("%s: expected a game grid handle, got %s", pre(fn), C.describe(h)) end
+    local rec = GR.handleOf[h]
+    if not rec then C.fail("%s: not a game grid handle (use the handle that game.grid.create returned)", pre(fn)) end
+    if rec.removed then C.fail("%s: game grid '%s' was removed", pre(fn), rec.id) end
+    return rec
+end
+local function validPos(v, p)
+    local n = math.type(v) == "integer" and v or nil
+    if not n or n < 1 or n > POS_MAX then C.fail("%s: pos must be an integer 1 to %d, got %s", p, POS_MAX, C.describe(v)) end
+    return n
+end
+local function needMarker(rec, p)
+    if not rec.marker then C.fail("%s: game grid '%s' was created without marker (create it with marker = true)", p, rec.id) end
+end
+
+function GR.setMarker(h, ...)
+    C.enter("game.grid.setMarker")
+    local p = pre("setMarker")
+    local n = 1 + select("#", ...)
+    if n ~= 3 then C.fail("%s: expected 3 arguments (handle, pos, on), got %d", p, n) end
+    local rec = recOf(h, "setMarker")
+    local pos, on = ...
+    pos = validPos(pos, p)
+    if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", p, C.describe(on)) end
+    needMarker(rec, p)
+    rec.marks = rec.marks or {}
+    if (rec.marks[pos] == true) == on then return end
+    rec.marks[pos] = on or nil
+    guardedMarks(rec) -- an open screen shows it now (else at the next open)
+end
+
+function GR.marker(h, ...)
+    C.enter("game.grid.marker")
+    local p = pre("marker")
+    local n = 1 + select("#", ...)
+    if n ~= 2 then C.fail("%s: expected 2 arguments (handle, pos), got %d", p, n) end
+    local rec = recOf(h, "marker")
+    local pos = validPos((...), p)
+    needMarker(rec, p)
+    return (rec.marks or {})[pos] == true
+end
+
+-- The UI tick (never inside a hook): a dot that waited for its texture (asked inside a hook or core's dispatch).
+H._host{ poll = function() end, reset = function() end, dispatch = function()
+    if X._inHook() then return nil end
+    for _, rec in pairs(recs) do
+        if rec.dotWait and not rec.removed then guardedMarks(rec) end
+    end
+    return nil
+end }
 
 function GR.stats()
     local out = {}

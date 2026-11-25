@@ -2,6 +2,36 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.41.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: on Create World, a mod can mark the settings that differ from Default (a dot on a row, on an enemy card,
+and after a tab's name) and reset a whole tab with X.
+
+### Added
+
+- Custom Game Settings story 23: custom-value dots and tab reset on a game screen (features `ui.game.tabs.reset`,
+  `ui.game.grid.marker`).
+  - `core.ui.game.tabs.create{ ..., onReset = fn(handle, tabId) | nil }`: handed to the underlying core 55 bar, so X on
+    the screen opens core 59's confirm for the selected tab (over the screen, `returnTo` the selected tab, RESET TAB /
+    CANCEL, an outside click is CANCEL). RESET TAB runs `onReset` with the game tab bar's handle through
+    `C.callDependent` (one WARN per bar on a throw). There is no `game.tabs.reset`: X is the only way in.
+  - `core.ui.game.grid.create{ ..., marker = true | nil }`: each item sits in a core Overlay with a dot above it (core's
+    `T_Dot` in `#e8b84a`, 10 units, top-right, hit-test invisible, collapsed until set); the item's click, tooltip and
+    focus stay its own. `core.ui.game.grid.setMarker(h, pos, on)` and `core.ui.game.grid.marker(h, pos) -> bool`, `pos`
+    the 1-based grid position (1 to 64), kept per position and drawn at every pass and open. Both raise on a grid made
+    without `marker` and on a removed grid. `remove` and a fallback take the game children out of the overlays.
+  - `theme.marker.gridDot` (10) and `gridDotPad` (4).
+  - Tests: `game_grid_test` (wrap and unwrap, dots across passes and opens, the count, validation), `game_tabs_test`
+    (`onReset` reaches the dependent with the game handle and tab id), `tabs_test` (the game-bar count); the
+    `gg-marker-*`, `gg-sm-*`, `gg-mk-*`, `gt-onreset-*` and `has` bad-input cases.
+
+### Changed
+
+- A game tab bar's reset count is what is drawn: a marker row in core's collapsed stash (another tab's) no longer
+  counts, and the shown dots of the screen's game grids on drawn items do. Window bars count as before.
+
 ## [Unreleased] - 0.40.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

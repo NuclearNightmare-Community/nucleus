@@ -1,6 +1,6 @@
 -- Core story 60 (Custom Game Settings story 21, feature ui.game.tabs): a tab bar over a game screen's own rows. Exposed
 -- as core.ui.game.tabs:
---   create{ id, host, container, tabs, groups, fallback, selected, onSelect, keys } -> handle
+--   create{ id, host, container, tabs, groups, fallback, selected, onSelect, keys, onReset } -> handle
 --   select(handle, id)          the selection (no onSelect); the box shows that tab now when the screen is open
 --   selected(handle) -> id
 --   setBadge(handle, id, text|nil)
@@ -35,6 +35,15 @@
 -- CONFIGURE panel) gets the navigation rule Stop for Up and Down at every arrange, so Slate looks for the next widget
 -- among the panel's own (the rows, then the preset row and CONFIRM below) and never under it (VM, CGS story 22: Down
 -- from the enemy grid's last row went to the create screen's CONFIGURE button, Button_216, behind the panel).
+--
+-- CGS story 23 (core 0.41.0, feature ui.game.tabs.reset): onReset = fn(handle, tabId) | nil, a function or nil. It is
+-- handed to the underlying core 55 bar, so X on the screen (the native preprocessor, ui/tabs.lua's drop rules) opens
+-- core 59's confirm for the selected tab: a window over the screen with returnTo the selected tab, RESET TAB / CANCEL,
+-- a click outside is CANCEL. RESET TAB runs onReset(handle, tabId) with this game tab bar's handle (through
+-- C.callDependent; one WARN per bar on a throw). There is no game.tabs.reset: X is the only way to the confirm. The count
+-- (ui/tabs.lua T.count) is what is drawn: the marker rows of the screen whose dot shows and whose widget chain is drawn
+-- (a row in the collapsed stash, another tab's, isn't), plus the shown dots of the screen's game grids on drawn items
+-- (ui/game/grid.lua's marker). With 0, X opens nothing.
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -64,8 +73,8 @@ function GT._panelRules(s, box)
     return nil
 end
 local CREATE_KEYS = { id = true, host = true, container = true, tabs = true, groups = true, fallback = true, selected = true,
-    onSelect = true, keys = true }
-local KEY_LIST = "container, fallback, groups, host, id, keys, onSelect, selected, tabs"
+    onSelect = true, keys = true, onReset = true } -- onReset: CGS story 23
+local KEY_LIST = "container, fallback, groups, host, id, keys, onReset, onSelect, selected, tabs"
 local GROUP_MAX = 64
 local NAME_MAX = 64
 
@@ -530,6 +539,17 @@ local function onSelectOf(rec)
     end
 end
 
+-- CGS story 23: the core 55 bar's onReset (nil without the dependent's): the dependent's onReset with this game tab
+-- bar's handle. Runs inside tabs.lua's C.callDependent, so a throw is that bar's one WARN.
+local function onResetOf(rec)
+    if type(rec.onReset) ~= "function" then return nil end
+    return function(_, tabId)
+        if rec.removed or type(rec.onReset) ~= "function" then return end
+        return rec.onReset(rec.handle, tabId)
+    end
+end
+GT._onResetOf = onResetOf
+
 function GT.create(opts, ...)
     C.enter("game.tabs.create")
     local p = pre("create")
@@ -558,6 +578,7 @@ function GT.create(opts, ...)
     if type(opts.onSelect) ~= "function" then C.fail("%s: onSelect must be a function, got %s", p, C.describe(opts.onSelect)) end
     if opts.keys ~= nil and type(opts.keys) ~= "boolean" then C.fail("%s: keys must be a boolean or nil, got %s", p, C.describe(opts.keys)) end
     local keys = opts.keys ~= false
+    if opts.onReset ~= nil and type(opts.onReset) ~= "function" then C.fail("%s: onReset must be a function or nil, got %s", p, C.describe(opts.onReset)) end -- CGS story 23
     local other = byBox[host .. "|" .. container]
     if other and other.id ~= id and not other.removed then C.fail("%s: %s's '%s' already has game tab bar '%s' (one per container)", p, host, container, other.id) end
     local existing = recs[id]
@@ -575,13 +596,14 @@ function GT.create(opts, ...)
     -- Valid: register first (so the insert pass the bar's create queues finds the manager), then the bar.
     local rec = existing or { id = id, host = host, container = container }
     rec.tabs, rec.groups, rec.fallback, rec.initial, rec.onSelect, rec.keys = tabs, groups, fallback, sel, opts.onSelect, keys
+    rec.onReset = opts.onReset -- CGS story 23
     recs[id] = rec
     byBox[host .. "|" .. container] = rec
     X._setBoxManager(host, container, manager(rec))
     local tabsArg = {}
     for i, t in ipairs(tabs) do tabsArg[i] = { id = t.id, label = t.label, badge = t.badge ~= "" and t.badge or nil, disabled = t.disabled or nil } end
     local okB, bh = pcall(T.create, { id = id, place = { host = host, container = container, index = 1 }, tabs = tabsArg,
-        selected = rec.bar and rec.bar.selected or sel, onSelect = onSelectOf(rec), keys = keys })
+        selected = rec.bar and rec.bar.selected or sel, onSelect = onSelectOf(rec), keys = keys, onReset = onResetOf(rec) })
     if not okB then
         if not existing then
             recs[id] = nil
