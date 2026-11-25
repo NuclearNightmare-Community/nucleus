@@ -2,7 +2,7 @@
 .SYNOPSIS
   Runs Nucleus's unit tests, no game needed: every test/unit/*_test.lua (core's pure modules and its UI, map, net,
   settings and restart code against stubbed UE4SS and game objects) and every test/unit/*_test.ps1 (build.ps1's package refusal, run.ps1's run
-  guard). The C++ tests, the Blueprint cook and the in-game scenarios are not unit tests (README.md).
+  guard), and (core story 57) native/test/evac.tests.ps1 over the evac geometry's console test build. The other C++ tests, the Blueprint cook and the in-game scenarios are not unit tests (README.md).
   Lua: the first of lua, lua5.4, lua54, lua5.3, texlua (MiKTeX's texlua.exe is Lua 5.3) found on PATH; -Lua picks one.
 .EXAMPLE
   ./test.ps1
@@ -32,6 +32,10 @@ try {
             & pwsh -NoProfile -NonInteractive -File "test/unit/$($t.Name)"
             if ($LASTEXITCODE -ne 0) { $failed += $t.BaseName }
         }
+        # Core story 57: the evac geometry through its console test build (build.ps1's native step makes it; skips
+        # under NN_CI=1, fails when the exe isn't built).
+        & pwsh -NoProfile -NonInteractive -File 'native/test/evac.tests.ps1'
+        if ($LASTEXITCODE -ne 0) { $failed += 'evac.tests' }
     }
 } finally { Pop-Location }
 if ($failed) { Write-Host "Unit tests failed: $($failed -join ', ')"; exit 1 }

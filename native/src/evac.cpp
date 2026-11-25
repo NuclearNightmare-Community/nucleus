@@ -22,6 +22,7 @@
 #include <Unreal/UObjectGlobals.hpp>
 
 #include "core_config.hpp"
+#include "evac/geom.hpp"
 
 // After the UE4SS headers, so their own Windows setup wins.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -50,20 +51,11 @@ namespace core_native::evac
 
         constexpr size_t k_max_pairs = 64;
         constexpr double k_max_abs = 1e7;
-        constexpr double k_match = 100.0;  // a radio belongs to the nearest registered computer within this distance
-        constexpr double k_back = 5000.0;  // the start: this far from the Landing, horizontally, on the game's side
-        constexpr double k_up = 25000.0;   // and this far above it (the stock spawn's offsets)
+        using geom::k_match; // the geometry (the match distance, the start's offsets) is evac/geom.hpp's
         constexpr size_t k_parms = 1024;   // the largest parameter block called here (K2_SetActorLocation's, with FHitResult)
 
-        struct Vec
-        {
-            double x{}, y{}, z{};
-        };
-        struct Pair
-        {
-            Vec computer;
-            Vec landing;
-        };
+        using Vec = geom::Vec;
+        using Pair = geom::Pair;
 
         // Everything the callbacks need, resolved and type-checked at registration (game thread).
         struct Layout
@@ -240,14 +232,9 @@ namespace core_native::evac
             if (pairs.empty() || node != L.radio_fn || !still_ours(L.radio_fn_w, node, L.radio_cls_w, radio)) return;
             Vec at{};
             if (!actor_location(L, radio, &at)) return;
-            const Pair* best = nullptr;
             double bd = 0;
-            for (const auto& p : pairs)
-            {
-                const double d = std::sqrt((p.computer.x - at.x) * (p.computer.x - at.x) + (p.computer.y - at.y) * (p.computer.y - at.y) +
-                                           (p.computer.z - at.z) * (p.computer.z - at.z));
-                if (d <= k_match && (!best || d < bd)) best = &p, bd = d;
-            }
+            const long long i = geom::nearest(pairs, at, &bd);
+            const Pair* best = i >= 0 ? &pairs[static_cast<size_t>(i)] : nullptr;
             if (!best)
             {
                 logf("evac: the radio at {} is more than {:.0f} uu from every registered computer; the game's own target", vtext(at), k_match);
@@ -280,11 +267,7 @@ namespace core_native::evac
             if (node != L.heli_fn || !still_ours(L.heli_fn_w, node, L.heli_cls_w, heli)) return;
             Vec from{};
             if (!actor_location(L, heli, &from)) return;
-            double ux = from.x - land.x, uy = from.y - land.y;
-            const double len = std::sqrt(ux * ux + uy * uy);
-            if (len < 1.0) ux = 1.0, uy = 0.0;
-            else ux /= len, uy /= len;
-            const Vec start{land.x + ux * k_back, land.y + uy * k_back, land.z + k_up};
+            const Vec start = geom::start(land, from);
             if (!set_actor_location(L, heli, start)) return;
             logf("OK EVAC heli start={} target={} from={}", vtext(start), vtext(land), vtext(from));
         }
