@@ -10,7 +10,7 @@
     the normal case  demo-evac's numbers (Landing (-1000, 56000, 0), spawn (6380, 0, 25100)): start (-346.7, 51042.9, 25000).
     NO_MATCH       a radio 100.1 uu from the only computer: no match; exactly 100 uu: a match; the nearer of two wins (and
                    the first of two at equal distance); the Z component counts in the distance.
-  Prints ok:/FAIL: lines and exits 1 on any failure. Under NN_CI=1 it skips (the CI has no native build).
+  Prints ok:/FAIL: lines and exits 1 on any failure. Under NN_CI=1, or when the exe isn't built, it skips with one SKIP line.
 .EXAMPLE
   pwsh -NoProfile -File native/test/evac.tests.ps1
 #>
@@ -19,8 +19,13 @@ $ErrorActionPreference = 'Stop'
 if ($env:NN_CI -eq '1') { Write-Host 'SKIP: evac.tests.ps1 needs the native build (NN_CI=1)'; exit 0 }
 $repo = Split-Path (Split-Path $PSScriptRoot)
 $name = (Get-Content (Join-Path $repo 'mod.json') -Raw | ConvertFrom-Json).name
-if (-not $TestExe) { $TestExe = Join-Path $repo "build\native-out\test\$($name)EvacTest.exe" }
-if (-not (Test-Path -LiteralPath $TestExe)) { Write-Host "FAIL: $TestExe not found; run build.ps1 -Steps native first"; exit 1 }
+# test.ps1 runs this without a native build too: the built exe missing is a visible SKIP, not a failure. An exe named
+# with -TestExe must exist.
+if (-not $TestExe) {
+    $TestExe = Join-Path $repo "build\native-out\test\$($name)EvacTest.exe"
+    if (-not (Test-Path -LiteralPath $TestExe)) { Write-Host "SKIP: evac tests ($($name)EvacTest.exe not built; run build.ps1 -Steps native)"; exit 0 }
+}
+if (-not (Test-Path -LiteralPath $TestExe)) { Write-Host "FAIL: $TestExe not found"; exit 1 }
 $TestExe = (Resolve-Path -LiteralPath $TestExe).Path
 
 $script:passed = 0; $script:failed = 0
