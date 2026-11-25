@@ -33,7 +33,7 @@ try {
             if ($LASTEXITCODE -ne 0) { $failed += $t.BaseName }
         }
         # Core story 57: the evac geometry through its console test build (build.ps1's native step makes it; skips
-        # under NN_CI=1, fails when the exe isn't built).
+        # under NN_CI=1 and, with one visible SKIP line, when the exe isn't built).
         & pwsh -NoProfile -NonInteractive -File 'native/test/evac.tests.ps1'
         if ($LASTEXITCODE -ne 0) { $failed += 'evac.tests' }
     }

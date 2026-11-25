@@ -1580,22 +1580,27 @@ end
 
 -- Core story 57: the evac pairs to the native part, once per world with the Start marker (every machine). The radio's
 -- and the showcase helicopter's classes are loaded first (GetAsset), so the native finds both functions. One OK EVAC
--- armed or FAIL EVAC line per world; a failure leaves the game's own evac.
+-- armed or FAIL EVAC line per world; a failure leaves the game's own evac: the native is cleared, so no earlier world's
+-- pairs stay armed.
 function M.evacArm(world)
     if W.evac then return end
     W.evac = true
     local f = native("_MapEvac")
     if not f then return fail("EVAC %s_MapEvac is missing (native part); the evac helicopter flies as the game makes it", NAME) end
+    local function failed(fmt, ...)
+        M.evacClear()
+        return fail("EVAC " .. fmt .. "; the evac helicopter flies as the game makes it", ...)
+    end
     for _, k in ipairs({ "radio", "heli" }) do
         local c, why = loadClass(k, true)
-        if not c then return fail("EVAC %s did not load (%s); the evac helicopter flies as the game makes it", M.GAME[k][2], tostring(why)) end
+        if not c then return failed("%s did not load (%s)", M.GAME[k][2], tostring(why)) end
     end
     local list, n, over = M.evacPairs(world)
     local okC, got, why = pcall(f, table.unpack(list, 1, #list))
-    if not okC then return fail("EVAC %s; the evac helicopter flies as the game makes it", firstLine(got)) end
-    if got == nil then return fail("EVAC %s; the evac helicopter flies as the game makes it", tostring(why)) end
+    if not okC then return failed("%s", firstLine(got)) end
+    if got == nil then return failed("%s", tostring(why)) end
+    if got ~= n then return failed("the native armed %s of %d pair(s)", tostring(got), n) end
     log.info("OK EVAC armed %s computer(s)%s", tostring(got), over and string.format(" (the first %d; the other Computer markers keep the game's own evac)", M.EVAC_MAX) or "")
-    if got ~= n then fail("EVAC the native armed %s of %d pair(s)", tostring(got), n) end
 end
 -- Every other LoadMap: the pairs cleared (stock maps keep the game's own evac). Silent; a failure is one WARN.
 function M.evacClear()

@@ -2227,15 +2227,41 @@ do
     EVAC.throw = nil
     ok(okL and count("^FAIL EVAC Nucleus_MapEvac: argument 5 is out of range") == 1, "evac native raises: one FAIL EVAC line", errL or table.concat(lines("EVAC"), " | "))
 end
--- the helicopter's class doesn't load: one FAIL EVAC line, no call
+-- kit world A armed, then kit world B's helicopter class doesn't load: one FAIL EVAC line, no OK, and the native gets a
+-- clearing call (no arguments), so A's pairs don't stay armed in B
 do
+    local wa, sa = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacA.L_EvacA")
+    EVAC.calls = {}
+    load(wa, sa)
+    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 12 and count("^OK EVAC armed 2 computer%(s%)$") == 1, "evac world A: armed", #EVAC.calls)
     local heli = "BP_West_Heli_UH60A_Showcase_C"
     dropClass(heli) unloadable[heli] = true
     local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacClass.L_EvacClass")
     EVAC.calls = {}
     load(w, s)
     unloadable[heli] = nil
-    ok(#EVAC.calls == 0 and count("^FAIL EVAC BP_West_Heli_UH60A_Showcase_C did not load %(not found%)") == 1 and count("EVAC") == 1, "evac class missing: one FAIL EVAC line, no call", table.concat(lines("EVAC"), " | "))
+    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 0, "evac class missing in world B: the native cleared (one call, no arguments)", #EVAC.calls)
+    ok(count("^FAIL EVAC BP_West_Heli_UH60A_Showcase_C did not load %(not found%)") == 1 and count("EVAC") == 1, "evac class missing: one FAIL EVAC line, no OK", table.concat(lines("EVAC"), " | "))
+end
+-- the native arms fewer pairs than it was given: one FAIL EVAC line, no OK, cleared
+do
+    local saved = Nucleus_MapEvac
+    local calls = {}
+    Nucleus_MapEvac = function(...) local a = table.pack(...) calls[#calls + 1] = a if a.n == 0 then return 0 end return 1 end
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacShort.L_EvacShort")
+    load(w, s)
+    Nucleus_MapEvac = saved
+    ok(count("^FAIL EVAC the native armed 1 of 2 pair%(s%)") == 1 and count("^OK EVAC") == 0 and count("EVAC") == 1, "evac short: one FAIL EVAC line, no OK", table.concat(lines("EVAC"), " | "))
+    ok(#calls == 2 and calls[2].n == 0, "evac short: then cleared", #calls)
+end
+-- a raising native: the clear is tried too (it raises again: one WARN), still one FAIL EVAC line
+do
+    EVAC.throw = "Nucleus_MapEvac: boom"
+    EVAC.calls = {}
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacThrow2.L_EvacThrow2")
+    load(w, s)
+    EVAC.throw = nil
+    ok(#EVAC.calls == 2 and EVAC.calls[2].n == 0 and count("^FAIL EVAC Nucleus_MapEvac: boom") == 1 and count("^OK EVAC") == 0, "evac native raises: the clear tried after the FAIL", table.concat(lines("EVAC"), " | "))
 end
 -- the native part is missing: one FAIL EVAC line in a kit world, silent on a stock map
 do

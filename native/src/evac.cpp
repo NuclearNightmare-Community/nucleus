@@ -11,6 +11,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #define RC_UNREAL_DISABLE_PROPERTY_DEPRECATION_WARNINGS
@@ -300,18 +301,20 @@ namespace core_native::evac
             const std::string st_name = st ? to_string(st->GetName()) : std::string{"?"};
             if (st_name != to_string(StringType{want}) || (bytes >= 0 && p->GetElementSize() != bytes) || p->GetElementSize() <= 0 || p->GetOffset_Internal() < 0)
             {
-                *why = std::format("{} is a {} of {} bytes (want a {} of {})", to_string(StringType{name}), st_name, p->GetElementSize(), to_string(StringType{want}), bytes);
+                *why = bytes >= 0 ? std::format("{} is a {} of {} bytes (want a {} of {})", to_string(StringType{name}), st_name, p->GetElementSize(), to_string(StringType{want}), bytes)
+                                  : std::format("{} is a {} (want a {})", to_string(StringType{name}), st_name, to_string(StringType{want}));
                 return nullptr;
             }
             return p;
         }
 
+        // A one-byte bool parameter (a native function's bool: the whole byte).
         auto byte_prop(UStruct* s, const CharType* name, std::string* why) -> FProperty*
         {
-            FProperty* p = s->FindProperty(FName(name, FNAME_Find));
+            FProperty* p = CastField<FBoolProperty>(s->FindProperty(FName(name, FNAME_Find)));
             if (!p || p->GetElementSize() != 1 || p->GetOffset_Internal() < 0)
             {
-                *why = std::format("has no one-byte parameter {}", to_string(StringType{name}));
+                *why = std::format("has no one-byte bool parameter {}", to_string(StringType{name}));
                 return nullptr;
             }
             return p;
