@@ -281,7 +281,7 @@ end
 -- world: whether it is in this level) against its own path and the spawned objects (marker path -> actor path).
 -- Core story 56: unpicked (marker path -> true, optional) are the Lever markers the lever pick left out this match: such
 -- an entry is checked like the others, then left out and listed in dropped ({ { index, path } }).
--- Returns the actor paths, nil and dropped; or nil and why (the first bad entry); or, when every entry was left out, nil,
+-- Returns the actor paths, nil (no failure) and dropped; or nil and why (the first bad entry); or, when every entry was left out, nil,
 -- "Equipment only names unpicked levers", dropped, true (the generator is skipped without a failure).
 function M.checkEquipment(entries, selfPath, spawned, unpicked)
     if #entries == 0 then return nil, "Equipment is empty" end
