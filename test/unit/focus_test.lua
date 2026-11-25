@@ -2576,9 +2576,13 @@ do
     ok(#T.cbs == 0, "story 38 carry: no callback while held")
     ok(T.key(wr, D.left, INV_ACT) and T.key(wr, D.right, INV_ACT) and T.ids("r38l"):find("r38r5 r38r3", 1, true), "story 38 carry Left / Right: handled, nothing")
     ok(T.key(wr, INV_DIR, A.accept) and FO._carry() ~= nil, "story 38 carry: the held key's repeat is handled")
-    tick() -- the UI tick upgrades the carry band
-    ok(C.els["r38r3"].carryBg == "carry" and T.matOf("r38r3") and T.matOf("r38r3").params and T.matOf("r38r3").params.CinematicBaseColor.R == theme.game.carryRowColors.CinematicBaseColor.r,
-        "story 38 tick: the carry band upgraded", C.els["r38r3"].carryBg)
+    tick() -- the UI tick puts the carry look on
+    -- UI design system story 2: nightmare (no accent) carries in the game's own selection look: the plain
+    -- M_NN_CinematicSelection at selectionTint, a 9-slice Box (no carry instance: no red, no white band)
+    local cw3 = T.tagged("r38r3")
+    ok(C.els["r38r3"].carryBg == "plain" and C.els["r38r3"].selBg == "carry" and T.selected("r38r3") and cw3.matTint
+        and T.near(cw3.matTint[4], theme.game.selectionTint.a),
+        "story 38 tick: the carried row shows the selection material at selectionTint", C.els["r38r3"].carryBg)
     loads, gets = AS.stats.loads, F.getAssets
     ok(T.keyUp(wr, A.accept) == true and #T.cbs == 1 and T.cbs[1].ids == "r38r1 r38r2 r38r4 r38r5 r38r3 r38r6 r38r7 r38r8 r38r9 r38r10" and T.cbs[1].h == L,
         "story 38 drop: one onReorder(list, ids) with the new order", T.cbs[1] and T.cbs[1].ids)

@@ -394,8 +394,9 @@ local function build(d)
     t.focusRowSolid = copy(col.rowFocus)
     -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
-    -- UI design system story 2: nightmare has no accent, so its carried row is the selection material at selectionTint
-    -- in the game's strong text colour (no red); nucleus's the plate.
+    -- UI design system story 2: no red in nightmare (it has no accent): the strong text colour; its carried row is drawn
+    -- as the plain selection material at selectionTint (focus.lua carryLook), these are the carry instance's colours
+    -- for a game-look theme with an accent; nucleus's the plate.
     local carryC = d.flat and col.plate or col.strong
     t.carryRowColors = { CinematicBaseColor = copy(carryC), CinematicWearColor = copy(carryC) }
     t.carrySolid = copy(carryC)
