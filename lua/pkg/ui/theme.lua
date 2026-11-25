@@ -258,7 +258,8 @@ local NUCLEUS = {
     pressed = { material = "none", color = "accent" },
     stripAlpha = 0, controlAlpha = 0,
     checkboxSize = 28,
-    checkboxTints = { on = rgba(1, 1, 1, 1), onHover = rgba(1, 1, 1, 1), onPressed = rgba(1, 1, 1, 1),
+    -- on and onHover: "accent" (an on state; build() puts the accent in, so a swap recolours them)
+    checkboxTints = { on = "accent", onHover = "accent", onPressed = rgba(1, 1, 1, 1),
         off = alpha(N_DIM, 1), offHover = rgba(1, 1, 1, 1), offPressed = rgba(1, 1, 1, 1) },
     buttonPad = { l = 18, t = 6, r = 18, b = 6 }, buttonMinHeight = 44,
 }
@@ -308,7 +309,8 @@ local function build(d)
     t.imageNoTint = alpha(M.WHITE, 0) -- an image without a texture draws nothing
     t.imageSize, t.iconSize, t.iconGap = 32, 24, 8
     t.checkboxSize = d.checkboxSize
-    t.checkboxTints = d.checkboxTints
+    t.checkboxTints = {}
+    for k, c in pairs(d.checkboxTints) do t.checkboxTints[k] = c == "accent" and copy(col.accent) or copy(c) end
     -- the game look's (non-flat) and the flat look's control colours
     local ty = d.type
     t.textFonts = {}

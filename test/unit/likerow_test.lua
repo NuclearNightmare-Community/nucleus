@@ -176,6 +176,8 @@ local function newButtonW()
     function w:SetRenderOpacity(o) self.opacity = o end
     function w:SetColors(...) self.colors = { ... } end
     function w:SetMaterials(n, h, ...) self.mats = { n, h, ... } end
+    function w:SetFaceTints(...) self.faceTints = { ... } end
+    function w:SetPressedColor(...) self.pressedColor = { ... } end
     function w:SetLabelLook(f, ...) self.labelLook = { f, ... } end
     return w
 end
@@ -457,6 +459,7 @@ function T.newChoiceW()
     w.valueSets = 0
     function w:SetValueText(t) self.value = t; self.valueSets = self.valueSets + 1 end
     function w:SetArrows(p, n, ...) self.arrows = { p, n, ... } end
+    function w:SetArrowTints(...) self.arrowTints = { ... } end
     function w:SetValueLook(f, size, ...) self.look = { f, size, ... } end
     function w:SetRenderOpacity(o) self.opacity = o end
     return w

@@ -151,6 +151,7 @@ local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0
     scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, faces = 0,
     hovers = 0, hoverIgnored = 0, hoverHooked = false, hoverTries = 0, -- story 36
     chips = 0, chipFaults = 0, -- story 39
+    sels = 0, -- UI design system story 1: nightmare's selection look on a focused value control
     holds = 0, taps = 0, pickups = 0, carryMoves = 0, carryEdges = 0, drops = 0, carryCancels = 0, carryRefocus = 0,
     ups = 0, upHooked = false, upOk = false, upTries = 0, -- story 38
     types = 0, leaves = 0, handBacks = 0, -- Mod Manager v2 story 4: the text box
@@ -362,15 +363,23 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 -- The one place a focus look is decided: what el shows (on: it holds the window's focus) in the current input mode.
 --   "off"   its own look (not focused)
 --   "chip"  keys mode, a button, checkbox, choice, slider or text box inside a row: the focus chip (and its focus look)
+--   "sel"   UI design system story 1 (review loop 1): keys mode, a choice, slider or text box inside a row in a theme
+--           whose chip is alpha 0 and isn't flat (nightmare): the game's selection material (M_NN_CinematicSelection
+--           in the theme's selectionTint) as its background, through the chip's material path (no chip padding, no
+--           ink: its focus look colours the value), then its focus look
 --   "face"  a dimmed button or a faceless game-look icon-only one (story 28): the focus face, then its focus look
 --   "hover" anything else focused: its focus look (story 27's hover look) only
 -- The mouse mode never shows a chip; lone controls and BACK never do.
+local VALUE_KINDS = { choice = true, slider = true, textbox = true }
 local function lookOf(el, on)
     if not on then return "off" end
     -- UI design system story 1: no chip in a theme whose chip is alpha 0 (nightmare: the control's own focus look, the
     -- game's selection material, as the game's hover)
-    if not F._noChip and mode == "keys" and CHIP_KINDS[el.kind] == true and rowOf(el) ~= nil
-        and C.themeOf(el).focusChipSolid.a > 0 then return "chip" end
+    if not F._noChip and mode == "keys" and CHIP_KINDS[el.kind] == true and rowOf(el) ~= nil then
+        local th = C.themeOf(el)
+        if th.focusChipSolid.a > 0 then return "chip" end
+        if VALUE_KINDS[el.kind] and not th.flat then return "sel" end
+    end
     if B._needsFace(el) then return "face" end
     return "hover"
 end
@@ -439,6 +448,28 @@ local function chipOn(el, w)
         C.warnOnce("focus chip", "'%s': the focus chip failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(res))
     end
 end
+-- UI design system story 1 (review loop 1): the "sel" look (lookOf) on a choice, slider or text box: its Background in
+-- the game's selection material at the theme's selectionTint, padding 0 (as its look's). el.chipOn = "sel" once drawn
+-- (chipOff, below, takes it off as it takes a chip off: the kind's own style draws its own look again); el.lookKey =
+-- "chip" makes that style redraw. Inside a hook only the cache: a miss is drawn by the next UI tick.
+local function selOn(el, w)
+    if el.chipOn == "sel" then return end
+    local m = A.get("mat:selection", hookDepth > 0)
+    if not m then return end
+    local t = C.themeOf(el).selectionTint
+    local ok, err = pcall(function()
+        el.lookKey = "chip"
+        C.count(); w:SetBackgroundMaterial(m, t.r, t.g, t.b, t.a, 0)
+    end)
+    if ok then el.chipOn = "sel" S.sels = S.sels + 1
+    else
+        el.chipOn = "selPending" -- restored on unfocus, tried again by the tick
+        S.chipFaults = S.chipFaults + 1
+        C.warnOnce("focus selection", "'%s': the selection look failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(err))
+    end
+end
+F._selOn = selOn
+
 -- The chip goes: the kind's own style draws it again (a button's style also puts its render scales back to 1).
 local function chipOff(el, w)
     if el.kind == "choice" or el.kind == "slider" or el.kind == "textbox" then el.lookKey = nil end -- its own look is drawn again
@@ -465,13 +496,15 @@ local function setLook(el, on)
     local look = lookOf(el, on)
     -- Core story 39: a look that isn't wanted goes first (unfocused, the other input mode, outside a row): the kind's own
     -- style draws it again (SetColors / SetMaterials turn FocusLook off, so SetFocusLook below sets it afresh).
-    if el.chipOn and look ~= "chip" then chipOff(el, w) end
+    local sel = el.chipOn == "sel" or el.chipOn == "selPending"
+    if el.chipOn and look ~= (sel and "sel" or "chip") then chipOff(el, w) end
     if el.faceOn and look ~= "face" then
         local okS, errS = pcall(X.KIND[el.kind].style, el, w, false) -- it clears faceOn
         el.faceOn = nil
         if not okS then C.warnOnce("focus face restore", "button '%s': restoring its own look failed: %s", el.id, firstLine(errS)) end
     end
     if look == "chip" then chipOn(el, w) end
+    if look == "sel" then selOn(el, w) end
     -- Core story 28: a face first where the hover look shows nothing (SetMaterials / SetColors turn FocusLook off).
     if look == "face" and not el.faceOn then
         local okF, res = pcall(B._focusFace, el, w)

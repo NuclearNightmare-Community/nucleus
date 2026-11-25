@@ -1201,7 +1201,10 @@ function SC._confirm(spec)
         end
     end
     RC.opens = RC.opens + 1
-    return SC._openWindow(RC.id, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true }, C.UI .. ".tabs.reset")
+    -- UI design system story 1: the confirm in the bar's window's theme (a bar on a game screen: none, the default)
+    local barRec = C.windowOfHost(spec.host)
+    return SC._openWindow(RC.id, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true,
+        theme = barRec and barRec.theme or nil }, C.UI .. ".tabs.reset")
 end
 TABS._confirm = function(spec) return SC._confirm(spec) end
 SC._RC = RC

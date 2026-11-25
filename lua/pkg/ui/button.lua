@@ -171,6 +171,16 @@ local function applyEnabled(el, w)
     el.appliedEnabled = el.enabled
 end
 
+-- UI design system story 1 (review loop 1): a game face's per-state tints, right after SetMaterials (its one tint
+-- multiplies every state): n the normal and disabled brush, h hovered, p pressed (nightmare: the strip at 0.72, the
+-- selection at 1.0 and 0.82, the game's alphas). An old pak keeps SetMaterials' one tint (text.lua X._setter warns once).
+local function faceTints(w, n, h, p)
+    return X._setter("SetFaceTints", function()
+        C.count(); w:SetFaceTints(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a)
+    end)
+end
+B._faceTints = faceTints
+
 -- Story 21: the game's look on a button widget: M_NN_WornStrip (theme buttonTint; nightmare: the screen buttons'
 -- 0.72), the cinematic selection on hover and press, the theme's button role (nightmare: AlumniSans-ExtraBold 22 in
 -- the menu's text colours), its padding and minimum height. False when an asset is missing (the caller keeps the flat
@@ -183,6 +193,7 @@ local function styleGame(el, w, dimmed)
     if not (strip and sel and font) then return false end
     local t, pd, n, h = g.buttonTint, g.buttonPadding, r.color, r.hot
     C.count(); w:SetMaterials(strip, dimmed and strip or sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+    if dimmed then faceTints(w, t, t, t) else faceTints(w, t, g.hover.color, g.pressed.color) end
     C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.shadowA)
     return true
 end
@@ -206,12 +217,25 @@ local function ownColors(el)
         return "off/" .. th.name, ct.off, ct.offHover
     end
     if el.gameFace then return "game/" .. th.name, th.buttonFont.color, th.buttonFont.hot end
-    return "plain/" .. th.name, th.buttonFont.color, th.color.accentInk
+    return "plain/" .. th.name, th.buttonFont.color, B._hoverInk(th)
+end
+-- The label's hover colour on a face that isn't the game's: on a flat theme the face is the accent and the label its
+-- ink; on a non-flat one (nightmare, whose accent is alpha 0 and its ink near-black) the button role's hot colour.
+function B._hoverInk(th) return th.flat and th.color.accentInk or th.buttonFont.hot end
+-- UI design system story 1 (review loop 1): a checkbox's pressed tint (its theme's onPressed / offPressed; dimmed, the
+-- disabled colour), through WBP_<Core>Button SetPressedColor; other buttons have none (the generator's default).
+function B._pressedColor(el, w)
+    if el.kind ~= "checkbox" then return end
+    local th = X._themeOf(el)
+    local ct = th.checkboxTints
+    local c = el.dimmed and th.dimmed or (el.checked and ct.onPressed or ct.offPressed)
+    X._setter("SetPressedColor", function() C.count(); w:SetPressedColor(true, c.r, c.g, c.b, c.a) end)
 end
 local function applyColors(el, w)
     local key, n, h = ownColors(el)
     if key == el.colorKey then return end
     C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
+    B._pressedColor(el, w)
     el.colorKey = key
 end
 B._ownColors = ownColors
@@ -320,6 +344,7 @@ local function selectedFace(el, w)
             local pd = g.buttonPadding
             C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
         end
+        faceTints(w, t, t, g.pressed.color) -- selected: the selection at 1.0, pressed 0.82
     else
         local h, p = el.style.hover, el.style.pressed
         C.count(); w:SetColors(h.r, h.g, h.b, h.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a, el.styledIconOnly and 0 or el.style.pad)
@@ -344,7 +369,7 @@ local function flatLabel(el, w)
     local r = th.buttonFont
     local font = A.get("font:" .. r.font) or A.get("font:Engine")
     if not font then return end
-    local n, h = r.color, th.color.accentInk
+    local n, h = r.color, B._hoverInk(th)
     C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, th.shadowA)
     el.labelKey, el.colorKey = th.name, nil
 end
@@ -409,17 +434,19 @@ function B._focusFace(el, w)
         local t = g.selectionTint
         -- the icon-only Box keeps its width and height overrides: no padding, no minimum height
         C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, 0, 0, 0, 0, 0)
+        faceTints(w, t, t, g.pressed.color)
     elseif el.gameLook then
         local strip, sel = A.get("mat:strip"), A.get("mat:selection")
         if not (strip and sel) then return false end
         local t, pd = g.buttonTint, g.buttonPadding
         C.count(); w:SetMaterials(strip, sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+        faceTints(w, t, g.hover.color, g.pressed.color)
     else
         local s, h, p = el.style, el.style.hover, el.style.pressed
         C.count(); w:SetColors(s.r, s.g, s.b, s.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a, el.styledIconOnly and 0 or s.pad)
     end
     if el.dimmed then
-        local n, h = g.buttonFont.color, g.color.accentInk
+        local n, h = g.buttonFont.color, B._hoverInk(g)
         if el.gameFace then n, h = g.buttonFont.color, g.buttonFont.hot end
         el.colorKey = "focus"
         C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)

@@ -310,9 +310,26 @@ function X._boxTint(el, w, focused)
     C.count(); w.Background:SetContentColorAndOpacity({ R = c.r / base.r, G = c.g / base.g, B = c.b / base.b, A = c.a })
     el.boxTintKey = key
 end
+-- UI design system story 1 (review loop 1): the CoreGen setters a theme needs where no engine function reaches a value
+-- (WBP_<Core>Button SetFaceTints and SetPressedColor, WBP_<Core>Choice SetArrowTints). X._setter(name, fn) runs fn (the
+-- widget call) and returns true; a pak without the setter (older than this story) or a failing call: one WARN for all of
+-- them in this Lua state, false, and that setter is never called again here (the widget keeps today's single tint).
+local setterGone = {}
+function X._setter(name, fn)
+    if setterGone[name] then return false end
+    local ok, err = pcall(fn)
+    if ok then return true end
+    setterGone[name] = true
+    C.warnOnce("theme setters", "the theme's per-state tints (%s) failed (is %s's pak current?): %s; the widget keeps one tint for every state",
+        name, C.NAME, (tostring(err):match("^[^\n]*")))
+    return false
+end
+X._resetSetters = function() setterGone = {} end -- unit tests only
+
 -- The look values the CoreGen widgets bake in, set through their children's engine functions when the element's theme
--- differs from the generator (theme.coreGen): a choice's Frame minimum width and arrow brushes (the Button's background
--- colour multiplies them), the EditableText's slot padding, the slider's number box gap. el.bakedKey: the theme set.
+-- differs from the generator (theme.coreGen): a choice's Frame minimum width and arrow brushes (SetArrowTints: hover and
+-- pressed each its own; an old pak: the Button's background colour, which multiplies both), the EditableText's slot
+-- padding, the slider's number box gap. el.bakedKey: the theme set.
 function X._applyBaked(el, w)
     local th = C.themeOf(el)
     if el.bakedKey == th.name then return end
@@ -320,10 +337,17 @@ function X._applyBaked(el, w)
     local ok, err = pcall(function()
         if el.kind == "choice" then
             if th.choiceMinWidth ~= g.choiceMinWidth or el.bakedKey then C.count(); w.Frame:SetMinDesiredWidth(th.choiceMinWidth + 0.0) end
-            local h = th.arrowHover
-            if h.a ~= g.arrowHover.a or h.r ~= g.arrowHover.r or el.bakedKey then
-                local k = h.a / g.arrowHover.a
-                for _, b in ipairs({ w.Prev, w.Next }) do C.count(); b:SetBackgroundColor({ R = h.r, G = h.g, B = h.b, A = k }) end
+            local h, q = th.arrowHover, th.arrowPressed
+            local same = h.a == g.arrowHover.a and h.r == g.arrowHover.r and h.g == g.arrowHover.g and h.b == g.arrowHover.b
+                and q.a == g.arrowPressed.a and q.r == g.arrowPressed.r and q.g == g.arrowPressed.g and q.b == g.arrowPressed.b
+            if not same or el.bakedKey then
+                local done = X._setter("SetArrowTints", function()
+                    C.count(); w:SetArrowTints(h.r, h.g, h.b, h.a, q.r, q.g, q.b, q.a)
+                end)
+                if not done then
+                    local k = h.a / g.arrowHover.a
+                    for _, b in ipairs({ w.Prev, w.Next }) do C.count(); b:SetBackgroundColor({ R = h.r, G = h.g, B = h.b, A = k }) end
+                end
             end
         elseif el.kind == "slider" or el.kind == "textbox" then
             local p = el.kind == "slider" and th.sliderBox.framePad or th.textboxPad

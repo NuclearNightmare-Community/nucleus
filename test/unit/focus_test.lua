@@ -169,6 +169,8 @@ local function newButtonW()
     function w:SetRenderOpacity(o) self.opacity = o end
     function w:SetColors(...) self.colors = { ... } end
     function w:SetMaterials(n, h, ...) self.mats = { n, h, ... } end
+    function w:SetFaceTints(...) self.faceTints = { ... } end
+    function w:SetPressedColor(...) self.pressedColor = { ... } end
     function w:SetLabelLook(f, ...) self.labelLook = { f, ... } end
     return w
 end
@@ -495,6 +497,7 @@ function T.newChoiceW()
     w.valueSets = 0
     function w:SetValueText(t) self.value = t; self.valueSets = self.valueSets + 1 end
     function w:SetArrows(p, n, ...) self.arrows = { p, n, ... } end
+    function w:SetArrowTints(...) self.arrowTints = { ... } end
     function w:SetValueLook(f, size, ...) self.look = { f, size, ... } end
     function w:SetRenderOpacity(o) self.opacity = o end
     return w
@@ -4081,6 +4084,9 @@ do
     ok(b1.focusLook == true and b1.mats and b1.mats[2] == T.SEL, "theme nightmare, keys: the button's own focus look, the game's selection material")
     ok(b1.labelLook and b1.labelLook[1].__asset == "AlumniSans-ExtraBold_Font" and b1.labelLook[2] == 22 and T.near(b1.mats[6], 0.72),
         "theme nightmare: the screen button's ExtraBold 22 label on the strip at 0.72")
+    -- review loop 1: SetFaceTints gives each state its own alpha (the strip 0.72, the selection 1.0 hovered, 0.82 pressed)
+    ok(b1.faceTints and T.near(b1.faceTints[4], 0.72) and T.near(b1.faceTints[8], 1.0) and T.near(b1.faceTints[12], 0.82),
+        "theme nightmare: the button's faces per state: normal 0.72, hover 1.0, pressed 0.82 (SetFaceTints)")
     SC.close(W1)
     local W2 = build("TH2", "nucleus")
     local b2, r2 = T.tagged("TH2b"), T.tagged("TH2r")
@@ -4104,6 +4110,146 @@ do
     SC.close(W3)
     ModRef.GetSharedVariable = shared
     ok(NMt.focusChipSolid.a == 0, "theme: nightmare put back")
+    FO._noChip = true
+end
+
+-- ---------------------------------------------------------------- UI design system story 1, review loop 1
+-- A nucleus slider's and text box's typed text (unfocused, focused) and its reset in nightmare; a nucleus choice's
+-- arrows (SetArrowTints, an old pak's fallback) on both switches; gap names on each theme's space scale; nightmare's
+-- keyboard and pad focus on a choice, slider or text box: the game's selection material at selectionTint, no chip.
+do
+    T.restoreNightmare()
+    FO._noChip = false
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local NU, NMt = theme.themes.nucleus, theme.themes.nightmare
+    local TBm = require("nucleus.ui.textbox")
+    local base = theme.coreGen.boxText
+    local function tintIs(t, c)
+        return t ~= nil and T.near(t.R * base.r, c.r) and T.near(t.G * base.g, c.g) and T.near(t.B * base.b, c.b) and T.near(t.A, c.a)
+    end
+    local function arrowsAre(at, h, p)
+        return at ~= nil and T.near(at[1], h.r) and T.near(at[2], h.g) and T.near(at[3], h.b) and T.near(at[4], h.a)
+            and T.near(at[5], p.r) and T.near(at[6], p.g) and T.near(at[7], p.b) and T.near(at[8], p.a)
+    end
+    -- the fakes: a text box's Background (its content tint, which SetFocusLook replaces, as the generated one), a
+    -- choice's arrows (SetBackgroundColor, an old pak's path); noArrowTints makes a new choice an old pak's
+    local noArrowTints = false
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if w.__class == "WBP_NucleusTextbox_C" then
+            w.Background = { SetContentColorAndOpacity = function(s, col) s.tint = col end }
+            local sfl = w.SetFocusLook
+            function w:SetFocusLook(on) self.Background.tint = nil; return sfl(self, on) end
+        elseif w.__class == "WBP_NucleusChoice_C" then
+            local function arrow() return { SetBackgroundColor = function(s, col) s.bgc = col end } end
+            w.Prev, w.Next = arrow(), arrow()
+            if noArrowTints then w.SetArrowTints = nil end
+        end
+        return w
+    end
+    local function build(id)
+        local W = SC.open{ id = id, theme = "nucleus" }
+        local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 400 } }
+        local r1 = RS.create{ id = id .. "r1", place = { list = L }, gap = "normal" }
+        CH.create{ id = id .. "ch", options = { "A", "B" }, selected = 1, place = { row = r1 }, onChange = T.rec(id .. "ch") }
+        local r2 = RS.create{ id = id .. "r2", place = { list = L } }
+        SL.create{ id = id .. "sl", min = 0, max = 10, step = 1, defaultValue = 5, place = { row = r2 }, onChange = T.rec(id .. "sl") }
+        local r3 = RS.create{ id = id .. "r3", place = { list = L } }
+        TBm.create{ id = id .. "tb", place = { row = r3, fill = 1 } }
+        B.create{ id = id .. "b", label = "GO", place = { row = r3 }, onClick = T.rec(id .. "b") }
+        tick()
+        return W
+    end
+    FO._input("mouse")
+    local W = build("TV")
+    local sw, tw, cw = T.tagged("TVsl"), T.tagged("TVtb"), T.tagged("TVch")
+    ok(tintIs(sw.Background.tint, NU.controlText) and tintIs(tw.Background.tint, NU.controlText),
+        "review 1 nucleus: a slider's and a text box's typed text in the value colour, unfocused")
+    ok(arrowsAre(cw.arrowTints, NU.arrowHover, NU.arrowPressed) and cw.Prev.bgc == nil,
+        "review 1 nucleus: the choice's arrows through SetArrowTints, hover and pressed each its own (accent 0.35 / 0.6)")
+    ok(C.els["TVr1"].gapUnits == 24, "review 1 nucleus: gap normal is 24 units (space l)", tostring(C.els["TVr1"].gapUnits))
+    ok(FO.focusOn(C.els["TVsl"]) and tintIs(sw.Background.tint, NU.textHover), "review 1 nucleus, mouse: the focused slider's number in the hover colour")
+    ok(FO.focusOn(C.els["TVtb"]) and tintIs(tw.Background.tint, NU.textHover) and tintIs(sw.Background.tint, NU.controlText),
+        "review 1 nucleus, mouse: the focused text box's text in the hover colour; the slider's back to the value colour")
+    FO._input("keys")
+    FO.focusOn(C.els["TVsl"])
+    tick()
+    local ink = NU.focusChipInk
+    ok(C.els["TVsl"].chipOn ~= nil and tintIs(sw.Background.tint, ink), "review 1 nucleus, keys: the chipped slider's number in the chip's ink")
+    FO.focusOn(C.els["TVb"])
+    SC.close(W)
+    -- the same window in nightmare: the generator's own tints (white off), the arrows back to 0.10 / 0.18, gap 16
+    SC.open{ id = "TV", theme = "nightmare" }
+    tick()
+    sw, tw, cw = T.tagged("TVsl"), T.tagged("TVtb"), T.tagged("TVch")
+    local g = theme.coreGen
+    ok(not tintIs(sw.Background.tint or { R = 0, G = 0, B = 0, A = 0 }, NU.controlText) and not tintIs(tw.Background.tint or { R = 0, G = 0, B = 0, A = 0 }, NU.controlText),
+        "review 1 nightmare reopen: the typed text is no longer nucleus's value colour")
+    ok(arrowsAre(cw.arrowTints, g.arrowHover, g.arrowPressed) or cw.arrowTints == nil, "review 1 nightmare reopen: the arrows at the generator's 0.10 / 0.18 (or untouched on a fresh widget)")
+    ok(C.els["TVr1"].gapUnits == 16, "review 1 nightmare reopen: gap normal is 16 units", tostring(C.els["TVr1"].gapUnits))
+    -- nightmare, keys: a focused choice, slider and text box show the game's selection material at selectionTint, no chip
+    local sel = NMt.selectionTint
+    for _, k in ipairs({ "TVch", "TVsl", "TVtb" }) do
+        ok(FO.focusOn(C.els[k]), "review 1 nightmare, keys: focus " .. k)
+        tick()
+        local w = T.tagged(k)
+        ok(C.els[k].chipOn == "sel" and FO._lookOf(C.els[k], true) == "sel" and w.mat == T.SEL and w.matTint
+            and T.near(w.matTint[1], sel.r) and T.near(w.matTint[4], sel.a) and w.pad == 0,
+            "review 1 nightmare, keys: " .. k .. "'s background is M_NN_CinematicSelection at selectionTint, padding 0", tostring(C.els[k].chipOn))
+        ok(w.focusLook == true, "review 1 nightmare, keys: " .. k .. " also shows its own focus look")
+    end
+    ok(FO.focusOn(C.els["TVb"]) and C.els["TVtb"].chipOn == nil and T.tagged("TVtb").mat == T.STRIP,
+        "review 1 nightmare: leaving focus puts the text box's own look back (the strip)")
+    FO._input("mouse")
+    FO.focusOn(C.els["TVsl"])
+    tick()
+    ok(C.els["TVsl"].chipOn == nil and FO._lookOf(C.els["TVsl"], true) == "hover", "review 1 nightmare, mouse: no selection background, its focus look only")
+    SC.close(C.windows["TV"].handle)
+    -- an old pak (no SetArrowTints): one WARN for the theme setters, the arrows' background colour instead
+    noArrowTints = true
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local w0 = countLogs("per-state tints (SetArrowTints)")
+    local W2 = SC.open{ id = "TV2", theme = "nucleus" }
+    CH.create{ id = "TV2ch", options = { "A", "B" }, selected = 1, place = { screen = W2, corner = "top-left" }, onChange = T.rec("TV2ch") }
+    CH.create{ id = "TV2ch2", options = { "A", "B" }, selected = 1, place = { screen = W2, corner = "top-right" }, onChange = T.rec("TV2ch2") }
+    tick()
+    local c2 = T.tagged("TV2ch")
+    ok(countLogs("per-state tints (SetArrowTints)") == w0 + 1 and c2.Prev.bgc and T.near(c2.Prev.bgc.A, NU.arrowHover.a / g.arrowHover.a),
+        "review 1 old pak: one WARN, the arrows' background colour scales both brushes (today's one tint)")
+    SC.close(W2)
+    noArrowTints = false
+    -- review loop 1: a nightmare button with its own background hovers in the button role's hot colour (not the
+    -- alpha-0 accent's near-black ink); a nucleus one in the accent's ink
+    local W3 = SC.open{ id = "TV3" }
+    B.create{ id = "TV3b", label = "GO", style = { background = "dark" }, place = { screen = W3, corner = "top-left" }, onClick = T.rec("TV3b") }
+    tick()
+    local b3 = T.tagged("TV3b")
+    ok(b3.content and T.near(b3.content[5], NMt.buttonFont.hot.r) and T.near(b3.content[6], NMt.buttonFont.hot.g),
+        "review 1 nightmare: a button with its own background hovers in buttonFont.hot")
+    ok(b3.labelLook and T.near(b3.labelLook[7], NMt.buttonFont.hot.r), "review 1 nightmare: its flat label's hover colour is buttonFont.hot too")
+    SC.close(W3)
+    -- review loop 1: a chipped checkbox (nucleus, keys) toggled shows its new tint at once (on: the accent)
+    FO._input("keys")
+    local W4 = SC.open{ id = "TV4", theme = "nucleus" }
+    local L4 = LS.create{ id = "TV4l", place = { screen = W4, corner = "top-left" }, size = { 600, 300 } }
+    local r4 = RS.create{ id = "TV4r", place = { list = L4 } }
+    CK.create{ id = "TV4c", place = { row = r4 }, onChange = T.rec("TV4c") }
+    tick()
+    FO.focusOn(C.els["TV4c"])
+    tick()
+    local c4 = T.tagged("TV4c")
+    ok(C.els["TV4c"].chipOn ~= nil and C.els["TV4c"].colorKey == "focus", "review 1 nucleus checkbox: chipped")
+    T.fire(T.CLICK, c4)
+    ok(CK.get(C.els["TV4c"].handle) == true and c4.content and T.near(c4.content[1], NU.color.accent.r) and T.near(c4.content[2], NU.color.accent.g),
+        "review 1 nucleus checkbox: ticked while chipped, its icon at once in the on tint (the accent)")
+    SC.close(W4)
+    FO._input("mouse")
+    WBL.Create = baseCreate
+    X._resetSetters()
     FO._noChip = true
 end
 

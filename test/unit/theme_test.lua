@@ -131,6 +131,9 @@ do
         and hexIs(NU.accent, "#d0443a") and hexIs(NU.buttonHover, "#d0443a") and hexIs(NU.hover.color, "#d0443a"),
         "nucleus: the tab underline, the focus chip, the drag line and hover are the accent")
     ok(rgbIs(NU.focusChipInk, 1, 1, 1), "nucleus: what is drawn on the accent is white")
+    ok(hexIs(NU.checkboxTints.on, "#d0443a") and hexIs(NU.checkboxTints.onHover, "#d0443a") and NU.checkboxTints.on ~= NU.color.accent,
+        "nucleus: a ticked checkbox (an on state) is the accent (its own copy)")
+    ok(near(NU.arrowPressed.r, NU.color.accent.r) and NU.arrowPressed.a == 0.6 and NU.arrowHover.a == 0.35, "nucleus: the choice arrows' hover 0.35 and pressed 0.6 accent")
     ok(NU.window.background.a == 1 and hexIs(NU.window.background, "#17191b"), "nucleus window: a flat opaque #17191b panel")
 end
 
@@ -206,6 +209,8 @@ do
     ok(hexIs(U.accent, "#6dd5ed") and hexIs(U.buttonHover, "#6dd5ed") and hexIs(U.buttonPressed, "#6dd5ed") and hexIs(U.hover.color, "#6dd5ed"),
         "swap: the drag line, hover and pressed recoloured")
     ok(near(U.arrowHover.r, U.color.accent.r) and near(U.hints.hover.r, U.color.accent.r), "swap: the choice arrows' and the key hints' hover recoloured")
+    ok(near(U.arrowPressed.r, U.color.accent.r) and hexIs(U.checkboxTints.on, "#6dd5ed") and hexIs(U.checkboxTints.onHover, "#6dd5ed"),
+        "swap: the arrows' pressed brush and a ticked checkbox recoloured")
     ok(hexIs(U.focusChipInk, "#101418") and hexIs(U.color.accentInk, "#101418"), "swap: the ink follows (#101418 on the light blue)")
     ok(not hexIs(U.color.rowFocus, "#6dd5ed") and hexIs(U.color.rowFocus, "#22262a"), "swap: rowFocus is its own token (the focused row's band, #22262a)")
 end

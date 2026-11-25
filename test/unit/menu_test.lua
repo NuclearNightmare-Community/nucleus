@@ -171,6 +171,8 @@ local function newButtonW()
     function w:SetRenderOpacity(o) self.opacity = o end
     function w:SetColors(...) self.colors = { ... } end
     function w:SetMaterials(n, h, ...) self.mats = { n, h, ... } end
+    function w:SetFaceTints(...) self.faceTints = { ... } end
+    function w:SetPressedColor(...) self.pressedColor = { ... } end
     function w:SetLabelLook(f, ...) self.labelLook = { f, ... } end
     -- core story 27: the inner Button takes keyboard focus; the widget shows its focus look
     w.Btn = obj({ __class = "Button" }, w.__path .. ".WidgetTree.Btn")

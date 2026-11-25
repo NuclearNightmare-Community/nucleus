@@ -7,7 +7,7 @@
 --
 -- A checkbox is an icon-only WBP_<Core>Button (button.lua): the game's checkbox_ticked / checkbox_unticked textures (the
 -- allow-listed game textures, loaded by path at runtime and never shipped; core's checkbox-on / checkbox-off icons when
--- they can't be loaded), size x size canvas units (default 28), lit on hover like an icon-only button. It keeps its
+-- they can't be loaded), size x size canvas units (default: the theme's checkboxSize, 22 nightmare, 28 nucleus), lit on hover like an icon-only button. It keeps its
 -- size in panels, lists and rows. A real click toggles it and runs onChange(handle, checked) on the game thread inside
 -- pcall, exactly once per click (the button hook's 250 ms repeat rule applies); set never calls back. A throwing
 -- onChange is logged once per checkbox and the checkbox keeps working. enabled = false keeps it visible, dimmed (the
@@ -56,7 +56,14 @@ X.KIND.checkbox = {
 local function applyState(el, w)
     sync(el)
     B._applyIcon(el, w, false)
-    if el.colorKey ~= "focus" then B._applyColors(el, w) end -- UI design system story 1: the ticked / unticked tints
+    if el.colorKey ~= "focus" then B._applyColors(el, w) -- UI design system story 1: the ticked / unticked tints
+    elseif el.chipOn then
+        -- the chip is on: its content keeps the checkbox's own colours (button.lua B._chip), so a toggle shows the new
+        -- ticked or unticked tint at once (colorKey stays "focus": its own style puts its key back on unfocus)
+        local _, n, h = B._ownColors(el)
+        C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
+        B._pressedColor(el, w)
+    end
 end
 
 -- A click that passed the button hook's checks (its own tag and live widget, enabled, visible, not a repeat).
@@ -146,9 +153,10 @@ function K.create(opts, ...)
     if el then
         -- Same id: the new state, callback, size, tooltip, enabled state and intent; visibility unchanged.
         el.onChange = opts.onChange
-        local resize = el.iconSize.w ~= size
+        local oldSize = el.iconSize.w
         el.checked, el.iconSize, el.tooltip, el.sizeAuto = checked, { w = size, h = size }, tooltip, opts.size == nil
         X._respace(el) -- the theme's default size
+        local resize = el.iconSize.w ~= oldSize -- after _respace: the size the widget will have, against the one it has
         local w = X._liveWidget(el)
         if w then
             local ok, err = pcall(function()

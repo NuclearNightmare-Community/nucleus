@@ -11,11 +11,12 @@
 -- (onClick(handle), through C.callDependent; a throw logs one WARN per bar); the others are not.
 --
 -- Core places the bar in WBP_<Core>Screen's HintBox: the card's full width under the window's content, theme.hints.height
--- high, 8 units below it, under a 1-unit rule; the items left in order, B BACK at the far right. Each hint is a
--- WBP_<Core>Button (no face; a faint light on hover when clickable; hit-test invisible when not) showing the key's glyph
--- (lbrb: two) and its label in the game's button font, glyph and label untinted. The glyphs (theme.glyphs, Kenney's CC0
--- Input Prompts in core's pak) are the ones of the last-used device (focus.lua F.device: "gamepad" or "keyboard"); when
--- it changes every bar of this Lua state swaps them (an icon each, no size change) at once, else on the next UI tick.
+-- high, theme.hints.gap units below it, under a 1-unit rule; the items left in order, B BACK at the far right. Each hint
+-- is a WBP_<Core>Button (no face; a faint light on hover when clickable; hit-test invisible when not) showing the key's
+-- glyph (lbrb: two) and its label in the theme's keyHint role, the label in theme.hints.ink (the glyph untinted). The
+-- glyphs (theme.glyphs, Kenney's CC0 Input Prompts in core's pak) are the ones of the last-used device (focus.lua
+-- F.device: "gamepad" or "keyboard"); when it changes every bar of this Lua state swaps them (an icon each, no size
+-- change) at once, else on the next UI tick.
 -- A bar's widgets go with the window's widget at a close and are built again at the next open.
 --
 -- Core story 60 (feature ui.hints.game): a hint bar in a game screen's container:
@@ -189,6 +190,8 @@ local function build(bar)
     C.count(); left:ClearChildren()
     C.count(); right:ClearChildren()
     C.count(); hb:SetHeightOverride(th.hints.height)
+    -- the HintBox slot's top padding: the theme's gap (CoreGen bakes 8), so HI.heightOf matches what is drawn
+    pcall(function() C.count(); hb.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
     local rule = th.hints.rule
     pcall(function() C.count(); w.HintRule:SetColorAndOpacity({ R = rule.r, G = rule.g, B = rule.b, A = rule.a }) end)
     local device = F.device()
