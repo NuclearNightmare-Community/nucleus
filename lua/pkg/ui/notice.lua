@@ -40,6 +40,7 @@ local CREATE_KEYS = { id = true, place = true, level = true, text = true, action
 local SET_KEYS = { level = true, text = true, action = true }
 local ACTION_KEYS = { label = true, onClick = true }
 local LEVEL_LIST = table.concat(theme.notice.levelNames, ", ")
+local NONE = { r = 0, g = 0, b = 0, a = 0 }
 local S = { builds = 0, applies = 0, clicks = 0, throws = 0, iconsPending = 0 }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -90,10 +91,9 @@ end
 
 -- What a notice draws (pure): background, tint, icon key (nil: none) and whether it is the empty slot.
 function N._lookOf(el)
-    local tt = X._themeOf(el) -- UI design system story 1: the notice's theme (its banner colours)
-    local lv = tt.notice.levels[el.level] or tt.notice.levels.info
+    local lv = theme.notice.levels[el.level] or theme.notice.levels.info
     local empty = el.text == "" and el.action == nil
-    if empty then return tt.background.none, lv.ink, nil, true end
+    if empty then return NONE, lv.ink, nil, true end
     return lv.bg, lv.ink, lv.icon, false
 end
 
@@ -106,8 +106,7 @@ local function apply(el, w, fresh)
     local addr = w:GetAddress()
     if fresh or el.drawnOn ~= addr then el.drawn, el.drawnOn = {}, addr end
     local d = el.drawn
-    local tt = X._themeOf(el)
-    local th = tt.notice
+    local th = theme.notice
     local bg, ink, icon, empty = N._lookOf(el)
     S.applies = S.applies + 1
     if d.width ~= (el.width or 0) then
@@ -124,9 +123,9 @@ local function apply(el, w, fresh)
     local bgKey = string.format("%.4f,%.4f,%.4f,%.4f", bg.r, bg.g, bg.b, bg.a)
     if d.bg ~= bgKey then
         C.count(); w.Background:SetBrushColor(rgba(bg))
-        if d.pad ~= tt.name then
+        if not d.pad then
             C.count(); w.Background:SetPadding({ Left = th.padX, Top = 0, Right = th.padX, Bottom = 0 })
-            d.pad = tt.name
+            d.pad = true
         end
         d.bg = bgKey
     end
@@ -144,7 +143,7 @@ local function apply(el, w, fresh)
                 -- the brush's own tint white (the generated placeholder brush is transparent); the level's tint is the
                 -- image's colour
                 if not d.brushTint then
-                    C.count(); w.Icon:SetBrushTintColor({ SpecifiedColor = rgba(tt.white), ColorUseRule = 0 })
+                    C.count(); w.Icon:SetBrushTintColor({ SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 0 })
                     d.brushTint = true
                 end
                 C.count(); w.Icon:SetColorAndOpacity(rgba(ink))
@@ -167,12 +166,12 @@ local function apply(el, w, fresh)
         C.count(); w.Text:SetColorAndOpacity({ SpecifiedColor = rgba(ink), ColorUseRule = 0 })
         d.ink = inkKey
     end
-    if d.font ~= tt.name then
+    if not d.font then
         local f = th.font
         local font = A.get("font:" .. f.font)
         if font then
             C.count(); w.Text:SetFont({ FontObject = font, Size = f.size, TypefaceFontName = FName("Default"), LetterSpacing = 0 })
-            d.font = tt.name
+            d.font = true
         end
     end
     local act = el.action ~= nil
@@ -182,9 +181,9 @@ local function apply(el, w, fresh)
         pcall(function() C.count(); w.Action.Slot:SetPadding({ Left = act and th.gap or 0, Top = 0, Right = 0, Bottom = 0 }) end)
         d.act = act
     end
-    if d.iconGap ~= tt.name then
+    if not d.iconGap then
         pcall(function() C.count(); w.Icon.Slot:SetPadding({ Left = 0, Top = 0, Right = th.gap, Bottom = 0 }) end)
-        d.iconGap = tt.name
+        d.iconGap = true
     end
 end
 
@@ -308,7 +307,7 @@ function N.create(opts, ...)
         return el.handle
     end
     el = X._new("notice", id, { level = level, text = text, action = action, width = width, children = {},
-        layout = "horizontal", gap = "none", gapUnits = 0, style = X.resolveStyle(nil, "text") }, place)
+        layout = "horizontal", gap = "none", gapUnits = 0, style = { r = 0, g = 0, b = 0, a = 0, pad = 0 } }, place)
     syncButton(el)
     return el.handle
 end

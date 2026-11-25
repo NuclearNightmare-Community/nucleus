@@ -49,6 +49,7 @@ local H = require(BASE .. ".ui.hud")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local St = require(BASE .. ".ui.strings")
+local theme = require(BASE .. ".ui.theme")
 
 local R = {}
 local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,
@@ -235,11 +236,10 @@ local function applyMarker(el, w, fresh)
         C.count(); w.MarkBtn:SetVisibility(col and V.Visible or V.Collapsed)
         d.col = col
     end
-    local mt = X._themeOf(el) -- UI design system story 1: the row's theme's custom colour
-    if col and d.tint ~= mt.name then
-        local c = mt.marker.color
+    if col and not d.tint then
+        local c = theme.marker.color
         C.count(); w.Dot:SetColorAndOpacity({ R = c.r, G = c.g, B = c.b, A = c.a })
-        d.tint = mt.name
+        d.tint = true
     end
     if d.dot ~= dot then
         C.count(); w.Dot:SetVisibility(dot and V.HitTestInvisible or V.Hidden)

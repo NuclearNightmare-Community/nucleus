@@ -198,12 +198,10 @@ local function liveTab(it)
     return ok and w or nil
 end
 
--- The look of one tab: plate, underline, text and badge colours, from the bar's theme (UI design system story 1: the
--- underline is a Nucleus addition, alpha 0 in nightmare).
+-- The look of one tab: plate, underline, text and badge colours.
 function T._lookOf(t, it)
-    local tt = (it ~= nil and it.bar ~= nil) and X._themeOf(it.bar) or theme.resolve()
-    local th = tt.tabs
-    if t.disabled then return th.none, th.none, tt.dimmed, tt.dimmed end
+    local th = theme.tabs
+    if t.disabled then return th.none, th.none, theme.dimmed, theme.dimmed end
     local hot = it ~= nil and (it.hovered == true or it.focused == true)
     local line = hot and th.underline or th.none
     if it ~= nil and it.bar.selected == t.id then return th.plate, line, th.selected, th.badge end
@@ -232,23 +230,18 @@ local function applyTab(el, it, w)
         C.count(); w:SetTabEnabled(not t.disabled)
         it.enabledKey = not t.disabled
     end
-    local tt = X._themeOf(el)
-    if it.padOn ~= tt.name then
+    if not it.padOn then
         -- the plate's padding from Lua (VM run 1: the generated Plate padding did not show; the tabs ran together)
-        local px, py = tt.tabs.padX, tt.tabs.padY
+        local px, py = theme.tabs.padX, theme.tabs.padY
         C.count(); w.Plate:SetPadding({ Left = px, Top = py, Right = px, Bottom = py })
-        -- UI design system story 1: the underline's height where the theme's differs from the generator's
-        if tt.tabs.underlineH ~= theme.coreGen.tabUnderline or it.padOn then
-            C.count(); w.Underline:SetDesiredSizeOverride({ X = theme.coreGen.tabUnderlineW, Y = tt.tabs.underlineH })
-        end
-        it.padOn = tt.name
+        it.padOn = true
     end
-    if it.fontOn ~= tt.name then
-        local f = tt.tabs.font
+    if not it.fontOn then
+        local f = theme.tabs.font
         local font = A.get("font:" .. f.font, true)
         if font then
             C.count(); w:SetTabFont(font, f.size)
-            it.fontOn = tt.name
+            it.fontOn = true
         end
     end
 end
@@ -321,7 +314,7 @@ local function build(el, w, fresh)
         if not C.valid(tw) then error("creating " .. C.TAB_SHORT .. " failed") end
         C.count(); tw:SetTag(X.tagOf(it.id))
         C.count(); box:AddChild(tw)
-        local gap = it.seq > 1 and X._themeOf(el).tabs.gap or 0
+        local gap = it.seq > 1 and theme.tabs.gap or 0
         pcall(function()
             C.count(); tw.Slot:SetVerticalAlignment(3) -- Fill: every tab as tall as the tallest
             C.count(); tw.Slot:SetPadding({ Left = gap, Top = 0, Right = 0, Bottom = 0 })

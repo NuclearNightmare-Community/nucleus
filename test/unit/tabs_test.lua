@@ -82,20 +82,13 @@ end
 local pl, ul, tx = look({ id = "a" }, { bar = bar })
 ok(pl and not ul and tx == theme.tabs.selected, "look: selected: plate, white text, no underline")
 pl, ul, tx = look({ id = "a" }, { bar = bar, focused = true })
-ok(pl and not ul and tx == theme.tabs.selected, "look: selected and focused (nightmare): plate, no underline (alpha 0, a Nucleus addition)")
+ok(pl and ul and tx == theme.tabs.selected, "look: selected and focused: plate and underline")
 pl, ul, tx = look({ id = "c" }, { bar = bar })
 ok(not pl and not ul and tx == theme.tabs.idle, "look: idle: dim text")
 pl, ul, tx = look({ id = "c" }, { bar = bar, hovered = true })
-ok(not pl and not ul and tx == theme.tabs.hot, "look: hover (nightmare): bright text, no underline")
+ok(not pl and ul and tx == theme.tabs.hot, "look: hover: underline and bright text")
 pl, ul, tx = look({ id = "c" }, { bar = bar, focused = true })
-ok(not pl and not ul and tx == theme.tabs.hot, "look: focus (nightmare): bright text, no underline")
--- UI design system story 1: in nucleus (the bar's style.theme) the hover and focus underline is the accent
-local NT = theme.themes.nucleus.tabs
-local nbar = { selected = "a", style = { theme = "nucleus" } }
-pl, ul, tx = look({ id = "a" }, { bar = nbar, focused = true })
-ok(pl and ul and tx == NT.selected and T._lookOf({ id = "a" }, { bar = nbar, focused = true }) == NT.plate, "look (nucleus): selected and focused: plate and underline")
-pl, ul, tx = look({ id = "c" }, { bar = nbar, hovered = true })
-ok(not pl and ul and tx == NT.hot and select(2, T._lookOf({ id = "c" }, { bar = nbar, hovered = true })) == NT.underline, "look (nucleus): hover: the accent underline and bright text")
+ok(not pl and ul and tx == theme.tabs.hot, "look: focus: underline and bright text")
 pl, ul, tx = look({ id = "c", disabled = true }, { bar = bar, hovered = true, focused = true })
 ok(not pl and not ul and tx == theme.dimmed, "look: disabled: dimmed text, no hover look")
 local _, _, _, bc = look({ id = "c" }, { bar = bar })
@@ -103,7 +96,7 @@ ok(bc == theme.tabs.badge, "look: the badge colour")
 -- the theme's sRGB conversions (story 41's formula)
 local function lin(c) return ((c / 255 + 0.055) / 1.055) ^ 2.4 end
 local function near(a, b) return math.abs(a - b) < 0.0005 end
-ok(near(NT.idle.r, lin(0x9a)) and near(NT.underline.r, lin(0xd0)) and near(NT.plate.b, lin(0x34)) and near(NT.badge.g, lin(0xb8)),
+ok(near(theme.tabs.idle.r, lin(0x9a)) and near(theme.tabs.underline.r, lin(0xd0)) and near(theme.tabs.plate.b, lin(0x34)) and near(theme.tabs.badge.g, lin(0xb8)),
     "theme: #9aa3ab, #d0443a, #2c3034, #e8b84a converted to linear")
 
 -- ---------------------------------------------------------------- hint items and glyphs

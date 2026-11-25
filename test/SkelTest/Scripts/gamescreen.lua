@@ -111,7 +111,7 @@ return function(X)
         local f = function(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
         local open = U.screen.open
         case(P .. "open-unknown46", "ui.screen.open{ id = 'ovx', modal = true }", f(open, { id = "ovx", modal = true }),
-            E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size, theme)"))
+            E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, id, over, returnTo, size)"))
         local OVER = SO .. "over must be a game screen name or nil (valid: createServer), got "
         case(P .. "over-num", "ui.screen.open{ id = 'ovx', over = 1 }", f(open, { id = "ovx", over = 1 }), E.err(OVER .. "1"))
         case(P .. "over-menu", "ui.screen.open{ id = 'ovx', over = 'menu' }", f(open, { id = "ovx", over = "menu" }), E.err(OVER .. "'menu'"))

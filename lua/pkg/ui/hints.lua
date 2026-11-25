@@ -44,6 +44,9 @@ local ITEM_KEYS = { key = true, label = true, onClick = true }
 local KEYS = {}
 for _, k in ipairs(theme.hintKeys) do KEYS[k] = true end
 local KEY_LIST = table.concat(theme.hintKeys, ", ")
+local NONE = { r = 0, g = 0, b = 0, a = 0 }
+local HOVER = { r = 1, g = 1, b = 1, a = 0.10 }
+local PRESSED = { r = 1, g = 1, b = 1, a = 0.18 }
 local S = { builds = 0, pending = 0, swaps = 0, clicks = 0, backs = 0, throws = 0 }
 
 local cb = {} -- set by screen.lua: windowWidget(rec), owner(), close(id, reason), changed(rec) (re-fit, BACK)
@@ -114,28 +117,22 @@ end
 
 -- One hint widget (a WBP_<Core>Button) in side (HintLeft or HintRight): the glyph, the label (none: icon only), a face
 -- only when clickable.
-local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable, padLeft, device, th)
-    local ht = th.hints -- UI design system story 1: the bar's theme (its window's; a game bar's is the default)
+local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable, padLeft, device)
     local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     C.count()
     local hw = wbl:Create(w, cls, owner)
     if not C.valid(hw) then error("creating a hint (" .. C.BUTTON_SHORT .. ") failed") end
     C.count(); hw:SetTag(X.tagOf(tagId))
     C.count(); hw:SetLabel(label)
-    local none = ht.none
-    local hv, pr = clickable and ht.hover or none, clickable and ht.pressed or none
-    C.count(); hw:SetColors(none.r, none.g, none.b, none.a, hv.r, hv.g, hv.b, hv.a, pr.r, pr.g, pr.b, pr.a, ht.itemPad)
-    local f, ink = ht.font, ht.ink
+    local hv, pr = clickable and HOVER or NONE, clickable and PRESSED or NONE
+    C.count(); hw:SetColors(NONE.r, NONE.g, NONE.b, NONE.a, hv.r, hv.g, hv.b, hv.a, pr.r, pr.g, pr.b, pr.a, 2)
+    local f = theme.hints.font
     local font = A.get("font:" .. f.font, true)
-    if font then C.count(); hw:SetLabelLook(font, f.size, ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a, th.shadowA)
-    else C.count(); hw:SetContentColors(ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a) end
-    local white = th.white -- story 55: the glyph itself stays untinted
-    local g = ht.glyph
+    if font then C.count(); hw:SetLabelLook(font, f.size, 1, 1, 1, 1, 1, 1, 1, 1, 0)
+    else C.count(); hw:SetContentColors(1, 1, 1, 1, 1, 1, 1, 1) end
+    local g = theme.hints.glyph
     local tex, name = glyphTex(device, entry.key, entry.slot, true)
-    if tex then
-        C.count(); hw:SetIcon(tex, g, g)
-        pcall(function() C.count(); hw.Icon:SetColorAndOpacity({ R = white.r, G = white.g, B = white.b, A = white.a }) end)
-    else bar.pendingGlyph = true end
+    if tex then C.count(); hw:SetIcon(tex, g, g) else bar.pendingGlyph = true end
     entry.shown = tex and name or nil
     local V = C.VIS
     if label == "" then
@@ -164,8 +161,7 @@ end
 -- The space the bar takes below the window's content (layout units), 0 without one.
 function HI.heightOf(rec)
     if not (rec and byWindow[rec.id]) then return 0 end
-    local h = C.themeOfWindow(rec).hints
-    return h.height + h.gap
+    return theme.hints.height + theme.hints.gap
 end
 
 -- Builds the bar into its window's live widget (HintBox shown, its two sides cleared and filled). Inside a hook the
@@ -173,7 +169,6 @@ end
 local function build(bar)
     local rec = C.windows[bar.recId]
     if not (rec and rec.open) then return end
-    local th = C.themeOfWindow(rec) -- UI design system story 1: the window's theme
     local w = cb.windowWidget and cb.windowWidget(rec)
     if not w then return end
     local okH, hb = pcall(C.prop, w, "HintBox")
@@ -188,8 +183,8 @@ local function build(bar)
     local left, right = w.HintLeft, w.HintRight
     C.count(); left:ClearChildren()
     C.count(); right:ClearChildren()
-    C.count(); hb:SetHeightOverride(th.hints.height)
-    local rule = th.hints.rule
+    C.count(); hb:SetHeightOverride(theme.hints.height)
+    local rule = theme.hints.rule
     pcall(function() C.count(); w.HintRule:SetColorAndOpacity({ R = rule.r, G = rule.g, B = rule.b, A = rule.a }) end)
     local device = F.device()
     bar.device = device
@@ -201,8 +196,8 @@ local function build(bar)
         for slot = 1, math.max(#names, 1) do
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
-            local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th)
+            local pad = (i > 1 and slot == 1) and theme.hints.itemGap or (slot > 1 and 2 or 0)
+            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -219,7 +214,7 @@ local function build(bar)
     end
     if HI.showsBack(rec) then
         local tagId = "#hint:" .. bar.id .. ":back"
-        addHint(bar, w, right, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, 0, device, th)
+        addHint(bar, w, right, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, 0, device)
         local recId = rec.id
         bar.internal[tagId] = true
         B._internal[tagId] = function()
@@ -239,7 +234,6 @@ HI._build = build
 -- Core story 60: builds a game bar's hints into its panel widget w (its element's live widget): the items left, B BACK
 -- (calls bar.back) at the far right. Inside a hook the button class comes from the cache only (pending for the tick).
 local function buildGame(bar, w)
-    local th = C.themeOfWindow(nil) -- the game screen's pieces: the default (nightmare)
     local okH, box = pcall(C.prop, w, "HBox")
     if not (okH and C.valid(box)) then
         C.warnOnce("hint game box", "hint bar '%s': its widget has no HBox (is %s's pak current?); key hints are not shown", bar.id, C.NAME)
@@ -260,8 +254,8 @@ local function buildGame(bar, w)
         for slot = 1, math.max(#names, 1) do
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
-            local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th)
+            local pad = (i > 1 and slot == 1) and theme.hints.itemGap or (slot > 1 and 2 or 0)
+            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -277,7 +271,7 @@ local function buildGame(bar, w)
         end
     end
     local tagId = "#hint:" .. bar.id .. ":back"
-    addHint(bar, w, box, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, th.hints.itemGap, device, th)
+    addHint(bar, w, box, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, theme.hints.itemGap, device)
     local last = bar.built[#bar.built]
     local bw = last and last.ref and C.deref(last.ref)
     if bw then
@@ -298,7 +292,7 @@ local function buildGame(bar, w)
     end
     B._ensureHook()
     pcall(function() C.count(); box:SetVisibility(C.VIS.SelfHitTestInvisible) end)
-    pcall(function() C.count(); w.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
+    pcall(function() C.count(); w.Slot:SetPadding({ Left = 0, Top = theme.hints.gap, Right = 0, Bottom = 0 }) end)
     bar.pending = false
     S.builds = S.builds + 1
 end

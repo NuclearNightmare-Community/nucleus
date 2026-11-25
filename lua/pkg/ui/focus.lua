@@ -367,29 +367,26 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 -- The mouse mode never shows a chip; lone controls and BACK never do.
 local function lookOf(el, on)
     if not on then return "off" end
-    -- UI design system story 1: no chip in a theme whose chip is alpha 0 (nightmare: the control's own focus look, the
-    -- game's selection material, as the game's hover)
-    if not F._noChip and mode == "keys" and CHIP_KINDS[el.kind] == true and rowOf(el) ~= nil
-        and C.themeOf(el).focusChipSolid.a > 0 then return "chip" end
+    if not F._noChip and mode == "keys" and CHIP_KINDS[el.kind] == true and rowOf(el) ~= nil then return "chip" end
     if B._needsFace(el) then return "face" end
     return "hover"
 end
 F._lookOf = lookOf
--- An icon-only control's chip padding: the theme's focusChipPad, at most half the row's gap and the row's own padding
+-- An icon-only control's chip padding: theme.game.focusChipPad, at most half the row's gap and the row's own padding
 -- (X._rowPad: a list row's listRowPadX / listRowPadY included), never below 0.
 local function chipPad(el)
     local row = rowOf(el)
     if not row then return 0 end
     local px, py = X._rowPad(row)
-    local p = math.min(C.themeOf(el).focusChipPad, math.floor((row.gapUnits or 0) / 2), px, py)
+    local p = math.min(theme.game.focusChipPad, math.floor((row.gapUnits or 0) / 2), px, py)
     return math.max(p, 0)
 end
 F._chipPad = chipPad
--- The content tint that draws the generator's text colour (theme.coreGen.boxText, the slider box's and text box's) in
--- the chip's ink (the theme's focusChipInk): a Border's content tint multiplies its content (as the generated
--- FocusTint, which reaches the hover colour).
-local function inkTint(el)
-    local t, ink = theme.coreGen.boxText, C.themeOf(el).focusChipInk
+-- The content tint that draws the game's text colour (theme.game.text, the slider box's generated colour) in the chip's
+-- ink (theme.game.focusChipInk): a Border's content tint multiplies its content (as the generated FocusTint, which
+-- reaches the hover colour).
+local function inkTint()
+    local t, ink = theme.game.text, theme.game.focusChipInk
     return { R = ink.r / t.r, G = ink.g / t.g, B = ink.b / t.b, A = ink.a }
 end
 -- A choice's or a slider's chip: its own Background (padding 0, as its look's) from the instance, else solid; a
@@ -397,22 +394,21 @@ end
 -- lookKey "chip": its own look is drawn again by its style. A slider's number takes the ink after its focus look
 -- (setLook).
 local function chipControl(el, w, mid)
-    local th = C.themeOf(el)
     el.lookKey = "chip"
     if mid then
-        local t = th.focusChipTint
+        local t = theme.game.focusChipTint
         C.count(); w:SetBackgroundMaterial(mid, t.r, t.g, t.b, t.a, 0)
     else
-        local c = th.focusChipSolid
+        local c = theme.game.focusChipSolid
         C.count(); w:SetBackgroundSolid()
         C.count(); w:SetBackground(c.r, c.g, c.b, c.a)
     end
-    local whole = mid ~= nil or th.flat
+    local whole = mid ~= nil
     if el.kind == "choice" then
-        local r = th.controlFont
-        local font = A.get("font:" .. r.font, true) or A.get("font:Engine", true)
-        local ink = th.focusChipInk
-        if font then C.count(); w:SetValueLook(font, r.size, ink.r, ink.g, ink.b, ink.a)
+        local game = el.gameText
+        local font = A.get(game and ("font:" .. theme.game.controlFont.font) or "font:Engine", true)
+        local ink = theme.game.focusChipInk
+        if font then C.count(); w:SetValueLook(font, game and theme.game.controlFont.size or theme.plainControlFont, ink.r, ink.g, ink.b, ink.a)
         else whole = false end
     end
     el.chipOn = whole and "strong" or "solid"
@@ -420,13 +416,9 @@ local function chipControl(el, w, mid)
 end
 local function chipOn(el, w)
     if el.chipOn == "strong" then return end
-    local flat = C.themeOf(el).flat
-    local mid = nil
-    if not flat then -- a flat theme's chip is its solid colour (no game material)
-        local okM, m = pcall(A.focusChipMaterial, w, hookDepth > 0)
-        if okM then mid = m end
-    end
-    if el.chipOn == "solid" and not mid then return end -- solid already; the tick tries the instance again (a flat theme: done)
+    local okM, mid = pcall(A.focusChipMaterial, w, hookDepth > 0)
+    if not okM then mid = nil end
+    if el.chipOn == "solid" and not mid then return end -- solid already; the tick tries the instance again
     el.chipOn = "pending" -- until the whole chip is on: a failed one is restored on unfocus and tried again by the tick
     local ok, res = pcall(function()
         if el.kind == "button" or el.kind == "checkbox" then return B._chip(el, w, mid, chipPad(el)) end
@@ -482,58 +474,35 @@ local function setLook(el, on)
     if not ok then C.warnOnce("focus look", "the focus look failed (is %s's pak current?): %s", C.NAME, firstLine(err)) end
     if look == "chip" and (el.kind == "slider" or el.kind == "textbox") and el.chipOn then
         -- after SetFocusLook (it sets the number box's content tint): the number (a text box's text) in the ink
-        local okT, errT = pcall(function() C.count(); w.Background:SetContentColorAndOpacity(inkTint(el)) end)
+        local okT, errT = pcall(function() C.count(); w.Background:SetContentColorAndOpacity(inkTint()) end)
         if not okT then
             S.chipFaults = S.chipFaults + 1
             C.warnOnce("focus chip", "'%s': the focus chip failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(errT))
         end
-    elseif el.kind == "slider" or el.kind == "textbox" then
-        -- UI design system story 1: after SetFocusLook, the typed text in its theme's colour (focused: hover)
-        local okT, errT = pcall(X._boxTint, el, w, on)
-        if not okT then C.warnOnce("focus look", "the focus look failed (is %s's pak current?): %s", C.NAME, firstLine(errT)) end
     end
 end
 
 -- Core story 28: the row holding the focused element. on: the selection material behind it (el.selBg marks it; text.lua
 -- clears the mark on any re-style); off: its own background (worn strip, colour or explicit background) through
 -- text.lua's own path. True when the row shows the highlight (on) or a live row was restored (off).
--- Core story 30: with the theme's focusRowStrong the highlight is the strong look (assets.lua A.focusRowMaterial, an
+-- Core story 30: with theme.game.focusRowStrong the highlight is the strong look (assets.lua A.focusRowMaterial, an
 -- instance of the selection material with lifted fill colours, in focusRowTint); while that instance can't be had (none
 -- alive inside core's key or click handling, control dispatch or a Construct hook; or it failed) the plain selection in
--- rowTint. row.selBg records which ("strong" | "plain" | "solid"), so the UI tick upgrades a plain one (hookDepth:
--- above). UI design system story 1: the band is a Nucleus addition: a theme whose band is alpha 0 (nightmare) shows
--- none (the row keeps its own background; only the focused control shows the selection), a flat theme (nucleus) draws
--- it as its solid focusRowSolid.
+-- rowTint. row.selBg records which ("strong" | "plain"), so the UI tick upgrades a plain one (hookDepth: above).
 local function rowLook(row, on)
     local w = widgetOf(row)
     if not w then return false end
     if on then
-        local th = C.themeOf(row)
-        if th.focusRowTint.a <= 0 then return false end
-        if th.flat then
-            if row.selBg == "solid" then return true end
-            local c = th.focusRowSolid
-            local okS, errS = pcall(function()
-                if row.matBg then C.count(); w:SetBackgroundSolid() end
-                C.count(); w:SetBackground(c.r, c.g, c.b, c.a)
-                C.count(); w:SetBackgroundPadding(row.style.pad)
-            end)
-            if not okS then C.warnOnce("focus row", "row '%s': the focus highlight failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(errS)) return false end
-            X._applyRowPad(row, w)
-            row.matBg, row.selBg = nil, "solid"
-            S.rowLooks = S.rowLooks + 1
-            return true
-        end
-        local strong = th.focusRowStrong == true
+        local strong = theme.game.focusRowStrong == true
         if row.selBg == "strong" or (row.selBg and not strong) then return true end
         local m, t, look = nil, nil, nil
         if strong then
             local okM, mid = pcall(A.focusRowMaterial, w, hookDepth > 0)
-            if okM and mid then m, t, look = mid, th.focusRowTint, "strong" end
+            if okM and mid then m, t, look = mid, theme.game.focusRowTint, "strong" end
         end
         if not m then
             if row.selBg then return true end -- already the plain selection; the tick tries the strong look again
-            m, t, look = A.get("mat:selection"), th.rowTint, "plain"
+            m, t, look = A.get("mat:selection"), theme.game.rowTint, "plain"
         end
         if not m then return false end
         local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(m, t.r, t.g, t.b, t.a, row.style.pad) end)
@@ -917,41 +886,23 @@ local function carryLook(rec, row, on)
     local w = row and widgetOf(row)
     if not w then return end
     if on then
-        -- UI design system story 1: the theme's carry look: a flat theme's solid carrySolid; in the game look the carry
-        -- instance (in the selection's tint), else the strong band while its theme draws one, else the plain selection
-        local th = C.themeOf(row)
-        if th.flat then
-            if not (row.selBg == "carry" and row.carryBg == "solid") then
-                local c = th.carrySolid
-                local ok, err = pcall(function()
-                    if row.matBg then C.count(); w:SetBackgroundSolid() end
-                    C.count(); w:SetBackground(c.r, c.g, c.b, c.a)
-                    C.count(); w:SetBackgroundPadding(row.style.pad)
-                end)
-                if ok then
-                    X._applyRowPad(row, w)
-                    row.matBg, row.selBg, row.carryBg = nil, "carry", "solid"
-                else C.warnOnce("carry look", "row '%s': the carry look failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(err)) end
-            end
-        else
-            local mid, look = nil, nil
-            local okC, m = pcall(A.carryRowMaterial, w, hookDepth > 0)
-            if okC and m then mid, look = m, "carry" end
-            if not mid and th.focusRowTint.a > 0 then
-                local okS, sm = pcall(A.focusRowMaterial, w, true)
-                if okS and sm then mid, look = sm, "strong" end
-            end
-            if not mid then mid, look = A.get("mat:selection"), "plain" end
-            if mid and not (row.selBg == "carry" and row.carryBg == look) then
-                local t = look == "plain" and th.rowTint or (look == "carry" and th.selectionTint or th.focusRowTint)
-                local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(mid, t.r, t.g, t.b, t.a, row.style.pad) end)
-                if ok then
-                    X._applyRowPad(row, w)
-                    row.matBg, row.selBg, row.carryBg = true, "carry", look
-                else C.warnOnce("carry look", "row '%s': the carry look failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(err)) end
-            end
+        local mid, look = nil, nil
+        local okC, m = pcall(A.carryRowMaterial, w, hookDepth > 0)
+        if okC and m then mid, look = m, "carry" end
+        if not mid then
+            local okS, sm = pcall(A.focusRowMaterial, w, true)
+            if okS and sm then mid, look = sm, "strong" end
         end
-        local d = th.reorder.lift
+        if not mid then mid, look = A.get("mat:selection"), "plain" end
+        if mid and not (row.selBg == "carry" and row.carryBg == look) then
+            local t = look == "plain" and theme.game.rowTint or theme.game.focusRowTint
+            local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(mid, t.r, t.g, t.b, t.a, row.style.pad) end)
+            if ok then
+                X._applyRowPad(row, w)
+                row.matBg, row.selBg, row.carryBg = true, "carry", look
+            else C.warnOnce("carry look", "row '%s': the carry look failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(err)) end
+        end
+        local d = theme.reorder.lift
         pcall(function() C.count(); w:SetRenderTranslation({ X = d, Y = 0 }) end)
         return
     end

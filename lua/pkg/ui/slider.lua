@@ -116,22 +116,21 @@ end
 local function applyEnabled(el, w)
     if el.appliedEnabled == el.enabled then return end
     C.count(); w:SetEnabledState(el.enabled)
-    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
+    C.count(); w:SetRenderOpacity(el.enabled and 1 or theme.disabledOpacity)
     el.appliedEnabled = el.enabled
 end
 
--- The number box is the theme's sliderBox.w wide, sliderBox.hintW while it has a hint (room for a hint of 16
--- characters).
+-- The number box is BOX_W wide, BOX_HINT_W while it has a hint (room for a hint of 16 characters).
+local BOX_W, BOX_HINT_W = 112, 200
 local function applyHint(el, w)
     local hint = el.hint or ""
-    if hint == el.appliedHint and el.boxTheme == X._themeOf(el).name then return end
-    local sb = X._themeOf(el).sliderBox
-    local width = hint ~= "" and sb.hintW or sb.w
+    if hint == el.appliedHint then return end
+    local width = hint ~= "" and BOX_HINT_W or BOX_W
     if width ~= el.boxWidth then C.count(); w:SetBoxWidth(width); el.boxWidth = width end
     C.count(); w:SetHint(hint)
-    el.appliedHint, el.boxTheme = hint, X._themeOf(el).name
+    el.appliedHint = hint
 end
-SL._BOX_W, SL._BOX_HINT_W = theme.game.sliderBox.w, theme.game.sliderBox.hintW
+SL._BOX_W, SL._BOX_HINT_W = BOX_W, BOX_HINT_W
 
 local function applyRange(el, w)
     local key = string.format("%.17g/%.17g/%.17g/%d", el.min, el.max, el.step, el.decimals)
@@ -140,21 +139,33 @@ local function applyRange(el, w)
     el.rangeKey = key
 end
 
--- The look (UI design system story 1): the bar and handle copied from the game's Settings slider in the game look;
--- the number in the theme's value role on the worn strip (nightmare) or on its flat control colour (nucleus), its
--- colour through the box's content tint (X._boxTint); the values the widget bakes in where the theme's differ.
-local function setBoxFont(w, font, size) C.count(); w:SetBoxLook(font, size) end
 local function look(el, w)
-    if X._lookOf(el) == "game" then copyStyle(el, w, false) end
-    X._controlLook(el, w, setBoxFont)
-    X._boxTint(el, w, false)
-    X._applyBaked(el, w)
+    local g = theme.game
+    if X._lookOf(el) == "game" then
+        copyStyle(el, w, false)
+        local strip, font = A.get("mat:strip"), A.get("font:" .. g.controlFont.font)
+        if strip and font then
+            if el.lookKey == "game" then return end
+            local t = g.controlTint
+            C.count(); w:SetBackgroundMaterial(strip, t.r, t.g, t.b, t.a, 0)
+            C.count(); w:SetBoxLook(font, g.controlFont.size)
+            el.lookKey = "game"
+            return
+        end
+    end
+    if el.lookKey == "plain" then return end
+    local bg = theme.plainControl
+    C.count(); w:SetBackgroundSolid()
+    C.count(); w:SetBackground(bg.r, bg.g, bg.b, bg.a)
+    local font = A.get("font:Engine")
+    if font then C.count(); w:SetBoxLook(font, theme.plainControlFont) end
+    el.lookKey = "plain"
 end
 
 X.KIND.slider = {
     pkg = C.SLIDER_PKG, short = C.SLIDER_SHORT, cls = C.SLIDER_CLASS,
     content = function(el, w, fresh)
-        if fresh then el.rangeKey, el.appliedHint, el.appliedEnabled, el.styleCopied, el.lookKey, el.boxWidth, el.bakedKey, el.boxTheme = nil, nil, true, nil, nil, theme.coreGen.sliderBoxW, nil, nil end
+        if fresh then el.rangeKey, el.appliedHint, el.appliedEnabled, el.styleCopied, el.lookKey, el.boxWidth = nil, nil, true, nil, nil, BOX_W end
         applyRange(el, w)  -- before the value: the bar clamps to its range
         showValue(el, w)
         applyHint(el, w)
