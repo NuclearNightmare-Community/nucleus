@@ -214,7 +214,7 @@ local NIGHTMARE = {
         divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
         panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card when M_NN_WornPanel1 can't be loaded (window.material)
         surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
-        plate = srgb("#2c3034"),                   -- a selected tab (story 2 draws the selection material)
+        plate = srgb("#2c3034"),                   -- a selected tab (drawn as the selection material since UI design system story 2)
         rowFocus = rgba(0.10, 0.012, 0.006, 0),    -- the focused-row band: a Nucleus addition, alpha 0
         custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = rgba(1, 0.083, 0.083), -- 3.2: INVITE's failure red
         banner = {

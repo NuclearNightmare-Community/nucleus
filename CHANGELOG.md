@@ -16,7 +16,8 @@ highlight on the focused control, no red band or chip).
 Also for players: in the Nightmare look, mod windows now look like the game's Settings menu: its worn panel behind the
 window, its slim scrollbar, the game's worn strips drawn without stretching, and the game's arrows on option pickers
 (hidden at the first and last option, as the game's). Mod buttons, checkboxes, option arrows and tabs click with the
-game's own sound, in both looks.
+game's own sound, in both looks. Nucleus windows keep their flat look and get a slim flat scrollbar. The new looks need the
+recooked Nucleus pak that ships with this version.
 
 ### Added
 
