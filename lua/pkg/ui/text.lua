@@ -179,9 +179,8 @@ X._themeOf = C.themeOf
 -- The theme's spacing for an element's gap, padding and inset names (theme.gap / theme.padding): resolved again on
 -- every attach, style change and placement, since a window's theme is decided when it opens. A plain button face (no
 -- background in its style) and its hover and pressed colours are the theme's too.
-function X._respace(el)
-    local th = C.themeOf(el)
-    local s = el.style
+-- A style's theme units (padding and preset background by name, a button's theme face, hover and pressed) in th.
+function X._respaceStyle(th, s)
     if type(s) == "table" then
         if s.padName and th.padding[s.padName] then s.pad = th.padding[s.padName] end
         local bp = s.bgName and th.background[s.bgName]
@@ -196,6 +195,10 @@ function X._respace(el)
             s.pressed.r, s.pressed.g, s.pressed.b, s.pressed.a = q.r, q.g, q.b, q.a
         end
     end
+end
+function X._respace(el)
+    local th = C.themeOf(el)
+    X._respaceStyle(th, el.style)
     if el.gap and th.gap[el.gap] then el.gapUnits = th.gap[el.gap] end
     local pl = el.place
     if type(pl) == "table" then
@@ -3026,6 +3029,13 @@ end
 function X._setStyle(el, s)
     -- core story 47: a wrapped text has no overflow (a multi-line ellipsis is unverified)
     if el.wrap and s.overflow ~= nil then C.fail("%s.text: style key overflow can't be used with wrap", C.UI) end
+    -- the new style in the element's theme units first (as X._respace has put el.style's), so an identical style in a
+    -- nucleus window is no change (s is a fresh resolved copy)
+    local prev = el.style
+    el.style = s
+    local okT, th = pcall(C.themeOf, el)
+    el.style = prev
+    if okT and th then X._respaceStyle(th, s) end
     if sameFull(s, el.style) and s.look == el.style.look and s.theme == el.style.theme and s.font == el.style.font and s.explicitBg == el.style.explicitBg
         and s.overflow == el.style.overflow and s.minWidth == el.style.minWidth and s.align == el.style.align then return end
     el.style = s

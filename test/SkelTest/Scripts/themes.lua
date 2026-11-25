@@ -252,6 +252,20 @@ return function(X)
     end
 
     function TH.steps()
+        -- review loop 2: core published its Theme setting at start (main.lua publishTheme): before any case or setFor
+        -- here, the shared variable equals core's described value (its stored value, else the default)
+        step("themes: published", function()
+            local shared = ModRef:GetSharedVariable(KEY)
+            local okD, d = pcall(core().settings.describe, CORE)
+            local want = nil
+            if okD and type(d) == "table" and type(d.settings) == "table" then
+                for _, st in ipairs(d.settings) do
+                    if st.key == "theme" then want = st.value == nil and st.default or st.value end
+                end
+            end
+            check(type(shared) == "string" and shared == want, "THEMEPUBLISHED the shared Theme setting %s equals core's described value %s",
+                tostring(shared), tostring(want))
+        end)
         TH.cases("pieces")
         step("themes: open nucleus", function()
             S.W = build("nucleus")

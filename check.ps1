@@ -1063,6 +1063,7 @@ foreach ($id in 'notice-notable', 'notice-level', 'row-onreset-nomarker', 'tabs-
 # every kind changed and matched its theme's tokens (review loop 1: every field read, the slider's and text box's
 # typed-text tint too, and the window card's colour); the th-* cases again; one WARN for the bad shared setting.
 $menuChecks += @(
+    "\[$T\] OK THEMEPUBLISHED the shared Theme setting auto equals core's described value auto"   # review loop 2: publishTheme at start
     "\[$T\] THEMESW nucleus text "
     "\[$T\] THEMESW nightmare list "
     "\[$T\] OK THEMEFORCED nucleus \(asked nightmare; setting nucleus, via settings\)"   # review loop 1: a real settings write
