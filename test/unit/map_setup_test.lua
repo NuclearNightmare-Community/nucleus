@@ -71,9 +71,10 @@ function RegisterInitGameStatePostHook(fn) initHooks[#initHooks + 1] = fn end
 -- core's weak handles (lua/pkg/ref.lua wants userdata; here the handle is the object's path and deref gives the
 -- object while it lives)
 local refs, frees = 0, 0
+local refFail -- core story 54: an error ref throws (a handle that can't be made)
 package.preload["nucleus.ref"] = function()
     return {
-        ref = function(o) refs = refs + 1 return o.__meta.__path end,
+        ref = function(o) if refFail then error(refFail, 0) end refs = refs + 1 return o.__meta.__path end,
         deref = function(h) local o = objects[h] return (o and o.__meta.__alive) and o or nil end,
         free = function() frees = frees + 1 end,
     }
@@ -197,6 +198,7 @@ local function newWorld(path)
         if VEH_SETTER[name] then
             a.Fuel = VEH.roll[name]
             a.Destroyed = false
+            if VEH.noReplicate then a.bReplicates = false end
             a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
             local an = a.__meta.GetFName():ToString()
             if not VEH.noSetter then
@@ -209,7 +211,7 @@ local function newWorld(path)
         end
         if name == "GasPump_Interactable_C" then
             a.Fuel = VEH.pumpFuel or 100 -- BeginPlay rolls the pump's own fuel (the VM run read 33.48)
-            a.NN_GasPump = newObj(a.__meta.__path .. ".NN_GasPump", "/Script/NuclearNightmare.NNGasPumpComponent")
+            if not VEH.noPumpComp then a.NN_GasPump = newObj(a.__meta.__path .. ".NN_GasPump", "/Script/NuclearNightmare.NNGasPumpComponent") end
             a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
         end
         if name == "Item_GasCanster_C" then a.Fuel = 100 end
@@ -2032,6 +2034,39 @@ do
     VEH.readOffset = 0
     ok(count("^FAIL WIRE snowmobile BP_Snowmobile_C marker=DM_Snowmobile at %(3400,1800,100%): fuel=40%.50 %(want 40%.00%) bReplicates=true %(want true%); the vehicle stays$") == 1
         and count("^FAIL") == 2 and ofClass(w, "BP_Snowmobile_C") == 1 and #MS.state().fuel == 0, "readback off: FAIL WIRE, the vehicle stays", table.concat(lines("^FAIL"), " | "))
+end
+
+-- an InfiniteFuel vehicle whose weak handle can't be made: one FAIL FUEL line, nothing kept, the vehicle stays
+do
+    refFail = "no handle (test)"
+    local wp = "/Game/Mods/DemoMap/Maps/L_VehNoRef.L_VehNoRef"
+    local w, s = vehicleLevel(wp)
+    local okL, errL = pcall(load, w, s)
+    refFail = nil
+    ok(okL, "no handle: no Lua error escapes", errL)
+    ok(count("^FAIL FUEL BP_Snowcat_C marker=DM_Snowcat: no weak handle %(no handle %(test%)%); InfiniteFuel isn't kept$") == 1 and count("^FAIL") == 1
+        and count("^OK WIRE snowcat ") == 1 and #MS.state().fuel == 0 and ofClass(w, "BP_Snowcat_C") == 1, "no handle: one FAIL FUEL line, nothing kept, the snowcat stays", table.concat(lines("FUEL"), " | "))
+    ok(MS.signal() == "failed 1 " .. wp, "no handle: signal failed 1", MS.signal())
+end
+-- vehicles that don't replicate as spawned: FAIL WIRE each (want true), they stay, none kept
+do
+    VEH.noReplicate = true
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_VehNoRep.L_VehNoRep")
+    load(w, s)
+    VEH.noReplicate = false
+    ok(count("^FAIL WIRE snowmobile BP_Snowmobile_C marker=DM_Snowmobile at %(3400,1800,100%): fuel=40%.00 %(want 40%.00%) bReplicates=false %(want true%); the vehicle stays$") == 1
+        and count("^FAIL WIRE snowcat BP_Snowcat_C marker=DM_Snowcat at .* bReplicates=false %(want true%); the vehicle stays$") == 1 and count("^FAIL") == 2,
+        "not replicated: one FAIL WIRE per vehicle", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "BP_Snowmobile_C") == 1 and ofClass(w, "BP_Snowcat_C") == 1 and #MS.state().fuel == 0 and VEH.setReplicates == 0, "not replicated: they stay, none kept, nothing made to replicate")
+end
+-- a pump without its NN_GasPump component: FAIL WIRE pump, still placed
+do
+    VEH.noPumpComp = true
+    local w, s = vehicleLevel("/Game/Mods/DemoMap/Maps/L_PumpNoComp.L_PumpNoComp")
+    load(w, s)
+    VEH.noPumpComp = false
+    ok(count("^FAIL WIRE pump GasPump_Interactable_C marker=DM_FuelPump .* NN_GasPump=missing %(want true, 0%.%.100, a component%)$") == 1 and count("^FAIL") == 1
+        and count("^OK POS GasPump_Interactable_C ") == 1, "pump without NN_GasPump: FAIL WIRE, still placed", table.concat(lines("pump"), " | "))
 end
 
 -- a class missing for good: only that kind fails
