@@ -120,3 +120,13 @@ target_compile_options(${IMAGE_TEST_TARGET} PRIVATE /O2 /utf-8)
 set_target_properties(${IMAGE_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_link_libraries(${IMAGE_TEST_TARGET} PRIVATE CoreMinizMT bcrypt)
 target_link_options(${IMAGE_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
+
+# Core story 57: <name>EvacTest.exe (native/test/evac.tests.ps1, never packaged), a console program over the evac's pure
+# geometry (evac/geom.hpp, header-only, no UE4SS): "start" (the helicopter's start) and "match" (the nearest computer
+# within 100 uu). The C runtime is linked in statically; it imports only Windows system libraries.
+set(EVAC_TEST_TARGET ${CORE_NAME}EvacTest)
+add_executable(${EVAC_TEST_TARGET} evac_cli.cpp)
+target_include_directories(${EVAC_TEST_TARGET} PRIVATE .)
+target_compile_options(${EVAC_TEST_TARGET} PRIVATE /O2 /utf-8)
+set_target_properties(${EVAC_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_link_options(${EVAC_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
