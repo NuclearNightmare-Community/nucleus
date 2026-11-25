@@ -4859,5 +4859,32 @@ do
     WBL.Create = baseCreate
 end
 
+-- UI design system story 4: the audit's collector skips a list row outside its list's box (scrolled out of view: a
+-- stale box) and audits one inside it (debug.lua collectEl's clip, through D._auditWindow on the fake engine).
+do
+    local D = require("nucleus.ui.debug")
+    local W = SC.open{ id = "TV", theme = "nucleus" }
+    local lst = LS.create{ id = "clipL", place = { screen = W, corner = "top-left" }, size = { 600, 50 } }
+    local r1 = RS.create{ id = "clipIn", place = { list = lst } }
+    local r2 = RS.create{ id = "clipOut", place = { list = lst } }
+    B.create{ id = "clipInB", label = "ONE", place = { row = r1 }, onClick = function() end }
+    B.create{ id = "clipOutB", label = "TWO", place = { row = r2 }, onClick = function() end }
+    tick()
+    local lw = T.tagged("clipL")
+    local geo = T.geo
+    T.geo = function(o) if o == lw then return 100, 100, lw.wd, lw.h end return geo(o) end -- the list's box where its rows are drawn
+    local n0 = #logs
+    local okA, res = pcall(D._auditWindow, C.windows["TV"], "clip")
+    T.geo = geo
+
+    local seen = {}
+    for i = n0 + 1, #logs do local id = logs[i]:match("^AUDIT clip el=(%S+)") if id then seen[id] = true end end
+    ok(okA and res and seen.clipL, "story 4 clip: the audit ran over the list", tostring(res))
+    ok(seen.clipIn, "story 4 clip: the row inside the list's box is audited")
+    ok(not seen.clipOut and not seen["clipOutB.label"], "story 4 clip: the row outside the list's box is skipped (and its children)")
+    LS.remove(lst)
+    SC.close(W)
+end
+
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
