@@ -341,6 +341,19 @@ function Nucleus_SetTraitorTaskState(path, id, state)
     if n == 0 then error("Nucleus_SetTraitorTaskState: no task with id " .. id, 0) end
     return math.tointeger(n)
 end
+-- core story 57: <Core>_MapEvac, faked. Every call's arguments are kept (EVAC.calls, each a table.pack); EVAC.why makes a
+-- non-empty call answer nil, why (a function not loaded); EVAC.throw makes it raise; a count that isn't a multiple of 6
+-- raises, as the real one does.
+local EVAC = { calls = {} }
+function Nucleus_MapEvac(...)
+    local a = table.pack(...)
+    EVAC.calls[#EVAC.calls + 1] = a
+    if EVAC.throw then error(EVAC.throw, 0) end
+    if a.n % 6 ~= 0 then error("Nucleus_MapEvac: expected a multiple of 6 arguments", 0) end
+    for i = 1, a.n do if math.type(a[i]) == nil then error("Nucleus_MapEvac: argument " .. i .. " must be a number", 0) end end
+    if a.n > 0 and EVAC.why then return nil, EVAC.why end
+    return math.tointeger(a.n // 6)
+end
 -- The game's pickup flow on the host: a task's State turns true (RPCUpdateTaskState).
 local function pickup(id)
     for _, d in pairs(OBJ) do for _, t in ipairs(d.tasks) do if t.id == id then t.state = true end end end
@@ -2113,6 +2126,137 @@ do
     ok(#VEH.calls == 0 and #MS.state().fuel == 0 and count("FUEL") == 0, "vehicle client: no keeper")
     MS.stop()
     NET.server, NET.standalone = true, false
+end
+
+-- ================================================================ core story 57: the evac pairs to <Core>_MapEvac
+-- The demo level plus a second computer with its own Landing and a third with none (skipped: no pair).
+local function evacLevel(path)
+    local w, s = demoLevel(path)
+    local lp = w.__meta.__path .. ":PersistentLevel."
+    local land2 = marker(w, "Landing", "DM_Landing2", { 2000, -56000, 50 })
+    marker(w, "Computer", "DM_Computer2", { 1500, 0, 0 }, 0, { LocationName = str("Far Computer"), Landing = land2, ReinforcementStart = objects[lp .. "PS_02"] })
+    marker(w, "Computer", "DM_Computer_X", { 3000, 0, 0 }, 0, { LocationName = str("No Landing"), ReinforcementStart = objects[lp .. "PS_03"] })
+    return w, s
+end
+local function same(a, want)
+    if a.n ~= #want then return false end
+    for i = 1, #want do if a[i] ~= want[i] then return false end end
+    return true
+end
+local EVAC_WANT = { 1000, 1000, 0, -1000, 3500, 0, 1500, 0, 0, 2000, -56000, 50 }
+-- pure: computers with a valid Landing, in marker order, the one without skipped; nothing logged
+do
+    local w = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacPure.L_EvacPure")
+    logs = {}
+    local list, n, over = MS.evacPairs(w)
+    ok(n == 2 and over == false and #list == 12, "evac pairs: two computers with a Landing, the third skipped", n)
+    ok(same(table.pack(table.unpack(list)), EVAC_WANT), "evac pairs: computer then Landing, in marker order", table.concat(list, ","))
+    ok(#logs == 0, "evac pairs: nothing logged", table.concat(logs, " | "))
+    local cap = MS.EVAC_MAX
+    MS.EVAC_MAX = 1
+    list, n, over = MS.evacPairs(w)
+    MS.EVAC_MAX = cap
+    ok(n == 1 and over == true and #list == 6, "evac pairs: the cap keeps the first and says so", n)
+    local stockW = newWorld("/Game/Maps/EvacStock.EvacStock")
+    list, n = MS.evacPairs(stockW)
+    ok(n == 0 and #list == 0, "evac pairs: a world without computers has none")
+end
+-- host: one call with both pairs, one OK EVAC armed line; a doubled LoadMap calls nothing more
+do
+    NET.server, NET.standalone = true, false
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacHost.L_EvacHost")
+    EVAC.calls = {}
+    load(w, s)
+    ok(#EVAC.calls == 1 and same(EVAC.calls[1], EVAC_WANT), "evac host: one call with both pairs", #EVAC.calls)
+    ok(count("^OK EVAC armed 2 computer%(s%)$") == 1 and count("EVAC") == 1, "evac host: one OK EVAC armed 2 line", table.concat(lines("EVAC"), " | "))
+    ok(count("^FAIL WIRE BP_Radio_C marker=DM_Computer_X: no Landing set; skipped") == 1, "evac host: the computer without a Landing is still the computer section's FAIL line")
+    MS.onLoadMap(w)
+    ok(#EVAC.calls == 1 and count("EVAC") == 1, "evac host: a doubled LoadMap arms once per world")
+    ok(isAlive(objects["/Game/VigilanteContent/Vehicles/West_Heli_UH60A/BP_West_Heli_UH60A_Showcase.BP_West_Heli_UH60A_Showcase_C"]), "evac host: the helicopter's class loaded")
+end
+-- client: the same pairs from the level's own markers, nothing spawned
+do
+    NET.server, NET.standalone = false, false
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacClient.L_EvacClient")
+    EVAC.calls = {}
+    spawnedCount = 0
+    load(w, s)
+    ok(spawnedCount == 0 and #EVAC.calls == 1 and same(EVAC.calls[1], EVAC_WANT), "evac client: one call with both pairs, nothing spawned", #EVAC.calls)
+    ok(count("^OK EVAC armed 2 computer%(s%)$") == 1 and count("^FAIL") == 0, "evac client: one OK EVAC armed 2 line, no FAIL", table.concat(lines("EVAC"), " | "))
+    -- a client that joins without the Start marker's BeginPlay (LoadMap only) arms too
+    local w2 = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacClient2.L_EvacClient2")
+    EVAC.calls = {}
+    logs = {}
+    MS.onLoadMap(w2)
+    ok(#EVAC.calls == 1 and count("^OK EVAC armed 2 computer%(s%)$") == 1 and count("^FAIL") == 0, "evac client: armed from the LoadMap alone", table.concat(logs, " | "))
+    NET.server, NET.standalone = true, false
+end
+-- a stock world: the pairs cleared (no arguments), no EVAC line; a failed travel calls nothing
+do
+    local stockE = newWorld("/Game/Maps/SmallMap2.SmallMap2")
+    EVAC.calls = {}
+    load(stockE, nil)
+    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 0, "evac stock: cleared with no arguments", #EVAC.calls)
+    ok(count("EVAC") == 0, "evac stock: no EVAC line", table.concat(logs, " | "))
+    EVAC.calls = {}
+    logs = {}
+    MS.onLoadMap(nil)
+    ok(#EVAC.calls == 0, "evac failed travel: no call")
+    -- the clear refused: one WARN, nothing escapes
+    EVAC.throw = "Nucleus_MapEvac refused: called off the game thread"
+    local okS = pcall(load, stockE, nil)
+    EVAC.throw = nil
+    ok(okS and count("^WARN MAPSETUP EVAC clearing the pairs failed: Nucleus_MapEvac refused") == 1 and count("^FAIL") == 0, "evac stock: a refused clear is one WARN", table.concat(logs, " | "))
+end
+-- the native answers nil, why: one FAIL EVAC line per world, the signal counts it, the rest is set up
+do
+    local why = "/Game/VigilanteContent/Vehicles/West_Heli_UH60A/BP_West_Heli_UH60A_Showcase.BP_West_Heli_UH60A_Showcase_C:ReceiveBeginPlay is not loaded"
+    EVAC.why = why
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacNil.L_EvacNil")
+    load(w, s)
+    MS.onLoadMap(w)
+    EVAC.why = nil
+    ok(count("^FAIL EVAC " .. why:gsub("%p", "%%%0") .. "; the evac helicopter flies as the game makes it$") == 1 and count("EVAC") == 1, "evac not loaded: one FAIL EVAC line", table.concat(lines("EVAC"), " | "))
+    ok(count("^OK WIRE BP_Radio_C") == 2 and MS.signal() == "failed 2 /Game/Mods/DemoMap/Maps/L_EvacNil.L_EvacNil", "evac not loaded: the radios wired, the signal counts it", MS.signal())
+end
+-- the native raises (a bad value reached it): one FAIL EVAC line, nothing escapes
+do
+    EVAC.throw = "Nucleus_MapEvac: argument 5 is out of range (2e+07; |v| <= 10000000)"
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacThrow.L_EvacThrow")
+    local okL, errL = pcall(load, w, s)
+    EVAC.throw = nil
+    ok(okL and count("^FAIL EVAC Nucleus_MapEvac: argument 5 is out of range") == 1, "evac native raises: one FAIL EVAC line", errL or table.concat(lines("EVAC"), " | "))
+end
+-- the helicopter's class doesn't load: one FAIL EVAC line, no call
+do
+    local heli = "BP_West_Heli_UH60A_Showcase_C"
+    dropClass(heli) unloadable[heli] = true
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacClass.L_EvacClass")
+    EVAC.calls = {}
+    load(w, s)
+    unloadable[heli] = nil
+    ok(#EVAC.calls == 0 and count("^FAIL EVAC BP_West_Heli_UH60A_Showcase_C did not load %(not found%)") == 1 and count("EVAC") == 1, "evac class missing: one FAIL EVAC line, no call", table.concat(lines("EVAC"), " | "))
+end
+-- the native part is missing: one FAIL EVAC line in a kit world, silent on a stock map
+do
+    local saved = Nucleus_MapEvac
+    Nucleus_MapEvac = nil
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacNoNative.L_EvacNoNative")
+    load(w, s)
+    ok(count("^FAIL EVAC Nucleus_MapEvac is missing %(native part%)") == 1 and count("EVAC") == 1, "evac no native: one FAIL EVAC line", table.concat(lines("EVAC"), " | "))
+    load(newWorld("/Game/Maps/SmallMap3.SmallMap3"), nil)
+    ok(count("EVAC") == 0, "evac no native: a stock map is silent")
+    Nucleus_MapEvac = saved
+end
+-- more computers than the cap: the first M.EVAC_MAX armed, said once in the OK line
+do
+    local cap = MS.EVAC_MAX
+    MS.EVAC_MAX = 1
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacCap.L_EvacCap")
+    EVAC.calls = {}
+    load(w, s)
+    MS.EVAC_MAX = cap
+    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 6 and count("^OK EVAC armed 1 computer%(s%) %(the first 1; the other Computer markers keep the game's own evac%)$") == 1, "evac cap: the first armed, said in the line", table.concat(lines("EVAC"), " | "))
 end
 
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))

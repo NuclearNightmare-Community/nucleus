@@ -2,6 +2,21 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.43.0
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For map makers: the evac helicopter comes in over a computer's Landing, wherever the computer stands, and on every player's screen.
+
+### Fixed
+
+- Core story 57: on a kit level the evac helicopter arrived from the computer's side and short of a distant Landing (the game starts it 50 m in front of the calling player and 250 m up), and on clients it, its waypoint and the game state's `HelicopterEvacLocation` went to the world origin (`BP_Radio_C.HelicopterLocation` isn't replicated). In every world with the Start marker, on every machine, the map service now hands the computer -> Landing pairs to core's native part (`OK EVAC armed <n> computer(s)`, or one `FAIL EVAC <why>` per world, after which the game's own evac runs); every other world clears them, so stock maps are untouched. Two read-only `ProcessLocalScriptFunction` pre-callbacks then write the Landing into the calling radio's `HelicopterLocation` before its `HeliEventALL` body runs (the radio matched to the nearest registered computer within 100 uu), and move the new showcase helicopter, in its `ReceiveBeginPlay` in the same frame, to the Landing + 50 m toward where the game spawned it + 250 m up (`native: OK EVAC heli start=... target=... from=...`). Its speed, tick, rotation, the radius and its timers and the reinforcement flight stay the game's.
+
+### Added
+
+- `Nucleus_MapEvac(x1, y1, z1, lx1, ly1, lz1, ...)`, core-internal (`native/src/evac.hpp`): plain-number pairs (a multiple of 6, at most 64 pairs, finite, |v| <= 1e7, game thread), no arguments clears; a function not loaded or a property of the wrong type is `nil, reason` with the table cleared. Its two callbacks are registered once and unregistered in the destructor (the unloading line now counts 5 hooks); core's own Lua stopping clears the pairs (`evac: cleared <n> pair(s) (Nucleus Lua stopped)`).
+- Tests: `map_setup_test`'s evac block (the pairs on the demo level with a computer without a Landing skipped, the cap, the host and the client, a client armed from the LoadMap alone, a stock world cleared, a failed travel, the native's `nil, why`, a raising native, a refused clear, the helicopter's class not loading, the native missing); the `evac-*` and `off-evac-*` bad-input cases (`test/SkelTest/Scripts/evac.lua`); map-spike's `demo-evac` scenario.
+
 ## [Unreleased] - 0.42.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

@@ -9,7 +9,7 @@
 // <Core>_CatalogStage; story 12: <Core>_CatalogIcon) and the staged-change
 // natives (apply.cpp, Mod Manager v2 story 3: <Core>_ApplyStatus, <Core>_ApplyStart, <Core>_ApplyAck) and the image file native (image.cpp, core story 50:
 // <Core>_ImageFile) and the pause natives (pause.cpp, Mod Manager v2 story 11: <Core>_PauseStage, <Core>_PauseEnable,
-// <Core>_PauseStatus) into every Lua
+// <Core>_PauseStatus) and the evac native (evac.cpp, core story 57: <Core>_MapEvac) into every Lua
 // mod's state in on_lua_start, before that mod's main.lua runs. <Core> is CORE_NAME (core_config.hpp, generated from mod.json
 // "name"); nothing here spells the name. Weak handles are FWeakObjectPtr (GUObjectArray index + serial number), so a
 // handle never resolves to an object that took over a freed object's slot or address.
@@ -47,6 +47,7 @@
 #include "catalog.hpp"
 #include "core_shared.hpp"
 #include "core_config.hpp"
+#include "evac.hpp"
 #include "image.hpp"
 #include "intercept.hpp"
 #include "objectives.hpp"
@@ -337,6 +338,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(pause::g_fn_status.c_str(), &pause::l_status);
                 lua.register_function(tabkeys::g_fn_arm.c_str(), &tabkeys::l_arm); // core story 55
                 lua.register_function(tabkeys::g_fn_count.c_str(), &tabkeys::l_count);
+                lua.register_function(evac::g_fn_map_evac.c_str(), &evac::l_map_evac); // core story 57 (core-internal)
             }
             catch (const std::exception& e)
             {
@@ -354,6 +356,12 @@ class CoreNative : public CppUserModBase
                 const std::string mod = mod_name.data ? to_string(StringType{mod_name.data, mod_name.size}) : std::string{};
                 const size_t n = intercept::release_mod(mod);
                 if (n > 0) logf("intercept: released {} rule(s) of {} (Lua stopped)", n, mod);
+                // Core story 57: the evac pairs are core's map service's; they go when core's own Lua stops.
+                if (mod == CORE_NAME)
+                {
+                    const size_t pairs = evac::clear();
+                    if (pairs > 0) logf("evac: cleared {} pair(s) ({} Lua stopped)", pairs, mod);
+                }
             }
             catch (const std::exception& e)
             {
@@ -377,6 +385,7 @@ class CoreNative : public CppUserModBase
                 Hook::UnregisterCallback(id);
             }
             const size_t intercepts = intercept::release_all();
+            evac::clear(); // core story 57
             tabkeys::disarm(); // core story 55: the CommonInput preprocessor gets its own vtable back
             // The catalog worker: its request in flight aborted, then joined (it runs this DLL's code).
             catalog_natives::shutdown();
@@ -405,6 +414,11 @@ class CoreNative : public CppUserModBase
         m_hooks.push_back(Hook::RegisterProcessLocalScriptFunctionPreCallback(&intercept::plsf_pre, {false, false, owner, STR("intercept_plsf_pre")}));
         m_hooks.push_back(Hook::RegisterEngineTickPreCallback(&intercept::tick_pre, {false, true, owner, STR("intercept_tick_pre")}));
         logf("intercept: callback registered ({} allowlisted functions)", intercept::g_allow_count);
+        // Core story 57: the evac helicopter over its Landing on kit levels. Read-only pre-callbacks (they never prevent
+        // the original); with no pair registered both return after one atomic load. Unregistered in the destructor.
+        m_hooks.push_back(Hook::RegisterProcessLocalScriptFunctionPreCallback(&evac::plsf_pre, {false, true, owner, STR("evac_plsf_pre")}));
+        m_hooks.push_back(Hook::RegisterEngineTickPreCallback(&evac::tick_pre, {false, true, owner, STR("evac_tick_pre")}));
+        logf("evac: callbacks registered");
     }
 };
 

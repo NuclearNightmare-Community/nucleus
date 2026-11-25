@@ -62,6 +62,13 @@
 -- nothing is made to replicate. An InfiniteFuel vehicle is kept full from the 1 s loop (part FUEL, host only): one core
 -- weak handle per vehicle in W.fuel, never a UObject; below M.FUEL_KEEP it gets the setter with 100 (a perk's 200 is
 -- left alone); a gone vehicle is dropped and its handle freed. The pump spawns at the marker's full transform.
+-- Core story 57: the evac helicopter over its Landing. In every LoadMap post-hook of a world with the Start marker, on
+-- every machine (host and clients: markers are level actors), the computer -> Landing pairs (M.evacPairs: plain numbers,
+-- the computer section's own validation) go to core's native part through <Core>_MapEvac, after the radio and the
+-- showcase helicopter's classes are loaded (GetAsset); one OK EVAC armed <n> computer(s) or FAIL EVAC <why> per world.
+-- Every other LoadMap clears them (the native with no arguments), so stock maps keep the game's own evac. The native's
+-- pre-callbacks then make each radio's HeliEventALL target its Landing and start the helicopter 50 m from it on the
+-- game's side, 250 m up (native/src/evac.hpp).
 local BASE = (...):gsub("%.map%.setup$", "")
 local V = require(BASE .. ".version")
 local REF = require(BASE .. ".ref")
@@ -95,6 +102,8 @@ M.GAME = {
     snowcat = { "/Game/Snowmobile/Blueprints/BP_Snowcat", "BP_Snowcat_C" },
     pump = { "/Game/Gameplay/gassation/GasPump_Interactable", "GasPump_Interactable_C" },
     GasCan = { "/Game/Gameplay/Items/Item_GasCanster", "Item_GasCanster_C" },
+    -- core story 57: the evac helicopter the radio spawns (loaded for the evac pairs, never spawned here)
+    heli = { "/Game/VigilanteContent/Vehicles/West_Heli_UH60A/BP_West_Heli_UH60A_Showcase", "BP_West_Heli_UH60A_Showcase_C" },
 }
 M.GAME_ORDER = { "service", "Painkillers", "Flashlight", "manager", "intel", "radio", "generator", "lever", "spawner", "waypoint", "sky",
     "classified", "door", "showcase", "inside", "snowmobile", "snowcat", "pump", "GasCan" }
@@ -122,6 +131,8 @@ M.FUEL_MAX = 100 -- the game's scale (gauges map 0..100)
 M.FUEL_KEEP = 99 -- the keeper refills below this (the drain is about 0.42/s while driving)
 -- Position check tolerance: the float round trip of a spawn transform.
 M.EPS = 0.01
+-- Core story 57: at most this many computer -> Landing pairs go to <Core>_MapEvac (its own cap).
+M.EVAC_MAX = 64
 
 -- Story 6: an intel task's text when the marker's TaskText is empty (the demo loader's derivation).
 M.TASK_PREFIX = "Recover the classified material: "
@@ -884,18 +895,45 @@ SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls
     end
 end }
 
+-- A Computer marker's settings, checked (shared by the computer section and, core story 57, M.evacPairs): its name,
+-- Landing and ReinforcementStart, and why it is skipped (nil when it is fine).
+local function computerCheck(cm, wp)
+    local name = setting(cm, "LocationName")
+    local okN, whyN = M.checkText(name, M.LIMIT.location, true)
+    local landing = try(function() return cm.Landing end)
+    local start = try(function() return cm.ReinforcementStart end)
+    local why
+    if not okN then why = "LocationName " .. whyN
+    elseif not alive(landing) then why = "no Landing set"
+    elseif kindOf(landing) ~= "Landing" or worldOf(landing) ~= wp then why = "Landing " .. quote(fname(landing)) .. " is not a Landing marker in this level"
+    elseif not alive(start) then why = "no ReinforcementStart set"
+    elseif worldOf(start) ~= wp then why = "ReinforcementStart " .. quote(fname(start)) .. " is not in this level" end
+    return name, landing, start, why
+end
+
+-- Core story 57: the evac pairs of a world, every machine: each Computer marker that passes computerCheck, in marker
+-- order, as a flat list { cx, cy, cz, lx, ly, lz, ... } (the computer marker's location, then its Landing's), and how
+-- many pairs; at most M.EVAC_MAX (over = true when more were valid). Nothing is logged or spawned here.
+function M.evacPairs(world)
+    local wp = pathOf(world)
+    local list, n, over = {}, 0, false
+    for _, cm in ipairs(markersOf("Computer", wp)) do
+        local _, landing, _, why = computerCheck(cm, wp)
+        if not why then
+            local c, l = try(function() return xyz(cm:K2_GetActorLocation()) end), try(function() return xyz(landing:K2_GetActorLocation()) end)
+            if finiteVec(c) and finiteVec(l) then
+                if n >= M.EVAC_MAX then over = true break end
+                n = n + 1
+                for _, v in ipairs({ c.X, c.Y, c.Z, l.X, l.Y, l.Z }) do list[#list + 1] = v end
+            end
+        end
+    end
+    return list, n, over
+end
+
 SECTIONS[#SECTIONS + 1] = { "computer", { "radio" }, function(world, cls)
     for _, cm in ipairs(markersOf("Computer", W.world)) do
-        local name = setting(cm, "LocationName")
-        local okN, whyN = M.checkText(name, M.LIMIT.location, true)
-        local landing = try(function() return cm.Landing end)
-        local start = try(function() return cm.ReinforcementStart end)
-        local why
-        if not okN then why = "LocationName " .. whyN
-        elseif not alive(landing) then why = "no Landing set"
-        elseif kindOf(landing) ~= "Landing" or worldOf(landing) ~= W.world then why = "Landing " .. quote(fname(landing)) .. " is not a Landing marker in this level"
-        elseif not alive(start) then why = "no ReinforcementStart set"
-        elseif worldOf(start) ~= W.world then why = "ReinforcementStart " .. quote(fname(start)) .. " is not in this level" end
+        local name, landing, start, why = computerCheck(cm, W.world)
         if why then fail("WIRE BP_Radio_C marker=%s: %s; skipped", fname(cm), why)
         else
             local landAt = xyz(landing:K2_GetActorLocation())
@@ -1540,6 +1578,33 @@ function M.onGameStateBeginPlay(gs)
     if W.host and not alive(svc) then fail("WIRE GameStartService_C was not there at the game state's BeginPlay; the countdown won't start") end
 end
 
+-- Core story 57: the evac pairs to the native part, once per world with the Start marker (every machine). The radio's
+-- and the showcase helicopter's classes are loaded first (GetAsset), so the native finds both functions. One OK EVAC
+-- armed or FAIL EVAC line per world; a failure leaves the game's own evac.
+function M.evacArm(world)
+    if W.evac then return end
+    W.evac = true
+    local f = native("_MapEvac")
+    if not f then return fail("EVAC %s_MapEvac is missing (native part); the evac helicopter flies as the game makes it", NAME) end
+    for _, k in ipairs({ "radio", "heli" }) do
+        local c, why = loadClass(k, true)
+        if not c then return fail("EVAC %s did not load (%s); the evac helicopter flies as the game makes it", M.GAME[k][2], tostring(why)) end
+    end
+    local list, n, over = M.evacPairs(world)
+    local okC, got, why = pcall(f, table.unpack(list, 1, #list))
+    if not okC then return fail("EVAC %s; the evac helicopter flies as the game makes it", firstLine(got)) end
+    if got == nil then return fail("EVAC %s; the evac helicopter flies as the game makes it", tostring(why)) end
+    log.info("OK EVAC armed %s computer(s)%s", tostring(got), over and string.format(" (the first %d; the other Computer markers keep the game's own evac)", M.EVAC_MAX) or "")
+    if got ~= n then fail("EVAC the native armed %s of %d pair(s)", tostring(got), n) end
+end
+-- Every other LoadMap: the pairs cleared (stock maps keep the game's own evac). Silent; a failure is one WARN.
+function M.evacClear()
+    local f = native("_MapEvac")
+    if not f then return end
+    local okC, err = pcall(f)
+    if not okC then log.warn("MAPSETUP EVAC clearing the pairs failed: %s", firstLine(err)) end
+end
+
 -- The LoadMap post-hook (world: the loaded UWorld, or nil when travel failed).
 function M.onLoadMap(world)
     if not alive(world) then
@@ -1557,15 +1622,16 @@ function M.onLoadMap(world)
             -- Reset here too: InitGameState runs only on the server, so on a client this is what makes the next world
             -- with the Start marker (even the same path again) start fresh.
             newWorld(nil)
+            M.evacClear()
             log.debug("MAPSETUP %s has no %s start marker; nothing to set up", wp, NAME)
             return
         end
         newWorld(wp)
         W.started, W.startMarker, W.startName, W.host = true, pathOf(sm[1]), fname(sm[1]), host
-        if not host then finish() return end
-        fail("WIRE the start marker's BeginPlay never ran in %s (hook missing?); setting up now, after the game state's BeginPlay", wp)
+        if host then fail("WIRE the start marker's BeginPlay never ran in %s (hook missing?); setting up now, after the game state's BeginPlay", wp) end
     end
     W.host = host
+    M.evacArm(world)
     if not host then finish() return end
     if next(W.deferred) == nil and W.loadMapDone then return end
     W.loadMapDone = true
