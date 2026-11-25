@@ -174,6 +174,20 @@ end
 -- UI design system story 1 (review loop 1): a game face's per-state tints, right after SetMaterials (its one tint
 -- multiplies every state): n the normal and disabled brush, h hovered, p pressed (nightmare: the strip at 0.72, the
 -- selection at 1.0 and 0.82, the game's alphas). An old pak keeps SetMaterials' one tint (text.lua X._setter warns once).
+-- UI design system story 2 (G3): a game face's materials (n: normal and disabled; h: hovered and pressed) in the theme
+-- g's 9-slice Box (brush[key]: the strip and the selection share one size, so key names the normal one), else
+-- SetMaterials' stretched Image (a flat theme; an old pak without SetMaterialsBox: X._setter's one WARN). Raises when
+-- SetMaterials fails (the callers' own pcall).
+local function materials(g, w, key, n, h, t, l, tp, r, b, mh)
+    local bx = g.brush and g.brush[key]
+    if bx and bx.on and X._setter("SetMaterialsBox", function()
+        C.count(); w:SetMaterialsBox(n, h, t.r, t.g, t.b, t.a, l, tp, r, b, mh, bx.w, bx.h, bx.margin)
+    end) then return "box" end
+    C.count(); w:SetMaterials(n, h, t.r, t.g, t.b, t.a, l, tp, r, b, mh)
+    return "image"
+end
+B._materials = materials
+
 local function faceTints(w, n, h, p)
     return X._setter("SetFaceTints", function()
         C.count(); w:SetFaceTints(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a)
@@ -192,7 +206,7 @@ local function styleGame(el, w, dimmed)
     local font = A.get("font:" .. r.font)
     if not (strip and sel and font) then return false end
     local t, pd, n, h = g.buttonTint, g.buttonPadding, r.color, r.hot
-    C.count(); w:SetMaterials(strip, dimmed and strip or sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+    materials(g, w, "strip", strip, dimmed and strip or sel, t, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
     if dimmed then faceTints(w, t, t, t) else faceTints(w, t, g.hover.color, g.pressed.color) end
     C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.shadowA)
     return true
@@ -340,10 +354,10 @@ local function selectedFace(el, w)
         if not sel then return false end
         local t = g.selectionTint
         if el.styledIconOnly then
-            C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, 0, 0, 0, 0, 0)
+            materials(g, w, "selection", sel, sel, t, 0, 0, 0, 0, 0)
         else
             local pd = g.buttonPadding
-            C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+            materials(g, w, "selection", sel, sel, t, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
         end
         faceTints(w, t, t, g.pressed.color) -- selected: the selection at 1.0, pressed 0.82
     else
@@ -361,8 +375,16 @@ local function selectedFace(el, w)
     return true
 end
 B._selectedFace = selectedFace
+-- UI design system story 2 (G13): the theme's click sound on a button or a checkbox (WBP_<Core>Button SetSounds keeps
+-- it through every later SetColors / SetMaterials), once per widget and theme; missed inside a hook, the next UI tick.
+local function soundsLater(el, w) X._applySounds(el, w, X._themeOf(el), nil) end
+function B._sounds(el, w, fresh)
+    if fresh then el.soundKey = nil end
+    X._applySounds(el, w, X._themeOf(el), soundsLater)
+end
 style = function(el, w, fresh)
     el.selOn = nil
+    B._sounds(el, w, fresh)
     styleBase(el, w, fresh)
     if el.selected then
         local ok, err = pcall(selectedFace, el, w)
@@ -441,13 +463,13 @@ function B._focusFace(el, w)
         if not sel then return false end
         local t = g.selectionTint
         -- the icon-only Box keeps its width and height overrides: no padding, no minimum height
-        C.count(); w:SetMaterials(sel, sel, t.r, t.g, t.b, t.a, 0, 0, 0, 0, 0)
+        materials(g, w, "selection", sel, sel, t, 0, 0, 0, 0, 0)
         faceTints(w, t, t, g.pressed.color)
     elseif el.gameLook then
         local strip, sel = A.get("mat:strip"), A.get("mat:selection")
         if not (strip and sel) then return false end
         local t, pd = g.buttonTint, g.buttonPadding
-        C.count(); w:SetMaterials(strip, sel, t.r, t.g, t.b, t.a, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+        materials(g, w, "strip", strip, sel, t, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
         faceTints(w, t, g.hover.color, g.pressed.color)
     else
         local s, h, p = el.style, el.style.hover, el.style.pressed
@@ -487,7 +509,7 @@ function B._chip(el, w, mid, p)
             local pad = el.styledIconOnly and 0 or el.style.pad
             l, tp, r, b, mh = pad, pad, pad, pad, 0
         end
-        C.count(); w:SetMaterials(mid, mid, t.r, t.g, t.b, t.a, l, tp, r, b, mh)
+        materials(g, w, "selection", mid, mid, t, l, tp, r, b, mh)
     else
         if el.gameLook then return false end
         local c = g.focusChipSolid

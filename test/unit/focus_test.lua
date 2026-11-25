@@ -139,6 +139,12 @@ for _, a in ipairs({ "/Game/Fonts/Remaster/AlumniSans-ExtraBold_Font.AlumniSans-
     F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
 end
 
+-- UI design system story 2: the worn panel, the selector's arrow textures and the pressed sound (loaded by path)
+for _, a in ipairs({ "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1",
+    "/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left", "/Game/Graphics/MainMenu/Components/textures/arrow_right.arrow_right",
+    "/Game/Hyper/ResourcePack/Sounds/UI_Sounds/mouse_click_pressed.mouse_click_pressed" }) do
+    F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
+end
 -- Core's widgets
 local function tagged(w)
     w.tag = ""
@@ -148,6 +154,17 @@ local function tagged(w)
     function w:SetBackgroundPadding(p) self.pad = p end
     function w:SetBackgroundMaterial(m, r, g, b, a, p) self.mat = m; self.matTint = { r, g, b, a }; self.pad = p end
     function w:SetBackgroundSolid() self.mat = nil end
+    -- UI design system story 2's setters (CoreGen): recorded; the Box ones draw like the Image ones they replace
+    function w:SetBackgroundBox(m, r, g, b, a, p, sx, sy, mg) self.box = { sx, sy, mg }; return self:SetBackgroundMaterial(m, r, g, b, a, p) end
+    function w:SetMaterialsBox(n, h, r, g, b, a, l, t, rr, bb, mh, sx, sy, mg) self.matBox = { sx, sy, mg }; return self:SetMaterials(n, h, r, g, b, a, l, t, rr, bb, mh) end
+    function w:SetScrollLook(...) self.scrollLook = { ... } end
+    function w:SetSounds(p, h) self.sounds = { p, h }; self.soundCalls = (self.soundCalls or 0) + 1 end
+    function w:SetArrowTextures(...) self.arrowTex = { ... }; self.arrowsDrawn = "texture" end
+    function w:SetArrowGlyphs() self.arrowTex = nil; self.arrowsDrawn = "glyph"; self.glyphCalls = (self.glyphCalls or 0) + 1 end
+    function w:SetEndMode(c) self.endMode = c end
+    function w:SetValuePadding(...) self.valuePad = { ... } end
+    function w:SetCardBox(m, ...) self.cardBox = { m, ... }; self.cardSolid = nil end
+    function w:SetCardSolid(...) self.cardSolid = { ... }; self.cardBox = nil end
     return w
 end
 local function newText()
@@ -698,7 +715,10 @@ T.W2 = SC.open{ id = "K" }
 local wk = T.screenOf("K")
 tick() -- the poll registers the key hook
 ok(hookCount("Nucleus_OnNav") == 1, "keys: one hook on <Core>_OnNav, registered from the poll", hookCount("Nucleus_OnNav"))
-ok(wk.Card.color and T.near(wk.Card.color.A, 0.92) and wk.Card.padding.Left == 24, "card: the game look's colour, padding 24")
+-- UI design system story 2 (G2): nightmare's card is M_NN_WornPanel1 as a Box 128 x 128, margin 0.22, white at alpha 1
+ok(wk.cardBox and wk.cardBox[1] == F.assets["/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1"]
+    and wk.cardBox[2] == 1 and wk.cardBox[5] == 1 and wk.cardBox[6] == 128 and wk.cardBox[7] == 128 and T.near(wk.cardBox[8], 0.22)
+    and wk.Card.color == nil and wk.Card.padding.Left == 24, "card: the game look's worn panel (a 9-slice Box), padding 24")
 local L1 = LS.create{ id = "kl", place = { screen = T.W2, corner = "top-left" }, size = { 600, 300 } }
 local rowsK, toggles, gears = {}, {}, {}
 for i = 1, 3 do
@@ -4292,13 +4312,13 @@ do
     noArrowTints = true
     X._resetSetters()
     C.forgetWarning("theme setters")
-    local w0 = countLogs("per-state tints (SetArrowTints)")
+    local w0 = countLogs("theme setter SetArrowTints failed")
     local W2 = SC.open{ id = "TV2", theme = "nucleus" }
     CH.create{ id = "TV2ch", options = { "A", "B" }, selected = 1, place = { screen = W2, corner = "top-left" }, onChange = T.rec("TV2ch") }
     CH.create{ id = "TV2ch2", options = { "A", "B" }, selected = 1, place = { screen = W2, corner = "top-right" }, onChange = T.rec("TV2ch2") }
     tick()
     local c2 = T.tagged("TV2ch")
-    ok(countLogs("per-state tints (SetArrowTints)") == w0 + 1 and c2.Prev.bgc and T.near(c2.Prev.bgc.A, NU.arrowHover.a / g.arrowHover.a),
+    ok(countLogs("theme setter SetArrowTints failed") == w0 + 1 and c2.Prev.bgc and T.near(c2.Prev.bgc.A, NU.arrowHover.a / g.arrowHover.a),
         "review 1 old pak: one WARN, the arrows' background colour scales both brushes (today's one tint)")
     SC.close(W2)
     noArrowTints = false
@@ -4390,6 +4410,164 @@ do
     ok(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2] == 12, "review 2: the HintBox slot's top padding is nucleus's 12",
         tostring(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2]))
     SC.close(WH)
+    WBL.Create = baseCreate
+end
+
+-- ---------------------------------------------------------------- UI design system story 2 (CAP-7)
+-- One window with a list (a row with a button, a checkbox and a choice), a tab bar: in nightmare the Settings
+-- scrollbar, the worn-panel card, 9-slice strips, the texture arrows collapsed at the ends, the click sound; reopened
+-- in nucleus: the flat card (SetCardSolid), the glyphs (SetArrowGlyphs) dimmed at the ends, its own scrollbar, the same
+-- sound; an old pak without the story 2 setters keeps today's look with one WARN.
+do
+    T.restoreNightmare()
+    FO._noChip = false
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local CB = require("nucleus.ui.checkbox")
+    local TABS = require("nucleus.ui.tabs")
+    local NM, NU = theme.themes.nightmare, theme.themes.nucleus
+    local PANEL = F.assets["/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1"]
+    local LEFT = F.assets["/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left"]
+    local RIGHT = F.assets["/Game/Graphics/MainMenu/Components/textures/arrow_right.arrow_right"]
+    local CLICK = F.assets["/Game/Hyper/ResourcePack/Sounds/UI_Sounds/mouse_click_pressed.mouse_click_pressed"]
+    -- the fakes: a choice's SetArrows collapses an off arrow while SetEndMode(true) (as the Blueprint); old = an old pak
+    local old = false
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if w.__class == "WBP_NucleusChoice_C" then
+            local sa = w.SetArrows
+            function w:SetArrows(p, n, ...)
+                self.prevVis = (p or not self.endMode) and "Visible" or "Collapsed"
+                self.nextVis = (n or not self.endMode) and "Visible" or "Collapsed"
+                return sa(self, p, n, ...)
+            end
+        end
+        if old then
+            for _, k in ipairs({ "SetBackgroundBox", "SetMaterialsBox", "SetScrollLook", "SetSounds", "SetArrowTextures", "SetArrowGlyphs",
+                "SetEndMode", "SetValuePadding", "SetCardBox", "SetCardSolid" }) do w[k] = nil end
+        end
+        return w
+    end
+    -- window ids of earlier blocks (a mod has at most 64): S2 = TV, S3 = TV2, S4 = TV3
+    local WIN = { S2 = "TV", S3 = "TV2", S4 = "TV3" }
+    local function build(id, th)
+        local W = SC.open{ id = WIN[id], theme = th }
+        local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 200 } }
+        local r = RS.create{ id = id .. "r", place = { list = L } }
+        B.create{ id = id .. "b", label = "GO", place = { row = r }, onClick = T.rec(id .. "b") }
+        CB.create{ id = id .. "cb", checked = false, place = { row = r }, onChange = T.rec(id .. "cb") }
+        local chh = CH.create{ id = id .. "ch", options = { "A", "B", "C" }, selected = 1, place = { row = r }, onChange = T.rec(id .. "ch") }
+        TABS.create{ id = id .. "t", place = { screen = W, corner = "top-right" }, tabs = { { id = "a", label = "A" }, { id = "b", label = "B" } },
+            selected = "a", onSelect = function() end }
+        tick()
+        tick()
+        return W, chh
+    end
+    local W, chh = build("S2", "nightmare")
+    local sw = T.screenOf("TV")
+    local lw, rw, bw, cbw, cw = T.tagged("S2l"), T.tagged("S2r"), T.tagged("S2b"), T.tagged("S2cb"), T.tagged("S2ch")
+    -- G2: the worn panel as a Box 128 x 128, margin 0.22, white
+    ok(sw and sw.cardBox and sw.cardBox[1] == PANEL and sw.cardBox[6] == 128 and sw.cardBox[7] == 128 and T.near(sw.cardBox[8], 0.22)
+        and C.windows["TV"].cardLook == "box", "story 2 nightmare: the card is M_NN_WornPanel1, a Box 128 x 128, margin 0.22")
+    -- G1: the Settings scrollbar
+    local s, sl = NM.scroll, lw.scrollLook
+    ok(sl and T.near(sl[1], s.track.r) and T.near(sl[4], 0.35) and T.near(sl[8], 0.70) and T.near(sl[12], 0.90) and T.near(sl[16], 1.0)
+        and T.near(sl[20], 0.15) and sl[21] == 4 and sl[22] == 5 and sl[23] == 1,
+        "story 2 nightmare: the list's scrollbar is Settings' (faint track, thumb 0.70 / 0.90 / 1.0, outline 0.15, thickness 5)")
+    -- G3: the row's strip, the button's faces and the checkbox are 9-slice Boxes 128 x 44, margin 0.24
+    ok(rw.box and rw.box[1] == 128 and rw.box[2] == 44 and T.near(rw.box[3], 0.24) and rw.mat == T.STRIP,
+        "story 2 nightmare: the row's worn strip is a Box 128 x 44, margin 0.24")
+    ok(bw.matBox and bw.matBox[1] == 128 and bw.matBox[2] == 44 and T.near(bw.matBox[3], 0.24) and bw.mats[1] == T.STRIP and bw.mats[2] == T.SEL,
+        "story 2 nightmare: the button's strip and selection are Boxes 128 x 44, margin 0.24")
+    -- G4: texture arrows, collapsed at index 1; the value padded 12/0/12/0 on no background
+    local ch = NM.choice
+    ok(cw.arrowTex and cw.arrowTex[1] == LEFT and cw.arrowTex[2] == RIGHT and cw.arrowTex[3] == 14 and T.near(cw.arrowTex[4], 27.57)
+        and T.near(cw.arrowTex[8], 0.72) and T.near(cw.arrowTex[9], 1.0) and T.near(cw.arrowTex[10], 0.9) and cw.arrowTex[11] == 6
+        and cw.arrowTex[12] == 4 and cw.arrowTex[15] == 5 and cw.arrowTex[16] == 3 and C.els["S2ch"].arrowsDrawn == "texture",
+        "story 2 nightmare: the choice's arrows are arrow_left / arrow_right, 14 x 27.57, alpha 0.72 / 1.0 / 0.9, padding 6/4 (pressed 6/5/6/3)")
+    ok(cw.endMode == true and cw.arrows[1] == false and cw.prevVis == "Collapsed" and cw.nextVis == "Visible",
+        "story 2 nightmare: at index 1 SetEndMode(true) and the left arrow is Collapsed, the right one shown")
+    ok(cw.valuePad and cw.valuePad[1] == 12 and cw.valuePad[2] == 0 and cw.valuePad[3] == 12 and cw.matTint and cw.matTint[4] == ch.valueTint.a,
+        "story 2 nightmare: the value padded 12/0/12/0 on no background (valueTint alpha 0)")
+    ok(cw.arrowTints == nil, "story 2 nightmare: no SetArrowTints over the texture arrows")
+    CH.set(chh, 2)
+    ok(cw.prevVis == "Visible" and cw.nextVis == "Visible", "story 2 nightmare: in the middle both arrows are shown")
+    CH.set(chh, 1)
+    CH.setEnabled(chh, false)
+    ok(cw.endMode == false and cw.prevVis == "Visible" and cw.nextVis == "Visible",
+        "story 2 nightmare: a disabled choice keeps both arrows shown (dimmed), SetEndMode(false)")
+    CH.setEnabled(chh, true)
+    ok(cw.endMode == true and cw.prevVis == "Collapsed" and cw.nextVis == "Visible", "story 2 nightmare: enabled again, the end arrow collapses again")
+    CH.set(chh, 2)
+    -- G13: the pressed sound on the button, the checkbox, the choice's arrows and the tabs; no hovered sound
+    local tw = nil
+    for _, it in ipairs(C.els["S2t"].items or {}) do if it.ref then local okD, o = pcall(C.deref, it.ref) if okD then tw = o end end end
+    ok(bw.sounds and bw.sounds[1] == CLICK and bw.sounds[2] == nil and cbw.sounds and cbw.sounds[1] == CLICK and cw.sounds and cw.sounds[1] == CLICK
+        and tw and tw.sounds and tw.sounds[1] == CLICK,
+        "story 2 nightmare: mouse_click_pressed on the button, the checkbox, the choice's arrows and a tab; no hovered sound")
+    local n0 = bw.soundCalls
+    X.KIND.button.style(C.els["S2b"], bw, false)
+    ok(bw.soundCalls == n0, "story 2: a re-style in the same theme sets no sound again (SetSounds keeps it through every face)")
+    SC.close(W)
+    -- the same window reopened in nucleus: every look its own
+    SC.open{ id = "TV", theme = "nucleus" }
+    tick()
+    tick()
+    sw = T.screenOf("TV")
+    lw, rw, bw, cw = T.tagged("S2l"), T.tagged("S2r"), T.tagged("S2b"), T.tagged("S2ch")
+    local pc = NU.color.panel
+    ok(sw.cardSolid and T.near(sw.cardSolid[1], pc.r) and T.near(sw.cardSolid[4], pc.a) and sw.cardBox == nil and C.windows["TV"].cardLook == "solid",
+        "story 2 nucleus reopen: SetCardSolid, the flat panel colour")
+    ok(cw.arrowsDrawn == "glyph" and (cw.glyphCalls or 0) >= 1 and cw.endMode == false and C.els["S2ch"].arrowsDrawn == "glyph",
+        "story 2 nucleus reopen: SetArrowGlyphs, SetEndMode(false)")
+    CH.set(chh, 1)
+    ok(cw.arrows[1] == false and cw.prevVis == "Visible", "story 2 nucleus: at index 1 the left arrow is dimmed, not collapsed")
+    local u = NU.scroll
+    sl = lw.scrollLook
+    ok(sl and sl[4] == 0 and T.near(sl[5], u.thumb.r) and T.near(sl[13], NU.color.accent.r) and sl[20] == 0 and sl[22] == 4 and sl[23] == 0,
+        "story 2 nucleus: a flat 4-unit thumb (divider, dragged the accent), no track, no outline, no end images")
+    ok(rw.box == nil or rw.mat == nil, "story 2 nucleus: no Box (the flat row)")
+    ok(bw.sounds and bw.sounds[1] == CLICK, "story 2 nucleus: the same pressed sound")
+    SC.close(C.windows["TV"].handle)
+    -- an old pak: one WARN for the theme setters, today's look (SetBackgroundMaterial, SetMaterials, the card's colour)
+    old = true
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local w0 = countLogs("theme setter ")
+    local W3 = build("S3", "nightmare")
+    local s3, r3, b3 = T.screenOf("TV2"), T.tagged("S3r"), T.tagged("S3b")
+    ok(countLogs("theme setter ") == w0 + 1, "story 2 old pak: one theme setters WARN", countLogs("theme setter ") - w0)
+    ok(r3.mat == T.STRIP and r3.box == nil and b3.mats and b3.mats[1] == T.STRIP and b3.matBox == nil,
+        "story 2 old pak: SetBackgroundMaterial and SetMaterials keep the stretched strip")
+    ok(s3.Card.color and T.near(s3.Card.color.A, NM.color.panel.a) and C.windows["TV2"].cardLook == "color",
+        "story 2 old pak: the card keeps its flat colour (SetBrushColor)")
+    ok(T.tagged("S3ch").arrowTex == nil and C.els["S3ch"].arrowsDrawn == "glyph", "story 2 old pak: the choice keeps its < > arrows")
+    SC.close(W3)
+    old = false
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    -- an arrow texture that can't be loaded: that choice keeps the glyphs, one WARN for the asset
+    F.missing["/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left"] = true
+    require("nucleus.ui.assets")._reset() -- the cache forgets the texture (as after a map change)
+    local wa = countLogs("arrow_left")
+    local W4 = build("S4", "nightmare")
+    ok(T.tagged("S4ch").arrowTex == nil and C.els["S4ch"].arrowsDrawn == "glyph" and countLogs("arrow_left") == wa + 1,
+        "story 2: arrow_left missing: the choice keeps the < > glyphs, one WARN for the asset", countLogs("arrow_left") - wa)
+    SC.close(W4)
+    F.missing["/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left"] = nil
+    -- the worn panel that can't be loaded: the flat card in color.panel (SetCardSolid), one WARN for the asset
+    F.missing["/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1"] = true
+    require("nucleus.ui.assets")._reset()
+    local wp = countLogs("M_NN_WornPanel1")
+    local W5 = SC.open{ id = "TV", theme = "nightmare" }
+    tick()
+    local s5 = T.screenOf("TV")
+    ok(s5.cardSolid and T.near(s5.cardSolid[4], NM.color.panel.a) and s5.cardBox == nil and countLogs("M_NN_WornPanel1") == wp + 1,
+        "story 2: M_NN_WornPanel1 missing: the flat card in color.panel, one WARN for the asset", countLogs("M_NN_WornPanel1") - wp)
+    SC.close(W5)
+    F.missing["/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1"] = nil
     WBL.Create = baseCreate
 end
 

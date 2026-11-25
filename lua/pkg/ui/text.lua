@@ -247,8 +247,9 @@ local function backgroundStyle(el, w, fresh)
     if game and el.kind == "row" and not s.explicitBg then
         local mat = gameAsset("mat:strip")
         if mat then
-            local t = C.themeOf(el).rowTint
-            local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(mat, t.r, t.g, t.b, t.a, s.pad) end)
+            local th = C.themeOf(el)
+            local t = th.rowTint
+            local ok, err = pcall(X._bgMaterial, th, w, mat, "strip", t, s.pad)
             if ok then el.matBg = true; X._applyRowPad(el, w) return end
             warnFirst("style:" .. el.id, "%s '%s': the game look's background failed (is %s's pak current?): %s", err, el.kind, el.id, C.NAME)
         end
@@ -276,8 +277,9 @@ function X._controlLook(el, w, setFont)
         local strip, font = gameAsset("mat:strip"), gameAsset("font:" .. r.font)
         if strip and font then
             if el.lookKey == "game" then return nil end
-            local t = th.controlTint
-            C.count(); w:SetBackgroundMaterial(strip, t.r, t.g, t.b, t.a, 0)
+            -- UI design system story 2 (G4): a choice's value sits on no background in nightmare (choice.valueTint)
+            local t = el.kind == "choice" and th.choice.valueTint or th.controlTint
+            X._bgMaterial(th, w, strip, "strip", t, 0)
             setFont(w, font, r.size, r.color)
             el.lookKey, el.gameText = "game", true
             return "game"
@@ -317,17 +319,71 @@ end
 -- (WBP_<Core>Button SetFaceTints and SetPressedColor, WBP_<Core>Choice SetArrowTints). X._setter(name, fn) runs fn (the
 -- widget call) and returns true; a pak without the setter (older than this story) or a failing call: one WARN for all of
 -- them in this Lua state, false, and that setter is never called again here (the widget keeps today's single tint).
+-- UI design system story 2: the same guard for its setters (SetBackgroundBox, SetMaterialsBox, SetScrollLook,
+-- SetCardBox / SetCardSolid, SetArrowTextures / SetArrowGlyphs, SetEndMode, SetValuePadding, SetSounds): an older pak
+-- keeps today's look (a stretched material, UMG's scrollbar, the flat card, the glyph arrows, silent clicks).
 local setterGone = {}
 function X._setter(name, fn)
     if setterGone[name] then return false end
     local ok, err = pcall(fn)
     if ok then return true end
     setterGone[name] = true
-    C.warnOnce("theme setters", "the theme's per-state tints (%s) failed (is %s's pak current?): %s; the widget keeps one tint for every state",
+    C.warnOnce("theme setters", "the theme setter %s failed (is %s's pak current?): %s; widgets keep the look they had without it (one tint for every state, stretched materials, the default scrollbar, the flat card, < > arrows, no click sound)",
         name, C.NAME, (tostring(err):match("^[^\n]*")))
     return false
 end
 X._resetSetters = function() setterGone = {} end -- unit tests only
+
+-- UI design system story 2 (G3): a material background on a widget with SetBackgroundMaterial (text, panel, list, row,
+-- lift, choice, slider, text box) in the theme th: the 9-slice Box its brush table names for the material (key:
+-- "strip" | "selection" | "panel"), else the stretched Image as before (a flat theme; an old pak without
+-- SetBackgroundBox, X._setter's one WARN). Returns "box" or "image". Raises when SetBackgroundMaterial fails (the
+-- callers' own pcall and WARN).
+function X._bgMaterial(th, w, mat, key, t, pad)
+    local b = th.brush and th.brush[key]
+    if b and b.on and X._setter("SetBackgroundBox", function()
+        C.count(); w:SetBackgroundBox(mat, t.r, t.g, t.b, t.a, pad, b.w, b.h, b.margin)
+    end) then return "box" end
+    C.count(); w:SetBackgroundMaterial(mat, t.r, t.g, t.b, t.a, pad)
+    return "image"
+end
+
+-- UI design system story 2: fn(el, w) on the element's live widget on the next UI tick, after anything already waiting
+-- for it there (image.lua sets it: a game asset missed inside a hook). Nothing before image.lua is loaded.
+X._laterAlso = function() end
+
+-- UI design system story 2 (G1): a list's scrollbar in its theme's scroll look (WBP_<Core>List SetScrollLook: the
+-- track's and the thumb's RoundedBox brushes, the outline colour, the thumb's thickness, the track's end images). An old
+-- pak keeps UMG's default scrollbar (X._setter's one WARN). el.scrollKey: the theme it shows.
+function X._scrollLook(el, w, fresh)
+    if fresh then el.scrollKey = nil end
+    local th = C.themeOf(el)
+    if el.scrollKey == th.name then return end
+    local s = th.scroll
+    local done = X._setter("SetScrollLook", function()
+        local tr, n, h, d, o = s.track, s.thumb, s.thumbHover, s.thumbDrag, s.outline
+        C.count(); w:SetScrollLook(tr.r, tr.g, tr.b, tr.a, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, d.r, d.g, d.b, d.a,
+            o.r, o.g, o.b, o.a, s.size, s.thickness, s.slotA)
+    end)
+    if done then el.scrollKey = th.name end
+end
+
+-- UI design system story 2 (G13): the theme's sounds on a widget with SetSounds (a core button or checkbox, a choice's
+-- arrows, a tab): sound.pressed and sound.hovered (theme.sounds keys, false: none). A sound that can't be loaded is
+-- silent (assets.lua's one WARN); missed inside a hook, again on the next UI tick (later(el, w), when given). An old pak
+-- clicks silently (X._setter's one WARN). key: el's field holding the theme it has (el.soundKey).
+function X._applySounds(el, w, th, later)
+    if el.soundKey == th.name then return end
+    local function get(k)
+        if not k then return nil, nil end
+        return A.get("snd:" .. k)
+    end
+    local p, whyP = get(th.sound.pressed)
+    local h, whyH = get(th.sound.hovered)
+    if (whyP == "uncached" or whyH == "uncached") and later then X._laterAlso(el, later) return end
+    X._setter("SetSounds", function() C.count(); w:SetSounds(p, h) end)
+    el.soundKey = th.name -- an old pak or a sound that can't be loaded: not tried again for this widget and theme
+end
 
 -- The look values the CoreGen widgets bake in, set through their children's engine functions when the element's theme
 -- differs from the generator (theme.coreGen): a choice's Frame minimum width and arrow brushes (SetArrowTints: hover and
@@ -343,7 +399,8 @@ function X._applyBaked(el, w)
             local h, q = th.arrowHover, th.arrowPressed
             local same = h.a == g.arrowHover.a and h.r == g.arrowHover.r and h.g == g.arrowHover.g and h.b == g.arrowHover.b
                 and q.a == g.arrowPressed.a and q.r == g.arrowPressed.r and q.g == g.arrowPressed.g and q.b == g.arrowPressed.b
-            if not same or el.bakedKey then
+            -- UI design system story 2: texture arrows carry their own tints (SetArrowTextures)
+            if el.arrowsDrawn ~= "texture" and (not same or el.bakedKey) then
                 local done = X._setter("SetArrowTints", function()
                     C.count(); w:SetArrowTints(h.r, h.g, h.b, h.a, q.r, q.g, q.b, q.a)
                 end)
@@ -531,7 +588,10 @@ local KIND = {
             C.count(); w:SetListSize(el.size.w, el.size.h)
             el.sizeKey = key
         end,
-        style = backgroundStyle,
+        style = function(el, w, fresh)
+            backgroundStyle(el, w, fresh)
+            X._scrollLook(el, w, fresh) -- UI design system story 2 (G1)
+        end,
     },
     -- Core story 33: a game-style row (el.like) builds its native parts and copies its look (below, with the insert pass).
     row = {

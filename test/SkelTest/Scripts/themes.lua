@@ -173,11 +173,12 @@ return function(X)
             r.bg = try(function() return col(w.Background.BrushColor) end)
             r.want = { size = T.type.body.size, color = T.type.body.color, bg = T.background.dim }
         elseif kind == "card" then
-            -- review loop 1: the window's card (screen.lua styleCard: the theme's window background)
+            -- review loop 1: the window's card (screen.lua styleCard: the theme's window background); UI design system
+            -- story 2: a theme with window.material draws that material in its tint (nightmare: the worn panel, white)
             local rec = mod("common").windows["th"]
             local w = rec and rec.ref and try(function() return mod("common").deref(rec.ref) end)
             r.bg = try(function() return col(w.Card.BrushColor) end)
-            r.want = { bg = T.window.background }
+            r.want = { bg = T.window.material.on and T.window.material.tint or T.window.background }
         end
         return r
     end
@@ -210,6 +211,72 @@ return function(X)
         return false
     end
 
+    -- UI design system story 2 (CAP-7): what the open window's fidelity looks are, read from the widgets: the list's
+    -- scrollbar thickness and normal thumb tint, the card brush's resource and draw type, a button's and a row's brush
+    -- draw type and margin, the choice's arrow resources and the left arrow's visibility (the choice is on its first
+    -- option), and the pressed sound of the button, an arrow and a tab. Logged as FIDELITY <label>, then judged against
+    -- the theme's tokens: OK FIDELITY <theme> (check).
+    local DRAW = { [0] = "NoDrawType", [1] = "Box", [2] = "Border", [3] = "Image", [4] = "RoundedBox" }
+    local VIS = { [0] = "Visible", [1] = "Collapsed", [2] = "Hidden", [3] = "HitTestInvisible", [4] = "SelfHitTestInvisible" }
+    -- An object's short name, "none" for an empty reference. GetFullName (UE4SS answers nil for a null object), never
+    -- GetFName: the pinned UE4SS reads through a null object there and the game crashes (the first VM run, 2026-11-25).
+    local function nameOf(o)
+        if o == nil then return "none" end
+        local n = try(function() return o:GetFullName() end)
+        if type(n) ~= "string" then return "none" end
+        return n:match("[%.:]([^%.:%s]+)$") or "none"
+    end
+    local function fidelity(label, th)
+        local T = core().ui.theme.get(th)
+        local rec = mod("common").windows["th"]
+        local sw = rec and rec.ref and try(function() return mod("common").deref(rec.ref) end)
+        local lw, bw, rw, cw = widget("th.list"), widget("th.button"), widget("th.list.r"), widget("th.choice")
+        local tw = liveTab("th.tabs", "a")
+        local f = {
+            thick = try(function() return lw.Scroll.ScrollbarThickness.X end),
+            thumb = try(function() return col(lw.Scroll.WidgetBarStyle.NormalThumbImage.TintColor.SpecifiedColor) end),
+            card = nameOf(try(function() return sw.Card.Background.ResourceObject end)),
+            cardDraw = DRAW[try(function() return sw.Card.Background.DrawAs end) or -1] or "?",
+            btnDraw = DRAW[try(function() return bw.Btn.WidgetStyle.Normal.DrawAs end) or -1] or "?",
+            btnMargin = try(function() return bw.Btn.WidgetStyle.Normal.Margin.Left end),
+            rowDraw = DRAW[try(function() return rw.Background.Background.DrawAs end) or -1] or "?",
+            rowMargin = try(function() return rw.Background.Background.Margin.Left end),
+            left = nameOf(try(function() return cw.Prev.WidgetStyle.Normal.ResourceObject end)),
+            right = nameOf(try(function() return cw.Next.WidgetStyle.Normal.ResourceObject end)),
+            leftVis = VIS[try(function() return cw.Prev:GetVisibility() end) or -1] or "?",
+            sndButton = nameOf(try(function() return bw.Btn.WidgetStyle.PressedSlateSound.ResourceObject end)),
+            sndArrow = nameOf(try(function() return cw.Next.WidgetStyle.PressedSlateSound.ResourceObject end)),
+            sndTab = nameOf(try(function() return tw.Btn.WidgetStyle.PressedSlateSound.ResourceObject end)),
+        }
+        say("FIDELITY %s thickness=%s thumb=%s card=%s/%s button=%s/%s row=%s/%s arrows=%s,%s left=%s sound=%s,%s,%s", label,
+            tostring(f.thick), fmt(f.thumb), f.card, f.cardDraw, f.btnDraw, tostring(f.btnMargin), f.rowDraw, tostring(f.rowMargin),
+            f.left, f.right, f.leftVis, f.sndButton, f.sndArrow, f.sndTab)
+        local game = T.window.material.on
+        local snd = T.sounds[T.sound.pressed].name
+        local bad = {}
+        local function want(c, what) if not c then bad[#bad + 1] = what end end
+        want(near(f.thick, T.scroll.thickness), "thickness")
+        want(colNear(f.thumb, T.scroll.thumb), "thumb")
+        want(f.sndButton == snd and f.sndArrow == snd and f.sndTab == snd, "sounds")
+        if game then
+            local b, s = T.brush, T.brush.strip
+            want(f.card == T.materials[T.window.material.key].name and f.cardDraw == "Box", "card")
+            want(f.btnDraw == "Box" and near(f.btnMargin, s.margin), "button box")
+            want(f.rowDraw == "Box" and near(f.rowMargin, b.strip.margin), "row box")
+            want(f.left == T.arrows.left.name and f.right == T.arrows.right.name, "arrow textures")
+            want(f.leftVis == "Collapsed", "left arrow collapsed")
+        else
+            want(f.card == "none", "flat card")
+            want(f.btnDraw ~= "Box" and f.rowDraw ~= "Box", "flat faces")
+            want(f.left == "none" and f.right == "none", "glyph arrows")
+            want(f.leftVis == "Visible", "left arrow dimmed, shown")
+        end
+        check(#bad == 0, "FIDELITY %s %s%s", game and "nightmare" or "nucleus",
+            game and "Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound"
+                or "the flat card and faces, glyph arrows dimmed at the ends, its own scrollbar, the pressed sound",
+            #bad > 0 and (": not " .. table.concat(bad, ", ")) or "")
+    end
+
     local function build(theme)
         local ui = core().ui
         local W = ui.screen.open{ id = "th", size = { w = 1100, h = 620 }, theme = theme }
@@ -227,6 +294,11 @@ return function(X)
         h.list = ui.list.create{ id = "th.list", place = { screen = W, absolute = { anchor = "top-left", x = 620, y = 70 } }, size = { 400, 200 } }
         local R = ui.row.create{ id = "th.list.r", place = { list = h.list } }
         ui.text.create{ id = "th.list.t", text = "A ROW", place = { row = R, fill = 1 } }
+        -- UI design system story 2: rows past the list's height, so its scrollbar's thumb shows
+        for i = 1, 8 do
+            local Ri = ui.row.create{ id = "th.list.r" .. i, place = { list = h.list } }
+            ui.text.create{ id = "th.list.t" .. i, text = "ROW " .. i, place = { row = Ri, fill = 1 } }
+        end
         h.hints = ui.hints.create{ id = "th.hints", place = { screen = W }, items = { { key = "a", label = "SELECT" } } }
         S.h = h
         return W
@@ -251,7 +323,10 @@ return function(X)
         S.W = nil
     end
 
-    function TH.steps()
+    -- ctx (UI design system story 2; from main.lua, at its locals limit): clickOptions() adds main.lua's steps that click
+    -- the title menu's OPTIONS (Settings opens), liveOf(short) the game's live widget of a class
+    function TH.steps(ctx)
+        ctx = ctx or {}
         -- review loop 2: core published its Theme setting at start (main.lua publishTheme): before any case or setFor
         -- here, the shared variable equals core's described value (its stored value, else the default)
         step("themes: published", function()
@@ -271,19 +346,39 @@ return function(X)
             S.W = build("nucleus")
             return msAfter(1.5), 4
         end)
-        step("themes: read nucleus", function() logRun("nucleus", "nucleus") end)
+        step("themes: read nucleus", function() logRun("nucleus", "nucleus"); fidelity("nucleus", "nucleus") end)
         step("themes: shot nucleus", function() return request("shot th-nucleus"), 30, "screenshot th-nucleus" end)
         step("themes: reopen nightmare", function()
             core().ui.screen.close(S.W)
             S.W = core().ui.screen.open{ id = "th", size = { w = 1100, h = 620 }, theme = "nightmare" }
             return msAfter(1.5), 4
         end)
-        step("themes: read nightmare", function() logRun("nightmare", "nightmare") end)
+        step("themes: read nightmare", function() logRun("nightmare", "nightmare"); fidelity("nightmare", "nightmare") end)
         step("themes: shot nightmare", function() return request("shot th-nightmare"), 30, "screenshot th-nightmare" end)
+        -- UI design system story 2: the game's Settings (its worn panel, its scrollbar, its selectors) for the side-by-side
+        -- shot; the window is closed first (its backdrop would take the click), Settings closed through its own ExitSelf
+        if ctx.clickOptions and ctx.liveOf then
+            step("themes: close for settings", function()
+                pcall(core().ui.screen.close, S.W)
+                return msAfter(1), 3
+            end)
+            ctx.clickOptions()
+            step("themes: game settings", function()
+                local s = ctx.liveOf("SettingsMenu_draggable_C")
+                check(s ~= nil, "THSETTINGS the game's Settings opened for the side-by-side shot")
+                if not s then return end
+                return request("shot th-game-settings"), 30, "screenshot th-game-settings"
+            end)
+            step("themes: settings closed", function()
+                local s = ctx.liveOf("SettingsMenu_draggable_C")
+                if s then pcall(function() s:ExitSelf() end) end
+                return msAfter(1), 3
+            end)
+        end
         -- the player's Theme setting: nucleus, through core's own settings (core publishes it), then a window asking for
         -- nightmare opens as nucleus; put back to auto
         step("themes: setting nucleus", function()
-            core().ui.screen.close(S.W)
+            pcall(core().ui.screen.close, S.W)
             local ok, err = pcall(core().settings.setFor, CORE, "theme", "nucleus")
             S.setOk = ok and err ~= false
             if not S.setOk then say("THEMESET setFor failed (%s); the shared variable instead", tostring(err)) ModRef:SetSharedVariable(KEY, "nucleus") end
@@ -299,6 +394,7 @@ return function(X)
             check(rec and rec.forcedTheme == "nucleus" and name == "nucleus" and ModRef:GetSharedVariable(KEY) == "nucleus",
                 "THEMEFORCED %s (asked nightmare; setting %s, via %s)", tostring(name), tostring(ModRef:GetSharedVariable(KEY)), S.setOk and "settings" or "shared variable")
             logRun("forced", "nucleus")
+            fidelity("reopened", "nucleus") -- UI design system story 2: nightmare's looks are gone on a nucleus reopen
             -- changed while open: the window keeps its look
             if S.setOk then pcall(core().settings.setFor, CORE, "theme", "auto") else ModRef:SetSharedVariable(KEY, "auto") end
             return msAfter(0.5), 3

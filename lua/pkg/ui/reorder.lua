@@ -297,11 +297,11 @@ local function makeLift(row, rw, size)
         local mid = (not g.flat and g.focusRowTint.a > 0) and A.focusRowMaterial(rw, true) or nil
         local pad = row.style and row.style.pad or 0
         if mid then
-            C.count(); lw:SetBackgroundMaterial(mid, g.focusRowTint.r, g.focusRowTint.g, g.focusRowTint.b, g.focusRowTint.a, pad)
+            X._bgMaterial(g, lw, mid, "selection", g.focusRowTint, pad) -- UI design system story 2: the Box (G3)
         else
             local m = (not g.flat) and A.get("mat:selection", true) or nil
             if m then
-                C.count(); lw:SetBackgroundMaterial(m, g.rowTint.r, g.rowTint.g, g.rowTint.b, g.rowTint.a, pad)
+                X._bgMaterial(g, lw, m, "selection", g.rowTint, pad)
             else
                 local c = g.carrySolid
                 C.count(); lw:SetBackground(c.r, c.g, c.b, c.a)

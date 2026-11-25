@@ -6,6 +6,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/BillboardComponent.h"
 #include "Components/Border.h"
@@ -67,6 +68,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Sound/SlateSound.h"
+#include "Sound/SoundBase.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/SavePackage.h"
 #include "WidgetBlueprint.h"
@@ -377,30 +380,99 @@ namespace
 		return G.Pin(Make, PN_Ret);
 	}
 
+	// ---------------------------------------------------------------- UI design system story 2: brushes from pins
+
+	/** MakeVector2D(X pin, Y pin); its output pin (a brush's ImageSize takes it through Blueprint's Vector2D conversion). */
+	UEdGraphPin* Vec2Of(FGraph& G, UEdGraphPin* X, UEdGraphPin* Y)
+	{
+		UK2Node_CallFunction* Make = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, MakeVector2D));
+		G.Link(X, G.Pin(Make, TEXT("X")));
+		G.Link(Y, G.Pin(Make, TEXT("Y")));
+		return G.Pin(Make, PN_Ret);
+	}
+	/** A Make Margin from four pins (one pin may be given for several sides); its output pin. */
+	UEdGraphPin* MarginOf(FGraph& G, UEdGraphPin* L, UEdGraphPin* T, UEdGraphPin* R, UEdGraphPin* B)
+	{
+		UK2Node_MakeStruct* M = G.MakeStruct(FMargin::StaticStruct());
+		G.Link(L, G.Pin(M, GET_MEMBER_NAME_CHECKED(FMargin, Left)));
+		G.Link(T, G.Pin(M, GET_MEMBER_NAME_CHECKED(FMargin, Top)));
+		G.Link(R, G.Pin(M, GET_MEMBER_NAME_CHECKED(FMargin, Right)));
+		G.Link(B, G.Pin(M, GET_MEMBER_NAME_CHECKED(FMargin, Bottom)));
+		return G.OnlyOutput(M);
+	}
+	/** MakeColor with constant channels; the node. */
+	UK2Node_CallFunction* ConstColor(FGraph& G, float R, float Gr, float B, float A)
+	{
+		UK2Node_CallFunction* Make = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, MakeColor));
+		G.Default(Make, TEXT("R"), FString::SanitizeFloat(R));
+		G.Default(Make, TEXT("G"), FString::SanitizeFloat(Gr));
+		G.Default(Make, TEXT("B"), FString::SanitizeFloat(B));
+		G.Default(Make, TEXT("A"), FString::SanitizeFloat(A));
+		return Make;
+	}
+	/**
+	 * A Make SlateBrush: the members in Links (member -> pin) linked, the ones in Defaults (member -> default text, such
+	 * as DrawAs "Box") set, every other member at FSlateBrush's default. Its output pin.
+	 */
+	UEdGraphPin* BrushOf(FGraph& G, const TArray<TPair<FName, UEdGraphPin*>>& Links, const TArray<TPair<FName, FString>>& Defaults)
+	{
+		UK2Node_MakeStruct* B = G.MakeStruct(FSlateBrush::StaticStruct());
+		for (const TPair<FName, UEdGraphPin*>& L : Links) G.Link(L.Value, G.Pin(B, L.Key));
+		for (const TPair<FName, FString>& D : Defaults) G.Default(B, D.Key, D.Value);
+		return G.OnlyOutput(B);
+	}
+	/**
+	 * The game's 9-slice brush (docs/game-ui-components.md 3.3, 3.13): Resource drawn as a Box of ImageSize (SizeX,
+	 * SizeY) with the same UV Margin on every side, tint white (the caller's brush colour tints it). Its output pin.
+	 */
+	UEdGraphPin* BoxBrushOf(FGraph& G, UEdGraphPin* Resource, UEdGraphPin* SizeX, UEdGraphPin* SizeY, UEdGraphPin* Margin)
+	{
+		return BrushOf(G, {{FName(TEXT("ResourceObject")), Resource},
+			{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Vec2Of(G, SizeX, SizeY)},
+			{GET_MEMBER_NAME_CHECKED(FSlateBrush, Margin), MarginOf(G, Margin, Margin, Margin, Margin)}},
+			{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("Box")}});
+	}
+	/** A Make SlateSound whose resource is the Sound pin (None: no sound); its output pin. */
+	UEdGraphPin* SoundOf(FGraph& G, UEdGraphPin* Sound)
+	{
+		UK2Node_MakeStruct* S = G.MakeStruct(FSlateSound::StaticStruct());
+		G.Link(Sound, G.Pin(S, TEXT("ResourceObject")));
+		return G.OnlyOutput(S);
+	}
+
 	/**
 	 * SetBackgroundMaterial(Material: MaterialInterface, R, G, B, A, Padding: Float) and SetBackgroundSolid() on a widget
 	 * with a Border "Background": the material brush tinted by the Border's brush colour, with the same padding all
 	 * round; Solid puts back the default brush (a solid quad, the Border's starting brush) for a plain style.
+	 * UI design system story 2 (G3): SetBackgroundBox(Material, R, G, B, A, Padding, SizeX, SizeY, Margin: Float), the
+	 * same with the material drawn as the game draws it: a Box of SizeX x SizeY with Margin on every side (9-slice).
 	 */
-	struct FMaterialFns { FFunc Mat; FFunc Solid; };
+	struct FMaterialFns { FFunc Mat; FFunc Solid; FFunc Box; };
 	FMaterialFns AddBackgroundMaterial(UBlueprint* BP)
 	{
 		FMaterialFns F;
 		F.Mat = AddFunction(BP, TEXT("SetBackgroundMaterial"), {{TEXT("Material"), ObjT(UMaterialInterface::StaticClass())},
 			{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()}, {TEXT("Padding"), RealT()}}, {});
 		F.Solid = AddFunction(BP, TEXT("SetBackgroundSolid"), {}, {});
+		F.Box = AddFunction(BP, TEXT("SetBackgroundBox"), {{TEXT("Material"), ObjT(UMaterialInterface::StaticClass())},
+			{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()}, {TEXT("Padding"), RealT()},
+			{TEXT("SizeX"), RealT()}, {TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
 		return F;
 	}
 	void FillBackgroundMaterial(UBlueprint* BP, const FMaterialFns& F)
 	{
+		for (const bool bBox : {false, true})
 		{
-			FGraph G(BP, F.Mat.G);
+			const FFunc& Fn = bBox ? F.Box : F.Mat;
+			FGraph G(BP, Fn.G);
 			UK2Node_VariableGet* GetBg = G.Get(TEXT("Background"));
-			UEdGraphPin* Brush = MaterialBrushOf(G, G.Pin(F.Mat.Entry, TEXT("Material")));
+			UEdGraphPin* Brush = bBox
+				? BoxBrushOf(G, G.Pin(Fn.Entry, TEXT("Material")), G.Pin(Fn.Entry, TEXT("SizeX")), G.Pin(Fn.Entry, TEXT("SizeY")), G.Pin(Fn.Entry, TEXT("Margin")))
+				: MaterialBrushOf(G, G.Pin(Fn.Entry, TEXT("Material")));
 			UK2Node_CallFunction* SetBrush = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrush));
 			G.Link(GetBg, TEXT("Background"), SetBrush, PN_Self);
 			G.Link(Brush, G.Pin(SetBrush, TEXT("InBrush")));
-			UK2Node_CallFunction* Make = ColorFrom(G, F.Mat.Entry, TEXT(""));
+			UK2Node_CallFunction* Make = ColorFrom(G, Fn.Entry, TEXT(""));
 			UK2Node_CallFunction* SetColor = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrushColor));
 			G.Link(GetBg, TEXT("Background"), SetColor, PN_Self);
 			G.Link(Make, PN_Ret, SetColor, TEXT("InBrushColor"));
@@ -408,12 +480,12 @@ namespace
 			for (const FName Side : {GET_MEMBER_NAME_CHECKED(FMargin, Left), GET_MEMBER_NAME_CHECKED(FMargin, Top),
 			                         GET_MEMBER_NAME_CHECKED(FMargin, Right), GET_MEMBER_NAME_CHECKED(FMargin, Bottom)})
 			{
-				G.Link(F.Mat.Entry, TEXT("Padding"), Margin, Side);
+				G.Link(Fn.Entry, TEXT("Padding"), Margin, Side);
 			}
 			UK2Node_CallFunction* SetPad = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetPadding));
 			G.Link(GetBg, TEXT("Background"), SetPad, PN_Self);
 			G.Link(G.OnlyOutput(Margin), G.Pin(SetPad, TEXT("InPadding")));
-			G.Chain({F.Mat.Entry, SetBrush, SetColor, SetPad});
+			G.Chain({Fn.Entry, SetBrush, SetColor, SetPad});
 		}
 		{
 			FGraph G(BP, F.Solid.G);
@@ -459,7 +531,7 @@ namespace
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sText"), *Core),
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		for (const TCHAR* Fn : {TEXT("SetText"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetFontObject"),
-		                        TEXT("SetTextColor"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid")})
+		                        TEXT("SetTextColor"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox")})
 		{
 			// A name the parent class already has would shadow or clash with it: fail loudly here, not in game.
 			checkf(!UUserWidget::StaticClass()->FindFunctionByName(Fn), TEXT("UUserWidget already has a function %s"), Fn);
@@ -646,7 +718,7 @@ namespace
 	{
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sPanel"), *Core),
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
-		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetTag"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid")});
+		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetTag"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UBorder* Background = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));
@@ -814,6 +886,53 @@ namespace
 		G.Link(GetBtn, Var, Tint, PN_Self);
 		G.Link(White, PN_Ret, Tint, TEXT("InBackgroundColor"));
 		return {SetS, Tint};
+	}
+
+	/**
+	 * UI design system story 2: Button Var's current style with some members replaced (member -> pin of its type), then
+	 * Var.SetStyle(it). Returns the SetStyle call.
+	 */
+	UK2Node_CallFunction* RestyleButton(FGraph& G, FName Var, const TMap<FName, UEdGraphPin*>& Set)
+	{
+		UK2Node_VariableGet* GetBtn = G.Get(Var);
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UButton::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(GetBtn, Var, GetStyle, PN_Self);
+		UK2Node_BreakStruct* Br = BreakOf(G, FButtonStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetStyle")));
+		UEdGraphPin* Style = MakeFromBreak(G, FButtonStyle::StaticStruct(), Br, Set);
+		UK2Node_CallFunction* SetS = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetStyle));
+		G.Link(GetBtn, Var, SetS, PN_Self);
+		G.Link(Style, G.Pin(SetS, TEXT("InStyle")));
+		return SetS;
+	}
+	/** UI design system story 2: a Make ButtonStyle's pressed and hovered sounds from WBP_<Core>Button's sound variables. */
+	void LinkSounds(FGraph& G, UK2Node_MakeStruct* Style)
+	{
+		UK2Node_VariableGet* GetP = G.Get(TEXT("PressedSound"));
+		UK2Node_VariableGet* GetH = G.Get(TEXT("HoveredSound"));
+		G.Link(G.Pin(GetP, TEXT("PressedSound")), G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedSlateSound)));
+		G.Link(G.Pin(GetH, TEXT("HoveredSound")), G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, HoveredSlateSound)));
+	}
+	/** UI design system story 2: SetSounds(Pressed, Hovered) on buttons without sound variables (the choice's arrows, a tab). */
+	void FillButtonSounds(UBlueprint* BP, const FFunc& F, std::initializer_list<const TCHAR*> Buttons)
+	{
+		FGraph G(BP, F.G);
+		UEdGraphPin* P = SoundOf(G, G.Pin(F.Entry, TEXT("Pressed")));
+		UEdGraphPin* H = SoundOf(G, G.Pin(F.Entry, TEXT("Hovered")));
+		TArray<UEdGraphNode*> Seq = {F.Entry};
+		for (const TCHAR* B : Buttons)
+		{
+			Seq.Add(RestyleButton(G, FName(B), {{GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedSlateSound), P},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, HoveredSlateSound), H}}));
+		}
+		for (int32 I = 1; I < Seq.Num(); ++I) G.Link(Seq[I - 1], PN_Then, Seq[I], PN_Exec);
+	}
+	FFunc AddSounds(UBlueprint* BP)
+	{
+		return AddFunction(BP, TEXT("SetSounds"), {{TEXT("Pressed"), ObjT(USoundBase::StaticClass())}, {TEXT("Hovered"), ObjT(USoundBase::StaticClass())}}, {});
 	}
 
 	/**
@@ -1039,6 +1158,13 @@ namespace
 	 *                                       Use, Btn.OnPressed draws the label and the icon in PressedTextColor and
 	 *                                       Btn.OnReleased in HoverTextColor (focused or hovered) or NormalTextColor;
 	 *                                       without it (the default) pressing changes no colour, as before
+	 * UI design system story 2 (CAP-7; the defaults unchanged):
+	 *   SetMaterialsBox(Normal, Hover, R, G, B, A, PadL, PadT, PadR, PadB, MinHeight, SizeX, SizeY, Margin: Float)
+	 *                                       SetMaterials with both brushes the game's 9-slice Box (SizeX x SizeY, UV
+	 *                                       Margin on every side), as the game draws M_NN_WornStrip and the selection
+	 *   SetSounds(Pressed, Hovered: SoundBase)   PressedSound / HoveredSound = each as a SlateSound (None: silent), and
+	 *                                       Btn's current style takes them; SetColors, SetMaterials and SetMaterialsBox
+	 *                                       put them into every style they make (none until SetSounds: silent, as before)
 	 * Lua draws it disabled at the theme's opacity (SetRenderOpacity on the widget), its icon included.
 	 */
 	UWidgetBlueprint* BuildButton(const FString& Dir, const FString& Core)
@@ -1048,7 +1174,7 @@ namespace
 		const FString ClickFn = Core + TEXT("_OnClicked");
 		CheckNames({TEXT("SetLabel"), TEXT("SetEnabledState"), TEXT("SetColors"), TEXT("SetTag"), *ClickFn,
 			TEXT("SetMaterials"), TEXT("SetLabelLook"), TEXT("SetIcon"), TEXT("ClearIcon"), TEXT("SetContentColors"), TEXT("SetFocusLook"), TEXT("SetIconBack"),
-			TEXT("SetFaceTints"), TEXT("SetPressedColor")});
+			TEXT("SetFaceTints"), TEXT("SetPressedColor"), TEXT("SetMaterialsBox"), TEXT("SetSounds")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
@@ -1133,6 +1259,9 @@ namespace
 		// UI design system story 1: the pressed content colour (SetPressedColor), off by default.
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("UsePressedColor"), BoolT(), TEXT("false"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("PressedTextColor"), LinearColorT(), WhiteColor);
+		// UI design system story 2: the sounds SetSounds gave (none by default), kept by every later SetColors / SetMaterials.
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("PressedSound"), PinType(UEdGraphSchema_K2::PC_Struct, FSlateSound::StaticStruct()));
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("HoveredSound"), PinType(UEdGraphSchema_K2::PC_Struct, FSlateSound::StaticStruct()));
 
 		// The functions need the compiled widget variables, so compile first.
 		FFunc SetLabel = AddFunction(WBP, TEXT("SetLabel"), {{TEXT("NewLabel"), StrT()}}, {});
@@ -1149,7 +1278,7 @@ namespace
 		FFunc SetColors = AddFunction(WBP, TEXT("SetColors"), ColorsIn, {});
 		FFunc SetTag = AddTag(WBP);
 		FFunc OnClicked = AddFunction(WBP, FName(ClickFn), {}, {});
-		FFunc SetMats = AddFunction(WBP, TEXT("SetMaterials"), {{TEXT("Normal"), ObjT(UMaterialInterface::StaticClass())},
+		FFunc SetMatsImage = AddFunction(WBP, TEXT("SetMaterials"), {{TEXT("Normal"), ObjT(UMaterialInterface::StaticClass())},
 			{TEXT("Hover"), ObjT(UMaterialInterface::StaticClass())}, {TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
 			{TEXT("A"), RealT()}, {TEXT("PadL"), RealT()}, {TEXT("PadT"), RealT()}, {TEXT("PadR"), RealT()}, {TEXT("PadB"), RealT()},
 			{TEXT("MinHeight"), RealT()}}, {});
@@ -1185,8 +1314,30 @@ namespace
 		FFunc SetTints = AddFunction(WBP, TEXT("SetFaceTints"), TintsIn, {});
 		FFunc SetPressed = AddFunction(WBP, TEXT("SetPressedColor"), {{TEXT("Use"), BoolT()}, {TEXT("R"), RealT()}, {TEXT("G"), RealT()},
 			{TEXT("B"), RealT()}, {TEXT("A"), RealT()}}, {});
+		// UI design system story 2: SetMaterials with the game's 9-slice Box, and the click sounds.
+		FFunc SetMatsBox = AddFunction(WBP, TEXT("SetMaterialsBox"), {{TEXT("Normal"), ObjT(UMaterialInterface::StaticClass())},
+			{TEXT("Hover"), ObjT(UMaterialInterface::StaticClass())}, {TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
+			{TEXT("A"), RealT()}, {TEXT("PadL"), RealT()}, {TEXT("PadT"), RealT()}, {TEXT("PadR"), RealT()}, {TEXT("PadB"), RealT()},
+			{TEXT("MinHeight"), RealT()}, {TEXT("SizeX"), RealT()}, {TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
+		FFunc SetSounds = AddFunction(WBP, TEXT("SetSounds"), {{TEXT("Pressed"), ObjT(USoundBase::StaticClass())},
+			{TEXT("Hovered"), ObjT(USoundBase::StaticClass())}}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
+		{
+			// UI design system story 2: SetSounds(Pressed, Hovered): PressedSound / HoveredSound = Make SlateSound of each
+			// (None: no sound), then Btn's current style with those two sounds (SetColors and SetMaterials* keep them).
+			FGraph G(WBP, SetSounds.G);
+			UK2Node_VariableSet* SetP = G.Set(TEXT("PressedSound"));
+			G.Link(SoundOf(G, G.Pin(SetSounds.Entry, TEXT("Pressed"))), G.Pin(SetP, TEXT("PressedSound")));
+			UK2Node_VariableSet* SetH = G.Set(TEXT("HoveredSound"));
+			G.Link(SoundOf(G, G.Pin(SetSounds.Entry, TEXT("Hovered"))), G.Pin(SetH, TEXT("HoveredSound")));
+			UK2Node_VariableGet* GetP = G.Get(TEXT("PressedSound"));
+			UK2Node_VariableGet* GetH = G.Get(TEXT("HoveredSound"));
+			UK2Node_CallFunction* Restyle = RestyleButton(G, TEXT("Btn"), {
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedSlateSound), G.Pin(GetP, TEXT("PressedSound"))},
+				{GET_MEMBER_NAME_CHECKED(FButtonStyle, HoveredSlateSound), G.Pin(GetH, TEXT("HoveredSound"))}});
+			G.Chain({SetSounds.Entry, SetP, SetH, Restyle});
+		}
 		{
 			// UI design system story 1: SetFaceTints(N, H, P): Btn's style re-tinted per state, its background colour white.
 			FGraph G(WBP, SetTints.G);
@@ -1336,6 +1487,7 @@ namespace
 			}
 			G.Link(G.OnlyOutput(Margin), G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, NormalPadding)));
 			G.Link(G.OnlyOutput(Margin), G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedPadding)));
+			LinkSounds(G, Style);
 			UK2Node_VariableGet* GetBtn = G.Get(TEXT("Btn"));
 			UK2Node_CallFunction* Set = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetStyle));
 			G.Link(GetBtn, TEXT("Btn"), Set, PN_Self);
@@ -1354,13 +1506,23 @@ namespace
 			G.Default(Unfocus, TEXT("FocusLook"), TEXT("false"));
 			G.Chain({SetColors.Entry, Unfocus, Set, Tint, Min});
 		}
+		for (const bool bBox : {false, true})
 		{
 			// SetMaterials: Btn.SetStyle(Make ButtonStyle(Normal/Disabled = brush of Normal, Hovered/Pressed = brush of
 			// Hover, both paddings Margin(L, T, R, B))), Btn.SetBackgroundColor(tint), Box.SetMinDesiredHeight(MinHeight).
+			// UI design system story 2: SetMaterialsBox, the same with both brushes the game's 9-slice Box (SizeX x SizeY,
+			// Margin); both keep the sounds SetSounds gave.
+			const FFunc& SetMats = bBox ? SetMatsBox : SetMatsImage;
 			FGraph G(WBP, SetMats.G);
-			UEdGraphPin* NormalBrush = MaterialBrushOf(G, G.Pin(SetMats.Entry, TEXT("Normal")));
-			UEdGraphPin* HoverBrush = MaterialBrushOf(G, G.Pin(SetMats.Entry, TEXT("Hover")));
+			auto BrushOfPin = [&](const TCHAR* Pin) -> UEdGraphPin*
+			{
+				return bBox ? BoxBrushOf(G, G.Pin(SetMats.Entry, Pin), G.Pin(SetMats.Entry, TEXT("SizeX")), G.Pin(SetMats.Entry, TEXT("SizeY")),
+					G.Pin(SetMats.Entry, TEXT("Margin"))) : MaterialBrushOf(G, G.Pin(SetMats.Entry, Pin));
+			};
+			UEdGraphPin* NormalBrush = BrushOfPin(TEXT("Normal"));
+			UEdGraphPin* HoverBrush = BrushOfPin(TEXT("Hover"));
 			UK2Node_MakeStruct* Style = G.MakeStruct(FButtonStyle::StaticStruct());
+			LinkSounds(G, Style);
 			G.Link(NormalBrush, G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, Normal)));
 			G.Link(NormalBrush, G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, Disabled)));
 			G.Link(HoverBrush, G.Pin(Style, GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered)));
@@ -1593,6 +1755,10 @@ namespace
 	 *   SetBackgroundMaterial(Material, R, G, B, A, Padding), SetBackgroundSolid() as on the text widget
 	 *   SetTag(NewTag: String)                                                  CoreTag = NewTag
 	 *   SetListSize(W, H: Float)                                                Box width and height overrides
+	 *   SetScrollLook(TR..TA, NR..NA, HR..HA, DR..DA, OR..OA, Size, Thickness, SlotA: Float)   UI design system story 2
+	 *                                       (G1): Scroll's bar style (the track and the thumbs as RoundedBoxes, the
+	 *                                       outline colour, the track's end images' alpha) and thumb thickness; until it
+	 *                                       is called the list draws UMG's default scrollbar, as before
 	 * Core story 38 (drag to reorder): Background holds an Overlay "Layer" -> [Scroll, Image "Line"]. Line is the
 	 * insertion line (HitTestInvisible, Collapsed until Lua shows it; top-aligned, the list's width, 2 units high; Lua
 	 * sets its colour and moves it by its Overlay slot's top padding). OnDrop (override): DropOp = Operation, DropLeft =
@@ -1604,7 +1770,7 @@ namespace
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sList"), *Core),
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString DropFn = Core + TEXT("_OnDrop");
-		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"),
+		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"), TEXT("SetScrollLook"),
 			TEXT("SetTag"), TEXT("SetListSize"), *DropFn});
 
 		UWidgetTree* T = WBP->WidgetTree;
@@ -1660,11 +1826,73 @@ namespace
 		FMaterialFns Mat = AddBackgroundMaterial(WBP);
 		FFunc SetSize = AddFunction(WBP, TEXT("SetListSize"), {{TEXT("W"), RealT()}, {TEXT("H"), RealT()}}, {});
 		FFunc OnDrop = AddFunction(WBP, FName(DropFn), {}, {});
+		FParams ScrollIn;
+		for (const TCHAR* Part : {TEXT("T"), TEXT("N"), TEXT("H"), TEXT("D"), TEXT("O")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) ScrollIn.Add({FName(FString(Part) + Ch), RealT()});
+		}
+		ScrollIn.Add({TEXT("Size"), RealT()});
+		ScrollIn.Add({TEXT("Thickness"), RealT()});
+		ScrollIn.Add({TEXT("SlotA"), RealT()});
+		FFunc SetScroll = AddFunction(WBP, TEXT("SetScrollLook"), ScrollIn, {});
 		if (!Compile(WBP)) return nullptr;
 		FillBackground(WBP, SetBg, SetPad);
 		FillTag(WBP, SetTag);
 		FillBackgroundMaterial(WBP, Mat);
 		FillCounter(WBP, OnDrop, TEXT("DropCount"));
+		{
+			// UI design system story 2 (G1): SetScrollLook(T, N, H, D, O: RGBA, Size, Thickness, SlotA). Scroll's
+			// WidgetBarStyle with its vertical and horizontal background (the track) a RoundedBox of Size x Size in T, the
+			// normal, hovered and dragged thumbs RoundedBoxes in N, H and D, all with outline colour O and FixedRadius
+			// (outline width unset, as the game's), the four track end images (UMG's default) tinted (1, 1, 1, SlotA);
+			// then Scroll.SetScrollbarThickness((Thickness, Thickness)), which sizes the thumb. The style is written
+			// straight into the property (Slate's scroll bar draws from it), as CopySliderStyle does.
+			FGraph G(WBP, SetScroll.G);
+			UK2Node_VariableGet* GetScroll = G.Get(TEXT("Scroll"));
+			FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+			UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+			GetStyle->VariableReference.SetExternalMember(TEXT("WidgetBarStyle"), UScrollBox::StaticClass());
+			G.Place(GetStyle);
+			GC.Finalize();
+			G.Link(GetScroll, TEXT("Scroll"), GetStyle, PN_Self);
+			UK2Node_BreakStruct* Br = BreakOf(G, FScrollBarStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetBarStyle")));
+			UK2Node_MakeStruct* Outline = G.MakeStruct(FSlateBrushOutlineSettings::StaticStruct());
+			G.Link(SlateColorOf(G, G.Pin(ColorFrom(G, SetScroll.Entry, TEXT("O")), PN_Ret)),
+				G.Pin(Outline, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Color)));
+			G.Default(Outline, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, RoundingType), TEXT("FixedRadius"));
+			UEdGraphPin* Size = Vec2Of(G, G.Pin(SetScroll.Entry, TEXT("Size")), G.Pin(SetScroll.Entry, TEXT("Size")));
+			auto Rounded = [&](const TCHAR* Prefix) -> UEdGraphPin*
+			{
+				return BrushOf(G, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Size},
+					{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, G.Pin(ColorFrom(G, SetScroll.Entry, Prefix), PN_Ret))},
+					{GET_MEMBER_NAME_CHECKED(FSlateBrush, OutlineSettings), G.OnlyOutput(Outline)}},
+					{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("RoundedBox")}});
+			};
+			UEdGraphPin* Track = Rounded(TEXT("T"));
+			UK2Node_CallFunction* SlotTint = ColorAlphaFrom(G, SetScroll.Entry, TEXT("SlotA"), TEXT("1.0"), TEXT("1.0"), TEXT("1.0"));
+			auto SlotImage = [&](FName Member) { return BrushTinted(G, Br->FindPinChecked(Member, EGPD_Output), G.Pin(SlotTint, PN_Ret)); };
+			UEdGraphPin* Style = MakeFromBreak(G, FScrollBarStyle::StaticStruct(), Br, {
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBackgroundImage), Track},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBackgroundImage), Track},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, NormalThumbImage), Rounded(TEXT("N"))},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HoveredThumbImage), Rounded(TEXT("H"))},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, DraggedThumbImage), Rounded(TEXT("D"))},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalTopSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalTopSlotImage))},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBottomSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, VerticalBottomSlotImage))},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalTopSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalTopSlotImage))},
+				{GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBottomSlotImage), SlotImage(GET_MEMBER_NAME_CHECKED(FScrollBarStyle, HorizontalBottomSlotImage))}});
+			FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+			UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
+			SetStyle->VariableReference.SetExternalMember(TEXT("WidgetBarStyle"), UScrollBox::StaticClass());
+			G.Place(SetStyle);
+			SC.Finalize();
+			G.Link(GetScroll, TEXT("Scroll"), SetStyle, PN_Self);
+			G.Link(Style, G.Pin(SetStyle, TEXT("WidgetBarStyle")));
+			UK2Node_CallFunction* Thick = G.Call(UScrollBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(UScrollBox, SetScrollbarThickness));
+			G.Link(GetScroll, TEXT("Scroll"), Thick, PN_Self);
+			G.Link(Vec2Of(G, G.Pin(SetScroll.Entry, TEXT("Thickness")), G.Pin(SetScroll.Entry, TEXT("Thickness"))), G.Pin(Thick, TEXT("NewScrollbarThickness")));
+			G.Chain({SetScroll.Entry, SetStyle, Thick});
+		}
 		{
 			FGraph G(WBP, SetSize.G);
 			UK2Node_VariableGet* GetBox = G.Get(TEXT("Box"));
@@ -1745,7 +1973,7 @@ namespace
 		const FString DragStartFn = Core + TEXT("_OnDragStart"); // core story 38
 		const FString DragCancelFn = Core + TEXT("_OnDragCancel");
 		const FString MarkerFn = Core + TEXT("_OnMarker"); // core story 59
-		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetTag"), *HoverFn,
+		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"), TEXT("SetTag"), *HoverFn,
 			*DragStartFn, *DragCancelFn, *MarkerFn});
 
 		UWidgetTree* T = WBP->WidgetTree;
@@ -1949,7 +2177,7 @@ namespace
 	{
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sLift"), *Core),
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
-		CheckNames({TEXT("SetLiftSize"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid")});
+		CheckNames({TEXT("SetLiftSize"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox")});
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
 		Box->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -2228,6 +2456,10 @@ namespace
 	 *                                       screen position): BackdropHandled = false, <Core>_OnBackdrop(), then Handled
 	 *                                       when BackdropHandled; any other press (on the card, another button)
 	 *                                       Unhandled, as before (the backdrop still blocks what lies below)
+	 * UI design system story 2 (G2; the solid card stays the default):
+	 *   SetCardBox(Material, R, G, B, A, SizeX, SizeY, Margin: Float)   Card's brush the material as a 9-slice Box, its
+	 *                                       brush colour (R, G, B, A)
+	 *   SetCardSolid(R, G, B, A: Float)     Card's solid brush back, in (R, G, B, A)
 	 */
 	UWidgetBlueprint* BuildScreen(const FString& Dir, const FString& Core)
 	{
@@ -2236,7 +2468,7 @@ namespace
 		const FString NavFn = Core + TEXT("_OnNav");
 		const FString NavUpFn = Core + TEXT("_OnNavUp"); // core story 38
 		const FString BackdropFn = Core + TEXT("_OnBackdrop"); // core story 55
-		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn, *BackdropFn});
+		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn, *BackdropFn, TEXT("SetCardBox"), TEXT("SetCardSolid")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UOverlay* Root = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
@@ -2350,11 +2582,36 @@ namespace
 		FFunc OnNav = AddFunction(WBP, FName(NavFn), {}, {});
 		FFunc OnNavUp = AddFunction(WBP, FName(NavUpFn), {}, {});
 		FFunc OnBackdrop = AddFunction(WBP, FName(BackdropFn), {}, {});
+		// UI design system story 2 (G2): the card's material, or its solid brush back.
+		FFunc SetCardBox = AddFunction(WBP, TEXT("SetCardBox"), {{TEXT("Material"), ObjT(UMaterialInterface::StaticClass())},
+			{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()}, {TEXT("SizeX"), RealT()},
+			{TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
+		FFunc SetCardSolid = AddFunction(WBP, TEXT("SetCardSolid"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
+			{TEXT("A"), RealT()}}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
 		FillCounter(WBP, OnNav, TEXT("NavCount"));
 		FillCounter(WBP, OnNavUp, TEXT("NavUpCount"));
 		FillCounter(WBP, OnBackdrop, TEXT("BackdropCount"));
+		for (const bool bBox : {true, false})
+		{
+			// SetCardBox(Material, R, G, B, A, SizeX, SizeY, Margin): Card.SetBrush(the material as a Box of SizeX x
+			// SizeY, Margin on every side), Card.SetBrushColor((R, G, B, A)) (its tint). SetCardSolid(R, G, B, A):
+			// Card.SetBrush(a default brush: the solid quad Card starts with), Card.SetBrushColor((R, G, B, A)).
+			const FFunc& Fn = bBox ? SetCardBox : SetCardSolid;
+			FGraph G(WBP, Fn.G);
+			UK2Node_VariableGet* GetCard = G.Get(TEXT("Card"));
+			UEdGraphPin* Brush = bBox
+				? BoxBrushOf(G, G.Pin(Fn.Entry, TEXT("Material")), G.Pin(Fn.Entry, TEXT("SizeX")), G.Pin(Fn.Entry, TEXT("SizeY")), G.Pin(Fn.Entry, TEXT("Margin")))
+				: BrushOf(G, {}, {});
+			UK2Node_CallFunction* SetBrush = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrush));
+			G.Link(GetCard, TEXT("Card"), SetBrush, PN_Self);
+			G.Link(Brush, G.Pin(SetBrush, TEXT("InBrush")));
+			UK2Node_CallFunction* SetColor = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrushColor));
+			G.Link(GetCard, TEXT("Card"), SetColor, PN_Self);
+			G.Link(ColorFrom(G, Fn.Entry, TEXT("")), PN_Ret, SetColor, TEXT("InBrushColor"));
+			G.Chain({Fn.Entry, SetBrush, SetColor});
+		}
 		{
 			FGraph G(WBP, SetBackdrop.G);
 			UK2Node_VariableGet* GetBd = G.Get(TEXT("Backdrop"));
@@ -2514,6 +2771,13 @@ namespace
 	 *   SetArrowTints(HR, HG, HB, HA, PR, PG, PB, PA: Float)   UI design system story 1: Prev's and Next's style with
 	 *                                       the Hovered brush tinted H and the Pressed brush P, their background colour
 	 *                                       white (each tint absolute; the generated 0.10 / 0.18 stay the defaults)
+	 * UI design system story 2 (G4, G13; the defaults unchanged: glyphs, dimmed ends, no value padding, silent):
+	 *   SetArrowTextures(Left, Right: Texture2D, SizeX, SizeY, R, G, B, AN, AH, AP, PadL, PadT, PadR, PadB, PressedPadT,
+	 *                    PressedPadB: Float)   the game's arrows: Image brushes per state, padding, the labels Hidden in boxes of the arrow's size
+	 *   SetArrowGlyphs()                    the generated arrow style and the < > labels back
+	 *   SetEndMode(Collapse: Bool)          EndCollapse: SetArrows then Collapses an off arrow (else every arrow Visible)
+	 *   SetValuePadding(L, T, R, B: Float)  Value's slot padding
+	 *   SetSounds(Pressed, Hovered: SoundBase)   both arrows' pressed and hovered sounds (None: silent)
 	 * Core story 27: the class default is focusable (the choice takes keyboard focus); its arrows are not.
 	 */
 	UWidgetBlueprint* BuildChoice(const FString& Dir, const FString& Core)
@@ -2522,8 +2786,8 @@ namespace
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString PrevFn = Core + TEXT("_OnPrev"), NextFn = Core + TEXT("_OnNext");
 		CheckNames({TEXT("SetValueText"), TEXT("SetArrows"), TEXT("SetValueLook"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"),
-			TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetTag"), *PrevFn, *NextFn, TEXT("SetFocusLook"),
-			TEXT("SetArrowTints")});
+			TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"), TEXT("SetTag"), *PrevFn, *NextFn, TEXT("SetFocusLook"),
+			TEXT("SetArrowTints"), TEXT("SetArrowTextures"), TEXT("SetArrowGlyphs"), TEXT("SetEndMode"), TEXT("SetValuePadding"), TEXT("SetSounds")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
@@ -2550,10 +2814,19 @@ namespace
 			B->IsFocusable = false; // core story 27: the choice itself takes focus, never its arrows (read when its SButton is built)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			B->bIsVariable = true;
-			UButtonSlot* S = CastChecked<UButtonSlot>(B->AddChild(PlainText(T, LabelName, Glyph)));
+			// UI design system story 2: the label sits in a SizeBox "<Name>Box" (no overrides by default, so it measures
+			// as the label alone): SetArrowTextures gives it the game arrow's size and hides the label (Hidden, not
+			// Collapsed: a Slate compound with a collapsed child measures zero, padding and all).
+			USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), *(FString(Name) + TEXT("Box")));
+			Box->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Box->bIsVariable = true;
+			UButtonSlot* S = CastChecked<UButtonSlot>(B->AddChild(Box));
 			S->SetPadding(FMargin(0.f));
 			S->SetHorizontalAlignment(HAlign_Center);
 			S->SetVerticalAlignment(VAlign_Center);
+			USizeBoxSlot* LS = CastChecked<USizeBoxSlot>(Box->AddChild(PlainText(T, LabelName, Glyph)));
+			LS->SetHorizontalAlignment(HAlign_Center);
+			LS->SetVerticalAlignment(VAlign_Center);
 			return B;
 		};
 		UButton* Prev = Arrow(TEXT("Prev"), TEXT("PrevLabel"), TEXT("<"));
@@ -2567,12 +2840,14 @@ namespace
 			S->SetHorizontalAlignment(W == Value ? HAlign_Fill : HAlign_Center);
 			if (W == Value) S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		}
-		for (const TCHAR* W : {TEXT("Frame"), TEXT("Background"), TEXT("HBox"), TEXT("Prev"), TEXT("PrevLabel"), TEXT("Value"), TEXT("Next"), TEXT("NextLabel")})
+		for (const TCHAR* W : {TEXT("Frame"), TEXT("Background"), TEXT("HBox"), TEXT("Prev"), TEXT("PrevBox"), TEXT("PrevLabel"), TEXT("Value"), TEXT("Next"), TEXT("NextBox"), TEXT("NextLabel")})
 		{
 			WBP->OnVariableAdded(W);
 		}
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("PrevCount"), IntT(), TEXT("0"));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("NextCount"), IntT(), TEXT("0"));
+		// UI design system story 2: an arrow at an end is Collapsed instead of dimmed (SetEndMode), off by default.
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("EndCollapse"), BoolT(), TEXT("false"));
 
 		FFunc SetValueText = AddFunction(WBP, TEXT("SetValueText"), {{TEXT("NewText"), StrT()}}, {});
 		FParams ArrowsIn = {{TEXT("PrevOn"), BoolT()}, {TEXT("NextOn"), BoolT()}};
@@ -2596,11 +2871,155 @@ namespace
 			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) ArrowTintsIn.Add({FName(FString(State) + Ch), RealT()});
 		}
 		FFunc SetArrowTints = AddFunction(WBP, TEXT("SetArrowTints"), ArrowTintsIn, {});
+		// UI design system story 2 (G4, G13): the game's arrow textures or the glyphs back, the end mode, the value's
+		// padding, the arrows' click sounds.
+		FParams TexIn = {{TEXT("Left"), ObjT(UTexture2D::StaticClass())}, {TEXT("Right"), ObjT(UTexture2D::StaticClass())}};
+		for (const TCHAR* N : {TEXT("SizeX"), TEXT("SizeY"), TEXT("R"), TEXT("G"), TEXT("B"), TEXT("AN"), TEXT("AH"), TEXT("AP"),
+		                       TEXT("PadL"), TEXT("PadT"), TEXT("PadR"), TEXT("PadB"), TEXT("PressedPadT"), TEXT("PressedPadB")})
+		{
+			TexIn.Add({FName(N), RealT()});
+		}
+		FFunc SetArrowTextures = AddFunction(WBP, TEXT("SetArrowTextures"), TexIn, {});
+		FFunc SetArrowGlyphs = AddFunction(WBP, TEXT("SetArrowGlyphs"), {}, {});
+		FFunc SetEndMode = AddFunction(WBP, TEXT("SetEndMode"), {{TEXT("Collapse"), BoolT()}}, {});
+		FFunc SetValuePadding = AddFunction(WBP, TEXT("SetValuePadding"), {{TEXT("L"), RealT()}, {TEXT("T"), RealT()}, {TEXT("R"), RealT()},
+			{TEXT("B"), RealT()}}, {});
+		FFunc SetSounds = AddSounds(WBP);
 		if (!Compile(WBP)) return nullptr;
 		FillTintFocusLook(WBP, Focus);
 		FillBackground(WBP, SetBg, SetPad);
 		FillBackgroundMaterial(WBP, Mat);
 		FillTag(WBP, SetTag);
+		FillButtonSounds(WBP, SetSounds, {TEXT("Prev"), TEXT("Next")});
+		{
+			// SetEndMode(Collapse): EndCollapse = Collapse (SetArrows reads it).
+			FGraph G(WBP, SetEndMode.G);
+			UK2Node_VariableSet* Set = G.Set(TEXT("EndCollapse"));
+			G.Link(SetEndMode.Entry, TEXT("Collapse"), Set, TEXT("EndCollapse"));
+			G.Chain({SetEndMode.Entry, Set});
+		}
+		{
+			// SetValuePadding(L, T, R, B): Value's HorizontalBoxSlot padding.
+			FGraph G(WBP, SetValuePadding.G);
+			UK2Node_VariableGet* GetValue = G.Get(TEXT("Value"));
+			UK2Node_CallFunction* AsSlot = G.Call(UWidgetLayoutLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetLayoutLibrary, SlotAsHorizontalBoxSlot));
+			G.Link(GetValue, TEXT("Value"), AsSlot, TEXT("Widget"));
+			UK2Node_CallFunction* SetP = G.Call(UHorizontalBoxSlot::StaticClass(), GET_FUNCTION_NAME_CHECKED(UHorizontalBoxSlot, SetPadding));
+			G.Link(AsSlot, PN_Ret, SetP, PN_Self);
+			G.Link(MarginOf(G, G.Pin(SetValuePadding.Entry, TEXT("L")), G.Pin(SetValuePadding.Entry, TEXT("T")), G.Pin(SetValuePadding.Entry, TEXT("R")),
+				G.Pin(SetValuePadding.Entry, TEXT("B"))), G.Pin(SetP, TEXT("InPadding")));
+			G.Chain({SetValuePadding.Entry, SetP});
+		}
+		{
+			// SetArrowTextures(Left, Right, SizeX, SizeY, R, G, B, AN, AH, AP, PadL, PadT, PadR, PadB, PressedPadT,
+			// PressedPadB): each arrow's style (its sounds kept) with Image brushes of its texture, SizeX x SizeY, in
+			// (R, G, B) at AN normal, AH hovered, AP pressed, no brush disabled; padding L/T/R/B, pressed L/PressedPadT/
+			// R/PressedPadB; its background colour white; its glyph label Hidden in a SizeBox of (SizeX - PadL - PadR) x
+			// (SizeY - PadT - PadB), so the arrow measures SizeX x SizeY as the game's.
+			// SetArrowGlyphs(): the generator's arrow style back (no face, (1, 1, 1, 0.10) hovered, 0.18 pressed,
+			// padding 10/2; its sounds kept), background colour white, the labels HitTestInvisible, the SizeBoxes cleared.
+			for (const bool bTex : {true, false})
+			{
+				const FFunc& Fn = bTex ? SetArrowTextures : SetArrowGlyphs;
+				FGraph G(WBP, Fn.G);
+				TArray<UEdGraphNode*> Seq = {Fn.Entry};
+				const TPair<const TCHAR*, const TCHAR*> Arrows[] = {{TEXT("Prev"), TEXT("Left")}, {TEXT("Next"), TEXT("Right")}};
+				for (const TPair<const TCHAR*, const TCHAR*>& A : Arrows)
+				{
+					TMap<FName, UEdGraphPin*> Set;
+					if (bTex)
+					{
+						UEdGraphPin* Size = Vec2Of(G, G.Pin(Fn.Entry, TEXT("SizeX")), G.Pin(Fn.Entry, TEXT("SizeY")));
+						auto Img = [&](const TCHAR* APin) -> UEdGraphPin*
+						{
+							UK2Node_CallFunction* C = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, MakeColor));
+							for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B")}) G.Link(Fn.Entry, FName(Ch), C, FName(Ch));
+							G.Link(Fn.Entry, FName(APin), C, TEXT("A"));
+							return BrushOf(G, {{FName(TEXT("ResourceObject")), G.Pin(Fn.Entry, FName(A.Value))},
+								{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Size},
+								{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, G.Pin(C, PN_Ret))}},
+								{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("Image")}});
+						};
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Normal), Img(TEXT("AN")));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), Img(TEXT("AH")));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), Img(TEXT("AP")));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Disabled), BrushOf(G, {}, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("NoDrawType")}}));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, NormalPadding), MarginOf(G, G.Pin(Fn.Entry, TEXT("PadL")), G.Pin(Fn.Entry, TEXT("PadT")),
+							G.Pin(Fn.Entry, TEXT("PadR")), G.Pin(Fn.Entry, TEXT("PadB"))));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedPadding), MarginOf(G, G.Pin(Fn.Entry, TEXT("PadL")), G.Pin(Fn.Entry, TEXT("PressedPadT")),
+							G.Pin(Fn.Entry, TEXT("PadR")), G.Pin(Fn.Entry, TEXT("PressedPadB"))));
+					}
+					else
+					{
+						// ArrowStyle(): solid brushes (no resource) in these tints, padding (10, 2)
+						auto Solid = [&](float Alpha) -> UEdGraphPin*
+						{
+							return BrushOf(G, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, G.Pin(ConstColor(G, 1.f, 1.f, 1.f, Alpha), PN_Ret))}}, {});
+						};
+						UEdGraphPin* None = Solid(0.f);
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Normal), None);
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Disabled), None);
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), Solid(0.10f));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), Solid(0.18f));
+						UK2Node_MakeStruct* M = G.MakeStruct(FMargin::StaticStruct());
+						G.Default(M, GET_MEMBER_NAME_CHECKED(FMargin, Left), TEXT("10.0"));
+						G.Default(M, GET_MEMBER_NAME_CHECKED(FMargin, Right), TEXT("10.0"));
+						G.Default(M, GET_MEMBER_NAME_CHECKED(FMargin, Top), TEXT("2.0"));
+						G.Default(M, GET_MEMBER_NAME_CHECKED(FMargin, Bottom), TEXT("2.0"));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, NormalPadding), G.OnlyOutput(M));
+						Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedPadding), G.OnlyOutput(M));
+					}
+					Seq.Add(RestyleButton(G, FName(A.Key), Set));
+					UK2Node_VariableGet* GetBtn = G.Get(FName(A.Key));
+					UK2Node_CallFunction* White = ConstColor(G, 1.f, 1.f, 1.f, 1.f);
+					UK2Node_CallFunction* Tint = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetBackgroundColor));
+					G.Link(GetBtn, FName(A.Key), Tint, PN_Self);
+					G.Link(White, PN_Ret, Tint, TEXT("InBackgroundColor"));
+					Seq.Add(Tint);
+					const FName LabelVar = FName(FString(A.Key) + TEXT("Label"));
+					UK2Node_VariableGet* GetLabel = G.Get(LabelVar);
+					UK2Node_CallFunction* Vis = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+					G.Link(GetLabel, LabelVar, Vis, PN_Self);
+					G.Default(Vis, TEXT("InVisibility"), bTex ? TEXT("Hidden") : TEXT("HitTestInvisible"));
+					Seq.Add(Vis);
+					// the label's SizeBox: textures, the game arrow's size less the padding (the button then measures
+					// SizeX x SizeY, as the game's arrow, whose button has no content); glyphs, no overrides
+					const FName BoxVar = FName(FString(A.Key) + TEXT("Box"));
+					UK2Node_VariableGet* GetBox = G.Get(BoxVar);
+					if (bTex)
+					{
+						auto Less = [&](const TCHAR* Size, const TCHAR* P1, const TCHAR* P2) -> UEdGraphPin*
+						{
+							UK2Node_CallFunction* S1 = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Subtract_DoubleDouble));
+							G.Link(Fn.Entry, FName(Size), S1, TEXT("A"));
+							G.Link(Fn.Entry, FName(P1), S1, TEXT("B"));
+							UK2Node_CallFunction* S2 = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Subtract_DoubleDouble));
+							G.Link(S1, PN_Ret, S2, TEXT("A"));
+							G.Link(Fn.Entry, FName(P2), S2, TEXT("B"));
+							return G.Pin(S2, PN_Ret);
+						};
+						UK2Node_CallFunction* W = G.Call(USizeBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(USizeBox, SetWidthOverride));
+						G.Link(GetBox, BoxVar, W, PN_Self);
+						G.Link(Less(TEXT("SizeX"), TEXT("PadL"), TEXT("PadR")), G.Pin(W, TEXT("InWidthOverride")));
+						UK2Node_CallFunction* H = G.Call(USizeBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(USizeBox, SetHeightOverride));
+						G.Link(GetBox, BoxVar, H, PN_Self);
+						G.Link(Less(TEXT("SizeY"), TEXT("PadT"), TEXT("PadB")), G.Pin(H, TEXT("InHeightOverride")));
+						Seq.Add(W);
+						Seq.Add(H);
+					}
+					else
+					{
+						UK2Node_CallFunction* W = G.Call(USizeBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(USizeBox, ClearWidthOverride));
+						G.Link(GetBox, BoxVar, W, PN_Self);
+						UK2Node_CallFunction* H = G.Call(USizeBox::StaticClass(), GET_FUNCTION_NAME_CHECKED(USizeBox, ClearHeightOverride));
+						G.Link(GetBox, BoxVar, H, PN_Self);
+						Seq.Add(W);
+						Seq.Add(H);
+					}
+				}
+				for (int32 I = 1; I < Seq.Num(); ++I) G.Link(Seq[I - 1], PN_Then, Seq[I], PN_Exec);
+			}
+		}
 		{
 			// UI design system story 1: SetArrowTints(H, P): each arrow's Hovered and Pressed brushes re-tinted.
 			FGraph G(WBP, SetArrowTints.G);
@@ -2628,11 +3047,13 @@ namespace
 		}
 		{
 			// SetArrows: each arrow enabled or not, its label in the On or the Off colour.
+			// UI design system story 2: then each arrow Visible, or Collapsed when it is off and EndCollapse is set (the
+			// game's picker collapses the arrow at an end; EndCollapse is false by default, so the arrows stay Visible).
 			FGraph G(WBP, SetArrows.G);
 			UK2Node_CallFunction* On = ColorFrom(G, SetArrows.Entry, TEXT("On"));
 			UK2Node_CallFunction* Off = ColorFrom(G, SetArrows.Entry, TEXT("Off"));
-			TArray<UEdGraphNode*> Seq = {SetArrows.Entry};
 			const TPair<const TCHAR*, const TCHAR*> Arrows[] = {{TEXT("Prev"), TEXT("PrevOn")}, {TEXT("Next"), TEXT("NextOn")}};
+			TArray<UEdGraphPin*> Tails = {G.Pin(SetArrows.Entry, PN_Then)};
 			for (const TPair<const TCHAR*, const TCHAR*>& A : Arrows)
 			{
 				UK2Node_VariableGet* GetBtn = G.Get(A.Key);
@@ -2648,10 +3069,28 @@ namespace
 				UK2Node_CallFunction* SetC = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
 				G.Link(GetLabel, LabelVar, SetC, PN_Self);
 				G.Link(SlateColorOf(G, G.Pin(Pick, PN_Ret)), G.Pin(SetC, TEXT("InColorAndOpacity")));
-				Seq.Add(En);
-				Seq.Add(SetC);
+				// Show = On or not EndCollapse
+				UK2Node_VariableGet* GetEnd = G.Get(TEXT("EndCollapse"));
+				UK2Node_CallFunction* NotEnd = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Not_PreBool));
+				G.Link(GetEnd, TEXT("EndCollapse"), NotEnd, TEXT("A"));
+				UK2Node_CallFunction* Show = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR));
+				G.Link(SetArrows.Entry, A.Value, Show, TEXT("A"));
+				G.Link(NotEnd, PN_Ret, Show, TEXT("B"));
+				UK2Node_IfThenElse* Br = G.Branch();
+				G.Link(Show, PN_Ret, Br, UEdGraphSchema_K2::PN_Condition);
+				UK2Node_CallFunction* VisOn = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+				G.Link(GetBtn, A.Key, VisOn, PN_Self);
+				G.Default(VisOn, TEXT("InVisibility"), TEXT("Visible"));
+				UK2Node_CallFunction* VisOff = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, SetVisibility));
+				G.Link(GetBtn, A.Key, VisOff, PN_Self);
+				G.Default(VisOff, TEXT("InVisibility"), TEXT("Collapsed"));
+				for (UEdGraphPin* T0 : Tails) G.Link(T0, G.Pin(En, PN_Exec));
+				G.Link(En, PN_Then, SetC, PN_Exec);
+				G.Link(SetC, PN_Then, Br, PN_Exec);
+				G.Link(Br, UEdGraphSchema_K2::PN_Then, VisOn, PN_Exec);
+				G.Link(Br, UEdGraphSchema_K2::PN_Else, VisOff, PN_Exec);
+				Tails = {G.Pin(VisOn, PN_Then), G.Pin(VisOff, PN_Then)};
 			}
-			for (int32 I = 1; I < Seq.Num(); ++I) G.Link(Seq[I - 1], PN_Then, Seq[I], PN_Exec);
 		}
 		{
 			// SetValueLook: the three texts' font, the value's colour.
@@ -2725,7 +3164,7 @@ namespace
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString EndFn = Core + TEXT("_OnSliderEnd"), CommitFn = Core + TEXT("_OnSliderCommit");
 		CheckNames({TEXT("SetRange"), TEXT("SetSliderValue"), TEXT("SetSliderEmpty"), TEXT("SetHint"), TEXT("SetBoxWidth"), TEXT("SetEnabledState"), TEXT("SetBoxLook"),
-			TEXT("CopySliderStyle"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"),
+			TEXT("CopySliderStyle"), TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"),
 			TEXT("SetTag"), *EndFn, *CommitFn, TEXT("SetFocusLook")});
 
 		UWidgetTree* T = WBP->WidgetTree;
@@ -2986,7 +3425,7 @@ namespace
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString ChangedFn = Core + TEXT("_OnTextboxChanged"), CommitFn = Core + TEXT("_OnTextboxCommit");
 		CheckNames({TEXT("SetBoxText"), TEXT("SetHint"), TEXT("SetWidth"), TEXT("SetEnabledState"), TEXT("SetBoxLook"),
-			TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"),
+			TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"),
 			TEXT("SetTag"), *ChangedFn, *CommitFn, TEXT("SetFocusLook")});
 
 		UWidgetTree* T = WBP->WidgetTree;
@@ -3124,6 +3563,7 @@ namespace
 	 *   <Core>_OnTabClicked()                  ClickCount += 1; Btn.OnClicked calls it
 	 *   <Core>_OnTabHover()                    HoverCount += 1; Btn.OnHovered sets Hovered = true, OnUnhovered false, and
 	 *                                          both then call it (Lua reads Hovered and draws the look)
+	 *   SetSounds(Pressed, Hovered: SoundBase)   UI design system story 2 (G13): Btn's click sounds (None: silent)
 	 * Each dependent's Lua post-hooks both counters by full path. Btn takes keyboard focus (the class default doesn't).
 	 */
 	UWidgetBlueprint* BuildTab(const FString& Dir, const FString& Core)
@@ -3131,7 +3571,7 @@ namespace
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sTab"), *Core),
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
 		const FString ClickFn = Core + TEXT("_OnTabClicked"), HoverFn = Core + TEXT("_OnTabHover");
-		CheckNames({TEXT("SetTag"), TEXT("SetTabText"), TEXT("SetTabFont"), TEXT("SetTabLook"), TEXT("SetTabEnabled"), *ClickFn, *HoverFn});
+		CheckNames({TEXT("SetTag"), TEXT("SetTabText"), TEXT("SetTabFont"), TEXT("SetTabLook"), TEXT("SetTabEnabled"), *ClickFn, *HoverFn, TEXT("SetSounds")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
@@ -3213,10 +3653,12 @@ namespace
 		FFunc SetEnabled = AddFunction(WBP, TEXT("SetTabEnabled"), {{TEXT("Enabled"), BoolT()}}, {});
 		FFunc OnClicked = AddFunction(WBP, FName(ClickFn), {}, {});
 		FFunc OnHover = AddFunction(WBP, FName(HoverFn), {}, {});
+		FFunc SetSounds = AddSounds(WBP); // UI design system story 2 (G13): Btn's click sounds
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
 		FillCounter(WBP, OnClicked, TEXT("ClickCount"));
 		FillCounter(WBP, OnHover, TEXT("HoverCount"));
+		FillButtonSounds(WBP, SetSounds, {TEXT("Btn")});
 		{
 			// SetTabText(Label, Badge): each TextBlock's SetText(Conv_StringToText(...)).
 			FGraph G(WBP, SetText.G);
@@ -4042,6 +4484,23 @@ UCoreGenCommandlet::UCoreGenCommandlet()
 	ShowErrorCount = true;
 }
 
+/** UI design system story 2: logs which of its setters a generated widget has; false (with an error) when one is missing. */
+static bool LogStory2Setters(UWidgetBlueprint* WBP, std::initializer_list<const TCHAR*> Names)
+{
+	if (!WBP) return false;
+	FString Line;
+	bool bAll = true;
+	for (const TCHAR* N : Names)
+	{
+		const bool bHas = WBP->GeneratedClass->FindFunctionByName(N) != nullptr;
+		bAll = bAll && bHas;
+		Line += FString::Printf(TEXT(" %s=%s"), N, bHas ? TEXT("true") : TEXT("false"));
+	}
+	UE_LOG(LogCoreGen, Display, TEXT("SETTERS %s%s"), *WBP->GetName(), *Line);
+	if (!bAll) UE_LOG(LogCoreGen, Error, TEXT("SETTERS: %s is missing a UI design system story 2 setter"), *WBP->GetName());
+	return bAll;
+}
+
 int32 UCoreGenCommandlet::Main(const FString& Params)
 {
 	FString Core;
@@ -4068,21 +4527,21 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	FString GlyphDir;
 	FParse::Value(*Params, TEXT("GlyphDir="), GlyphDir);
 	if (!BuildGlyphs(Dir, GlyphDir)) return 1;
-	if (!BuildText(Dir, Core)) return 1;
-	if (!BuildPanel(Dir, Core)) return 1;
-	if (!BuildButton(Dir, Core)) return 1;
-	if (!BuildList(Dir, Core)) return 1;
-	if (!BuildRow(Dir, Core)) return 1;
-	if (!BuildLift(Dir, Core)) return 1; // core story 38: the lifted copy of a dragged row
-	if (!BuildScreen(Dir, Core)) return 1;
+	if (!LogStory2Setters(BuildText(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
+	if (!LogStory2Setters(BuildPanel(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
+	if (!LogStory2Setters(BuildButton(Dir, Core), {TEXT("SetMaterialsBox"), TEXT("SetSounds")})) return 1;
+	if (!LogStory2Setters(BuildList(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetScrollLook")})) return 1;
+	if (!LogStory2Setters(BuildRow(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
+	if (!LogStory2Setters(BuildLift(Dir, Core), {TEXT("SetBackgroundBox")})) return 1; // core story 38: the lifted copy of a dragged row
+	if (!LogStory2Setters(BuildScreen(Dir, Core), {TEXT("SetCardBox"), TEXT("SetCardSolid")})) return 1;
 	if (!BuildImage(Dir, Core)) return 1;
 	// Mod Manager story 4 (core 0.10.0): the choice and the slider (the checkbox is an icon-only button).
-	if (!BuildChoice(Dir, Core)) return 1;
-	if (!BuildSlider(Dir, Core)) return 1;
+	if (!LogStory2Setters(BuildChoice(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetArrowTextures"), TEXT("SetArrowGlyphs"), TEXT("SetEndMode"), TEXT("SetValuePadding"), TEXT("SetSounds")})) return 1;
+	if (!LogStory2Setters(BuildSlider(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	// Mod Manager v2 story 4 (core 0.25.0): the single-line text box.
-	if (!BuildTextbox(Dir, Core)) return 1;
+	if (!LogStory2Setters(BuildTextbox(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	// Core story 55: one tab of a tab bar.
-	if (!BuildTab(Dir, Core)) return 1;
+	if (!LogStory2Setters(BuildTab(Dir, Core), {TEXT("SetSounds")})) return 1;
 	// Core story 59: the notice bar.
 	if (!BuildNotice(Dir, Core)) return 1;
 	if (!BuildActor(Dir, Core)) return 1;

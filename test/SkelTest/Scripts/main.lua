@@ -6249,7 +6249,8 @@ local function buildMenu()
     MM.reorderSteps()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
-    SETS.TH.steps() -- UI design system story 1: the theme switch (themes.lua)
+    -- UI design system story 1: the theme switch (themes.lua); story 2: its OPTIONS click for the game's Settings shot
+    SETS.TH.steps({ clickOptions = function() clickAt("OPTIONS (themes)", widgetPoint(function() return prop(menu(), OPT) end)) end, liveOf = liveOf })
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).

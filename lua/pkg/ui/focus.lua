@@ -410,7 +410,7 @@ local function chipControl(el, w, mid)
     el.lookKey = "chip"
     if mid then
         local t = th.focusChipTint
-        C.count(); w:SetBackgroundMaterial(mid, t.r, t.g, t.b, t.a, 0)
+        X._bgMaterial(th, w, mid, "selection", t, 0)
     else
         local c = th.focusChipSolid
         C.count(); w:SetBackgroundSolid()
@@ -459,7 +459,7 @@ local function selOn(el, w)
     local t = C.themeOf(el).selectionTint
     local ok, err = pcall(function()
         el.lookKey = "chip"
-        C.count(); w:SetBackgroundMaterial(m, t.r, t.g, t.b, t.a, 0)
+        X._bgMaterial(C.themeOf(el), w, m, "selection", t, 0)
     end)
     if ok then el.chipOn = "sel" S.sels = S.sels + 1
     else
@@ -575,7 +575,7 @@ local function rowLook(row, on, self)
             m, t, look = A.get("mat:selection"), selfSel and th.selectionTint or th.rowTint, "plain"
         end
         if not m then return false end
-        local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(m, t.r, t.g, t.b, t.a, row.style.pad) end)
+        local ok, err = pcall(X._bgMaterial, th, w, m, "selection", t, row.style.pad)
         if not ok then C.warnOnce("focus row", "row '%s': the focus highlight failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(err)) return false end
         X._applyRowPad(row, w) -- story 39: a list row keeps its taller padding
         row.matBg, row.selBg = true, look
@@ -983,7 +983,7 @@ local function carryLook(rec, row, on)
             if not mid then mid, look = A.get("mat:selection"), "plain" end
             if mid and not (row.selBg == "carry" and row.carryBg == look) then
                 local t = look == "plain" and th.rowTint or (look == "carry" and th.selectionTint or th.focusRowTint)
-                local ok, err = pcall(function() C.count(); w:SetBackgroundMaterial(mid, t.r, t.g, t.b, t.a, row.style.pad) end)
+                local ok, err = pcall(X._bgMaterial, th, w, mid, "selection", t, row.style.pad)
                 if ok then
                     X._applyRowPad(row, w)
                     row.matBg, row.selBg, row.carryBg = true, "carry", look

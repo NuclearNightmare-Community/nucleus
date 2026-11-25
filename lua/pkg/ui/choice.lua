@@ -7,8 +7,9 @@
 --   range{ id = <string|nil>, min, max, step, extra = { <string>, ... } | nil } -> options
 --
 -- A choice shows one of 1-64 options (each 1-64 bytes) between a previous and a next arrow (WBP_<Core>Choice, generated
--- by CoreGen). An arrow steps one option, with no wrap; at its end it is dimmed and ignores clicks, as on the game's
--- MultipleSelectBox_C. The shown option is right from the widget's first frame: core sets it before the widget joins
+-- by CoreGen). An arrow steps one option, with no wrap; at its end it ignores clicks and is collapsed, as on the game's
+-- MultipleSelectBox_C (theme choice.ends "collapse": nightmare, which also draws the game's arrow textures), or dimmed
+-- ("dim": nucleus, the < > glyphs; UI design system story 2). The shown option is right from the widget's first frame: core sets it before the widget joins
 -- its container. A real arrow click runs onChange(handle, index, option) on the game thread inside pcall, exactly once;
 -- set never calls back. A throwing onChange is logged once per choice and the choice keeps working. enabled = false
 -- keeps it visible, dimmed (both arrows dimmed, the disabled opacity) and ignores clicks: read-only settings use it.
@@ -62,14 +63,22 @@ end
 local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
 
 -- The arrows: enabled at neither end while the choice is enabled; the on colour is the theme's text colour, the off
--- colour its dimmed one.
+-- colour its dimmed one. UI design system story 2: with the theme's choice.ends "collapse" (nightmare) an arrow at an
+-- end is collapsed (WBP_<Core>Choice SetEndMode(true), read by SetArrows), as on the game's picker; a disabled choice
+-- keeps both arrows shown and dimmed (SetEndMode(false) while it is disabled). el.endMode: what the widget has.
 local function applyArrows(el, w)
     local prevOn = el.enabled and el.index > 1
     local nextOn = el.enabled and el.index < #el.options
     local th = X._themeOf(el)
     local on, off = th.text, th.dimmed
-    local key = tostring(prevOn) .. tostring(nextOn) .. colourKey(on) .. colourKey(off)
+    local collapse = th.choice.ends == "collapse" and el.enabled == true
+    local key = tostring(prevOn) .. tostring(nextOn) .. tostring(collapse) .. colourKey(on) .. colourKey(off)
     if key == el.arrowKey then return end
+    if el.endMode ~= collapse then
+        -- an old pak keeps the dimmed ends (X._setter's one WARN)
+        X._setter("SetEndMode", function() C.count(); w:SetEndMode(collapse) end)
+        el.endMode = collapse
+    end
     C.count(); w:SetArrows(prevOn, nextOn, on.r, on.g, on.b, on.a, off.r, off.g, off.b, off.a)
     el.arrowKey = key
 end
@@ -93,8 +102,50 @@ end
 local function setValueFont(w, font, size, c)
     C.count(); w:SetValueLook(font, size, c.r, c.g, c.b, c.a)
 end
+-- UI design system story 2 (G4, G13): the theme's arrows (choice.arrows: the game's arrow_left / arrow_right textures
+-- with their tints and padding, SetArrowTextures; else the < > glyphs, SetArrowGlyphs), what an arrow at an end does
+-- (choice.ends: "collapse" hides it, SetEndMode(true), so the value moves as on the game's picker; "dim" dims it), the
+-- value's padding (SetValuePadding) and the click sound on both arrows (SetSounds). All of them are set on every fresh
+-- widget and theme change, so a window reopened in another theme shows that theme's. A texture missed inside a hook:
+-- the glyphs until the next UI tick; one that can't be loaded: the glyphs (assets.lua's one WARN). An old pak keeps
+-- today's arrows (X._setter's one WARN). el.fiKey: the theme it shows; el.arrowsDrawn: "texture" | "glyph".
+local fidelityLater -- below
+local function fidelity(el, w)
+    local th = X._themeOf(el)
+    if el.fiKey == th.name then return end
+    local ch = th.choice
+    local drawn, pending = "glyph", false
+    if ch.arrows == "texture" then
+        local l, wl = A.get("tex:arrow-left")
+        local r, wr = A.get("tex:arrow-right")
+        if l and r then
+            local t, a, p, q, s = ch.arrowTint, ch.arrowAlpha, ch.arrowPad, ch.arrowPressedPad, ch.arrowSize
+            if X._setter("SetArrowTextures", function()
+                C.count(); w:SetArrowTextures(l, r, s.w, s.h, t.r, t.g, t.b, a.normal, a.hovered, a.pressed, p.l, p.t, p.r, p.b, q.t, q.b)
+            end) then drawn = "texture" end
+        elseif wl == "uncached" or wr == "uncached" then pending = true end
+    end
+    if drawn == "glyph" then X._setter("SetArrowGlyphs", function() C.count(); w:SetArrowGlyphs() end) end
+    el.arrowsDrawn = drawn
+    el.endMode = nil -- applyArrows sets the theme's end mode (SetEndMode) before its SetArrows
+    local vp = ch.valuePad
+    X._setter("SetValuePadding", function() C.count(); w:SetValuePadding(vp.l, vp.t, vp.r, vp.b) end)
+    el.arrowKey = nil -- SetEndMode and SetArrows again: the end mode decides an end arrow's visibility there
+    el.bakedKey = nil -- and the arrows' hover and pressed tints over the glyphs (X._applyBaked)
+    X._applySounds(el, w, th, fidelityLater)
+    if pending then X._laterAlso(el, fidelityLater) else el.fiKey = th.name end
+end
+fidelityLater = function(el, w)
+    el.fiKey = nil
+    fidelity(el, w)
+    X._applyBaked(el, w)
+    applyArrows(el, w)
+end
+CH._fidelity = fidelity
+
 local function look(el, w)
     X._controlLook(el, w, setValueFont)
+    fidelity(el, w) -- before the baked tints: SetArrowGlyphs puts the generator's arrow style back
     X._applyBaked(el, w)
 end
 
@@ -107,7 +158,7 @@ X.KIND.choice = {
         X._applyTooltip(el, w, fresh)
     end,
     style = function(el, w, fresh)
-        if fresh then el.lookKey, el.arrowKey, el.bakedKey = nil, nil, nil end
+        if fresh then el.lookKey, el.arrowKey, el.bakedKey, el.fiKey, el.arrowsDrawn, el.soundKey, el.endMode = nil, nil, nil, nil, nil, nil, nil end
         el.chipOn = nil -- core story 39: a re-style draws its own background (the UI tick puts a focus chip back)
         local ok, err = pcall(look, el, w)
         if not ok then C.warnOnce("look:" .. el.id, "choice '%s': its look was not applied (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
