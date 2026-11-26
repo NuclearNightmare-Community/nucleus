@@ -124,6 +124,8 @@ function GT._upRule(rec, ws)
         local look = C.GAME_SCREENS[rec.host] and C.GAME_SCREENS[rec.host].look
         local rows = {}
         for _, r in ipairs(look and look.rows or {}) do rows[r.row] = true end
+        -- a new open: the rule went with the previous screen's widgets (no lookup of their paths: a miss is a scan)
+        if rec.upRow and rec.upOpen ~= rec.screenPath then rec.upRow, rec.upRef, rec.upOpen = nil, nil, nil end
         local first = ws[2]
         local target = GT._upTarget(rec)
         local want = (first and first.name and rows[first.name] and target) and first.name or nil
@@ -138,7 +140,7 @@ function GT._upRule(rec, ws)
         if want then
             C.count(); first.w:SetNavigationRuleExplicit(NAV_UP, target)
             if rec.upRow ~= want then
-                rec.upRow = want
+                rec.upRow, rec.upOpen = want, rec.screenPath
                 local okR, p = pcall(C.pathOf, first.w)
                 if okR then rec.upRef = p end
             end
@@ -970,6 +972,12 @@ function GT.remove(h, ...)
         local ok, err = pcall(restoreBox, rec, s, box)
         if not ok then C.warnOnce("game tabs restore " .. rec.id, "game tabs '%s': putting the rows back failed: %s", rec.id, firstLine(err)) end
     end
+    -- UI design system story 5: the first row's explicit Up (to a tab button that goes now) back to Escape
+    if rec.upRef and s and rec.upOpen == rec.screenPath and rec.screenPath == C.pathOf(s) then
+        local w = C.found(rec.upRef)
+        if w then pcall(function() C.count(); w:SetNavigationRuleBase(NAV_UP, NAV_ESCAPE) end) end
+    end
+    rec.upRow, rec.upRef, rec.upOpen = nil, nil, nil
     rec.removed = true
     recs[rec.id] = nil
     -- UI design system story 5: the last bar of this mod on the host gives up the screen's theme; the open screen goes

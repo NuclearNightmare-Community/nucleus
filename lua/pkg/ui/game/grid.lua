@@ -426,7 +426,11 @@ local function applyRules(rec)
     if upFn then okU, up = pcall(upFn) end
     for i, row in ipairs(children(g)) do
         rowRules(row)
-        if i == 1 and okU and up then pcall(function() C.count(); row:SetNavigationRuleExplicit(2, up) end) end
+        if i == 1 then
+            -- no target (nightmare now, the bar removed): an earlier explicit Up goes back to Escape
+            if okU and up then pcall(function() C.count(); row:SetNavigationRuleExplicit(2, up) end)
+            elseif upFn then pcall(function() C.count(); row:SetNavigationRuleBase(2, 0) end) end
+        end
         n = n + 1
     end
     S.rules = S.rules + 1

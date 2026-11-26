@@ -201,9 +201,11 @@ end
 local function IMG(name, a)
     local i = W(name, "Image")
     i.ColorAndOpacity = { R = 1, G = 1, B = 1, A = a }
-    i.res = "material"
+    -- its own material, a distinct object reachable by path (look.lua records that path and restores that object)
+    local mat = W("Mat_" .. name, "MaterialInstanceConstant")
+    i.res, i.origRes, i.Brush = mat, mat, { ResourceObject = mat }
     i.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = c end
-    i.SetBrushResourceObject = function(self, o) self.res = o end
+    i.SetBrushResourceObject = function(self, o) self.res = o self.Brush.ResourceObject = o end
     return i
 end
 local function BTN(name)
@@ -266,7 +268,7 @@ local restored = GL.restore(HOST, s1)
 ok(restored == n1, "restore: every recorded property tried", restored .. "/" .. n1)
 ok(w1.TextBlock_74.Font.Size == 40 and w1.TextBlock_74.Font.FontObject.name == "AlumniSans-ExtraBold_Font", "restore: the title's font back")
 ok(w1.TextBlock_8.Font.Size == 22 and w1.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font" and w1.TextBlock_8.ColorAndOpacity.SpecifiedColor.R == 0.82, "restore: a row title's font and colour back")
-ok(w1.ScaleBox_0.StretchDirection == 0 and w1.Image_23.ColorAndOpacity.A == 0.72 and w1.Image_23.res ~= nil, "restore: the scale and the strip (material and alpha) back")
+ok(w1.ScaleBox_0.StretchDirection == 0 and w1.Image_23.ColorAndOpacity.A == 0.72 and w1.Image_23.res == w1.Image_23.origRes, "restore: the scale and the strip (its own material object, and alpha) back")
 ok(w1.Button.BackgroundColor.R == 1 and w1.ScrollBox_54.Slot.Padding.Bottom == 154, "restore: the arrows and the body's padding back")
 ok(w1.NN_ScreenEyebrow.Slot.Position.Y == 42 and w1.TextBlock_74.Slot.Position.Y == 74, "restore: the title block back where the game put it")
 ok(w1.Image_264.res == nil, "restore: a widget already gone is skipped (no call on it)")
@@ -275,7 +277,7 @@ ok(GL._R[HOST] == nil and GL.styled(HOST, s1) == nil, "restore: the record goes"
 -- nightmare: no look changes, the fit only
 local s2, w2 = screen("/Engine/Transient.CreateServer_C_2")
 local r2 = GL.sync(HOST, s2, "nightmare")
-ok(r2 and r2.frame == false and w2.Image_264.res == "material" and w2.TextBlock_8.Font.Size == 22 and w2.ScaleBox_0.StretchDirection == 0, "nightmare: the game's look stays")
+ok(r2 and r2.frame == false and w2.Image_264.res == w2.Image_264.origRes and w2.TextBlock_8.Font.Size == 22 and w2.ScaleBox_0.StretchDirection == 0, "nightmare: the game's look stays")
 ok(w2.ScrollBox_54.Slot.Padding.Bottom == 170 + 16 + TH.themes.nightmare.gameScreen.footerGap, "nightmare: the footer fit still applies")
 ok(GL.styled(HOST, s2) == nil, "nightmare: not a styled host (the audit stays as before)")
 -- a theme change on the same open: the old look back first, then the new one
@@ -313,6 +315,86 @@ GL.sync(HOST, s5, "nucleus")
 GL._screenOf = function() return s5 end
 GL._unload()
 ok(shared[KEY] == "" and w5.TextBlock_74.Font.Size == 40 and w5.Image_23.ColorAndOpacity.A == 0.72, "unload: the open screen back to the game's look at once")
+
+-- restore with the recorded material gone: the theme key's material; with neither, the Image stays flat (colour too)
+do
+    GL._reset()
+    local s6, w6 = screen("/Engine/Transient.CreateServer_C_6")
+    GL.sync(HOST, s6, "nucleus")
+    w6.Image_23.origRes.ok = false -- its own material gone: the panel / strip key's asset instead
+    local prevGet = helpers.GetAsset
+    helpers.GetAsset = function() return nil end -- and the theme key's can't load either for Image_264
+    w6.Image_264.origRes.ok = false
+    warns = {}
+    GL.restore(HOST, s6)
+    helpers.GetAsset = prevGet
+    ok(w6.Image_264.res == nil and w6.Image_264.ColorAndOpacity.A == 1 and math.abs(w6.Image_264.ColorAndOpacity.R - NT.color.panel.r) < 1e-6,
+        "restore, no material at all: the Image stays flat, its colour not put back (no white panel)")
+    local w0 = 0
+    for _, m in ipairs(warns) do if m:find("Image_264", 1, true) and m:find("material could not be found", 1, true) then w0 = w0 + 1 end end
+    ok(w0 == 1, "restore, no material: one WARN", table.concat(warns, " | "))
+end
+do
+    GL._reset()
+    local s7, w7 = screen("/Engine/Transient.CreateServer_C_7")
+    GL.sync(HOST, s7, "nucleus")
+    w7.Image_23.origRes.ok = false
+    GL.restore(HOST, s7)
+    ok(w7.Image_23.res ~= nil and w7.Image_23.res ~= w7.Image_23.origRes and w7.Image_23.ColorAndOpacity.A == 0.72, "restore, its own material gone: the theme key's material and the colour")
+end
+
+-- the focus tick: a focused body child that isn't a host-table row (this mod's game-style row) draws its own band
+-- through rowLook; focus moving to a host-table row puts that band off and the row's strip in rowFocus
+do
+    GL._reset()
+    local s8, w8 = screen("/Engine/Transient.CreateServer_C_8")
+    local focus = "core"
+    local coreRow = W("WBP_NucleusRow_C_1", "WBP_NucleusRow_C")
+    coreRow.HasFocusedDescendants = function() return focus == "core" end
+    w8.Overlay_28.HasFocusedDescendants = function() return focus == "game" end
+    local body = w8.VerticalBox_202
+    body.kids[#body.kids + 1] = coreRow
+    body.HasFocusedDescendants = function() return focus ~= nil end
+    GL.sync(HOST, s8, "nucleus")
+    local calls = {}
+    local rowLook = function(w, on) calls[#calls + 1] = { w = w, on = on } return true end
+    GL.focusTick(HOST, s8, rowLook)
+    ok(#calls == 1 and calls[1].w == coreRow and calls[1].on == true, "focus tick: this mod's focused row draws its band (rowLook true)")
+    focus = "game"
+    GL.focusTick(HOST, s8, rowLook)
+    ok(#calls == 2 and calls[2].w == coreRow and calls[2].on == false, "focus tick: focus moved on, its band off (rowLook false)")
+    ok(math.abs(w8.Image_23.ColorAndOpacity.A - NT.gameScreen.rowFocus.a) < 1e-6 and math.abs(w8.Image_23.ColorAndOpacity.R - NT.gameScreen.rowFocus.r) < 1e-6,
+        "focus tick: the focused game row's strip in rowFocus")
+end
+
+local function fontName(tb) local f = tb.Font.FontObject return f.name or f:GetFName():ToString() end
+-- core's own state (GL._coreTick): the setting read at the open, an owner published, the footer fit never
+do
+    GL._reset()
+    local s9, w9 = screen("/Engine/Transient.CreateServer_C_9")
+    s9.IsInViewport = function() return true end
+    local st = { paths = { "p9" }, refs = { p9 = s9 }, path = nil, forced = nil }
+    local prevScreens = GL._core.screens
+    GL._core.screens = { [HOST] = st }
+    C.ownTheme = {}
+    setting("auto") owner(nil)
+    GL._coreTick()
+    ok(GL._R[HOST] == nil and w9.ScrollBox_54.Slot.Padding.Bottom == 154, "core tick, setting Auto: nothing recorded, the padding unchanged")
+    st.path = nil
+    setting("nucleus") owner("nucleus Other")
+    GL._coreTick()
+    ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, an owner published: nothing recorded (the owner styles)")
+    st.path = nil
+    owner(nil)
+    GL._coreTick()
+    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154,
+        "core tick, setting Nucleus and no owner: styled, the footer fit not applied (no key-hint bar)")
+    owner("nucleus Other")
+    GL._coreTick()
+    ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, an owner appears: core's look restored")
+    GL._core.screens = prevScreens
+    setting("auto") owner(nil)
+end
 
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

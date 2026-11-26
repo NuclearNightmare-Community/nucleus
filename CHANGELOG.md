@@ -220,6 +220,9 @@ Q and E key glyphs are the same size.
     PRESET (CW note 4); the body scrolls.
   - Every restyled property is recorded and put back (newest first) on a theme change, the owner's `remove` and the
     owner's unload while the screen is open; a widget already gone is skipped; a missing widget name is one WARN.
+    An Image gets back its own material (recorded by path; the theme's key only when that is gone; with neither it
+    stays flat, one WARN). Core's own state (no owner) doesn't fit the footer. The explicit Up rule is dropped at a new
+    open and put back to Escape by `remove`; a grid's first row goes back to Escape when no tab target is left.
   - `core.ui.game.grid.create{ ..., align = "left" | "center" | nil, frame = boolean | nil }`: `center` centres the grid
     in its box; `frame` puts this mod's elements in the first card's own frame brush at the card's size (none: one WARN).
   - Tokens: `theme.gameScreen` (`frame`, `panel`, `rule`, `ruleH`, `tabBar`, `strip`, `rowFocus`, `arrow`, `arrowHot`,
