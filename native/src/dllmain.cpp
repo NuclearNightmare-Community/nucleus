@@ -206,7 +206,9 @@ namespace
                 throw ArgError(std::format("{}: internal fault while getting the object's serial number (logged); nothing was referenced", g_fn_ref));
             case weakserial::Status::engine_missing:
                 throw ArgError(std::format("{}: internal error: no serial number for address 0x{:X} (the engine's path is unavailable; logged)", g_fn_ref, addr));
-            default: // slot_changed, still_zero
+            case weakserial::Status::still_zero:
+                throw ArgError(std::format("{}: internal error: no serial number for address 0x{:X} (the engine gave none; logged)", g_fn_ref, addr));
+            default: // slot_changed
                 throw ArgError(std::format("{}: address 0x{:X} is not a live UObject (slot changed while referencing)", g_fn_ref, addr));
             }
             if (weak_get(&weak, &fault) != target)

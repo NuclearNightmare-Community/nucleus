@@ -1455,6 +1455,7 @@ $badInput += "\[$T\] OK CASE match1\.refstress-travel "
 foreach ($id in 'deep', 'many', 'destroyed-ref', 'destroyed-deref', 'gc') { $badInput += "\[$T\] OK CASE match1\.refstress-$id " }
 $badInput += "#1|\[$N\] native: weak pointers: new serial numbers come from the engine "
 $badInput += "!\[$N\] native: ERROR weak pointers: "
+$badInput += "!\[$N\] native: WARN weak pointers: "
 # UI design system story 1 (themes.lua TH.cases): screen.open's theme, style.theme, ui.theme.get / names and a bad
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {

@@ -362,6 +362,7 @@ namespace core_native::intercept
             {
                 unsigned long fault{};
                 const auto made = make_weak_for(gi, &gi_weak, &fault);
+                if (made == weakserial::Status::fault) log_fault("intercept", "making a weak pointer to the game instance", fault, 0);
                 if (!weakserial::ok(made)) throw std::runtime_error(std::format("no weak pointer to the game instance ({})", weakserial::name(made)));
                 auto [cls, arr] = gi_layout();
                 offset = arr->GetOffset_Internal();
