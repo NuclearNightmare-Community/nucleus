@@ -71,6 +71,43 @@ local KEY = C.hostThemeKey(HOST)
 -- ---------------------------------------------------------------- C.alive's gate (story 6)
 ok(realAlive({ ok = true }) == false and realAlive(nil) == false and realAlive("x") == false, "alive: a non-userdata is never alive")
 ok(realAlive(io.stdout) == false, "alive: a userdata without UE4SS's type() (not a UObject wrapper) never reaches the UFunction")
+-- The UFunction path: file handles stand in for UE4SS userdata (their shared metatable gets type() and IsValid() for
+-- this block), StaticFindObject hands out a fake KismetSystemLibrary:IsValid and its class default object.
+do
+    local fileIdx = debug.getmetatable(io.stdout).__index
+    local u1, u2 = io.tmpfile(), io.tmpfile()
+    local typeOf = { [u1] = "UObject", [u2] = "TArray" }
+    fileIdx.type = function(self) return typeOf[self] end
+    fileIdx.IsValid = function() return true end
+    local answer, calls = true, 0
+    local cdo = { ok = true }
+    local fn = setmetatable({ ok = true }, { __call = function(_, self, o)
+        calls = calls + 1
+        if self ~= cdo or o ~= u1 then error("called with the wrong arguments") end
+        if answer == "raise" then error("boom") end
+        return answer
+    end })
+    local prevSFO, prevValid = StaticFindObject, C.valid
+    StaticFindObject = function(p)
+        if p == "/Script/Engine.KismetSystemLibrary:IsValid" then return fn end
+        if p == "/Script/Engine.Default__KismetSystemLibrary" then return cdo end
+        return prevSFO(p)
+    end
+    C.valid = function(o) if io.type(o) then return true end return prevValid(o) end
+    ok(realAlive(u1) == true and calls == 1, "alive: the UFunction answers true: alive", calls)
+    answer = false
+    ok(realAlive(u1) == false and calls == 2, "alive: the UFunction answers false: not alive", calls)
+    ok(realAlive(u2) == false and calls == 2, "alive: a type() not allow-listed (TArray) never calls the UFunction", calls)
+    answer = "raise"
+    warns = {}
+    local r1, r2 = realAlive(u1), realAlive(u1)
+    local n = 0
+    for _, m in ipairs(warns) do if m:find("KismetSystemLibrary:IsValid raised for a UObject", 1, true) then n = n + 1 end end
+    ok(r1 == false and r2 == false and calls == 4 and n == 1 and #warns == 1, "alive: a raising UFunction is not alive, with exactly one WARN", table.concat(warns, " | "))
+    StaticFindObject, C.valid = prevSFO, prevValid
+    fileIdx.type, fileIdx.IsValid = nil, nil
+    u1:close() u2:close()
+end
 
 -- ---------------------------------------------------------------- the host theme
 ok(KEY == "nucleus.ui.hosttheme.createServer", "the shared key", KEY)
@@ -504,12 +541,16 @@ do
     st.path = nil setting("nucleus")
     GL._coreTick()
     ok(GL.styled(HOST, s9) == "nucleus", "stopCore: styled first")
+    -- the screen alive but out of the viewport (its record kept): stopCore still restores it through its weak handle
+    s9.IsInViewport = function() return false end
+    GL._coreTick()
+    ok(GL._R[HOST] ~= nil, "stopCore: the screen out of the viewport, its record kept")
     local cancelled = nil
     CancelDelayedAction = function(h) cancelled = h end
     GL._core.loop = 42
     local back = GL.stopCore()
     ok(back > 0 and GL._R[HOST] == nil and w9.TextBlock_74.Font.Size == 40 and w9.Image_264.res == w9.Image_264.origRes,
-        "stopCore: every property back before the state goes", back)
+        "stopCore: every property back before the state goes (the screen out of the viewport, by its weak handle)", back)
     ok(cancelled == 42 and GL._core.stopped == true and GL._core.loop == nil, "stopCore: the loop cancelled")
     GL._coreTick()
     ok(GL._R[HOST] == nil and w9.TextBlock_74.Font.Size == 40, "stopCore: a tick after it does nothing")

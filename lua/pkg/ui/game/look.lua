@@ -835,9 +835,11 @@ function GL.stopCore()
     if CORE.loop ~= nil then pcall(CancelDelayedAction, CORE.loop) CORE.loop = nil end
     local n = 0
     for host, st in pairs(CORE.screens) do
-        if R[host] then
-            local okS, s = pcall(coreScreen, st)
-            local okR, k = pcall(GL.restore, host, okS and s or nil)
+        local r = R[host]
+        if r then
+            -- the record's own screen (its weak handle), in the viewport or not, when it is still alive
+            local s = st.refs[r.path] ~= nil and deref(st.refs[r.path]) or nil
+            local okR, k = pcall(GL.restore, host, s)
             if okR then n = n + (k or 0)
             else C.warnOnce("game look stop " .. host, "game look %s: restoring the screen at unload failed: %s", host, firstLine(k)) end
         end
