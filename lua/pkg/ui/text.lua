@@ -725,8 +725,8 @@ function X.resolveStyle(style, kind)
     local pre = C.UI .. "." .. kind
     if style == nil then
         if kind == "text" then
-            local n = theme.game.background.none
-            return { r = n.r, g = n.g, b = n.b, a = n.a, pad = theme.game.padding.none, padName = "none" }
+            local n = theme.themes.nightmare.background.none
+            return { r = n.r, g = n.g, b = n.b, a = n.a, pad = theme.themes.nightmare.padding.none, padName = "none" }
         end
         if kind == "panel" then style = theme.panelDefault
         elseif kind == "list" then style = theme.listDefault
@@ -764,7 +764,7 @@ function X.resolveStyle(style, kind)
     local font = style.font
     if font ~= nil then
         if kind ~= "text" then C.fail("%s: unknown style key 'font' (valid: background, look, padding, theme; font is for text)", pre) end
-        if type(font) ~= "string" or not theme.roleOf(theme.game, font) then
+        if type(font) ~= "string" or not theme.roleOf(theme.themes.nightmare, font) then
             C.fail("%s: unknown font %s (valid: %s)", pre, C.describe(font), X._FONT_LIST)
         end
     end
@@ -2580,7 +2580,7 @@ local function applyHelp(el, w, parts)
         local ok, err = pcall(function()
             C.count()
             local t = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary"):Create(w, cls, ownerFor(w))
-            if not C.valid(t) then error("creating " .. theme.game.tooltipWidget.name .. " failed", 0) end
+            if not C.valid(t) then error("creating " .. theme.themes.nightmare.tooltipWidget.name .. " failed", 0) end
             local okK = pcall(function() C.count(); C.found(KSL_CDO):SetTextPropertyByName(t, FName("Description"), FText(s)) end)
             if not okK then C.count(); t.Description = FText(s) end
             C.count(); q:SetToolTip(t)

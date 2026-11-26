@@ -4,7 +4,10 @@
 -- createServer host table (every row's widget-to-role entry, the texts' roles), game.tabs.create's theme (its
 -- validation and the one-theme-per-host rule), the pure helpers (font face, footer fit), and the record and restore of
 -- every restyled property on a fake widget tree (applied, restored newest first, a gone widget skipped, a theme change
--- restoring first). The live look (shots, the audit with the game texts) is the VM's: Custom Game Settings' screen
+-- restoring first). Story 6: core's own state as the single applier (GL._coreTick: owner Auto, owner leaving under Auto
+-- and forced, forced with no owner, a malformed owner value, a freed widget neither set nor restored, GL.stopCore), the
+-- owner's state recording nothing (its focus mode, disown, unload), the audit from the resolved theme, C.alive's gate.
+-- The live look (shots, the audit with the game texts) is the VM's: Custom Game Settings' screen
 -- scenario (CWTHEME, ROWLOOK, TABCENTRE, TABRULE, FOOTRULE, the cw-* audits).
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/game_look_test.lua  (here: MiKTeX's texlua)
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
@@ -43,6 +46,10 @@ local TH = require("nucleus.ui.theme")
 local GL = require("nucleus.ui.game.look")
 local GT = require("nucleus.ui.game.tabs")
 C.valid = function(o) return type(o) == "table" and o.ok == true end
+local realAlive = C.alive
+-- story 6: liveness through KismetSystemLibrary:IsValid in game; here a fake: a widget the game destroyed (dead) is
+-- still found by path and passes C.valid, but is not alive
+C.alive = function(o) return C.valid(o) and not o.dead end
 C.bound, C.mod, C.modTag = true, "Test", "Test"
 local warns = {}
 C.log = { warn = function(f, ...) warns[#warns + 1] = string.format(f, ...) end, info = function() end, debug = function() end }
@@ -60,6 +67,10 @@ local function raises(f, text, name)
 end
 local HOST = "createServer"
 local KEY = C.hostThemeKey(HOST)
+
+-- ---------------------------------------------------------------- C.alive's gate (story 6)
+ok(realAlive({ ok = true }) == false and realAlive(nil) == false and realAlive("x") == false, "alive: a non-userdata is never alive")
+ok(realAlive(io.stdout) == false, "alive: a userdata without UE4SS's type() (not a UObject wrapper) never reaches the UFunction")
 
 -- ---------------------------------------------------------------- the host theme
 ok(KEY == "nucleus.ui.hosttheme.createServer", "the shared key", KEY)
@@ -298,23 +309,31 @@ GL.sync(HOST, s4, "nucleus")
 local missingWarn = 0
 for _, m in ipairs(warns) do if m:find("'TextBlock_74' is not on the open screen", 1, true) then missingWarn = missingWarn + 1 end end
 ok(missingWarn == 1 and w4.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font", "a missing widget: one WARN, the rest styled", table.concat(warns, " | "))
--- disown: the owner's bar goes; the shared value cleared (only its own) and the look back
-C.ownTheme[HOST] = "nucleus"
-shared[KEY] = "nucleus Test"
-GL.disown(HOST, s4)
-ok(shared[KEY] == "" and C.ownTheme[HOST] == nil and w4.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font", "disown: the value cleared and the look restored")
-C.ownTheme[HOST] = "nucleus"
-shared[KEY] = "nucleus OtherMod"
-GL.disown(HOST, nil)
-ok(shared[KEY] == "nucleus OtherMod", "disown: another mod's value is left")
--- the owner unloads with the screen open (client.lua's OnUnload chain)
-local s5, w5 = screen("/Engine/Transient.CreateServer_C_5")
-C.ownTheme[HOST] = "nucleus"
-shared[KEY] = "nucleus Test"
-GL.sync(HOST, s5, "nucleus")
-GL._screenOf = function() return s5 end
-GL._unload()
-ok(shared[KEY] == "" and w5.TextBlock_74.Font.Size == 40 and w5.Image_23.ColorAndOpacity.A == 0.72, "unload: the open screen back to the game's look at once")
+local function fontName(tb) local f = tb.Font.FontObject return f.name or f:GetFName():ToString() end
+-- disown (story 6): the owner's bar goes; only its shared value is cleared (only its own), nothing restored in its
+-- state (core's next tick restores)
+do
+    GL._reset()
+    local s4b, w4b = screen("/Engine/Transient.CreateServer_C_4b")
+    GL.sync(HOST, s4b, "nucleus") -- as if core had styled it in this state
+    C.ownTheme[HOST] = "nucleus"
+    shared[KEY] = "nucleus Test"
+    GL.disown(HOST, s4b)
+    ok(shared[KEY] == "" and C.ownTheme[HOST] == nil and fontName(w4b.TextBlock_8) == "AlumniSans-SemiBold_Font" and GL._R[HOST] ~= nil,
+        "disown: the value cleared, no restore in the owner's state")
+    C.ownTheme[HOST] = "nucleus"
+    shared[KEY] = "nucleus OtherMod"
+    GL.disown(HOST)
+    ok(shared[KEY] == "nucleus OtherMod", "disown: another mod's value is left")
+    -- the owner unloads with the screen open (client.lua's OnUnload chain): its value cleared, nothing set
+    GL._reset()
+    local s5, w5 = screen("/Engine/Transient.CreateServer_C_5")
+    C.ownTheme[HOST] = "nucleus"
+    shared[KEY] = "nucleus Test"
+    GL._unload()
+    ok(shared[KEY] == "" and C.ownTheme[HOST] == nil and GL._R[HOST] == nil and w5.TextBlock_74.Font.Size == 40,
+        "unload: the shared value cleared, the owner's state records and sets nothing")
+end
 
 -- restore with the recorded material gone: the theme key's material; with neither, the Image stays flat (colour too)
 do
@@ -343,8 +362,8 @@ do
     ok(w7.Image_23.res ~= nil and w7.Image_23.res ~= w7.Image_23.origRes and w7.Image_23.ColorAndOpacity.A == 0.72, "restore, its own material gone: the theme key's material and the colour")
 end
 
--- the focus tick: a focused body child that isn't a host-table row (this mod's game-style row) draws its own band
--- through rowLook; focus moving to a host-table row puts that band off and the row's strip in rowFocus
+-- the focus tick, game mode (core's tick): the focused game row's strip in rowFocus; a focused body child that isn't a
+-- host-table row is left alone (never rowLook)
 do
     GL._reset()
     local s8, w8 = screen("/Engine/Transient.CreateServer_C_8")
@@ -356,42 +375,146 @@ do
     body.kids[#body.kids + 1] = coreRow
     body.HasFocusedDescendants = function() return focus ~= nil end
     GL.sync(HOST, s8, "nucleus")
+    GL.focusTick(HOST, s8)
+    ok(math.abs(w8.Image_23.ColorAndOpacity.A - NT.gameScreen.strip.a) < 1e-6, "focus tick, game mode: a core row focused, no game strip on")
+    focus = "game"
+    GL.focusTick(HOST, s8)
+    ok(math.abs(w8.Image_23.ColorAndOpacity.A - NT.gameScreen.rowFocus.a) < 1e-6 and math.abs(w8.Image_23.ColorAndOpacity.R - NT.gameScreen.rowFocus.r) < 1e-6,
+        "focus tick, game mode: the focused game row's strip in rowFocus")
+    focus = nil
+    GL.focusTick(HOST, s8)
+    ok(math.abs(w8.Image_23.ColorAndOpacity.A - NT.gameScreen.strip.a) < 1e-6, "focus tick, game mode: focus gone, the strip back to the idle strip")
+
+    -- owner mode (the owner's key tick): only its own rows through rowLook, from the host's resolved theme, no record
+    GL._reset()
+    C.hostThemes = {} C.ownTheme = {}
+    setting("auto") GL.own(HOST, "nucleus")
+    local before = w8.Image_23.ColorAndOpacity.A
     local calls = {}
-    local rowLook = function(w, on) calls[#calls + 1] = { w = w, on = on } return true end
+    local rowLook = function(w, on) calls[#calls + 1] = { w = w, on = on } return w == coreRow end
+    focus = "core"
     GL.focusTick(HOST, s8, rowLook)
-    ok(#calls == 1 and calls[1].w == coreRow and calls[1].on == true, "focus tick: this mod's focused row draws its band (rowLook true)")
+    ok(#calls == 1 and calls[1].w == coreRow and calls[1].on == true, "focus tick, owner mode: this mod's focused row draws its band (rowLook true)")
+    GL.focusTick(HOST, s8, rowLook)
+    ok(#calls == 1, "focus tick, owner mode: the same focus, no call again")
     focus = "game"
     GL.focusTick(HOST, s8, rowLook)
-    ok(#calls == 2 and calls[2].w == coreRow and calls[2].on == false, "focus tick: focus moved on, its band off (rowLook false)")
-    ok(math.abs(w8.Image_23.ColorAndOpacity.A - NT.gameScreen.rowFocus.a) < 1e-6 and math.abs(w8.Image_23.ColorAndOpacity.R - NT.gameScreen.rowFocus.r) < 1e-6,
-        "focus tick: the focused game row's strip in rowFocus")
+    ok(#calls == 3 and calls[2].w == coreRow and calls[2].on == false and calls[3].w == w8.Overlay_28 and calls[3].on == true,
+        "focus tick, owner mode: focus moved on, its band off; the game row offered (rowLook says no)")
+    GL.focusTick(HOST, s8, rowLook)
+    ok(#calls == 3, "focus tick, owner mode: a game row is not offered every tick")
+    ok(GL._R[HOST] == nil and w8.Image_23.ColorAndOpacity.A == before, "focus tick, owner mode: no record, no game strip set (the owner state records nothing)")
+    GT._look({ host = HOST }, s8, nil)
+    ok(GL._R[HOST] == nil, "game.tabs' look in the owner's state: no sync (bar frame only)")
+    -- the audit and the Up rule in the owner's state: styled from the host's resolved theme, the widgets by a walk
+    ok(GL.styled(HOST, s8) == "nucleus", "styled in the owner's state: the resolved theme (no record)")
+    local list, titles, panel = GL.auditTexts(HOST, s8, function() return true end)
+    local roles2 = {}
+    for _, g in ipairs(list or {}) do roles2[g.role] = (roles2[g.role] or 0) + 1 end
+    ok(list and roles2.windowTitle == 1 and roles2.eyebrow == 1 and roles2.rowTitle == 1 and roles2.value == 1 and #titles == 2 and panel == w8.Overlay_0,
+        "auditTexts in the owner's state: the title block, the row's title and value, the card, found by a walk")
+    ok(GL._R[HOST] == nil, "auditTexts in the owner's state: still no record")
+    -- under nightmare (no frame) nothing is offered
+    GL._reset() calls = {}
+    GL.own(HOST, "nightmare") C.hostThemes = {}
+    focus = "core"
+    GL.focusTick(HOST, s8, rowLook)
+    ok(#calls == 0, "focus tick, owner mode: no frame theme, no band")
+    ok(GL.styled(HOST, s8) == nil and GL.auditTexts(HOST, s8, function() return true end) == nil, "owner nightmare: not styled, no audit texts")
+    GL.disown(HOST)
+    shared[KEY] = nil
 end
 
-local function fontName(tb) local f = tb.Font.FontObject return f.name or f:GetFName():ToString() end
--- core's own state (GL._coreTick): the setting read at the open, an owner published, the footer fit never
+-- core's own state (GL._coreTick), the single applier: matrix rows 1-6
+ok(GL._wanted(nil, nil) == nil, "wanted: Auto, no owner: nothing")
+ok(GL._wanted("nucleus", nil) == "nucleus" and select(2, GL._wanted("nucleus", nil)) == false, "wanted: forced, no owner: the setting, no fit")
+ok(GL._wanted(nil, "nucleus") == "nucleus" and select(2, GL._wanted(nil, "nucleus")) == true, "wanted: owner nucleus, Auto: its theme, the fit")
+ok(GL._wanted(nil, false) == "nightmare" and select(2, GL._wanted(nil, false)) == true, "wanted: an owner that named none: nightmare, the fit")
+ok(GL._wanted("nightmare", "nucleus") == "nightmare", "wanted: the setting beats the owner's theme")
 do
     GL._reset()
     local s9, w9 = screen("/Engine/Transient.CreateServer_C_9")
     s9.IsInViewport = function() return true end
-    local st = { paths = { "p9" }, refs = { p9 = s9 }, path = nil, forced = nil }
+    local P9 = C.pathOf(s9) -- core keeps each screen by its path (NotifyOnNewObject)
+    local st = { paths = { P9 }, refs = { [P9] = s9 }, path = nil, forced = nil }
     local prevScreens = GL._core.screens
     GL._core.screens = { [HOST] = st }
-    C.ownTheme = {}
+    C.ownTheme = {} C.hostThemes = {}
+    local FIT = 170 + 16 + NT.gameScreen.footerGap
+    -- Auto, no owner: nothing
     setting("auto") owner(nil)
     GL._coreTick()
-    ok(GL._R[HOST] == nil and w9.ScrollBox_54.Slot.Padding.Bottom == 154, "core tick, setting Auto: nothing recorded, the padding unchanged")
-    st.path = nil
-    setting("nucleus") owner("nucleus Other")
+    ok(GL._R[HOST] == nil and w9.ScrollBox_54.Slot.Padding.Bottom == 154, "core tick, Auto, no owner: nothing recorded, the padding unchanged")
+    -- a malformed shared value is no owner
+    owner("nucleus ../../x")
     GL._coreTick()
-    ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, an owner published: nothing recorded (the owner styles)")
-    st.path = nil
+    ok(GL._R[HOST] == nil, "core tick, a malformed owner value: no owner (nothing applied, no raise)")
+    -- row 1: an owner (nucleus), Auto: core applies the look and the fit
+    owner("nucleus CustomGameSettings")
+    GL._coreTick()
+    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == FIT
+        and GL._R[HOST].fit == true, "core tick, owner nucleus, Auto: core's state styles the screen and fits the body", w9.ScrollBox_54.Slot.Padding.Bottom)
+    local n = #GL._R[HOST].saved
+    for _ = 1, 6 do GL._coreTick() end
+    ok(#GL._R[HOST].saved == n and GL._R[HOST].fitN == 7, "core tick: nothing recorded twice; the fit re-measured at most every 5 ticks")
+    s9.IsInViewport = function() return false end
+    GL._coreTick()
+    ok(GL._R[HOST] ~= nil and #GL._R[HOST].saved == n, "core tick: the screen alive but out of the viewport: the record stays")
+    s9.IsInViewport = function() return true end
+    GL._coreTick()
+    local rec1 = nil
+    for _, op in ipairs(GL._R[HOST].saved) do if op.key == "TextBlock_8" then rec1 = op end end
+    ok(rec1 and rec1.font.face == "Medium", "core tick: shown again, nothing recorded over the restyled look (the original font kept)")
+    -- row 2: the owner leaves (Auto): the game's look back within one tick, the fit padding too
+    owner("")
+    GL._coreTick()
+    ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
+        and w9.Image_264.res == w9.Image_264.origRes, "core tick, the owner leaves (Auto): every property back, the padding too")
+    -- row 3: forced Nucleus at the open, an owner: the setting with the fit; the owner leaves: still nucleus, no fit
+    st.path = nil setting("nucleus") owner("nightmare CustomGameSettings")
+    GL._coreTick()
+    ok(GL.styled(HOST, s9) == "nucleus" and w9.ScrollBox_54.Slot.Padding.Bottom == FIT, "core tick, forced Nucleus beats the owner's nightmare, with the fit")
     owner(nil)
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154,
-        "core tick, setting Nucleus and no owner: styled, the footer fit not applied (no key-hint bar)")
-    owner("nucleus Other")
+    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
+        and GL._R[HOST].fit == false, "core tick, the owner leaves (forced): the screen stays nucleus and loses only the fit")
+    -- row 4: forced, no owner (CSTHEME): as story 5
+    ok(w9.Image_23.ColorAndOpacity.A == 0, "core tick, forced and no owner: the strips off")
+    -- a setting change while open waits for the next open
+    setting("auto")
     GL._coreTick()
-    ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, an owner appears: core's look restored")
+    ok(GL.styled(HOST, s9) == "nucleus", "core tick: the setting as read at the open")
+    -- row 6: a freed widget (the game destroyed it, GC not yet): neither set nor restored
+    st.path = nil setting("auto") owner(nil)
+    GL._coreTick()
+    ok(GL._R[HOST] == nil, "core tick: next open on Auto with no owner, the look restored")
+    w9.TextBlock_74.dead = true
+    owner("nucleus CustomGameSettings")
+    GL._coreTick()
+    ok(w9.TextBlock_74.Font.Size == 40 and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font", "a freed widget: not set (the rest styled)")
+    w9.TextBlock_74.dead = false
+    GL._coreTick()
+    w9.TextBlock_8.dead = true
+    local tb8 = w9.TextBlock_8.Font.Size
+    owner(nil)
+    GL._coreTick()
+    ok(w9.TextBlock_8.Font.Size == tb8 and GL._R[HOST] == nil and w9.Image_23.ColorAndOpacity.A == 0.72, "a freed widget: not restored (the rest restored)")
+    w9.TextBlock_8.dead = false
+    -- row 5: core unloads with the screen styled: the game's look back, the loop stops
+    st.path = nil setting("nucleus")
+    GL._coreTick()
+    ok(GL.styled(HOST, s9) == "nucleus", "stopCore: styled first")
+    local cancelled = nil
+    CancelDelayedAction = function(h) cancelled = h end
+    GL._core.loop = 42
+    local back = GL.stopCore()
+    ok(back > 0 and GL._R[HOST] == nil and w9.TextBlock_74.Font.Size == 40 and w9.Image_264.res == w9.Image_264.origRes,
+        "stopCore: every property back before the state goes", back)
+    ok(cancelled == 42 and GL._core.stopped == true and GL._core.loop == nil, "stopCore: the loop cancelled")
+    GL._coreTick()
+    ok(GL._R[HOST] == nil and w9.TextBlock_74.Font.Size == 40, "stopCore: a tick after it does nothing")
+    ok(GL.stopCore() == 0, "stopCore: twice is fine")
+    GL._core.stopped = false
     GL._core.screens = prevScreens
     setting("auto") owner(nil)
 end

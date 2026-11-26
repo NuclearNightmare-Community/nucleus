@@ -332,7 +332,7 @@ function C.connect(opts)
                 ModRef.OnUnload = function(...)
                     pcall(U.hud._summary)
                     pcall(U.entry._unload) -- story 21: the entry leaves the live menu with its mod
-                    pcall(U["game.look"]._unload) -- UI design system story 5: an owned game screen's look goes back now
+                    pcall(U["game.look"]._unload) -- UI design system story 5: an owned game screen's theme is cleared (story 6: core restores)
                     if type(prev) == "function" then return prev(...) end
                 end
             end)

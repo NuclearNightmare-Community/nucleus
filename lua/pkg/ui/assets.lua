@@ -1,5 +1,5 @@
 -- Story 21 (Mod Manager story 2): the game's assets core's UI uses by path, loaded at runtime and never shipped: the
--- Remaster fonts and materials of the game look (theme.game) and the engine font (a text going back to plain).
+-- Remaster fonts and materials of the game look (theme.themes.nightmare) and the engine font (a text going back to plain).
 -- Story 24 (core 0.8.0): also textures for images and button icons: core's own icons in core's pak ("tex:<key>") and
 -- the allow-listed game textures ("gtex:<path>", theme.gameTextures). Internal; not public API.
 --
@@ -26,8 +26,8 @@ local SPEC = {}
 local LOOK = "elements that use it keep the plain look"
 -- The engine's default font: a text that goes from the game look back to the plain one.
 SPEC["font:Engine"] = { pkg = "/Engine/EngineFonts/Roboto", name = "Roboto", what = "the engine font Roboto", after = LOOK }
-for k, v in pairs(theme.game.fonts) do SPEC["font:" .. k] = { pkg = v.pkg, name = v.name, what = "the game font " .. v.name, after = LOOK } end
-for k, v in pairs(theme.game.materials) do SPEC["mat:" .. k] = { pkg = v.pkg, name = v.name, what = "the game material " .. v.name, after = LOOK } end
+for k, v in pairs(theme.themes.nightmare.fonts) do SPEC["font:" .. k] = { pkg = v.pkg, name = v.name, what = "the game font " .. v.name, after = LOOK } end
+for k, v in pairs(theme.themes.nightmare.materials) do SPEC["mat:" .. k] = { pkg = v.pkg, name = v.name, what = "the game material " .. v.name, after = LOOK } end
 -- Story 24: core's icons (its own pak) and the allow-listed game textures.
 for key, asset in pairs(theme.icons) do
     SPEC["tex:" .. key] = { pkg = C.ICON_DIR .. "/" .. asset, name = asset, lazy = true, what = C.NAME .. "'s icon " .. key,
@@ -49,19 +49,19 @@ for path, fallback in pairs(theme.gameTextures) do
             or "images and icons that use it show nothing" }
 end
 -- Mod Manager story 4: the game's Settings menu class, whose widget-tree template slider ("WidgetTree.Slider") core's
--- slider copies its style from (theme.game.sliderTemplate). Loaded only once a slider is used.
+-- slider copies its style from (theme.themes.nightmare.sliderTemplate). Loaded only once a slider is used.
 do
-    local t = theme.game.sliderTemplate
+    local t = theme.themes.nightmare.sliderTemplate
     SPEC["cls:settings"] = { pkg = t.pkg, name = t.name, lazy = true, what = "the game's Settings menu class " .. t.name,
         after = "sliders keep " .. C.NAME .. "'s copy of the game's slider style" }
 end
 -- Core story 33 (0.15.0): the game's tooltip widget (a game-style row's "?" shows its help in it) and the game's picker
 -- (choice widget = "game"). Loaded only once used (a game-style row with help, a game choice).
 do
-    local t = theme.game.tooltipWidget
+    local t = theme.themes.nightmare.tooltipWidget
     SPEC["cls:tooltip3"] = { pkg = t.pkg, name = t.name, lazy = true, what = "the game's tooltip widget " .. t.name,
         after = "game-style rows show their help as a plain tooltip" }
-    local p = theme.game.pickerWidget
+    local p = theme.themes.nightmare.pickerWidget
     SPEC["cls:msb"] = { pkg = p.pkg, name = p.name, lazy = true, what = "the game's picker " .. p.name,
         after = "game choices (widget = 'game') stay empty" }
 end
@@ -70,17 +70,17 @@ end
 -- miss is "uncached": the widget keeps today's look and its kind applies it again on the next UI tick.
 SPEC["mat:panel"].lazy = true
 SPEC["mat:panel"].after = "windows keep the flat card"
-for k, v in pairs(theme.game.arrows) do
+for k, v in pairs(theme.themes.nightmare.arrows) do
     SPEC["tex:arrow-" .. k] = { pkg = v.pkg, name = v.name, lazy = true, what = "the game texture " .. v.name,
         after = "choices keep the < > arrows" }
 end
-for k, v in pairs(theme.game.sounds) do
+for k, v in pairs(theme.themes.nightmare.sounds) do
     SPEC["snd:" .. k] = { pkg = v.pkg, name = v.name, lazy = true, what = "the game sound " .. v.name,
         after = "core's buttons, checkboxes, choice arrows and tabs click silently" }
 end
 -- Core story 48: the game's enemy tooltip panel, made for a core.fn tip (fn.lua). Loaded only once a tip is used.
 do
-    local t = theme.game.enemyTooltipWidget
+    local t = theme.themes.nightmare.enemyTooltipWidget
     SPEC["cls:enemytip"] = { pkg = t.pkg, name = t.name, lazy = true, what = "the game's enemy tooltip " .. t.name,
         after = "core.fn tips are refused until it is loaded" }
 end
@@ -147,7 +147,7 @@ function A.sliderTemplate()
     if tmplMissing then return nil, "missing" end
     local cls, why = A.get("cls:settings")
     if not cls then return nil, why end
-    local t = theme.game.sliderTemplate
+    local t = theme.themes.nightmare.sliderTemplate
     local path = t.pkg .. "." .. t.name .. ":" .. t.sub
     local o = C.found(path)
     if not o then
@@ -163,16 +163,16 @@ function A.sliderTemplate()
 end
 
 -- Core story 30 (0.12.2): the focused row's strong look, a dynamic instance of the selection material with
--- theme.game.focusRowColors as its fill, or nil and why: "uncached" (none alive and cachedOnly (core's own key and click
+-- theme.themes.nightmare.focusRowColors as its fill, or nil and why: "uncached" (none alive and cachedOnly (core's own key and click
 -- handling, focus.lua), core's control dispatch (C.inDispatch) or a Construct hook: the UI tick creates it), "missing"
 -- (the selection material can't be loaded: assets.lua's WARN), "failed" (creating or colouring it failed: one WARN, not
 -- tried again in this Lua state). A dependent's own callback (its onClick, inside the click hook) may create it. One
 -- instance per Lua state, shared by every row while it lives, kept only as a weak handle: made again after a map
 -- change or a garbage collection that took it while no row showed it.
 -- Unnamed (OptionalName None: a reused name collides) and transient. w: the world context (the row's widget).
--- Core story 39 (0.15.4): the focus chip is a second such instance (theme.game.focusChipColors), under the same rules,
+-- Core story 39 (0.15.4): the focus chip is a second such instance (theme.themes.nightmare.focusChipColors), under the same rules,
 -- with its own handle and failed flag (A.focusChipMaterial). Core story 38 (0.16.0): a carried row's look is a third
--- (theme.game.carryRowColors, A.carryRowMaterial).
+-- (theme.themes.nightmare.carryRowColors, A.carryRowMaterial).
 local KML = "/Script/Engine.Default__KismetMaterialLibrary"
 local MID_TRANSIENT = 1 -- EMIDCreationFlags::Transient: the transient package is its outer
 local mids = {
@@ -180,7 +180,7 @@ local mids = {
         what = "the focused row's strong look", after = "focused rows show the plain selection" },
     chip = { colors = "focusChipColors", key = "asset:focus chip",
         what = "the focus chip", after = "focused controls show a solid focus chip" },
-    -- Core story 38 (0.16.0): a row picked up with the keyboard or gamepad (theme.game.carryRowColors)
+    -- Core story 38 (0.16.0): a row picked up with the keyboard or gamepad (theme.themes.nightmare.carryRowColors)
     carry = { colors = "carryRowColors", key = "asset:carry row",
         what = "the carried row's look", after = "carried rows show the focused row's band" },
 }
@@ -201,7 +201,7 @@ local function instance(slot, w, cachedOnly)
         C.count()
         local o = lib:CreateDynamicMaterialInstance(w, m, FName("None"), MID_TRANSIENT)
         if not C.valid(o) then error("CreateDynamicMaterialInstance returned nothing", 0) end
-        for name, c in pairs(theme.game[slot.colors]) do
+        for name, c in pairs(theme.themes.nightmare[slot.colors]) do
             C.count(); o:SetVectorParameterValue(FName(name), { R = c.r, G = c.g, B = c.b, A = c.a })
         end
         return o
@@ -209,7 +209,7 @@ local function instance(slot, w, cachedOnly)
     if not ok then
         slot.failed = true
         C.warnOnce(slot.key, "%s (an instance of %s) could not be made; %s: %s",
-            slot.what, theme.game.materials.selection.name, slot.after, (tostring(mid):match("^[^\n]*")))
+            slot.what, theme.themes.nightmare.materials.selection.name, slot.after, (tostring(mid):match("^[^\n]*")))
         return nil, "failed"
     end
     if C.ref then

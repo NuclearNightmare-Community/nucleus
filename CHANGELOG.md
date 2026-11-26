@@ -96,7 +96,7 @@ Q and E key glyphs are the same size.
     container holds). `style.look` stays as an alias (`game` = nightmare, `plain` = nucleus); both raise
     `style.theme and style.look are exclusive`. A text's `style.font` also takes a role name.
   - Core's own setting `theme` (`auto`, `nightmare`, `nucleus`; mod.json `settings`), published as the shared variable
-    `<core>.ui.theme`; read when a window opens, it overrides every window's theme (game-screen rows excepted); a bad
+    `<core>.ui.theme`; read when a window opens, it overrides every window's theme (game screens too: story 5); a bad
     value is `auto` with one WARN.
   - `core.ui.theme.get(name)` (a deep copy) and `core.ui.theme.names()`.
   - CoreGen setters for looks no engine function reaches (the generated defaults unchanged): `WBP_<core>Button`
@@ -205,8 +205,11 @@ Q and E key glyphs are the same size.
     shared variable `<core>.ui.hosttheme.<host>` (`"<theme or none> <mod>"`), cleared at the owner's `remove` and unload.
   - Resolution on a game screen, read when it opens: the player's Theme setting when not Auto (it beats the owner's
     theme and a pinned `style.theme`), else the element's `style.theme`, else the owner's theme, else `nightmare`. Other
-    mods' rows there follow the owner's theme unless they pin one. With the setting on Nightmare or Nucleus and no owner,
-    core's own Lua state restyles Create World itself (`lua/pkg/ui/game/look.lua` `startCore`, from main.lua).
+    mods' rows there follow the owner's theme unless they pin one. Core's own Lua state is the only one that changes the
+    game's widgets (`lua/pkg/ui/game/look.lua` `startCore`, from main.lua; its 100 ms loop): with an owner published it
+    applies the owner's theme (or the setting) with the footer fit, with no owner and the setting on Nightmare or
+    Nucleus the setting without the fit, otherwise nothing. The owner's state only publishes its theme and draws its own
+    pieces (its bar's frame, its hint bar's rule, its own rows' focus band).
   - Core's host table for Create World (`C.GAME_SCREENS.createServer.look`: the CONFIGURE panel and its background, the
     body, the footer, the eyebrow and title, the 27 option rows' titles, strips and controls, the picker's value, scale
     and arrows), by widget name only. Under nucleus (`theme.gameScreen.frame`): the flat panel, the texts on the type
@@ -216,12 +219,16 @@ Q and E key glyphs are the same size.
     panel's (the eyebrow at `panel.titleTop`, at least `titleGap` above the panel). With the tabs centred, Up from the
     shown tab's first row (a game row's navigation rule, or a game grid's first row) goes to the selected tab
     explicitly; the rule moves with the first row (back to Escape). nightmare keeps the game's look.
-  - Every theme: the scrolling body's bottom padding grows to the footer's height, so no row draws under SAVE WORLD
-    PRESET (CW note 4); the body scrolls.
-  - Every restyled property is recorded and put back (newest first) on a theme change, the owner's `remove` and the
-    owner's unload while the screen is open; a widget already gone is skipped; a missing widget name is one WARN.
+  - With an owner, under every theme: the scrolling body's bottom padding grows to the footer's height, so no row draws
+    under SAVE WORLD PRESET (CW note 4); the body scrolls.
+  - Every restyled property is recorded and put back (newest first) in core's own state: on a change of the wanted
+    theme or of the owner's presence on the same open (restore, then apply again), within one tick (100 ms) after the
+    owner's `remove` or unload (which only clear its shared value), and at core's own unload (`GL.stopCore`, from
+    main.lua's OnUnload). A widget is kept by its object path and counts only when `KismetSystemLibrary:IsValid` (the
+    UFunction, behind story 17's gate: `C.alive`) says it is alive, so one the game destroyed before GC is neither set
+    nor restored; a missing widget name is one WARN.
     An Image gets back its own material (recorded by path; the theme's key only when that is gone; with neither it
-    stays flat, one WARN). Core's own state (no owner) doesn't fit the footer. The explicit Up rule is dropped at a new
+    stays flat, one WARN). The explicit Up rule is dropped at a new
     open and put back to Escape by `remove`; a grid's first row goes back to Escape when no tab target is left.
   - `core.ui.game.grid.create{ ..., align = "left" | "center" | nil, frame = boolean | nil }`: `center` centres the grid
     in its box; `frame` puts this mod's elements in the first card's own frame brush at the card's size (none: one WARN).
@@ -232,7 +239,10 @@ Q and E key glyphs are the same size.
     least `panel.titleGap` between them.
   - Tests: the new `game_look_test` (the resolution, the owner value, the host table, the record and restore on a fake
     screen, the footer fit), story 5 blocks in `game_tabs_test`, `game_grid_test` and `audit_test`; bad-input cases
-    `gt-theme-*`, `gg-align-*`, `gg-frame-*` and `ui-game-hosttheme-bad-*`.
+    `gt-theme-*`, `gg-align-*`, `gg-frame-*` and `ui-game-hosttheme-bad-*`. Story 6: `game_look_test`'s core tick
+    (owner Auto, the owner leaving under Auto and forced, forced with no owner, a freed widget, `stopCore`), the owner's
+    mode recording nothing and `C.alive`'s gate; bad-input `gg-frame-nobrush` (a first card without `Button_48`: no
+    brush, one WARN).
 
 ### Changed
 

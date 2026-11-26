@@ -520,7 +520,7 @@ end
 M.themes = { nightmare = build(NIGHTMARE), nucleus = build(NUCLEUS) }
 M.names = { "nightmare", "nucleus" }
 M.DEFAULT = "nightmare"
--- the legacy look names (style.look = "game" | "plain") until Mod Manager and Custom Game Settings move to theme
+-- the legacy look names (style.look = "game" | "plain"): public (style.look is an alias of style.theme), so they stay
 M.lookAlias = { game = "nightmare", plain = "nucleus" }
 
 -- resolve(name) -> the theme table (nil: the default). Raises on an unknown name (callers validate first).
@@ -552,7 +552,8 @@ end
 M.deepCopy = deep
 
 -- ---------------------------------------------------------------- compatibility (every name a reader used before)
--- theme.game is nightmare (story 21's game look); the top-level tables are nightmare's. theme.focusChipColors keeps
+-- M.game: an internal alias of themes.nightmare (story 21's game look), for readers in old tests; core's own code reads
+-- themes.nightmare and no public doc names it. The top-level tables are nightmare's. theme.focusChipColors keeps
 -- story 39's shape (Mod Manager's screen driver reads CinematicBaseColor) and takes the nucleus accent.
 local N = M.themes.nightmare
 M.game = N

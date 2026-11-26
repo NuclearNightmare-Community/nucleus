@@ -302,7 +302,16 @@ C.windows.W.forcedTheme = C.playerTheme()
 ok(C.themeNameOf(inW) == "nucleus" and C.themeNameOf(sib) == "nucleus", "setting nucleus: a window asking for nightmare opens as nucleus")
 C.windows.W.forcedTheme = "nightmare"
 ok(C.themeNameOf(own) == "nightmare", "setting nightmare: it beats an element's own style.theme too (player setting first)")
-ok(C.themeNameOf(game) == "nightmare", "setting: the game screens' rows ignore it (they stay nightmare)")
+-- CAP-8 (amended 2026-11-25): the setting applies on game screens too, read when the screen opens
+C.hostThemes = {}
+C.refreshHostTheme("createServer") -- the open, with the setting on nucleus
+ok(C.themeNameOf(game) == "nucleus", "setting nucleus: a game screen's row takes it (read at the screen's open)")
+SHARED["nucleus.ui.theme"] = "auto"
+C.hostThemes = {}
+C.refreshHostTheme("createServer")
+ok(C.themeNameOf(game) == "nightmare", "setting auto, no owner: a game screen's row keeps the game's look")
+SHARED["nucleus.ui.theme"] = "nucleus"
+C.hostThemes = {}
 ok(C.themeNameOf(hud) == "nightmare", "setting: elements outside windows don't take it (CAP-8: Nucleus-drawn windows)")
 -- a change while open: the window keeps what it opened with
 C.windows.W.forcedTheme = "nucleus"

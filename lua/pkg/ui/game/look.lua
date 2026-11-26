@@ -3,24 +3,34 @@
 -- setting reaches every game screen core has a host table for (common.lua C.GAME_SCREENS[host].look; Create World
 -- today).
 --
--- Who restyles: the Lua state that owns the screen's game tab bar (the owner: the mod that created it), on its bar's
--- every arrange (an open, a switch) and the screen's 500 ms tick; with no owner and the setting on Nightmare or Nucleus,
--- core's own Lua state (GL.startCore, from main.lua: its own 100 ms loop over the screen's weak handle). The theme is
--- C.themeNameOfHost(host): the setting (not Auto) as read at the open, else the owner's theme, else nightmare.
+-- Who restyles (story 6): core's own Lua state only, the single applier of every change to the game's own widgets
+-- (GL.startCore, from main.lua: its 100 ms game-thread loop over the screen's weak handle). Each tick it reads the
+-- owner (the mod whose game tab bar is on the screen) from the shared <core>.ui.hosttheme.<host> (C.readHostTheme,
+-- validated, never a path) and the player setting (read once per open), and wants:
+--   an owner published (any theme, none included): the setting (not Auto), else the owner's theme, else nightmare,
+--     with the footer fit;
+--   no owner and the setting on Nightmare or Nucleus: the setting, without the fit (no key-hint bar);
+--   otherwise nothing (what it applied is restored).
+-- A change of the wanted theme or of the fit on the same open restores first, then applies again. The owner's state
+-- only publishes its theme (GL.own / GL.disown) and draws its own pieces: its bar's frame (GL.barFrame), its hint
+-- bar's rule (GL.footRule) and the band of its own core rows (GL.focusTick's owner mode); it records nothing. An owner
+-- that unloads or removes its bar only clears its shared value; core's next tick puts the screen back to the look it
+-- has without the owner. Core's own unload (GL.stopCore) restores the open screen and stops the loop.
 --
 -- What a theme with gameScreen.frame (nucleus) changes, by widget name from the host table, each recorded first:
 --   the CONFIGURE panel's worn background off and a flat gameScreen.panel instead; the eyebrow and title in the theme's
 --   eyebrow and windowTitle roles; each option row's title in rowTitle, its picker's value in value (its ScaleBox no
 --   longer scales it up), its worn strip off (gameScreen.strip) and its picker arrows in gameScreen.arrow, the accent
---   (arrowHot) while hovered or focused; the band of the row holding keyboard or pad focus (gameScreen.rowFocus, solid)
---   on the focus tick. nightmare (frame false) changes none of the game's looks.
--- Under every theme, the owner's or core's: the scrolling body's bottom padding grows to the footer's height (with the
--- key-hint bar in it), so no row is drawn under SAVE WORLD PRESET; the body scrolls instead (CW note 4).
+--   (arrowHot) while hovered or focused; the band of the game row holding keyboard or pad focus (gameScreen.rowFocus,
+--   solid) on the focus tick. nightmare (frame false) changes none of the game's looks.
+-- With an owner, under every theme: the scrolling body's bottom padding grows to the footer's height (with the owner's
+-- key-hint bar in it), so no row is drawn under SAVE WORLD PRESET; the body scrolls instead (CW note 4). Re-measured at
+-- most every 500 ms.
 -- A widget missing on the open screen is skipped with one WARN per name; every set is guarded.
 --
--- Restore: every recorded property is put back (the newest first) when the theme changes on the same open, when the
--- owner's bar is removed, and when the owner unloads (GL._unload from client.lua's OnUnload chain) while the screen is
--- open; a widget already gone is skipped. Records hold plain values and object paths only, per screen open.
+-- Records hold plain values and object paths only, per screen open; a path is found again per use and counts only
+-- when the object is alive (C.alive: KismetSystemLibrary:IsValid behind story 17's gate); a gone widget is neither set
+-- nor restored.
 local BASE = (...):gsub("%.ui%.game%.look$", "")
 local C = require(BASE .. ".ui.common")
 local A = require(BASE .. ".ui.assets")
@@ -31,7 +41,7 @@ local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
 local S = { applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0 }
 GL._S = S
-local R = {} -- host -> { path, theme, frame, saved = { op, ... }, savedKey = { key -> true }, refs = { key -> ref }, missing, partial }
+local R = {} -- host -> the record of the open (core's state only): { path, theme, frame, fit, saved = { op, ... }, savedKey, refs = { name -> object path }, missing, partial }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function lin(c) return { R = c.r, G = c.g, B = c.b, A = c.a } end
@@ -139,11 +149,15 @@ end
 -- The game's widgets are kept by their object path (C.pathOf), not as weak handles, and found again with
 -- StaticFindObject (a hash hit while the object exists; callers only look while the record's screen is the open one,
 -- so a miss, a scan, is rare). VM, story 5: a weak handle of a widget that never had one allocates its serial number
--- through UE4SS (a soft object reference); about ninety of those in one tick crashed once in that path.
+-- through UE4SS (a soft object reference); about ninety of those in one tick crashed once in that path. Story 6: a
+-- found object counts only when it is alive (C.alive): StaticFindObject still returns one the game destroyed before GC.
 local function find(p)
     if type(p) ~= "string" then return nil end
-    return C.found(p)
+    local o = C.found(p)
+    if o ~= nil and C.alive(o) then return o end
+    return nil
 end
+GL._find = find
 local function pathKey(w)
     local ok, p = pcall(C.pathOf, w)
     return ok and type(p) == "string" and p or nil
@@ -398,17 +412,22 @@ function GL.restore(host, s)
     return n
 end
 
--- The screen s of host in theme name (C.themeNameOfHost(host) for the owner; the setting for core's own state). A new
--- open starts a new record; a theme change on the same open restores the old look first. Returns the record.
+local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
+
+-- The screen s of host in theme name, with the footer fit unless noFit (core's tick, GL._coreTick, is the only caller in
+-- game: no other state records or sets a game widget). A new open starts a new record; a change of the theme or of the
+-- fit on the same open restores the old look first, then applies the new one. Returns the record.
 function GL.sync(host, s, name, noFit)
     local spec = C.GAME_SCREENS[host]
     if not (spec and spec.look and s) then return nil end
+    local th = TH.themes[name] or TH.themes[TH.DEFAULT]
+    name = th.name
+    local withFit = not noFit
     local path = C.pathOf(s)
     local r = R[host]
     if r and r.path ~= path then freeRefs(r) R[host] = nil r = nil end
-    if r and r.theme ~= nil and r.theme ~= name then GL.restore(host, s) r = nil end
+    if r and r.theme ~= nil and (r.theme ~= name or r.fit ~= withFit) then GL.restore(host, s) r = nil end
     if not r then r = GL._newRecord(path, host) R[host] = r end
-    local th = TH.themes[name] or TH.themes[TH.DEFAULT]
     ensureFound(r, host, s)
     if th.gameScreen.frame and (r.theme ~= name or r.partial) then
         r.partial = false
@@ -416,68 +435,112 @@ function GL.sync(host, s, name, noFit)
         if not ok then C.warnOnce("game look apply " .. host, "game look %s: styling the screen failed: %s", host, firstLine(err)) end
         S.applies = S.applies + 1
     end
-    r.theme, r.frame = th.name, th.gameScreen.frame
-    -- the footer fit only for an owner (its key-hint bar joins the footer); core's own state passes noFit
-    local okF, errF = true, nil
-    if not noFit then okF, errF = pcall(fit, r, host, th) end
-    if not okF then C.warnOnce("game look fit " .. host, "game look %s: fitting the body failed: %s", host, firstLine(errF)) end
+    r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
+    -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs
+    if withFit then
+        r.fitN = (r.fitN or 0) + 1
+        if (r.fitN - 1) % FIT_EVERY == 0 then
+            local okF, errF = pcall(fit, r, host, th)
+            if not okF then C.warnOnce("game look fit " .. host, "game look %s: fitting the body failed: %s", host, firstLine(errF)) end
+        end
+    end
     return r
 end
 
--- The theme this state drew host's open screen in with its frame (nucleus), or nil: the audit's "styled host".
+-- The theme host's open screen s is drawn in with its frame (nucleus), or nil: the audit's "styled host" and the
+-- owner's Up rule. This state's own record when it holds one for s (core's); else the host's resolved theme
+-- (C.themeNameOfHost: the setting, else the owner's, else nightmare), which is what core's state applies.
 function GL.styled(host, s)
+    if not s then return nil end
     local r = R[host]
-    if not (r and r.frame and s and C.pathOf(s) == r.path) then return nil end
-    return r.theme
+    if r and C.pathOf(s) == r.path then return r.frame and r.theme or nil end
+    local ok, name = pcall(C.themeNameOfHost, host)
+    local th = ok and TH.themes[name] or nil
+    if th and th.gameScreen.frame then return name end
+    return nil
 end
 
--- ---------------------------------------------------------------- the focus look (the owner's key tick, core's loop)
+-- ---------------------------------------------------------------- the focus look (core's loop; the owner's key tick)
 
--- The band of the row holding keyboard or pad focus, and the hovered or focused picker arrows in the accent, under a
--- frame theme. rowLook(w, on) (optional): a core row of this state (WBP_<Core>Row) draws its own band. Polled.
+-- The child of body holding keyboard or pad focus and its name, or nil.
+local function focusedChild(body)
+    local okF, any = pcall(function() return body:HasFocusedDescendants() end)
+    if not (okF and any == true) then return nil, nil end
+    for i = 0, childCountOf(body) - 1 do
+        local c = childAt(body, i)
+        local okC, has = pcall(function() return c:HasFocusedDescendants() end)
+        if c and okC and has == true then return c, nameOf(c) end
+    end
+    return nil, nil
+end
+
+-- The owner's mode: only this state's own core rows (WBP_<Core>Row, rowLook(w, on) draws the band and says whether w
+-- was one) under a frame theme. Its own small state per host and open (the body's path, the focused child's name, the
+-- path of the row holding the band); no record, no game widget set.
+local OWN = {} -- host -> { path, body = path | false, focus = name, band = path }
+GL._own = OWN
+local function ownerFocus(host, s, rowLook)
+    local path = C.pathOf(s)
+    local o = OWN[host]
+    if not o or o.path ~= path then o = { path = path } OWN[host] = o end
+    local th = C.themeOfHost(host)
+    local fw, fname = nil, nil
+    if th and th.gameScreen.frame then
+        if o.body == nil then
+            local look = C.GAME_SCREENS[host].look
+            local root = rootOf(s)
+            local b = root and findNamed(root, { [look.body] = true })[look.body] or nil
+            o.body = b and pathKey(b) or false
+        end
+        local body = o.body and find(o.body) or nil
+        if body then fw, fname = focusedChild(body) end
+    end
+    if fname == o.focus then return end
+    o.focus = fname
+    if o.band then
+        local old = find(o.band)
+        if old then pcall(rowLook, old, false) end
+        o.band = nil
+    end
+    if fw then
+        local okL, yes = pcall(rowLook, fw, true)
+        if okL and yes then
+            o.band = pathKey(fw)
+            S.bands = S.bands + 1
+        end
+    end
+end
+
+-- Game mode (core's tick, rowLook nil): the strip of the game row holding keyboard or pad focus in rowFocus, and the
+-- hovered or focused picker arrows in the accent, under a frame theme; never a core row. Owner mode (rowLook given,
+-- game/tabs.lua's key tick): ownerFocus above. Polled.
 function GL.focusTick(host, s, rowLook)
+    if not s then return end
+    if rowLook ~= nil then return ownerFocus(host, s, rowLook) end
     local r = R[host]
-    if not (r and r.frame and s and C.pathOf(s) == r.path) then return end
+    if not (r and r.frame and C.pathOf(s) == r.path) then return end
     local th = TH.themes[r.theme]
     if not th then return end
     local gs = th.gameScreen
     local look = C.GAME_SCREENS[host].look
     local body = widget(r, look.body)
     if not body then return end
-    local okF, any = pcall(function() return body:HasFocusedDescendants() end)
-    local focusedName, focusedW = nil, nil
-    if okF and any == true then
-        for i = 0, childCountOf(body) - 1 do
-            local c = childAt(body, i)
-            local okC, has = pcall(function() return c:HasFocusedDescendants() end)
-            if c and okC and has == true then focusedW = c focusedName = nameOf(c) break end
-        end
-    end
-    -- the band (a game row's strip, or a core row's own background)
+    local _, focusedName = focusedChild(body)
+    -- the band (a game row's strip; a body child that isn't a host-table row draws its own: the owner's mode)
     local was = r.band
     if focusedName ~= was then
         local byRow = {}
         for _, row in ipairs(look.rows or {}) do byRow[row.row] = row end
         if was then
             local old = byRow[was] and widget(r, byRow[was].strip)
-            if old then pcall(function() C.count(); old:SetColorAndOpacity(lin(gs.strip)) end)
-            elseif r.bandCore and rowLook then pcall(rowLook, find(r.bandCore), false) end
+            if old then pcall(function() C.count(); old:SetColorAndOpacity(lin(gs.strip)) end) end
         end
-        r.bandCore = nil
         r.band = focusedName
-        if focusedName then
-            local row = byRow[focusedName]
-            local st = row and widget(r, row.strip)
-            if st then
-                pcall(function() C.count(); st:SetColorAndOpacity(lin(gs.rowFocus)) end)
-                S.bands = S.bands + 1
-            elseif rowLook and focusedW then
-                local okL, yes = pcall(rowLook, focusedW, true)
-                if okL and yes then
-                    r.bandCore = pathKey(focusedW)
-                    S.bands = S.bands + 1
-                end
-            end
+        local row = focusedName and byRow[focusedName]
+        local st = row and widget(r, row.strip)
+        if st then
+            pcall(function() C.count(); st:SetColorAndOpacity(lin(gs.rowFocus)) end)
+            S.bands = S.bands + 1
         end
     end
     -- the arrows of the pickers in the rows the body shows now (the tab shown): the accent while hovered or focused
@@ -601,10 +664,22 @@ end
 
 -- The game texts the host table names on host's styled open screen: { { w, id, role, row } } (valid only in this
 -- call; drawn ones only: drawn(w) says whether the widget and its parents are drawn), plus the title block's widgets
--- and the panel (the card). nil when this state didn't style it.
+-- and the panel (the card). nil when the screen is not styled (GL.styled). The widgets come from this state's record
+-- when it holds one (core's); else from one bounded walk per open, kept by path in a record of its own (never applied
+-- or restored: the audit runs in the owner's or a test mod's state).
+local AUD = {} -- host -> a walked record of the open (no saved operations)
 function GL.auditTexts(host, s, drawn)
+    if not s then return nil end
+    local path = C.pathOf(s)
     local r = R[host]
-    if not (r and r.frame and s and C.pathOf(s) == r.path) then return nil end
+    if r and r.path == path then
+        if not r.frame then return nil end
+    else
+        if not GL.styled(host, s) then return nil end
+        r = AUD[host]
+        if not (r and r.path == path) then r = GL._newRecord(path, host) AUD[host] = r end
+        ensureFound(r, host, s)
+    end
     local look = C.GAME_SCREENS[host].look
     local out, titles = {}, {}
     for _, t in ipairs(look.texts or {}) do
@@ -619,7 +694,8 @@ function GL.auditTexts(host, s, drawn)
         local lb = widget(r, row.label)
         if lb and drawn(lb) then
             out[#out + 1] = { w = lb, id = row.label, role = "rowTitle", row = row.row }
-            local v = find(r.refs[row.control .. "/" .. (pk.value or "")])
+            local ctl = pk.value and widget(r, row.control)
+            local v = ctl and classNameOf(ctl) == pk.class and part(r, host, row.control, pk.value) or nil
             if v and drawn(v) then out[#out + 1] = { w = v, id = row.control .. "." .. pk.value, role = "value", row = row.row, scaled = true } end
         end
     end
@@ -633,42 +709,38 @@ function GL.own(host, theme)
     C.ownTheme[host] = theme
     pcall(function() ModRef:SetSharedVariable(C.hostThemeKey(host), (theme or "none") .. " " .. tostring(C.modTag)) end)
 end
--- This state's bar left host: the shared value cleared when it is still this state's, the look restored on the open
--- screen s (nil: none open).
-function GL.disown(host, s)
+-- This state's bar left host: the shared value cleared when it is still this state's, and the owner's focus state
+-- dropped. Nothing is restored here: core's next tick (100 ms) puts the open screen back to the look it has without
+-- this owner (the game's, or the setting's).
+function GL.disown(host)
     if C.ownTheme[host] == nil then return end
     C.ownTheme[host] = nil
+    OWN[host] = nil
+    AUD[host] = nil
     local ok, v = pcall(function() return ModRef:GetSharedVariable(C.hostThemeKey(host)) end)
     local _, tag = C.parseHostTheme(ok and v or nil)
     if tag == C.modTag then pcall(function() ModRef:SetSharedVariable(C.hostThemeKey(host), "") end) end
-    local okR, err = pcall(GL.restore, host, s)
-    if not okR then C.warnOnce("game look disown " .. host, "game look %s: restoring the screen failed: %s", host, firstLine(err)) end
     pcall(C.refreshHostTheme, host)
 end
 
--- client.lua's OnUnload chain: every host this state owns goes back to the look it has without this mod, now.
-GL._screenOf = nil -- set by game/tabs.lua: host -> the live screen (G._poll), valid during the call
+-- client.lua's OnUnload chain: every host this state owns is given up (its shared value cleared); core's state restores.
 function GL._unload()
-    for host in pairs(C.ownTheme) do
-        local s = nil
-        if GL._screenOf then local ok, v = pcall(GL._screenOf, host) s = ok and v or nil end
-        GL.disown(host, s)
+    local hosts = {}
+    for host in pairs(C.ownTheme) do hosts[#hosts + 1] = host end
+    for _, host in ipairs(hosts) do
+        local ok, err = pcall(GL.disown, host)
+        if not ok then C.warnOnce("game look disown " .. host, "game look %s: giving up the screen's theme failed: %s", host, firstLine(err)) end
     end
-    for host in pairs(R) do
-        local s = nil
-        if GL._screenOf then local ok, v = pcall(GL._screenOf, host) s = ok and v or nil end
-        pcall(GL.restore, host, s)
-    end
+    for k in pairs(OWN) do OWN[k] = nil end
+    for k in pairs(AUD) do AUD[k] = nil end
 end
 
--- ---------------------------------------------------------------- core's own state (no owner, the setting forced)
+-- ---------------------------------------------------------------- core's own state: the single applier
 
 -- env: { log, ref, deref, free, micros }. Binds common (core's own state has no connect) once, learns the screens of
--- every host with a look by NotifyOnNewObject (path and weak handle only), and runs a 100 ms game-thread loop: with
--- the setting on Nightmare or Nucleus (read at each open) and no owner published, the newest local screen in the
--- viewport is styled in the setting's theme; an owner appearing or the setting on Auto restores it. Call once, on the
--- game thread. Returns true when the loop runs.
-local CORE = { started = false, screens = {} }
+-- every host with a look by NotifyOnNewObject (path and weak handle only), and runs a 100 ms game-thread loop
+-- (GL._coreTick). Call once, on the game thread. Returns true when the loop runs.
+local CORE = { started = false, stopped = false, screens = {}, loop = nil }
 GL._core = CORE
 function GL.startCore(env)
     if CORE.started then return true end
@@ -680,6 +752,7 @@ function GL.startCore(env)
             CORE.screens[host] = st
             local okN, errN = pcall(NotifyOnNewObject, spec.class, function(obj)
                 pcall(function()
+                    if CORE.stopped then return end
                     local p = C.pathOf(obj)
                     if p:find("Default__", 1, true) or st.refs[p] then return end
                     if #st.paths >= 8 then local old = table.remove(st.paths, 1) pcall(C.free, st.refs[old]) st.refs[old] = nil end
@@ -688,15 +761,17 @@ function GL.startCore(env)
                 end)
                 return false
             end)
-            if not okN then C.warnOnce("game look notify " .. host, "game look %s: NotifyOnNewObject failed (%s); the Theme setting doesn't reach that screen without its owner", host, firstLine(errN)) end
+            if not okN then C.warnOnce("game look notify " .. host, "game look %s: NotifyOnNewObject failed (%s); Nucleus doesn't restyle that screen", host, firstLine(errN)) end
         end
     end
-    local okL, errL = pcall(LoopInGameThreadWithDelay, 100, function()
+    local okL, h = pcall(LoopInGameThreadWithDelay, 100, function()
+        if CORE.stopped then return true end
         local okT, errT = pcall(GL._coreTick)
         if not okT then C.warnOnce("game look core tick", "game look: core's tick failed: %s", firstLine(errT)) end
         return false
     end)
-    if not okL then C.warnOnce("game look core loop", "game look: core's loop could not start: %s", firstLine(errL)) return false end
+    if not okL then C.warnOnce("game look core loop", "game look: core's loop could not start: %s", firstLine(h)) return false end
+    CORE.loop = h
     return true
 end
 
@@ -716,25 +791,61 @@ local function coreScreen(st)
     return nil, nil
 end
 
+-- What core's state applies (pure): forced (the setting as of this open, nil on Auto) and owner (C.readHostTheme: a
+-- theme, false for an owner that named none, nil for no owner) -> the theme name or nil (nothing), and whether the
+-- footer fit applies.
+function GL._wanted(forced, owner)
+    if owner ~= nil then return forced or owner or TH.DEFAULT, true end
+    if forced then return forced, false end
+    return nil, false
+end
+
 function GL._coreTick()
+    if CORE.stopped then return end
     for host, st in pairs(CORE.screens) do
         local s, p = coreScreen(st)
         if not s then
-            if R[host] then pcall(GL.restore, host, nil) end
-            st.path = nil
+            -- the record's screen gone: its record goes (the widgets went with it); still alive but out of the viewport:
+            -- the record stays, so a screen shown again is never recorded over its restyled look
+            local r = R[host]
+            local live = r and st.refs[r.path] ~= nil and deref(st.refs[r.path]) ~= nil
+            if r and not live then pcall(GL.restore, host, nil) end
+            if not live then st.path = nil end
         else
             if st.path ~= p then st.path, st.forced = p, C.playerTheme() end -- the setting as of this open
-            local owner = C.readHostTheme(host)
-            if owner ~= nil or not st.forced then
+            local name, withFit = GL._wanted(st.forced, (C.readHostTheme(host)))
+            if not name then
                 if R[host] then GL.restore(host, s) end
             else
-                local was = R[host] and R[host].theme
-                GL.sync(host, s, st.forced, true) -- no owner: no key-hint bar, so no footer fit
-                if was ~= st.forced then S.coreApplies = S.coreApplies + 1 end
-                GL.focusTick(host, s, nil)
+                local r = R[host]
+                local was = r and r.path == p and r.theme or nil
+                GL.sync(host, s, name, not withFit)
+                if was ~= name then S.coreApplies = S.coreApplies + 1 end
+                GL.focusTick(host, s)
             end
         end
     end
+end
+
+-- Core's OnUnload (main.lua): the loop stops, every open screen core styled goes back to the game's look (each restore
+-- guarded), and the screens' weak handles are freed. Returns the number of properties put back. Never raises.
+function GL.stopCore()
+    if CORE.stopped then return 0 end
+    CORE.stopped = true
+    if CORE.loop ~= nil then pcall(CancelDelayedAction, CORE.loop) CORE.loop = nil end
+    local n = 0
+    for host, st in pairs(CORE.screens) do
+        if R[host] then
+            local okS, s = pcall(coreScreen, st)
+            local okR, k = pcall(GL.restore, host, okS and s or nil)
+            if okR then n = n + (k or 0)
+            else C.warnOnce("game look stop " .. host, "game look %s: restoring the screen at unload failed: %s", host, firstLine(k)) end
+        end
+        for _, ref in pairs(st.refs) do pcall(C.free, ref) end
+        st.refs, st.paths, st.path = {}, {}, nil
+    end
+    for host in pairs(R) do pcall(GL.restore, host, nil) end
+    return n
 end
 
 function GL.stats()
@@ -743,5 +854,5 @@ function GL.stats()
     return out
 end
 GL._R = R
-function GL._reset() for k in pairs(R) do R[k] = nil end end
+function GL._reset() for k in pairs(R) do R[k] = nil end for k in pairs(OWN) do OWN[k] = nil end for k in pairs(AUD) do AUD[k] = nil end end
 return GL

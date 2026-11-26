@@ -82,7 +82,7 @@ local function isLive(o)
     return ok and yes == true
 end
 local function enemyTipSpec()
-    return require(BASE .. ".ui.theme").game.enemyTooltipWidget
+    return require(BASE .. ".ui.theme").themes.nightmare.enemyTooltipWidget
 end
 local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
 -- The asset cache's lookup (ui/assets.lua; cachedOnly: no load), or nil and why.

@@ -120,6 +120,14 @@ return function(X)
                 return v
             end, E.ret("true", function(r) return r[1] == true end))
             case(P .. "gg-has-marker", "core.has('ui.game.grid.marker')", function() return core().has("ui.game.grid.marker") end, E.ret("true", function(r) return r[1] == true end))
+            -- UI design system story 6: a first card without Button_48 (no game card): no brush, no raise, one WARN per
+            -- container for the state (check.ps1 counts it)
+            case(P .. "gg-frame-nobrush", "game grid's card brush of items with no game card [nil, no raise]", function()
+                local GR = require(LOW .. ".ui.game.grid")
+                local rec = { id = "ggnb", host = "createServer", container = "SkelNoCardBox" }
+                local items = { { name = "NotACard", w = {} }, { el = {}, w = {} } }
+                return GR._cardBrushOf(rec, items) == nil
+            end, E.ret("true", function(r) return r[1] == true end))
         end)
     end
     return GG

@@ -62,8 +62,10 @@
 -- Theme setting is Nightmare or Nucleus, which wins (read at each open). Under a theme whose gameScreen.frame is on
 -- (nucleus) the screen is restyled in place from core's host table (ui/game/look.lua): the bar centred in a
 -- panel.tabBar-high strip with a rule under it, the panel's flat background, the screen's texts on the type scale, the
--- rows' arrows and focus look; the body's bottom is fitted above the footer under every theme. remove and the
--- dependent's unload put every recorded property back on the open screen.
+-- rows' arrows and focus look; with an owner the body's bottom is fitted above the footer under every theme. Story 6:
+-- core's own Lua state applies and restores every change to the game's widgets; this mod's state only publishes the
+-- theme and draws its own pieces (the bar's frame, its own rows' band). remove and the dependent's unload clear the
+-- published value, and core's next tick puts the open screen back to its look without this owner.
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -93,13 +95,12 @@ function GT._panelRules(s, box)
     end
     return nil
 end
--- UI design system story 5: the screen s of rec's host in its theme now (ui/game/look.lua sync: the game's widgets,
--- the footer fit) and, under a frame theme, the bar's own frame (barW: its live widget; nil: not re-done). Never raises.
+-- UI design system story 5: under a frame theme, the bar's own frame (barW: its live widget). Story 6: the game's
+-- widgets (and the footer fit) are core's own state's (ui/game/look.lua's core tick), never this state's. Never raises.
 function GT._look(rec, s, barW)
-    if rec.removed then return end
+    if rec.removed or not barW then return end
     local ok, err = pcall(function()
-        GL.sync(rec.host, s, C.themeNameOfHost(rec.host))
-        if barW and rec.bar and not rec.bar.removed then GL.barFrame(barW, C.themeOf(rec.bar)) end
+        if rec.bar and not rec.bar.removed then GL.barFrame(barW, C.themeOf(rec.bar)) end
     end)
     if not ok then C.warnOnce("game tabs look " .. rec.id, "game tabs '%s': styling the screen failed: %s", rec.id, (tostring(err):match("^[^\n]*"))) end
 end
@@ -148,8 +149,8 @@ function GT._upRule(rec, ws)
     end)
     if not ok then C.warnOnce("game tabs up " .. rec.id, "game tabs '%s': Up to the tabs was not set: %s", rec.id, (tostring(err):match("^[^\n]*"))) end
 end
--- The key loop's tick: the focus band and the arrows (look.lua focusTick); this mod's own game-style rows draw their
--- band themselves (text.lua X._gameRowBand).
+-- The key loop's tick: the band of this mod's own game-style rows (look.lua focusTick's owner mode, text.lua
+-- X._gameRowBand draws it); the game rows' band and arrows are core's own state's (its 100 ms tick).
 function GT._focusLook(rec)
     if rec.removed then return end
     rec.lookTick = ((rec.lookTick or 0) + 1) % 2 -- every second key tick (66 ms): the band needs no more
@@ -158,7 +159,6 @@ function GT._focusLook(rec)
     if not s or rec.screenPath ~= C.pathOf(s) then return end
     GL.focusTick(rec.host, s, X._gameRowBand)
 end
-GL._screenOf = function(host) return G._poll(host) end
 
 -- theme: nil, or a theme name (pure). Raises "<p>: theme must be ...".
 function GT._validTheme(v, p)
@@ -586,7 +586,7 @@ local function arrange(rec, s, box, scrollTop)
             if ok then
                 if e.name and rec.slots[e.name] then X._restoreSlot(c, rec.slots[e.name], rec.container) end
                 -- CGS story 22: 4 below the bar (was 8), so ENEMIES with its 2 x 7 grid fits at 720p
-                if e.key == "bar" then pcall(function() C.count(); c.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = C.TH.game.gameBarGap }) end) end
+                if e.key == "bar" then pcall(function() C.count(); c.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = C.TH.themes.nightmare.gameBarGap }) end) end
                 if picks[i] and #picks[i] > 0 then X._restorePickers(picks[i], rec.container) end
             else
                 C.warnOnce("game tabs add " .. rec.id, "game tabs '%s': putting a row into '%s' failed: %s", rec.id, rec.container, firstLine(err))
@@ -638,7 +638,6 @@ GT._arrange = arrange
 -- arrange (its own insert pass) goes to its named tab now, not to the end of the tab shown.
 local function boxTick(rec, s)
     if rec.removed or rec.screenPath ~= C.pathOf(s) then return end
-    GT._look(rec, s, nil) -- UI design system story 5: the footer fit again (the key-hint bar joins after the open)
     local box = X._gameBox(rec.host, s, rec.container)
     if not box then return end
     local okN, n = pcall(function() return box:GetChildrenCount() end)
@@ -981,11 +980,11 @@ function GT.remove(h, ...)
     rec.removed = true
     recs[rec.id] = nil
     -- UI design system story 5: the last bar of this mod on the host gives up the screen's theme; the open screen goes
-    -- back to the look it has without this mod (the game's, or the setting's through core's own state)
+    -- back to the look it has without this mod at core's next tick (story 6: core's own state restores, not this one)
     local left = 0
     for _, r in pairs(recs) do if r.host == rec.host and not r.removed then left = left + 1 end end
     if left == 0 then
-        local okD, errD = pcall(GL.disown, rec.host, s)
+        local okD, errD = pcall(GL.disown, rec.host)
         if not okD then C.warnOnce("game tabs disown " .. rec.id, "game tabs '%s': giving up the screen's theme failed: %s", rec.id, firstLine(errD)) end
     end
     if byBox[rec.host .. "|" .. rec.container] == rec then byBox[rec.host .. "|" .. rec.container] = nil end
