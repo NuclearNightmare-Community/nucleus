@@ -136,7 +136,7 @@ local function csRow(row, label, strip, control) return { row = row, label = lab
 C.CREATESERVER_LOOK = {
     panel = "Overlay_0", background = "Image_264", scroll = "ScrollBox_54", body = "VerticalBox_202", footer = "VerticalBox_1",
     save = "Create_1", titleMove = true,
-    texts ={ { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" } },
+    texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" } },
     rows = {
         csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
         csRow("Overlay_29", "TextBlock_14", "Image_24", "MultipleSelectBox"), csRow("Overlay_30", "TextBlock_9", "Image_25", "MultipleSelectBox_1"),
