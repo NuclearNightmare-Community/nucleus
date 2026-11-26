@@ -304,12 +304,6 @@ function C.alive(o)
     end
     return r == true
 end
--- C.found's object when it is alive (C.alive), else nil.
-function C.foundAlive(path)
-    local o = C.found(path)
-    if o ~= nil and C.alive(o) then return o end
-    return nil
-end
 function C.pathOf(o) return (o:GetFullName():gsub("^%S+ ", "")) end
 function C.addr(o) return o:GetAddress() end
 function C.count() C.stats.uobjectCalls = C.stats.uobjectCalls + 1 end
