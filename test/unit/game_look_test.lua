@@ -640,6 +640,20 @@ do
         "story 7 menu: the backing's own material and colour back")
     ok(wm.NN_MenuDivider.res == nil and wm.NN_MenuDivider.ColorAndOpacity.A == 0.3, "story 7 menu: the divider's colour back, still no material")
     ok(#warns == 0 and GL._R[MENU] == nil, "story 7 menu: the restore warned nothing, the record went", table.concat(warns, " | "))
+    -- in game an empty ResourceObject reads as an invalid UObject wrapper, not nil: the divider still restores its colour
+    -- only, with no WARN
+    do
+        GL._reset()
+        local smI, wmI = menuScreen("/Engine/Transient.MainMenu_C_inv")
+        local bad = { ok = false }
+        wmI.NN_MenuDivider.Brush.ResourceObject, wmI.NN_MenuDivider.res = bad, bad
+        warns = {}
+        GL.sync(MENU, smI, "nucleus", true)
+        GL.restore(MENU, smI)
+        ok(wmI.NN_MenuDivider.res == nil and wmI.NN_MenuDivider.ColorAndOpacity.A == 0.3 and #warns == 0,
+            "story 7 menu: a divider whose brush resource is an invalid wrapper gets its colour back, no WARN", table.concat(warns, " | "))
+        GL._reset()
+    end
     -- nightmare: nothing changes on the game's widgets
     local sm2, wm2 = menuScreen("/Engine/Transient.MainMenu_C_2")
     GL.sync(MENU, sm2, "nightmare", true)

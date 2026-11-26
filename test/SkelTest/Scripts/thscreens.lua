@@ -4,7 +4,8 @@
 --   1. the player's Theme setting on Nucleus (core's shared variable, read at each screen's open), then a return to the
 --      title: MENUTHEME (NN_MenuContext's font, size and colour are nucleus's eyebrow role; NN_FieldNavigationBacking
 --      has no brush resource) and a test element pinned nightmare that resolves nucleus; shot th-menu, audit th-menu
---   2. Tower Island (the HUD is made per map): HUDTHEME on TextBlock_3 (nucleus's value role); shot th-hud, audit th-hud
+--   2. Tower Island (the HUD is made per map): HUDTHEME on TextBlock_3 (nucleus's value role) and HUDPIN (a HUD element
+--      pinned nightmare, first resolved before the setting changed, resolves nucleus); shot th-hud, audit th-hud
 --   3. the Journal by the real map key: JTHEME on MapWidget/TextBlock_2 (nucleus's tab role) and the Journal elements
 --      (one pinned nightmare) nucleus; shot th-journal, audit th-journal
 --   4. the pause menu only with core story 62 (a pauseMenu game screen): skipped otherwise, with a PTHEME skip line
@@ -132,10 +133,14 @@ return function(X)
         step("menu1: theme nucleus", function()
             S.was = ModRef:GetSharedVariable(KEY)
             say("THWAS the Theme setting was %s", tostring(S.was))
-            setTheme("nucleus")
-            -- the test elements (none sets a theme but the pinned ones): created now, drawn at each host's next open
+            -- the test elements (none sets a theme but the pinned ones): created now, drawn at each host's next open. The
+            -- menu and HUD pins are resolved once before the setting changes, so each host caches the old setting and only
+            -- its own open (menu.lua's, hud.lua's refresh) can bring in Nucleus
             local T = core().ui.text
             S.menuPin = T.create{ id = "thmpin", text = CORE .. " pinned nightmare", style = { theme = "nightmare" }, place = { host = "menu", corner = "top-right" } }
+            S.hudPin = T.create{ id = "thhpin", text = CORE .. " pinned nightmare", style = { theme = "nightmare" }, place = { host = "hud", corner = "top-right" } }
+            say("THPINS before the setting: menu pin %s, HUD pin %s", themeOf(S.menuPin), themeOf(S.hudPin))
+            setTheme("nucleus")
             S.jPin = T.create{ id = "thjpin", text = CORE .. " pinned", style = { theme = "nightmare" }, place = { host = "journal", corner = "top-right" } }
             S.jPlain = T.create{ id = "thjplain", text = CORE .. " plain", place = { host = "journal", corner = "top-left" } }
         end)
@@ -173,6 +178,8 @@ return function(X)
             local l = textLook(tb)
             local val = TH().themes.nucleus.type.value
             check(isRole(l, val, false), "HUDTHEME the HUD in nucleus: TextBlock_3 %s (value %s %s)", lookStr(l), val.font, tostring(val.size))
+            local th = themeOf(S.hudPin)
+            check(th == "nucleus", "HUDPIN a HUD element pinned nightmare resolves %s at the new map's HUD (the setting beats the pin)", th)
         end)
         shot("th-hud")
         audit("hud", "th-hud")
@@ -195,7 +202,7 @@ return function(X)
             if C().GAME_SCREENS.pauseMenu == nil then
                 say("PTHEME skipped: the pause menu waits for core story 62 (no pauseMenu game screen in this core)")
             else
-                say("PTHEME skipped: this scenario does not open the pause menu yet (core story 62 is in; extend thscreens.lua)")
+                check(false, "PTHEME core story 62 is in (a pauseMenu game screen) but this scenario does not open the pause menu yet: extend thscreens.lua")
             end
         end)
         -- 5. Auto, the Journal again
@@ -212,7 +219,7 @@ return function(X)
         step("themes: end", function()
             setTheme(S.was == nil and "auto" or S.was)
             local T = core().ui.text
-            for _, h in ipairs({ S.menuPin, S.jPin, S.jPlain }) do pcall(T.remove, h) end
+            for _, h in ipairs({ S.menuPin, S.hudPin, S.jPin, S.jPlain }) do pcall(T.remove, h) end
         end)
     end
     return TS

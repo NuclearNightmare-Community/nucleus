@@ -1911,6 +1911,7 @@ $themes = $started + @(
     "\[$T\] OK MENUTHEME "
     "\[$T\] OK MENUPIN "
     "\[$T\] OK HUDTHEME "
+    "\[$T\] OK HUDPIN "
     "\[$T\] OK JTHEME "
     "\[$T\] OK JAUTO "
     "\[$T\] PTHEME skipped: "

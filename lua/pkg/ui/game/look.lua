@@ -293,8 +293,9 @@ local function flatImage(r, host, key, img, matKey, col)
     -- the Image's own material by path (put back as it was); matKey only when that path can't be read
     local okR, res = pcall(function() return img.Brush.ResourceObject end)
     local resPath = (okR and C.valid(res)) and pathKey(res) or nil
-    -- story 7: an Image drawn without a material (a rule): only its colour goes back
-    local none = okR and res == nil or nil
+    -- story 7: an Image drawn without a material (a rule; UE4SS hands back an invalid wrapper, not nil): only its colour
+    -- goes back
+    local none = okR and not C.valid(res) or nil
     GL._record(r, { key = key, kind = "image", name = key, color = old, mat = matKey, res = resPath, none = none })
     try(host, "flattening " .. key, function()
         C.count(); img:SetBrushResourceObject(nil)
