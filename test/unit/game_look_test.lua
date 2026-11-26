@@ -27,9 +27,10 @@ local helpers = { ok = true, GetAsset = function(_, spec)
     FONTS[n] = FONTS[n] or { ok = true, name = n, GetFName = function(self) return { ToString = function() return self.name end } end }
     return FONTS[n]
 end }
+local OBJ = {} -- path -> fake widget (look.lua keeps the game's widgets by path)
 function StaticFindObject(path)
     if path == "/Script/AssetRegistry.Default__AssetRegistryHelpers" then return helpers end
-    return { ok = false }
+    return OBJ[path] or { ok = false }
 end
 function FindAllOf() return {} end
 function LoopInGameThreadWithDelay() return 1 end
@@ -167,8 +168,13 @@ local rr = GL._newRecord("p", HOST)
 ok(GL._record(rr, { key = "a" }) and not GL._record(rr, { key = "a" }) and #rr.saved == 1, "record: one entry per key")
 
 -- ---------------------------------------------------------------- record and restore on a fake screen
+local seqW = 0
 local function W(name, cls, kids, extra)
+    seqW = seqW + 1
     local w = { ok = true, name = name, cls = cls, kids = kids or {}, log = {} }
+    local path = "/Engine/Transient.T_" .. seqW .. "." .. name
+    OBJ[path] = w
+    w.GetFullName = function() return cls .. " " .. path end
     w.GetFName = function(self) return { ToString = function() return self.name end } end
     w.GetClass = function(self) return { GetFName = function() return { ToString = function() return self.cls end } end } end
     w.GetChildrenCount = function(self) return #self.kids end

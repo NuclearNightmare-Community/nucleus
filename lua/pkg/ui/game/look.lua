@@ -20,7 +20,7 @@
 --
 -- Restore: every recorded property is put back (the newest first) when the theme changes on the same open, when the
 -- owner's bar is removed, and when the owner unloads (GL._unload from client.lua's OnUnload chain) while the screen is
--- open; a widget already gone is skipped. Records hold plain values and weak handles only, per screen open.
+-- open; a widget already gone is skipped. Records hold plain values and object paths only, per screen open.
 local BASE = (...):gsub("%.ui%.game%.look$", "")
 local C = require(BASE .. ".ui.common")
 local A = require(BASE .. ".ui.assets")
@@ -136,8 +136,20 @@ local function deref(r)
     local ok, w = pcall(C.deref, r)
     return ok and w or nil
 end
+-- The game's widgets are kept by their object path (C.pathOf), not as weak handles, and found again with
+-- StaticFindObject (a hash hit while the object exists; callers only look while the record's screen is the open one,
+-- so a miss, a scan, is rare). VM, story 5: a weak handle of a widget that never had one allocates its serial number
+-- through UE4SS (a soft object reference); about ninety of those in one tick crashed once in that path.
+local function find(p)
+    if type(p) ~= "string" then return nil end
+    return C.found(p)
+end
+local function pathKey(w)
+    local ok, p = pcall(C.pathOf, w)
+    return ok and type(p) == "string" and p or nil
+end
 
--- The record's widgets on the open screen s, found once per open (one bounded walk) and kept as weak handles. A name
+-- The record's widgets on the open screen s, found once per open (one bounded walk) and kept by path. A name
 -- not found is warned once per Lua state and not looked for again in that open.
 local function ensureFound(r, host, s)
     if r.walked then return end
@@ -152,8 +164,7 @@ local function ensureFound(r, host, s)
     for nm in pairs(want) do
         local w = found[nm]
         if w then
-            local okR, h = pcall(C.ref, w)
-            if okR then r.refs[nm] = h end
+            r.refs[nm] = pathKey(w)
         else
             r.missing[nm] = true
             C.warnOnce("game look missing " .. host .. "|" .. nm, "game look %s: '%s' is not on the open screen (after a game patch?); that piece is not styled", host, nm)
@@ -164,12 +175,12 @@ end
 -- The live widget named nm on the record's open (valid only in this call), or nil.
 local function widget(r, nm)
     if not nm then return nil end
-    return deref(r.refs[nm])
+    return find(r.refs[nm])
 end
 -- A part of a picker (a MultipleSelectBox_C: a user widget, walked from its own tree), kept as "<picker>/<part>".
 local function part(r, host, pickerName, partName)
     local key = pickerName .. "/" .. partName
-    local w = deref(r.refs[key])
+    local w = find(r.refs[key])
     if w then return w end
     if r.missing[key] then return nil end
     local pk = widget(r, pickerName)
@@ -183,8 +194,7 @@ local function part(r, host, pickerName, partName)
         end
         return nil
     end
-    local okR, h = pcall(C.ref, found)
-    if okR then r.refs[key] = h end
+    r.refs[key] = pathKey(found)
     return found
 end
 GL._part = part
@@ -337,7 +347,7 @@ local function fit(r, host, th)
 end
 
 local function restoreOp(r, host, op)
-    local w = deref(r.refs[op.name])
+    local w = find(r.refs[op.name])
     if not w then S.skipped = S.skipped + 1 return end
     local ok, err = pcall(function()
         if op.kind == "text" then
@@ -362,7 +372,7 @@ local function restoreOp(r, host, op)
 end
 
 local function freeRefs(r)
-    for k, h in pairs(r.refs) do pcall(C.free, h) r.refs[k] = nil end
+    for k in pairs(r.refs) do r.refs[k] = nil end
 end
 
 -- Every recorded property of host back, newest first, on the live screen s when it is still the record's open. The
@@ -442,9 +452,9 @@ function GL.focusTick(host, s, rowLook)
         if was then
             local old = byRow[was] and widget(r, byRow[was].strip)
             if old then pcall(function() C.count(); old:SetColorAndOpacity(lin(gs.strip)) end)
-            elseif r.bandCore and rowLook then pcall(rowLook, deref(r.bandCore), false) end
+            elseif r.bandCore and rowLook then pcall(rowLook, find(r.bandCore), false) end
         end
-        if r.bandCore then pcall(C.free, r.bandCore) r.bandCore = nil end
+        r.bandCore = nil
         r.band = focusedName
         if focusedName then
             local row = byRow[focusedName]
@@ -455,8 +465,7 @@ function GL.focusTick(host, s, rowLook)
             elseif rowLook and focusedW then
                 local okL, yes = pcall(rowLook, focusedW, true)
                 if okL and yes then
-                    local okR, h = pcall(C.ref, focusedW)
-                    if okR then r.bandCore = h end
+                    r.bandCore = pathKey(focusedW)
                     S.bands = S.bands + 1
                 end
             end
@@ -478,7 +487,7 @@ function GL.focusTick(host, s, rowLook)
         local ctl = row and row.control
         if ctl and r.refs[ctl .. "/" .. ((pk.arrows or {})[1] or "")] ~= nil then
             for _, an in ipairs(pk.arrows or {}) do
-                local b = deref(r.refs[ctl .. "/" .. an])
+                local b = find(r.refs[ctl .. "/" .. an])
                 if b then
                     local okH, h = pcall(function() return b:IsHovered() or b:HasKeyboardFocus() end)
                     if okH and h then hot[ctl .. "/" .. an] = b end
@@ -489,7 +498,7 @@ function GL.focusTick(host, s, rowLook)
     r.hot = r.hot or {}
     for k in pairs(r.hot) do
         if not hot[k] then
-            local b = deref(r.refs[k])
+            local b = find(r.refs[k])
             if b then pcall(function() C.count(); b:SetBackgroundColor(lin(gs.arrow)) end) end
             r.hot[k] = nil
         end
@@ -601,7 +610,7 @@ function GL.auditTexts(host, s, drawn)
         local lb = widget(r, row.label)
         if lb and drawn(lb) then
             out[#out + 1] = { w = lb, id = row.label, role = "rowTitle", row = row.row }
-            local v = deref(r.refs[row.control .. "/" .. (pk.value or "")])
+            local v = find(r.refs[row.control .. "/" .. (pk.value or "")])
             if v and drawn(v) then out[#out + 1] = { w = v, id = row.control .. "." .. pk.value, role = "value", row = row.row, scaled = true } end
         end
     end

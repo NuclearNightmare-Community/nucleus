@@ -130,17 +130,17 @@ function GT._upRule(rec, ws)
         if rec.upRow and rec.upRow ~= want then
             local old = nil
             for _, e in ipairs(ws) do if e.name == rec.upRow then old = e.w end end
-            if not old and rec.upRef then old = C.deref(rec.upRef) end
+            if not old and rec.upRef then old = C.found(rec.upRef) end -- its path (no weak handle for a game widget)
             if old then pcall(function() C.count(); old:SetNavigationRuleBase(NAV_UP, NAV_ESCAPE) end) end
-            if rec.upRef then pcall(C.free, rec.upRef) rec.upRef = nil end
+            rec.upRef = nil
             rec.upRow = nil
         end
         if want then
             C.count(); first.w:SetNavigationRuleExplicit(NAV_UP, target)
             if rec.upRow ~= want then
                 rec.upRow = want
-                local okR, h = pcall(C.ref, first.w)
-                if okR then rec.upRef = h end
+                local okR, p = pcall(C.pathOf, first.w)
+                if okR then rec.upRef = p end
             end
         end
     end)
