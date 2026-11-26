@@ -417,5 +417,74 @@ do
         X._gameBox, G._canvasOf, G._poll, C.ref, C.deref, C.free, ModRef.GetSharedVariable, StaticConstructObject = table.unpack(saved, 1, 16)
 end
 
+local G, X = require("nucleus.ui.game"), require("nucleus.ui.text")
+require("nucleus.ui.button") -- X.checkHost (a successful create below)
+-- UI design system story 5: what create{ theme } publishes and the last bar's remove clears (the owner's theme for
+-- the other mods' states and core's), and C.ownTheme back to nil
+do
+    local sets = {}
+    local prevSet, prevGet, prevPoll = ModRef.SetSharedVariable, ModRef.GetSharedVariable, G._poll
+    local vars = {}
+    ModRef.SetSharedVariable = function(_, k, v) vars[k] = v sets[#sets + 1] = { k = k, v = v } end
+    ModRef.GetSharedVariable = function(_, k) return vars[k] end
+    G._poll = function() return nil end -- no screen open
+    TEMPLATE.loaded = false
+    local okC, h = pcall(GT.create, { id = "gtt", host = HOST, container = BOX, tabs = { { id = "match", label = "MATCH" } },
+        groups = {}, selected = "match", onSelect = function() end, theme = "nucleus" })
+    ok(okC, "theme: a valid create", h)
+    ok(vars[C.hostThemeKey(HOST)] == "nucleus " .. C.modTag and C.ownTheme[HOST] == "nucleus", "theme: create publishes '<theme> <mod tag>' and owns the host", vars[C.hostThemeKey(HOST)])
+    if okC then GT.remove(h) end
+    ok(vars[C.hostThemeKey(HOST)] == "" and C.ownTheme[HOST] == nil, "theme: removing the last bar clears it to '' and gives up the host", vars[C.hostThemeKey(HOST)])
+    ModRef.SetSharedVariable, ModRef.GetSharedVariable, G._poll = prevSet, prevGet, prevPoll
+end
+
+-- UI design system story 5: Up from the shown tab's first host-table row to the selected tab (GT._upRule): set on the
+-- first row, moved with it (the old row back to Escape), dropped without a lookup on a new open, put back by remove
+do
+    local prevTarget, prevFound = GT._upTarget, C.found
+    local btn = { ok = true, name = "tabBtn" }
+    GT._upTarget = function() return btn end
+    local found = 0
+    C.found = function(p) found = found + 1 return nil end
+    local function row(name)
+        local w = { ok = true, name = name, rules = {} }
+        w.SetNavigationRuleExplicit = function(self, dir, t) self.rules[dir] = { "explicit", t } end
+        w.SetNavigationRuleBase = function(self, dir, r) self.rules[dir] = { "base", r } end
+        return w
+    end
+    local prevPath = C.pathOf
+    C.pathOf = function(w) return "/T." .. tostring(w.name) end
+    local r28, r29, r18 = row("Overlay_28"), row("Overlay_29"), row("Overlay_18")
+    local rec = { id = "up", host = HOST, screenPath = "open1" }
+    GT._upRule(rec, { { key = "bar" }, { w = r28, name = "Overlay_28" }, { w = r29, name = "Overlay_29" } })
+    ok(r28.rules[2] and r28.rules[2][1] == "explicit" and r28.rules[2][2] == btn and rec.upRow == "Overlay_28", "up: the first host-table row gets Up explicit to the selected tab")
+    GT._upRule(rec, { { key = "bar" }, { w = r18, name = "Overlay_18" }, { w = r28, name = "Overlay_28" } })
+    ok(r18.rules[2] and r18.rules[2][1] == "explicit" and r28.rules[2][1] == "base" and r28.rules[2][2] == 0 and rec.upRow == "Overlay_18",
+        "up: a new first row takes the rule, the old one back to Escape")
+    rec.screenPath = "open2"
+    found = 0
+    local r28b = row("Overlay_28")
+    GT._upRule(rec, { { key = "bar" }, { w = r28b, name = "Overlay_28" } })
+    ok(found == 0 and r18.rules[2][1] == "explicit" and rec.upRow == "Overlay_28" and rec.upOpen == "open2",
+        "up: a new open drops the old row without looking up its path, and sets the new open's first row")
+    -- remove: the first row's rule back to Escape
+    local vars = {}
+    local prevSet, prevGet, prevPoll, prevGameBox = ModRef.SetSharedVariable, ModRef.GetSharedVariable, G._poll, X._gameBox
+    ModRef.SetSharedVariable = function(_, k, v) vars[k] = v end
+    ModRef.GetSharedVariable = function(_, k) return vars[k] end
+    local screen = { ok = true, GetFullName = function() return "CreateServer_C open2" end }
+    C.pathOf = function(w) if w == screen then return "open2" end return "/T." .. tostring(w.name) end
+    G._poll = function() return screen end
+    X._gameBox = function() return nil end
+    C.found = function(p) if p == "/T.Overlay_28" then return r28b end return nil end
+    local h = {}
+    rec.handle = h
+    GT.handleOf[h] = rec
+    pcall(GT.remove, h)
+    ok(r28b.rules[2] and r28b.rules[2][1] == "base" and r28b.rules[2][2] == 0 and rec.upRow == nil and rec.upRef == nil, "up: remove puts the first row's Up back to Escape")
+    GT._upTarget, C.found, C.pathOf = prevTarget, prevFound, prevPath
+    ModRef.SetSharedVariable, ModRef.GetSharedVariable, G._poll, X._gameBox = prevSet, prevGet, prevPoll, prevGameBox
+end
+
 print(string.format("game_tabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

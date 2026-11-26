@@ -255,7 +255,10 @@ end
 local function flatImage(r, host, key, img, matKey, col)
     local old = readImageColor(img)
     if not old then return end
-    GL._record(r, { key = key, kind = "image", name = key, color = old, mat = matKey })
+    -- the Image's own material by path (put back as it was); matKey only when that path can't be read
+    local okR, res = pcall(function() return img.Brush.ResourceObject end)
+    local resPath = (okR and C.valid(res)) and pathKey(res) or nil
+    GL._record(r, { key = key, kind = "image", name = key, color = old, mat = matKey, res = resPath })
     try(host, "flattening " .. key, function()
         C.count(); img:SetBrushResourceObject(nil)
         C.count(); img:SetColorAndOpacity(lin(col))
@@ -354,8 +357,12 @@ local function restoreOp(r, host, op)
             if op.font and op.font.face and op.font.size then setFont(w, op.font.face, op.font.size, op.font.spacing) end
             C.count(); w:SetColorAndOpacity(slate(op.color))
         elseif op.kind == "image" then
-            local mat = op.mat and A.get("mat:" .. op.mat)
-            if mat then C.count(); w:SetBrushResourceObject(mat) end
+            -- the Image's own material by its path, else the theme key's; with neither, the Image is left flat
+            -- (its colour too: the old colour on no material would draw a white panel or strip), one WARN
+            local mat = op.res and C.found(op.res) or nil
+            if not mat and op.mat then mat = A.get("mat:" .. op.mat) end
+            if not mat then error("its material could not be found; it stays flat (not its colour either)", 0) end
+            C.count(); w:SetBrushResourceObject(mat)
             C.count(); w:SetColorAndOpacity(lin(op.color))
         elseif op.kind == "stretch" then
             C.count(); w:SetStretchDirection(op.value)
@@ -393,7 +400,7 @@ end
 
 -- The screen s of host in theme name (C.themeNameOfHost(host) for the owner; the setting for core's own state). A new
 -- open starts a new record; a theme change on the same open restores the old look first. Returns the record.
-function GL.sync(host, s, name)
+function GL.sync(host, s, name, noFit)
     local spec = C.GAME_SCREENS[host]
     if not (spec and spec.look and s) then return nil end
     local path = C.pathOf(s)
@@ -410,7 +417,9 @@ function GL.sync(host, s, name)
         S.applies = S.applies + 1
     end
     r.theme, r.frame = th.name, th.gameScreen.frame
-    local okF, errF = pcall(fit, r, host, th)
+    -- the footer fit only for an owner (its key-hint bar joins the footer); core's own state passes noFit
+    local okF, errF = true, nil
+    if not noFit then okF, errF = pcall(fit, r, host, th) end
     if not okF then C.warnOnce("game look fit " .. host, "game look %s: fitting the body failed: %s", host, firstLine(errF)) end
     return r
 end
@@ -720,7 +729,7 @@ function GL._coreTick()
                 if R[host] then GL.restore(host, s) end
             else
                 local was = R[host] and R[host].theme
-                GL.sync(host, s, st.forced)
+                GL.sync(host, s, st.forced, true) -- no owner: no key-hint bar, so no footer fit
                 if was ~= st.forced then S.coreApplies = S.coreApplies + 1 end
                 GL.focusTick(host, s, nil)
             end
