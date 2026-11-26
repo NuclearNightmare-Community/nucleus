@@ -1317,7 +1317,7 @@ end
 function SC.debugDevice(...)
     C.enter("debug.device")
     local n = select("#", ...)
-    if n > 1 then C.fail("%s.debug.device: expected 0 or 1 argument (nil, 'gamepad' or 'keyboard'), got %d", C.UI, n) end
+    if n > 1 then C.fail("%s.debug.device: expected 0 or 1 argument (nil, 'gamepad', 'keyboard' or 'gamepad:<family>'), got %d", C.UI, n) end
     local v = (...)
     local fam = type(v) == "string" and v:match("^gamepad:(.*)$") or nil
     if v ~= nil and v ~= "gamepad" and v ~= "keyboard" and not (fam and F.isFamily(fam)) then
