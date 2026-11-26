@@ -25,10 +25,16 @@ return function(X)
                 for k, v in pairs(o) do t[k] = v end
                 return function() return UI.game.grid.create(t) end
             end
-            case(P .. "gg-notable", "game.grid.create(5)", f(UI.game.grid.create, 5), E.err(GC .. "expected a table { container, gap, host, id, marker, rows }, got 5"))
-            case(P .. "gg-unknown", "game.grid.create{ cols = 7 }", gg({ cols = 7 }), E.err(GC .. "unknown key 'cols' (valid: container, gap, host, id, marker, rows)"))
+            case(P .. "gg-notable", "game.grid.create(5)", f(UI.game.grid.create, 5), E.err(GC .. "expected a table { align, container, frame, gap, host, id, marker, rows }, got 5"))
+            case(P .. "gg-unknown", "game.grid.create{ cols = 7 }", gg({ cols = 7 }), E.err(GC .. "unknown key 'cols' (valid: align, container, frame, gap, host, id, marker, rows)"))
             case(P .. "gg-marker-str", "game.grid.create{ marker = 'yes' }", gg({ marker = "yes" }), E.err(GC .. "marker must be a boolean or nil, got 'yes'"))
             case(P .. "gg-marker-num", "game.grid.create{ marker = 1 }", gg({ marker = 1 }), E.err(GC .. "marker must be a boolean or nil, got 1"))
+            -- UI design system story 5: align and frame
+            case(P .. "gg-align-bad", "game.grid.create{ align = 'middle' }", gg({ align = "middle" }), E.err(GC .. "align must be 'left', 'center' or nil, got 'middle'"))
+            case(P .. "gg-align-num", "game.grid.create{ align = 1 }", gg({ align = 1 }), E.err(GC .. "align must be 'left', 'center' or nil, got 1"))
+            case(P .. "gg-frame-str", "game.grid.create{ frame = 'yes' }", gg({ frame = "yes" }), E.err(GC .. "frame must be a boolean or nil, got 'yes'"))
+            case(P .. "gg-frame-num", "game.grid.create{ frame = 1 }", gg({ frame = 1 }), E.err(GC .. "frame must be a boolean or nil, got 1"))
+            case(P .. "gg-has-align", "core.has('ui.game.grid.align')", function() return core().has("ui.game.grid.align") end, E.ret("true", function(r) return r[1] == true end))
             case(P .. "gg-rows0", "game.grid.create{ rows = 0 }", gg({ rows = 0 }), E.err(GC .. "rows must be an integer 1 to 8, got 0"))
             case(P .. "gg-rows9", "game.grid.create{ rows = 9 }", gg({ rows = 9 }), E.err(GC .. "rows must be an integer 1 to 8, got 9"))
             case(P .. "gg-rowsfrac", "game.grid.create{ rows = 1.5 }", gg({ rows = 1.5 }), E.err(GC .. "rows must be an integer 1 to 8, got 1.5"))

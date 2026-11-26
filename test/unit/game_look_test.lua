@@ -1,0 +1,318 @@
+-- Unit tests for UI design system story 5 (CAP-6, CAP-8): a game screen restyled in place (ui/game/look.lua) and the
+-- host theme. No engine: the theme resolution on a game host (the player setting beating the owner's theme and a pinned
+-- style.theme, Auto leaving it to the owner, no owner and no setting unchanged), the shared owner value's parsing, the
+-- createServer host table (every row's widget-to-role entry, the texts' roles), game.tabs.create's theme (its
+-- validation and the one-theme-per-host rule), the pure helpers (font face, footer fit), and the record and restore of
+-- every restyled property on a fake widget tree (applied, restored newest first, a gone widget skipped, a theme change
+-- restoring first). The live look (shots, the audit with the game texts) is the VM's: Custom Game Settings' screen
+-- scenario (CWTHEME, ROWLOOK, TABCENTRE, TABRULE, FOOTRULE, the cw-* audits).
+-- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/game_look_test.lua  (here: MiKTeX's texlua)
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.41.0", floor = "0.1.0" } end
+table.insert(package.searchers, 2, function(name)
+    local rest = name:match("^nucleus%.(.+)$")
+    if not rest then return nil end
+    local path = ROOT .. "/lua/pkg/" .. rest:gsub("%.", "/") .. ".lua"
+    local f = io.open(path, "r")
+    if not f then return "\n\tno file " .. path end
+    f:close()
+    return assert(loadfile(path)), path
+end)
+function NotifyOnNewObject() end
+function RegisterHook() return 1, 1 end
+function RegisterLoadMapPostHook() end
+local FONTS = {} -- asset name -> fake font
+local helpers = { ok = true, GetAsset = function(_, spec)
+    local n = spec.AssetName
+    FONTS[n] = FONTS[n] or { ok = true, name = n, GetFName = function(self) return { ToString = function() return self.name end } end }
+    return FONTS[n]
+end }
+local OBJ = {} -- path -> fake widget (look.lua keeps the game's widgets by path)
+function StaticFindObject(path)
+    if path == "/Script/AssetRegistry.Default__AssetRegistryHelpers" then return helpers end
+    return OBJ[path] or { ok = false }
+end
+function FindAllOf() return {} end
+function LoopInGameThreadWithDelay() return 1 end
+function FName(s) return s end
+local shared = {}
+ModRef = { GetSharedVariable = function(_, k) return shared[k] end, SetSharedVariable = function(_, k, v) shared[k] = v end }
+
+local C = require("nucleus.ui.common")
+local TH = require("nucleus.ui.theme")
+local GL = require("nucleus.ui.game.look")
+local GT = require("nucleus.ui.game.tabs")
+C.valid = function(o) return type(o) == "table" and o.ok == true end
+C.bound, C.mod, C.modTag = true, "Test", "Test"
+local warns = {}
+C.log = { warn = function(f, ...) warns[#warns + 1] = string.format(f, ...) end, info = function() end, debug = function() end }
+C.ref = function(o) return o end
+C.deref = function(r) if type(r) == "table" and r.ok then return r end return nil end
+C.free = function() end
+
+local pass, failN = 0, 0
+local function ok(cond, name, detail)
+    if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
+end
+local function raises(f, text, name)
+    local r, e = pcall(f)
+    ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
+end
+local HOST = "createServer"
+local KEY = C.hostThemeKey(HOST)
+
+-- ---------------------------------------------------------------- the host theme
+ok(KEY == "nucleus.ui.hosttheme.createServer", "the shared key", KEY)
+local function parse(v) return table.pack(C.parseHostTheme(v)) end
+ok(parse("nucleus CustomGameSettings")[1] == "nucleus" and parse("nucleus CustomGameSettings")[2] == "CustomGameSettings", "parse: theme and owner")
+ok(parse("none Mod")[1] == false and parse("none Mod")[2] == "Mod", "parse: an owner with no theme")
+for _, bad in ipairs({ "", "nucleus", "bogus Mod", "nucleus Mod extra", "nucleus ../x", 5, string.rep("a", 120) .. " M" }) do
+    ok(parse(bad)[1] == nil, "parse: malformed " .. tostring(bad):sub(1, 20) .. " is no owner")
+end
+
+local function el(style, host) return { kind = "text", style = style or {}, place = { host = host or HOST } } end
+local function setting(v) shared[C.THEME_KEY] = v end
+local function owner(v) shared[KEY] = v end
+local function fresh() C.hostThemes = {} C.ownTheme = {} end
+
+setting("auto") owner(nil) fresh()
+ok(C.themeNameOf(el()) == "nightmare", "Auto, no owner: the game's look (nightmare)")
+ok(C.themeNameOfHost(HOST) == "nightmare", "Auto, no owner: the host's own pieces nightmare")
+owner("nucleus CustomGameSettings") fresh()
+ok(C.themeNameOf(el()) == "nucleus", "Auto, owner nucleus: an unpinned element (another mod's row) is nucleus")
+ok(C.themeNameOf(el({ theme = "nightmare" })) == "nightmare", "Auto, owner nucleus: a pinned row keeps its own theme")
+ok(C.themeNameOfHost(HOST) == "nucleus", "Auto, owner nucleus: the host's pieces nucleus")
+setting("nightmare") fresh()
+ok(C.themeNameOf(el()) == "nightmare" and C.themeNameOf(el({ theme = "nucleus" })) == "nightmare", "setting Nightmare beats the owner's theme and a pin")
+ok(C.themeNameOfHost(HOST) == "nightmare", "setting Nightmare: the host's pieces nightmare")
+setting("nucleus") owner(nil) fresh()
+ok(C.themeNameOf(el()) == "nucleus" and C.themeNameOf(el({ theme = "nightmare" })) == "nucleus", "setting Nucleus, no owner: every element nucleus, pinned too")
+ok(C.themeNameOfHost(HOST) == "nucleus", "setting Nucleus, no owner: the host's pieces nucleus")
+ok(C.themeNameOf(el({}, "menu")) == "nightmare", "the setting reaches game screens only through this path (the menu host is unchanged)")
+-- read at the open: a later change waits for the next open (refreshHostTheme)
+setting("nightmare")
+ok(C.themeNameOf(el()) == "nucleus", "a setting change applies at the next open, not before")
+C.refreshHostTheme(HOST)
+ok(C.themeNameOf(el()) == "nightmare", "... and at the next open it does")
+setting("auto") owner(nil) fresh()
+C.ownTheme[HOST] = "nucleus"
+ok(C.themeNameOfHost(HOST) == "nucleus" and C.hostThemeOf(HOST).owned == true, "this state's own bar's theme (no shared read)")
+C.ownTheme[HOST] = false
+fresh()
+C.ownTheme[HOST] = false
+ok(C.themeNameOfHost(HOST) == "nightmare" and C.hostThemeOf(HOST).hasOwner == true, "an owner that named no theme: nightmare, but owned (core's own state stays out)")
+fresh()
+
+-- ---------------------------------------------------------------- the createServer host table
+local look = C.GAME_SCREENS.createServer.look
+ok(type(look) == "table" and look.panel == "Overlay_0" and look.background == "Image_264" and look.scroll == "ScrollBox_54"
+    and look.body == "VerticalBox_202" and look.footer == "VerticalBox_1" and look.save == "Create_1", "host table: the panel's widgets")
+ok(#look.rows == 27, "host table: 27 option rows (V8.2.3: 29 children less the header and the enemy cards)", #look.rows)
+local names, dup = {}, nil
+for _, r in ipairs(look.rows) do
+    for _, k in ipairs({ "row", "label", "strip", "control" }) do
+        local v = r[k]
+        if type(v) ~= "string" or not v:match("^[A-Za-z_][A-Za-z0-9_]*$") then dup = "bad " .. k .. " in " .. tostring(r.row) end
+        if names[v] then dup = dup or ("twice: " .. v) end
+        names[v] = true
+    end
+end
+ok(dup == nil, "host table: every row names its row, title, strip and control once", dup)
+local roles = {}
+for _, t in ipairs(look.texts) do roles[t[1]] = t[2] ok(TH.themes.nucleus.type[t[2]] ~= nil, "host table: text role " .. t[2] .. " is a theme role") end
+ok(roles.NN_ScreenEyebrow == "eyebrow" and roles.TextBlock_74 == "windowTitle", "host table: the eyebrow and the title")
+ok(look.picker.value == "TextBlock_55" and look.picker.arrows[1] == "Button_60" and look.picker.arrows[2] == "Button" and look.picker.scale == "ScaleBox_0",
+    "host table: the picker's value, scale and arrows")
+local gameChildren = { "Overlay_10", "Overlay_28", "Overlay_27", "Overlay_29", "Overlay_30", "Overlay_32", "Overlay_9", "Overlay_11",
+    "Overlay_12", "Overlay_13", "Overlay_738", "Overlay_33", "Overlay", "Overlay_14", "Overlay_21", "Overlay_25", "Overlay_17",
+    "Overlay_15", "Overlay_22", "Overlay_16", "Overlay_18", "Overlay_19", "Overlay_20", "Overlay_23", "Overlay_24", "Overlay_31",
+    "Overlay_34", "Overlay_35", "Overlay_36" }
+local listed = {}
+for _, r in ipairs(look.rows) do listed[r.row] = true end
+local missingRows = {}
+for _, n in ipairs(gameChildren) do if not listed[n] and n ~= "Overlay_10" and n ~= "Overlay_738" then missingRows[#missingRows + 1] = n end end
+ok(#missingRows == 0, "host table: every option row of VerticalBox_202 is listed", table.concat(missingRows, ","))
+
+-- ---------------------------------------------------------------- the theme tokens
+ok(TH.themes.nightmare.gameScreen.frame == false and TH.themes.nucleus.gameScreen.frame == true, "gameScreen.frame: nightmare off (today's look), nucleus on")
+local ngs = TH.themes.nucleus.gameScreen
+ok(ngs.ruleH == 1 and ngs.tabBar == 78 and ngs.strip.a == 0 and ngs.rowFocus.a == 1 and ngs.panel.a == 1, "nucleus gameScreen: rule 1, bar 78, no strip, a solid band, an opaque panel")
+ok(ngs.arrowHot.r == TH.themes.nucleus.color.accent.r and ngs.rule.r == TH.themes.nucleus.color.divider.r, "nucleus gameScreen: the arrows' hot look is the accent, the rule the divider")
+
+-- ---------------------------------------------------------------- game.tabs.create's theme
+local P = "nucleus.ui.game.tabs.create"
+ok(GT._validTheme(nil, P) == nil and GT._validTheme("nucleus", P) == "nucleus", "theme: nil or a theme name")
+raises(function() GT._validTheme("bogus", P) end, P .. ": theme must be one of nightmare, nucleus or nil, got 'bogus'", "theme: an unknown name")
+raises(function() GT._validTheme(5, P) end, P .. ": theme must be one of nightmare, nucleus or nil, got 5", "theme: a number")
+raises(function() GT._validTheme({}, P) end, P .. ": theme must be one of nightmare, nucleus or nil, got table", "theme: a table")
+fresh()
+ok(GT._themeConflict(HOST, "nucleus", 0, nil, nil, "Test") == nil, "theme: the first owner")
+C.ownTheme[HOST] = "nucleus"
+ok(GT._themeConflict(HOST, "nucleus", 1, "nucleus", "Test", "Test") == nil, "theme: the same theme again is fine")
+local why = GT._themeConflict(HOST, "nightmare", 1, "nucleus", "Test", "Test")
+ok(why and why:find("theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer", 1, true), "theme: set twice with different values", why)
+ok(GT._themeConflict(HOST, nil, 1, "nucleus", "Test", "Test") ~= nil, "theme: nucleus then none is a second value")
+fresh()
+why = GT._themeConflict(HOST, "nightmare", 0, "nucleus", "OtherMod", "Test")
+ok(why and why:find("createServer's theme is already 'nucleus', named by OtherMod", 1, true), "theme: another mod owns the host with another theme", why)
+ok(GT._themeConflict(HOST, "nucleus", 0, "nucleus", "OtherMod", "Test") == nil, "theme: another owner with the same theme is fine")
+ok(GT._themeConflict(HOST, "nightmare", 0, "nucleus", "Test", "Test") == nil, "theme: a stale value of this very mod (a reload) is replaced")
+
+-- ---------------------------------------------------------------- pure helpers
+ok(GL._faceOf("AlumniSans-Medium_Font") == "Medium" and GL._faceOf("AlumniSans-ExtraBold_Font") == "ExtraBold", "font face from the asset name")
+ok(GL._faceOf("Roboto") == nil and GL._faceOf("AlumniSans-Light_Font") == nil and GL._faceOf(nil) == nil, "an unknown face is none")
+ok(GL._fitPad(154, 160, 16, 8) == 184, "fit: footer 160 + 16 + 8")
+ok(GL._fitPad(154, 100, 16, 8) == 154, "fit: never less than the game's own padding")
+ok(GL._fitPad(154, nil, nil, nil) == 154, "fit: nothing measured keeps the padding")
+local rr = GL._newRecord("p", HOST)
+ok(GL._record(rr, { key = "a" }) and not GL._record(rr, { key = "a" }) and #rr.saved == 1, "record: one entry per key")
+
+-- ---------------------------------------------------------------- record and restore on a fake screen
+local seqW = 0
+local function W(name, cls, kids, extra)
+    seqW = seqW + 1
+    local w = { ok = true, name = name, cls = cls, kids = kids or {}, log = {} }
+    local path = "/Engine/Transient.T_" .. seqW .. "." .. name
+    OBJ[path] = w
+    w.GetFullName = function() return cls .. " " .. path end
+    w.GetFName = function(self) return { ToString = function() return self.name end } end
+    w.GetClass = function(self) return { GetFName = function() return { ToString = function() return self.cls end } end } end
+    w.GetChildrenCount = function(self) return #self.kids end
+    w.GetChildAt = function(self, i) return self.kids[i + 1] end
+    w.IsValid = function() return true end
+    w.Slot = { Padding = { Left = 12, Top = 0, Right = 12, Bottom = 154 }, SetPadding = function(self, p) self.Padding = p end,
+        SetHorizontalAlignment = function() end, SetVerticalAlignment = function() end }
+    for k, v in pairs(extra or {}) do w[k] = v end
+    return w
+end
+local function TB(name, face, size, col)
+    local t = W(name, "TextBlock")
+    t.Font = { Size = size, LetterSpacing = 0, FontObject = { GetFName = function() return { ToString = function() return "AlumniSans-" .. face .. "_Font" end } end } }
+    t.ColorAndOpacity = { SpecifiedColor = { R = col, G = col, B = col, A = 1 } }
+    t.SetFont = function(self, f) self.Font = { Size = f.Size, LetterSpacing = f.LetterSpacing, FontObject = f.FontObject } end
+    t.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = c end
+    t.ForceLayoutPrepass = function() end
+    t.GetDesiredSize = function() return { X = 300, Y = 20 } end
+    t.Slot.Position = { X = 88, Y = name == "TextBlock_74" and 74 or 42 }
+    t.Slot.GetPosition = function(self) return { X = self.Position.X, Y = self.Position.Y } end
+    t.Slot.SetPosition = function(self, p) self.Position = { X = p.X, Y = p.Y } end
+    return t
+end
+local function IMG(name, a)
+    local i = W(name, "Image")
+    i.ColorAndOpacity = { R = 1, G = 1, B = 1, A = a }
+    i.res = "material"
+    i.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = c end
+    i.SetBrushResourceObject = function(self, o) self.res = o end
+    return i
+end
+local function BTN(name)
+    local b = W(name, "Button")
+    b.BackgroundColor = { R = 1, G = 1, B = 1, A = 1 }
+    b.SetBackgroundColor = function(self, c) self.BackgroundColor = c end
+    b.IsHovered = function() return false end
+    b.HasKeyboardFocus = function() return false end
+    return b
+end
+local function screen(path)
+    local value = TB("TextBlock_55", "Medium", 22, 0.82)
+    local sb = W("ScaleBox_0", "ScaleBox", { W("HorizontalBox_0", "HorizontalBox", { BTN("Button_60"), value, BTN("Button") }) })
+    sb.StretchDirection = 0
+    sb.SetStretchDirection = function(self, n) self.StretchDirection = n end
+    local msb = W("MultipleSelectBox_6", "MultipleSelectBox_C", {}, { WidgetTree = { RootWidget = sb } })
+    local row = W("Overlay_28", "Overlay", { W("HorizontalBox_4", "HorizontalBox", { TB("TextBlock_8", "Medium", 22, 0.82),
+        W("HorizontalBox_53", "HorizontalBox", { msb }) }), IMG("Image_23", 0.72) })
+    local body = W("VerticalBox_202", "VerticalBox", { row })
+    body.HasFocusedDescendants = function() return false end
+    local footer = W("VerticalBox_1", "VerticalBox", {}, { ForceLayoutPrepass = function() end, GetDesiredSize = function() return { X = 1200, Y = 170 } end })
+    footer.Slot.Padding = { Left = 20, Top = 0, Right = 20, Bottom = 16 }
+    local scroll = W("ScrollBox_54", "ScrollBox", { body })
+    local panel = W("Overlay_0", "Overlay", { IMG("Image_264", 1), scroll, footer })
+    local root = W("CanvasPanel_21", "CanvasPanel", { TB("NN_ScreenEyebrow", "SemiBold", 16, 0.36), panel, TB("TextBlock_74", "ExtraBold", 40, 0.82) })
+    local s = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "CreateServer_C " .. path end }
+    local by = {}
+    local function index(w) by[w.name] = w for _, k in ipairs(w.kids) do index(k) end end
+    index(root) index(sb)
+    return s, by
+end
+
+local s1, w1 = screen("/Engine/Transient.CreateServer_C_1")
+warns = {}
+GL._reset()
+local r1 = GL.sync(HOST, s1, "nucleus")
+local NT = TH.themes.nucleus
+ok(r1 and r1.theme == "nucleus" and r1.frame == true, "sync nucleus: a frame record")
+ok(w1.Image_264.res == nil and math.abs(w1.Image_264.ColorAndOpacity.R - NT.color.panel.r) < 1e-6, "nucleus: the panel's worn material off, the flat panel colour on")
+ok(w1.TextBlock_74.Font.Size == NT.type.windowTitle.size and w1.TextBlock_74.Font.LetterSpacing == NT.type.windowTitle.tracking, "nucleus: the title in windowTitle (size, tracking)")
+ok(w1.NN_ScreenEyebrow.Font.Size == NT.type.eyebrow.size, "nucleus: the eyebrow in eyebrow", w1.NN_ScreenEyebrow.Font.Size)
+ok(w1.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and w1.TextBlock_8.Font.Size == NT.type.rowTitle.size, "nucleus: a row title in rowTitle (SemiBold)")
+ok(w1.TextBlock_55.Font.Size <= w1.TextBlock_8.Font.Size, "nucleus: a value never larger than its title (R1)")
+ok(w1.ScaleBox_0.StretchDirection == 1, "nucleus: the picker's ScaleBox only scales down")
+ok(w1.Image_23.res == nil and w1.Image_23.ColorAndOpacity.A == 0, "nucleus: the row's worn strip off")
+ok(math.abs(w1.Button_60.BackgroundColor.R - NT.gameScreen.arrow.r) < 1e-6, "nucleus: the arrows in the idle arrow colour")
+ok(w1.ScrollBox_54.Slot.Padding.Bottom == 170 + 16 + NT.gameScreen.footerGap, "every theme: the body's bottom fitted above the footer", w1.ScrollBox_54.Slot.Padding.Bottom)
+ok(GL.styled(HOST, s1) == "nucleus", "styled: the audit's styled host")
+local PN = NT.panel
+ok(w1.NN_ScreenEyebrow.Slot.Position.Y == PN.titleTop and w1.TextBlock_74.Slot.Position.Y == PN.titleTop + 20 + PN.eyebrowGap
+    and w1.TextBlock_74.Slot.Position.X == 88, "nucleus: the eyebrow at panel.titleTop, the title eyebrowGap under it, each at its own left",
+    w1.TextBlock_74.Slot.Position.Y)
+local n1 = #r1.saved
+GL.sync(HOST, s1, "nucleus")
+ok(#GL._R[HOST].saved == n1, "sync again: nothing recorded twice")
+
+-- restore: every value back, a gone widget skipped
+w1.Image_264.ok = false -- gone (a GC)
+local restored = GL.restore(HOST, s1)
+ok(restored == n1, "restore: every recorded property tried", restored .. "/" .. n1)
+ok(w1.TextBlock_74.Font.Size == 40 and w1.TextBlock_74.Font.FontObject.name == "AlumniSans-ExtraBold_Font", "restore: the title's font back")
+ok(w1.TextBlock_8.Font.Size == 22 and w1.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font" and w1.TextBlock_8.ColorAndOpacity.SpecifiedColor.R == 0.82, "restore: a row title's font and colour back")
+ok(w1.ScaleBox_0.StretchDirection == 0 and w1.Image_23.ColorAndOpacity.A == 0.72 and w1.Image_23.res ~= nil, "restore: the scale and the strip (material and alpha) back")
+ok(w1.Button.BackgroundColor.R == 1 and w1.ScrollBox_54.Slot.Padding.Bottom == 154, "restore: the arrows and the body's padding back")
+ok(w1.NN_ScreenEyebrow.Slot.Position.Y == 42 and w1.TextBlock_74.Slot.Position.Y == 74, "restore: the title block back where the game put it")
+ok(w1.Image_264.res == nil, "restore: a widget already gone is skipped (no call on it)")
+ok(GL._R[HOST] == nil and GL.styled(HOST, s1) == nil, "restore: the record goes")
+
+-- nightmare: no look changes, the fit only
+local s2, w2 = screen("/Engine/Transient.CreateServer_C_2")
+local r2 = GL.sync(HOST, s2, "nightmare")
+ok(r2 and r2.frame == false and w2.Image_264.res == "material" and w2.TextBlock_8.Font.Size == 22 and w2.ScaleBox_0.StretchDirection == 0, "nightmare: the game's look stays")
+ok(w2.ScrollBox_54.Slot.Padding.Bottom == 170 + 16 + TH.themes.nightmare.gameScreen.footerGap, "nightmare: the footer fit still applies")
+ok(GL.styled(HOST, s2) == nil, "nightmare: not a styled host (the audit stays as before)")
+-- a theme change on the same open: the old look back first, then the new one
+GL.sync(HOST, s2, "nucleus")
+ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and GL.styled(HOST, s2) == "nucleus", "nightmare -> nucleus on the same open")
+GL.sync(HOST, s2, "nightmare")
+ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font" and w2.Image_23.ColorAndOpacity.A == 0.72, "nucleus -> nightmare: the game's look back")
+-- a new open: a new record (the old screen's widgets are not touched)
+local s3, w3 = screen("/Engine/Transient.CreateServer_C_3")
+GL.sync(HOST, s3, "nucleus")
+ok(GL._R[HOST].path == C.pathOf(s3) and w3.TextBlock_8.Font.Size == NT.type.rowTitle.size and w2.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font", "a new open: its own record")
+-- a missing widget: skipped with one WARN, the rest styled
+GL._reset()
+local s4, w4 = screen("/Engine/Transient.CreateServer_C_4")
+w4.TextBlock_74.name = "Renamed_74"
+warns = {}
+GL.sync(HOST, s4, "nucleus")
+local missingWarn = 0
+for _, m in ipairs(warns) do if m:find("'TextBlock_74' is not on the open screen", 1, true) then missingWarn = missingWarn + 1 end end
+ok(missingWarn == 1 and w4.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font", "a missing widget: one WARN, the rest styled", table.concat(warns, " | "))
+-- disown: the owner's bar goes; the shared value cleared (only its own) and the look back
+C.ownTheme[HOST] = "nucleus"
+shared[KEY] = "nucleus Test"
+GL.disown(HOST, s4)
+ok(shared[KEY] == "" and C.ownTheme[HOST] == nil and w4.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font", "disown: the value cleared and the look restored")
+C.ownTheme[HOST] = "nucleus"
+shared[KEY] = "nucleus OtherMod"
+GL.disown(HOST, nil)
+ok(shared[KEY] == "nucleus OtherMod", "disown: another mod's value is left")
+-- the owner unloads with the screen open (client.lua's OnUnload chain)
+local s5, w5 = screen("/Engine/Transient.CreateServer_C_5")
+C.ownTheme[HOST] = "nucleus"
+shared[KEY] = "nucleus Test"
+GL.sync(HOST, s5, "nucleus")
+GL._screenOf = function() return s5 end
+GL._unload()
+ok(shared[KEY] == "" and w5.TextBlock_74.Font.Size == 40 and w5.Image_23.ColorAndOpacity.A == 0.72, "unload: the open screen back to the game's look at once")
+
+print(string.format("game_look_test: %d passed, %d failed", pass, failN))
+os.exit(failN == 0 and 0 or 1)

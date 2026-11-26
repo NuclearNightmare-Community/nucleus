@@ -103,6 +103,9 @@ M.HAND = {
     -- core story 58 (0.45.0): core.ui.device()'s second value (the pad family; debug.device("gamepad:<family>")) and
     -- Steam's own glyphs for that pad in key-hint bars (Kenney's stay the fallback)
     "ui.device.family", "ui.hints.steamglyphs",
+    -- UI design system story 5: game.tabs.create's theme (the screen restyled in place from core's host table, the
+    -- player's Theme setting on game screens) and game.grid.create's align and frame
+    "ui.game.tabs.theme", "ui.game.grid.align",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).

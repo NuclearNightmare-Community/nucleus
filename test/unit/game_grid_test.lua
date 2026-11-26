@@ -532,9 +532,9 @@ local function base(o)
     for k, v in pairs(o or {}) do t[k] = v end
     return t
 end
-raises(create(5), P .. ": expected a table { container, gap, host, id, marker, rows }, got 5", "create(5)")
+raises(create(5), P .. ": expected a table { align, container, frame, gap, host, id, marker, rows }, got 5", "create(5)")
 raises(function() GR.create(base(), 1) end, P .. ": expected 1 argument (a table), got 2", "create: two arguments")
-raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, gap, host, id, marker, rows)", "create: an unknown key")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: align, container, frame, gap, host, id, marker, rows)", "create: an unknown key")
 raises(create(base({ marker = "yes" })), P .. ": marker must be a boolean or nil, got 'yes'", "create: marker not a boolean (CGS story 23)")
 raises(create(base({ marker = 1 })), P .. ": marker must be a boolean or nil, got 1", "create: marker a number (CGS story 23)")
 raises(create(base({ id = 5 })), "nucleus.ui.game.grid.create: id must be a string, got 5", "create: id not a string")
@@ -548,6 +548,12 @@ raises(create({ id = "g", host = HOST, container = BOX }), P .. ": rows must be 
 raises(create(base({ gap = -1 })), P .. ": gap must be a number 0 to 32 (canvas units) or nil, got -1", "create: gap -1")
 raises(create(base({ gap = 33 })), P .. ": gap must be a number 0 to 32 (canvas units) or nil, got 33", "create: gap 33")
 raises(create(base({ gap = 0 / 0 })), P .. ": gap must be a number 0 to 32 (canvas units) or nil, got NaN", "create: gap NaN")
+-- UI design system story 5: align and frame
+raises(create(base({ align = "middle" })), P .. ": align must be 'left', 'center' or nil, got 'middle'", "create: align not a known name")
+raises(create(base({ align = 2 })), P .. ": align must be 'left', 'center' or nil, got 2", "create: align a number")
+raises(create(base({ frame = "yes" })), P .. ": frame must be a boolean or nil, got 'yes'", "create: frame not a boolean")
+raises(create(base({ frame = {} })), P .. ": frame must be a boolean or nil, got table", "create: frame a table")
+ok(GR._validAlign(nil, P) == "left" and GR._validAlign("center", P) == "center" and GR._validAlign("left", P) == "left", "align: nil is left (today's)")
 TEMPLATE.loaded = true
 TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.VerticalBox_202"] = "VerticalBox"
 TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.ENEMYSLOTBOX"] = "HorizontalBox"
@@ -558,7 +564,9 @@ ok(next(GR._recs) == nil, "create: nothing registered after the refused creates"
 local h = GR.create(base({ gap = 6 }))
 ok(GR._recs.g and GR._recs.g.rows == 2 and GR._recs.g.gap == 6 and X._boxManagers[HOST .. "|" .. BOX] ~= nil, "create: registered as the box's manager")
 ok(queued[#queued] == HOST .. "|" .. BOX, "create: an insert pass queued (an open screen gets the grid on the next tick)")
-local h2 = GR.create(base({ rows = 3 }))
+ok(GR._recs.g.align == "left" and GR._recs.g.cardFrame == false, "create: align left and no frame by default (story 5)")
+local h2 = GR.create(base({ rows = 3, align = "center", frame = true }))
+ok(GR._recs.g.align == "center" and GR._recs.g.cardFrame == true, "create again with align center and frame (story 5)")
 ok(h2 == h and GR._recs.g.rows == 3 and GR._recs.g.gap == 4 and GR._recs.g.dirty == true, "create again, same id: the same handle, new rows and gap, rebuilt")
 raises(create(base({ id = "other" })), P .. ": createServer's 'ENEMYSLOTBOX' already has game grid 'g' (one per container)", "create: another id on the same container")
 G._poll = function() return nil end

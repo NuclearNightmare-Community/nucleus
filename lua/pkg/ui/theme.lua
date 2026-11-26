@@ -21,7 +21,7 @@
 --   and the component tables every module reads (window, tabs, hints, notice, marker, reorder, icons, checkbox,
 --   controls, button faces, the focus chip and band, ...), derived from the tokens above; story 2 (CAP-7): scroll,
 --   window.material, brush, choice and sound (see build()); story 3 (CAP-2, CAP-3): panel (the standard panel's
---   geometry) and textbox (the focus underline).
+--   geometry) and textbox (the focus underline); story 5 (CAP-6): gameScreen (a game screen restyled in place).
 -- Nucleus additions the game doesn't have (the focused-row band, the focus chip, the tab underline, the drag line) keep
 -- their code paths in nightmare but are alpha 0, and its keyboard and pad focus is the game's selection material.
 local M = {}
@@ -501,6 +501,18 @@ local function build(d)
     -- UI design system story 3 (CAP-3): a text box shows keyboard focus as an underline on its bottom edge and never
     -- fills: the accent, focus.underline units high, in nucleus; alpha 0 in nightmare (its focus is the game's selection).
     t.textbox = { underline = d.flat and copy(col.accent) or alpha(col.accent, 0), underlineH = d.focus.underline }
+    -- UI design system story 5 (CAP-6, CAP-8): a game screen restyled in place (ui/game/look.lua). frame: whether the
+    -- theme restyles the game's own widgets at all (nightmare keeps today's look: false, nothing below is drawn);
+    --   panel     the CONFIGURE panel's flat background (color.panel; the worn panel material comes off)
+    --   rule, ruleH  the rules under the game tab bar and above the key-hint footer (color.divider, panel.rule)
+    --   tabBar    the game tab bar's height (the tabs centred in it), as the standard panel's top bar
+    --   strip     a game row's background (the worn strip at this alpha: 0, none) and rowFocus the band of the row
+    --             holding keyboard or pad focus (solid, as Mod Manager's rows show it)
+    --   arrow, arrowHot  a game picker's arrows (MultipleSelectBox_C) idle and hovered or focused (the accent)
+    --   footerGap the space between the scrolling body's visible bottom and the footer's top
+    t.gameScreen = { frame = d.flat == true, panel = copy(col.panel), rule = copy(col.divider), ruleH = PANEL.rule,
+        tabBar = PANEL.tabBar, strip = rgba(1, 1, 1, d.stripAlpha), rowFocus = alpha(col.rowFocus, d.flat and 1 or col.rowFocus.a),
+        arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s }
     -- entry.lua scales relative to the game's own label (the menu column's button), not to a theme: see entry.lua.
     return t
 end

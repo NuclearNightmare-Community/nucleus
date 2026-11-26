@@ -1669,6 +1669,7 @@ $createServer = $started + @(
     "\[$T\] CSMATCH end "
     "\[$T\] WORLD menu2 "
     "\[$T\] OK CSOPENED 13 menu2: "
+    "\[$T\] OK CSTHEME "   # UI design system story 5: the Theme setting on Nucleus, no owner: core restyles Create World
     "\[$T\] OK CSMENU2 closed "
     # AC 4: the bad-input group (before connect, on the game thread, off it).
     "\[$T\] OK CASES game before-connect recorded=3"

@@ -140,7 +140,7 @@ local base = function(o)
     return t
 end
 raises(create(5), P .. ": expected a table", "create(5)")
-raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs)", "create: an unknown key")
+raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs, theme)", "create: an unknown key")
 raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer), got 'menu'", "create: a host that isn't a game screen")
 raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
 local nine = {}
@@ -155,6 +155,16 @@ raises(create(base({ onSelect = 5 })), P .. ": onSelect must be a function, got 
 raises(create(base({ keys = "yes" })), P .. ": keys must be a boolean or nil, got 'yes'", "create: keys not a boolean")
 raises(create(base({ onReset = 5 })), P .. ": onReset must be a function or nil, got 5", "create: onReset not a function (CGS story 23)")
 raises(create(base({ onReset = true })), P .. ": onReset must be a function or nil, got boolean", "create: onReset true (CGS story 23)")
+-- UI design system story 5: theme
+raises(create(base({ theme = "bogus" })), P .. ": theme must be one of nightmare, nucleus or nil, got 'bogus'", "create: theme not a known name")
+raises(create(base({ theme = 5 })), P .. ": theme must be one of nightmare, nucleus or nil, got 5", "create: theme a number")
+raises(create(base({ theme = true })), P .. ": theme must be one of nightmare, nucleus or nil, got boolean", "create: theme a boolean")
+do
+    local prev = ModRef.GetSharedVariable
+    ModRef.GetSharedVariable = function(_, k) if k == C.hostThemeKey(HOST) then return "nightmare OtherMod" end return nil end
+    raises(create(base({ theme = "nucleus" })), P .. ": createServer's theme is already 'nightmare', named by OtherMod", "create: another mod owns the screen with another theme")
+    ModRef.GetSharedVariable = prev
+end
 -- a container of another class (the screen class loaded: its widget tree template answers)
 TEMPLATE.loaded = true
 TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.ScrollBox_54"] = "ScrollBox"
