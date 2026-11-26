@@ -270,7 +270,9 @@ namespace core_native::objectives
             {
                 // Core story 63: slot_state now also refuses UE 5.6's Garbage flag; keep this native's own text for it.
                 int32_t flags{};
-                if (slot_flags_raw(scan.index, obj, &flags, &fault) == 1 && (flags & weakserial::k_garbage))
+                const int read_flags = slot_flags_raw(scan.index, obj, &flags, &fault);
+                if (read_flags < 0) log_fault(fn, "reading a GUObjectArray slot's flags", fault, static_cast<uint64_t>(scan.index));
+                if (read_flags == 1 && (flags & weakserial::k_garbage))
                 {
                     refuse(std::format("{}: {} is being destroyed (flagged Garbage)", fn, path));
                 }
