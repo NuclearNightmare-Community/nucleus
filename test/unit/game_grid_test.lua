@@ -585,5 +585,18 @@ raises(function() GR.remove({}) end, "nucleus.ui.game.grid.remove: not a game gr
 raises(function() GR.remove(nil) end, "nucleus.ui.game.grid.remove: expected a game grid handle, got nil", "remove(nil)")
 raises(function() GR.remove(h3, 1) end, "nucleus.ui.game.grid.remove: expected 1 argument (handle), got 2", "remove(h, 1)")
 
+-- UI design system story 5: frame = true over a first card with no frame brush: no frame, one WARN per container
+do
+    local rec = { id = "gf", host = HOST, container = BOX }
+    local brush = {}
+    local items = { { el = true, w = {} }, { name = "EnemySlot_Button_C_1", w = { Button_48 = { WidgetStyle = { Normal = brush } } } } }
+    ok(GR._cardBrushOf(rec, items) == brush, "frame: the first game child's Button_48 Normal brush")
+    local n0 = #warns
+    local bare = { { name = "EnemySlot_Button_C_1", w = {} } }
+    ok(GR._cardBrushOf(rec, bare) == nil, "frame: a first card without Button_48 gives no brush (the elements unframed)")
+    ok(#warns == n0 + 1 and warns[#warns]:find("has no card frame (Button_48's brush)", 1, true) ~= nil, "frame: one WARN naming the missing brush", warns[#warns])
+    ok(GR._cardBrushOf(rec, bare) == nil and #warns == n0 + 1, "frame: the WARN once per container")
+end
+
 print(string.format("game_grid_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
