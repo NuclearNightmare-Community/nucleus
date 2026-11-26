@@ -157,11 +157,11 @@ return function(X)
         end)
         step(phase .. ": refstress gc check", function()
             local live = 0
-            for _, h in ipairs(T.gc) do if DEREF(h) ~= nil then live = live + 1 end end
+            for _, h in ipairs(T.gc or {}) do if DEREF(h) ~= nil then live = live + 1 end end
             local held = T.gcHeld ~= nil and DEREF(T.gcHeld) ~= nil
-            case(P .. "gc", "50 unheld TextBlocks after a forced garbage collection, and the game instance", function() return #T.gc, live, held end,
+            case(P .. "gc", "50 unheld TextBlocks after a forced garbage collection, and the game instance", function() return #(T.gc or {}), live, held end,
                 E.ret("50 handles, 0 resolving, the game instance's still resolving", function(r) return r[1] == 50 and r[2] == 0 and r[3] == true end))
-            for _, h in ipairs(T.gc) do FREE(h) end
+            for _, h in ipairs(T.gc or {}) do FREE(h) end
             if T.gcHeld then FREE(T.gcHeld) end
             T.gc, T.gcHeld = nil, nil
         end)
