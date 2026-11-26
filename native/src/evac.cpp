@@ -96,28 +96,6 @@ namespace core_native::evac
 
         // ------------------------------------------------------------------ SEH guards (plain values only)
 
-        // A weak pointer for an object a StaticFindObject hit just returned: built from its own index, checked against
-        // its GUObjectArray slot. 1 = built, 0 = the slot doesn't hold obj, -1 = SEH fault.
-        int make_weak_raw(UObject* obj, int32_t* index, int32_t* serial, unsigned long* fault)
-        {
-            *fault = 0;
-            __try
-            {
-                const int32_t i = obj->GetInternalIndex();
-                if (i < 0) return 0;
-                auto* item = FUObjectArray::IndexToObject(i);
-                if (!item || item->GetUObject() != obj) return 0;
-                *index = i;
-                *serial = FUObjectArray::AllocateSerialNumber(i);
-                return 1;
-            }
-            __except (seh_filter(GetExceptionCode()))
-            {
-                *fault = GetExceptionCode();
-                return -1;
-            }
-        }
-
         unsigned long process_event_raw(UObject* obj, UFunction* function, void* parms)
         {
             __try
@@ -322,23 +300,24 @@ namespace core_native::evac
 
         auto weak_of(UObject* obj, FWeakObjectPtr* out, std::string* why) -> bool
         {
-            int32_t i{}, s{};
+            // core_shared's make_weak_for (core story 63): the slot's serial, or one the engine allocates.
             unsigned long fault{};
-            const int made = make_weak_raw(obj, &i, &s, &fault);
-            if (made < 0)
+            switch (make_weak_for(obj, out, &fault))
             {
+            case weakserial::Status::existing:
+            case weakserial::Status::allocated:
+                return true;
+            case weakserial::Status::fault:
                 log_fault(g_fn_map_evac, "making a weak pointer", fault, 0);
                 *why = "internal fault while reading a function (logged)";
                 return false;
-            }
-            if (made == 0)
-            {
+            case weakserial::Status::engine_missing:
+                *why = "internal error: no serial number for a function (the engine's path is unavailable; logged)";
+                return false;
+            default:
                 *why = "a function is not live (being unloaded?)";
                 return false;
             }
-            out->ObjectIndex = i;
-            out->ObjectSerialNumber = s;
-            return true;
         }
 
         // Fills L, or returns why not ("<path> is not loaded", "<what> <why>").

@@ -19,6 +19,8 @@
 #include <Unreal/Hooks/Hooks.hpp>
 #include <Unreal/UObject.hpp>
 
+#include "weakserial.hpp"
+
 namespace core_native
 {
     using Lua = RC::LuaMadeSimple::Lua;
@@ -76,9 +78,32 @@ namespace core_native
     void probe_object_array();
     // 1 = found, 0 = not in the array, -1 = SEH fault (fault code set). Compares pointers only: never reads *target.
     int scan_object_array(const void* target, ScanResult* out);
-    // Slot state after a successful scan: 1 = live, 0 = slot no longer holds target or is unreachable/pending kill,
-    // -1 = SEH fault.
+    // Slot state after a successful scan: 1 = live, 0 = slot no longer holds target or is Garbage/Unreachable (UE 5.6's
+    // flags, weakserial::slot_live; not UE4SS's IsPendingKill, which reads UE 5.6's RefCounted bit), -1 = SEH fault.
     int slot_state(int32_t index, const void* target, unsigned long* fault);
+
+    // ------------------------------------------------------------------ weak pointers (core story 63)
+    // Never UE4SS's own serial allocator (FUObjectArray's): it copies the engine's soft path with UE4SS's own types and
+    // over-reads UE 5.6's UTF-8 sub-path (weakserial.hpp). Every weak pointer core builds goes through make_weak.
+
+    // The slot's serial number (UE4SS's FUObjectItem accessor), under SEH. 1 = the slot holds target (serial set),
+    // 0 = it doesn't, -1 = SEH fault.
+    int slot_serial_raw(int32_t index, const void* target, int32_t* serial, unsigned long* fault);
+    // The slot's internal flags (only weakserial::k_read_mask's bits), under SEH. 1/0/-1 as slot_serial_raw.
+    int slot_flags_raw(int32_t index, const void* target, int32_t* flags, unsigned long* fault);
+    // Lets the engine allocate target's serial number: KismetSystemLibrary:Conv_ObjectToSoftObjectReference run through
+    // ProcessEvent on core's own zeroed parameter block, whose return value the engine's property then destroys. Game
+    // thread. 1 = ran, 0 = the engine path is unavailable (logged once per kind), -1 = SEH fault (fault set).
+    int engine_allocate_serial(RC::Unreal::UObject* target, unsigned long* fault);
+    // A weak pointer to the object in slot index, which the caller proved holds target (a GUObjectArray scan, or the
+    // object's own index checked against its slot). Fills *out only when weakserial::ok(result). Game thread.
+    weakserial::Status make_weak(int32_t index, const void* target, RC::Unreal::FWeakObjectPtr* out, unsigned long* fault);
+    // The same for an object pointer the caller holds and knows to be an object (a StaticFindObject hit): its
+    // InternalIndex is read under SEH and checked against its slot first (slot_changed when it doesn't match).
+    weakserial::Status make_weak_for(RC::Unreal::UObject* obj, RC::Unreal::FWeakObjectPtr* out, unsigned long* fault);
+    // The weak pointer's object, or nullptr (weakserial::resolve with UE 5.6's flags). No SEH of its own: call it inside
+    // a __try frame (weak_get does). Reads only GUObjectArray, never the object.
+    RC::Unreal::UObject* weak_resolve_raw(int32_t index, int32_t serial);
 
     // Flags of a proven-live object (bits of ObjectFlagBits), read under SEH. 1 = read, 0 = the slot no longer holds
     // target, -1 = SEH fault.
@@ -92,8 +117,10 @@ namespace core_native
     constexpr int32_t k_internal_garbage = 1 << 21;
     int object_flags(int32_t index, const void* target, uint32_t* bits, unsigned long* fault);
 
-    // FWeakObjectPtr::Get() under SEH. Reads only GUObjectArray (by the stored index), never the object. nullptr when
-    // the object is gone or its slot was reused, or on a fault (*fault set).
+    // Resolves a weak pointer under SEH with core's own index + serial + UE 5.6 flags check (weak_resolve_raw; not UE4SS's
+    // FWeakObjectPtr::Get, which treats RefCounted as pending kill and Garbage as live). Reads only GUObjectArray (by the
+    // stored index), never the object. nullptr when the object is gone, destroyed or its slot was reused, or on a fault
+    // (*fault set).
     RC::Unreal::UObject* weak_get(const RC::Unreal::FWeakObjectPtr* weak, unsigned long* fault);
 
     // One log line per fault (the first 16; then every 256th), so a fault is never silent and never floods the log.

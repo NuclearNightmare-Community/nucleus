@@ -266,7 +266,16 @@ namespace core_native::objectives
                 log_fault(fn, "reading a GUObjectArray slot", fault, static_cast<uint64_t>(scan.index));
                 throw ArgError(std::format("{}: internal fault while reading GUObjectArray (logged); nothing was changed", fn));
             }
-            if (state == 0) refuse(std::format("{}: {} is being destroyed", fn, path));
+            if (state == 0)
+            {
+                // Core story 63: slot_state now also refuses UE 5.6's Garbage flag; keep this native's own text for it.
+                int32_t flags{};
+                if (slot_flags_raw(scan.index, obj, &flags, &fault) == 1 && (flags & weakserial::k_garbage))
+                {
+                    refuse(std::format("{}: {} is being destroyed (flagged Garbage)", fn, path));
+                }
+                refuse(std::format("{}: {} is being destroyed", fn, path));
+            }
             uint32_t bits{};
             const int read = object_flags(scan.index, obj, &bits, &fault);
             if (read < 0)

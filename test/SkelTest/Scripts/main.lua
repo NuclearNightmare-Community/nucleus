@@ -2163,6 +2163,9 @@ local function buildSkeleton()
 end
 
 local function buildBadInput()
+    -- Core story 63: weak handles under stress (refstress.lua): a deep long path, 500 in one tick, a destroyed actor, a
+    -- forced GC, 300 handles across travel.
+    local RS = dofile(scriptDir .. "\\refstress.lua")({ case = case, E = E, step = step, CORE = CORE, say = say, pc = pc, GS = GS, after = after })
     preConnectCases()
     SETS.GAME.preConnect() -- core story 31
     SETS.CT.preConnect(PRE_CONNECT.input) -- core story 44
@@ -2171,12 +2174,15 @@ local function buildBadInput()
     step("menu1: widget to destroy", function() return createWidget("menu1") end)
     step("menu1: keep widget", function() S.prev, S.cur = S.cur, nil end)
     badInputCases("menu1")
+    RS.beforeTravel("menu1")
     travel("match1", MATCH_MAP, "listen")
     waitWorld("match1", "SmallMap", 150)
     checkPrevious("match1")
+    RS.afterTravel("match1")
     touchdown("match1")
     waitHud("match1", 90)
     destroyedCase("match1")
+    RS.cases("match1")
     badInputCases("match1")
     refCost("match1", 200)
     clockChecks("match1")
