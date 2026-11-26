@@ -99,6 +99,11 @@ can use a standard frame (a title outside the window, centred tabs, dividers, a 
 only the focused control highlights now (not its whole row), labels sit centred on their checkboxes and icons, and the
 Q and E key glyphs are the same size.
 
+Also for players: the Theme setting now reaches the title menu, the match HUD and the Journal too. On Nightmare or
+Nucleus every mod element there takes that look, and on Nucleus the game's own texts, the title menu's backing and its
+divider are drawn in the clean look (the game's buttons and art keep theirs). Auto keeps the game's look there. A change
+shows at the screen's next open (the HUD at the next map).
+
 ### Added
 
 - UI design system story 1 (features `ui.theme`, `ui.screen.theme`, `ui.style.theme`): themes.
@@ -259,12 +264,37 @@ Q and E key glyphs are the same size.
     (owner Auto, the owner leaving under Auto and forced, forced with no owner, a freed widget, `stopCore`), the owner's
     mode recording nothing and `C.alive`'s gate; bad-input `gg-frame-nobrush` (a first card without `Button_48`: no
     brush, one WARN).
+- UI design system story 7 (CAP-8): the Theme setting on the title menu, the HUD and the Journal. Lua only.
+  - Core's host tables for screens without an owner (`common.lua` `C.LOOK_SCREENS`, with Create World's): the title
+    menu (`MainMenu_C`: `NN_PolarStatus` and `NN_MenuContext` eyebrow, `NN_MainFooter` caption, `NN_ModeHeader`
+    windowTitle, `NN_ModeSubline` meta, the backing `NN_FieldNavigationBacking`, the rule `NN_MenuDivider`), the HUD
+    (`InventoryUI_C`: `TextBlock_3`, `TextBlock_2` value; `TextBlock_1`, `TextBlock`, `TextBlock_0` caption) and the
+    Journal (`Journal_C`, inside its `MapWidget`: `TextBlock_2`, `TextBlock_3`, `TextBlock_9`, `TextBlock_91`,
+    `TextBlock_41` tab; `TextBlock_4`, `TextBlock_86`, `TextBlock` meta). A look's keys are all optional now: `inner`
+    (a nested user widget holding the names, each kept as `<inner>/<name>`), `texts` with any type role, `panels` (flat
+    in `gameScreen.panel`), `rules` (in the divider colour); `titleMove` marks Create World's title block.
+  - Core's single applier (story 6) covers every host with a look: no owner there, so Auto changes nothing and
+    Nightmare or Nucleus (read at the screen's open) is applied without the footer fit; under nucleus the texts,
+    panels and rules above are restyled and restored like Create World's; nightmare changes none of the game's widgets.
+    The game's buttons and art are never in a table.
+  - `core.ui.debug.audit{ host }` takes `hud`, `journal` and `menu`: R1, R2 and R7 over the host table's texts and the
+    host's elements (the card and title block only where the table has a panel).
+  - Tests: `game_look_test`'s story 7 block (the tables, a texts/panels/rules look applied and restored, an inner part,
+    a missing name and a missing inner widget each one WARN, Auto applying nothing, a change held until the next open,
+    a gone Journal's record dropped, `stopCore` restoring the title menu and the Journal), `theme_test`'s HUD cases,
+    `audit_test`'s host cases; the new `themes` scenario (`thscreens.lua`: `MENUTHEME`, `MENUPIN`, `HUDTHEME`,
+    `JTHEME`, `JAUTO`, the `th-*` audits and shots).
 
 ### Changed
 
 - UI design system story 5 (CAP-8, amended 2026-11-25): the player's Theme setting applies on game screens too (it
   reached only `screen.open` windows). A game screen's hint bar draws in the screen's theme (it was always nightmare).
   Changed texts: `game.tabs.create`'s unknown-key list adds `theme`; `game.grid.create`'s adds `align` and `frame`.
+- UI design system story 7 (CAP-8): on the title menu, the HUD and the Journal the player's Theme setting (read at the
+  host's open: the HUD per map, the Journal per open, the title menu per return to it) beats an element's
+  `style.theme`; on Auto they resolve as before. Changed texts: `debug.audit`'s `host must be a game screen (...)` lists
+  `createServer, hud, journal, menu`; the setting's help says "mod windows and the game screens Nucleus styles" and
+  "Applies when a window or screen next opens"; main.lua's look-start error names the game screens.
 
 - UI design system story 4: while a window is open above a panel (another panel, or a plain dialog), the panel's
   title block is hidden, so two titles never overlap at the screen's top left; it shows again when the panel is the top

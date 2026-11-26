@@ -110,9 +110,17 @@ C.CREATESERVER_SHORT = "CreateServer_C"
 C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
 -- UI design system story 5 (CAP-6, CAP-8): the host table of a game screen restyled in place (ui/game/look.lua). Core
 -- owns which of the game's widgets a theme restyles and their roles; mods name only a theme (game.tabs.create's theme).
--- Every name is a widget of the screen's widget tree (V8.2.3, CreateServer.json; each on the workspace's
+-- Every name is a widget of the screen's widget tree (V8.2.3, the screen's cooked tree; each on the workspace's
 -- tools/diff-dumps.watch.json, whose widgetTree compare catches a rename); a name missing on an open screen is skipped
--- with one WARN, the rest is styled.
+-- with one WARN, the rest is styled. Story 7: every key is optional, so a look can be texts, panels and rules only (the
+-- title menu, the HUD, the Journal):
+--   inner       a nested user widget of the screen (its name) whose own tree holds the names below; each is kept as
+--               "<inner>/<name>", like a picker's parts
+--   texts       { widget, role }: texts drawn in the theme's type role (any th.type key)
+--   panels      Images drawn flat in gameScreen.panel (their material off)
+--   rules       Images drawn flat in the divider colour (gameScreen.rule)
+-- Create World's own keys (story 5):
+--   titleMove   true: the eyebrow and windowTitle texts placed as the standard panel's title block
 --   panel       the CONFIGURE panel (its box is the audit's card); background its worn panel Image
 --   scroll      the ScrollBox of the panel's rows; body the VerticalBox inside it (the game tab bar's container)
 --   footer      the VerticalBox at the panel's bottom (CONFIRM, the presets, the key-hint bar); save the SAVE WORLD
@@ -127,8 +135,8 @@ C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
 local function csRow(row, label, strip, control) return { row = row, label = label, strip = strip, control = control } end
 C.CREATESERVER_LOOK = {
     panel = "Overlay_0", background = "Image_264", scroll = "ScrollBox_54", body = "VerticalBox_202", footer = "VerticalBox_1",
-    save = "Create_1",
-    texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" } },
+    save = "Create_1", titleMove = true,
+    texts ={ { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" } },
     rows = {
         csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
         csRow("Overlay_29", "TextBlock_14", "Image_24", "MultipleSelectBox"), csRow("Overlay_30", "TextBlock_9", "Image_25", "MultipleSelectBox_1"),
@@ -162,6 +170,43 @@ C.WATCHED_SCREENS = {}
 for k, v in pairs(C.GAME_SCREENS) do C.WATCHED_SCREENS[k] = v end
 for k, v in pairs(C.CORE_SCREENS) do C.WATCHED_SCREENS[k] = v end
 C.HOST_NAMES = "createServer, hud, journal, menu, screen" -- the hosts an intent can name (place.lua)
+-- UI design system story 7 (CAP-8): the game screens without an owner that the player's Theme setting reaches, each
+-- with its host table (the shape above). Fonts and sizes there are the game's (V8.2.3 cooked trees). The game's own
+-- buttons (UI_Button_Master_C: they put their colours back on hover) and its art (the logo, gradients, crosshairs,
+-- progress bars, the Journal's binder, paper, rings and map, the imposter panel) are never in a table.
+--   menu     the title menu (MainMenu.json, page CanvasPanel_17)
+--   hud      the match HUD (InventoryUI.json): the ammo texts and the drop hints; texts only
+--   journal  the Journal's map page (MapWidget.json, the MapWidget inside Journal_C): its headings and meta; texts only
+--            (flat panels over a paper binder would look broken)
+C.MENU_LOOK = {
+    texts = { { "NN_PolarStatus", "eyebrow" }, { "NN_MenuContext", "eyebrow" }, { "NN_MainFooter", "caption" },
+        { "NN_ModeHeader", "windowTitle" }, { "NN_ModeSubline", "meta" } },
+    panels = { "NN_FieldNavigationBacking" },
+    rules = { "NN_MenuDivider" },
+}
+C.HUD_LOOK = {
+    texts = { { "TextBlock_3", "value" }, { "TextBlock_2", "value" }, { "TextBlock_1", "caption" }, { "TextBlock", "caption" },
+        { "TextBlock_0", "caption" } },
+}
+C.JOURNAL_LOOK = {
+    inner = "MapWidget",
+    texts = { { "TextBlock_2", "tab" }, { "TextBlock_3", "tab" }, { "TextBlock_9", "tab" }, { "TextBlock_91", "tab" },
+        { "TextBlock_41", "tab" }, { "TextBlock_4", "meta" }, { "TextBlock_86", "meta" }, { "TextBlock", "meta" } },
+}
+-- Every game screen with a host table: host -> { class, look }. Core's own state restyles each (ui/game/look.lua).
+-- The pause menu (pauseMenu) joins when core story 62 adds it to C.GAME_SCREENS (its own table then).
+C.LOOK_SCREENS = {}
+for host, spec in pairs(C.GAME_SCREENS) do
+    if spec.look then C.LOOK_SCREENS[host] = { class = spec.class, look = spec.look } end
+end
+C.LOOK_SCREENS.menu = { class = C.MENU_CLASS, look = C.MENU_LOOK }
+C.LOOK_SCREENS.hud = { class = C.HUD_CLASS, look = C.HUD_LOOK }
+C.LOOK_SCREENS.journal = { class = C.JOURNAL_CLASS, look = C.JOURNAL_LOOK }
+C.LOOK_SCREEN_NAMES = "createServer, hud, journal, menu" -- the hosts debug.audit takes
+function C.lookOf(host)
+    local s = type(host) == "string" and rawget(C.LOOK_SCREENS, host) or nil
+    return s and s.look or nil
+end
 -- Hosts with a cursor: buttons, lists and rows go there. createServer has one too (X.checkHost refuses only hud); this
 -- text is kept as it was, since it appears in error texts that stay unchanged (story 31: add-only).
 C.CURSOR_HOSTS = "journal, menu, screen"
@@ -406,7 +451,8 @@ function C.isContainer(el) return el.children ~= nil end
 -- (screen.open's theme), then the default (nightmare). UI design system story 5 (CAP-8, amended 2026-11-25: the setting
 -- applies everywhere): on a game screen (createServer) the player setting (not Auto, read when the screen opened), then
 -- the element's style.theme, then the screen's owner theme (the theme the mod that created its game tab bar named:
--- C.hostThemes), then the default. Never raises.
+-- C.hostThemes), then the default. Story 7: the same on the title menu, the HUD and the Journal (C.LOOK_SCREENS), which
+-- never have an owner: the setting as of the host's open, else style.theme, else the default. Never raises.
 local TH = require(BASE .. ".ui.theme")
 C.TH = TH
 function C.windowOfHost(host)
@@ -463,7 +509,9 @@ function C.themeNameOf(el)
     local okH, host = pcall(C.hostOf, el)
     local rec = okH and C.windowOfHost(host) or nil
     if rec and rec.forcedTheme then return rec.forcedTheme end
-    local game = okH and C.gameScreen(host)
+    -- story 7: the screens with a host table and no owner (menu, hud, journal; pauseMenu with core story 62) take the
+    -- setting as of their open too, over a pinned style.theme
+    local game = okH and (C.gameScreen(host) or C.lookOf(host) ~= nil)
     local ht = game and C.hostThemeOf(host) or nil
     if ht and ht.forced then return ht.forced end
     local e, n = el, 0

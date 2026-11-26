@@ -354,6 +354,8 @@ local function pollStep()
     end
     S.pending = decide(m, p)
     cur = m
+    -- UI design system story 7 (CAP-8): the Theme setting as of this menu's open, before its elements attach
+    if S.pending and S.pending.event == "opened" then pcall(C.refreshHostTheme, "menu") end
 end
 local function dispatchStep()
     local info, m = S.pending, cur

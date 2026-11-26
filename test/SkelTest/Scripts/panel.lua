@@ -67,7 +67,7 @@ return function(X)
             case(P .. "pn-audit-label", "debug.audit{ label = 'a b' }", f(UI.debug.audit, { host = "createServer", label = "a b" }), E.err(DA .. "label must be 1 to 40 of A-Z a-z 0-9 . _ -, got 'a b'"))
             case(P .. "pn-audit-label-long", "debug.audit{ label = 41 }", f(UI.debug.audit, { host = "createServer", label = ("l"):rep(41) }), E.err(DA .. "label must be 1 to 40"))
             case(P .. "pn-audit-forged", "debug.audit{ screen = {} }", f(UI.debug.audit, { screen = {}, label = "x" }), E.err(DA .. "screen must be a window handle"))
-            case(P .. "pn-audit-host", "debug.audit{ host = 'menu' }", f(UI.debug.audit, { host = "menu", label = "x" }), E.err(DA .. "host must be a game screen (createServer), got 'menu'"))
+            case(P .. "pn-audit-host", "debug.audit{ host = 'screen' } [story 7: a host without a host table]", f(UI.debug.audit, { host = "screen", label = "x" }), E.err(DA .. "host must be a game screen (createServer, hud, journal, menu), got 'screen'"))
             case(P .. "pn-audit-hostclosed", "debug.audit{ host = 'createServer' } (not open)", f(UI.debug.audit, { host = "createServer", label = "x" }),
                 E.err(DA .. "the createServer screen is not open"))
             -- a malformed request (here: this state reads it at once) is ignored with one WARN per state; a 200-byte one too

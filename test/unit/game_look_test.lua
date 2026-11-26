@@ -136,7 +136,12 @@ ok(C.themeNameOfHost(HOST) == "nightmare", "setting Nightmare: the host's pieces
 setting("nucleus") owner(nil) fresh()
 ok(C.themeNameOf(el()) == "nucleus" and C.themeNameOf(el({ theme = "nightmare" })) == "nucleus", "setting Nucleus, no owner: every element nucleus, pinned too")
 ok(C.themeNameOfHost(HOST) == "nucleus", "setting Nucleus, no owner: the host's pieces nucleus")
-ok(C.themeNameOf(el({}, "menu")) == "nightmare", "the setting reaches game screens only through this path (the menu host is unchanged)")
+-- story 7: the title menu, the HUD and the Journal take the setting as of their open too, over a pin (no owner there)
+for _, h in ipairs({ "menu", "hud", "journal" }) do
+    ok(C.themeNameOf(el({}, h)) == "nucleus" and C.themeNameOf(el({ theme = "nightmare" }, h)) == "nucleus",
+        "story 7: setting Nucleus on " .. h .. ": every element nucleus, pinned nightmare included")
+end
+ok(C.themeNameOf(el({}, "screen#w1")) == "nightmare", "story 7: a window host is not a screen with a host table (its own rules)")
 -- read at the open: a later change waits for the next open (refreshHostTheme)
 setting("nightmare")
 ok(C.themeNameOf(el()) == "nucleus", "a setting change applies at the next open, not before")
@@ -558,6 +563,207 @@ do
     GL._core.stopped = false
     GL._core.screens = prevScreens
     setting("auto") owner(nil)
+end
+
+-- ---------------------------------------------------------------- story 7: the title menu, the HUD and the Journal
+do
+    -- the host tables: every name a plain widget name, every text role a theme role, the classes, no game button
+    for _, h in ipairs({ "menu", "hud", "journal" }) do
+        local spec = C.LOOK_SCREENS[h]
+        ok(spec and spec.look and type(spec.class) == "string", "story 7: " .. h .. " has a host table and a class")
+        local bad = nil
+        for _, t in ipairs(spec.look.texts or {}) do
+            if not (type(t[1]) == "string" and t[1]:match("^[A-Za-z_][A-Za-z0-9_]*$")) then bad = "name " .. tostring(t[1]) end
+            if not (TH.themes.nucleus.type[t[2]] and TH.themes.nightmare.type[t[2]]) then bad = "role " .. tostring(t[2]) end
+            if t[1]:find("Button", 1, true) then bad = "a button " .. t[1] end
+        end
+        ok(bad == nil, "story 7: " .. h .. "'s texts are names with theme roles, no button", bad)
+        ok(spec.look.rows == nil and spec.look.picker == nil and spec.look.titleMove == nil and spec.look.scroll == nil,
+            "story 7: " .. h .. " has no rows, picker, title move or scroll (texts, panels and rules only)")
+    end
+    ok(C.LOOK_SCREENS.createServer.look == C.CREATESERVER_LOOK and C.CREATESERVER_LOOK.titleMove == true, "story 7: Create World's table is the same, with titleMove")
+    ok(C.LOOK_SCREENS.menu.class == C.MENU_CLASS and C.LOOK_SCREENS.hud.class == C.HUD_CLASS and C.LOOK_SCREENS.journal.class == C.JOURNAL_CLASS,
+        "story 7: the classes")
+    ok(C.JOURNAL_LOOK.inner == "MapWidget" and #C.HUD_LOOK.texts == 5 and #C.MENU_LOOK.texts == 5 and C.MENU_LOOK.panels[1] == "NN_FieldNavigationBacking"
+        and C.MENU_LOOK.rules[1] == "NN_MenuDivider", "story 7: D1-D3 as planned")
+    ok(C.LOOK_SCREENS.pauseMenu == nil or C.GAME_SCREENS.pauseMenu ~= nil, "story 7: no pause-menu table without core story 62's host")
+    local sn = GL._screenNames(C.JOURNAL_LOOK)
+    local k = 0
+    for _ in pairs(sn) do k = k + 1 end
+    ok(sn.MapWidget and k == 1, "story 7: an inner look walks the screen for its inner widget only")
+
+    -- a fake title menu: texts, a worn backing (its material), a divider (no material), a game button left alone
+    local NT7, MENU = TH.themes.nucleus, "menu"
+    local function menuScreen(path)
+        local divider = IMG("NN_MenuDivider", 0.3)
+        divider.res, divider.origRes, divider.Brush.ResourceObject = nil, nil, nil
+        local btn = BTN("UI_Button_Master")
+        local page = W("CanvasPanel_17", "CanvasPanel", { TB("NN_PolarStatus", "SemiBold", 18, 0.5), TB("NN_MenuContext", "SemiBold", 18, 0.5),
+            TB("NN_MainFooter", "SemiBold", 16, 0.4), TB("NN_ModeHeader", "SemiBold", 16, 0.9), TB("NN_ModeSubline", "SemiBold", 16, 0.6),
+            IMG("NN_FieldNavigationBacking", 0.9), divider, btn })
+        local root = W("WidgetSwitcher_1", "WidgetSwitcher", { page })
+        local s = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "MainMenu_C " .. path end }
+        local by = {}
+        local function index(w) by[w.name] = w for _, c in ipairs(w.kids) do index(c) end end
+        index(root)
+        return s, by
+    end
+    GL._reset()
+    local sm, wm = menuScreen("/Engine/Transient.MainMenu_C_1")
+    warns = {}
+    local rm = GL.sync(MENU, sm, "nucleus", true)
+    ok(rm and rm.frame == true and rm.fit == false, "story 7 menu: a frame record, no fit")
+    ok(fontName(wm.NN_MenuContext) == "AlumniSans-" .. NT7.type.eyebrow.font .. "_Font" and wm.NN_MenuContext.Font.Size == NT7.type.eyebrow.size
+        and math.abs(wm.NN_MenuContext.ColorAndOpacity.SpecifiedColor.R - NT7.type.eyebrow.color.r) < 1e-6, "story 7 menu: NN_MenuContext in nucleus's eyebrow (MENUTHEME)")
+    ok(wm.NN_ModeHeader.Font.Size == NT7.type.windowTitle.size and wm.NN_MainFooter.Font.Size == NT7.type.caption.size and wm.NN_ModeSubline.Font.Size == NT7.type.meta.size,
+        "story 7 menu: the title, caption and meta roles")
+    ok(wm.NN_FieldNavigationBacking.res == nil and math.abs(wm.NN_FieldNavigationBacking.ColorAndOpacity.R - NT7.gameScreen.panel.r) < 1e-6,
+        "story 7 menu: the backing flat in the panel colour, no brush resource")
+    ok(math.abs(wm.NN_MenuDivider.ColorAndOpacity.R - NT7.gameScreen.rule.r) < 1e-6 and math.abs(wm.NN_MenuDivider.ColorAndOpacity.A - NT7.gameScreen.rule.a) < 1e-6,
+        "story 7 menu: the divider in the divider colour")
+    ok(wm.UI_Button_Master.BackgroundColor.R == 1, "story 7 menu: the game's button untouched")
+    ok(wm.NN_PolarStatus.Slot.Position.Y == 42, "story 7 menu: no title move")
+    ok(#warns == 0, "story 7 menu: no WARN", table.concat(warns, " | "))
+    local nm = #rm.saved
+    ok(GL.restore(MENU, sm) == nm and fontName(wm.NN_MenuContext) == "AlumniSans-SemiBold_Font" and wm.NN_MenuContext.Font.Size == 18
+        and wm.NN_MenuContext.ColorAndOpacity.SpecifiedColor.R == 0.5, "story 7 menu: restored (the eyebrow's font, size and colour)")
+    ok(wm.NN_FieldNavigationBacking.res == wm.NN_FieldNavigationBacking.origRes and wm.NN_FieldNavigationBacking.ColorAndOpacity.A == 0.9,
+        "story 7 menu: the backing's own material and colour back")
+    ok(wm.NN_MenuDivider.res == nil and wm.NN_MenuDivider.ColorAndOpacity.A == 0.3, "story 7 menu: the divider's colour back, still no material")
+    ok(#warns == 0 and GL._R[MENU] == nil, "story 7 menu: the restore warned nothing, the record went", table.concat(warns, " | "))
+    -- nightmare: nothing changes on the game's widgets
+    local sm2, wm2 = menuScreen("/Engine/Transient.MainMenu_C_2")
+    GL.sync(MENU, sm2, "nightmare", true)
+    ok(fontName(wm2.NN_MenuContext) == "AlumniSans-SemiBold_Font" and wm2.NN_FieldNavigationBacking.res == wm2.NN_FieldNavigationBacking.origRes
+        and #GL._R[MENU].saved == 0, "story 7 menu: nightmare changes no game widget")
+    GL._reset()
+
+    -- a fake Journal: the texts inside its MapWidget (inner), kept as MapWidget/<name>
+    local JOURNAL = "journal"
+    local function journalScreen(path, drop)
+        local kids = {}
+        for _, t in ipairs(C.JOURNAL_LOOK.texts) do
+            if t[1] ~= drop then kids[#kids + 1] = TB(t[1], "SemiBold", 19, 0.1) end
+        end
+        kids[#kids + 1] = IMG("Image_paper", 1)
+        local mroot = W("CanvasPanel_0", "CanvasPanel", kids)
+        local mw = W("MapWidget", "MapWidget_C", {}, { WidgetTree = { RootWidget = mroot } })
+        local root = W("CanvasPanel_9", "CanvasPanel", { W("WidgetSwitcher_0", "WidgetSwitcher", { mw }) })
+        local s = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "Journal_C " .. path end }
+        local by = {}
+        local function index(w) by[w.name] = w for _, c in ipairs(w.kids) do index(c) end end
+        index(root) index(mroot)
+        return s, by
+    end
+    local sj, wj = journalScreen("/Engine/Transient.Journal_C_1")
+    warns = {}
+    local rj = GL.sync(JOURNAL, sj, "nucleus", true)
+    ok(wj.TextBlock_2.Font.Size == NT7.type.tab.size and fontName(wj.TextBlock_2) == "AlumniSans-" .. NT7.type.tab.font .. "_Font"
+        and wj.TextBlock_86.Font.Size == NT7.type.meta.size, "story 7 journal: the inner MapWidget's texts in tab and meta (JTHEME)")
+    ok(rj.refs["MapWidget/TextBlock_2"] ~= nil and rj.refs.TextBlock_2 == nil, "story 7 journal: an inner part kept as MapWidget/<name>")
+    ok(wj.Image_paper.ColorAndOpacity.A == 1 and wj.Image_paper.res == wj.Image_paper.origRes and #warns == 0, "story 7 journal: the paper untouched, no WARN")
+    local sav = 0
+    for _, op in ipairs(rj.saved) do if op.key:find("^MapWidget/") then sav = sav + 1 end end
+    ok(sav == #C.JOURNAL_LOOK.texts and #rj.saved == sav, "story 7 journal: every text recorded under its inner key")
+    GL.restore(JOURNAL, sj)
+    ok(wj.TextBlock_2.Font.Size == 19 and fontName(wj.TextBlock_2) == "AlumniSans-SemiBold_Font" and wj.TextBlock_86.ColorAndOpacity.SpecifiedColor.R == 0.1,
+        "story 7 journal: restored (JAUTO's SemiBold 19)")
+    -- a missing inner name: one WARN, the rest styled
+    GL._reset()
+    local sj2, wj2 = journalScreen("/Engine/Transient.Journal_C_2", "TextBlock_9")
+    warns = {}
+    GL.sync(JOURNAL, sj2, "nucleus", true)
+    GL.sync(JOURNAL, sj2, "nucleus", true)
+    local nw = 0
+    for _, m in ipairs(warns) do if m:find("game look journal: 'MapWidget/TextBlock_9' is not on the open screen", 1, true) then nw = nw + 1 end end
+    ok(nw == 1 and #warns == 1 and wj2.TextBlock_2.Font.Size == NT7.type.tab.size, "story 7 journal: a missing name, one WARN, the rest styled", table.concat(warns, " | "))
+    -- the inner widget itself missing: one WARN for it
+    GL._reset()
+    local sj3, wj3 = journalScreen("/Engine/Transient.Journal_C_3")
+    wj3.MapWidget.name = "MapWidget_Renamed"
+    warns = {}
+    GL.sync(JOURNAL, sj3, "nucleus", true)
+    nw = 0
+    for _, m in ipairs(warns) do if m:find("game look journal: 'MapWidget' is not on the open screen", 1, true) then nw = nw + 1 end end
+    ok(nw == 1 and #warns == 1 and wj3.TextBlock_2.Font.Size == 19, "story 7 journal: the inner widget missing, one WARN, nothing styled", table.concat(warns, " | "))
+    -- the audit's texts (no card, no title block)
+    GL._reset()
+    local sj4 = journalScreen("/Engine/Transient.Journal_C_4")
+    GL.sync(JOURNAL, sj4, "nucleus", true)
+    local list, titles, panel = GL.auditTexts(JOURNAL, sj4, function() return true end)
+    ok(list and #list == #C.JOURNAL_LOOK.texts and #titles == 0 and panel == nil and list[1].id == "MapWidget/TextBlock_2",
+        "story 7 journal: the audit's texts, no title block, no card")
+    GL._reset()
+
+    -- core's tick over several hosts: Auto nothing, forced applied, a change held until the next open, a gone screen's
+    -- record dropped, stopCore restoring every host
+    local prevScreens = GL._core.screens
+    GL._core.stopped = false
+    local smA, wmA = menuScreen("/Engine/Transient.MainMenu_C_10")
+    local sjA, wjA = journalScreen("/Engine/Transient.Journal_C_10")
+    local alive = { m = true, j = true }
+    smA.IsInViewport = function() return alive.m end
+    sjA.IsInViewport = function() return alive.j end
+    local PM, PJ = C.pathOf(smA), C.pathOf(sjA)
+    local stM = { paths = { PM }, refs = { [PM] = smA }, path = nil, forced = nil }
+    local stJ = { paths = { PJ }, refs = { [PJ] = sjA }, path = nil, forced = nil }
+    GL._core.screens = { menu = stM, journal = stJ }
+    C.hostThemes = {} C.ownTheme = {}
+    setting("auto") shared[C.hostThemeKey("menu")] = nil shared[C.hostThemeKey("journal")] = nil
+    for _ = 1, 3 do GL._coreTick() end
+    ok(GL._R.menu == nil and GL._R.journal == nil and fontName(wmA.NN_MenuContext) == "AlumniSans-SemiBold_Font" and wjA.TextBlock_2.Font.Size == 19,
+        "story 7 core tick, Auto: nothing recorded on the menu or the Journal (the game's look)")
+    -- forced Nucleus at the next open (the Journal closed and opened again: a new Journal_C each open)
+    setting("nucleus")
+    GL._coreTick()
+    ok(GL._R.menu == nil and GL._R.journal == nil, "story 7 core tick: a change while open waits for the next open")
+    alive.j = false
+    GL._coreTick()
+    local sjB, wjB = journalScreen("/Engine/Transient.Journal_C_11")
+    sjB.IsInViewport = function() return true end
+    local PJB = C.pathOf(sjB)
+    stJ.paths[#stJ.paths + 1] = PJB
+    stJ.refs[PJB] = sjB
+    GL._coreTick()
+    ok(GL._R.journal ~= nil and GL._R.journal.path == PJB and wjB.TextBlock_2.Font.Size == NT7.type.tab.size and GL._R.menu == nil,
+        "story 7 core tick: the next Journal open takes Nucleus; the menu (still the same open) keeps the game's look")
+    -- a setting change with the Journal open: held until its next open
+    setting("auto")
+    GL._coreTick()
+    ok(wjB.TextBlock_2.Font.Size == NT7.type.tab.size and GL.styled(JOURNAL, sjB) == "nucleus", "story 7 core tick: Auto while the Journal is open: that open keeps nucleus")
+    -- the Journal closes and is destroyed: its record dropped, nothing set on the gone widgets
+    sjB.IsInViewport = function() return false end
+    sjB.ok = false
+    for _, w in pairs(wjB) do w.ok = false end
+    local before = wjB.TextBlock_2.Font.Size
+    GL._coreTick()
+    ok(GL._R.journal == nil and wjB.TextBlock_2.Font.Size == before, "story 7 core tick: a gone Journal's record dropped, nothing set on its widgets")
+    -- the menu reopened (a return to the title) with Nucleus; then core unloads with it and a Journal styled
+    setting("nucleus")
+    alive.m = false
+    GL._coreTick()
+    local smB, wmB = menuScreen("/Engine/Transient.MainMenu_C_11")
+    smB.IsInViewport = function() return true end
+    local PMB = C.pathOf(smB)
+    stM.paths[#stM.paths + 1] = PMB
+    stM.refs[PMB] = smB
+    local sjC, wjC = journalScreen("/Engine/Transient.Journal_C_12")
+    sjC.IsInViewport = function() return true end
+    local PJC = C.pathOf(sjC)
+    stJ.paths[#stJ.paths + 1] = PJC
+    stJ.refs[PJC] = sjC
+    GL._coreTick()
+    ok(GL.styled(MENU, smB) == "nucleus" and GL.styled(JOURNAL, sjC) == "nucleus" and wmB.NN_FieldNavigationBacking.res == nil,
+        "story 7 core tick: the next menu and Journal opens styled")
+    CancelDelayedAction = function() end
+    local back = GL.stopCore()
+    ok(back > 0 and GL._R.menu == nil and GL._R.journal == nil and fontName(wmB.NN_MenuContext) == "AlumniSans-SemiBold_Font"
+        and wmB.NN_FieldNavigationBacking.res == wmB.NN_FieldNavigationBacking.origRes and wjC.TextBlock_2.Font.Size == 19,
+        "story 7 stopCore: every styled screen restored (the title menu and the Journal)", back)
+    GL._core.stopped = false
+    GL._core.screens = prevScreens
+    setting("auto")
+    C.hostThemes = {}
 end
 
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))

@@ -161,5 +161,21 @@ local warns = 0
 for _, l in ipairs(logs) do if l:find("^WARN") then warns = warns + 1 end end
 ok(warns == 1 and D._auditSeen.windows == "2", "poll: a malformed value is ignored with one WARN per state", warns)
 
+-- UI design system story 7: debug.audit takes every screen with a host table (the title menu, the HUD, the Journal),
+-- and the title menu's nucleus roles pass R2 (its meta under its windowTitle, no card or title block there)
+do
+    C.bound = true
+    local r1, e1 = pcall(D.audit, { host = "screen", label = "x" })
+    ok(not r1 and tostring(e1):find("nucleus.ui.debug.audit: host must be a game screen (createServer, hud, journal, menu), got 'screen'", 1, true),
+        "story 7: audit refuses a host without a host table, naming the four", e1)
+    for _, h in ipairs({ "menu", "hud", "journal" }) do
+        local r2, e2 = pcall(D.audit, { host = h, label = "x" })
+        ok(not r2 and tostring(e2):find("nucleus.ui.debug.audit: the " .. h .. " screen is not open", 1, true), "story 7: audit takes " .. h .. " (not open here)", e2)
+    end
+    local items = { text("#h", "windowTitle", nil), text("#m", "meta", nil) }
+    ok(rules(D._auditRules(items, { windowTitle = items[1] })) == "", "story 7: the menu's meta under its windowTitle passes R2 (nucleus)")
+    C.bound = false
+end
+
 print(string.format("audit_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
