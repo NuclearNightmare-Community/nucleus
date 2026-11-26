@@ -36,7 +36,7 @@
 --
 -- Core story 58 (feature ui.hints.steamglyphs): while the gamepad is current and focus.lua knows the pad's family (a pad
 -- Steam Input manages), each glyph is Steam's own for that pad: <Core>_PadGlyph(key) (lbrb: lb and rb) answers a copy of
--- Steam's PNG (medium, theme.hints.steamStyle "light") that the native checked and staged; filetex.lua imports it (the
+-- Steam's PNG (medium, light: fixed in the native; theme.hints.steamStyle only records it) that the native checked and staged; filetex.lua imports it (the
 -- internal source kind "pad": never inside a hook, the UI tick does it) and shares it between bars. Any key Steam
 -- can't give (no pad, Steam Input unavailable, a path or file problem, an import failure) shows Kenney's glyph; the
 -- native logs each cause once. The native is called outside hooks only, once per key per family (the answers are kept

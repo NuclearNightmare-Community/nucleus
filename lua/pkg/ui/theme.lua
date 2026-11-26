@@ -434,7 +434,8 @@ local function build(d)
         ink = copy(ty.keyHint.color), none = rgba(0, 0, 0, 0),
         hover = d.flat and alpha(col.accent, 0.35) or rgba(1, 1, 1, 0.10),
         pressed = d.flat and alpha(col.accent, 0.6) or rgba(1, 1, 1, 0.18), itemPad = 2,
-        -- core story 58: the style of Steam's glyph PNGs (the natives ask for light, medium; the only style core uses)
+        -- core story 58: records the style of Steam's glyph PNGs that the native uses (light, medium; hard-coded there). Not
+        -- read by anything: changing it has no effect
         steamStyle = "light",
     }
     -- Core story 59: the notice bar (fixed 40 high, a 24-unit icon: story 59's sizing rules stay). Per level the

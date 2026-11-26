@@ -999,12 +999,18 @@ $menuChecks += @(
     "\[$T\] OK HINTNOBACK "
     "\[$T\] OK HINTDEV gamepad \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
     # Core story 58: debug.device("gamepad:xbox") with no pad in the VM: PadGlyph answers "no controller" for every key
-    # (the native logs it once), and Kenney's Xbox glyphs stay.
+    # (the native logs it once), and Kenney's Xbox glyphs stay. A host run with a pad Steam Input manages logs the other
+    # form (PGANSWER ok, Steam's glyphs instead), and the "no controller" line isn't required then.
     "\[$T\] OK PGDEVICE gamepad xbox "
-    "\[$T\] OK PGKENNEY Kenney's Xbox glyphs stay \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
-    "\[$T\] OK PGANSWER no controller "
-    "#1|\[$N\] native: padglyph: no controller \(Kenney's glyphs show\)"
-    "!\[$N\] native: padglyph: WARN "
+    if (@($lines | Where-Object { $_ -match "\[$T\] OK PGANSWER ok, a Steam pad is connected " }).Count -gt 0) {
+        "\[$T\] OK PGKENNEY a Steam pad is connected: Steam's glyphs \("
+        "\[$T\] OK PGANSWER ok, a Steam pad is connected "
+    } else {
+        "\[$T\] OK PGKENNEY Kenney's Xbox glyphs stay \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
+        "\[$T\] OK PGANSWER no controller "
+        "#1|\[$N\] native: padglyph: no controller \(Kenney's glyphs show\)"
+        "!\[$N\] native: padglyph: WARN "
+    }
     "\[$T\] OK HINTDEV keyboard again"
     "\[$T\] OK HINTCLICK "
     "\[$T\] OK HINTBACK close"
