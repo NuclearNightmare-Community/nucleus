@@ -409,6 +409,24 @@ return function(X)
             check(names == "T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b", "HINTDEV gamepad (%s)", names)
         end)
         shot("pc-hints-pad")
+        -- Core story 58: a pad family (the override, as CommonInput's gamepad report: the VM has no pad). The hints ask
+        -- <Core>_PadGlyph on the next tick; with no controller every key answers so and Kenney's Xbox glyphs stay.
+        step("pieces: hints steam", function()
+            UI().debug.device("gamepad:xbox")
+            return msAfter(0.6), 2
+        end)
+        step("pieces: hints steam check", function()
+            local names = glyphNames("pct")
+            local d, fam = UI().device()
+            local ans, af = mod("hints")._padAnswers()
+            local keys = {}
+            for _, k in ipairs({ "a", "x", "lb", "rb", "b" }) do keys[#keys + 1] = k .. "=" .. tostring(ans[k]) end
+            check(d == "gamepad" and fam == "xbox" and af == "xbox", "PGDEVICE gamepad xbox (device %s, %s; answers for %s)", tostring(d), tostring(fam), tostring(af))
+            check(names == "T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b", "PGKENNEY Kenney's Xbox glyphs stay (%s)", names)
+            local same = ans.a ~= nil
+            for _, k in ipairs({ "x", "lb", "rb", "b" }) do same = same and ans[k] == ans.a end
+            check(same and ans.a ~= "ok", "PGANSWER %s (%s)", tostring(ans.a), table.concat(keys, " "))
+        end)
         step("pieces: device back", function()
             local d = UI().debug.device(nil)
             check(glyphNames("pct"):find("T_keyboard_enter", 1, true) ~= nil, "HINTDEV keyboard again after debug.device(nil) (device %s)", tostring(d))

@@ -128,6 +128,34 @@ namespace core_image
         return true;
     }
 
+    bool valid_abs_png(std::string_view p, std::wstring* wide)
+    {
+        if (p.size() < 8 || p.size() > k_max_abs) return false; // "C:\a.png" at least
+        const char d = p[0];
+        if (!((d >= 'A' && d <= 'Z') || (d >= 'a' && d <= 'z')) || p[1] != ':' || (p[2] != '\\' && p[2] != '/')) return false;
+        std::string norm{p};
+        for (size_t i = 0; i < norm.size(); ++i)
+        {
+            const unsigned char c = static_cast<unsigned char>(norm[i]);
+            if (c < 0x20 || c == 0x7F) return false;
+            if (c == '?' || c == '*' || c == '"' || c == '<' || c == '>' || c == '|') return false;
+            if (c == ':' && i != 1) return false;
+            if (c == '/') norm[i] = '\\';
+        }
+        size_t start = 3;
+        while (true)
+        {
+            const size_t i = norm.find('\\', start);
+            const std::string_view seg = std::string_view{norm}.substr(start, (i == std::string::npos ? norm.size() : i) - start);
+            if (seg.empty() || seg == "." || seg == "..") return false;
+            if (i == std::string::npos) break;
+            start = i + 1;
+        }
+        if (!eq_nocase(std::string_view{norm}.substr(norm.size() - 4), ".png")) return false;
+        if (wide) *wide = widen(norm);
+        return true;
+    }
+
     void Stager::empty_once()
     {
         if (m_emptied) return;
@@ -196,8 +224,18 @@ namespace core_image
     {
         try
         {
-            std::wstring rel;
-            if (req.cache)
+            std::wstring rel, abs;
+            if (req.absolute)
+            {
+                // Core story 58: an absolute path, lexically under root first (its final path is checked below).
+                if (!valid_abs_png(req.name, &abs)) return failed("not an absolute .png path");
+                std::wstring r = req.root;
+                for (auto& c : r)
+                    if (c == L'/') c = L'\\';
+                while (!r.empty() && r.back() == L'\\') r.pop_back();
+                if (!under(abs, r)) return failed("outside its folder");
+            }
+            else if (req.cache)
             {
                 if (!valid_cache_name(req.name)) return failed("not a cache name (64 hex digits)");
                 std::string lower_name = req.name;
@@ -219,7 +257,7 @@ namespace core_image
             if (root_final.empty()) return failed("its folder could not be resolved (" + code(GetLastError()) + ")");
 
             Handle f;
-            f.h = CreateFileW(long_path(req.root + L"\\" + rel).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+            f.h = CreateFileW(long_path(req.absolute ? abs : req.root + L"\\" + rel).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                               FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
             if (f.h == INVALID_HANDLE_VALUE)
             {

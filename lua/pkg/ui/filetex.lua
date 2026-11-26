@@ -123,6 +123,23 @@ function FT.acquire(el, src, id)
     if not e.ok then warn(e, id or el.id or "?") end
 end
 
+-- Core story 58: el's use of a copy the native already checked and staged (<Core>_PadGlyph: Steam's glyph PNG in
+-- ue4ss/<Core>Data/images), the internal source kind "pad". No check here: the entry is ok from the start, shared by every
+-- element on the same staged path; the import, the deferral inside hooks and the release are the file sources' own.
+-- Never raises.
+function FT.acquirePad(el, staged, w, h)
+    local key = "pad|" .. tostring(staged)
+    if el.fileKey == key then return end
+    FT.release(el)
+    local e = entries[key]
+    if not e then
+        e = { key = key, users = 0, what = "pad glyph", shownPath = shown(staged), ok = true, staged = staged, w = w, h = h }
+        entries[key] = e
+    end
+    e.users = e.users + 1
+    el.fileKey = key
+end
+
 -- Drops el's use; at zero users the texture's handle is freed and the entry dropped. Never raises.
 function FT.release(el)
     local key = el.fileKey

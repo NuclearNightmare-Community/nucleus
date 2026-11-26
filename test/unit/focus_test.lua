@@ -3661,6 +3661,152 @@ do
     F.ciSub.type = 0
     T.key(tw, D.down, INV_ACT)
     ok(SC.device() == "keyboard" and glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape", "55 device: input type 0, a navigation key: keyboard glyphs again", glyphs())
+
+    -- Core story 58: Steam's glyphs for the connected pad. Fakes: <Core>_PadFamily (T.pg.family, or nil + T.pg.why),
+    -- <Core>_PadGlyph (a staged path per family and key, or nil + T.pg.fail[key]) and the engine's import (a texture
+    -- named steam_<family>_<key>; T.pg.noImport[key]: nil).
+    do
+        local FT = require("nucleus.ui.filetex")
+        T.pg = { family = "xbox", why = "no controller", fail = {}, noImport = {}, fam = 0, glyph = 0, keys = {} }
+        _G.Nucleus_PadFamily = function()
+            T.pg.fam = T.pg.fam + 1
+            if T.pg.family then return T.pg.family end
+            return nil, T.pg.why
+        end
+        _G.Nucleus_PadGlyph = function(key)
+            T.pg.glyph = T.pg.glyph + 1
+            T.pg.keys[#T.pg.keys + 1] = key
+            if C.inDispatch > 0 then error("PadGlyph inside a hook") end
+            if T.pg.fail[key] then return nil, T.pg.fail[key] end
+            local f = T.pg.glyphFamily or T.pg.family or "xbox"
+            return true, "C:\\ue4ss\\NucleusData\\images\\" .. f .. "_" .. key .. ".png", 128, 128, f
+        end
+        local imports = 0
+        obj({ ImportFileAsTexture2D = function(_, world, path)
+            imports = imports + 1
+            local f, k = path:match("\\(%w+)_(%w+)%.png$")
+            if T.pg.noImport[k] then return nil end
+            return obj({ __asset = "steam", glyph = "steam_" .. f .. "_" .. k }, "/Engine/Transient.Steam_" .. f .. "_" .. k .. "_" .. imports)
+        end }, "/Script/Engine.Default__KismetRenderingLibrary")
+        local function pads() local n = 0 for _, e in ipairs(FT.list()) do if e.key:find("^pad|") then n = n + 1 end end return n end
+        local function fresh() FO._resetFamily() HI._padReset() end
+
+        -- the override "gamepad:<family>": both values; Steam's glyphs for every hint (lbrb: lb and rb), BACK's b too
+        fresh()
+        local d, fm = SC.debugDevice("gamepad:xbox")
+        ok(d == "gamepad" and fm == "xbox", "58 debug.device('gamepad:xbox') returns gamepad, xbox", tostring(d) .. "/" .. tostring(fm))
+        local d2, f2 = SC.device()
+        ok(d2 == "gamepad" and f2 == "xbox", "58 device(): 'gamepad', 'xbox' (the family is the second value)", tostring(f2))
+        ok(glyphs() == "steam_xbox_a,steam_xbox_lb,steam_xbox_rb,steam_xbox_b", "58 HINTSTEAM: Steam's glyphs at once (outside a hook)", glyphs())
+        ok(T.pg.fam == 0, "58 the override names the family: PadFamily isn't asked", T.pg.fam)
+        ok(table.concat(T.pg.keys, ",") == "a,lb,rb,b", "58 PadGlyph asked once per key (lbrb: lb and rb)", table.concat(T.pg.keys, ","))
+        local shown, dev = HI._shown("h55")
+        ok(dev == "gamepad" and shown[1] == "steam:xbox:a", "58 _shown names Steam's glyph", shown[1])
+        ok(pads() == 4, "58 one pad texture entry per staged path", pads())
+        -- the same family again: no new native call
+        local g0 = T.pg.glyph
+        tick()
+        ok(T.pg.glyph == g0 and glyphs() == "steam_xbox_a,steam_xbox_lb,steam_xbox_rb,steam_xbox_b", "58 a tick with the same family asks nothing", T.pg.glyph - g0)
+        -- a path problem for one key: Kenney's glyph for that key only
+        T.pg.glyphFamily = "playstation" -- what Steam's paths would name for the overridden family
+        T.pg.fail.rb = "outside its folder"
+        SC.debugDevice("gamepad:playstation")
+        ok(glyphs() == "steam_playstation_a,steam_playstation_lb,xbox_rb,steam_playstation_b", "58 bad path: Kenney for that key, Steam for the others", glyphs())
+        T.pg.fail.rb = nil
+        -- an import the engine can't decode: Kenney for that key
+        T.pg.glyphFamily = "switch"
+        T.pg.noImport.a = true
+        SC.debugDevice("gamepad:switch")
+        ok(glyphs() == "xbox_button_a,steam_switch_lb,steam_switch_rb,steam_switch_b", "58 import failure: Kenney for that key", glyphs())
+        T.pg.noImport.a = nil
+        -- Steam unavailable for every key: Kenney's Xbox glyphs
+        for _, k in ipairs({ "a", "b", "lb", "rb" }) do T.pg.fail[k] = "steam input unavailable: Init returned false" end
+        SC.debugDevice("gamepad:generic")
+        ok(glyphs() == "xbox_button_a,xbox_lb,xbox_rb,xbox_button_b", "58 no Steam API: Kenney's Xbox glyphs", glyphs())
+        T.pg.fail = {}
+        T.pg.glyphFamily = nil
+        -- plain "gamepad": no family, Kenney; keyboard: Kenney keyboard and every pad texture released
+        SC.debugDevice("gamepad:xbox")
+        SC.debugDevice("gamepad")
+        local d3, f3 = SC.device()
+        ok(d3 == "gamepad" and f3 == nil and glyphs() == "xbox_button_a,xbox_lb,xbox_rb,xbox_button_b", "58 debug.device('gamepad'): no family, Kenney's Xbox glyphs", glyphs())
+        ok(pads() == 0, "58 Kenney again: the pad textures are released", pads())
+        SC.debugDevice("gamepad:xbox")
+        SC.debugDevice("keyboard")
+        ok(glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape" and select(2, SC.device()) == nil and pads() == 0,
+            "58 keyboard: Kenney keyboard glyphs, no family, no pad texture", glyphs())
+        raises(function() SC.debugDevice("gamepad:zz") end, "nucleus.ui.debug.device: device must be nil, 'gamepad' or 'keyboard', got 'gamepad:zz' (or 'gamepad:<family>', family one of generic, playstation, steam, steamdeck, switch, xbox)",
+            "58 debug.device: an unknown family raises")
+        raises(function() SC.debugDevice("gamepad:") end, "device must be nil, 'gamepad' or 'keyboard', got 'gamepad:'", "58 debug.device: an empty family raises")
+        SC.debugDevice(nil)
+
+        -- the real read: CommonInput says gamepad, PadFamily names the family (the UI tick asks, outside hooks)
+        fresh()
+        T.pg.keys, T.pg.fam = {}, 0
+        T.pg.family = "xbox"
+        F.ciSub.type = 1
+        tick()
+        local d4, f4 = SC.device()
+        ok(d4 == "gamepad" and f4 == "xbox" and glyphs() == "steam_xbox_a,steam_xbox_lb,steam_xbox_rb,steam_xbox_b", "58 Xbox pad (Steam Input on): 'gamepad', 'xbox'; Steam's glyphs", glyphs())
+        ok(T.pg.fam >= 1, "58 PadFamily asked while the gamepad is current", T.pg.fam)
+        -- pad swap: within the next tick (well inside 1 s) the family and glyphs change
+        T.pg.family = "playstation"
+        FO._resetFamily() -- the 250 ms throttle passed
+        tick()
+        ok(select(2, SC.device()) == "playstation" and glyphs() == "steam_playstation_a,steam_playstation_lb,steam_playstation_rb,steam_playstation_b",
+            "58 pad swap: Xbox unplugged, DualSense plugged: family and glyphs change on the tick", glyphs())
+        -- no pad (or Steam's default settings for an Xbox pad): no family, Kenney's Xbox glyphs
+        T.pg.family = nil
+        FO._resetFamily()
+        tick()
+        local d5, f5 = SC.device()
+        ok(d5 == "gamepad" and f5 == nil and glyphs() == "xbox_button_a,xbox_lb,xbox_rb,xbox_button_b", "58 no controller: 'gamepad', nil; Kenney's Xbox glyphs", glyphs())
+        -- throttled: within 250 ms PadFamily isn't asked again
+        local fc = T.pg.fam
+        SC.device(); SC.device(); SC.device()
+        ok(T.pg.fam - fc <= 1, "58 PadFamily is asked at most once per 250 ms", T.pg.fam - fc)
+        -- inside a hook: never PadFamily or PadGlyph; the last answer stands
+        FO._resetFamily()
+        HI._padReset()
+        T.pg.family = "steamdeck"
+        local fc2, gc2 = T.pg.fam, T.pg.glyph
+        C.inDispatch = C.inDispatch + 1
+        local okH, hd, hf = pcall(SC.device)
+        local sg = HI._steamGlyph("a", "steamdeck")
+        C.inDispatch = C.inDispatch - 1
+        ok(okH and hd == "gamepad" and hf == nil and T.pg.fam == fc2, "58 inside a hook: device() doesn't ask Steam (the last family)", T.pg.fam - fc2)
+        ok(sg == false and T.pg.glyph == gc2, "58 inside a hook: no PadGlyph call, the glyph is pending", tostring(sg))
+        tick()
+        ok(select(2, SC.device()) == "steamdeck" and glyphs() == "steam_steamdeck_a,steam_steamdeck_lb,steam_steamdeck_rb,steam_steamdeck_b",
+            "58 the next tick (outside hooks) asks and swaps", glyphs())
+        -- the keyboard never asks Steam
+        F.ciSub.type = 0
+        FO._resetFamily()
+        local fc3 = T.pg.fam
+        T.key(tw, D.down, INV_ACT)
+        tick()
+        ok(SC.device() == "keyboard" and T.pg.fam == fc3 and glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape",
+            "58 keyboard: PadFamily never asked, Kenney keyboard glyphs", T.pg.fam - fc3)
+        -- a native that raises or is missing: no family, Kenney
+        F.ciSub.type = 1
+        FO._resetFamily()
+        _G.Nucleus_PadFamily = function() error("Nucleus_PadFamily refused: called off the game thread") end
+        local d6, f6 = SC.device()
+        ok(d6 == "gamepad" and f6 == nil, "58 PadFamily raising: 'gamepad', nil", tostring(f6))
+        FO._resetFamily()
+        _G.Nucleus_PadFamily = nil
+        local d7, f7 = SC.device()
+        ok(d7 == "gamepad" and f7 == nil, "58 PadFamily missing: 'gamepad', nil", tostring(f7))
+        HI._padReset()
+        _G.Nucleus_PadGlyph = nil
+        ok(HI._steamGlyph("a", "xbox") == nil and HI._padAnswers().a == "Nucleus's native part has no pad glyphs", "58 PadGlyph missing: Kenney", HI._padAnswers().a)
+        F.ciSub.type = 0
+        FO._resetFamily()
+        HI._padReset()
+        T.key(tw, D.down, INV_ACT)
+        ok(glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape" and pads() == 0, "58 back to the keyboard: no pad texture left", pads())
+        ok(HI._padKey("lbrb", 1) == "lb" and HI._padKey("lbrb", 2) == "rb" and HI._padKey("dpad", 1) == "dpad", "58 _padKey: lbrb is lb then rb")
+    end
     -- set: a clickable X
     local xs = 0
     HI.set(hb, { { key = "x", label = "DETAILS", onClick = function() xs = xs + 1 end } })

@@ -66,6 +66,9 @@
 --   size and dismiss apply to a fresh open (an already-open id returns its handle unchanged, as over does).
 -- * A window's key-hint bar (hints.lua) sits under Inner in the card (HintBox); a bar that shows B BACK hides core's own
 --   BACK button. core.ui.device() (focus.lua F.device) and core.ui.debug.device(nil | "gamepad" | "keyboard").
+-- Core story 58 (core 0.45.0, feature ui.device.family): core.ui.device() -> "gamepad", family | "keyboard" (the family:
+--   xbox, playstation, switch, steamdeck, steam, generic, or nil while Steam Input manages no pad), and
+--   core.ui.debug.device("gamepad:<family>") overrides both.
 --
 -- Core story 59 (core 0.37.0, feature ui.tabs.reset): the first window core opens itself, a tab bar's reset confirm
 -- (tabs.lua T._confirm): id "#reset" (dependents' ids can't start with "#"), opened through the same path as screen.open
@@ -1302,20 +1305,24 @@ function SC.unwatch(token, ...)
 end
 
 -- Core story 55: core.ui.device() -> "gamepad" | "keyboard" (the last-used device, CommonInput's current input type).
+-- Core story 58: "gamepad", family (the first Steam Input pad's family, or nil) | "keyboard".
 function SC.device(...)
     C.enter("device")
     if select("#", ...) > 0 then C.fail("%s.device: expected 0 arguments, got %d", C.UI, select("#", ...)) end
     return F.device()
 end
 -- Core story 55: core.ui.debug.device(nil | "gamepad" | "keyboard"): overrides device() for tests (nil: off). Key hints
--- swap their glyphs at once. Returns the device now.
+-- swap their glyphs at once. Returns the device now. Core story 58: "gamepad:<family>" (a family of F.FAMILIES) sets the
+-- pad family too; plain "gamepad" overrides it to none (Kenney's glyphs).
 function SC.debugDevice(...)
     C.enter("debug.device")
     local n = select("#", ...)
     if n > 1 then C.fail("%s.debug.device: expected 0 or 1 argument (nil, 'gamepad' or 'keyboard'), got %d", C.UI, n) end
     local v = (...)
-    if v ~= nil and v ~= "gamepad" and v ~= "keyboard" then
-        C.fail("%s.debug.device: device must be nil, 'gamepad' or 'keyboard', got %s", C.UI, C.describe(v))
+    local fam = type(v) == "string" and v:match("^gamepad:(.*)$") or nil
+    if v ~= nil and v ~= "gamepad" and v ~= "keyboard" and not (fam and F.isFamily(fam)) then
+        C.fail("%s.debug.device: device must be nil, 'gamepad' or 'keyboard', got %s (or 'gamepad:<family>', family one of %s)",
+            C.UI, C.describe(v), table.concat(F.FAMILIES, ", "))
     end
     return F._setDeviceOverride(v)
 end

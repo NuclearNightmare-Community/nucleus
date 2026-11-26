@@ -10,7 +10,9 @@
                catalog code's console test build, Mod Manager v2 story 2: build/native-out/test/, never packaged) and
                <name>ImageTest (the image file code's console test build, core story 50: build/native-out/test/, never
                packaged) and <name>EvacTest (the evac geometry's console test build, core story 57:
-               build/native-out/test/, never packaged; test.ps1 runs native/test/evac.tests.ps1 over it). Then
+               build/native-out/test/, never packaged; test.ps1 runs native/test/evac.tests.ps1 over it) and
+               <name>PadGlyphTest (the pad glyph code's console test build without Steam, core story 58:
+               build/native-out/test/, never packaged; test.ps1 runs native/test/padglyph.tests.ps1 over it). Then
                mods/cpp-spike/abi-check.ps1 must report no missing imports for both DLLs, the helper and the catalog test
                exe may import only Windows system DLLs (dumpbin /dependents), and Windows Defender scans main.dll and the
                helper (MpCmdRun -Scan -ScanType 3 -File
@@ -213,7 +215,7 @@ Step 'native' {
         if ($LASTEXITCODE) { throw 'abi-check.ps1 reports imports the shipped UE4SS.dll lacks (CoreNativeCatalogTest)' }
         return
     }
-    Run 'native-build.log' cmake @('--build', $nativeB, '--target', 'CoreNative', 'CoreNativeTest', "$($name)Restart", "$($name)RestartTest", "$($name)CatalogTest", "$($name)ImageTest", "$($name)EvacTest")
+    Run 'native-build.log' cmake @('--build', $nativeB, '--target', 'CoreNative', 'CoreNativeTest', "$($name)Restart", "$($name)RestartTest", "$($name)CatalogTest", "$($name)ImageTest", "$($name)EvacTest", "$($name)PadGlyphTest")
     $staged = Join-Path $out 'native-out'
     # Core's DLL (shipped) and core's test-only DLL (test/SkelNative; deploy.ps1 -Test installs it, never packaged).
     foreach ($t in @(@{ Name = 'CoreNative'; Out = 'main.dll' }, @{ Name = 'CoreNativeTest'; Out = 'test\main.dll' })) {
@@ -231,7 +233,8 @@ Step 'native' {
     foreach ($t in @(@{ Name = "$($name)Restart"; Out = "bin\$($name)Restart.exe" }, @{ Name = "$($name)RestartTest"; Out = "test\$($name)RestartTest.exe" },
                      @{ Name = "$($name)CatalogTest"; Out = "test\$($name)CatalogTest.exe"; Net = $true },
                      @{ Name = "$($name)ImageTest"; Out = "test\$($name)ImageTest.exe" }, # core story 50
-                     @{ Name = "$($name)EvacTest"; Out = "test\$($name)EvacTest.exe" })) { # core story 57
+                     @{ Name = "$($name)EvacTest"; Out = "test\$($name)EvacTest.exe" }, # core story 57
+                     @{ Name = "$($name)PadGlyphTest"; Out = "test\$($name)PadGlyphTest.exe" })) { # core story 58
         $exe = Get-ChildItem $nativeB -Recurse -Filter "$($t.Name).exe" | Where-Object { $_.FullName -notlike '*\_deps\*' } | Select-Object -First 1
         if (-not $exe) { throw "$($t.Name).exe was not produced" }
         $dest = Join-Path $staged $t.Out

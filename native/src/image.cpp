@@ -78,6 +78,12 @@ namespace core_native::image
         }
     } // namespace
 
+    core_image::Stager* shared_stager()
+    {
+        init();
+        return g_stager.get();
+    }
+
     int l_file(const Lua& lua)
     {
         return guarded(lua, g_fn_file, [&] {

@@ -118,6 +118,13 @@
 -- * F.device(): "gamepad" while CommonInputSubsystem's current input type is Gamepad (1), else "keyboard" (also without
 --   CommonInput); F._setDeviceOverride (core.ui.debug.device) overrides it. Read again on every navigation key,
 --   every click and the UI tick (F.checkDevice); a change calls the listeners (hints.lua swaps its glyphs).
+-- Core story 58 (0.45.0): the pad family.
+-- * F.device() -> "gamepad", family | "keyboard": while the gamepad is current, its second value is the first Steam
+--   Input pad's family (<Core>_PadFamily: xbox, playstation, switch, steamdeck, steam, generic), nil when Steam Input
+--   manages no pad (an Xbox pad with Steam's default settings), is unavailable, or the native is missing. Steam is called
+--   only outside hooks (A.hooked) and at most every 250 ms; inside a hook the last answer stands. The keyboard never reads
+--   it, so Steam Input starts only once CommonInput reports a gamepad. A change of family calls the device listeners
+--   like a change of device. The debug override "gamepad:<family>" (core.ui.debug.device) sets both.
 -- Core story 59 (0.37.0): notices, markers and tab reset.
 -- * A notice's action button (notice.lua) is a focus line of its own, in creation order with the other elements (in a
 --   panel: with the panel's lines).
@@ -904,8 +911,34 @@ F._resetGamepadInput = function() ciMissing = false end
 -- CommonInput, without a player controller, or when the read fails (story 42's one WARN). The debug override
 -- (core.ui.debug.device, for tests: the VM sends no pad input) wins.
 local deviceOverride = nil
+-- Core story 58: the pad family (F.device's second value).
+F.FAMILIES = { "generic", "playstation", "steam", "steamdeck", "switch", "xbox" }
+local FAMILY = {}
+for _, n in ipairs(F.FAMILIES) do FAMILY[n] = true end
+F.isFamily = function(v) return type(v) == "string" and FAMILY[v] == true end
+local familyOverride = nil
+local FAMILY_US = 250000
+local fam = { v = nil, at = nil, calls = 0 }
+local function padFamily()
+    if A.hooked() then return fam.v end -- never Steam inside a hook: the last answer
+    local now = C.micros and C.micros() or nil
+    if fam.at and now and now - fam.at < FAMILY_US then return fam.v end
+    fam.at = now
+    local native = _G[C.NAME .. "_PadFamily"]
+    if type(native) ~= "function" then fam.v = nil return nil end
+    fam.calls = fam.calls + 1
+    local ok, f = pcall(native)
+    fam.v = (ok and FAMILY[f]) and f or nil
+    return fam.v
+end
+F._padFamily = padFamily
+F._resetFamily = function() fam.v, fam.at, fam.calls = nil, nil, 0 end
+F._familyCalls = function() return fam.calls end
 local function device()
-    if deviceOverride then return deviceOverride end
+    if deviceOverride then
+        if deviceOverride == "gamepad" then return "gamepad", familyOverride end
+        return deviceOverride
+    end
     if ciMissing then return "keyboard" end
     local ok, t = pcall(function()
         local cls = StaticFindObject(CI_CLASS)
@@ -920,28 +953,40 @@ local function device()
         C.warnOnce("focus chip gamepad", "the focus chip's gamepad check (CommonInputSubsystem) failed: %s", firstLine(t))
         return "keyboard"
     end
-    return tonumber(t) == CI_GAMEPAD and "gamepad" or "keyboard"
+    if tonumber(t) == CI_GAMEPAD then return "gamepad", padFamily() end
+    return "keyboard"
 end
 F.device = device
-local deviceNow = nil
+local deviceNow, familyNow = nil, nil
 local deviceListeners = {}
 function F.onDevice(fn) deviceListeners[#deviceListeners + 1] = fn end
--- Reads the device again; a change calls every listener (under pcall). Returns the device (nil: nothing listens, so it
--- isn't read: a click or a key costs no CommonInput call until a hint bar exists).
+-- Reads the device again; a change of device or (core story 58) of pad family calls every listener (under pcall) with
+-- (device, family). Returns the device and family (nil: nothing listens, so it isn't read: a click or a key costs no
+-- CommonInput call until a hint bar exists).
 function F.checkDevice()
     if #deviceListeners == 0 then return nil end
-    local d = device()
-    if d ~= deviceNow then
-        deviceNow = d
+    local d, fm = device()
+    if d ~= deviceNow or fm ~= familyNow then
+        deviceNow, familyNow = d, fm
         S.devices = S.devices + 1
         for _, fn in ipairs(deviceListeners) do
-            local ok, err = pcall(fn, d)
+            local ok, err = pcall(fn, d, fm)
             if not ok then C.warnOnce("device listener", "a device change listener failed: %s", firstLine(err)) end
         end
     end
-    return d
+    return d, fm
 end
-function F._setDeviceOverride(v) deviceOverride = v F.checkDevice() return device() end
+-- v: nil | "gamepad" | "keyboard" | (core story 58) "gamepad:<family>" (screen.lua checks it).
+function F._setDeviceOverride(v)
+    local d, fm = v, nil
+    if type(v) == "string" then
+        local f = v:match("^gamepad:(.+)$")
+        if f then d, fm = "gamepad", f end
+    end
+    deviceOverride, familyOverride = d, fm
+    F.checkDevice()
+    return device()
+end
 F._deviceOverride = function() return deviceOverride end
 -- Core story 39: the input mode becomes m ("keys" | "mouse"): the last input sets it. A change re-applies the current
 -- element's look of every open window of this state that shows one (chip on or off at once). Returns whether it changed.

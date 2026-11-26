@@ -103,9 +103,10 @@ namespace core_native
     // What a body hands back; guarded() pushes it onto the Lua stack after leaving the try block.
     struct Result
     {
-        enum class Kind { None, Integer, Object, Nil, Strings, String, Bool, NilText, Texts, TrueTextInts } kind = Kind::None;
+        enum class Kind { None, Integer, Object, Nil, Strings, String, Bool, NilText, Texts, TrueTextInts, TrueTextIntsText } kind = Kind::None;
         int64_t integer{};
         int64_t integer2{}; // Kind::TrueTextInts: true, text, integer, integer2 (core story 50)
+                            // Kind::TrueTextIntsText: the same, then s1 (a static string; core story 58)
         bool boolean{}; // Kind::Bool
         RC::Unreal::UObject* object{};
         const char* s1{};
@@ -177,6 +178,13 @@ namespace core_native
             lua.set_integer(r.integer);
             lua.set_integer(r.integer2);
             return 4;
+        case Result::Kind::TrueTextIntsText:
+            lua.set_bool(true);
+            lua.set_string(std::string_view{r.text});
+            lua.set_integer(r.integer);
+            lua.set_integer(r.integer2);
+            lua.set_string(r.s1 ? r.s1 : "");
+            return 5;
         case Result::Kind::Texts:
             for (const auto& t : r.texts) lua.set_string(std::string_view{t});
             return static_cast<int>(r.texts.size());

@@ -13,9 +13,17 @@
 
 #include "core_shared.hpp"
 
+namespace core_image
+{
+    class Stager;
+}
+
 namespace core_native::image
 {
     extern const std::string g_fn_file; // <Core>_ImageFile
 
     int l_file(const Lua& lua);
+    // Core story 58: this process's one staging folder (ue4ss\<Core>Data\images), shared with <Core>_PadGlyph; nullptr
+    // when core's data folder is unknown (the DLL isn't at Mods\<Core>\dlls\main.dll).
+    core_image::Stager* shared_stager();
 } // namespace core_native::image

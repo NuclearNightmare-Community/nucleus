@@ -46,8 +46,11 @@ set(INSTALL_SRC stage/zip.cpp stage/install.cpp)
 # Core story 50: images from files (the path rule, links, the strict PNG check and the staged canonical copy; miniz and
 # CNG), shared by core's DLL (image.cpp: <Core>_ImageFile) and the image test exe.
 set(IMAGE_SRC image/png.cpp image/file.cpp)
+# Core story 58: Steam Input through the game's loaded steam_api64.dll (own declarations, no Steamworks SDK) and the pure
+# key and family mapping, shared by core's DLL (padglyph.cpp: <Core>_PadGlyph, <Core>_PadFamily) and the pad glyph test exe.
+set(PADGLYPH_SRC padglyph/steam_input.cpp)
 
-add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
+add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp padglyph.cpp ${PADGLYPH_SRC} ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(${TARGET} PUBLIC UE4SS)
 target_link_libraries(${TARGET} PRIVATE CoreMonocypher CoreMiniz winhttp bcrypt crypt32)
@@ -58,7 +61,7 @@ target_link_options(${TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 # packaged; the package step refuses a main.dll carrying its marker). The same sources with CORE_CATALOG_TEST: it reads
 # <Core>Data/catalog-test.json (test keys, a named proxy, a pinned certificate) for the VM's fixture catalog.
 set(CATALOG_DLL_TEST_TARGET CoreNativeCatalogTest)
-add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
+add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp padglyph.cpp ${PADGLYPH_SRC} ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${CATALOG_DLL_TEST_TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(${CATALOG_DLL_TEST_TARGET} PRIVATE CORE_CATALOG_TEST=1)
 target_link_libraries(${CATALOG_DLL_TEST_TARGET} PUBLIC UE4SS)
@@ -130,3 +133,16 @@ target_include_directories(${EVAC_TEST_TARGET} PRIVATE .)
 target_compile_options(${EVAC_TEST_TARGET} PRIVATE /O2 /utf-8)
 set_target_properties(${EVAC_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_link_options(${EVAC_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
+
+# Core story 58: <name>PadGlyphTest.exe (native/test/padglyph.tests.ps1, never packaged), a console program over the pad
+# glyph code without Steam: "key <k>..." (the EXboxOrigin per hint key), "family <type>..." (the family per
+# ESteamInputType) and "take --root <glyph root> --stage <folder> --path <absolute path>..." (the absolute-path take with
+# containment, links, size and the PNG check). Windows system libraries and the static C runtime only.
+set(PADGLYPH_TEST_TARGET ${CORE_NAME}PadGlyphTest)
+add_executable(${PADGLYPH_TEST_TARGET} padglyph_cli.cpp ${PADGLYPH_SRC} ${IMAGE_SRC} stage/plan.cpp)
+target_include_directories(${PADGLYPH_TEST_TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
+target_compile_definitions(${PADGLYPH_TEST_TARGET} PRIVATE UNICODE _UNICODE)
+target_compile_options(${PADGLYPH_TEST_TARGET} PRIVATE /O2 /utf-8)
+set_target_properties(${PADGLYPH_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(${PADGLYPH_TEST_TARGET} PRIVATE CoreMinizMT bcrypt)
+target_link_options(${PADGLYPH_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
