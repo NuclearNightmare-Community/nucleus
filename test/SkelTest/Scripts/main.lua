@@ -6323,6 +6323,11 @@ SETS.TH = dofile(scriptDir .. "\\themes.lua")({ case = case, E = E, step = step,
 -- and the menu scenario's PANELGAP ... ESCBACK, AUDITGOOD and AUDITBROKEN steps.
 SETS.PN = dofile(scriptDir .. "\\panel.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, absR = absR })
+-- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua): the themes
+-- scenario (MENUTHEME, HUDTHEME, JTHEME, JAUTO, the th-* shots and audits).
+SETS.TS = dofile(scriptDir .. "\\thscreens.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
+    request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver, readMapKey = readMapKey,
+    mapKey = function() return JS.key end, MENU_MAP = MENU_MAP, MATCH_MAP = MATCH_MAP })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).
@@ -6566,6 +6571,8 @@ client.connect{
             SETS.IMG.build() -- core story 50: images from files at the title screen
         elseif SCENARIO == "scope-host" then
             SETS.SCOPE() -- distribution story 14: the host gate on SkelPeer
+        elseif SCENARIO == "themes" then
+            SETS.TS.build() -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal
         elseif SCENARIO == "journal" then
             core.log.debugEnabled = true -- the journal attach lines (cost per open) are DEBUG; no profiler: real costs
             buildJournal()

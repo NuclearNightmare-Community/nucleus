@@ -1,7 +1,8 @@
 -- UI design system story 5 (CAP-6, CAP-8; feature ui.game.tabs.theme): a game screen restyled in place. Internal; no
 -- public functions of its own: a mod names a theme only (core.ui.game.tabs.create's theme), and the player's Theme
--- setting reaches every game screen core has a host table for (common.lua C.GAME_SCREENS[host].look; Create World
--- today).
+-- setting reaches every game screen core has a host table for (common.lua C.LOOK_SCREENS): Create World, and since
+-- story 7 the title menu, the HUD and the Journal (the pause menu joins with core story 62). The last three never have
+-- an owner, so Auto keeps the game's look there and Nightmare or Nucleus restyles them.
 --
 -- Who restyles (story 6): core's own Lua state only, the single applier of every change to the game's own widgets
 -- (GL.startCore, from main.lua: its 100 ms game-thread loop over the screen's weak handle). Each tick it reads the
@@ -17,7 +18,9 @@
 -- that unloads or removes its bar only clears its shared value; core's next tick puts the screen back to the look it
 -- has without the owner. Core's own unload (GL.stopCore) restores the open screen and stops the loop.
 --
--- What a theme with gameScreen.frame (nucleus) changes, by widget name from the host table, each recorded first:
+-- What a theme with gameScreen.frame (nucleus) changes, by widget name from the host table, each recorded first. On
+-- every screen: its texts in their type roles, its panels flat in gameScreen.panel and its rules in the divider colour
+-- (gameScreen.rule). Create World also has, from its own table keys:
 --   the CONFIGURE panel's worn background off and a flat gameScreen.panel instead; the eyebrow and title in the theme's
 --   eyebrow and windowTitle roles; each option row's title in rowTitle, its picker's value in value (its ScaleBox no
 --   longer scales it up), its worn strip off (gameScreen.strip) and its picker arrows in gameScreen.arrow, the accent
@@ -130,7 +133,14 @@ end
 local function screenNames(look)
     local out = {}
     for _, k in ipairs({ "panel", "background", "scroll", "body", "footer", "save" }) do if look[k] then out[look[k]] = true end end
-    for _, t in ipairs(look.texts or {}) do out[t[1]] = true end
+    -- story 7: with an inner user widget, its name only (the rest is walked from its own tree: part below)
+    if look.inner then
+        out[look.inner] = true
+    else
+        for _, t in ipairs(look.texts or {}) do out[t[1]] = true end
+        for _, n in ipairs(look.panels or {}) do out[n] = true end
+        for _, n in ipairs(look.rules or {}) do out[n] = true end
+    end
     for _, row in ipairs(look.rows or {}) do
         out[row.row] = true
         if row.label then out[row.label] = true end
@@ -168,8 +178,7 @@ end
 local function ensureFound(r, host, s)
     if r.walked then return end
     r.walked = true
-    local spec = C.GAME_SCREENS[host]
-    local look = spec and spec.look
+    local look = C.lookOf(host)
     if not look then return end
     local root = rootOf(s)
     if not root then return end
@@ -192,6 +201,7 @@ local function widget(r, nm)
     return find(r.refs[nm])
 end
 -- A part of a picker (a MultipleSelectBox_C: a user widget, walked from its own tree), kept as "<picker>/<part>".
+-- Story 7: also a host table's inner user widget's names (look.inner), warned whatever its class.
 local function part(r, host, pickerName, partName)
     local key = pickerName .. "/" .. partName
     local w = find(r.refs[key])
@@ -203,7 +213,10 @@ local function part(r, host, pickerName, partName)
     local found = root and findNamed(root, { [partName] = true })[partName] or nil
     if not found then
         r.missing[key] = true
-        if classNameOf(pk) == ((C.GAME_SCREENS[host].look.picker or {}).class) then
+        local look = C.lookOf(host) or {}
+        if pickerName == look.inner then
+            C.warnOnce("game look missing " .. host .. "|" .. key, "game look %s: '%s' is not on the open screen (after a game patch?); that piece is not styled", host, key)
+        elseif classNameOf(pk) == ((look.picker or {}).class) then
             C.warnOnce("game look missing " .. host .. "|" .. key, "game look %s: the picker '%s' has no '%s' (after a game patch?); it is not styled", host, pickerName, partName)
         end
         return nil
@@ -212,6 +225,14 @@ local function part(r, host, pickerName, partName)
     return found
 end
 GL._part = part
+
+-- Story 7: a host table name on the open screen: inside the look's inner user widget when it has one, else top level.
+local function named(r, host, look, nm)
+    if look.inner then return part(r, host, look.inner, nm) end
+    return widget(r, nm)
+end
+-- The key a name is recorded and restored under (the path key of named's widget).
+local function keyOf(look, nm) return look.inner and (look.inner .. "/" .. nm) or nm end
 
 -- ---------------------------------------------------------------- reading and setting (each guarded)
 
@@ -272,7 +293,9 @@ local function flatImage(r, host, key, img, matKey, col)
     -- the Image's own material by path (put back as it was); matKey only when that path can't be read
     local okR, res = pcall(function() return img.Brush.ResourceObject end)
     local resPath = (okR and C.valid(res)) and pathKey(res) or nil
-    GL._record(r, { key = key, kind = "image", name = key, color = old, mat = matKey, res = resPath })
+    -- story 7: an Image drawn without a material (a rule): only its colour goes back
+    local none = okR and res == nil or nil
+    GL._record(r, { key = key, kind = "image", name = key, color = old, mat = matKey, res = resPath, none = none })
     try(host, "flattening " .. key, function()
         C.count(); img:SetBrushResourceObject(nil)
         C.count(); img:SetColorAndOpacity(lin(col))
@@ -282,18 +305,27 @@ end
 -- ---------------------------------------------------------------- apply / restore
 
 local function applyFrame(r, host, s, th)
-    local look = C.GAME_SCREENS[host].look
+    local look = C.lookOf(host)
     local gs, ty = th.gameScreen, th.type
     local bg = widget(r, look.background)
     if bg then flatImage(r, host, look.background, bg, "panel", gs.panel) end
     for _, t in ipairs(look.texts or {}) do
-        local tb = widget(r, t[1])
-        if tb and ty[t[2]] then styleText(r, host, t[1], tb, ty[t[2]]) end
+        local tb = named(r, host, look, t[1])
+        if tb and ty[t[2]] then styleText(r, host, keyOf(look, t[1]), tb, ty[t[2]]) end
+    end
+    -- story 7: panels flat in the theme's panel colour, rules in its divider colour
+    for _, n in ipairs(look.panels or {}) do
+        local img = named(r, host, look, n)
+        if img then flatImage(r, host, keyOf(look, n), img, nil, gs.panel) end
+    end
+    for _, n in ipairs(look.rules or {}) do
+        local img = named(r, host, look, n)
+        if img then flatImage(r, host, keyOf(look, n), img, nil, gs.rule) end
     end
     -- the title block as the standard panel places it (VM, story 5: the game's title ended 26 units above the panel):
     -- the eyebrow at panel.titleTop, the title eyebrowGap under the eyebrow's height, each at its own left
     local eb, tt
-    for _, t in ipairs(look.texts or {}) do
+    for _, t in ipairs(look.titleMove and look.texts or {}) do
         if t[2] == "eyebrow" then eb = widget(r, t[1]) elseif t[2] == "windowTitle" then tt = widget(r, t[1]) end
     end
     local function place(key, w, y)
@@ -310,6 +342,7 @@ local function applyFrame(r, host, s, th)
             place(GL._nameOf(tt), tt, pnl.titleTop + ebH + pnl.eyebrowGap)
         end
     end
+    if not (look.rows or look.picker) then return end -- the rest is Create World's rows and pickers
     local pk = look.picker or {}
     for _, row in ipairs(look.rows or {}) do
         local lb = widget(r, row.label)
@@ -345,7 +378,8 @@ end
 -- The scrolling body's bottom padding fitted to the footer (any theme). Re-checked on every sync (the key-hint bar joins
 -- the footer after the open).
 local function fit(r, host, th)
-    local look = C.GAME_SCREENS[host].look
+    local look = C.lookOf(host)
+    if not (look.scroll and look.footer) then return end
     local sc, ft = widget(r, look.scroll), widget(r, look.footer)
     if not (sc and ft) then return end
     local okH, fh = pcall(function() C.count(); ft:ForceLayoutPrepass(); local d = ft:GetDesiredSize() return tonumber(d.Y) end)
@@ -373,11 +407,15 @@ local function restoreOp(r, host, op)
         elseif op.kind == "image" then
             -- the Image's own material by its path, else the theme key's; with neither, the Image is left flat
             -- (its colour too: the old colour on no material would draw a white panel or strip), one WARN
-            local mat = op.res and C.found(op.res) or nil
-            if not mat and op.mat then mat = A.get("mat:" .. op.mat) end
-            if not mat then error("its material could not be found; it stays flat (not its colour either)", 0) end
-            C.count(); w:SetBrushResourceObject(mat)
-            C.count(); w:SetColorAndOpacity(lin(op.color))
+            if op.none then
+                C.count(); w:SetColorAndOpacity(lin(op.color)) -- drawn without a material before too (a rule)
+            else
+                local mat = op.res and C.found(op.res) or nil
+                if not mat and op.mat then mat = A.get("mat:" .. op.mat) end
+                if not mat then error("its material could not be found; it stays flat (not its colour either)", 0) end
+                C.count(); w:SetBrushResourceObject(mat)
+                C.count(); w:SetColorAndOpacity(lin(op.color))
+            end
         elseif op.kind == "stretch" then
             C.count(); w:SetStretchDirection(op.value)
         elseif op.kind == "button" then
@@ -418,8 +456,8 @@ local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at mo
 -- game: no other state records or sets a game widget). A new open starts a new record; a change of the theme or of the
 -- fit on the same open restores the old look first, then applies the new one. Returns the record.
 function GL.sync(host, s, name, noFit)
-    local spec = C.GAME_SCREENS[host]
-    if not (spec and spec.look and s) then return nil end
+    local look = C.lookOf(host)
+    if not (look and s) then return nil end
     local th = TH.themes[name] or TH.themes[TH.DEFAULT]
     name = th.name
     local withFit = not noFit
@@ -436,8 +474,9 @@ function GL.sync(host, s, name, noFit)
         S.applies = S.applies + 1
     end
     r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
-    -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs
-    if withFit then
+    -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs,
+    -- and only on a screen with a scrolling body and a footer (story 7)
+    if withFit and look.scroll and look.footer then
         r.fitN = (r.fitN or 0) + 1
         if (r.fitN - 1) % FIT_EVERY == 0 then
             local okF, errF = pcall(fit, r, host, th)
@@ -487,9 +526,9 @@ local function ownerFocus(host, s, rowLook)
     local fw, fname = nil, nil
     if th and th.gameScreen.frame then
         if o.body == nil then
-            local look = C.GAME_SCREENS[host].look
+            local look = C.lookOf(host) or {}
             local root = rootOf(s)
-            local b = root and findNamed(root, { [look.body] = true })[look.body] or nil
+            local b = root and look.body and findNamed(root, { [look.body] = true })[look.body] or nil
             o.body = b and pathKey(b) or false
         end
         local body = o.body and find(o.body) or nil
@@ -522,7 +561,8 @@ function GL.focusTick(host, s, rowLook)
     local th = TH.themes[r.theme]
     if not th then return end
     local gs = th.gameScreen
-    local look = C.GAME_SCREENS[host].look
+    local look = C.lookOf(host)
+    if not (look and look.body) then return end -- story 7: a screen without rows has no focus look
     local body = widget(r, look.body)
     if not body then return end
     local _, focusedName = focusedChild(body)
@@ -680,13 +720,14 @@ function GL.auditTexts(host, s, drawn)
         if not (r and r.path == path) then r = GL._newRecord(path, host) AUD[host] = r end
         ensureFound(r, host, s)
     end
-    local look = C.GAME_SCREENS[host].look
+    local look = C.lookOf(host)
     local out, titles = {}, {}
     for _, t in ipairs(look.texts or {}) do
-        local tb = widget(r, t[1])
+        local tb = named(r, host, look, t[1])
         if tb and drawn(tb) then
-            out[#out + 1] = { w = tb, id = t[1], role = t[2] }
-            titles[#titles + 1] = out[#out]
+            out[#out + 1] = { w = tb, id = keyOf(look, t[1]), role = t[2] }
+            -- the title block (R4 against the card) is Create World's: its eyebrow and title
+            if look.titleMove then titles[#titles + 1] = out[#out] end
         end
     end
     local pk = look.picker or {}
@@ -746,7 +787,7 @@ function GL.startCore(env)
     if CORE.started then return true end
     if not C.bound then C.bind{ mod = C.NAME, log = env.log, ref = env.ref, deref = env.deref, free = env.free, micros = env.micros } end
     CORE.started = true
-    for host, spec in pairs(C.GAME_SCREENS) do
+    for host, spec in pairs(C.LOOK_SCREENS) do
         if spec.look then
             local st = { paths = {}, refs = {}, path = nil, forced = nil }
             CORE.screens[host] = st

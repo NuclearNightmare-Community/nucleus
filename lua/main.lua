@@ -420,7 +420,7 @@ local function start()
         if not lookStarted then
             lookStarted = true
             if not okLook then
-                log.error("game screen look did not load (%s); the Theme setting doesn't reach Create World without its owner", tostring(LOOK):match("^[^\n]*"))
+                log.error("game screen look did not load (%s); the Theme setting doesn't restyle the game screens Nucleus styles (Create World, the title menu, the HUD, the Journal)", tostring(LOOK):match("^[^\n]*"))
             else
                 local okG, errG = pcall(function()
                     local refm = require(LOWER .. ".ref")

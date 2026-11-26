@@ -684,6 +684,9 @@ function D._auditGame(host, s, label)
                 if g.role == "windowTitle" then ctx.windowTitle = it end
             end
         end
+        -- story 7: the card, its inner width and the title block only on a screen whose table has a panel (Create
+        -- World); the title menu, the HUD and the Journal run R1, R2 and R7 over their texts and the host's elements
+        local look = C.lookOf(host) or {}
         local tb
         for _, t in ipairs(titles) do
             for _, it in ipairs(items) do
@@ -693,14 +696,26 @@ function D._auditGame(host, s, label)
                 end
             end
         end
-        ctx.title, ctx.titleId = tb, "#title"
-        ctx.card = panel and boxIn(cdo, fr, panel) or nil
-        if ctx.card then ctx.inner = (ctx.card.r - ctx.card.l) - 2 * th.window.padding end
-        ctx.minGap = th.panel.titleGap
+        if look.panel then
+            ctx.title, ctx.titleId = tb, "#title"
+            ctx.card = panel and boxIn(cdo, fr, panel) or nil
+            if ctx.card then ctx.inner = (ctx.card.r - ctx.card.l) - 2 * th.window.padding end
+            ctx.minGap = th.panel.titleGap
+        end
     end
     local faults = D._auditRules(items, ctx)
     logItems(label, items, faults)
     return { elements = #items, faults = faults }
+end
+
+-- Story 7: the live screen of a host with a host table (valid only in this call): a game screen's (game.lua), the
+-- title menu, the HUD's InventoryUI_C or the Journal_C.
+function D._liveScreen(host)
+    if C.gameScreen(host) then return (require(BASE .. ".ui.game")._poll(host)) end
+    if host == "menu" then return (require(BASE .. ".ui.menu")._poll()) end
+    if host == "hud" then return (require(BASE .. ".ui.hud")._poll()) end
+    if host == "journal" then return (require(BASE .. ".ui.journal")._poll()) end
+    return nil
 end
 
 local AUDIT_KEYS = { screen = true, host = true, label = true }
@@ -726,9 +741,8 @@ function D.audit(opts, ...)
         return res
     end
     local host = opts.host
-    if not C.gameScreen(host) then C.fail("%s: host must be a game screen (%s), got %s", pre, C.GAME_SCREEN_NAMES, C.describe(host)) end
-    local G = require(BASE .. ".ui.game")
-    local s = G._poll(host)
+    if not C.lookOf(host) then C.fail("%s: host must be a game screen (%s), got %s", pre, C.LOOK_SCREEN_NAMES, C.describe(host)) end
+    local s = D._liveScreen(host)
     if not s then C.fail("%s: the %s screen is not open", pre, host) end
     local ok, res = pcall(D._auditGame, host, s, label)
     if not ok then C.fail("%s: auditing the %s screen failed: %s", pre, host, tostring(res):match("^[^\n]*")) end

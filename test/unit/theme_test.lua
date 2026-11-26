@@ -312,7 +312,17 @@ C.refreshHostTheme("createServer")
 ok(C.themeNameOf(game) == "nightmare", "setting auto, no owner: a game screen's row keeps the game's look")
 SHARED["nucleus.ui.theme"] = "nucleus"
 C.hostThemes = {}
-ok(C.themeNameOf(hud) == "nightmare", "setting: elements outside windows don't take it (CAP-8: Nucleus-drawn windows)")
+-- UI design system story 7: the HUD, the Journal and the title menu take it too (read at the host's open), over a pin
+ok(C.themeNameOf(hud) == "nucleus", "setting nucleus: a HUD element takes it (story 7)")
+local pinnedHud = { kind = "text", style = { theme = "nightmare" }, place = { host = "hud" } }
+ok(C.themeNameOf(pinnedHud) == "nucleus", "setting nucleus: it beats a HUD element's pinned style.theme (story 7)")
+SHARED["nucleus.ui.theme"] = "auto"
+C.refreshHostTheme("hud")
+ok(C.themeNameOf(hud) == "nightmare" and C.themeNameOf(pinnedHud) == "nightmare", "setting auto at the HUD's open: elements resolve as before")
+local pinnedNucleus = { kind = "text", style = { theme = "nucleus" }, place = { host = "hud" } }
+ok(C.themeNameOf(pinnedNucleus) == "nucleus", "setting auto: a pinned nucleus HUD element keeps its pin")
+SHARED["nucleus.ui.theme"] = "nucleus"
+C.hostThemes = {}
 -- a change while open: the window keeps what it opened with
 C.windows.W.forcedTheme = "nucleus"
 SHARED["nucleus.ui.theme"] = "nightmare"

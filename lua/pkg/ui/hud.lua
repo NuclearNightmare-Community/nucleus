@@ -416,6 +416,8 @@ local function tick()
     local t1 = C.micros()
     local info = decide(hud, path, vis)
     local event = info and info.event
+    -- UI design system story 7 (CAP-8): the Theme setting as of this HUD (one per map), before its elements attach
+    if event == "attached" then pcall(C.refreshHostTheme, "hud") end
     if S.prepare then
         -- A new HUD was seen once; it is attached on the next tick. Work that doesn't need it (loading the widget
         -- class) is done now, so the attach tick carries less.

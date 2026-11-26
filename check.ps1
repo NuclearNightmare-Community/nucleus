@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
@@ -1901,6 +1901,29 @@ $presenceClient = $started + @(
     "\[$T\] END result=PASS"
     "!\[$N\] ERROR"
 )
+# UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua). With the
+# setting on Nucleus core's own state restyles each at its next open (MENUTHEME, HUDTHEME, JTHEME) and the elements
+# there resolve nucleus, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
+# (JAUTO). Every th-* audit has no fault, the shots are taken, and no game look piece is missing or failing. The pause
+# menu's PTHEME waits for core story 62 (its skip line).
+$themes = $started + @(
+    "\[$T\] SCENARIO themes "
+    "\[$T\] OK MENUTHEME "
+    "\[$T\] OK MENUPIN "
+    "\[$T\] OK HUDTHEME "
+    "\[$T\] OK JTHEME "
+    "\[$T\] OK JAUTO "
+    "\[$T\] PTHEME skipped: "
+    "\[$T\] OK THAUDIT th-menu on menu faults=0 "
+    "\[$T\] OK THAUDIT th-hud on hud faults=0 "
+    "\[$T\] OK THAUDIT th-journal on journal faults=0 "
+    "\[$T\] AUDIT th-menu done elements=\d+ faults=0"
+    "\[$T\] AUDIT th-hud done elements=\d+ faults=0"
+    "\[$T\] AUDIT th-journal done elements=\d+ faults=0"
+    "\[$T\] OK MAPKEY IA_Map is bound to the letter [A-Z] in IMC_Default"
+    "!\] WARN game look"
+    "\[$T\] END result=PASS"
+)
 # Distribution story 14: the host gate. SkelPeer, installed with scope host, stays dormant at the title (one CONNECT
 # dormant line, no onReady) and gets CONNECT ok and onReady exactly once after the test dependent hosts Tower Island;
 # the order is checked below.
@@ -1928,6 +1951,7 @@ $expect = @{
     'skeleton'  = $skeleton
     'ui'        = $ui
     'journal'   = $journal
+    'themes'    = $themes
     'menu'      = $menuChecks
     'createserver' = $createServer
     'gameinsert' = $gameInsert

@@ -269,6 +269,8 @@ local function pollStep()
     local j, p = poll()
     S.pending = decide(j, p)
     cur = j
+    -- UI design system story 7 (CAP-8): the Theme setting as of this open, before the map page's elements attach
+    if S.pending and S.pending.event == "opened" then pcall(C.refreshHostTheme, "journal") end
     if S.pending then
         local e = S.pending.event
         if e == "opened" then T.opens = T.opens + 1 elseif e == "closed" then T.closes = T.closes + 1 else T.lost = T.lost + 1 end
