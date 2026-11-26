@@ -134,6 +134,16 @@ target_compile_options(${EVAC_TEST_TARGET} PRIVATE /O2 /utf-8)
 set_target_properties(${EVAC_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_link_options(${EVAC_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 
+# Core story 63: <name>WeakSerialTest.exe (native/test/weakserial.tests.ps1, never packaged), a console program over the
+# weak pointers' decision logic (weakserial.hpp, header-only, no UE4SS): acquire_serial with scripted slot readers,
+# slot_live and resolve with UE 5.6's flags. The C runtime is linked in statically; it imports only Windows system libraries.
+set(WEAKSERIAL_TEST_TARGET ${CORE_NAME}WeakSerialTest)
+add_executable(${WEAKSERIAL_TEST_TARGET} weakserial_cli.cpp)
+target_include_directories(${WEAKSERIAL_TEST_TARGET} PRIVATE .)
+target_compile_options(${WEAKSERIAL_TEST_TARGET} PRIVATE /O2 /utf-8)
+set_target_properties(${WEAKSERIAL_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_link_options(${WEAKSERIAL_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
+
 # Core story 58: <name>PadGlyphTest.exe (native/test/padglyph.tests.ps1, never packaged), a console program over the pad
 # glyph code without Steam: "key <k>..." (the EXboxOrigin per hint key), "family <type>..." (the family per
 # ESteamInputType) and "take --root <glyph root> --stage <folder> --path <absolute path>..." (the absolute-path take with

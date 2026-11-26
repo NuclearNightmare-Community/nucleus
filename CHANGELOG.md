@@ -2,6 +2,22 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased] - 0.45.1
+
+Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
+
+For players: fixes a crash that could happen when a mod window or a mod using Nucleus picked up many game screens or widgets at once.
+
+### Fixed
+
+- Core story 63: `Nucleus_Ref` could crash the game (seen with Custom Game Settings' `presets` in the VM). The first weak handle to an object without a serial number went through UE4SS's own serial allocation, which calls the engine's `KismetSystemLibrary:Conv_ObjectToSoftObjectReference` and copies the returned soft pointer with UE4SS's types: UE 5.6's `FSoftObjectPath::SubPathString` is an `FUtf8String`, which UE4SS copies as UTF-16, reading twice its buffer. Every first handle to an object with a sub-path (any widget under the game instance) over-read; it crashed when the buffer ended at an unmapped page. Core now never calls that allocation: a slot's own serial is used when it has one; otherwise core runs the same engine function through `ProcessEvent` on its own zeroed parameter block, the engine's return property destroys the result (`DestroyValue`, as UE4SS's Lua UFunction calls do), and the serial is read back from the slot. One helper (`core_shared` `make_weak`) serves `Nucleus_Ref`, the evac and function interception.
+- Weak handles judged liveness by UE4SS's "pending kill" bit, which UE 5.6 defines as `RefCounted` (bit 29); destruction is `Garbage` (bit 21). So a destroyed actor (after `K2_DestroyActor`, before GC) was still referenced and dereferenced, and a ref-counted live object was refused. `Nucleus_Ref`, `Nucleus_Deref` and every weak pointer core resolves now use UE 5.6's flags (`Unreachable` bit 28, `Garbage` bit 21) and core's own index + serial check: `Nucleus_Ref` refuses a destroyed actor (`... (being destroyed)`) and an earlier handle to it derefs to `nil`.
+- The public API is unchanged. New error texts only for cases that couldn't be reported before: `Nucleus_Ref: internal error: no serial number for address ... (the engine's path is unavailable; logged)` and `Nucleus_Ref: internal fault while getting the object's serial number (logged); ...`.
+
+### Added
+
+- Tests: `<name>WeakSerialTest.exe` (`weakserial_cli.cpp`, never packaged) and `native/test/weakserial.tests.ps1` (run by `test.ps1`): every serial-acquisition outcome (existing, allocated, still zero, slot changed before or after, faults, engine path missing) and the flag combinations (bit 29 alone live, bits 21 and 28 dead). The `bad-input` scenario's `refstress` cases (`test/SkelTest/Scripts/refstress.lua`): a TextBlock 60 deep under 1000-character names (a ~60 KB sub-path, the crash's repro), 500 fresh objects referenced, dereferenced and freed in one tick, a destroyed actor, a forced GC, and 300 handles to the menu's objects checked after travel.
+
 ## [Unreleased] - 0.45.0
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.

@@ -1447,6 +1447,14 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'glyph', 'glyph-bad', 'family') { $badInput += "\[$T\] OK CASE $p\.off-pg-$id " }
 }
 $badInput += "!\[$N\] native: padglyph: "
+# Core story 63 (core 0.45.1): weak handles under stress (test/SkelTest/Scripts/refstress.lua): 300 handles to the menu's
+# objects all nil after travel; in match1 a 60-deep 1000-character-name path (the crash's repro), 500 in one tick, a
+# destroyed actor (Garbage: refused, an earlier handle nil) and a forced GC. The engine path for serials is logged once
+# and never reported missing.
+$badInput += "\[$T\] OK CASE match1\.refstress-travel "
+foreach ($id in 'deep', 'many', 'destroyed-ref', 'destroyed-deref', 'gc') { $badInput += "\[$T\] OK CASE match1\.refstress-$id " }
+$badInput += "#1|\[$N\] native: weak pointers: new serial numbers come from the engine "
+$badInput += "!\[$N\] native: ERROR weak pointers: "
 # UI design system story 1 (themes.lua TH.cases): screen.open's theme, style.theme, ui.theme.get / names and a bad
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {

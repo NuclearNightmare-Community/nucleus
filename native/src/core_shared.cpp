@@ -3,7 +3,10 @@
 
 #include <mutex>
 
+#include <Unreal/CoreUObject/UObject/Class.hpp>
+#include <Unreal/CoreUObject/UObject/UnrealType.hpp>
 #include <Unreal/UObjectArray.hpp>
+#include <Unreal/UObjectGlobals.hpp>
 
 #include "core_shared.hpp"
 #include "core_config.hpp"
@@ -227,6 +230,19 @@ namespace core_native
         });
     }
 
+    namespace
+    {
+        // The flags of weakserial::k_read_mask an item carries. Inside a __try frame of the caller.
+        int32_t item_flags(const FUObjectItem* item)
+        {
+            int32_t f = 0;
+            if (item->HasAnyFlags(static_cast<EInternalObjectFlags>(weakserial::k_garbage))) f |= weakserial::k_garbage;
+            if (item->HasAnyFlags(static_cast<EInternalObjectFlags>(weakserial::k_unreachable))) f |= weakserial::k_unreachable;
+            if (item->HasAnyFlags(static_cast<EInternalObjectFlags>(weakserial::k_refcounted))) f |= weakserial::k_refcounted;
+            return f;
+        }
+    } // namespace
+
     int slot_state(int32_t index, const void* target, unsigned long* fault)
     {
         *fault = 0;
@@ -234,7 +250,24 @@ namespace core_native
         {
             auto* item = FUObjectArray::IndexToObject(index);
             if (!item || item->GetUObject() != target) return 0;
-            if (item->IsUnreachable() || item->IsPendingKill()) return 0;
+            return weakserial::slot_live(item_flags(item)) ? 1 : 0;
+        }
+        __except (seh_filter(GetExceptionCode()))
+        {
+            *fault = GetExceptionCode();
+            return -1;
+        }
+    }
+
+    int slot_serial_raw(int32_t index, const void* target, int32_t* serial, unsigned long* fault)
+    {
+        *fault = 0;
+        *serial = 0;
+        __try
+        {
+            auto* item = FUObjectArray::IndexToObject(index);
+            if (!item || item->GetUObject() != target) return 0;
+            *serial = item->GetSerialNumber();
             return 1;
         }
         __except (seh_filter(GetExceptionCode()))
@@ -242,6 +275,246 @@ namespace core_native
             *fault = GetExceptionCode();
             return -1;
         }
+    }
+
+    int slot_flags_raw(int32_t index, const void* target, int32_t* flags, unsigned long* fault)
+    {
+        *fault = 0;
+        *flags = 0;
+        __try
+        {
+            auto* item = FUObjectArray::IndexToObject(index);
+            if (!item || item->GetUObject() != target) return 0;
+            *flags = item_flags(item);
+            return 1;
+        }
+        __except (seh_filter(GetExceptionCode()))
+        {
+            *fault = GetExceptionCode();
+            return -1;
+        }
+    }
+
+    namespace
+    {
+        // ------------------------------------------------------------------ the engine's serial allocation
+        constexpr const CharType* k_conv_fn = STR("/Script/Engine.KismetSystemLibrary:Conv_ObjectToSoftObjectReference");
+        constexpr const CharType* k_ksl_cdo = STR("/Script/Engine.Default__KismetSystemLibrary");
+        constexpr int32_t k_conv_parms_cap = 256; // UE 5.6: an 8-byte Object, then a 40-byte TSoftObjectPtr
+
+        // Resolved once (native /Script objects are never unloaded).
+        struct ConvPath
+        {
+            UObject* cdo{};
+            UFunction* fn{};
+            int32_t parms{};
+            int32_t object_offset{};
+            FProperty* ret{};
+            int32_t ret_offset{};
+            bool destroy_ret{};
+        };
+        std::mutex g_conv_mutex; // g_conv, g_conv_state, g_conv_why
+        ConvPath g_conv{};
+        int g_conv_state = 0; // 0 = not resolved yet, 1 = usable, -1 = unavailable for this session
+        std::string g_conv_why;
+
+        // Plain values only (SEH). 0 or the fault code.
+        unsigned long conv_run_raw(UObject* cdo, UFunction* fn, uint8_t* parms)
+        {
+            __try
+            {
+                cdo->ProcessEvent(fn, parms);
+                return 0;
+            }
+            __except (seh_filter(GetExceptionCode()))
+            {
+                return GetExceptionCode();
+            }
+        }
+
+        unsigned long conv_destroy_raw(FProperty* ret, void* value)
+        {
+            __try
+            {
+                ret->DestroyValue(value);
+                return 0;
+            }
+            __except (seh_filter(GetExceptionCode()))
+            {
+                return GetExceptionCode();
+            }
+        }
+
+        // Finds and checks the function, its class default object and its parameters. Empty = usable, else the kind of
+        // problem (logged once by the caller).
+        auto resolve_conv(ConvPath* out) -> std::string
+        {
+            UFunction* fn{};
+            UObject* cdo{};
+            try
+            {
+                fn = UObjectGlobals::StaticFindObject<UFunction*>(nullptr, nullptr, k_conv_fn);
+                cdo = UObjectGlobals::StaticFindObject<UObject*>(nullptr, nullptr, k_ksl_cdo);
+            }
+            catch (const std::exception& e)
+            {
+                return std::format("looking up the engine function threw ({})", e.what());
+            }
+            if (!fn) return "KismetSystemLibrary:Conv_ObjectToSoftObjectReference not found";
+            if (!cdo) return "Default__KismetSystemLibrary not found";
+            const int32_t parms = fn->GetParmsSize();
+            if (parms <= 0 || parms > k_conv_parms_cap) return std::format("unexpected parameters (size {})", parms);
+            auto* object = CastField<FObjectProperty>(fn->FindProperty(FName(STR("Object"), FNAME_Find)));
+            if (!object || object->GetOffset_Internal() < 0 || object->GetOffset_Internal() + 8 > parms || object->GetElementSize() != 8)
+            {
+                return "unexpected parameters (no 8-byte Object parameter)";
+            }
+            FProperty* ret = fn->GetReturnProperty();
+            auto* soft = ret ? CastField<FSoftObjectProperty>(ret) : nullptr;
+            const int32_t o = object->GetOffset_Internal();
+            const int32_t r = ret ? ret->GetOffset_Internal() : -1;
+            const int32_t rs = ret ? ret->GetSize() : 0;
+            if (!soft || r < 0 || rs <= 0 || r + rs > parms || (r < o + 8 && o < r + rs))
+            {
+                return "unexpected parameters (no soft object return value)";
+            }
+            out->cdo = cdo;
+            out->fn = fn;
+            out->parms = parms;
+            out->object_offset = o;
+            out->ret = ret;
+            out->ret_offset = r;
+            out->destroy_ret = !ret->HasAnyPropertyFlags(CPF_IsPlainOldData | CPF_NoDestructor);
+            return {};
+        }
+
+        // One log line per kind of problem, so a broken path never floods the log.
+        std::mutex g_once_mutex;
+        std::vector<std::string> g_logged_kinds;
+        void log_once(const std::string& kind, const std::string& line)
+        {
+            {
+                std::lock_guard lock(g_once_mutex);
+                for (const auto& k : g_logged_kinds)
+                {
+                    if (k == kind) return;
+                }
+                if (g_logged_kinds.size() < 64) g_logged_kinds.push_back(kind);
+            }
+            logf("{}", line);
+        }
+    } // namespace
+
+    int engine_allocate_serial(UObject* target, unsigned long* fault)
+    {
+        *fault = 0;
+        ConvPath conv{};
+        {
+            std::lock_guard lock(g_conv_mutex);
+            if (g_conv_state == 0)
+            {
+                g_conv_why = resolve_conv(&g_conv);
+                g_conv_state = g_conv_why.empty() ? 1 : -1;
+                if (g_conv_state > 0)
+                {
+                    logf("weak pointers: new serial numbers come from the engine (Conv_ObjectToSoftObjectReference: parameters {} bytes, "
+                         "Object at +{}, return value at +{}, destroyed by its property: {})",
+                         g_conv.parms, g_conv.object_offset, g_conv.ret_offset, g_conv.destroy_ret ? "yes" : "no (plain data)");
+                }
+            }
+            if (g_conv_state < 0)
+            {
+                const std::string why = g_conv_why;
+                log_once("conv:" + why, std::format("ERROR weak pointers: no serial numbers for new objects this session: {}", why));
+                return 0;
+            }
+            conv = g_conv;
+        }
+        alignas(16) uint8_t parms[k_conv_parms_cap]{}; // zeroed: a zeroed FSoftObjectPtr is its default state
+        *reinterpret_cast<UObject**>(parms + conv.object_offset) = target;
+        const unsigned long f = conv_run_raw(conv.cdo, conv.fn, parms);
+        if (f)
+        {
+            // The return value may be half-written: leave it (at worst a small leak), never destroy garbage.
+            *fault = f;
+            return -1;
+        }
+        if (conv.destroy_ret)
+        {
+            const unsigned long d = conv_destroy_raw(conv.ret, parms + conv.ret_offset);
+            if (d)
+            {
+                *fault = d;
+                return -1;
+            }
+        }
+        return 1;
+    }
+
+    weakserial::Status make_weak(int32_t index, const void* target, FWeakObjectPtr* out, unsigned long* fault)
+    {
+        *fault = 0;
+        auto* obj = const_cast<UObject*>(static_cast<const UObject*>(target));
+        const auto res = weakserial::acquire_serial([&](int32_t* serial, unsigned long* f) { return slot_serial_raw(index, target, serial, f); },
+                                                    [&](unsigned long* f) { return engine_allocate_serial(obj, f); });
+        if (res.status == weakserial::Status::fault) *fault = res.fault;
+        if (res.status == weakserial::Status::still_zero)
+        {
+            log_once("still_zero", "WARN weak pointers: the engine call ran but a slot's serial number is still 0 (refused; logged once)");
+        }
+        if (weakserial::ok(res.status))
+        {
+            out->ObjectIndex = index;
+            out->ObjectSerialNumber = res.serial;
+        }
+        return res.status;
+    }
+
+    namespace
+    {
+        // obj's InternalIndex, checked against its slot. 1 = found, 0 = no such slot or it holds another object,
+        // -1 = SEH fault.
+        int object_index_raw(UObject* obj, int32_t* index, unsigned long* fault)
+        {
+            *fault = 0;
+            *index = -1;
+            __try
+            {
+                const int32_t i = obj->GetInternalIndex();
+                if (i < 0) return 0;
+                auto* item = FUObjectArray::IndexToObject(i);
+                if (!item || item->GetUObject() != obj) return 0;
+                *index = i;
+                return 1;
+            }
+            __except (seh_filter(GetExceptionCode()))
+            {
+                *fault = GetExceptionCode();
+                return -1;
+            }
+        }
+    } // namespace
+
+    weakserial::Status make_weak_for(UObject* obj, FWeakObjectPtr* out, unsigned long* fault)
+    {
+        *fault = 0;
+        if (!obj) return weakserial::Status::slot_changed;
+        int32_t index{};
+        const int found = object_index_raw(obj, &index, fault);
+        if (found < 0) return weakserial::Status::fault;
+        if (found == 0) return weakserial::Status::slot_changed;
+        return make_weak(index, obj, out, fault);
+    }
+
+    UObject* weak_resolve_raw(int32_t index, int32_t serial)
+    {
+        if (serial == 0 || index < 0) return nullptr;
+        const FUObjectItem* item = FUObjectArray::IndexToObject(index);
+        const bool exists = item != nullptr;
+        const int32_t slot_serial = exists ? item->GetSerialNumber() : 0;
+        UObject* obj = exists && slot_serial == serial ? item->GetUObject() : nullptr;
+        const int32_t flags = obj ? item_flags(item) : 0;
+        return weakserial::resolve(index, serial, exists, slot_serial, obj != nullptr, flags) == weakserial::Resolve::object ? obj : nullptr;
     }
 
     int object_flags(int32_t index, const void* target, uint32_t* bits, unsigned long* fault)
@@ -277,7 +550,7 @@ namespace core_native
         *fault = 0;
         __try
         {
-            return weak->Get();
+            return weak_resolve_raw(weak->ObjectIndex, weak->ObjectSerialNumber);
         }
         __except (seh_filter(GetExceptionCode()))
         {

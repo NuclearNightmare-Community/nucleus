@@ -158,28 +158,6 @@ namespace core_native::intercept
 
         // ------------------------------------------------------------------ SEH guards (plain values only)
 
-        // A weak pointer for an object proven live by the caller (a StaticFindObject hit): built from the object's own
-        // index, checked against its GUObjectArray slot. 1 = built, 0 = the slot doesn't hold obj, -1 = SEH fault.
-        int make_weak_raw(UObject* obj, int32_t* index, int32_t* serial, unsigned long* fault)
-        {
-            *fault = 0;
-            __try
-            {
-                const int32_t i = obj->GetInternalIndex();
-                if (i < 0) return 0;
-                auto* item = FUObjectArray::IndexToObject(i);
-                if (!item || item->GetUObject() != obj) return 0;
-                *index = i;
-                *serial = FUObjectArray::AllocateSerialNumber(i);
-                return 1;
-            }
-            __except (seh_filter(GetExceptionCode()))
-            {
-                *fault = GetExceptionCode();
-                return -1;
-            }
-        }
-
         // A GUObjectArray slot as evidence (core story 43 review): the item's raw words, the object there, its serial and
         // flags. 1 = read, 0 = no item, -1 = SEH fault.
         struct SlotDump
@@ -345,7 +323,7 @@ namespace core_native::intercept
             *fault = 0;
             __try
             {
-                UObject* gi = gi_weak->Get();
+                UObject* gi = weak_resolve_raw(gi_weak->ObjectIndex, gi_weak->ObjectSerialNumber); // core story 63: UE 5.6 flags
                 if (!gi) return 0;
                 auto* a = reinterpret_cast<RawArray*>(reinterpret_cast<uint8_t*>(gi) + offset);
                 if (a->num <= 0 || a->num > a->max || !a->data) return 0;
@@ -382,11 +360,9 @@ namespace core_native::intercept
             FWeakObjectPtr gi_weak{};
             try
             {
-                int32_t gi_index{}, gi_serial{};
                 unsigned long fault{};
-                if (make_weak_raw(gi, &gi_index, &gi_serial, &fault) != 1) throw std::runtime_error("the game instance is not in GUObjectArray");
-                gi_weak.ObjectIndex = gi_index;
-                gi_weak.ObjectSerialNumber = gi_serial;
+                const auto made = make_weak_for(gi, &gi_weak, &fault);
+                if (!weakserial::ok(made)) throw std::runtime_error(std::format("no weak pointer to the game instance ({})", weakserial::name(made)));
                 auto [cls, arr] = gi_layout();
                 offset = arr->GetOffset_Internal();
                 FScriptArrayHelper helper(arr, arr->ContainerPtrToValuePtr<void>(gi));
@@ -883,18 +859,19 @@ namespace core_native::intercept
             }
             if (!f) throw ArgError(std::format("{}: {} is not loaded (open the screen that uses it first)", fn, path));
             UClass* ret_class = check_signature(fn, path, f, k_allow[entry]);
-            int32_t fi{}, fs{};
             unsigned long fault{};
-            const int made = make_weak_raw(f, &fi, &fs, &fault);
-            if (made < 0)
+            FWeakObjectPtr fn_weak{};
+            const auto made = make_weak_for(f, &fn_weak, &fault); // core story 63: the slot's serial or the engine's
+            if (made == weakserial::Status::fault)
             {
                 log_fault(fn, "making a weak pointer to the function", fault, 0);
                 throw ArgError(std::format("{}: internal fault while reading the function (logged); nothing was installed", fn));
             }
-            if (made == 0) throw ArgError(std::format("{}: {} is not a live function (being unloaded?)", fn, path));
-            FWeakObjectPtr fn_weak{};
-            fn_weak.ObjectIndex = fi;
-            fn_weak.ObjectSerialNumber = fs;
+            if (made == weakserial::Status::engine_missing)
+            {
+                throw ArgError(std::format("{}: internal error: no serial number for {} (the engine's path is unavailable; logged)", fn, path));
+            }
+            if (!weakserial::ok(made)) throw ArgError(std::format("{}: {} is not a live function (being unloaded?)", fn, path));
             auto* fn_class = static_cast<UClass*>(f->GetOuterPrivate());
 
             Rule rule{};

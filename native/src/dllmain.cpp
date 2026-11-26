@@ -192,10 +192,23 @@ namespace
             if (state == 0) throw ArgError(std::format("{}: address 0x{:X} is not a live UObject (being destroyed)", g_fn_ref, addr));
 
             // Built from the slot we found: ObjectToIndex without reading the object (FWeakObjectPtr's own
-            // operator= would read Object->InternalIndex).
+            // operator= would read Object->InternalIndex). The serial is the slot's own, or the engine allocates it
+            // (make_weak, core story 63; never UE4SS's own serial allocator, which over-reads UE 5.6's soft path).
             FWeakObjectPtr weak{};
-            weak.ObjectIndex = scan.index;
-            weak.ObjectSerialNumber = FUObjectArray::AllocateSerialNumber(scan.index);
+            const auto made = make_weak(scan.index, target, &weak, &fault);
+            switch (made)
+            {
+            case weakserial::Status::existing:
+            case weakserial::Status::allocated:
+                break;
+            case weakserial::Status::fault:
+                log_fault(g_fn_ref, "getting the object's serial number", fault, static_cast<uint64_t>(scan.index));
+                throw ArgError(std::format("{}: internal fault while getting the object's serial number (logged); nothing was referenced", g_fn_ref));
+            case weakserial::Status::engine_missing:
+                throw ArgError(std::format("{}: internal error: no serial number for address 0x{:X} (the engine's path is unavailable; logged)", g_fn_ref, addr));
+            default: // slot_changed, still_zero
+                throw ArgError(std::format("{}: address 0x{:X} is not a live UObject (slot changed while referencing)", g_fn_ref, addr));
+            }
             if (weak_get(&weak, &fault) != target)
             {
                 if (fault) log_fault(g_fn_ref, "resolving the new weak pointer", fault, static_cast<uint64_t>(scan.index));
