@@ -102,8 +102,33 @@ return function(X)
         return r and find(r, "TextBlock_2")
     end
 
+    -- The title menu reached: past the press-any-key screen (UI_Startup_C takes keys only once it is up), Enter every
+    -- 15 s until a MainMenu_C is in the viewport (the menu scenario's way).
+    local function reachMenu(phase)
+        step(phase .. ": startup screen", function()
+            local deadline = os.clock() + 60
+            return function() return liveOf("UI_Startup_C") ~= nil or liveOf("MainMenu_C") ~= nil or os.clock() > deadline end, 65, phase .. " startup screen"
+        end)
+        step(phase .. ": startup settle", function() return msAfter(2), 4 end)
+        step(phase .. ": menu", function()
+            if liveOf("MainMenu_C") then return end
+            say("THSTARTUP %s requesting Enter (startup screen up: %s)", phase, tostring(liveOf("UI_Startup_C") ~= nil))
+            local done = request("key ENTER")
+            local deadline, tries = os.clock() + 15, 1
+            return function()
+                if liveOf("MainMenu_C") then return true end
+                if os.clock() > deadline and done() and tries < 4 then
+                    tries, deadline = tries + 1, os.clock() + 15
+                    done = request("key ENTER")
+                end
+                return false
+            end, 70, phase .. " menu after Enter"
+        end)
+    end
+
     function TS.build()
         X.waitWorld("menu1", "NewMainMenu", 120)
+        reachMenu("menu1")
         step("menu1: theme nucleus", function()
             S.was = ModRef:GetSharedVariable(KEY)
             say("THWAS the Theme setting was %s", tostring(S.was))
@@ -117,6 +142,7 @@ return function(X)
         -- 1. the title menu, at its next open (a return to the title builds a new MainMenu_C)
         X.travel("menu2", X.MENU_MAP, "")
         X.waitWorld("menu2", "NewMainMenu", 150)
+        reachMenu("menu2")
         step("menu2: menu", function() return function() return liveOf("MainMenu_C") ~= nil and core().ui.menu.isOpen() end, 60, "menu2 menu" end)
         step("menu2: settle", function() return msAfter(3), 6 end)
         step("menu2: MENUTHEME", function()
