@@ -29,7 +29,7 @@
 -- game's selection material (M_NN_CinematicSelection) as its background, one row per window (rec.lookRowId). Both go
 -- back to the element's and the row's own style when focus leaves them (focus moves, the window widget takes it, the
 -- element goes, another window covers this one); the UI tick puts them back after a re-style. Core story 30 (0.12.2):
--- with theme.game.focusRowStrong (default on) the row's highlight is a full-row band, an instance of that material with
+-- with theme.themes.nightmare.focusRowStrong (default on) the row's highlight is a full-row band, an instance of that material with
 -- its near-black fill lifted to theme colours (assets.lua A.focusRowMaterial); the instance is never made inside core's
 -- own key and click handling, control dispatch or a Construct hook, so there, with none alive (after a map change or a
 -- garbage collection), the row gets the plain selection and the UI tick upgrades it; off: 0.12.1's look.
@@ -59,8 +59,8 @@
 -- the band and story 27/28's looks show. A change of mode re-applies the current looks at once. Off (focus leaves, the
 -- mode changes, the window is covered or closed, a re-style): render scales back to 1 and the kind's own style draws it.
 -- Lone controls and BACK keep story 27/28's looks; focusRowStrong doesn't affect the chip. Core story 41 (0.15.5): the
--- chip is light blue, one theme value (theme.game.focusChipColor, #6dd5ed linear), and what is drawn on it (icon,
--- label, a choice's value, a slider's number) is theme.game.focusChipInk.
+-- chip is light blue, one theme value (theme.themes.nightmare.focusChipColor, #6dd5ed linear), and what is drawn on it (icon,
+-- label, a choice's value, a slider's number) is theme.themes.nightmare.focusChipInk.
 -- Core story 42 (0.17.1): a chipped checkbox's icon keeps its own colours (the ink tinted its ticked / unticked texture)
 -- over a dark box behind it (button.lua iconBack: the button widget's IconBack, so its inside stays dark in the ring),
 -- and only real mouse input switches to mouse mode: a hover while the game's CommonInputSubsystem reports gamepad input

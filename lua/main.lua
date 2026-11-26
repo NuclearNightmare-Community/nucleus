@@ -444,6 +444,11 @@ local function start()
         if netReady then pcall(NET.stop); pcall(NET.unload) end
         if playersReady then pcall(PLAYERS.stop); pcall(PLAYERS.unload) end
         if inputReady then pcall(INPUT.unload) end
+        -- UI design system story 6: core's state is the game screens' single applier: the open screen's look back, its loop stopped
+        if okLook and lookStarted then
+            local okS, errS = pcall(LOOK.stopCore)
+            if not okS then log.warn("game screen look: restoring at unload failed: %s", tostring(errS):match("^[^\n]*")) end
+        end
         local okU, errU = pcall(setState, "stopped")
         log.info("STOPPED%s", okU and "" or (" (state not published: " .. tostring(errU) .. ")"))
     end

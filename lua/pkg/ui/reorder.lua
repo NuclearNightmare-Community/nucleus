@@ -15,7 +15,7 @@
 -- drag detection (its dead zone); OnDragDetected calls <Core>_OnDragStart, whose post-hook here checks the row and sets
 -- the drag up: the row at theme.reorder.sourceOpacity, a lifted copy (WBP_<Core>Lift: the row's size, the band's look,
 -- copies of its texts) as the drag visual from the grab point, focus and the band on the row, and a 16 ms game-thread
--- loop (LoopInGameThreadWithDelay) that moves the insertion line (the list's "Line", theme.game.accent) and auto-scrolls
+-- loop (LoopInGameThreadWithDelay) that moves the insertion line (the list's "Line", theme.themes.nightmare.accent) and auto-scrolls
 -- near the list's top and bottom edges (theme.reorder.edge, speed proportional to depth up to theme.reorder.speed, also
 -- while the pointer is still). OnDrop on the list calls <Core>_OnDrop: a left release over the list drops (one rebuild
 -- when the order changed, then onReorder, focus on the moved row); a right release, a release over another list, Escape

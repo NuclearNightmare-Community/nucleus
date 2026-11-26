@@ -435,6 +435,20 @@ do
     ok(vars[C.hostThemeKey(HOST)] == "nucleus " .. C.modTag and C.ownTheme[HOST] == "nucleus", "theme: create publishes '<theme> <mod tag>' and owns the host", vars[C.hostThemeKey(HOST)])
     if okC then GT.remove(h) end
     ok(vars[C.hostThemeKey(HOST)] == "" and C.ownTheme[HOST] == nil, "theme: removing the last bar clears it to '' and gives up the host", vars[C.hostThemeKey(HOST)])
+    -- story 6: the owner's state never applies or restores the game's widgets (core's own state does)
+    local GL = require("nucleus.ui.game.look")
+    local prevSync, prevRestore = GL.sync, GL.restore
+    local applied = 0
+    GL.sync = function(...) applied = applied + 1 return prevSync(...) end
+    GL.restore = function(...) applied = applied + 1 return prevRestore(...) end
+    TEMPLATE.loaded = false
+    local okC2, h2 = pcall(GT.create, { id = "gtt2", host = HOST, container = BOX, tabs = { { id = "match", label = "MATCH" } },
+        groups = {}, selected = "match", onSelect = function() end, theme = "nucleus" })
+    ok(okC2, "story 6: a second create", h2)
+    GT._look({ host = HOST }, { ok = true }, nil)
+    if okC2 then GT.remove(h2) end
+    ok(applied == 0 and vars[C.hostThemeKey(HOST)] == "", "story 6: create, the look and remove in the owner's state: no sync, no restore; the value cleared", applied)
+    GL.sync, GL.restore = prevSync, prevRestore
     ModRef.SetSharedVariable, ModRef.GetSharedVariable, G._poll = prevSet, prevGet, prevPoll
 end
 

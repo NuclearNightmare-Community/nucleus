@@ -131,7 +131,7 @@ local function applyHint(el, w)
     C.count(); w:SetHint(hint)
     el.appliedHint, el.boxTheme = hint, X._themeOf(el).name
 end
-SL._BOX_W, SL._BOX_HINT_W = theme.game.sliderBox.w, theme.game.sliderBox.hintW
+SL._BOX_W, SL._BOX_HINT_W = theme.themes.nightmare.sliderBox.w, theme.themes.nightmare.sliderBox.hintW
 
 local function applyRange(el, w)
     local key = string.format("%.17g/%.17g/%.17g/%d", el.min, el.max, el.step, el.decimals)

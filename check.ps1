@@ -1477,10 +1477,13 @@ foreach ($p in 'menu1', 'match1') {
                     'none-made', 'remove-forged', 'remove-nil', 'remove-two', 'has',
                     # CGS story 23 (core 0.41.0): marker, setMarker, marker
                     'marker-str', 'marker-num', 'sm-pos0', 'sm-pos65', 'sm-posfrac', 'sm-on', 'sm-argc', 'sm-nomarker', 'mk-nomarker', 'mk-pos',
-                    'mk-removed', 'sm-removed', 'sm-forged', 'mk-nil', 'sm-good', 'has-marker') {
+                    'mk-removed', 'sm-removed', 'sm-forged', 'mk-nil', 'sm-good', 'has-marker',
+                    # UI design system story 6: a first card without Button_48 (one WARN for the state, below)
+                    'frame-nobrush') {
         $badInput += "\[$T\] OK CASE $p\.gg-$id "
     }
 }
+$badInput += "#1|\[$T\] WARN game grid 'ggnb': createServer's first game child in 'SkelNoCardBox' has no card frame "
 $badInput += "\[$T\] OK CASE menu1\.gg-container "
 # The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the

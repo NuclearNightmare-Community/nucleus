@@ -274,6 +274,42 @@ function C.found(path)
     local o = StaticFindObject(path)
     return C.valid(o) and o or nil
 end
+-- UI design system story 6: whether o is a live object, for an object re-found by path (StaticFindObject keeps returning
+-- an object the game destroyed until the next GC, and UE4SS's obj:IsValid() checks only the address). Map service
+-- story 17's gate first (a userdata whose UE4SS type() names a UObject wrapper and whose own IsValid() holds: a
+-- TrivialObject, a struct or a parameter value never reaches the UFunction), then KismetSystemLibrary:IsValid called as
+-- a UFunction, which checks the garbage flag. Its function and class default object are looked up once per Lua state
+-- and again when gone. A refusal is false with no log; a raise is false and one WARN. Unit tests replace it.
+local UOBJECT_WRAPPERS = {
+    UObject = true, AActor = true, UClass = true, UFunction = true, UStruct = true,
+    UEnum = true, UWorld = true, UInterface = true, UDataTable = true,
+}
+local KSL_ISVALID, KSL_CDO = "/Script/Engine.KismetSystemLibrary:IsValid", "/Script/Engine.Default__KismetSystemLibrary"
+local ksl = { fn = nil, cdo = nil }
+local function typeOf(o) return o:type() end
+local function kslIsValid(o)
+    if not C.valid(ksl.fn) then ksl.fn = StaticFindObject(KSL_ISVALID) end
+    if not C.valid(ksl.cdo) then ksl.cdo = StaticFindObject(KSL_CDO) end
+    return ksl.fn(ksl.cdo, o)
+end
+function C.alive(o)
+    if type(o) ~= "userdata" then return false end
+    local okT, t = pcall(typeOf, o)
+    if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
+    if not C.valid(o) then return false end
+    local ok, r = pcall(kslIsValid, o)
+    if not ok then
+        C.warnOnce("alive", "KismetSystemLibrary:IsValid raised for a %s (%s); answered not alive", t, (tostring(r):match("^[^\n]*")))
+        return false
+    end
+    return r == true
+end
+-- C.found's object when it is alive (C.alive), else nil.
+function C.foundAlive(path)
+    local o = C.found(path)
+    if o ~= nil and C.alive(o) then return o end
+    return nil
+end
 function C.pathOf(o) return (o:GetFullName():gsub("^%S+ ", "")) end
 function C.addr(o) return o:GetAddress() end
 function C.count() C.stats.uobjectCalls = C.stats.uobjectCalls + 1 end
