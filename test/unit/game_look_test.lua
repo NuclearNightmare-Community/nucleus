@@ -142,6 +142,15 @@ for _, h in ipairs({ "menu", "hud", "journal" }) do
         "story 7: setting Nucleus on " .. h .. ": every element nucleus, pinned nightmare included")
 end
 ok(C.themeNameOf(el({}, "screen#w1")) == "nightmare", "story 7: a window host is not a screen with a host table (its own rules)")
+-- story 7, matrix row 3: setting Nightmare there beats an element pinned nucleus (read at each host's next open)
+setting("nightmare")
+for _, h in ipairs({ "menu", "hud", "journal" }) do
+    C.refreshHostTheme(h)
+    ok(C.themeNameOf(el({}, h)) == "nightmare" and C.themeNameOf(el({ theme = "nucleus" }, h)) == "nightmare",
+        "story 7: setting Nightmare on " .. h .. ": every element nightmare, pinned nucleus included")
+end
+setting("nucleus")
+for _, h in ipairs({ "menu", "hud", "journal" }) do C.refreshHostTheme(h) end
 -- read at the open: a later change waits for the next open (refreshHostTheme)
 setting("nightmare")
 ok(C.themeNameOf(el()) == "nucleus", "a setting change applies at the next open, not before")
