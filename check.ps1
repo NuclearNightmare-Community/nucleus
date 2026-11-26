@@ -998,6 +998,13 @@ $menuChecks += @(
     "\[$T\] OK HINTDEV keyboard \(T_keyboard_enter,T_keyboard_x,T_keyboard_q,T_keyboard_e,T_keyboard_escape\)"
     "\[$T\] OK HINTNOBACK "
     "\[$T\] OK HINTDEV gamepad \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
+    # Core story 58: debug.device("gamepad:xbox") with no pad in the VM: PadGlyph answers "no controller" for every key
+    # (the native logs it once), and Kenney's Xbox glyphs stay.
+    "\[$T\] OK PGDEVICE gamepad xbox "
+    "\[$T\] OK PGKENNEY Kenney's Xbox glyphs stay \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
+    "\[$T\] OK PGANSWER no controller "
+    "#1|\[$N\] native: padglyph: no controller \(Kenney's glyphs show\)"
+    "!\[$N\] native: padglyph: WARN "
     "\[$T\] OK HINTDEV keyboard again"
     "\[$T\] OK HINTCLICK "
     "\[$T\] OK HINTBACK close"
@@ -1421,6 +1428,19 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'clear', 'bad') { $badInput += "\[$T\] OK CASE $p\.off-evac-$id " }
 }
 $badInput += "\[$N\] native: evac: callbacks registered"
+# Core story 58 (core 0.45.0): <Core>_PadGlyph and <Core>_PadFamily's bad-input group (test/SkelTest/Scripts/padglyph.lua
+# PG.cases), in both worlds: every argument check is one clean error before Steam Input starts (nothing here starts it,
+# so no padglyph line is logged), the features, device()'s shape and debug.device's family check; off the game thread
+# both are refused before any argument check.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'glyph-none', 'glyph-two', 'glyph-zz', 'glyph-upper', 'glyph-lbrb', 'glyph-empty', 'glyph-long', 'glyph-nul', 'glyph-int',
+                    'glyph-float', 'glyph-nil', 'glyph-bool', 'glyph-table', 'glyph-func', 'glyph-obj', 'family-arg', 'family-two', 'has', 'device',
+                    'debugdevice-family', 'debugdevice-num') {
+        $badInput += "\[$T\] OK CASE $p\.pg-$id "
+    }
+    foreach ($id in 'glyph', 'glyph-bad', 'family') { $badInput += "\[$T\] OK CASE $p\.off-pg-$id " }
+}
+$badInput += "!\[$N\] native: padglyph: "
 # UI design system story 1 (themes.lua TH.cases): screen.open's theme, style.theme, ui.theme.get / names and a bad
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {

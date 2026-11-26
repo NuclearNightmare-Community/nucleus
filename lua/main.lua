@@ -237,6 +237,17 @@ local function start()
     if #missingApply > 0 then
         log.error("apply natives missing from the native part (%s); core.apply is unavailable. Reinstall %s.", table.concat(missingApply, ", "), NAME)
     end
+    -- The pad glyph natives (native/src/padglyph.cpp, core story 58). Checked once; without them device() has no pad
+    -- family and key hints show Kenney's glyphs (focus.lua, hints.lua).
+    do
+        local missing = {}
+        for _, suffix in ipairs({ "_PadGlyph", "_PadFamily" }) do
+            if type(_G[NAME .. suffix]) ~= "function" then missing[#missing + 1] = NAME .. suffix end
+        end
+        if #missing > 0 then
+            log.error("pad glyph natives missing from the native part (%s); key hints show Kenney's glyphs only. Reinstall %s.", table.concat(missing, ", "), NAME)
+        end
+    end
     -- The pause natives (native/src/pause.cpp, Mod Manager v2 story 11). Checked once; without them core.pause answers
     -- nil, "native part missing" (lua/pkg/pause.lua).
     do

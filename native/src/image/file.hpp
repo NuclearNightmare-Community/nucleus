@@ -14,6 +14,11 @@
 // above maxBytes fails before anything is read; reads through the same handle; checks the PNG (png.hpp); writes the
 // canonical copy as <staging>\<sha256 of the copy>.png.
 //
+// Absolute variant (core story 58: Steam's glyph PNGs): Request.absolute = true, name an absolute path (UTF-8) that must
+// lie under root: "X:\..." (either slash), at most 1024 bytes, no ":" after the drive, no ?*"<>| or control characters,
+// no empty, "." or ".." segment, ending in ".png" (any case) ("not an absolute .png path"); lexically under root
+// ("outside its folder"), then by its final path as above ("outside its folder (a link?)"). The rest is the same.
+//
 // Staging (one Stager per process): the folder is emptied (its plain files) on the first take of the session; it holds
 // at most max_files files and max_bytes bytes written this session ("too many images this session" beyond). A copy
 // already written this session is not written or counted again.
@@ -42,6 +47,9 @@ namespace core_image
     bool valid_cache_name(std::string_view name);
     // A mod folder name: [A-Za-z0-9_-]{1,64}.
     bool valid_where(std::string_view where);
+    // Core story 58: the absolute variant's path rule above; wide (when given) receives the path with "\" separators.
+    constexpr size_t k_max_abs = 1024;
+    bool valid_abs_png(std::string_view path, std::wstring* wide = nullptr);
 
     class Stager
     {
@@ -68,8 +76,9 @@ namespace core_image
     struct Request
     {
         std::wstring root;  // the folder the name is relative to (a mod folder, or the downloads folder)
-        std::string name;   // a relative path (file) or a 64-hex name (cache)
+        std::string name;   // a relative path (file), a 64-hex name (cache) or an absolute path (absolute)
         bool cache = false;
+        bool absolute = false; // core story 58: name is an absolute path that must lie under root
         uint64_t max_bytes = 262144;
         PngBounds bounds;
     };

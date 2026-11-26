@@ -100,6 +100,9 @@ M.HAND = {
     -- named game tab), game.tabs.create's othersTab, ESC / B running a game hint bar's back, and debug.audit (ui.debug
     -- is a module, so by hand)
     "ui.screen.title", "ui.place.area", "ui.place.tab", "ui.game.tabs.othersTab", "ui.hints.gameBack", "ui.debug.audit",
+    -- core story 58 (0.45.0): core.ui.device()'s second value (the pad family; debug.device("gamepad:<family>")) and
+    -- Steam's own glyphs for that pad in key-hint bars (Kenney's stay the fallback)
+    "ui.device.family", "ui.hints.steamglyphs",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).

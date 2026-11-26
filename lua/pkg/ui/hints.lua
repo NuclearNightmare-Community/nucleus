@@ -33,8 +33,18 @@
 -- (lbrb's Q draws as large as E); a glyph swap uses the bar's own theme. On a game screen, Escape and the gamepad's B
 -- run the bar's back once per press (tabs.lua's key loop through TABS._gameBack: the native preprocessor's back count),
 -- never while a text box types or a core window is open, and only while the bar is drawn (feature ui.hints.gameBack).
+--
+-- Core story 58 (feature ui.hints.steamglyphs): while the gamepad is current and focus.lua knows the pad's family (a pad
+-- Steam Input manages), each glyph is Steam's own for that pad: <Core>_PadGlyph(key) (lbrb: lb and rb) answers a copy of
+-- Steam's PNG (medium, theme.hints.steamStyle "light") that the native checked and staged; filetex.lua imports it (the
+-- internal source kind "pad": never inside a hook, the UI tick does it) and shares it between bars. Any key Steam
+-- can't give (no pad, Steam Input unavailable, a path or file problem, an import failure) shows Kenney's glyph; the
+-- native logs each cause once. The native is called outside hooks only, once per key per family (the answers are kept
+-- until the family changes, failures too). Without a family (keyboard, Steam's default settings for an Xbox pad, no
+-- Steam) the glyphs are Kenney's as before.
 local BASE = (...):gsub("%.ui%.hints$", "")
 local C = require(BASE .. ".ui.common")
+local FT = require(BASE .. ".ui.filetex") -- core story 58: Steam's staged glyph PNGs
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local B = require(BASE .. ".ui.button")
@@ -53,7 +63,7 @@ local ITEM_KEYS = { key = true, label = true, onClick = true }
 local KEYS = {}
 for _, k in ipairs(theme.hintKeys) do KEYS[k] = true end
 local KEY_LIST = table.concat(theme.hintKeys, ", ")
-local S = { builds = 0, pending = 0, swaps = 0, clicks = 0, backs = 0, throws = 0 }
+local S = { builds = 0, pending = 0, swaps = 0, clicks = 0, backs = 0, throws = 0, padCalls = 0 }
 
 local cb = {} -- set by screen.lua: windowWidget(rec), owner(), close(id, reason), changed(rec) (re-fit, BACK)
 function HI.init(callbacks) for k, v in pairs(callbacks) do cb[k] = v end end
@@ -107,23 +117,77 @@ end
 
 -- ---------------------------------------------------------------- widgets (game thread)
 
+-- Core story 58: Steam's glyphs. The pad key of a hint key's slot (lbrb: lb, then rb).
+function HI._padKey(key, slot)
+    if key == "lbrb" then return slot == 1 and "lb" or "rb" end
+    return key
+end
+-- The native's answers for this Lua state's family: padKey -> { staged, w, h } | { fail = reason }. A new family starts
+-- over.
+local padAns = { family = nil, keys = {} }
+-- Steam's staged glyph for padKey on family: { staged, w, h }; nil when Steam can't give it (Kenney shows); false inside
+-- a hook before the native answered (pending: the UI tick asks).
+function HI._steamGlyph(pk, family)
+    if padAns.family ~= family then padAns.family, padAns.keys = family, {} end
+    local c = padAns.keys[pk]
+    if c then return (not c.fail) and c or nil end
+    if A.hooked() then return false end
+    local native = _G[C.NAME .. "_PadGlyph"]
+    if type(native) ~= "function" then
+        c = { fail = C.NAME .. "'s native part has no pad glyphs" }
+    else
+        S.padCalls = S.padCalls + 1
+        local ok, a, b, w, h = pcall(native, pk)
+        if ok and a == true and type(b) == "string" then c = { staged = b, w = w, h = h }
+        else c = { fail = ok and tostring(b) or firstLine(a) } end
+    end
+    padAns.keys[pk] = c
+    return (not c.fail) and c or nil
+end
+-- SkelTest and unit tests: the family the answers belong to and a copy of them (padKey -> "ok" | the reason).
+function HI._padAnswers()
+    local out = {}
+    for k, c in pairs(padAns.keys) do out[k] = c.fail or "ok" end
+    return out, padAns.family
+end
+function HI._padReset() padAns.family, padAns.keys = nil, {} end
+
 local function freeBuilt(bar)
-    for _, b in ipairs(bar.built or {}) do if b.ref then pcall(C.free, b.ref) end end
+    for _, b in ipairs(bar.built or {}) do
+        if b.ref then pcall(C.free, b.ref) end
+        pcall(FT.release, b) -- core story 58: its use of a Steam glyph's texture
+    end
     bar.built = {}
     for id in pairs(bar.internal or {}) do B._internal[id] = nil end
     bar.internal = {}
 end
 
-local function glyphTex(device, key, slot, cachedOnly)
+-- The texture and its name for a hint's slot: core story 58: Steam's glyph ("steam:<family>:<padKey>") while the gamepad
+-- is current with a family and Steam gives one (e: the hint's entry, which holds the texture use; hw: its widget, the
+-- import's world context); else Kenney's (theme.glyphs). nil, nil: not ready yet (the tick tries again).
+local function glyphTex(device, key, slot, cachedOnly, e, hw, family)
     local names = HI._glyphNames(device, key)
     local n = names[slot]
     if not n then return nil, nil end
+    if device == "gamepad" and family and e and hw then
+        local pk = HI._padKey(key, slot)
+        local sg = HI._steamGlyph(pk, family)
+        if sg == false then return nil, nil end
+        if sg then
+            FT.acquirePad(e, sg.staged, sg.w, sg.h)
+            local tex, st, why = FT.texture(e, hw)
+            if tex then return tex, "steam:" .. family .. ":" .. pk end
+            if st == "pending" then return nil, nil end
+            padAns.keys[pk] = { fail = why or "the import failed" } -- Kenney for this key until the family changes
+        end
+    end
+    if e then FT.release(e) end
     return A.get("glyph:" .. n, cachedOnly), n
 end
 
 -- One hint widget (a WBP_<Core>Button) in side (HintLeft or HintRight): the glyph, the label (none: icon only), a face
 -- only when clickable.
-local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable, padLeft, device, th)
+local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable, padLeft, device, th, family)
     local ht = th.hints -- UI design system story 1: the bar's theme (its window's; a game bar's is the default)
     local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     C.count()
@@ -140,7 +204,8 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     else C.count(); hw:SetContentColors(ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a) end
     local white = th.white -- story 55: the glyph itself stays untinted
     local g = ht.glyph
-    local tex, name = glyphTex(device, entry.key, entry.slot, true)
+    entry.id = tagId
+    local tex, name = glyphTex(device, entry.key, entry.slot, true, entry, hw, family)
     if tex then
         C.count(); hw:SetIcon(tex, g, g)
         pcall(function() C.count(); hw.Icon:SetColorAndOpacity({ R = white.r, G = white.g, B = white.b, A = white.a }) end)
@@ -230,8 +295,8 @@ local function build(bar)
     pcall(function() C.count(); hb.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
     local rule = th.hints.rule
     pcall(function() C.count(); w.HintRule:SetColorAndOpacity({ R = rule.r, G = rule.g, B = rule.b, A = rule.a }) end)
-    local device = F.device()
-    bar.device = device
+    local device, family = F.device()
+    bar.device, bar.family = device, family
     bar.pendingGlyph = false
     local h = bar.handle
     for i, item in ipairs(bar.items) do
@@ -241,7 +306,7 @@ local function build(bar)
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
             local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th)
+            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th, family)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -258,7 +323,7 @@ local function build(bar)
     end
     if HI.showsBack(rec) then
         local tagId = "#hint:" .. bar.id .. ":back"
-        addHint(bar, w, right, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, 0, device, th)
+        addHint(bar, w, right, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, 0, device, th, family)
         local recId = rec.id
         bar.internal[tagId] = true
         B._internal[tagId] = function()
@@ -289,8 +354,8 @@ local function buildGame(bar, w)
     if not (cls and owner) then bar.pending = true S.pending = S.pending + 1 return end
     freeBuilt(bar)
     C.count(); box:ClearChildren()
-    local device = F.device()
-    bar.device = device
+    local device, family = F.device()
+    bar.device, bar.family = device, family
     bar.pendingGlyph = false
     local h = bar.handle
     for i, item in ipairs(bar.items) do
@@ -300,7 +365,7 @@ local function buildGame(bar, w)
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
             local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th)
+            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th, family)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -316,7 +381,7 @@ local function buildGame(bar, w)
         end
     end
     local tagId = "#hint:" .. bar.id .. ":back"
-    addHint(bar, w, box, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, th.hints.itemGap, device, th)
+    addHint(bar, w, box, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, th.hints.itemGap, device, th, family)
     local last = bar.built[#bar.built]
     local bw = last and last.ref and C.deref(last.ref)
     if bw then
@@ -377,16 +442,17 @@ X.KIND.hintbar = {
     removed = function(el) if el.hintBar then freeBuilt(el.hintBar) end end,
 }
 
--- Swaps the glyphs of a built bar to device (no rebuild, no size change); a texture not cached yet waits for the tick.
-local function swap(bar, device, cachedOnly)
-    bar.device = device
+-- Swaps the glyphs of a built bar to device (and, core story 58, the pad family) (no rebuild, no size change); a texture
+-- not cached yet waits for the tick.
+local function swap(bar, device, cachedOnly, family)
+    bar.device, bar.family = device, family
     bar.pendingGlyph = false
     -- UI design system story 3: the bar's own theme (its window's; a game bar's the default), as build reads it
     local g = C.themeOfWindow((not bar.game) and C.windows[bar.recId] or nil).hints.glyph
     for _, e in ipairs(bar.built) do
         local hw = e.ref and C.deref(e.ref)
         if hw then
-            local tex, name = glyphTex(device, e.key, e.slot, cachedOnly)
+            local tex, name = glyphTex(device, e.key, e.slot, cachedOnly, e, hw, family)
             if tex then
                 if e.shown ~= name then
                     C.count(); hw:SetIcon(tex, g, g)
@@ -404,10 +470,10 @@ local listening = false
 local function listen()
     if listening then return end
     listening = true
-    F.onDevice(function(device)
+    F.onDevice(function(device, family)
         for _, bar in pairs(bars) do
             if #(bar.built or {}) > 0 then
-                local ok, err = pcall(swap, bar, device, true)
+                local ok, err = pcall(swap, bar, device, true, family)
                 if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
             end
         end
@@ -433,11 +499,11 @@ function HI.tick(rec)
     local bar = byWindow[rec.id]
     if not bar then return end
     if bar.pending then HI.attach(rec) return end
-    local dev = F.device()
-    if bar.pendingGlyph or dev ~= bar.device then
+    local dev, fam = F.device()
+    if bar.pendingGlyph or dev ~= bar.device or fam ~= bar.family then
         -- outside hooks here: textures may load (marked used, so the LoadMap preload keeps them)
         for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
-        local ok, err = pcall(swap, bar, dev, false)
+        local ok, err = pcall(swap, bar, dev, false, fam)
         if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
     end
 end
@@ -453,10 +519,11 @@ local function gameTick(host)
         if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
         return
     end
-    local dev = F.checkDevice() or F.device()
-    if bar.pendingGlyph or dev ~= bar.device then
+    local dev, fam = F.checkDevice()
+    if not dev then dev, fam = F.device() end
+    if bar.pendingGlyph or dev ~= bar.device or fam ~= bar.family then
         for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
-        local ok, err = pcall(swap, bar, dev, false)
+        local ok, err = pcall(swap, bar, dev, false, fam)
         if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
     end
 end
