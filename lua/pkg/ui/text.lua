@@ -2493,6 +2493,39 @@ local function likeSource(el, s)
     return gameRowParts(src)
 end
 
+-- UI design system story 5 (CAP-6): a game-style row on a game screen restyled in a frame theme (nucleus) looks like
+-- the game's rows there (ui/game/look.lua): its label in the rowTitle role and no worn strip (a solid, transparent
+-- background, with the copied padding kept); el.likeBand marks it. Under nightmare the copy stands.
+function X._likeTheme(el, w, parts)
+    local th = C.themeOf(el)
+    el.likeBand = nil
+    if not (th.gameScreen and th.gameScreen.frame) then return end
+    local ok, err = pcall(function()
+        local r = th.type.rowTitle
+        local font = gameAsset("font:" .. r.font)
+        if font then C.count(); parts.label:SetFont({ FontObject = font, Size = r.size, TypefaceFontName = FName("Default"), LetterSpacing = r.tracking or 0 }) end
+        local c = r.color
+        C.count(); parts.label:SetColorAndOpacity({ SpecifiedColor = { R = c.r, G = c.g, B = c.b, A = c.a }, ColorUseRule = 0 })
+        local s = th.gameScreen.strip
+        C.count(); w:SetBackgroundSolid()
+        C.count(); w:SetBackground(s.r, s.g, s.b, s.a)
+    end)
+    if ok then el.likeBand = th.name
+    else warnFirst("like theme:" .. el.id, "row '%s': the theme's look over the game row's was not applied: %s", err, el.id) end
+end
+-- ui/game/look.lua's focus tick: w (a box child holding focus, or the one that held it) is this mod's game-style row in
+-- a frame theme: its band on (gameScreen.rowFocus) or off (gameScreen.strip). Returns whether it was one.
+function X._gameRowBand(w, on)
+    if not w then return false end
+    local tag = coreTagOf(w)
+    local el = tag and X._elOfTag(tag)
+    if not (el and el.kind == "row" and el.likeBand) then return false end
+    local gs = C.themeOf(el).gameScreen
+    local c = on and gs.rowFocus or gs.strip
+    C.count(); w:SetBackground(c.r, c.g, c.b, c.a)
+    return true
+end
+
 X._likeStyle = function(el, w, fresh)
     el.selBg = nil
     local parts = likeParts(w)
@@ -2504,6 +2537,7 @@ X._likeStyle = function(el, w, fresh)
         if ok then
             el.matBg, el.likeLook = nil, "copied"
             C.stats.likeCopies = (C.stats.likeCopies or 0) + 1
+            X._likeTheme(el, w, parts) -- UI design system story 5: a frame theme's title and flat row over the copy
             if C.debugOn() then C.log.debug("ui %s: row '%s' copied its look from '%s'", host, el.id, el.like) end
             return
         end

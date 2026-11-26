@@ -29,6 +29,11 @@ local okPl, PLAYERS = pcall(require, LOWER .. ".net.players")
 -- answers the channel ops input-control, input-release, input-state and input-list. Loaded here, started in start(),
 -- ticked on its own loop and told of each map load from the LoadMap post-hook.
 local okIn, INPUT = pcall(require, LOWER .. ".input.service")
+-- UI design system story 5 (CAP-8): the player's Theme setting on game screens no mod owns (lua/pkg/ui/game/look.lua):
+-- with the setting on Nightmare or Nucleus and no owner published, core restyles Create World itself. Started once from
+-- the LoadMap post-hook (game thread).
+local okLook, LOOK = pcall(require, LOWER .. ".ui.game.look")
+local lookStarted = false
 
 local CLASS_PKG = "/Game/Mods/" .. NAME .. "/ModActor"
 local CLASS = CLASS_PKG .. ".ModActor_C"
@@ -409,6 +414,19 @@ local function start()
             for _, part in ipairs({ "start", "startScreen", "onLoadMap" }) do
                 local okI, errI = pcall(INPUT[part])
                 if not okI then log.error("input service %s failed: %s", part, tostring(errI):match("^[^\n]*")) end
+            end
+        end
+        -- UI design system story 5: core's game-screen look loop, once (needs the natives' weak handles)
+        if not lookStarted then
+            lookStarted = true
+            if not okLook then
+                log.error("game screen look did not load (%s); the Theme setting doesn't reach Create World without its owner", tostring(LOOK):match("^[^\n]*"))
+            else
+                local okG, errG = pcall(function()
+                    local refm = require(LOWER .. ".ref")
+                    return LOOK.startCore({ log = log, ref = refm.ref, deref = refm.deref, free = refm.free, micros = require(LOWER .. ".clock").micros })
+                end)
+                if not okG then log.error("game screen look could not start: %s", tostring(errG):match("^[^\n]*")) end
             end
         end
         local okL, errL = pcall(ExecuteInGameThreadWithDelay, 3000, function()

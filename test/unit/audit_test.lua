@@ -76,6 +76,14 @@ ok(rules(D._auditRules({ icon, text("l", "body", "r2", nil, nil, box(36, 0, 200,
 ok(rules(D._auditRules({}, { title = box(72, 42, 400, 138), card = box(210, 168, 1710, 1044) })) == "", "R4 passes: the card 30 under the title")
 ok(rules(D._auditRules({}, { title = box(72, 42, 400, 180), card = box(210, 168, 1710, 1044) })) == "R4", "R4 fails: the title block reaches into the card")
 
+-- R4 with a minimum gap (UI design system story 5: a game screen's title block at least panel.titleGap above its card)
+ok(rules(D._auditRules({}, { title = box(88, 42, 400, 124), card = box(320, 160, 1600, 920), minGap = 30 })) == "", "R4 gap passes: 36 >= 30")
+ok(rules(D._auditRules({}, { title = box(88, 42, 400, 140), card = box(320, 160, 1600, 920), minGap = 30 })) == "R4", "R4 gap fails: 20 < 30")
+ok(rules(D._auditRules({}, { title = box(88, 42, 400, 131), card = box(320, 160, 1600, 920), minGap = 30 })) == "", "R4 gap: within the 2-unit tolerance")
+ok(rules(D._auditRules({}, { title = box(88, 42, 400, 140), card = box(320, 160, 1600, 920) })) == "", "R4 gap: no minGap, no gap rule (windows)")
+local fg = D._auditRules({}, { title = box(88, 42, 400, 140), card = box(320, 160, 1600, 920), minGap = 30 })[1]
+ok(fg and fg.detail == "title block bottom 140 is 20 above the card top 160 (at least 30)", "R4 gap: the detail", fg and fg.detail)
+
 -- R5: the look's widget wider than the focused control
 ok(rules(D._auditRules({ { id = "row", kind = "look", box = box(0, 0, 120, 40), control = box(0, 0, 120, 40) } })) == "", "R5 passes: the look is the control")
 ok(rules(D._auditRules({ { id = "row", kind = "look", box = box(0, 0, 900, 40), control = box(0, 0, 120, 40) } })) == "R5", "R5 fails: a band 900 wide on a 120-wide control")

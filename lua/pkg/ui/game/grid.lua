@@ -43,6 +43,14 @@
 -- open (a position past the items is kept, and drawn once an item is there). Both raise on a grid made without marker
 -- and on a removed grid. The game children are never changed (the overlay is core's); remove and a fallback take them
 -- out of the overlays. The dots shown on drawn items count in a game tab bar's reset confirm (ui/tabs.lua T.count).
+--
+-- UI design system story 5 (CAP-6; feature ui.game.grid.align): align = "left" | "center" | nil (default "left", the
+-- grid at the box's start as before): "center" centres the grid block in its box (the grid's slot fills the box and
+-- centres its rows; core's own slot, no game widget changes). frame = true | nil (a boolean; false is none): each of
+-- this mod's elements in the grid sits in the first game child's frame at that child's size: a core Border inside its
+-- SizeBox drawing the first card's own Border brush (the game card's Button_48 WidgetStyle.Normal, read at each open),
+-- so a text tile reads as one more card. A first card without that brush leaves the elements unframed, with one WARN per
+-- container per Lua state.
 local BASE = (...):gsub("%.ui%.game%.grid$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
@@ -53,8 +61,11 @@ local T = require(BASE .. ".ui.tabs")     -- CGS story 23: the reset confirm's c
 local theme = require(BASE .. ".ui.theme")
 
 local GR = {}
-local CREATE_KEYS = { id = true, host = true, container = true, rows = true, gap = true, marker = true }
-local KEY_LIST = "container, gap, host, id, marker, rows"
+local CREATE_KEYS = { id = true, host = true, container = true, rows = true, gap = true, marker = true,
+    align = true, frame = true } -- UI design system story 5
+local KEY_LIST = "align, container, frame, gap, host, id, marker, rows"
+local ALIGNS = { left = 0, center = 2 } -- EHorizontalAlignment of the grid's slot in its box (story 5)
+local CARD_BUTTON = "Button_48" -- the game card's button whose Normal brush is the card's frame (story 5)
 local POS_MAX = 64 -- CGS story 23: a marker position's range
 local DOT_KEY = "mark:dot"
 -- EHorizontalAlignment Right, EVerticalAlignment Top (SlateCore_enums)
@@ -147,6 +158,19 @@ local function isFrame(w)
     local n = nameOf(w)
     return n ~= nil and n:sub(1, #FRAME) == FRAME
 end
+-- UI design system story 5: the card frame (a Border) between a frame and its element.
+local CARD = C.NAME .. "GridCard_"
+local function isCard(w)
+    local n = nameOf(w)
+    return n ~= nil and n:sub(1, #CARD) == CARD
+end
+-- A frame's element (through its card Border when framed), and the Border or nil.
+local function frameContent(f)
+    local t = children(f)[1]
+    if t and isCard(t) then return children(t)[1], t end
+    return t, nil
+end
+GR._isCard, GR._frameContent = isCard, frameContent
 -- CGS story 23: an item's marker Overlay (its first child the item or the item's frame, its second the dot's SizeBox).
 local MARK = C.NAME .. "GridMark_"
 local function isMark(w)
@@ -217,8 +241,8 @@ local function collect(rec, box, grid)
             if c == nil then
                 -- an overlay whose item went: nothing to sort
             elseif isFrame(c) then
-                local t = children(c)[1]
-                if t then sort(t, c, false, c) end
+                local t, card = frameContent(c) -- story 5: through the card Border
+                if t then sort(t, card or c, false, c) end
             else
                 sort(c, mark or row, false, nil)
             end
@@ -278,8 +302,9 @@ local function asWanted(rec, box, grid, rows, items, split, others)
             if (mark ~= nil) ~= (rec.marker == true) or c == nil then return false end
             if it.el then
                 if not isFrame(c) then return false end
-                local t = children(c)[1]
+                local t, card = frameContent(c)
                 if not t or addrOf(t) ~= addrOf(it.w) then return false end
+                if (card ~= nil) ~= (rec.cardFrame == true and rec.cardBrush == true) then return false end -- story 5
             elseif addrOf(c) ~= addrOf(it.w) then
                 return false
             end
@@ -394,8 +419,14 @@ local function applyRules(rec)
     local okD, g = pcall(C.deref, rec.gridRef)
     if not (okD and g) then return 0 end
     local n = 0
-    for _, row in ipairs(children(g)) do
+    -- UI design system story 5: Up from the first row to the selected tab of a game tab bar over the grid's screen, when
+    -- that bar asks for it (centred tabs: ui/game/tabs.lua X._gameUpTarget)
+    local upFn = X._gameUpTarget and X._gameUpTarget[rec.host]
+    local okU, up = false, nil
+    if upFn then okU, up = pcall(upFn) end
+    for i, row in ipairs(children(g)) do
         rowRules(row)
+        if i == 1 and okU and up then pcall(function() C.count(); row:SetNavigationRuleExplicit(2, up) end) end
         n = n + 1
     end
     S.rules = S.rules + 1
@@ -426,9 +457,24 @@ local function wrapMark(s, content)
     return ov
 end
 
+-- UI design system story 5: the first game child's card brush (its Button_48's WidgetStyle.Normal; valid only in this
+-- call), or nil with one WARN per container when it has none.
+local function cardBrushOf(rec, items)
+    local first
+    for _, it in ipairs(items) do if it.name then first = it.w break end end
+    local ok, br = false, nil
+    if first then ok, br = pcall(function() return first[CARD_BUTTON].WidgetStyle.Normal end) end
+    if ok and br ~= nil then return br end
+    C.warnOnce("game grid card " .. rec.host .. "|" .. rec.container, "game grid '%s': %s's first game child in '%s' has no card frame (%s's brush); this mod's elements there are not framed", rec.id, rec.host, rec.container, CARD_BUTTON)
+    return nil
+end
+GR._cardBrushOf = cardBrushOf
+
 local function build(rec, s, box, grid, items, split, others)
     S.builds = S.builds + 1
     local fr = frameSize(rec, items)
+    local brush = rec.cardFrame and cardBrushOf(rec, items) or nil -- story 5
+    rec.cardBrush = brush ~= nil
     -- everything out first (the game children keep living: each is re-added below in this call)
     for _, it in ipairs(items) do takeOut(it.w, it.parent) end
     if grid then pcall(function() C.count(); grid:RemoveFromParent() end) end
@@ -453,9 +499,25 @@ local function build(rec, s, box, grid, items, split, others)
                     pcall(function() C.count(); f:SetWidthOverride(fr.w) end)
                     pcall(function() C.count(); f:SetHeightOverride(fr.h) end)
                 end
+                local inner = f
+                if brush then -- story 5: the card's frame between the SizeBox and the element
+                    local cb = construct(s, "/Script/UMG.Border", "GridCard_")
+                    C.count(); cb:SetBrush(brush)
+                    pcall(function() C.count(); cb:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
+                    pcall(function() C.count(); cb:SetVisibility(C.VIS.SelfHitTestInvisible) end)
+                    C.count()
+                    local bs = f:AddChild(cb)
+                    if bs ~= nil then
+                        pcall(function() C.count(); bs:SetHorizontalAlignment(FILL) end)
+                        pcall(function() C.count(); bs:SetVerticalAlignment(FILL) end)
+                    end
+                    pcall(function() C.count(); cb:SetHorizontalAlignment(FILL) end)
+                    pcall(function() C.count(); cb:SetVerticalAlignment(FILL) end)
+                    inner = cb
+                end
                 C.count()
-                local fs = f:AddChild(it.w)
-                if fs ~= nil then
+                local fs = inner:AddChild(it.w)
+                if fs ~= nil and inner == f then
                     pcall(function() C.count(); fs:SetHorizontalAlignment(FILL) end)
                     pcall(function() C.count(); fs:SetVerticalAlignment(FILL) end)
                 end
@@ -471,7 +533,12 @@ local function build(rec, s, box, grid, items, split, others)
     end
     -- the handle first: a failure after the grid joined the box must still let the rollback find and take it out
     rec.gridRef = C.ref(vb)
-    C.count(); box:AddChild(vb)
+    C.count()
+    local gs = box:AddChild(vb)
+    if gs ~= nil and rec.align == "center" then -- story 5: the block centred in its box
+        pcall(function() C.count(); gs:SetSize({ SizeRule = 1, Value = 1.0 }) end)
+        pcall(function() C.count(); gs:SetHorizontalAlignment(ALIGNS.center) end)
+    end
     for _, c in ipairs(others) do pcall(function() C.count(); box:AddChild(c) end) end
     -- after the grid joined the live box (its Slate widgets exist): Left / Right stop at a row's ends
     for _, hb in ipairs(hbs) do rowRules(hb) end
@@ -636,7 +703,11 @@ local function manager(rec)
                     -- CGS story 23: a marker overlay, and the frame in it
                     local c, mark = unmark(c0)
                     if mark then out[#out + 1] = mark end
-                    if c and isFrame(c) then out[#out + 1] = c end
+                    if c and isFrame(c) then
+                        out[#out + 1] = c
+                        local _, card = frameContent(c) -- story 5: the card Border holds the element
+                        if card then out[#out + 1] = card end
+                    end
                 end
             end
             return out
@@ -689,6 +760,13 @@ local function validGap(v, p)
     return v
 end
 
+-- UI design system story 5: align -> "left" | "center" (nil: "left"). Raises.
+function GR._validAlign(v, p)
+    if v == nil then return "left" end
+    if type(v) ~= "string" or not ALIGNS[v] then C.fail("%s: align must be 'left', 'center' or nil, got %s", p, C.describe(v)) end
+    return v
+end
+
 -- The box on the open screen back as the game made it (rec's open only).
 local function restoreNow(rec)
     local s = G._poll(rec.host)
@@ -728,6 +806,10 @@ function GR.create(opts, ...)
     -- CGS story 23: marker = true | nil (false: none)
     if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", p, C.describe(opts.marker)) end
     local marker = opts.marker == true
+    -- UI design system story 5: align = "left" | "center" | nil, frame = boolean | nil
+    local align = GR._validAlign(opts.align, p)
+    if opts.frame ~= nil and type(opts.frame) ~= "boolean" then C.fail("%s: frame must be a boolean or nil, got %s", p, C.describe(opts.frame)) end
+    local cardFrame = opts.frame == true
     local key = host .. "|" .. container
     local other = byBox[key]
     if other and other.id ~= id and not other.removed then C.fail("%s: %s's '%s' already has game grid '%s' (one per container)", p, host, container, other.id) end
@@ -746,6 +828,7 @@ function GR.create(opts, ...)
     local rec = existing or { id = id, host = host, container = container, slots = {}, handle = keepHandle }
     if keepHandle then GR.handleOf[keepHandle] = rec end
     rec.rows, rec.gap = rows, gap
+    rec.align, rec.cardFrame = align, cardFrame -- UI design system story 5
     rec.marker = marker -- CGS story 23: the per-position state stays across a create again with marker
     if not marker or not rec.marks then rec.marks = {} end
     if marker then pcall(A.get, DOT_KEY) end -- the dot's texture cached (and preloaded on every map from now on)

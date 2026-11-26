@@ -54,6 +54,8 @@ local uiOk, uiErr = pcall(function()
              ["game.tabs"] = require(BASE .. ".ui.game.tabs"),
              -- CGS story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (core.ui.game.grid)
              ["game.grid"] = require(BASE .. ".ui.game.grid"),
+             -- UI design system story 5: a game screen restyled in place (internal; its owner's unload restores it)
+             ["game.look"] = require(BASE .. ".ui.game.look"),
              -- UI design system story 1: core.ui.theme (get, names)
              themes = require(BASE .. ".ui.themes") }
 end)
@@ -330,6 +332,7 @@ function C.connect(opts)
                 ModRef.OnUnload = function(...)
                     pcall(U.hud._summary)
                     pcall(U.entry._unload) -- story 21: the entry leaves the live menu with its mod
+                    pcall(U["game.look"]._unload) -- UI design system story 5: an owned game screen's look goes back now
                     if type(prev) == "function" then return prev(...) end
                 end
             end)

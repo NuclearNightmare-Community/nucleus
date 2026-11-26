@@ -5,6 +5,8 @@
 --                  handles, and core.has for the four new names. The container-class case needs the create-server
 --                  screen's class loaded (it is with the title menu), so it runs at the menu phases only.
 --                  CGS story 23 (core 0.41.0): onReset that isn't a function, and core.has("ui.game.tabs.reset").
+--                  UI design system story 5: theme that isn't a theme name, a theme set twice with different values,
+--                  and core.has("ui.game.tabs.theme").
 -- The live paths (the rows moved per tab, the keys, the hint bar on the screen) are Custom Game Settings' screen scenario.
 return function(X)
     local GT = {}
@@ -29,7 +31,7 @@ return function(X)
             local nine = {}
             for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end
             case(P .. "gt-notable", "game.tabs.create(5)", f(UI.game.tabs.create, 5), E.err(GC .. "expected a table"))
-            case(P .. "gt-unknown", "game.tabs.create{ tab = 1 }", gt({ tab = 1 }), E.err(GC .. "unknown key 'tab' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs)"))
+            case(P .. "gt-unknown", "game.tabs.create{ tab = 1 }", gt({ tab = 1 }), E.err(GC .. "unknown key 'tab' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs, theme)"))
             case(P .. "gt-onreset-num", "game.tabs.create{ onReset = 5 }", gt({ onReset = 5 }), E.err(GC .. "onReset must be a function or nil, got 5"))
             case(P .. "gt-onreset-str", "game.tabs.create{ onReset = 'x' }", gt({ onReset = "x" }), E.err(GC .. "onReset must be a function or nil, got 'x'"))
             case(P .. "gt-nine", "game.tabs.create{ 9 tabs }", gt({ tabs = nine, selected = "k1", groups = {} }), E.err(GC .. "tabs has 9 entries, 1 to 8 allowed"))
@@ -44,6 +46,18 @@ return function(X)
             case(P .. "gt-host", "game.tabs.create{ host = 'menu' }", gt({ host = "menu" }), E.err(GC .. "host must be a game screen (createServer), got 'menu'"))
             case(P .. "gt-fallback", "game.tabs.create{ fallback = 'x' }", gt({ fallback = "x" }), E.err(GC .. "fallback must be one of the tab ids, got 'x'"))
             case(P .. "gt-onselect", "game.tabs.create{ onSelect = 5 }", gt({ onSelect = 5 }), E.err(GC .. "onSelect must be a function, got 5"))
+            -- UI design system story 5: theme (a known name, a string; one value per screen)
+            case(P .. "gt-theme-bad", "game.tabs.create{ theme = 'bogus' }", gt({ theme = "bogus" }), E.err(GC .. "theme must be one of nightmare, nucleus or nil, got 'bogus'"))
+            case(P .. "gt-theme-num", "game.tabs.create{ theme = 5 }", gt({ theme = 5 }), E.err(GC .. "theme must be one of nightmare, nucleus or nil, got 5"))
+            case(P .. "gt-theme-table", "game.tabs.create{ theme = {} }", gt({ theme = {} }), E.err(GC .. "theme must be one of nightmare, nucleus or nil, got table"))
+            case(P .. "gt-theme-twice", "game.tabs.create{ theme = 'nucleus' } then { theme = 'nightmare' } [the second raises; the first removed]", function()
+                local h = UI.game.tabs.create({ id = "gtx", host = "createServer", container = "VerticalBox_202", tabs = four, groups = {}, selected = "match", onSelect = fn, theme = "nucleus" })
+                local ok2, err = pcall(UI.game.tabs.create, { id = "gtx", host = "createServer", container = "VerticalBox_202", tabs = four, groups = {}, selected = "match", onSelect = fn, theme = "nightmare" })
+                UI.game.tabs.remove(h)
+                if ok2 then return "no error" end
+                return tostring(err)
+            end, E.ret("the one-theme error", function(r) return tostring(r[1]):find(GC .. "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer", 1, true) ~= nil end))
+            case(P .. "gt-has-theme", "core.has('ui.game.tabs.theme')", function() return core().has("ui.game.tabs.theme") end, E.ret("true", function(r) return r[1] == true end))
             if phase:find("^menu") then
                 case(P .. "gt-container", "game.tabs.create{ container = 'ScrollBox_54' }", gt({ container = "ScrollBox_54", groups = {} }),
                     E.err(GC .. "container 'ScrollBox_54' is a ScrollBox, not a VerticalBox"))

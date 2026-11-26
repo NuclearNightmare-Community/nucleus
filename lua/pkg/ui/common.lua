@@ -108,7 +108,47 @@ C.MARKER_FN = C.ROW_CLASS .. ":" .. C.NAME .. "_OnMarker"
 C.CREATESERVER_PKG = "/Game/Graphics/MainMenu/CreateServer"
 C.CREATESERVER_SHORT = "CreateServer_C"
 C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
-C.GAME_SCREENS = { createServer = { pkg = C.CREATESERVER_PKG, short = C.CREATESERVER_SHORT, class = C.CREATESERVER_CLASS } }
+-- UI design system story 5 (CAP-6, CAP-8): the host table of a game screen restyled in place (ui/game/look.lua). Core
+-- owns which of the game's widgets a theme restyles and their roles; mods name only a theme (game.tabs.create's theme).
+-- Every name is a widget of the screen's widget tree (V8.2.3, CreateServer.json; each on the workspace's
+-- tools/diff-dumps.watch.json, whose widgetTree compare catches a rename); a name missing on an open screen is skipped
+-- with one WARN, the rest is styled.
+--   panel       the CONFIGURE panel (its box is the audit's card); background its worn panel Image
+--   scroll      the ScrollBox of the panel's rows; body the VerticalBox inside it (the game tab bar's container)
+--   footer      the VerticalBox at the panel's bottom (CONFIRM, the presets, the key-hint bar); save the SAVE WORLD
+--               PRESET button in it (the scrolling body's visible bottom stays above it)
+--   texts       { widget, role }: the screen's own texts outside the rows (eyebrow, title)
+--   rows        { row, label, strip, control }: each option row (an Overlay), its title TextBlock (role rowTitle), its
+--               worn strip Image (the row's background and focus band) and its control (a MultipleSelectBox_C, whose
+--               value TextBlock_55 takes the value role and whose arrows Button_60 / Button the arrow look, or a
+--               CheckBox)
+--   picker      the MultipleSelectBox_C parts: { value = "TextBlock_55", scale = "ScaleBox_0", arrows = { "Button_60",
+--               "Button" } } (the ScaleBox stops scaling the value up, so a value is never drawn larger than its title)
+local function csRow(row, label, strip, control) return { row = row, label = label, strip = strip, control = control } end
+C.CREATESERVER_LOOK = {
+    panel = "Overlay_0", background = "Image_264", scroll = "ScrollBox_54", body = "VerticalBox_202", footer = "VerticalBox_1",
+    save = "Create_1",
+    texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" } },
+    rows = {
+        csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
+        csRow("Overlay_29", "TextBlock_14", "Image_24", "MultipleSelectBox"), csRow("Overlay_30", "TextBlock_9", "Image_25", "MultipleSelectBox_1"),
+        csRow("Overlay_32", "TextBlock_11", "Image_27", "MultipleSelectBox_3"), csRow("Overlay_9", "TextBlock_5", "Image", "CheckBox"),
+        csRow("Overlay_11", "TextBlock_28", "Image_6", "CheckBox_12"), csRow("Overlay_12", "TextBlock_13", "Image_7", "CheckBox_3"),
+        csRow("Overlay_13", "TextBlock_15", "Image_8", "CheckBox_2"), csRow("Overlay_33", "TextBlock_24", "Image_28", "MultipleSelectBox_7"),
+        csRow("Overlay", "TextBlock_33", "Image_16", "MultipleSelectBox_14"), csRow("Overlay_14", "TextBlock_4", "Image_9", "CheckBox_1"),
+        csRow("Overlay_21", "TextBlock_51", "Image_20", "CheckBox_7"), csRow("Overlay_25", "TextBlock_70", "Image_21", "MultipleSelectBox_15"),
+        csRow("Overlay_17", "TextBlock_16", "Image_12", "CheckBox_4"), csRow("Overlay_15", "TextBlock_18", "Image_10", "CheckBox_6"),
+        csRow("Overlay_22", "TextBlock_23", "Image_17", "CheckBox_11"), csRow("Overlay_16", "TextBlock_22", "Image_11", "CheckBox_10"),
+        csRow("Overlay_18", "TextBlock_17", "Image_13", "CheckBox_5"), csRow("Overlay_19", "TextBlock_19", "Image_14", "CheckBox_9"),
+        csRow("Overlay_20", "TextBlock_21", "Image_15", "CheckBox_8"), csRow("Overlay_23", "TextBlock_29", "Image_18", "CheckBox_13"),
+        csRow("Overlay_24", "TextBlock_30", "Image_19", "CheckBox_14"), csRow("Overlay_31", "TextBlock_10", "Image_26", "MultipleSelectBox_2"),
+        csRow("Overlay_34", "TextBlock_25", "Image_29", "MultipleSelectBox_8"), csRow("Overlay_35", "TextBlock_26", "Image_30", "MultipleSelectBox_9"),
+        csRow("Overlay_36", "TextBlock_27", "Image_31", "MultipleSelectBox_10"),
+    },
+    picker = { class = "MultipleSelectBox_C", value = "TextBlock_55", scale = "ScaleBox_0", arrows = { "Button_60", "Button" } },
+}
+C.GAME_SCREENS = { createServer = { pkg = C.CREATESERVER_PKG, short = C.CREATESERVER_SHORT, class = C.CREATESERVER_CLASS,
+    look = C.CREATESERVER_LOOK } }
 C.GAME_SCREEN_NAMES = "createServer"        -- the game screens game.watch / game.isOpen take
 -- Core story 44 (core 0.22.0): screens game.lua watches for core itself, never public hosts (no placement, no
 -- game.watch): the Settings overlay (SettingsMenu_draggable_C, the widget the title screen's OPTIONS and the pause menu
@@ -331,21 +371,71 @@ end
 function C.isContainer(el) return el.children ~= nil end
 
 -- ---- themes (UI design system story 1): which token set an element draws with.
--- Resolution: the player's Theme setting (CAP-8, a window's forcedTheme, read once when it opened), then the element's
--- own style.theme (or its container's: a row in a nucleus panel is nucleus), then its window's theme (screen.open's
--- theme), then the default (nightmare) on every host. Elements on the game's own screens (createServer) never take the
--- player setting: they sit among the game's rows. Never raises.
+-- Resolution in a window: the player's Theme setting (CAP-8, a window's forcedTheme, read once when it opened), then
+-- the element's own style.theme (or its container's: a row in a nucleus panel is nucleus), then its window's theme
+-- (screen.open's theme), then the default (nightmare). UI design system story 5 (CAP-8, amended 2026-11-25: the setting
+-- applies everywhere): on a game screen (createServer) the player setting (not Auto, read when the screen opened), then
+-- the element's style.theme, then the screen's owner theme (the theme the mod that created its game tab bar named:
+-- C.hostThemes), then the default. Never raises.
 local TH = require(BASE .. ".ui.theme")
 C.TH = TH
 function C.windowOfHost(host)
     if type(host) == "string" and host:sub(1, 7) == "screen#" then return C.windows[host:sub(8)] end
     return nil
 end
+
+-- UI design system story 5: a game screen's themes. Each mod's core.ui runs in its own Lua state, so the owner's theme
+-- is published in the shared variable <core>.ui.hosttheme.<host> as "<theme> <owner's mod tag>" (theme: a theme name,
+-- or "none" when the owner named none), set by the owner's game.tabs.create and cleared by its remove and its unload
+-- (ui/game/look.lua). C.ownTheme[host]: the theme this state's own bar named (this state is the owner). C.hostThemes[host]
+-- = { forced = <setting or nil>, owner = <theme or nil>, owned = <a bar of this state owns it> }: read when the screen
+-- opens (game.lua's opened), so a change applies at the next open, as in windows.
+C.HOST_THEME_PREFIX = C.LOWER .. ".ui.hosttheme."
+function C.hostThemeKey(host) return C.HOST_THEME_PREFIX .. tostring(host) end
+C.ownTheme = {}      -- host -> theme name | false (this state's bar named none); nil: this state owns no bar there
+C.hostThemes = {}    -- host -> { forced, owner, owned }
+-- The shared value v parsed (pure): theme (a theme name or nil for "none"), owner tag; nil when malformed or empty.
+function C.parseHostTheme(v)
+    if type(v) ~= "string" or v == "" or #v > 100 then return nil end
+    local th, tag = v:match("^([%w_]+) ([%w_.%-]+)$")
+    if not th then return nil end
+    if th == "none" then return false, tag end
+    if not TH.themes[th] then return nil end
+    return th, tag
+end
+-- -> theme | false (an owner with no theme) | nil (no owner), owner tag. Never raises.
+function C.readHostTheme(host)
+    if C.ownTheme[host] ~= nil then return C.ownTheme[host], C.modTag end
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(C.hostThemeKey(host)) end)
+    if not ok then return nil end
+    return C.parseHostTheme(v)
+end
+-- Read again at a game screen's open (and by a bar's create or remove while it is open). Never raises.
+function C.refreshHostTheme(host)
+    local owner, tag = C.readHostTheme(host)
+    local rec = { forced = C.playerTheme(), owner = owner or nil, owned = C.ownTheme[host] ~= nil, hasOwner = owner ~= nil, tag = tag }
+    C.hostThemes[host] = rec
+    return rec
+end
+function C.hostThemeOf(host)
+    return C.hostThemes[host] or C.refreshHostTheme(host)
+end
+-- The theme name a game screen's own pieces draw in (its bar, hint bar, the game's widgets): the setting, else the
+-- owner's, else the default.
+function C.themeNameOfHost(host)
+    local ht = C.hostThemeOf(host)
+    return ht.forced or ht.owner or TH.DEFAULT
+end
+function C.themeOfHost(host) return TH.themes[C.themeNameOfHost(host)] or TH.themes[TH.DEFAULT] end
+
 function C.themeNameOf(el)
     if type(el) ~= "table" then return TH.DEFAULT end
     local okH, host = pcall(C.hostOf, el)
     local rec = okH and C.windowOfHost(host) or nil
     if rec and rec.forcedTheme then return rec.forcedTheme end
+    local game = okH and C.gameScreen(host)
+    local ht = game and C.hostThemeOf(host) or nil
+    if ht and ht.forced then return ht.forced end
     local e, n = el, 0
     while e and n < 6 do
         local s = e.style
@@ -354,6 +444,7 @@ function C.themeNameOf(el)
         n = n + 1
     end
     if rec and rec.theme then return rec.theme end
+    if ht and ht.owner then return ht.owner end
     return TH.DEFAULT
 end
 function C.themeOf(el)

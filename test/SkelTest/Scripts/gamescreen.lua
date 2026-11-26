@@ -97,6 +97,20 @@ return function(X)
             end
             case(P .. "has", "core.has('ui.game.createServer'), core.has('ui.game')", function() return core().has("ui.game.createServer"), core().has("ui.game") end,
                 E.ret("true, true", function(r) return r[1] == true and r[2] == true end))
+            -- UI design system story 5: another mod's published owner theme is untrusted shared state: a malformed or
+            -- unknown value counts as no owner (nothing raises; an element on the screen still creates)
+            for _, bad in ipairs({ "bogus Mod", "../x y z", string.rep("n", 200), "nucleus" }) do
+                case(P .. "hosttheme-bad-" .. #bad, "a malformed owner theme " .. ("%q"):format(bad:sub(1, 16)) .. " then text.create on createServer [no owner; created]", function()
+                    local key = LOWER .. ".ui.hosttheme." .. HOST
+                    local prev = ModRef:GetSharedVariable(key)
+                    ModRef:SetSharedVariable(key, bad)
+                    local okC, h = pcall(U.text.create, { id = "ghostth", text = "x", place = { host = HOST, corner = "top-left" } })
+                    ModRef:SetSharedVariable(key, prev == nil and "" or prev)
+                    if not okC then return "raised: " .. firstLine(h) end
+                    U.text.remove(h)
+                    return true
+                end, E.ret("true", function(r) return r[1] == true end))
+            end
             GS.overCases(phase, false)
         end)
     end
@@ -393,7 +407,41 @@ return function(X)
         X.waitWorld("menu2", "NewMainMenu", 150)
         step("menu2: menu", function() return function() return liveOf(MENU_SHORT) ~= nil end, 60, "menu2 menu" end)
         step("menu2: settle", function() S.closed2 = count("closed") return msAfter(3), 6 end)
+        -- UI design system story 5 (CAP-8): the player's Theme setting on Nucleus with no owner (no mod's game tab bar
+        -- here): core's own Lua state restyles Create World itself when it opens. The setting is core's shared variable,
+        -- read at the open; it goes back to auto before Back.
+        step("menu2: theme nucleus", function()
+            S.themeWas = ModRef:GetSharedVariable(LOWER .. ".ui.theme")
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "nucleus")
+            say("CSTHEME set nucleus (was %s)", tostring(S.themeWas))
+        end)
         openOnce("menu2", OPENS + 3)
+        step("menu2: theme settle", function() return msAfter(1.5), 4 end)
+        step("menu2: theme check", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local function find(name)
+                local st, n = { r }, 0
+                while #st > 0 and n < 4096 do
+                    local w = table.remove(st)
+                    n = n + 1
+                    if fname(w) == name then return w end
+                    local okC, c = pcall(function() return w:GetChildrenCount() end)
+                    for i = (okC and c or 0) - 1, 0, -1 do
+                        local okW, ch = pcall(function() return w:GetChildAt(i) end)
+                        if okW and ch then st[#st + 1] = ch end
+                    end
+                end
+                return nil
+            end
+            local bg, title = r and find("Image_264"), r and find("TextBlock_8")
+            local res = bg and try(function() return bg.Brush.ResourceObject end)
+            local face = title and try(function() return title.Font.FontObject:GetFName():ToString() end)
+            check(bg ~= nil and not (res and try(function() return res:IsValid() end)) and face == "AlumniSans-SemiBold_Font",
+                "CSTHEME the Theme setting on Nucleus with no owner: core restyled Create World (the panel %s, Difficulty's title %s)",
+                (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face))
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
+        end)
         shot("cs-menu2")
         clickOn("menu2 Back", function() return prop(screen(), "Back") end)
         step("cs: menu2 closed", function()

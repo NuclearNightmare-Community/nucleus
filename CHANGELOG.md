@@ -76,6 +76,8 @@ window, its slim scrollbar, the game's worn strips drawn without stretching, and
 game's own sound, in both looks. Nucleus windows keep their flat look and get a slim flat scrollbar. The new looks need the
 recooked Nucleus pak that ships with this version.
 
+Also for players: Create World now has the clean Nucleus look when Custom Game Settings asks for it or the Theme setting is Nucleus (centred tabs with a line under them, a flat panel, option titles and values on one type scale), and the Theme setting reaches Create World too. Rows no longer slide under SAVE WORLD PRESET: the list scrolls.
+
 Also for players: ESC (and B on a pad) now goes back on Create World's CONFIGURE panel, as its footer says. Mod windows
 can use a standard frame (a title outside the window, centred tabs, dividers, a scrolling body, a key-hint footer);
 only the focused control highlights now (not its whole row), labels sit centred on their checkboxes and icons, and the
@@ -196,8 +198,44 @@ Q and E key glyphs are the same size.
     `tabs_test` and `theme_test` (pins, key sets, the lint over the new setters); the `pn-*` bad-input cases and the menu
     scenario's `PANELGAP`, `TABCENTER`, `RULES`, `BANNERW`, `SCROLL`, `GLYPHS`, `ESCBACK` (both themes), `AUDITGOOD` and
     `AUDITBROKEN` (test/SkelTest/Scripts/panel.lua).
+- UI design system story 5 (CAP-6, CAP-8; features `ui.game.tabs.theme`, `ui.game.grid.align`): Create World restyled
+  in place. Lua only.
+  - `core.ui.game.tabs.create{ ..., theme = "nightmare" | "nucleus" | nil }`: the bar's owner names the screen's theme,
+    one value per screen (a second value, or a screen another mod owns with another theme, raises). Published in the
+    shared variable `<core>.ui.hosttheme.<host>` (`"<theme or none> <mod>"`), cleared at the owner's `remove` and unload.
+  - Resolution on a game screen, read when it opens: the player's Theme setting when not Auto (it beats the owner's
+    theme and a pinned `style.theme`), else the element's `style.theme`, else the owner's theme, else `nightmare`. Other
+    mods' rows there follow the owner's theme unless they pin one. With the setting on Nightmare or Nucleus and no owner,
+    core's own Lua state restyles Create World itself (`lua/pkg/ui/game/look.lua` `startCore`, from main.lua).
+  - Core's host table for Create World (`C.GAME_SCREENS.createServer.look`: the CONFIGURE panel and its background, the
+    body, the footer, the eyebrow and title, the 27 option rows' titles, strips and controls, the picker's value, scale
+    and arrows), by widget name only. Under nucleus (`theme.gameScreen.frame`): the flat panel, the texts on the type
+    scale (a picker's value never drawn larger than its title), no worn strips, the arrows in the text colour and the
+    accent while hovered or focused, the focus band on the focused row (the owner's game-style rows too), the game tab
+    bar centred with a rule under it, and a rule above the key-hint footer, the title block placed as the standard
+    panel's (the eyebrow at `panel.titleTop`, at least `titleGap` above the panel). With the tabs centred, Up from the
+    shown tab's first row (a game row's navigation rule, or a game grid's first row) goes to the selected tab
+    explicitly; the rule moves with the first row (back to Escape). nightmare keeps the game's look.
+  - Every theme: the scrolling body's bottom padding grows to the footer's height, so no row draws under SAVE WORLD
+    PRESET (CW note 4); the body scrolls.
+  - Every restyled property is recorded and put back (newest first) on a theme change, the owner's `remove` and the
+    owner's unload while the screen is open; a widget already gone is skipped; a missing widget name is one WARN.
+  - `core.ui.game.grid.create{ ..., align = "left" | "center" | nil, frame = boolean | nil }`: `center` centres the grid
+    in its box; `frame` puts this mod's elements in the first card's own frame brush at the card's size (none: one WARN).
+  - Tokens: `theme.gameScreen` (`frame`, `panel`, `rule`, `ruleH`, `tabBar`, `strip`, `rowFocus`, `arrow`, `arrowHot`,
+    `footerGap`) in both themes.
+  - The audit on a restyled game host also judges the game's texts the host table names (drawn ones; a picker's value
+    at its ScaleBox's scale), a game-style row's title as `rowTitle`, and R4 with the CONFIGURE panel as the card and at
+    least `panel.titleGap` between them.
+  - Tests: the new `game_look_test` (the resolution, the owner value, the host table, the record and restore on a fake
+    screen, the footer fit), story 5 blocks in `game_tabs_test`, `game_grid_test` and `audit_test`; bad-input cases
+    `gt-theme-*`, `gg-align-*`, `gg-frame-*` and `ui-game-hosttheme-bad-*`.
 
 ### Changed
+
+- UI design system story 5 (CAP-8, amended 2026-11-25): the player's Theme setting applies on game screens too (it
+  reached only `screen.open` windows). A game screen's hint bar draws in the screen's theme (it was always nightmare).
+  Changed texts: `game.tabs.create`'s unknown-key list adds `theme`; `game.grid.create`'s adds `align` and `frame`.
 
 - UI design system story 4: while a window is open above a panel (another panel, or a plain dialog), the panel's
   title block is hidden, so two titles never overlap at the screen's top left; it shows again when the panel is the top

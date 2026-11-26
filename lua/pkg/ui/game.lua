@@ -237,6 +237,8 @@ local function pollStep()
             local s, p = pollOpen(host)
             st.pending = decide(host, s, p)
             st.cur = s
+            -- UI design system story 5 (CAP-8): the screen's themes (the player setting, the owner's) as of this open
+            if st.pending and st.pending.event == "opened" and C.gameScreen(host) then pcall(C.refreshHostTheme, host) end
         end
     end
 end

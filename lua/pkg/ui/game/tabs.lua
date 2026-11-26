@@ -54,11 +54,22 @@
 -- moved to its tab on the screen's 500 ms tick (the box's child count changed). The container's ScrollBox shows its
 -- bar only on overflow (SetAlwaysShowScrollbar(false), once per open), and the row holding keyboard focus is scrolled
 -- into view (ScrollWidgetIntoView, no animation) on the key loop's tick.
+--
+-- UI design system story 5 (CAP-6, CAP-8; feature ui.game.tabs.theme): theme = <theme name> | nil. The bar's owner (this
+-- mod) names the screen's theme once: one value per host (a create again with another theme raises, and so does a
+-- host another mod already owns with another theme). Every element on the screen that names no style.theme draws in it
+-- (other mods' rows too: the name is published in the shared variable <core>.ui.hosttheme.<host>), unless the player's
+-- Theme setting is Nightmare or Nucleus, which wins (read at each open). Under a theme whose gameScreen.frame is on
+-- (nucleus) the screen is restyled in place from core's host table (ui/game/look.lua): the bar centred in a
+-- panel.tabBar-high strip with a rule under it, the panel's flat background, the screen's texts on the type scale, the
+-- rows' arrows and focus look; the body's bottom is fitted above the footer under every theme. remove and the
+-- dependent's unload put every recorded property back on the open screen.
 local BASE = (...):gsub("%.ui%.game%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
 local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
+local GL = require(BASE .. ".ui.game.look") -- UI design system story 5
 
 local GT = {}
 -- EUINavigation Up / Down, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
@@ -82,10 +93,98 @@ function GT._panelRules(s, box)
     end
     return nil
 end
+-- UI design system story 5: the screen s of rec's host in its theme now (ui/game/look.lua sync: the game's widgets,
+-- the footer fit) and, under a frame theme, the bar's own frame (barW: its live widget; nil: not re-done). Never raises.
+function GT._look(rec, s, barW)
+    if rec.removed then return end
+    local ok, err = pcall(function()
+        GL.sync(rec.host, s, C.themeNameOfHost(rec.host))
+        if barW and rec.bar and not rec.bar.removed then GL.barFrame(barW, C.themeOf(rec.bar)) end
+    end)
+    if not ok then C.warnOnce("game tabs look " .. rec.id, "game tabs '%s': styling the screen failed: %s", rec.id, (tostring(err):match("^[^\n]*"))) end
+end
+-- UI design system story 5: with the bar centred (a frame theme), Slate's Up from the first row finds a tab only when
+-- one lies above the focused control. So Up from the tab's first entry goes to the selected tab explicitly: on a game
+-- row (an Overlay of the host table: one line), its navigation rule; on a game grid (Overlay_738), the grid's first row
+-- (grid.lua asks X._gameUpTarget[host]). The rule moves with the first entry: the previous one goes back to Escape
+-- (no game widget tree sets a navigation rule: docs/game-ui-components.md 3.16). ws: arrange's wanted list.
+local NAV_ESCAPE = 0 -- EUINavigationRule Escape (Explicit is SetNavigationRuleExplicit's)
+function GT._upTarget(rec)
+    if rec.removed or not (rec.bar and not rec.bar.removed) then return nil end
+    if not GL.styled(rec.host, G._poll(rec.host)) then return nil end
+    local it = T.itemOf(rec.bar, rec.bar.selected)
+    local tw = it and it.ref and C.deref(it.ref)
+    local okB, btn = pcall(function() return tw and tw.Btn end)
+    return okB and C.valid(btn) and btn or nil
+end
+function GT._upRule(rec, ws)
+    local ok, err = pcall(function()
+        X._gameUpTarget = X._gameUpTarget or {}
+        X._gameUpTarget[rec.host] = function() return GT._upTarget(rec) end
+        local look = C.GAME_SCREENS[rec.host] and C.GAME_SCREENS[rec.host].look
+        local rows = {}
+        for _, r in ipairs(look and look.rows or {}) do rows[r.row] = true end
+        local first = ws[2]
+        local target = GT._upTarget(rec)
+        local want = (first and first.name and rows[first.name] and target) and first.name or nil
+        if rec.upRow and rec.upRow ~= want then
+            local old = nil
+            for _, e in ipairs(ws) do if e.name == rec.upRow then old = e.w end end
+            if not old and rec.upRef then old = C.deref(rec.upRef) end
+            if old then pcall(function() C.count(); old:SetNavigationRuleBase(NAV_UP, NAV_ESCAPE) end) end
+            if rec.upRef then pcall(C.free, rec.upRef) rec.upRef = nil end
+            rec.upRow = nil
+        end
+        if want then
+            C.count(); first.w:SetNavigationRuleExplicit(NAV_UP, target)
+            if rec.upRow ~= want then
+                rec.upRow = want
+                local okR, h = pcall(C.ref, first.w)
+                if okR then rec.upRef = h end
+            end
+        end
+    end)
+    if not ok then C.warnOnce("game tabs up " .. rec.id, "game tabs '%s': Up to the tabs was not set: %s", rec.id, (tostring(err):match("^[^\n]*"))) end
+end
+-- The key loop's tick: the focus band and the arrows (look.lua focusTick); this mod's own game-style rows draw their
+-- band themselves (text.lua X._gameRowBand).
+function GT._focusLook(rec)
+    if rec.removed then return end
+    rec.lookTick = ((rec.lookTick or 0) + 1) % 2 -- every second key tick (66 ms): the band needs no more
+    if rec.lookTick ~= 0 then return end
+    local s = G._poll(rec.host)
+    if not s or rec.screenPath ~= C.pathOf(s) then return end
+    GL.focusTick(rec.host, s, X._gameRowBand)
+end
+GL._screenOf = function(host) return G._poll(host) end
+
+-- theme: nil, or a theme name (pure). Raises "<p>: theme must be ...".
+function GT._validTheme(v, p)
+    if v == nil then return nil end
+    if type(v) ~= "string" or not C.TH.themes[v] then
+        C.fail("%s: theme must be one of %s or nil, got %s", p, table.concat(C.TH.names, ", "), C.describe(v))
+    end
+    return v
+end
+-- Whether this mod may name theme (nil: none) for host now (pure over C.ownTheme and the published owner): one value
+-- per host. Returns nil, or the error text's tail.
+function GT._themeConflict(host, theme, ownBars, published, publishedTag, myTag)
+    local want = theme or false
+    if ownBars > 0 and C.ownTheme[host] ~= nil and C.ownTheme[host] ~= want then
+        return string.format("theme '%s' differs from the theme '%s' this mod already named for %s (one theme per screen)",
+            tostring(theme or "none"), tostring(C.ownTheme[host] or "none"), host)
+    end
+    if published ~= nil and publishedTag ~= nil and publishedTag ~= myTag and published ~= want then
+        return string.format("%s's theme is already '%s', named by %s (one theme per screen, chosen by its owner)", host,
+            tostring(published or "none"), publishedTag)
+    end
+    return nil
+end
 local CREATE_KEYS = { id = true, host = true, container = true, tabs = true, groups = true, fallback = true, selected = true,
     onSelect = true, keys = true, onReset = true, -- onReset: CGS story 23
-    othersTab = true } -- UI design system story 3 (core 61)
-local KEY_LIST = "container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs"
+    othersTab = true, -- UI design system story 3 (core 61)
+    theme = true } -- UI design system story 5
+local KEY_LIST = "container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs, theme"
 local GROUP_MAX = 64
 local NAME_MAX = 64
 
@@ -507,6 +606,10 @@ local function arrange(rec, s, box, scrollTop)
     end
     -- CGS story 22: Up and Down stay inside the panel (never to the screen's widgets behind it)
     pcall(GT._panelRules, s, box)
+    -- UI design system story 5: the screen in its theme (the game's widgets restyled in place), the bar's frame, and Up
+    -- from the tab's first row to the selected tab (centred tabs may not lie above a row's controls)
+    GT._look(rec, s, barW)
+    GT._upRule(rec, ws)
     -- CGS story 22: a game grid inside a moved row sets its rows' rules again (their Slate widgets are new)
     for _, f in ipairs(X._movedHooks) do
         local okH, errH = pcall(f, rec.host)
@@ -533,6 +636,7 @@ GT._arrange = arrange
 -- arrange (its own insert pass) goes to its named tab now, not to the end of the tab shown.
 local function boxTick(rec, s)
     if rec.removed or rec.screenPath ~= C.pathOf(s) then return end
+    GT._look(rec, s, nil) -- UI design system story 5: the footer fit again (the key-hint bar joins after the open)
     local box = X._gameBox(rec.host, s, rec.container)
     if not box then return end
     local okN, n = pcall(function() return box:GetChildrenCount() end)
@@ -700,6 +804,16 @@ function GT.create(opts, ...)
     if opts.keys ~= nil and type(opts.keys) ~= "boolean" then C.fail("%s: keys must be a boolean or nil, got %s", p, C.describe(opts.keys)) end
     local keys = opts.keys ~= false
     if opts.onReset ~= nil and type(opts.onReset) ~= "function" then C.fail("%s: onReset must be a function or nil, got %s", p, C.describe(opts.onReset)) end -- CGS story 23
+    -- UI design system story 5: the screen's theme, one value per host
+    local theme = GT._validTheme(opts.theme, p)
+    do
+        local ownBars = 0
+        for _, r in pairs(recs) do if r.host == host and not r.removed then ownBars = ownBars + 1 end end
+        local okP, pv = pcall(function() return ModRef:GetSharedVariable(C.hostThemeKey(host)) end)
+        local pubTheme, pubTag = C.parseHostTheme(okP and pv or nil)
+        local why = GT._themeConflict(host, theme, ownBars, pubTheme, pubTag, C.modTag)
+        if why then C.fail("%s: %s", p, why) end
+    end
     local other = byBox[host .. "|" .. container]
     if other and other.id ~= id and not other.removed then C.fail("%s: %s's '%s' already has game tab bar '%s' (one per container)", p, host, container, other.id) end
     local existing = recs[id]
@@ -719,7 +833,10 @@ function GT.create(opts, ...)
     rec.tabs, rec.groups, rec.fallback, rec.initial, rec.onSelect, rec.keys = tabs, groups, fallback, sel, opts.onSelect, keys
     rec.onReset = opts.onReset -- CGS story 23
     rec.othersTab = othersTab -- UI design system story 3
-    rec.onTick = function() focusScroll(rec) end -- ui/tabs.lua's key loop: the focused row scrolled into view
+    rec.onTick = function()
+        focusScroll(rec) -- ui/tabs.lua's key loop: the focused row scrolled into view
+        GT._focusLook(rec) -- UI design system story 5: the focused row's band and the hot arrows
+    end
     if not tickHosts[host] then -- UI design system story 3: the screen's 500 ms tick (one per host and Lua state)
         tickHosts[host] = true
         pcall(G._ticker, host, function(s)
@@ -748,6 +865,11 @@ function GT.create(opts, ...)
     end
     rec.bar = C.handleOf[bh]
     rec.bar.gameTabs = rec -- tabs.lua: the drawn check and the focus poll for a bar on a game screen
+    -- UI design system story 5: this mod owns the screen's theme from now on (published for the other mods' states and
+    -- core's); an open screen reads it again now (its next arrange draws it)
+    rec.theme = theme
+    GL.own(host, theme or false)
+    if G._openNow(host) then pcall(C.refreshHostTheme, host) end
     rec.onDrawn = function(drawn) onDrawn(rec, drawn) end
     if not rec.handle then
         rec.handle = newHandle(id)
@@ -850,6 +972,14 @@ function GT.remove(h, ...)
     end
     rec.removed = true
     recs[rec.id] = nil
+    -- UI design system story 5: the last bar of this mod on the host gives up the screen's theme; the open screen goes
+    -- back to the look it has without this mod (the game's, or the setting's through core's own state)
+    local left = 0
+    for _, r in pairs(recs) do if r.host == rec.host and not r.removed then left = left + 1 end end
+    if left == 0 then
+        local okD, errD = pcall(GL.disown, rec.host, s)
+        if not okD then C.warnOnce("game tabs disown " .. rec.id, "game tabs '%s': giving up the screen's theme failed: %s", rec.id, firstLine(errD)) end
+    end
     if byBox[rec.host .. "|" .. rec.container] == rec then byBox[rec.host .. "|" .. rec.container] = nil end
     X._setBoxManager(rec.host, rec.container, nil)
     if rec.stashRef then pcall(C.free, rec.stashRef) rec.stashRef = nil end
@@ -863,5 +993,5 @@ function GT.stats()
     return out
 end
 GT._S, GT._recs = S, recs
-function GT._reset() for k in pairs(recs) do recs[k] = nil end for k in pairs(byBox) do byBox[k] = nil end for k in pairs(warnedName) do warnedName[k] = nil end for k in pairs(warnedTab) do warnedTab[k] = nil end end
+function GT._reset() for k in pairs(recs) do recs[k] = nil end for k in pairs(byBox) do byBox[k] = nil end for k in pairs(warnedName) do warnedName[k] = nil end for k in pairs(warnedTab) do warnedTab[k] = nil end for k in pairs(C.ownTheme) do C.ownTheme[k] = nil end end
 return GT

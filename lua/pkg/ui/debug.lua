@@ -406,9 +406,12 @@ function D._auditRules(items, ctx)
             if off > tol then fault("R3", it.id, "drawn centre %.1f off %s '%s' centre by %.1f", midY(d), best.kind, best.id, off) end
         end
     end
-    -- R4
+    -- R4 (UI design system story 5: and, with ctx.minGap, the title block at least that far above the card)
     if ctx.title and ctx.card and D.intersects(ctx.title, ctx.card) then
         fault("R4", ctx.titleId or "#title", "title block %s intersects card %s", D.rectStr(ctx.title), D.rectStr(ctx.card))
+    elseif ctx.title and ctx.card and ctx.minGap and ctx.title.b <= ctx.card.t and ctx.card.t - ctx.title.b < ctx.minGap - tol then
+        fault("R4", ctx.titleId or "#title", "title block bottom %.0f is %.0f above the card top %.0f (at least %g)", ctx.title.b,
+            ctx.card.t - ctx.title.b, ctx.card.t, ctx.minGap)
     end
     -- R5
     for _, it in ipairs(items) do
@@ -499,9 +502,16 @@ local function textItem(cdo, fr, tb, id, roleName, r, extra)
     if okC and cc and tonumber(cc.r) then col = cc end
     local drawn = { l = box.l, t = box.t, r = box.r, b = box.b }
     local okD, ds = pcall(function() return tb:GetDesiredSize() end)
-    if okD and ds and tonumber(ds.Y) and tonumber(ds.Y) > 0 then drawn.b = math.min(box.t + tonumber(ds.Y), box.b) end
+    local dy = okD and ds and tonumber(ds.Y) or nil
+    if dy and dy > 0 then drawn.b = math.min(box.t + dy, box.b) end
+    -- UI design system story 5: a game text inside a ScaleBox (a picker's value) is drawn at its font size times the
+    -- box's scale: its laid-out height over its desired height (only a scale up counts)
+    if extra and extra.scaled and dy and dy > 0 then
+        local k = (box.b - box.t) / dy
+        if k > 1.01 then size = math.floor(size * k * 10 + 0.5) / 10 end
+    end
     local it = { id = id, kind = "text", role = roleName, size = size, color = col, box = box, drawn = drawn }
-    for k, v in pairs(extra or {}) do it[k] = v end
+    for k, v in pairs(extra or {}) do if k ~= "scaled" then it[k] = v end end
     return it
 end
 
@@ -551,6 +561,11 @@ local function collectEl(cdo, fr, el, items, group, X, clip)
             local it = okL and textItem(cdo, fr, lb, el.id .. ".label", "button", th.type.button, base) or nil
             if it then items[#items + 1] = it end
         end
+    elseif k == "row" and el.like then
+        -- UI design system story 5: a game-style row's title (its label) for R1 against its control's value
+        local parts = X._likeParts(w)
+        local it = parts and textItem(cdo, fr, parts.label, el.id .. ".title", "rowTitle", th.type.rowTitle, { row = el.id, group = el.id }) or nil
+        if it then items[#items + 1] = it end
     elseif k == "choice" or k == "gchoice" then
         local okV, v = pcall(function() return w.Value end)
         local it = okV and textItem(cdo, fr, v, el.id .. ".value", "value", th.type.value, base) or nil
@@ -648,13 +663,42 @@ function D._auditGame(host, s, label)
     local cdo = C.found(CDO)
     if not cdo then error("core's ModActor is not loaded (no geometry)") end
     local fr = frameOf(cdo, s)
-    local items = {}
+    local items, ctx = {}, {}
     for _, el in ipairs(C.order) do
         if not el.panel and el.place.host == host then collectEl(cdo, fr, el, items, host, X) end
     end
     local bar = HI._byGame[host]
-    if bar then collectHints(cdo, fr, bar, items, C.themeOfWindow(nil)) end
-    local faults = D._auditRules(items, {})
+    if bar then collectHints(cdo, fr, bar, items, C.themeOfHost(host)) end
+    -- UI design system story 5: on a host this state restyled in place, the game's texts the host table names (its
+    -- title block, each drawn row's title and value) and the context: the title block above the CONFIGURE panel's box
+    -- as the card (R4, at least panel.titleGap above it), the card's inner width (R6)
+    local GL = require(BASE .. ".ui.game.look")
+    local TABS = require(BASE .. ".ui.tabs")
+    local th = C.themeOfHost(host)
+    local list, titles, panel = GL.auditTexts(host, s, TABS._drawnWidget)
+    if list then
+        for _, g in ipairs(list) do
+            local it = textItem(cdo, fr, g.w, g.id, g.role, th.type[g.role], { row = g.row, group = g.row, scaled = g.scaled, game = true })
+            if it then
+                items[#items + 1] = it
+                if g.role == "windowTitle" then ctx.windowTitle = it end
+            end
+        end
+        local tb
+        for _, t in ipairs(titles) do
+            for _, it in ipairs(items) do
+                if it.id == t.id and it.game then
+                    local d = it.drawn or it.box
+                    tb = tb and { l = math.min(tb.l, d.l), t = math.min(tb.t, d.t), r = math.max(tb.r, d.r), b = math.max(tb.b, d.b) } or { l = d.l, t = d.t, r = d.r, b = d.b }
+                end
+            end
+        end
+        ctx.title, ctx.titleId = tb, "#title"
+        ctx.card = panel and boxIn(cdo, fr, panel) or nil
+        if ctx.card then ctx.inner = (ctx.card.r - ctx.card.l) - 2 * th.window.padding end
+        ctx.minGap = th.panel.titleGap
+    end
+    local faults = D._auditRules(items, ctx)
     logItems(label, items, faults)
     return { elements = #items, faults = faults }
 end

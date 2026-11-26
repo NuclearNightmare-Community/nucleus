@@ -54,6 +54,7 @@ local P = require(BASE .. ".ui.place") -- core story 60: the game container inte
 local G = require(BASE .. ".ui.game")  -- core story 60: the game screen's tick
 local TABS = require(BASE .. ".ui.tabs") -- UI design system story 3: the game-screen key loop runs a bar's back
 local theme = require(BASE .. ".ui.theme")
+local GL = require(BASE .. ".ui.game.look") -- UI design system story 5: the footer's rule on a restyled game screen
 
 local HI = {}
 HI.MAX_ITEMS = 8
@@ -343,7 +344,8 @@ HI._build = build
 -- Core story 60: builds a game bar's hints into its panel widget w (its element's live widget): the items left, B BACK
 -- (calls bar.back) at the far right. Inside a hook the button class comes from the cache only (pending for the tick).
 local function buildGame(bar, w)
-    local th = C.themeOfWindow(nil) -- the game screen's pieces: the default (nightmare)
+    -- UI design system story 5 (CAP-8): the bar's theme on its game screen (the setting, else the screen owner's theme)
+    local th = C.themeOf(bar.el)
     local okH, box = pcall(C.prop, w, "HBox")
     if not (okH and C.valid(box)) then
         C.warnOnce("hint game box", "hint bar '%s': its widget has no HBox (is %s's pak current?); key hints are not shown", bar.id, C.NAME)
@@ -395,6 +397,9 @@ local function buildGame(bar, w)
     B._ensureHook()
     pcall(function() C.count(); box:SetVisibility(C.VIS.SelfHitTestInvisible) end)
     pcall(function() C.count(); w.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
+    -- UI design system story 5: under a frame theme (nucleus) a rule above the hints, as the standard panel's footer
+    local okR, errR = pcall(GL.footRule, w, th, th.hints.gap)
+    if not okR then C.warnOnce("hint game rule:" .. bar.id, "hint bar '%s': its rule was not drawn: %s", bar.id, firstLine(errR)) end
     bar.pending = false
     S.builds = S.builds + 1
 end
@@ -448,7 +453,7 @@ local function swap(bar, device, cachedOnly, family)
     bar.device, bar.family = device, family
     bar.pendingGlyph = false
     -- UI design system story 3: the bar's own theme (its window's; a game bar's the default), as build reads it
-    local g = C.themeOfWindow((not bar.game) and C.windows[bar.recId] or nil).hints.glyph
+    local g = (bar.game and bar.el and C.themeOf(bar.el) or C.themeOfWindow(C.windows[bar.recId])).hints.glyph
     for _, e in ipairs(bar.built) do
         local hw = e.ref and C.deref(e.ref)
         if hw then
