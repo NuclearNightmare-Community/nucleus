@@ -6,7 +6,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
-For players: with a pad that Steam Input manages (a PlayStation, Switch Pro or Steam Deck pad, or an Xbox pad with Steam's "Enable Steam Input for Xbox controllers" on), mod windows show that pad's own button glyphs, taken from your Steam install. Everything else keeps the Xbox and keyboard glyphs.
+For players: with a pad that Steam Input manages (a PlayStation, Switch Pro or Steam Deck pad, or an Xbox pad with Steam's "Enable Steam Input for Xbox controllers" on), mod windows show that pad's own button glyphs, taken from your Steam install. Everything else keeps the Xbox and keyboard glyphs. So far only an Xbox-layout pad in Steam Input mode has been tried; PlayStation, Switch and Steam Deck pads are untested.
 
 ### Added
 
