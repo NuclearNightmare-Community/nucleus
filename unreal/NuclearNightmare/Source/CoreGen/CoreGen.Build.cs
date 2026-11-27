@@ -14,6 +14,8 @@ public class CoreGen : ModuleRules
 			"ImageCore",
 			// Core story 27: the window's OnPreviewKeyDown compares keys (EKeys).
 			"InputCore",
+			// UI design system story 10: core's own CommonUI style classes (the game's menu buttons in nucleus).
+			"CommonUI",
 		});
 	}
 }

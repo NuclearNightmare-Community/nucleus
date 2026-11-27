@@ -11,6 +11,14 @@
 --   4. the pause menu only with core story 62 (a pauseMenu game screen): skipped otherwise, with a PTHEME skip line
 --   5. the setting on Auto, the Journal opened again: JAUTO (TextBlock_2 back to the game's SemiBold 19, the elements
 --      nightmare); shot th-journal-auto
+-- UI design system story 10 (the game's menu buttons in nucleus), in the same launch: a SkelTest menu entry with style
+-- "options" (Mod Manager's MANAGE MODS path) is added at menu1; at menu2 MENUBTN (every listed UI_Button_Master and the
+-- entry on core's slot class; the slot class's default object's normal tint and OPTIONS's, QUIT's and the entry's label
+-- colour are the tokens; each button's desired size read), MENUBTNFOCUS (SetKeyboardFocus on OPTIONS gives the focus
+-- variant, focus on QUIT gives OPTIONS its normal class back; shot th-menu-buttons while OPTIONS is focused); PBTN only
+-- with core story 62 (its skip line otherwise); at the end, with the setting on Auto, a return to the title:
+-- MENUBTNRESTORE (every button and the entry on its game class, OPTIONS's label in the game's Normal text colour, each
+-- desired size equal to MENUBTN's: nothing moved).
 -- Then the setting goes back to what it was. Never keeps a UObject across steps: every widget is found again per step.
 return function(X)
     local TS = {}
@@ -57,12 +65,47 @@ return function(X)
             col = try(function() local c = tb.ColorAndOpacity.SpecifiedColor return { r = c.R, g = c.G, b = c.B, a = c.A } end),
         }
     end
+    -- story 10: the menu buttons (names, slots), a button's style class short name, colours and sizes
+    local BTNS = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master_4",
+        "UI_Button_Master_5", "UI_Button_Master_6", "UI_Button_Master_7", "UI_Button_Master_8", "UI_Button_Master_89", "UI_Button_Master_104" }
+    local SLOT = { UI_Button_Master = "Primary", UI_Button_Master_1 = "Primary", UI_Button_Master_104 = "Tab", UI_Button_Master_7 = "Tab" }
+    local function slotOf(n) return SLOT[n] or "Secondary" end
+    local function styleShort(b) return v(b) and try(function() return b.Style:GetFName():ToString() end) or nil end
+    local function oursShort(slot, focus) return "BP_" .. CORE .. "MenuStyle_" .. slot .. (focus and "_Focus" or "") .. "_C" end
+    local function gameShort(slot) return "BP_NNRemasterMenu" .. slot .. "_C" end
+    local function labelCol(b)
+        return v(b) and try(function() local c = b.ButtonText.ColorAndOpacity.SpecifiedColor return { r = c.R, g = c.G, b = c.B, a = c.A } end) or nil
+    end
+    local function sizeOf(b)
+        return v(b) and try(function() b:ForceLayoutPrepass() local d = b:GetDesiredSize() return { x = tonumber(d.X), y = tonumber(d.Y) } end) or nil
+    end
+    local function colStr(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", c.r, c.g, c.b, c.a) or "?" end
+    local function szStr(z) return z and string.format("%.1fx%.1f", z.x, z.y) or "?" end
+    -- the title menu's listed buttons and core's entry (the column's unnamed UI_Button_Master_C), by name (valid in this call)
+    local function menuButtons()
+        local mm = liveOf("MainMenu_C")
+        local r = mm and rootOf(mm)
+        if not r then return nil end
+        local out, listed = {}, {}
+        for _, n in ipairs(BTNS) do out[n] = find(r, n) listed[n] = true end
+        local col = find(r, "VerticalBox_104")
+        local cnt = col and (try(function() return col:GetChildrenCount() end) or 0) or 0
+        for i = 0, cnt - 1 do
+            local c = try(function() return col:GetChildAt(i) end)
+            local nm = fname(c)
+            if v(c) and not listed[nm] and try(function() return c:GetClass():GetFName():ToString() end) == "UI_Button_Master_C" then
+                out.entry, out.entryName = c, nm
+            end
+        end
+        return out
+    end
     local function lookStr(l)
         if not l then return "none" end
         local c = l.col
         return string.format("%s %s (%s)", tostring(l.face), tostring(l.size), c and string.format("%.3f,%.3f,%.3f,%.3f", c.r, c.g, c.b, c.a) or "?")
     end
     local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 0.002 end
+    local function sameCol(c, t) return c ~= nil and t ~= nil and near(c.r, t.r) and near(c.g, t.g) and near(c.b, t.b) and near(c.a, t.a) end
     -- whether l is the theme role's face and size (and colour when withColor)
     local function isRole(l, role, withColor)
         if not (l and role) then return false end
@@ -142,6 +185,10 @@ return function(X)
             say("THPINS before the setting: menu pin %s, HUD pin %s", themeOf(S.menuPin), themeOf(S.hudPin))
             setTheme("nucleus")
             S.jPin = T.create{ id = "thjpin", text = CORE .. " pinned", style = { theme = "nightmare" }, place = { host = "journal", corner = "top-right" } }
+            -- story 10: an entry in the title menu's column, as Mod Manager adds MANAGE MODS
+            local okE, e = pcall(core().ui.menu.entry, { id = "thentry", label = { en = "SKEL THEME ENTRY" }, onClick = function() end, style = "options" })
+            S.entry = okE and e or nil
+            say("THENTRY the menu entry %s", okE and "added" or ("failed: " .. tostring(e)))
             S.jPlain = T.create{ id = "thjplain", text = CORE .. " plain", place = { host = "journal", corner = "top-left" } }
         end)
         -- 1. the title menu, at its next open (a return to the title builds a new MainMenu_C)
@@ -165,6 +212,84 @@ return function(X)
         end)
         shot("th-menu")
         audit("menu", "th-menu")
+        -- story 10: the menu's own buttons and the entry on core's classes
+        step("menu2: entry styled", function()
+            return function()
+                local b = menuButtons()
+                return b ~= nil and b.entry ~= nil and styleShort(b.entry) == oursShort("Secondary", false)
+            end, 20, "menu2 the entry on core's class"
+        end)
+        step("menu2: MENUBTN", function()
+            local b = menuButtons()
+            local bad = {}
+            for _, n in ipairs(BTNS) do
+                local got = b and styleShort(b[n])
+                -- the button holding key focus (START GAME after the Enter that opened the menu) is on its focus variant
+                local focused = b and v(b[n]) and try(function() return b[n]:HasFocusedDescendants() end) == true
+                if got ~= oursShort(slotOf(n), focused) then bad[#bad + 1] = n .. "=" .. tostring(got) .. (focused and " (focused)" or "") end
+            end
+            local eg = b and styleShort(b.entry)
+            if eg ~= oursShort("Secondary", false) then bad[#bad + 1] = "entry=" .. tostring(eg) end
+            check(#bad == 0, "MENUBTN the eleven buttons and the entry (%s) on core's slot classes%s", tostring(b and b.entryName),
+                #bad == 0 and "" or (": " .. table.concat(bad, ", ")))
+            local BS = TH().themes.nucleus.buttonStyle.standard
+            for _, slot in ipairs({ "Primary", "Secondary", "Tab" }) do
+                local short = oursShort(slot, false)
+                local name = short:sub(1, -3)
+                local cdo = StaticFindObject("/Game/Mods/" .. CORE .. "/UI/MenuButton/" .. name .. ".Default__" .. short)
+                local tint = v(cdo) and try(function() local c = cdo.NormalBase.TintColor.SpecifiedColor return { r = c.R, g = c.G, b = c.B, a = c.A } end) or nil
+                local out = v(cdo) and try(function() local c = cdo.NormalBase.OutlineSettings.Color.SpecifiedColor return { r = c.R, g = c.G, b = c.B, a = c.A } end) or nil
+                check(sameCol(tint, BS.normal.face) and sameCol(out, BS.normal.outline), "MENUBTN %s's normal tint %s outline %s (tokens %s, %s)", short, colStr(tint),
+                    colStr(out), colStr(BS.normal.face), colStr(BS.normal.outline))
+            end
+            for _, n in ipairs({ "UI_Button_Master_2", "UI_Button_Master_3", "entry" }) do
+                local c = b and labelCol(b[n])
+                check(sameCol(c, BS.normal.label), "MENUBTN %s's label %s (the standard normal label %s)", n, colStr(c), colStr(BS.normal.label))
+            end
+            S.sizes = {}
+            local parts = {}
+            for _, n in ipairs(BTNS) do
+                S.sizes[n] = b and sizeOf(b[n]) or nil
+                parts[#parts + 1] = n .. "=" .. szStr(S.sizes[n])
+            end
+            S.sizes.entry = b and sizeOf(b.entry) or nil
+            say("MENUBTNSIZE styled %s entry=%s", table.concat(parts, " "), szStr(S.sizes.entry))
+        end)
+        step("menu2: MENUBTNFOCUS options", function()
+            local b = menuButtons()
+            local okF = b ~= nil and v(b.UI_Button_Master_2) and pcall(function() b.UI_Button_Master_2:SetKeyboardFocus() end)
+            say("MENUBTNFOCUS SetKeyboardFocus on OPTIONS %s", okF and "done" or "failed")
+            local deadline = os.clock() + 3
+            return function()
+                local bb = menuButtons()
+                return (bb ~= nil and styleShort(bb.UI_Button_Master_2) == oursShort("Secondary", true)) or os.clock() > deadline
+            end, 6, "menu2 OPTIONS focus look"
+        end)
+        step("menu2: MENUBTNFOCUS check", function()
+            local b = menuButtons()
+            local got = b and styleShort(b.UI_Button_Master_2)
+            local has = b and try(function() return b.UI_Button_Master_2:HasFocusedDescendants() end)
+            check(got == oursShort("Secondary", true), "MENUBTNFOCUS OPTIONS with key focus (HasFocusedDescendants %s) on %s (want %s)", tostring(has), tostring(got),
+                oursShort("Secondary", true))
+        end)
+        shot("th-menu-buttons")
+        step("menu2: MENUBTNFOCUS off", function()
+            local b = menuButtons()
+            pcall(function() b.UI_Button_Master_3:SetKeyboardFocus() end)
+            local deadline = os.clock() + 3
+            return function()
+                local bb = menuButtons()
+                return (bb ~= nil and styleShort(bb.UI_Button_Master_2) == oursShort("Secondary", false)) or os.clock() > deadline
+            end, 6, "menu2 OPTIONS focus look off"
+        end)
+        step("menu2: MENUBTNFOCUS back", function()
+            local b = menuButtons()
+            local got, quit = b and styleShort(b.UI_Button_Master_2), b and styleShort(b.UI_Button_Master_3)
+            check(got == oursShort("Secondary", false), "MENUBTNFOCUS focus moved to QUIT: OPTIONS back on %s (want %s), QUIT on %s", tostring(got),
+                oursShort("Secondary", false), tostring(quit))
+            local mm = liveOf("MainMenu_C")
+            if mm then pcall(function() mm:SetKeyboardFocus() end) end
+        end)
         -- 2. Tower Island: the HUD (made per map) in nucleus
         X.travel("match1", X.MATCH_MAP, "listen")
         X.waitWorld("match1", "SmallMap", 150)
@@ -201,6 +326,7 @@ return function(X)
         step("themes: pause menu", function()
             if C().GAME_SCREENS.pauseMenu == nil then
                 say("PTHEME skipped: the pause menu waits for core story 62 (no pauseMenu game screen in this core)")
+                say("PBTN skipped: the pause menu's buttons wait for core story 62 (no pauseMenu game screen in this core)")
             else
                 check(false, "PTHEME core story 62 is in (a pauseMenu game screen) but this scenario does not open the pause menu yet: extend thscreens.lua")
             end
@@ -216,10 +342,40 @@ return function(X)
         end)
         shot("th-journal-auto")
         mapKey("journal2-close", false)
+        -- story 10: Auto at the next title menu: the game's own classes, colours and sizes
+        X.travel("menu3", X.MENU_MAP, "")
+        X.waitWorld("menu3", "NewMainMenu", 150)
+        reachMenu("menu3")
+        step("menu3: entry", function()
+            return function() local b = menuButtons() return b ~= nil and b.entry ~= nil end, 30, "menu3 the entry inserted"
+        end)
+        step("menu3: settle", function() return msAfter(3), 6 end)
+        step("menu3: MENUBTNRESTORE", function()
+            local b = menuButtons()
+            local bad, moved, names = {}, {}, {}
+            for _, n in ipairs(BTNS) do names[#names + 1] = n end
+            names[#names + 1] = "entry"
+            for _, n in ipairs(names) do
+                local w = b and b[n]
+                local got = styleShort(w)
+                if got ~= gameShort(n == "entry" and "Secondary" or slotOf(n)) then bad[#bad + 1] = n .. "=" .. tostring(got) end
+                local z, was = sizeOf(w), S.sizes and S.sizes[n]
+                if not (z and was and math.abs(z.x - was.x) < 0.6 and math.abs(z.y - was.y) < 0.6) then
+                    moved[#moved + 1] = n .. " " .. szStr(z) .. " vs " .. szStr(was)
+                end
+            end
+            check(#bad == 0, "MENUBTNRESTORE every button and the entry on the game's class%s", #bad == 0 and "" or (": " .. table.concat(bad, ", ")))
+            check(#moved == 0, "MENUBTNRESTORE each desired size equals the styled one (nothing moved)%s", #moved == 0 and "" or (": " .. table.concat(moved, "; ")))
+            local tcdo = StaticFindObject("/Game/Graphics/MainMenu/Styles/Remaster/BP_NNRemasterSecondaryTextNormal.Default__BP_NNRemasterSecondaryTextNormal_C")
+            local want = v(tcdo) and try(function() local c = tcdo.Color return { r = c.R, g = c.G, b = c.B, a = c.A } end) or nil
+            local c = b and labelCol(b.UI_Button_Master_2)
+            check(sameCol(c, want), "MENUBTNRESTORE OPTIONS's label %s (the game's Normal text colour %s)", colStr(c), colStr(want))
+        end)
         step("themes: end", function()
             setTheme(S.was == nil and "auto" or S.was)
             local T = core().ui.text
             for _, h in ipairs({ S.menuPin, S.hudPin, S.jPin, S.jPlain }) do pcall(T.remove, h) end
+            if S.entry then pcall(core().ui.menu.removeEntry, S.entry) end
         end)
     end
     return TS

@@ -209,10 +209,17 @@ for k, v in pairs(C.GAME_SCREENS) do C.WATCHED_SCREENS[k] = v end
 for k, v in pairs(C.CORE_SCREENS) do C.WATCHED_SCREENS[k] = v end
 C.HOST_NAMES = "createServer, hud, journal, menu, screen" -- the hosts an intent can name (place.lua)
 -- UI design system story 7 (CAP-8): the game screens without an owner that the player's Theme setting reaches, each
--- with its host table (the shape above). Fonts and sizes there are the game's (V8.2.3 cooked trees). The game's own
--- buttons (UI_Button_Master_C: they put their colours back on hover) and its art (the logo, gradients, crosshairs,
--- progress bars, the Journal's binder, paper, rings and map, the imposter panel) are never in a table.
---   menu     the title menu (MainMenu.json, page CanvasPanel_17)
+-- with its host table (the shape above). Fonts and sizes there are the game's (V8.2.3 cooked trees). The game's art (the
+-- logo, gradients, crosshairs, progress bars, the Journal's binder, paper, rings and map, the imposter panel) is never in
+-- a table. Story 10: the game's own menu buttons (UI_Button_Master_C, a CommonUI button that puts its look back from its
+-- style class on every hover) are, under nucleus only, by their style class (below), never by their hover:
+--   buttons     the menu's UI_Button_Master_C widgets by name (strings; Create World's table buttons are tables) and
+--               entriesIn, the column whose other UI_Button_Master_C children (core's menu entries, which mods add
+--               through core.ui.menu.entry and never name) are styled too. Each takes core's CommonUI style class for
+--               its game style class's slot (C.MENU_STYLE_SLOTS), and its original class back at the restore
+--   menu     the title menu (MainMenu.json, page CanvasPanel_17): its texts, panels and rules (story 7), and (story 10) its
+--            eleven buttons: START GAME and JOIN GAME (Primary), OPTIONS, QUIT, CUSTOMIZE, PERKS, BACK, EMOTES and SKINS
+--            (Secondary), ONLINE and LAN (Tab), plus core's entries in VerticalBox_104
 --   hud      the match HUD (InventoryUI.json): the ammo texts and the drop hints; texts only
 --   journal  the Journal's map page (MapWidget.json, the MapWidget inside Journal_C): its headings and meta; texts only
 --            (flat panels over a paper binder would look broken)
@@ -221,7 +228,38 @@ C.MENU_LOOK = {
         { "NN_ModeHeader", "windowTitle" }, { "NN_ModeSubline", "meta" } },
     panels = { "NN_FieldNavigationBacking" },
     rules = { "NN_MenuDivider" },
+    buttons = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master_4",
+        "UI_Button_Master_5", "UI_Button_Master_6", "UI_Button_Master_7", "UI_Button_Master_8", "UI_Button_Master_89",
+        "UI_Button_Master_104", entriesIn = "VerticalBox_104" },
 }
+-- UI design system story 10: the game's CommonUI style classes of its menu buttons (MainMenu.json's Style per instance)
+-- -> core's slot that mirrors each. Per slot F core has (CoreGen, /Game/Mods/<Core>/UI/MenuButton/) BP_<Core>MenuStyle_F,
+-- its focus variant BP_<Core>MenuStyle_F_Focus (normal = the hover look: CommonUI draws nothing on key focus) and the text
+-- styles BP_<Core>MenuText_F_{Normal,Active,Disabled}; core's native <Core>_MenuStyle fills their default objects from
+-- the game's BP_NNRemasterMenu<F> and BP_NNRemaster<F>Text<State> (layout, sounds, font) with the theme's colours.
+C.MENU_STYLE_SLOTS = { BP_NNRemasterMenuPrimary_C = "Primary", BP_NNRemasterMenuSecondary_C = "Secondary", BP_NNRemasterMenuTab_C = "Tab" }
+C.MENU_STYLE_SLOT_NAMES = { "Primary", "Secondary", "Tab" }
+C.MENU_TEXT_STATES = { "Normal", "Active", "Disabled" }
+C.MENU_STYLE_GAME_DIR = "/Game/Graphics/MainMenu/Styles/Remaster/"
+C.MENU_STYLE_DIR = "/Game/Mods/" .. C.NAME .. "/UI/MenuButton/"
+local function assetClass(dir, name) return dir .. name, name .. "_C", dir .. name .. "." .. name .. "_C" end
+-- core's style class of slot (focus: its focus variant): package, short class name, class path
+function C.menuStyleClass(slot, focus) return assetClass(C.MENU_STYLE_DIR, "BP_" .. C.NAME .. "MenuStyle_" .. slot .. (focus and "_Focus" or "")) end
+function C.menuTextClass(slot, state) return assetClass(C.MENU_STYLE_DIR, "BP_" .. C.NAME .. "MenuText_" .. slot .. "_" .. state) end
+-- the game's classes the slot mirrors (package, short class name, class path)
+function C.gameMenuStyleClass(slot) return assetClass(C.MENU_STYLE_GAME_DIR, "BP_NNRemasterMenu" .. slot) end
+function C.gameMenuTextClass(slot, state) return assetClass(C.MENU_STYLE_GAME_DIR, "BP_NNRemaster" .. slot .. "Text" .. state) end
+-- The slot of a style class's short name (the game's or core's own) and whether it is core's: slot, ours, focus.
+function C.menuSlotOf(short)
+    if type(short) ~= "string" then return nil end
+    local g = C.MENU_STYLE_SLOTS[short]
+    if g then return g, false, false end
+    local pre = "^BP_" .. C.NAME:gsub("%p", "%%%0") .. "MenuStyle_"
+    local slot, focus = short:match(pre .. "(%a+)_Focus_C$"), true
+    if not slot then slot, focus = short:match(pre .. "(%a+)_C$"), false end
+    for _, s in ipairs(C.MENU_STYLE_SLOT_NAMES) do if s == slot then return slot, true, focus end end
+    return nil
+end
 C.HUD_LOOK = {
     texts = { { "TextBlock_3", "value" }, { "TextBlock_2", "value" }, { "TextBlock_1", "caption" }, { "TextBlock", "caption" },
         { "TextBlock_0", "caption" } },
@@ -232,7 +270,8 @@ C.JOURNAL_LOOK = {
         { "TextBlock_41", "tab" }, { "TextBlock_4", "meta" }, { "TextBlock_86", "meta" }, { "TextBlock", "meta" } },
 }
 -- Every game screen with a host table: host -> { class, look }. Core's own state restyles each (ui/game/look.lua).
--- The pause menu (pauseMenu) joins when core story 62 adds it to C.GAME_SCREENS (its own table then).
+-- The pause menu (pauseMenu) joins when core story 62 adds it to C.GAME_SCREENS (its own table then; story 10: with
+-- buttons = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2" }, RESUME, OPTIONS and LEAVE, all Tab).
 C.LOOK_SCREENS = {}
 for host, spec in pairs(C.GAME_SCREENS) do
     if spec.look then C.LOOK_SCREENS[host] = { class = spec.class, look = spec.look } end

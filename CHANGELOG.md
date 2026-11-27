@@ -82,6 +82,9 @@ Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 For players: on Create World, a mod can mark the settings that differ from Default (a dot on a row, on an enemy card,
 and after a tab's name) and reset a whole tab with X.
 
+Also for players: with the Theme setting on Nucleus, the title menu's own buttons (and Mod Manager's MANAGE MODS) take the
+flat Nucleus button look too; they keep the game's font and size, and do exactly what they did.
+
 Also for players: a Theme setting for Nucleus (Auto, Nightmare, Nucleus) picks the look of every mod window. Mod windows
 that name no look now match the game's own screens more closely (its fonts and button tints, the game's selection
 highlight on the focused control, no red band or chip).
@@ -162,6 +165,36 @@ Nucleus card. Create World's "reset this tab" question (X on a tab) now has the 
   progress segment with no texture for its state draws flat (nightmare's done segments no longer keep `hp_bar`); an
   internal window's flat card falls back to the theme's panel colour when its spec's fill is clear; `kd-*` cases for
   every handle function (forged and wrong-type handles).
+
+- UI design system story 10 (CAP-8): the game's menu buttons in the nucleus look. No new public API or feature.
+  - With the Theme setting on Nucleus, the title menu's eleven buttons (START GAME, JOIN GAME, CUSTOMIZE, OPTIONS, QUIT,
+    PERKS, BACK, EMOTES, SKINS, the ONLINE / LAN tabs; the game's `UI_Button_Master_C`, a CommonUI button) and every
+    other button in its column (core's menu entries: Mod Manager's MANAGE MODS; mods name nothing) draw story 8's
+    standard button look: surface face in the divider frame, hover and key or pad focus the plate in the 2-unit accent
+    frame with a white label, pressed sunken, disabled sunken in the separator frame; the selected tab shows the hover
+    look. Labels keep the game's font, size and spacing; padding, sizes and sounds are the game's, so nothing moves.
+    Auto and Nightmare change nothing; a change applies at the next open; the buttons go back to the game's look at the
+    next open on Auto / Nightmare and when core unloads (hot reload).
+  - How: a CommonUI button draws every brush and label colour of every state from its style class's default object.
+    CoreGen generates core's own 15 style classes (`/Game/Mods/<Core>/UI/MenuButton/`: per game style slot Primary,
+    Secondary and Tab a `BP_<Core>MenuStyle_F`, its focus variant `_Focus` whose normal look is the hover look, and
+    three text styles `BP_<Core>MenuText_F_{Normal,Active,Disabled}`; the CommonUI plugin is enabled in the generator
+    project). The new core-internal native `<Core>_MenuStyle(target, source, spec)` fills their default objects (the
+    game style's layout, sounds and font through the engine's own property copy; the theme's colours), and core's
+    single applier calls `SetStyle(<core's class>)` and `BP_OnUnhovered` on each button; the game's own hover, select
+    and disable paths then draw the nucleus look. No game function is hooked or replaced, no game default object is
+    written, nothing runs per frame. Key focus (CommonUI draws nothing for it) swaps a button to its slot's focus
+    variant on core's 100 ms tick, only on a change. Restore is `SetStyle(<the recorded game class>)`.
+  - The native validates everything before writing: the target exactly one of the 15 class paths, the source a loaded
+    CommonUI style class of the same kind that isn't core's, every colour four numbers in 0..1, a width in 0..8, no
+    unknown key; game thread only; refusals raise `<Core>_MenuStyle: ...`; engine memory under SEH. `bad-input`
+    `menustyle-*` cases (41 per world, two off-thread).
+  - The pause menu's RESUME, OPTIONS and LEAVE follow when core story 62 adds the pause menu as a host (skipped and
+    recorded until then: `PBTN`).
+  - Tests: `game_look_test`'s story 10 block (the fill arguments from the tokens, apply and restore, an entry's recorded
+    original, the focus swap only on a change, Auto and nightmare, stopCore, a missing name and an unknown style class
+    one WARN each, the native missing); the `themes` scenario's MENUBTN, MENUBTNFOCUS, PBTN (skip) and MENUBTNRESTORE
+    with a SkelTest menu entry, shot `th-menu-buttons`.
 
 - UI design system story 8 (CAP-1, feature `ui.button.variant`): button and text box styles.
   - `button.create{ variant = "standard" | "primary" }` (default standard); anything else is refused with

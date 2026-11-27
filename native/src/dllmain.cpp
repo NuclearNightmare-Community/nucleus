@@ -10,7 +10,8 @@
 // natives (apply.cpp, Mod Manager v2 story 3: <Core>_ApplyStatus, <Core>_ApplyStart, <Core>_ApplyAck) and the image file native (image.cpp, core story 50:
 // <Core>_ImageFile) and the pause natives (pause.cpp, Mod Manager v2 story 11: <Core>_PauseStage, <Core>_PauseEnable,
 // <Core>_PauseStatus) and the evac native (evac.cpp, core story 57: <Core>_MapEvac) and the pad glyph natives
-// (padglyph.cpp, core story 58: <Core>_PadGlyph, <Core>_PadFamily) into every Lua
+// (padglyph.cpp, core story 58: <Core>_PadGlyph, <Core>_PadFamily) and the menu style writer (menustyle.cpp, UI design
+// system story 10, core-internal: <Core>_MenuStyle) into every Lua
 // mod's state in on_lua_start, before that mod's main.lua runs. <Core> is CORE_NAME (core_config.hpp, generated from mod.json
 // "name"); nothing here spells the name. Weak handles are FWeakObjectPtr (GUObjectArray index + serial number), so a
 // handle never resolves to an object that took over a freed object's slot or address.
@@ -51,6 +52,7 @@
 #include "evac.hpp"
 #include "image.hpp"
 #include "intercept.hpp"
+#include "menustyle.hpp"
 #include "objectives.hpp"
 #include "padglyph.hpp"
 #include "restart.hpp"
@@ -356,6 +358,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(evac::g_fn_map_evac.c_str(), &evac::l_map_evac); // core story 57 (core-internal)
                 lua.register_function(padglyph::g_fn_glyph.c_str(), &padglyph::l_glyph); // core story 58
                 lua.register_function(padglyph::g_fn_family.c_str(), &padglyph::l_family);
+                lua.register_function(menustyle::g_fn.c_str(), &menustyle::l_menu_style); // UI design system story 10 (core-internal)
             }
             catch (const std::exception& e)
             {

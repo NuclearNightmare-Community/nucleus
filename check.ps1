@@ -1480,6 +1480,21 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'glyph', 'glyph-bad', 'family') { $badInput += "\[$T\] OK CASE $p\.off-pg-$id " }
 }
 $badInput += "!\[$N\] native: padglyph: "
+# UI design system story 10: the core-internal <Core>_MenuStyle's bad-input group (test/SkelTest/Scripts/menustyle.lua
+# MS.cases), in both worlds: every argument check is one clean "<Core>_MenuStyle: " error and nothing is written; off the
+# game thread it is refused before any argument check. No fault is ever logged.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'none', 'two', 'four', 'target-nil', 'target-int', 'target-table', 'target-obj', 'target-empty', 'target-long', 'source-bool',
+                    'source-float', 'spec-str', 'spec-nil', 'target-actor', 'target-game', 'target-case', 'target-space', 'target-pkg', 'color-1.5',
+                    'color-neg', 'color-nan', 'color-str', 'color-short', 'color-five', 'color-named', 'text-key', 'text-empty', 'width-9', 'width-str',
+                    'face-1.5', 'state-missing', 'state-unknown', 'state-field', 'state-nowidth', 'too-many', 'source-ours', 'source-ours-text',
+                    'source-actor', 'source-kind', 'source-cdo', 'source-none') {
+        $badInput += "\[$T\] OK CASE $p\.menustyle-$([regex]::Escape($id)) "
+    }
+    foreach ($id in 'menustyle', 'menustyle-bad') { $badInput += "\[$T\] OK CASE $p\.off-$id " }
+}
+$badInput += "!\[$N\] native: FAULT .*$($N)_MenuStyle"
+$badInput += "!\[$N\] native: ERROR $($N)_MenuStyle"
 # Core story 63 (core 0.45.1): weak handles under stress (test/SkelTest/Scripts/refstress.lua): 300 handles to the menu's
 # objects all nil after travel; in match1 a 60-deep 1000-character-name path (the crash's repro), 500 in one tick, a
 # destroyed actor (Garbage: refused, an earlier handle nil) and a forced GC. The engine path for serials is logged once
@@ -1966,7 +1981,7 @@ $presenceClient = $started + @(
 # setting on Nucleus core's own state restyles each at its next open (MENUTHEME, HUDTHEME, JTHEME) and the elements
 # there resolve nucleus, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
 # (JAUTO). Every th-* audit has no fault, the shots are taken, and no game look piece is missing or failing. The pause
-# menu's PTHEME waits for core story 62 (its skip line).
+# menu's PTHEME waits for core story 62 (its skip line). Story 10 adds the menu buttons' lines (below).
 $themes = $started + @(
     "\[$T\] SCENARIO themes "
     "\[$T\] OK MENUTHEME "
@@ -1983,6 +1998,24 @@ $themes = $started + @(
     "\[$T\] AUDIT th-hud done elements=\d+ faults=0"
     "\[$T\] AUDIT th-journal done elements=\d+ faults=0"
     "\[$T\] OK MAPKEY IA_Map is bound to the letter [A-Z] in IMC_Default"
+    # UI design system story 10: the title menu's buttons and the SkelTest entry on core's classes (MENUBTN: the classes,
+    # three slot tints, three labels), the focus variant on and off (MENUBTNFOCUS), the pause part skipped without core
+    # story 62 (PBTN), and at the Auto title the game's classes, label colour and unchanged sizes (MENUBTNRESTORE); no
+    # <Core>_MenuStyle refusal or fault in game
+    "\[$T\] THENTRY the menu entry added"
+    "#1|\[$T\] OK MENUBTN the eleven buttons and the entry "
+    "#3|\[$T\] OK MENUBTN BP_$($N)MenuStyle_\w+_C's normal tint "
+    "#3|\[$T\] OK MENUBTN \w+'s label "
+    "!\[$T\] FAIL MENUBTN"
+    "\[$T\] OK MENUBTNFOCUS OPTIONS with key focus "
+    "\[$T\] OK MENUBTNFOCUS focus moved to QUIT"
+    "!\[$T\] FAIL MENUBTNFOCUS"
+    "\[$T\] PBTN skipped: "
+    "\[$T\] OK MENUBTNRESTORE every button and the entry on the game's class"
+    "\[$T\] OK MENUBTNRESTORE each desired size equals the styled one"
+    "\[$T\] OK MENUBTNRESTORE OPTIONS's label "
+    "!\[$N\] native: REFUSED $($N)_MenuStyle"
+    "!\[$N\] native: FAULT .*$($N)_MenuStyle"
     "!\] WARN game look"
     "\[$T\] END result=PASS"
 )

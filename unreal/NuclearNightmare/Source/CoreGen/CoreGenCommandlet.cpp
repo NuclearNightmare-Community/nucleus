@@ -2,6 +2,8 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/DragDropOperation.h"
+#include "CommonButtonBase.h"
+#include "CommonTextBlock.h"
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -5806,6 +5808,73 @@ namespace
 	}
 }
 
+/**
+ * UI design system story 10: core's own CommonUI style classes for the game's menu buttons (UI_Button_Master_C) in the
+ * nucleus look, under /Game/Mods/<Core>/UI/MenuButton/. Per slot F (Primary, Secondary, Tab: the game's
+ * BP_NNRemasterMenu<F> each mirrors):
+ *   BP_<Core>MenuText_F_{Normal,Active,Disabled}  UCommonTextStyle; no drop shadow
+ *   BP_<Core>MenuStyle_F and BP_<Core>MenuStyle_F_Focus  UCommonButtonStyle; every brush (the single-material one too) a
+ *       RoundedBox with no resource and outline radius 0, bSingleMaterial false; text styles: normal Normal (the Focus
+ *       variant: Active), normal hovered, selected and selected hovered Active, disabled Disabled
+ * Only these defaults are baked. At runtime core's native <Core>_MenuStyle copies the game style's layout, sounds and font
+ * into these default objects and writes the nucleus colours (theme tokens), so nothing of the game's is cooked in and no
+ * game default object is ever touched. Logs the 15 class paths (the native's allowlist); false on a failure.
+ */
+static bool BuildMenuStyles(const FString& Dir, const FString& Core)
+{
+	const FString Sub = Dir / TEXT("UI/MenuButton");
+	TArray<FString> Paths;
+	FSlateBrush Flat;
+	Flat.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Flat.SetResourceObject(nullptr);
+	Flat.OutlineSettings.CornerRadii = FVector4(0, 0, 0, 0);
+	Flat.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	for (const TCHAR* F : {TEXT("Primary"), TEXT("Secondary"), TEXT("Tab")})
+	{
+		TMap<FString, UClass*> Texts;
+		for (const TCHAR* S : {TEXT("Normal"), TEXT("Active"), TEXT("Disabled")})
+		{
+			const FString Name = FString::Printf(TEXT("BP_%sMenuText_%s_%s"), *Core, F, S);
+			UBlueprint* BP = NewBlueprint(Sub / Name, UCommonTextStyle::StaticClass(), UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			if (!BP || !Compile(BP)) return false;
+			UCommonTextStyle* CDO = CastChecked<UCommonTextStyle>(BP->GeneratedClass->GetDefaultObject());
+			CDO->bUsesDropShadow = false;
+			CDO->MarkPackageDirty();
+			if (!Save(BP)) return false;
+			Texts.Add(S, BP->GeneratedClass);
+			Paths.Add(BP->GeneratedClass->GetPathName());
+		}
+		for (const bool bFocus : {false, true})
+		{
+			const FString Name = FString::Printf(TEXT("BP_%sMenuStyle_%s%s"), *Core, F, bFocus ? TEXT("_Focus") : TEXT(""));
+			UBlueprint* BP = NewBlueprint(Sub / Name, UCommonButtonStyle::StaticClass(), UBlueprint::StaticClass(), UBlueprintGeneratedClass::StaticClass());
+			if (!BP || !Compile(BP)) return false;
+			UCommonButtonStyle* CDO = CastChecked<UCommonButtonStyle>(BP->GeneratedClass->GetDefaultObject());
+			CDO->bSingleMaterial = false;
+			for (FSlateBrush* B : {&CDO->SingleMaterialBrush, &CDO->NormalBase, &CDO->NormalHovered, &CDO->NormalPressed, &CDO->SelectedBase,
+				&CDO->SelectedHovered, &CDO->SelectedPressed, &CDO->Disabled})
+			{
+				*B = Flat;
+			}
+			CDO->NormalTextStyle = bFocus ? Texts[TEXT("Active")] : Texts[TEXT("Normal")];
+			CDO->NormalHoveredTextStyle = Texts[TEXT("Active")];
+			CDO->SelectedTextStyle = Texts[TEXT("Active")];
+			CDO->SelectedHoveredTextStyle = Texts[TEXT("Active")];
+			CDO->DisabledTextStyle = Texts[TEXT("Disabled")];
+			CDO->MarkPackageDirty();
+			if (!Save(BP)) return false;
+			Paths.Add(BP->GeneratedClass->GetPathName());
+		}
+	}
+	for (const FString& P : Paths) UE_LOG(LogCoreGen, Display, TEXT("MENUSTYLE %s"), *P);
+	if (Paths.Num() != 15)
+	{
+		UE_LOG(LogCoreGen, Error, TEXT("MENUSTYLE: %d classes generated, want 15"), Paths.Num());
+		return false;
+	}
+	return true;
+}
+
 UCoreGenCommandlet::UCoreGenCommandlet()
 {
 	IsClient = false;
@@ -5888,6 +5957,8 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!LogStory2Setters(BuildProgress(Dir, Core), {TEXT("SetTag"), TEXT("SetBarLook")})) return 1;
 	if (!LogStory2Setters(BuildSpinner(Dir, Core), {TEXT("SetTag"), TEXT("SetThrobberLook")})) return 1;
 	if (!LogStory2Setters(BuildTooltip(Dir, Core), {TEXT("SetTipLook")})) return 1;
+	// UI design system story 10: the CommonUI style classes the game's menu buttons take under nucleus.
+	if (!BuildMenuStyles(Dir, Core)) return 1;
 	if (!BuildActor(Dir, Core)) return 1;
 	// Core story 22 (core 0.11.0): the replicated host state, a class of its own (ModActor stays non-replicated).
 	if (!BuildNet(Dir, Core)) return 1;
