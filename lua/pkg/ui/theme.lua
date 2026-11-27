@@ -84,7 +84,6 @@ function M.hintOf(p, u)
     end
     return { r = ch(p.r, u.r), g = ch(p.g, u.g), b = ch(p.b, u.b), a = 1 }, good
 end
-M.variantNames = { "primary", "standard" } -- story 8: core.ui.button's variants (error-text order: see button.lua)
 
 -- ---------------------------------------------------------------- shared data (not look values)
 

@@ -407,6 +407,8 @@ local function selectedFace(el, w)
             el.colorKey = "selected/" .. g.name
         end
     end
+    -- story 8: the selection face replaces the disabled strip, so a disabled selected button fades as before
+    if el.enabled == false then opacity(el, w, false) end
     el.selOn = true
     return true
 end

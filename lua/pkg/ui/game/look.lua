@@ -289,15 +289,17 @@ local function try(host, what, fn, ...)
     return ok
 end
 
--- Role look onto a TextBlock (font, size, tracking, colour), the old values recorded under key.
+-- Role look onto a TextBlock (font, size, tracking, colour), the old values recorded under key. True once its old
+-- values are recorded (story 8: a later set on it, the label's foreground rule, is restored by that record).
 local function styleText(r, host, key, tb, role)
     local oldF, oldC = readFont(tb), readTextColor(tb)
-    if not (oldF and oldC) then return end
+    if not (oldF and oldC) then return false end
     GL._record(r, { key = key, kind = "text", name = key, font = oldF, color = oldC })
-    if not try(host, "styling " .. key, function()
+    try(host, "styling " .. key, function()
         if not setFont(tb, role.font, role.size, role.tracking) then r.partial = true end
         C.count(); tb:SetColorAndOpacity(slate(role.color))
-    end) then return end
+    end)
+    return true
 end
 
 -- An Image drawn as a flat colour (its material off), the old colour and material key recorded.
@@ -342,7 +344,6 @@ local function cdoOf(kind)
     return nil
 end
 GL._cdoOf = cdoOf
-GL._resetCdo = function() end -- unit tests (nothing is cached)
 -- The archetype of the screen widget nm (its class's WidgetTree template, never changed in game) and its path; nil and
 -- one WARN per name when it isn't there (that widget is left unstyled: it couldn't be restored).
 local function archetypeOf(host, nm)
@@ -405,8 +406,9 @@ local function styleControls(r, host, th, look)
                 end
                 local lb = labelName and widget(r, labelName) or nil
                 if lb then
-                    styleText(r, host, labelName, lb, th.type.button)
-                    try(host, "the label " .. labelName, function() C.count(); bcdo:LabelUsesForeground(lb) end)
+                    if styleText(r, host, labelName, lb, th.type.button) then -- recorded: its restore undoes the rule too
+                        try(host, "the label " .. labelName, function() C.count(); bcdo:LabelUsesForeground(lb) end)
+                    end
                 end
             end
         end
