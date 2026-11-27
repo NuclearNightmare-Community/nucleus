@@ -28,6 +28,8 @@ local FONTS = {} -- asset name -> fake font
 local helpers = { ok = true, GetAsset = function(_, spec)
     local n = spec.AssetName
     FONTS[n] = FONTS[n] or { ok = true, name = n, GetFName = function(self) return { ToString = function() return self.name end } end }
+    -- story 8: a class's default object (core's widget classes), by its path in OBJ
+    FONTS[n].GetCDO = function() return StaticFindObject(spec.PackageName .. ".Default__" .. n) end
     return FONTS[n]
 end }
 local OBJ = {} -- path -> fake widget (look.lua keeps the game's widgets by path)
@@ -968,7 +970,7 @@ do
     local s13, w13 = screen8("/Engine/Transient.CreateServer_C_84")
     warns = {}
     GL.sync(HOST, s13, "nucleus")
-    ok(count("button class is not loaded") == 1 and w13.Create_1.flat == nil and w13.EditableText.boxText == nil, "story 8 core's class missing: one WARN, the game's buttons keep their look",
+    ok(count("button class could not be loaded") == 1 and w13.Create_1.flat == nil and w13.EditableText.boxText == nil, "story 8 core's class missing: one WARN, the game's buttons keep their look",
         table.concat(warns, " | "))
     OBJ[BCDO_PATH] = BCDO
     GL._reset()
