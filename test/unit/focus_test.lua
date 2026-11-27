@@ -5250,6 +5250,7 @@ do
             function w:ViewportBox(f) local b = T.ddBox return vec(b.l + (b.r - b.l) * f.X, b.t + (b.b - b.t) * f.Y) end
             return w
         elseif c == T.OPTCLASS then
+            if T.holdOpt then return nil end -- a slow open: the options' widgets not made yet
             local w = widget("WBP_NucleusOption_C", "/Engine/Transient.WBP_NucleusOption_C_" .. (F.addr + 0x100), 28)
             tagged(w)
             w.Box, w.Btn, w.Content = T.inner(4), btn9(w), T.inner(3)
@@ -5350,6 +5351,25 @@ do
     lw.BackdropHandled = false
     fireHook("Nucleus_OnBackdrop", lw)
     ok(not DD.isOpen(dd) and DD.get(dd) == 8 and #changes == 2 and lw.BackdropHandled == true, "story 9 DDOUTSIDE: a click outside closes it, no change")
+    -- a slow open: the current option not attached on the list's first UI tick keeps the open's preferred focus, so focus
+    -- lands on it (not option 1) once it attaches
+    do
+        T.holdOpt = true
+        T.fire(DDCLICK, dw)
+        local lr = C.windows["#dd"]
+        local before = SC.stats().focus
+        tick()
+        local kept = lr.openFresh == true and lr.preferFocus == "#dd:o8"
+        T.holdOpt = false
+        for k = 1, 16 do
+            local o = C.els["#dd:o" .. k]
+            if o and not X._liveWidget(o) then X._attachNow(o, "test: attached late") end
+        end
+        tick()
+        ok(DD.isOpen(dd) and before ~= "#dd:o8" and kept and SC.stats().focus == "#dd:o8" and lr.preferFocus == nil,
+            "story 9 dd slow open: focus ends on the current option once it attaches", tostring(before) .. " -> " .. tostring(SC.stats().focus))
+        DD.close(dd)
+    end
     -- setOptions while open: refreshed in place; the selection kept while in range, else 1
     T.fire(DDCLICK, dw)
     DD.setOptions(dd, { "ALPHA", { text = "BETA", count = 2 }, "GAMMA" })

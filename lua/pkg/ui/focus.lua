@@ -1307,6 +1307,7 @@ function F.focusWindow(rec, fresh)
     -- A dependent opens a window, then builds it: until the next UI tick (or the first key or click) focus follows the
     -- window's first element as elements arrive (F.changed).
     rec.openFresh = fresh == true
+    if fresh then rec.preferTicks = nil end
     local el = rec.focusId and C.els[rec.focusId] or nil
     -- UI design system story 9: core's own popups name the element a fresh open focuses (rec.preferFocus: a drop-down
     -- list's current option, a confirm's CANCEL or RESET TAB), with the input mode on it, so Slate's focus is there too
@@ -1347,9 +1348,19 @@ end
 
 -- The UI tick (500 ms), top window only: keyboard focus left the window (another widget took it): back to the
 -- remembered element; the focus look is put back on (a re-style removes it).
+F.PREFER_TICKS = 4 -- UI design system story 9: UI ticks a popup's open waits for its preferred element to attach
 function F.tick(rec, w)
-    rec.openFresh = false
-    rec.preferFocus = nil -- UI design system story 9: only for the open's first moments (F.focusWindow, F.changed)
+    -- UI design system story 9: openFresh and preferFocus are for the open's first moments (F.focusWindow, F.changed).
+    -- A popup's preferred element (a drop-down list's current option, a confirm's CANCEL or RESET TAB) that exists but
+    -- isn't a focus line yet (its widget still pending attach) keeps both, for at most F.PREFER_TICKS ticks, so
+    -- F.changed moves focus onto it when it attaches; cleared once focus is on it, it's gone, or the bound runs out.
+    local prefer = rec.openFresh and rec.preferFocus and C.els[rec.preferFocus] or nil
+    local waiting = false
+    if prefer and not prefer.removed and rec.focusId ~= prefer.id then
+        rec.preferTicks = (rec.preferTicks or 0) + 1
+        waiting = rec.preferTicks <= F.PREFER_TICKS and not F.find(F.lines(C.windowHost(rec.id), backIdOf(rec)), prefer)
+    end
+    if not waiting then rec.openFresh, rec.preferFocus, rec.preferTicks = false, nil, nil end
     pcall(F.checkDevice) -- core story 55: the UI tick reads the device again
     if carry and carry.recId == rec.id then
         -- core story 38: a carried row keeps its look; the tick upgrades a strong band to the carry band
