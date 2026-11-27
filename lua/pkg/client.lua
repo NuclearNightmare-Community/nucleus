@@ -57,7 +57,12 @@ local uiOk, uiErr = pcall(function()
              -- UI design system story 5: a game screen restyled in place (internal; its owner's unload restores it)
              ["game.look"] = require(BASE .. ".ui.game.look"),
              -- UI design system story 1: core.ui.theme (get, names)
-             themes = require(BASE .. ".ui.themes") }
+             themes = require(BASE .. ".ui.themes"),
+             -- UI design system story 9: the drop-down, the active-filter line, badges, progress, the spinner, the confirm
+             -- dialog and the themed tooltips (internal: every element's tooltip in its theme's widget)
+             dropdown = require(BASE .. ".ui.dropdown"), filterline = require(BASE .. ".ui.filterline"),
+             badge = require(BASE .. ".ui.badge"), progress = require(BASE .. ".ui.progress"), spinner = require(BASE .. ".ui.spinner"),
+             confirm = require(BASE .. ".ui.confirm"), tooltip = require(BASE .. ".ui.tooltip") }
 end)
 
 local NAME, LOWER = V.name, V.name:lower()

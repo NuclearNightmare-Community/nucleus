@@ -4139,8 +4139,8 @@ do
     ok(TABS.count(C.els["r59t"]) == 2, "59 tab reset: the count is the shown dots of the window", TABS.count(C.els["r59t"]))
     -- X: the confirm with its texts, RESET TAB focused
     ok(akey(rw, 1) == true and C.windows["#reset"] and C.windows["#reset"].open, "59 tab reset: X opens the confirm")
-    ok(C.windows["#reset"].theme == nil and C.themeOfWindow(C.windows["#reset"]).name == "nightmare",
-        "UI design system story 1: a bar in a window with no theme opens its confirm in nightmare")
+    ok(C.themeOfWindow(C.windows["#reset"]).name == "nightmare",
+        "UI design system story 1: a bar in a window with no theme opens its confirm in nightmare (story 9: exactly that theme)")
     local cw2 = T.screenOf("#reset")
     ok(C.els["#reset:title"].text == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and C.els["#reset:body"].text == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.",
         "59 TABRESET the confirm's title and body", C.els["#reset:title"].text .. " / " .. C.els["#reset:body"].text)
@@ -5180,6 +5180,294 @@ do
     ok(n(nd.faceTints[4], NS.normal.face.a), "story 8 nightmare enabled again: the strip at 0.72")
     ok(nt.frame == nil and nt.boxText == nil and C.els.S8nt.framed == nil, "story 8 nightmare text box: as built (no frame, no box text style)")
     SC.close(W2)
+    FO._noChip = true
+end
+
+-- ---------------------------------------------------------------- UI design system story 9: the new kinds on the fake engine
+-- The drop-down's I/O matrix (mouse, pad, outside, setOptions while open, the list's place and flip), the filter line and
+-- NavKey 5 (R / the right stick pressed), the confirm dialog (theme, focus on CANCEL, one at a time, onCancel after the
+-- close) and the themed tooltip (nightmare W_ToolTip3_C, nucleus core's widget, a missing class: plain text, one WARN).
+-- The in-game proof is the menu scenario's kinds steps (test/SkelTest/Scripts/kinds.lua).
+do
+    local DD = require("nucleus.ui.dropdown")
+    local FL = require("nucleus.ui.filterline")
+    local CF = require("nucleus.ui.confirm")
+    local TT = require("nucleus.ui.tooltip")
+    local NU9 = theme.themes.nucleus
+    FO._noChip = false
+    local function text9(o)
+        o = o or T.inner(3)
+        function o:SetText(t) self.text = t.s end
+        function o:SetFont(f) self.font = f end
+        function o:SetColorAndOpacity(c) self.color = c end
+        function o:GetText() local s = self.text return { ToString = function() return s end } end
+        o.Slot = { SetPadding = function(s, m) s.pad = m end }
+        return o
+    end
+    local function img9(vis)
+        local o = T.inner(vis or 3)
+        function o:SetBrushFromTexture(t) self.tex = t end
+        function o:SetDesiredSizeOverride(v) self.size = { v.X, v.Y } end
+        function o:SetColorAndOpacity(c) self.tint = c end
+        function o:SetRenderTransformAngle(a) self.angle = a end
+        o.Slot = { SetPadding = function(s, m) s.pad = m end }
+        return o
+    end
+    local function btn9(w)
+        local b = T.inner(0)
+        focusable(b)
+        b.__addr = w.__addr + 1
+        b.owner = w
+        function b:SetIsEnabled(e) self.enabled = e end
+        function b:SetToolTip(t) self.tipWidget = t end
+        b.Slot = { SetPadding = function(s, m) s.pad = m end }
+        return b
+    end
+    T.DDCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusDropdown.WBP_NucleusDropdown_C")
+    T.OPTCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusOption.WBP_NucleusOption_C")
+    T.FLCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusFilterLine.WBP_NucleusFilterLine_C")
+    T.TIPCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusTooltip.WBP_NucleusTooltip_C")
+    T.TIP3CLASS = cls("/Game/HexTree/Widgets/Elements/W_ToolTip3.W_ToolTip3_C")
+    F.assets["/Game/HexTree/Widgets/Elements/W_ToolTip3.W_ToolTip3_C"] = T.TIP3CLASS
+    for key, name in pairs(theme.coreArt) do
+        local p = "/Game/Mods/Nucleus/Icons/" .. name .. "." .. name
+        F.assets[p] = obj({ __asset = name, key = key }, p)
+    end
+    for _, a in ipairs({ "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel.M_NN_WornPanel", "/Game/Fonts/Remaster/AlumniSans-Bold_Font.AlumniSans-Bold_Font" }) do
+        F.assets[a] = obj({ __asset = a:match("[^.]+$") }, a)
+    end
+    T.ddBox = { l = 100, t = 100, r = 360, b = 134 } -- the control's ViewportBox (viewport units)
+    local WBL9 = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local create9 = WBL9.Create
+    WBL9.Create = function(self, world, c, owner)
+        if c == T.DDCLASS then
+            local w = widget("WBP_NucleusDropdown_C", "/Engine/Transient.WBP_NucleusDropdown_C_" .. (F.addr + 0x100), 34)
+            tagged(w)
+            w.Box, w.Btn, w.Content = T.inner(4), btn9(w), T.inner(3)
+            w.Content.Slot = { SetPadding = function(s, m) s.pad = m end }
+            w.Value, w.Count, w.Chevron = text9(), text9(), img9(2)
+            function w:StyleBox(btn, ...) self.boxStyle = { ... }; self.boxCalls = (self.boxCalls or 0) + 1 end
+            function w:ViewportBox(f) local b = T.ddBox return vec(b.l + (b.r - b.l) * f.X, b.t + (b.b - b.t) * f.Y) end
+            return w
+        elseif c == T.OPTCLASS then
+            local w = widget("WBP_NucleusOption_C", "/Engine/Transient.WBP_NucleusOption_C_" .. (F.addr + 0x100), 28)
+            tagged(w)
+            w.Box, w.Btn, w.Content = T.inner(4), btn9(w), T.inner(3)
+            w.Content.Slot = { SetPadding = function(s, m) s.pad = m end }
+            w.Band, w.Bar, w.TickMark = img9(3), img9(3), img9(2)
+            w.Label, w.Count = text9(), text9()
+            function w:StyleBox(btn, ...) self.boxStyle = { ... } end
+            function w:SetOutline(...) self.outline = { ... } end
+            return w
+        elseif c == T.FLCLASS then
+            local w = widget("WBP_NucleusFilterLine_C", "/Engine/Transient.WBP_NucleusFilterLine_C_" .. (F.addr + 0x100), 30)
+            tagged(w)
+            for _, k in ipairs({ "Pre", "Shown", "Mid", "Total", "Post", "MoreText" }) do w[k] = text9() end
+            for i = 0, 7 do w["Plate" .. i] = T.inner(1); w["PlateText" .. i] = text9() end
+            w.More = T.inner(1)
+            for i = 0, 8 do
+                local p = i < 8 and w["Plate" .. i] or w.More
+                function p:SetPadding(m) self.pad = m end
+                p.Slot = { SetPadding = function(s, m) s.pad = m end }
+            end
+            function w:SetPlates(...) self.plates = { ... } end
+            w.Action = newBox("HorizontalBox", w.__path .. ".WidgetTree.Action", true)
+            w.Action.vis = 1
+            function w.Action:ClearChildren() for _, ch in ipairs(self.children) do ch.parent = nil end self.children = {} end
+            w.Action.Slot = { SetPadding = function(s, m) s.pad = m end }
+            return w
+        elseif c == T.TIPCLASS or c == T.TIP3CLASS then
+            local w = widget(c == T.TIPCLASS and "WBP_NucleusTooltip_C" or "W_ToolTip3_C", "/Engine/Transient.Tip_" .. (F.addr + 0x100), 20)
+            w.Frame = { SetMaxDesiredWidth = function(s, v) s.max = v end }
+            w.Background = { SetPadding = function(s, m) s.pad = m end }
+            w.Text = text9()
+            function w:SetTipLook(...) self.look = { ... } end
+            return w
+        end
+        local w = create9(self, world, c, owner)
+        if w.__class == "WBP_NucleusScreen_C" then
+            w.Card.Slot = { SetHorizontalAlignment = function(s, v) s.h = v end, SetVerticalAlignment = function(s, v) s.v = v end,
+                SetPadding = function(s, m) s.pad = m end }
+            function w:SetCardFlat(...) self.cardFlat = { ... }; self.cardBox = nil end
+        end
+        if w.Btn and not w.Btn.SetToolTip then function w.Btn:SetToolTip(t) self.tipWidget = t end end
+        return w
+    end
+    obj({ SetTextPropertyByName = function(_, t, n, v) t[n] = v end }, "/Script/Engine.Default__KismetSystemLibrary")
+    local DDCLICK, OPTCLICK = "WBP_NucleusDropdown_C:Nucleus_OnDropdownClicked", "WBP_NucleusOption_C:Nucleus_OnOptionClicked"
+    local changes = {}
+    local W = SC.open{ id = "D9", theme = "nucleus" }
+    local ws = T.screenOf("D9")
+    local opts = {}
+    for i = 1, 15 do opts[i] = { text = "OPTION " .. i, count = i == 4 and 0 or i * 3 } end
+    local dd = DD.create{ id = "d9", options = opts, selected = 1, place = { screen = W, corner = "top-left" },
+        onChange = function(h, i, t) changes[#changes + 1] = { h = h, i = i, t = t } end }
+    tick(); tick()
+    ok(hookCount(DDCLICK) == 1 and hookCount(OPTCLICK) == 1, "story 9 dd: one hook each on the drop-down's and the option's click, from the poll")
+    local dw = T.tagged("d9")
+    ok(dw and dw.Value.text == "OPTION 1" and dw.Count.text == "3" and dw.Box.wo == NU9.dropdown.width and dw.Box.ho == NU9.dropdown.height
+        and dw.flat ~= nil and dw.Chevron.tex and dw.Chevron.tex.__asset == "T_Chevron" and dw.Chevron.angle == 0,
+        "story 9 dd closed (nucleus): the current text and count, its size, StyleFlat, core's chevron")
+    ok(#C.els["#dd:list"].children >= 15, "story 9 dd: the list's options made at create (they attach when it opens)", #C.els["#dd:list"].children)
+    -- DDMOUSE: a click opens the list under the control; a click on option 6 chooses it, onChange once
+    T.fire(DDCLICK, dw)
+    local rec = C.windows["#dd"]
+    local lw = T.screenOf("#dd")
+    ok(rec and rec.open and DD.isOpen(dd) and C.themeOfWindow(rec).name == "nucleus", "story 9 DDMOUSE: a click opens the list (nucleus, its control's theme)")
+    ok(rec.at and rec.at.x == 100 and rec.at.y == 134 + NU9.dropdown.list.gap and lw.Card.Slot.h == 1 and lw.Card.Slot.v == 1
+        and lw.Card.Slot.pad.Left == 100, "story 9 dd: the list's card placed under the control (top left aligned, padding at its place)", rec.at and (rec.at.x .. "," .. rec.at.y))
+    ok(lw.cardFlat and T.near(lw.cardFlat[1], NU9.dropdown.list.fill.r) and T.near(lw.cardFlat[5], NU9.dropdown.list.outline.r) and lw.cardFlat[9] == 1
+        and lw.backdrop and lw.backdrop[4] == 0, "story 9 dd: the nucleus list card (#1d2023 in a 1-unit divider frame), no scrim")
+    local lst = C.els["#dd:list"]
+    ok(lst.size.h == 12 * NU9.dropdown.list.optionH and lst.size.w == 260 - 2 * NU9.dropdown.list.pad, "story 9 dd: 12 options shown, it scrolls past (the control's width)", lst.size.h)
+    ok(SC.stats().focus == "#dd:o1" and dw.flat ~= nil, "story 9 dd: focus on the current option", SC.stats().focus)
+    local o1, o4, o6 = T.tagged("#dd:o1"), T.tagged("#dd:o4"), T.tagged("#dd:o6")
+    ok(o1 and o1.TickMark.vis == C.VIS.HitTestInvisible and o6.TickMark.vis == C.VIS.Hidden and o1.Label.text == "OPTION 1"
+        and T.near(o1.Bar.tint.A, NU9.dropdown.list.focus.bar.a) and T.near(o6.Bar.tint.A, 0), "story 9 dd: the current option's tick, the focused option's accent bar")
+    ok(o4 and T.near(o4.Label.color.SpecifiedColor.R, NU9.dropdown.list.empty.r), "story 9 dd: an empty option (count 0) dimmed")
+    T.fire(OPTCLICK, o6)
+    local i, t, c = DD.get(dd)
+    ok(not DD.isOpen(dd) and not rec.open and i == 6 and t == "OPTION 6" and c == 18 and #changes == 1 and changes[1].i == 6 and changes[1].t == "OPTION 6"
+        and changes[1].h == dd and dw.Value.text == "OPTION 6", "story 9 DDMOUSE: option 6 chosen, the list closed, the control shows it, onChange once")
+    ok(SC.stats().focus == "d9", "story 9 dd: focus back on the control", SC.stats().focus)
+    -- DDPAD: Accept is the Button's (its click opens), Down twice, Accept chooses; Accept, Back: no change
+    ok(FO.focusOn(C.els.d9) and T.key(ws, INV_DIR, A.accept) == false, "story 9 DDPAD: Accept on the drop-down is left to its Button")
+    T.fire(DDCLICK, dw)
+    lw = T.screenOf("#dd")
+    ok(SC.stats().focus == "#dd:o6" and F.focus == T.tagged("#dd:o6").Btn and F.inputModes[#F.inputModes].w == T.tagged("#dd:o6").Btn,
+        "story 9 DDPAD: the list opens with keyboard focus and the input mode on the current option", SC.stats().focus)
+    ok(T.key(lw, D.down, INV_ACT) and T.key(lw, D.down, INV_ACT) and SC.stats().focus == "#dd:o8", "story 9 DDPAD: Down twice moves two options", SC.stats().focus)
+    ok(T.key(lw, INV_DIR, A.accept) == false, "story 9 DDPAD: Accept on an option is left to its Button")
+    T.fire(OPTCLICK, T.tagged("#dd:o8"))
+    ok(DD.get(dd) == 8 and #changes == 2 and not DD.isOpen(dd) and SC.stats().focus == "d9", "story 9 DDPAD: two below chosen, closed, focus on the control")
+    T.fire(DDCLICK, dw)
+    lw = T.screenOf("#dd")
+    ok(DD.isOpen(dd) and T.key(lw, INV_DIR, A.back) and not DD.isOpen(dd) and DD.get(dd) == 8 and #changes == 2 and SC.stats().focus == "d9",
+        "story 9 DDPAD: Back closes with no change, focus back on the control")
+    -- DDOUTSIDE: a click outside closes, no change
+    T.fire(DDCLICK, dw)
+    lw = T.screenOf("#dd")
+    lw.BackdropHandled = false
+    fireHook("Nucleus_OnBackdrop", lw)
+    ok(not DD.isOpen(dd) and DD.get(dd) == 8 and #changes == 2 and lw.BackdropHandled == true, "story 9 DDOUTSIDE: a click outside closes it, no change")
+    -- setOptions while open: refreshed in place; the selection kept while in range, else 1
+    T.fire(DDCLICK, dw)
+    DD.setOptions(dd, { "ALPHA", { text = "BETA", count = 2 }, "GAMMA" })
+    ok(DD.isOpen(dd) and DD.get(dd) == 1 and C.els["#dd:o4"].visible == false and C.els["#dd:o3"].visible == true
+        and T.tagged("#dd:o2").Label.text == "BETA" and lst.size.h == 3 * NU9.dropdown.list.optionH and #changes == 2,
+        "story 9 dd update: setOptions while open refreshes the list in place (8 out of range: 1), no onChange")
+    DD.setOptions(dd, { "ALPHA", "BETA", "GAMMA", "DELTA" }, 3)
+    ok(DD.get(dd) == 3 and dw.Value.text == "GAMMA", "story 9 dd update: setOptions with selected")
+    DD.close(dd)
+    ok(not DD.isOpen(dd) and #changes == 2, "story 9 dd: close() closes with no change")
+    -- the flip: a control near the viewport's bottom opens its list above it
+    T.ddBox = { l = 100, t = 640, r = 360, b = 674 }
+    T.vp = { w = 1280, h = 720, scale = 1 }
+    T.fire(DDCLICK, dw)
+    rec = C.windows["#dd"]
+    local cardH = 4 * NU9.dropdown.list.optionH + 2 * NU9.dropdown.list.pad
+    ok(rec.at and rec.at.y == 640 - NU9.dropdown.list.gap - cardH, "story 9 dd: near the bottom the list opens above the control", rec.at and rec.at.y)
+    DD.close(dd)
+    T.ddBox = { l = 100, t = 100, r = 360, b = 134 }
+    -- pure: the place rule
+    local x, y, fl = DD._listPlace({ l = 10, t = 300, r = 200, b = 330 }, 200, 720, 2, 32)
+    ok(x == 10 and y == 332 and not fl, "story 9 dd place: under the control")
+    x, y, fl = DD._listPlace({ l = 10, t = 100, r = 200, b = 130 }, 700, 720, 2, 32)
+    ok(fl == false and y == 32, "story 9 dd place: a list too tall for both sides stays on screen (at the margin)", y)
+    -- disabled: a click opens nothing; enabled again
+    DD.setEnabled(dd, false)
+    T.fire(DDCLICK, dw)
+    ok(not DD.isOpen(dd) and dw.Btn.enabled == false, "story 9 dd: a disabled drop-down ignores clicks")
+    DD.setEnabled(dd, true)
+
+    -- ---------------- the filter line and NavKey 5
+    local clears = 0
+    local fl9 = FL.create{ id = "f9", place = { screen = W, corner = "top-right" }, shown = 2, total = 6, filters = { "CATEGORY: UI" },
+        onClear = function(h) clears = clears + 1; ok(h ~= nil, "story 9 filter line: onClear gets its handle") end }
+    tick()
+    local fw = T.tagged("f9")
+    ok(fw and fw.Pre.text .. fw.Shown.text .. fw.Mid.text .. fw.Total.text == "SHOWING 2 OF 6" and fw.Plate0.vis == C.VIS.HitTestInvisible and fw.Plate1.vis == 1
+        and fw.PlateText0.text == "CATEGORY: UI" and fw.Action.vis == C.VIS.SelfHitTestInvisible and C.els["#clear:f9"].visible == true,
+        "story 9 FILTERLINE: SHOWING 2 OF 6, one plate, CLEAR")
+    local cb = T.tagged("#clear:f9")
+    ok(cb and cb.label == "CLEAR" and cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: CLEAR with the R glyph (keyboard)")
+    local function akey9(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        T.fireExact(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    FO.focusOn(C.els.d9)
+    ok(akey9(ws, 5) == true and clears == 1, "story 9 FILTERLINE: R (NavKey 5) runs onClear once")
+    T.fire(T.CLICK, cb)
+    ok(clears == 2, "story 9 filter line: a click on CLEAR runs onClear")
+    FL.set(fl9, { shown = 6, filters = {} })
+    ok(fw.Shown.text == "6" and fw.Plate0.vis == 1 and fw.Action.vis == 1 and C.els["#clear:f9"].visible == false, "story 9 FILTERLINE none: no plate, no CLEAR")
+    ok(akey9(ws, 5) == false and clears == 2, "story 9 FILTERLINE none: R does nothing")
+    local nine = {}
+    for k = 1, 9 do nine[k] = "F" .. k end
+    FL.set(fl9, { filters = nine })
+    ok(fw.Plate7.vis == C.VIS.HitTestInvisible and fw.More.vis == C.VIS.HitTestInvisible and fw.MoreText.text == "+1", "story 9 filter line: 9 filters are 8 plates and +1")
+    FL.remove(fl9)
+
+    -- ---------------- the confirm dialog
+    local got = {}
+    ok(CF.open{ title = "DELETE THIS PRESET?", text = "IT GOES FOR GOOD.", confirm = "DELETE", screen = W,
+        onConfirm = function() got[#got + 1] = "confirm" end, onCancel = function() got[#got + 1] = "cancel:" .. tostring(CF.isOpen()) end } == true,
+        "story 9 CONFIRM: open")
+    local crec = C.windows["#confirm"]
+    local cw9 = T.screenOf("#confirm")
+    ok(crec.open and C.themeOfWindow(crec).name == "nucleus" and SC.stats().focus == "#confirm:cancel" and F.focus == T.tagged("#confirm:cancel").Btn,
+        "story 9 CONFIRM: in the window's theme, CANCEL focused (keyboard focus too)", SC.stats().focus)
+    ok(C.els["#confirm:title"].text == "DELETE THIS PRESET?" and T.tagged("#confirm:ok").label == "DELETE" and T.tagged("#confirm:cancel").label == "CANCEL"
+        and cw9.cardFlat and T.near(cw9.cardFlat[1], NU9.confirm.fill.r) and C.els["#confirm:btns"].place.corner == "bottom-right"
+        and C.els["#confirm:title"].panel == nil, "story 9 confirm: its texts and row on the window (as the reset confirm's), labels, card, the row at the right")
+    raises(function() CF.open{ title = "AGAIN", text = "TWO.", onConfirm = function() end } end, "nucleus.ui.confirm.open: a confirm is already open", "story 9 confirm twice: refused")
+    ok(C.els["#confirm:title"].text == "DELETE THIS PRESET?", "story 9 confirm twice: the first unchanged")
+    T.fire(T.CLICK, T.tagged("#confirm:cancel"))
+    ok(#got == 1 and got[1] == "cancel:false" and not CF.isOpen() and SC.stats().focus == "d9", "story 9 CONFIRM: CANCEL: onCancel once, after the close; focus back", table.concat(got, ","))
+    CF.open{ title = "T", text = "B", onConfirm = function() got[#got + 1] = "confirm" end, screen = W }
+    T.fire(T.CLICK, T.tagged("#confirm:ok"))
+    ok(got[2] == "confirm" and #got == 2, "story 9 confirm: the confirm button runs onConfirm once")
+    CF.open{ title = "T", text = "B", onConfirm = function() got[#got + 1] = "confirm" end, onCancel = function() got[#got + 1] = "esc" end, screen = W }
+    ok(T.key(T.screenOf("#confirm"), INV_DIR, A.back) and got[3] == "esc" and not CF.isOpen(), "story 9 confirm: B / Escape cancels")
+    SC.close(W)
+
+    -- nightmare: the centred row (bottom left, moved by half the card's spare width), no key hints
+    local Wn9 = SC.open{ id = "D9", theme = "nightmare" }
+    CF.open{ title = "T", text = "B", onConfirm = function() end, screen = Wn9 }
+    local row9, rec9 = C.els["#confirm:btns"], C.windows["#confirm"]
+    local rw9 = T.tagged("#confirm:btns")
+    ok(C.themeOfWindow(rec9).name == "nightmare" and row9.place.corner == "bottom-left" and rec9.card and rw9
+        and math.abs(row9.place.offset.x - math.max(0, (rec9.card.w - rw9.wd) / 2)) < 1e-6 and T.screenOf("#confirm").cardBox ~= nil,
+        "story 9 confirm nightmare: the worn panel card, the button row centred", row9.place.offset.x)
+    CF.close()
+    SC.close(Wn9)
+
+    -- ---------------- themed tooltips
+    local function tipBtn(id, th)
+        local Wt = SC.open{ id = "D9", theme = th } -- one window id (the test's process is near the 64 ids)
+        B.create{ id = id .. ".b", label = "HOVER", tooltip = "A TIP.", place = { screen = Wt, corner = "top-left" }, onClick = function() end }
+        tick()
+        return Wt, T.tagged(id .. ".b")
+    end
+    local Wn, bn = tipBtn("TP9n", "nucleus")
+    ok(bn.Btn.tipWidget and bn.Btn.tipWidget.__class == "WBP_NucleusTooltip_C" and bn.Btn.tipWidget.Text.text == "A TIP."
+        and bn.Btn.tipWidget.Frame.max == NU9.tooltip.maxWidth, "story 9 TIPLOOK nucleus: core's tooltip widget, the text, its max width")
+    SC.close(Wn)
+    local Wg, bg9 = tipBtn("TP9g", "nightmare")
+    ok(bg9.Btn.tipWidget and bg9.Btn.tipWidget.__class == "W_ToolTip3_C" and bg9.Btn.tipWidget.Description and bg9.Btn.tipWidget.Description.s == "A TIP.",
+        "story 9 TIPLOOK nightmare: the game's W_ToolTip3_C with its Description")
+    SC.close(Wg)
+    F.missing["/Game/HexTree/Widgets/Elements/W_ToolTip3.W_ToolTip3_C"] = true
+    require("nucleus.ui.assets")._reset()
+    local w9 = countLogs("tooltips show as plain text")
+    local Wm, bm = tipBtn("TP9m", "nightmare")
+    ok(bm.Btn.tipWidget == nil and bm.Btn.tip == "A TIP." and countLogs("tooltips show as plain text") == w9 + 1,
+        "story 9 tooltip: the class missing: plain text, one WARN")
+    SC.close(Wm)
+    F.missing["/Game/HexTree/Widgets/Elements/W_ToolTip3.W_ToolTip3_C"] = nil
+    ok(TT.stats().made >= 2, "story 9 tooltip: widgets made", TT.stats().made)
     FO._noChip = true
 end
 

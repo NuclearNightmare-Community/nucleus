@@ -184,3 +184,35 @@ Save $bmp $g 'error'
 $bmp, $g = New-Canvas
 $g.FillEllipse($brush, 8, 8, 112, 112)
 Save $bmp $g 'dot'
+
+# --- UI design system story 9: core's art for the new kinds (theme.coreArt; no icon key).
+# chevron: a down-pointing chevron (the nucleus drop-down; turned for open).
+$bmp, $g = New-Canvas
+$g.DrawLines((New-Pen 14), [System.Drawing.PointF[]]@([System.Drawing.PointF]::new(24, 44), [System.Drawing.PointF]::new(64, 86), [System.Drawing.PointF]::new(104, 44)))
+Save $bmp $g 'chevron'
+# tick: a check mark (the open list's current option).
+$bmp, $g = New-Canvas
+$g.DrawLines((New-Pen 15), [System.Drawing.PointF[]]@([System.Drawing.PointF]::new(20, 66), [System.Drawing.PointF]::new(50, 96), [System.Drawing.PointF]::new(108, 34)))
+Save $bmp $g 'tick'
+# An R drawn with strokes (no font): a stem, a bowl and a leg in the box (x, y, w, h).
+function LetterR($g, [float] $x, [float] $y, [float] $w, [float] $h, [float] $pw) {
+    $pen = New-Pen $pw
+    $g.DrawLine($pen, $x, $y, $x, $y + $h)
+    $bowl = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $bowl.AddLine($x, $y, $x + $w * 0.55, $y)
+    $bowl.AddArc($x + $w * 0.1, $y, $w * 0.9, $h * 0.5, 270, 180)
+    $bowl.AddLine($x + $w * 0.55, $y + $h * 0.5, $x, $y + $h * 0.5)
+    $g.DrawPath($pen, $bowl)
+    $g.DrawLine($pen, $x + $w * 0.45, $y + $h * 0.5, $x + $w, $y + $h)
+}
+# glyph-r: a keycap with an R (the filter line's CLEAR on the keyboard).
+$bmp, $g = New-Canvas
+$g.DrawPath((New-Pen 8), (RoundRect 12 12 104 104 18))
+LetterR $g 46 38 38 52 9
+Save $bmp $g 'glyph-r'
+# glyph-rs: a stick (a ring in a ring) with an R (the right stick pressed, on a pad).
+$bmp, $g = New-Canvas
+$g.DrawEllipse((New-Pen 8), 10, 10, 108, 108)
+$g.DrawEllipse((New-Pen 5), 28, 28, 72, 72)
+LetterR $g 52 46 28 38 7
+Save $bmp $g 'glyph-rs'

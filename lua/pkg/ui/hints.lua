@@ -259,6 +259,23 @@ function HI._dropDefault(rec)
     byWindow[rec.id] = nil
 end
 
+-- UI design system story 9: a core window's own bar (internal, no handle; the confirm dialog's ENTER CHOOSE, ESC CANCEL):
+-- items (validated shapes, no onClick) and B labelled with core's string backKey (closing the window as BACK does); nil
+-- items drops it. A dependent's bar on that window (never: core's windows take none) is left alone.
+function HI._coreBar(rec, items, backKey)
+    local cur = byWindow[rec.id]
+    if cur and not (cur.core or cur.default) then return end
+    if cur then
+        freeBuilt(cur)
+        bars[cur.id] = nil
+        byWindow[rec.id] = nil
+    end
+    if items == nil then return end
+    local id = "#corebar:" .. rec.id
+    local bar = { id = id, recId = rec.id, items = items, back = true, backKey = backKey, built = {}, internal = {}, core = true }
+    bars[id], byWindow[rec.id] = bar, bar
+end
+
 -- Whether the window shows the bar's B BACK (back on, and the window opened with close = true).
 function HI.showsBack(rec)
     local bar = rec and byWindow[rec.id]
@@ -324,7 +341,7 @@ local function build(bar)
     end
     if HI.showsBack(rec) then
         local tagId = "#hint:" .. bar.id .. ":back"
-        addHint(bar, w, right, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core("back"), true, 0, device, th, family)
+        addHint(bar, w, right, cls, owner, tagId, { key = "b", slot = 1, back = true }, St.core(bar.backKey or "back"), true, 0, device, th, family)
         local recId = rec.id
         bar.internal[tagId] = true
         B._internal[tagId] = function()

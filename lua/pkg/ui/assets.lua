@@ -84,6 +84,21 @@ do
     SPEC["cls:enemytip"] = { pkg = t.pkg, name = t.name, lazy = true, what = "the game's enemy tooltip " .. t.name,
         after = "core.fn tips are refused until it is loaded" }
 end
+-- UI design system story 9: core's own art the new kinds draw (theme.coreArt: Icons/T_Chevron, T_Tick, T_GlyphR,
+-- T_GlyphRs; loaded once used), the game's worn panel (M_NN_WornPanel: the nightmare drop-down list and confirm card;
+-- lazy like the window's), the HUD's health bar textures (a nightmare progress bar) and the game's tooltip class for
+-- every element's tooltip in nightmare (cls:tooltip3 above).
+for key, asset in pairs(theme.coreArt) do
+    SPEC["art:" .. key] = { pkg = C.ICON_DIR .. "/" .. asset, name = asset, lazy = true, what = C.NAME .. "'s art " .. asset,
+        after = "the drop-down and the filter line draw without it (is " .. C.NAME .. "'s pak current?)" }
+end
+SPEC["mat:wornPanel"].lazy = true
+SPEC["mat:wornPanel"].after = "drop-down lists and confirm dialogs keep the flat card"
+for k, v in pairs(theme.bars) do
+    SPEC["bar:" .. k] = { pkg = v.pkg, name = v.name, lazy = true, what = "the game texture " .. v.name,
+        after = "progress bars draw flat colours" }
+end
+SPEC["cls:tooltip3"].after = "tooltips show as plain text"
 A.SPEC = SPEC
 
 local refs = {}                  -- key -> weak handle

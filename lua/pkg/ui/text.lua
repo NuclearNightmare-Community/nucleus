@@ -135,8 +135,9 @@ local MAX_ID = 64
 -- table: the main chunk is at Lua's 200-local limit.
 local CAPS = { text = 256, wrapped = 1024, wrapMin = 32, wrapMax = 4096 }
 local MAX_CHILDREN = 32          -- story 14: children per panel
-local CHILD_CAP = { panel = 32, list = 256, row = 16, notice = 1 } -- story 21: children per container (core story 59: a
-                                                                  -- notice holds its action button only)
+local CHILD_CAP = { panel = 32, list = 256, row = 16, notice = 1, filterline = 1 } -- story 21: children per container (core
+                                                                  -- story 59: a notice holds its action button only; UI design
+                                                                  -- system story 9: a filter line its CLEAR button only)
 -- UI-18: one table (the main chunk is at Lua's 200-local limit): ETextJustify by align name, minWidth's maximum, a row
 -- panel's child cap and kinds.
 local U18 = { ALIGNS = { left = 0, center = 1, right = 2 }, MIN_WIDTH_MAX = 1024, ROW_PANEL_CAP = 8,
@@ -451,6 +452,10 @@ end
 -- theme and role the widget shows now.
 function X._roleOf(el)
     local th = C.themeOf(el)
+    -- UI design system story 9: core's own texts can take a role from a component table (el.roleOf(th): the confirm
+    -- dialog's title and body)
+    local own = el.roleOf and el.roleOf(th)
+    if own then return own, th end
     return theme.roleOf(th, el.style and el.style.font or "body") or th.type.body, th
 end
 -- The text as its role shows it (upper case for an upper-case role; Lua's upper changes ASCII letters only).
@@ -555,7 +560,8 @@ end
 -- arrows, the bar and the box are its hit-testable children, so hovering any of them finds it; a choice's Background
 -- is made hit-testable while it has one, so its value text shows it too).
 local TIP_INNER = { text = "Text", button = "Btn", image = "Img", checkbox = "Btn", choice = "Frame", slider = "Frame",
-    textbox = "Frame" } -- Mod Manager v2 story 4: the box is the Frame's hit-testable child
+    textbox = "Frame", -- Mod Manager v2 story 4: the box is the Frame's hit-testable child
+    dropdown = "Btn" } -- UI design system story 9
 local function applyTooltip(el, w, fresh)
     if fresh then el.appliedTip = nil end
     local s = el.tooltip and S.pick(el.tooltip) or nil
@@ -563,6 +569,9 @@ local function applyTooltip(el, w, fresh)
     local ok, err = pcall(function()
         local inner = w[TIP_INNER[el.kind]]
         C.count(); inner:SetToolTipText(FText(s or ""))
+        -- UI design system story 9: the tip in its theme's tooltip widget (tooltip.lua), set after the text (Slate shows
+        -- the widget over the text; the text stays the record and the fallback where no widget can be made)
+        if X._themedTip then X._themedTip(el, w, inner, s) end
         if el.kind == "text" then
             -- On: the Background lets hits through to the Text, which takes them. Off: the generator's (Background
             -- HitTestInvisible, so the whole subtree; Text SelfHitTestInvisible).
@@ -627,14 +636,18 @@ local KIND = {
     },
 }
 X.KIND = KIND -- button.lua adds the button kind
+-- UI design system story 9: kinds nothing joins (a filter line's own CLEAR button is core's, made with X._new)
+X.LEAF_KINDS = { dropdown = true, ddoption = true, filterline = true, badge = true, progress = true, spinner = true }
 -- Widget classes that are not element kinds (story 21: the window).
 local EXTRA_CLASS = { screen = { pkg = C.SCREEN_PKG, short = C.SCREEN_SHORT },
     lift = { pkg = C.LIFT_PKG, short = C.LIFT_SHORT }, -- core story 38: a dragged row's lifted copy
-    tab = { pkg = C.TAB_PKG, short = C.TAB_SHORT } } -- core story 55: one tab of a tab bar (tabs.lua builds them)
+    tab = { pkg = C.TAB_PKG, short = C.TAB_SHORT }, -- core story 55: one tab of a tab bar (tabs.lua builds them)
+    tooltip = { pkg = C.TOOLTIP_PKG, short = C.TOOLTIP_SHORT } } -- UI design system story 9: the nucleus tooltip widget
 
 -- Mod Manager story 4: a checkbox is a button widget, so two kinds share one class. A widget's class names a kind (the
 -- first of them, in a fixed order) only to read its tag; whether it belongs to an element compares classes (sameClass).
-local KIND_ORDER = { "text", "panel", "button", "list", "row", "image", "checkbox", "choice", "slider", "textbox", "notice" }
+local KIND_ORDER = { "text", "panel", "button", "list", "row", "image", "checkbox", "choice", "slider", "textbox", "notice",
+    "dropdown", "ddoption", "filterline", "badge", "progress", "spinner" } -- UI design system story 9
 local function kindOfClass(short)
     for _, k in ipairs(KIND_ORDER) do
         local K = KIND[k]
@@ -983,7 +996,7 @@ local function boxOf(p, w, other)
         local parts = X._likeParts(w)
         if parts then return parts.holder end
     end
-    if p.kind == "notice" then -- core story 59: its action button goes into Action
+    if p.kind == "notice" or p.kind == "filterline" then -- core story 59: its action button goes into Action (UI design system story 9: a filter line's CLEAR)
         if other then return nil end
         ok, b = pcall(C.prop, w, "Action")
         return ok and C.valid(b) and b or nil
@@ -1037,6 +1050,7 @@ local function applyGaps(p)
                 -- the row (a Fill slot drew it from the row's top, above a centred icon or checkbox)
                 local mid = horiz and ch.kind == "text" and not fixed
                 local key = (isRow and (tostring(pad) .. "/" .. tostring(fill)) or tostring(pad)) .. (fixed and "/k" or "") .. (inset > 0 and ("/i" .. inset) or "") .. (mid and "/m" or "")
+                    .. (ch.hAlign and not horiz and ("/h" .. ch.hAlign) or "") -- UI design system story 9: core's own child aligned across
                 if ch.padKey ~= key then
                     local ok, err = pcall(function()
                         C.count()
@@ -1059,6 +1073,9 @@ local function applyGaps(p)
                             C.count(); w.Slot:SetVerticalAlignment(mid and 2 or 0)
                             ch.midKept = mid or nil
                         end
+                        -- UI design system story 9: an internal child's alignment across a vertical box (the confirm dialog's
+                        -- button row: EHorizontalAlignment 2 centre, 3 right)
+                        if ch.hAlign and not horiz then C.count(); w.Slot:SetHorizontalAlignment(ch.hAlign) end
                     end)
                     if ok then ch.padKey = key else warnFirst("gap:" .. p.id, "panel '%s': setting a child's gap failed: %s", err, p.id) end
                 end
@@ -1415,6 +1432,12 @@ local function resized(el)
     hostChanged(C.hostOf(el))
 end
 X._resized = resized
+-- UI design system story 9: every corner stack and position of a live host laid out again now (core's own dialog after
+-- it moved its button row to the centre).
+X._restackHost = function(host)
+    local obj, canvas = liveHost(host)
+    if obj and canvas then placeAll(host, obj, canvas, true) end
+end
 
 local function restackCorner(host, corner, region)
     if not corner then return end
@@ -2967,6 +2990,8 @@ local function checkJoin(p, kind, fn, el, hasTip, layout)
     -- Core story 59: a notice goes on a host or in a panel, never in a row or a list; nothing joins a notice.
     if kind == "notice" and p.kind ~= "panel" then C.fail("%s.%s: a notice goes on a host or in a panel, not in %s", C.UI, fn, C.ARTICLE[p.kind] or p.kind) end
     if p.kind == "notice" then C.fail("%s.%s: nothing goes inside a notice", C.UI, fn) end
+    -- UI design system story 9: nothing goes inside the new kinds (a filter line holds its own CLEAR only)
+    if X.LEAF_KINDS[p.kind] then C.fail("%s.%s: nothing goes inside %s", C.UI, fn, C.ARTICLE[p.kind] or p.kind) end
     if U18.inRow(p) and not U18.ROW_PANEL_KINDS[kind] then
         C.fail("%s.%s: panel '%s' sits in a row and holds only text and images, not %s", C.UI, fn, p.id, C.ARTICLE[kind] or kind)
     end

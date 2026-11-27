@@ -1085,7 +1085,7 @@ $menuChecks += @(
     "\[$T\] OK THEMEFORCED nucleus \(asked nightmare; setting nucleus, via settings\)"   # review loop 1: a real settings write
     "\[$T\] OK THEMEKEEP "
     "\[$T\] THEMESW nucleus card "
-    "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(11 kinds\)$"
+    "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(16 kinds\)$"   # UI design system story 9: 11 + the five placed new kinds
     # UI design system story 2 (CAP-7): the fidelity looks read back from the widgets, per theme (nucleus first, its
     # reopen after nightmare too), and the game's Settings opened for the side-by-side shot
     "\[$T\] FIDELITY nightmare thickness=5(\.0+)? .*card=M_NN_WornPanel1/Box button=Box/.* row=Box/.* arrows=arrow_left,arrow_right left=Collapsed sound=mouse_click_pressed,mouse_click_pressed,mouse_click_pressed$"
@@ -1140,6 +1140,29 @@ foreach ($id in 'title-num', 'title-empty', 'title-long', 'title-noen', 'eyebrow
                 'audit-unknown', 'audit-notarget', 'audit-both', 'audit-label', 'audit-label-long', 'audit-forged', 'audit-host', 'audit-hostclosed',
                 'request-bad', 'none-made', 'has', 'area-nopanel', 'area-host', 'audit-closed') {
     $menuChecks += "\[$T\] OK CASE pieces\.pn-$id "
+}
+# UI design system story 9 (kinds.lua KD.steps), after story 3's steps, in each theme: the drop-down by mouse, keys and a
+# click outside, the filter line and CLEAR on R, the confirm dialog, the themed tooltip; the kd-* cases with the window
+# ones; shots th-dd-open-<theme>, th-confirm-<theme>, th-tip-<theme> (and themes.lua's th-kinds-<theme>); no WARN of
+# the new paths.
+foreach ($th in 'nucleus', 'nightmare') {
+    $menuChecks += @(
+        "\[$T\] OK DDMOUSE $th opened true under true, option 6 chosen \(6 OPTION 6\), closed shows 'OPTION 6', onChange 1 "
+        "\[$T\] OK DDPAD $th Enter opened \(focus #dd:o6\), Down x2, Enter chose 8 \(onChange 2\); Enter, Escape: no change \(8\), focus back on kd9\.dd"
+        "\[$T\] OK DDOUTSIDE $th closed, no change \(8\), onChange 2"
+        "\[$T\] OK FILTERLINE $th 'SHOWING 2 OF 6' 1 plate, CLEAR true, R onClear 1; none: 'SHOWING 6 OF 6' 0 plates, CLEAR hidden, R 1"
+        "\[$T\] OK CONFIRM $th opened in $th, CANCEL focused \(#confirm:cancel\), Enter: onCancel 1 after the close, onConfirm 0"
+        "\[$T\] OK TIPLOOK $th "
+    )
+}
+$menuChecks += @(
+    "\[$T\] OK KDSTATS drop-down opens \d+, chooses \d+, changes 4, placed \d+, flipped \d+, throws 0"
+    "!\[$T\] FAIL (KDWIN|KDPOINT)"
+    "!\[$T\] WARN .*(drop-down|filter line|badge '|progress '|spinner '|tooltip widget|confirm on|card place|close callback|theme setter (StyleBox|SetOutline|SetPlates|SetBadgeLook|SetBarLook|SetThrobberLook|SetTipLook|SetCardFlat|ViewportBox))"
+)
+foreach ($id in 'dd-notable', 'dd-65', 'fl-gt', 'fl-nine', 'bg-level', 'pg-nan', 'cf-text401', 'none-made', 'has',
+                'cf-twice', 'cf-first-kept', 'fl-inlist', 'dd-set-range', 'dd-setopt-sel', 'dd-place-in') {
+    $menuChecks += "\[$T\] OK CASE pieces\.kd-$id "
 }
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
 foreach ($id in 'style-key', 'overflow-bad', 'overflow-num', 'overflow-button', 'overflow-panel', 'overflow-list', 'overflow-row', 'overflow-clip-ok',
@@ -1476,6 +1499,20 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'get', 'names') { $badInput += "\[$T\] OK CASE $p\.off-th-$id " }
 }
 $badInput += "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
+# UI design system story 9 (kinds.lua KD.cases): every new entry point's bad input (types, ranges, sizes, unknown keys,
+# handles: each refused with its exact message, nothing created), in both worlds, and each off the game thread.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'dd-notable', 'dd-unknown', 'dd-empty', 'dd-65', 'dd-countneg', 'dd-countfloat', 'dd-sel99', 'dd-onchange', 'dd-text300', 'dd-optkey',
+        'dd-optnum', 'dd-textctl', 'dd-width', 'dd-enabled', 'dd-tip', 'dd-hud', 'dd-get-forged', 'dd-set-nil', 'dd-setopt-forged',
+        'dd-isopen-forged', 'dd-close-forged', 'dd-remove-two', 'fl-notable', 'fl-unknown', 'fl-gt', 'fl-float', 'fl-big', 'fl-65',
+        'fl-onclear', 'fl-nine', 'fl-set-forged', 'bg-notable', 'bg-unknown', 'bg-level', 'bg-text33', 'bg-textnil', 'bg-set-forged',
+        'pg-notable', 'pg-unknown', 'pg-15', 'pg-nan', 'pg-steps11', 'pg-stepsfrac', 'pg-width', 'pg-set-forged', 'sp-notable',
+        'sp-unknown', 'sp-place', 'sp-remove-forged', 'cf-notable', 'cf-unknown', 'cf-title65', 'cf-text401', 'cf-label65', 'cf-noconfirm',
+        'cf-oncancel', 'cf-screen', 'cf-titlectl', 'cf-close-arg', 'cf-isopen-arg', 'none-made', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.kd-$id "
+    }
+    foreach ($id in 'dd', 'ddset', 'fl', 'bg', 'pg', 'sp', 'cf', 'cfopen') { $badInput += "\[$T\] OK CASE $p\.off-kd-$id " }
+}
 # UI design system story 3 (panel.lua PN.cases): screen.open's title and eyebrow, place's area and tab, game.tabs'
 # othersTab, debug.audit and a malformed audit request, in both worlds; debug.audit off the game thread; one WARN for
 # the malformed request (one per Lua state).

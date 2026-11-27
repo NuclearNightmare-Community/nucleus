@@ -90,13 +90,25 @@ end
 local FONT_DIR = "/Game/Fonts/Remaster/AlumniSans-"
 local function fontPath(face) return { pkg = FONT_DIR .. face .. "_Font", name = "AlumniSans-" .. face .. "_Font" } end
 local FONTS = { ExtraBold = fontPath("ExtraBold"), SemiBold = fontPath("SemiBold"), Medium = fontPath("Medium"),
-    Regular = fontPath("Regular") }
+    Regular = fontPath("Regular"),
+    Bold = fontPath("Bold") } -- UI design system story 9: the nucleus confirm dialog's title
 local MATERIALS = {
     strip     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip", name = "M_NN_WornStrip" },
     selection = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection", name = "M_NN_CinematicSelection" },
     -- UI design system story 2: the worn panel of the game's Settings pane, a nightmare window's card (loaded lazily)
     panel     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1", name = "M_NN_WornPanel1" },
+    -- UI design system story 9: the worn panel of the game's tooltips and dialogs (W_ToolTip3_C, W_MainFrame_C), a
+    -- nightmare drop-down's open list and confirm dialog card (loaded lazily)
+    wornPanel = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel", name = "M_NN_WornPanel" },
 }
+-- UI design system story 9: the HUD's health bar textures, a nightmare progress bar's track and fill (3.14; by path at
+-- runtime, never shipped, each on the workspace's tools/diff-dumps.watch.json; loaded lazily)
+local BARS = {
+    track = { pkg = "/Game/Graphics/ForstbiteSystem/Textures/hp_bar", name = "hp_bar" },
+    fill  = { pkg = "/Game/Graphics/ForstbiteSystem/Textures/hp_bar_fill", name = "hp_bar_fill" },
+}
+M.WORN_PANEL, M.HP_BAR, M.HP_BAR_FILL = MATERIALS.wornPanel, BARS.track, BARS.fill
+M.bars = BARS
 -- UI design system story 2: the game's UI sounds (3.3, 3.18) and the selector's arrow textures (3.9), by path at
 -- runtime and never shipped (each in the workspace's tools/diff-dumps.watch.json). Loaded lazily (assets.lua).
 local SOUNDS = {
@@ -131,6 +143,10 @@ local ICONS = {
 }
 M.iconNames = { "checkbox-off", "checkbox-on", "error", "gear", "info", "lock", "restart", "scope-both", "scope-client",
     "scope-host", "scope-host-plus", "scope-unknown", "warning" }
+-- UI design system story 9: core's own art the new kinds draw, in core's pak beside the icons (Icons/T_<Name>) but no
+-- icon key (an image or a button can't name them): the drop-down's chevron and tick (nightmare's chevron is the game's
+-- arrow_right turned down) and the filter line's CLEAR glyphs (the R key; the right stick pressed). assets.lua "art:<key>".
+M.coreArt = { chevron = "T_Chevron", tick = "T_Tick", ["glyph-r"] = "T_GlyphR", ["glyph-rs"] = "T_GlyphRs" }
 -- The game's textures an image may name ({ game = <path> }), loaded by path at runtime and never shipped (each one is in
 -- the workspace's tools/diff-dumps.watch.json). Path -> core's icon for the same meaning (shown when the texture can't
 -- be loaded), or false when core has none.
@@ -246,6 +262,17 @@ local NIGHTMARE = {
             error = { bg = srgb("#3b1614"), border = srgb("#8a3b33"), ink = srgb("#f3b4aa") },
             paused = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
         },
+        -- UI design system story 9: badges (derived: no fill, the outline in the ink; neutral the game's dim caption grey,
+        -- info / warn / error the banner inks, off the dim text) and the progress bar's track and fill (3.14: hp_bar's
+        -- tint; the fill the light text colour, decision 1)
+        badge = {
+            neutral = { ink = rgba(0.36, 0.41, 0.43), border = rgba(0.36, 0.41, 0.43), fill = rgba(0, 0, 0, 0) },
+            info    = { ink = srgb("#b8d8f3"), border = srgb("#b8d8f3"), fill = rgba(0, 0, 0, 0) },
+            warn    = { ink = srgb("#f3dfa8"), border = srgb("#f3dfa8"), fill = rgba(0, 0, 0, 0) },
+            error   = { ink = srgb("#f3b4aa"), border = srgb("#f3b4aa"), fill = rgba(0, 0, 0, 0) },
+            off     = { ink = GAME_DIM, border = GAME_DIM, fill = rgba(0, 0, 0, 0) },
+        },
+        track = rgba(0.026241, 0.026241, 0.026241, 0.501961), fill = GAME_TEXT,
     },
     space = { xs = 4, s = 8, m = 12, l = 16, xl = 22, xxl = 32 },
     focus = { underline = 2, chipPad = 0 },
@@ -290,7 +317,7 @@ local NIGHTMARE = {
     windowMaterial = { on = true, key = "panel", tint = rgba(1, 1, 1, 1) },
     -- 3.3 / 3.13: every worn strip and selection face is a 9-slice Box 128x44, margin 0.24; the panel 128x128, 0.22
     brush = { strip = { on = true, w = 128, h = 44, margin = 0.24 }, selection = { on = true, w = 128, h = 44, margin = 0.24 },
-        panel = { on = true, w = 128, h = 128, margin = 0.22 } },
+        panel = { on = true, w = 128, h = 128, margin = 0.22 }, wornPanel = { on = true, w = 128, h = 128, margin = 0.22 } }, -- 3.13
     -- 3.9: MultipleSelectBox_C: texture arrows 14 x 27.57 in (0.88, 0.94, 0.94) at 0.72 / 1.0 / 0.9, padding 6/4/6/4
     -- (pressed 6/5/6/3), collapsed at the ends; the value (type.value, Medium 22) padded 12/0/12/0 on no background
     choice = { arrows = "texture", ends = "collapse", arrowSize = { w = 14, h = 27.57 }, arrowTint = rgba(0.88, 0.94, 0.94, 1),
@@ -298,6 +325,46 @@ local NIGHTMARE = {
         arrowPressedPad = { l = 6, t = 5, r = 6, b = 3 }, valuePad = { l = 12, t = 0, r = 12, b = 0 }, valueTint = rgba(1, 1, 1, 0) },
     -- 3.3 / 3.18: the screen buttons' pressed sound; no hovered sound (only the game's key selectors have one)
     sound = { pressed = "pressed", hovered = false },
+    -- UI design system story 9 (CAP-1, board DS_NewKindsThemes; the story's Design Notes): the new kinds, the game's look
+    -- where the game has the kind (tooltip W_ToolTip3_C, progress hp_bar, the menus' CircularThrobber, W_MainFrame_C's
+    -- confirm) and derived from its pieces where it doesn't (the drop-down from its selector and worn strip, badges from
+    -- the banner inks). Game units; colours linear as measured. build() turns them into t.dropdown ... t.confirm.
+    kinds = {
+        dropdown = {
+            height = 44, width = 260, padX = 12, gap = 8, chevronGap = 10,
+            -- the closed control: the screen buttons' worn strip and selection material (3.3) as its face
+            face = "strip", value = role("Medium", 22, GAME_TEXT), count = role("Medium", 20, GAME_DIM),
+            -- the selector's arrow (3.9) turned 90 degrees down, at 0.72 idle and 1.0 hovered, focused or open
+            chevron = { art = "arrow", angle = 90, size = { w = 10, h = 19.7 }, tint = rgba(0.88, 0.94, 0.94, 0.72), hot = rgba(0.88, 0.94, 0.94, 1.0) },
+            -- the open list: M_NN_WornPanel as a Box (margin 0.22), 44-high options in Medium 22, the focused one the
+            -- selection material, the current one a tick and an outline, an empty one dimmed; no scrim
+            list = { material = "wornPanel", fill = "none", outline = "none", outlineW = 0, pad = 6, gap = 2, visible = 12,
+                optionH = 44, optionPadX = 12, tickSize = 16, tickGap = 8, label = role("Medium", 22, GAME_TEXT), count = role("Medium", 20, GAME_DIM),
+                current = { band = "none", ink = GAME_HOT, outline = rgba(0.89, 0.94, 0.94, 1), outlineW = 1 },
+                focus = { face = "selection", band = "none", bar = "none", barW = 0 }, empty = GAME_DIM, tick = GAME_TEXT,
+                backdrop = rgba(0, 0, 0, 0) },
+        },
+        filterline = { font = role("Medium", 20, GAME_TEXT), number = role("ExtraBold", 20, GAME_TEXT), gap = 8,
+            plate = { material = "strip", fill = rgba(1, 1, 1, 0.72), font = role("Medium", 18, GAME_TEXT), padX = 10, padY = 2, gap = 6 },
+            clearGap = 12, glyph = 24 },
+        -- the game has no badge: outline-only caption plates in the banner inks (Design Notes decision 3)
+        badge = { font = role("SemiBold", 18, GAME_TEXT, "upper"), padX = 8, padY = 1, outlineW = 1 },
+        -- W_ToolTip3_C as it is (3.12): its values here only describe it (the game's widget draws them)
+        tooltip = { widget = "game", fill = rgba(1, 1, 1, 1), outline = "none", outlineW = 0, padX = 22, padY = 18, maxWidth = 400,
+            font = role("Medium", 20, rgba(0.67, 0.73, 0.76)) },
+        -- 3.14: the HUD's hp_bar track; the fill in the light text colour (Design Notes decision 1). hp_bar_fill itself is
+        -- red (the VM's th-kinds-nightmare shot drew a pink fill through the tint), so the fill is drawn flat in that
+        -- colour (fillTexture false); turning it on draws hp_bar_fill under the tint
+        progress = { height = 12, width = 320, segGap = 4, trackTexture = true, fillTexture = false, track = "track", fill = "fill" },
+        -- 3.15: the menus' CircularThrobber (25 pieces, period 5.946, black RoundedBox pieces outlined 1 white, corner 3)
+        spinner = { pieces = 25, period = 5.946234, radius = 16, pieceSize = 8, round = false, tint = rgba(0, 0, 0, 1),
+            outline = rgba(1, 1, 1, 1), outlineW = 1 },
+        -- W_MainFrame_C's confirm: its scrim, the worn panel card (padding 32), title ExtraBold 36 and body SemiBold 22
+        -- centred (wrap 600), a centred row of the screen buttons; no key hints
+        confirm = { scrim = rgba(0.0015, 0.002, 0.0025, 0.8), material = "wornPanel", fill = "none", outline = "none", outlineW = 0,
+            padX = 32, padY = 32, title = role("ExtraBold", 36, GAME_STRONG, "upper"), body = role("SemiBold", 22, GAME_TEXT),
+            wrap = 600, align = "center", buttons = "center", gap = 16, buttonGap = 16, hints = false },
+    },
 }
 
 -- nucleus: the approved mockups (board DS_Tokens): game size = mockup px x 1.125, spacing mockup px x 1.5.
@@ -332,6 +399,16 @@ local NUCLEUS = {
             error = { bg = srgb("#3d1a17"), border = srgb("#8a3b33"), ink = srgb("#f6c7c0") },
             paused = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
         },
+        -- UI design system story 9 (board DS_NewKinds): the badge table (ink / border / fill; off has no fill) and the
+        -- progress bar's track and fill
+        badge = {
+            neutral = { ink = srgb("#cfd6dc"), border = srgb("#5a6168"), fill = srgb("#1d2023") },
+            info    = { ink = srgb("#cfe2f6"), border = srgb("#2f5a85"), fill = srgb("#1d3550") },
+            warn    = { ink = srgb("#f3dfa8"), border = srgb("#7a6124"), fill = srgb("#3b2f14") },
+            error   = { ink = srgb("#f6c7c0"), border = srgb("#8a3b33"), fill = srgb("#3d1a17") },
+            off     = { ink = srgb("#9aa3ab"), border = srgb("#3a3f44"), fill = srgb("#17191b", 0) },
+        },
+        track = srgb("#2a2d30"), fill = srgb("#eaeeed"),
     },
     space = { xs = 6, s = 12, m = 18, l = 24, xl = 33, xxl = 48 },
     focus = { underline = 2, chipPad = 4 },
@@ -375,12 +452,43 @@ local NUCLEUS = {
         size = 4, thickness = 4, slotA = 0 },
     windowMaterial = { on = false, key = "panel", tint = rgba(1, 1, 1, 1) },
     brush = { strip = { on = false, w = 128, h = 44, margin = 0.24 }, selection = { on = false, w = 128, h = 44, margin = 0.24 },
-        panel = { on = false, w = 128, h = 128, margin = 0.22 } },
+        panel = { on = false, w = 128, h = 128, margin = 0.22 }, wornPanel = { on = false, w = 128, h = 128, margin = 0.22 } },
     -- story 1's glyphs (the generator's arrow style: padding 10/2) dimmed at the ends; the value on its flat face
     choice = { arrows = "glyph", ends = "dim", arrowSize = { w = 14, h = 27.57 }, arrowTint = rgba(1, 1, 1, 1),
         arrowAlpha = { normal = 1, hovered = 1, pressed = 1 }, arrowPad = { l = 10, t = 2, r = 10, b = 2 },
         arrowPressedPad = { l = 10, t = 2, r = 10, b = 2 }, valuePad = { l = 0, t = 0, r = 0, b = 0 }, valueTint = rgba(1, 1, 1, 0) },
     sound = { pressed = "pressed", hovered = false },
+    -- UI design system story 9 (CAP-1, boards MM_FiltersDropdowns and DS_NewKinds; the story's Design Notes): game units =
+    -- mockup px x 1.125. The closed drop-down and CLEAR take story 8's accent frame on hover, focus and open.
+    kinds = {
+        dropdown = {
+            height = 34, width = 260, padX = 11, gap = 8, chevronGap = 10,
+            face = "flat", value = role("Medium", 18, N_STRONG), count = role("Regular", 16, N_DIM),
+            chevron = { art = "chevron", angle = 0, size = { w = 14, h = 14 }, tint = N_TEXT, hot = N_TEXT },
+            -- the open list: #1d2023 in a 1-unit divider frame, 28-high options in 17, the current one a tick and white text
+            -- on the plate, the focused one the rowFocus band with a 2-unit accent bar at its left, an empty one dimmed
+            list = { material = "none", fill = "surface", outline = "divider", outlineW = 1, pad = 1, gap = 2, visible = 12,
+                optionH = 28, optionPadX = 9, tickSize = 12, tickGap = 6, label = role("Regular", 17, N_TEXT), count = role("Regular", 15, N_DIM),
+                current = { band = "plate", ink = srgb("#ffffff"), outline = "none", outlineW = 0 },
+                focus = { face = "none", band = "rowFocus", bar = "accent", barW = 2 }, empty = srgb("#6b737a"), tick = srgb("#ffffff"),
+                backdrop = rgba(0, 0, 0, 0) },
+        },
+        filterline = { font = role("Regular", 16, N_TEXT), number = role("Regular", 16, srgb("#ffffff")), gap = 8,
+            plate = { material = "none", fill = srgb("#2c3034"), font = role("Regular", 15, N_TEXT), padX = 8, padY = 2, gap = 6 },
+            clearGap = 12, glyph = 20 },
+        badge = { font = role("SemiBold", 15, N_TEXT, "upper"), padX = 7, padY = 1, outlineW = 1 },
+        tooltip = { widget = "core", fill = srgb("#1d2023"), outline = "divider", outlineW = 1, padX = 11, padY = 9, maxWidth = 281,
+            font = role("Regular", 17, N_TEXT) },
+        progress = { height = 7, width = 320, segGap = 3, trackTexture = false, fillTexture = false, track = "track", fill = "fill" },
+        -- a CircularThrobber of flat dots (decision 2: UMG draws no arc without a material core would ship), 25 across
+        spinner = { pieces = 8, period = 1.2, radius = 12.5, pieceSize = 5, round = true, tint = srgb("#eaeeed"),
+            outline = rgba(0, 0, 0, 0), outlineW = 0 },
+        -- the card #17191b in a 1-unit divider frame (padding 18/16), title Bold 25 left, body 18, story 8's standard
+        -- buttons right-aligned, then the key hints ENTER CHOOSE, ESC CANCEL
+        confirm = { scrim = "backdrop", material = "none", fill = "panel", outline = "divider", outlineW = 1,
+            padX = 18, padY = 16, title = role("Bold", 25, N_STRONG), body = role("Regular", 18, N_TEXT),
+            wrap = 540, align = "left", buttons = "right", gap = 12, buttonGap = 12, hints = true },
+    },
 }
 
 -- UI design system story 3: the standard panel (Mod UI Mockups, board DS_Panel at 1280x720: px x 1.5), one set for both
@@ -637,8 +745,87 @@ local function build(d)
     t.gameScreen = { frame = d.flat == true, panel = copy(col.panel), rule = copy(col.divider), ruleH = PANEL.rule,
         tabBar = PANEL.tabBar, strip = rgba(1, 1, 1, d.stripAlpha), rowFocus = alpha(col.rowFocus, d.flat and 1 or col.rowFocus.a),
         arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s }
+    -- UI design system story 9 (CAP-1): the new kinds' tables, every value a token of d.kinds resolved here (colours by
+    -- name through named(), so an accent swap recolours the drop-down's frame and the option's focus bar). Each ink drawn
+    -- on a fill is checked for 4.5:1 (M.problems names a miss; core.ui logs one WARN each).
+    M.buildKinds(t, d, named, copy)
     -- entry.lua scales relative to the game's own label (the menu column's button), not to a theme: see entry.lua.
     return t
+end
+
+-- UI design system story 9: the new kinds' component tables (build() calls it with its own colour resolver).
+--   dropdown   { height, width (default), padX, gap (value to count), chevronGap, face ("strip": the game's strip and
+--              selection material as buttonStyle.standard draws them; "flat": StyleFlat in buttonStyle.standard's states,
+--              focused and open = the focused state), value, count (roles), chevron { art ("arrow": the game's
+--              arrow_right; else a theme.coreArt key), angle, size { w, h }, tint, hot (hovered, focused, open) },
+--              list { material (a theme.materials key drawn as brush[key], or "none"), fill, outline, outlineW, pad (the
+--              card's padding), gap (from the control), visible (options shown before it scrolls), optionH, optionPadX,
+--              tickSize, tickGap, label, count (roles), current { band, ink, outline, outlineW }, focus { face
+--              ("selection": the selection material; "none"), band, bar, barW }, empty, tick (colours), backdrop } }
+--   filterline { font, number (roles), gap, plate { material, fill, font, padX, padY, gap }, clearGap, glyph }
+--   badge      { font, padX, padY, outlineW, levels[level] = { ink, border, fill } }, levelNames
+--   tooltip    { widget ("game": W_ToolTip3_C; "core": WBP_<Core>Tooltip), fill, outline, outlineW, padX, padY, maxWidth, font }
+--   progress   { height, width, segGap, trackTexture (hp_bar under the track colour), fillTexture (hp_bar_fill under the
+--              fill colour), track, fill }
+--   spinner    { pieces, period, radius, pieceSize, round, tint, outline, outlineW }
+--   confirm    { scrim, material, fill, outline, outlineW, padX, padY, title, body (roles), wrap, align (the texts),
+--              buttons ("center" | "right"), gap, buttonGap, hints (the key-hint bar ENTER CHOOSE, ESC CANCEL) }
+function M.buildKinds(t, d, named, copy)
+    local k, col = d.kinds, d.color
+    local function roleCopy(r) return { font = r.font, size = r.size, color = named(r.color), case = r.case, tracking = r.tracking } end
+    local function check(what, ink, under)
+        if under.a <= 0 then under = col.panel end
+        local ratio = M.contrast(ink, under)
+        if ratio < M.MIN_CONTRAST then
+            M.problems[#M.problems + 1] = string.format("theme %s: %s reaches only %.2f:1 (at least %.1f:1 wanted)", d.name, what, ratio, M.MIN_CONTRAST)
+        end
+    end
+    local dd = k.dropdown
+    local l = dd.list
+    t.dropdown = { height = dd.height, width = dd.width, padX = dd.padX, gap = dd.gap, chevronGap = dd.chevronGap, face = dd.face,
+        value = roleCopy(dd.value), count = roleCopy(dd.count),
+        chevron = { art = dd.chevron.art, angle = dd.chevron.angle, size = { w = dd.chevron.size.w, h = dd.chevron.size.h },
+            tint = named(dd.chevron.tint), hot = named(dd.chevron.hot) },
+        list = { material = l.material, fill = named(l.fill), outline = named(l.outline), outlineW = l.outlineW, pad = l.pad, gap = l.gap,
+            visible = l.visible, optionH = l.optionH, optionPadX = l.optionPadX, tickSize = l.tickSize, tickGap = l.tickGap,
+            label = roleCopy(l.label), count = roleCopy(l.count),
+            current = { band = named(l.current.band), ink = named(l.current.ink), outline = named(l.current.outline), outlineW = l.current.outlineW },
+            focus = { face = l.focus.face, band = named(l.focus.band), bar = named(l.focus.bar), barW = l.focus.barW },
+            empty = named(l.empty), tick = named(l.tick), backdrop = named(l.backdrop) } }
+    local face = dd.face == "flat" and named(t.buttonStyle.standard.normal.face) or col.panel
+    check("the drop-down's value", t.dropdown.value.color, face)
+    check("the open list's options", t.dropdown.list.label.color, t.dropdown.list.fill)
+    check("the open list's current option", t.dropdown.list.current.ink, t.dropdown.list.current.band)
+    local fl = k.filterline
+    t.filterline = { font = roleCopy(fl.font), number = roleCopy(fl.number), gap = fl.gap, clearGap = fl.clearGap, glyph = fl.glyph,
+        plate = { material = fl.plate.material, fill = named(fl.plate.fill), font = roleCopy(fl.plate.font), padX = fl.plate.padX,
+            padY = fl.plate.padY, gap = fl.plate.gap } }
+    check("the filter line's text", t.filterline.font.color, col.panel)
+    check("a filter plate's text", t.filterline.plate.font.color, fl.plate.material == "none" and t.filterline.plate.fill or col.panel)
+    local b = k.badge
+    t.badge = { font = roleCopy(b.font), padX = b.padX, padY = b.padY, outlineW = b.outlineW, levels = {},
+        levelNames = { "error", "info", "neutral", "off", "warn" } }
+    for _, n in ipairs(t.badge.levelNames) do
+        local lv = col.badge[n]
+        t.badge.levels[n] = { ink = copy(lv.ink), border = copy(lv.border), fill = copy(lv.fill) }
+        if n ~= "off" then check("the " .. n .. " badge's ink", lv.ink, lv.fill) end -- off is dimmed on purpose
+    end
+    local tp = k.tooltip
+    t.tooltip = { widget = tp.widget, fill = named(tp.fill), outline = named(tp.outline), outlineW = tp.outlineW, padX = tp.padX,
+        padY = tp.padY, maxWidth = tp.maxWidth, font = roleCopy(tp.font) }
+    if tp.widget == "core" then check("the tooltip's text", t.tooltip.font.color, t.tooltip.fill) end
+    local pg = k.progress
+    t.progress = { height = pg.height, width = pg.width, segGap = pg.segGap, trackTexture = pg.trackTexture, fillTexture = pg.fillTexture,
+        track = named(pg.track), fill = named(pg.fill) }
+    local sp = k.spinner
+    t.spinner = { pieces = sp.pieces, period = sp.period, radius = sp.radius, pieceSize = sp.pieceSize, round = sp.round,
+        tint = named(sp.tint), outline = named(sp.outline), outlineW = sp.outlineW }
+    local cf = k.confirm
+    t.confirm = { scrim = cf.scrim == "backdrop" and copy(t.backdrop) or named(cf.scrim), material = cf.material, fill = named(cf.fill),
+        outline = named(cf.outline), outlineW = cf.outlineW, padX = cf.padX, padY = cf.padY, title = roleCopy(cf.title),
+        body = roleCopy(cf.body), wrap = cf.wrap, align = cf.align, buttons = cf.buttons, gap = cf.gap, buttonGap = cf.buttonGap,
+        hints = cf.hints }
+    check("the confirm's body", t.confirm.body.color, cf.material == "none" and t.confirm.fill or col.panel)
 end
 
 M.themes = { nightmare = build(NIGHTMARE), nucleus = build(NUCLEUS) }

@@ -102,6 +102,30 @@ C.NOTICE_PKG = "/Game/Mods/" .. C.NAME .. "/WBP_" .. C.NAME .. "Notice"
 C.NOTICE_SHORT = "WBP_" .. C.NAME .. "Notice_C"
 C.NOTICE_CLASS = C.NOTICE_PKG .. "." .. C.NOTICE_SHORT
 C.MARKER_FN = C.ROW_CLASS .. ":" .. C.NAME .. "_OnMarker"
+-- UI design system story 9 (CAP-1): the new kinds' widgets (CoreGen). WBP_<Core>Dropdown (SizeBox "Box" -> Button "Btn" ->
+-- HorizontalBox "Content" -> [TextBlock "Value", TextBlock "Count", Image "Chevron"]; Btn.OnClicked calls
+-- <Core>_OnDropdownClicked; ViewportBox(Frac) its point in viewport units) and WBP_<Core>Option (an open list's option:
+-- SizeBox "Box" -> Button "Btn" -> Overlay -> [Image "Band", Image "Bar", Border "Outline", HorizontalBox "Content" ->
+-- [Image "TickMark", TextBlock "Label", TextBlock "Count"]]; <Core>_OnOptionClicked), WBP_<Core>FilterLine (Border
+-- "Background" -> HorizontalBox "Box" -> [the SHOWING texts, HorizontalBox "Plates" (8 plates and "More"), HorizontalBox
+-- "Action" (core's CLEAR button)]), WBP_<Core>Badge (Border "Background" -> TextBlock "Text"), WBP_<Core>Progress (SizeBox
+-- "Frame" -> Overlay -> [ProgressBar "Bar", HorizontalBox "Steps" -> 10 Images "Seg0".."Seg9"]), WBP_<Core>Spinner (SizeBox
+-- "Frame" -> CircularThrobber "Throbber") and WBP_<Core>Tooltip (the nucleus tooltip: SizeBox "Frame" -> Border
+-- "Background" -> TextBlock "Text").
+local function coreClass(name)
+    local pkg = "/Game/Mods/" .. C.NAME .. "/WBP_" .. C.NAME .. name
+    local short = "WBP_" .. C.NAME .. name .. "_C"
+    return pkg, short, pkg .. "." .. short
+end
+C.DROPDOWN_PKG, C.DROPDOWN_SHORT, C.DROPDOWN_CLASS = coreClass("Dropdown")
+C.DROPDOWN_CLICK_FN = C.DROPDOWN_CLASS .. ":" .. C.NAME .. "_OnDropdownClicked"
+C.OPTION_PKG, C.OPTION_SHORT, C.OPTION_CLASS = coreClass("Option")
+C.OPTION_CLICK_FN = C.OPTION_CLASS .. ":" .. C.NAME .. "_OnOptionClicked"
+C.FILTERLINE_PKG, C.FILTERLINE_SHORT, C.FILTERLINE_CLASS = coreClass("FilterLine")
+C.BADGE_PKG, C.BADGE_SHORT, C.BADGE_CLASS = coreClass("Badge")
+C.PROGRESS_PKG, C.PROGRESS_SHORT, C.PROGRESS_CLASS = coreClass("Progress")
+C.SPINNER_PKG, C.SPINNER_SHORT, C.SPINNER_CLASS = coreClass("Spinner")
+C.TOOLTIP_PKG, C.TOOLTIP_SHORT, C.TOOLTIP_CLASS = coreClass("Tooltip")
 -- Core story 31 (UI-13, core 0.13.0): the game's own menu screens as hosts (game.lua), keyed by host name. The first
 -- and only one is the create-server screen, built new on every open from the menu's START GAME; its elements go in its
 -- root CanvasPanel (CanvasPanel_21). A later screen is one entry here plus its checks.
@@ -571,6 +595,9 @@ local ARTICLE = { text = "a text element", panel = "a panel", button = "a button
     tabs = "a tab bar", tab = "a tab", -- core story 55 (tab: one tab of a bar, internal)
     notice = "a notice", -- core story 59
     hintbar = "a hint bar", -- core story 60: a key-hint bar in a game container (internal; hints.lua)
+    -- UI design system story 9 (ddoption: one option of a drop-down's open list, internal)
+    dropdown = "a drop-down", ddoption = "a drop-down option", filterline = "a filter line", badge = "a badge",
+    progress = "a progress bar", spinner = "a spinner",
     gchoice = "a choice" } -- core story 33: a choice with widget = "game" (an internal kind; public functions call it a choice)
 C.ARTICLE = ARTICLE
 -- Core story 33 (0.15.0): the kind a public function and an error name for an element's kind (internal kinds by the

@@ -20,7 +20,9 @@ S.CORE = {
         -- core story 59: a tab bar's reset confirm ({label}: the selected tab's label, upper case; {n}: the count)
         resetTab = "RESET TAB", cancel = "CANCEL", resetTabTitle = "RESET EVERY {label} SETTING TO DEFAULT?",
         resetTabBody1 = "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.",
-        resetTabBodyN = "{n} CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT." },
+        resetTabBodyN = "{n} CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.",
+        -- UI design system story 9: the confirm dialog's key hint and default labels, the filter line ({n}: shown, {total})
+        choose = "CHOOSE", confirm = "CONFIRM", showing = "SHOWING {n} OF {total}", clear = "CLEAR" },
 }
 
 local KIL = "/Script/Engine.Default__KismetInternationalizationLibrary"

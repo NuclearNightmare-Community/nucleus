@@ -1,0 +1,107 @@
+-- UI design system story 9 (CAP-1, feature ui.confirm): a confirm dialog. Exposed as core.ui.confirm:
+--   open{ title = <string>, text = <string>, confirm = <string|nil>, cancel = <string|nil>, onConfirm = <function>,
+--         onCancel = <function|nil>, screen = <window|nil> } -> true
+--   close()          closes the open confirm as a cancel (onCancel runs)
+--   isOpen() -> boolean
+--
+-- title and the button labels are 1 to 64 bytes, text 1 to 400 bytes, each plain UTF-8 (text may hold newlines; the
+-- others are one line); confirm defaults to core's CONFIRM, cancel to CANCEL. One confirm at a time per Lua state: an
+-- open while one is open is refused ("a confirm is already open") and the first is unchanged.
+--
+-- The dialog is core's internal window "#confirm" (screen.lua SC._dialog, the tab reset confirm's layout): it opens in
+-- screen's theme (the window's: its player setting or theme), else the player's Theme setting, else nightmare (CAP-8's
+-- window order); over screen's window, or over the title menu. Focus starts on CANCEL. Enter or A presses the focused
+-- button; B or Escape and a click outside cancel. onConfirm or onCancel runs once, after the close and focus's return,
+-- on the game thread through C.callDependent (a throw logs one WARN). Look (theme.confirm): nightmare W_MainFrame_C's
+-- worn-panel card on its scrim, the title ExtraBold 36 and the body SemiBold 22 centred, a centred row of the game's
+-- buttons; nucleus the flat card in its frame, title Bold 25 and body 18 left, story 8's standard buttons at the right,
+-- and the key hints ENTER CHOOSE, ESC CANCEL. No danger variant (Design Notes decision 5).
+local BASE = (...):gsub("%.ui%.confirm$", "")
+local C = require(BASE .. ".ui.common")
+local St = require(BASE .. ".ui.strings")
+local SC = require(BASE .. ".ui.screen")
+
+local CF = {}
+CF.ID = "#confirm"
+CF.MAX_TITLE, CF.MAX_TEXT, CF.MAX_LABEL = 64, 400, 64
+local OPEN_KEYS = { title = true, text = true, confirm = true, cancel = true, onConfirm = true, onCancel = true, screen = true }
+local S = { opens = 0, confirms = 0, cancels = 0, throws = 0, refused = 0 }
+
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local function pre(fn) return C.UI .. ".confirm." .. fn end
+
+-- A text field: 1 to max bytes of UTF-8, no control byte (newlines only where lines is true). Raises.
+function CF._validText(v, p, what, max, lines)
+    if type(v) ~= "string" or #v < 1 or #v > max then
+        C.fail("%s: %s must be a string of 1 to %d bytes, got %s", p, what, max, type(v) == "string" and string.format("%d bytes", #v) or C.describe(v))
+    end
+    local bad = lines and v:find("[%z\1-\9\11-\31\127]") or (not lines and v:find("[%z\1-\31\127]"))
+    if bad then C.fail("%s: %s has a control byte%s", p, what, lines and " (plain text; newline is the one allowed)" or " (one line of plain text)") end
+    if not utf8.len(v) then C.fail("%s: %s is not valid UTF-8", p, what) end
+    return v
+end
+
+local function run(fn, what)
+    if not fn then return end
+    local ok, err = C.callDependent(fn)
+    if not ok then
+        S.throws = S.throws + 1
+        C.warnOnce("confirm " .. what, "confirm %s: %s", what, firstLine(err))
+    end
+end
+
+function CF.open(opts, ...)
+    C.enter("confirm.open")
+    local p = pre("open")
+    if type(opts) ~= "table" then C.fail("%s: expected a table { title, text, confirm, cancel, onConfirm, onCancel, screen }, got %s", p, C.describe(opts)) end
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
+    for k in pairs(opts) do
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: cancel, confirm, onCancel, onConfirm, screen, text, title)", p, C.describe(k)) end
+    end
+    local title = CF._validText(opts.title, p, "title", CF.MAX_TITLE, false)
+    local text = CF._validText(opts.text, p, "text", CF.MAX_TEXT, true)
+    local okLabel = opts.confirm ~= nil and CF._validText(opts.confirm, p, "confirm", CF.MAX_LABEL, false) or St.core("confirm")
+    local cancelLabel = opts.cancel ~= nil and CF._validText(opts.cancel, p, "cancel", CF.MAX_LABEL, false) or St.core("cancel")
+    if type(opts.onConfirm) ~= "function" then C.fail("%s: onConfirm must be a function, got %s", p, C.describe(opts.onConfirm)) end
+    if opts.onCancel ~= nil and type(opts.onCancel) ~= "function" then C.fail("%s: onCancel must be a function or nil, got %s", p, C.describe(opts.onCancel)) end
+    local rec = nil
+    if opts.screen ~= nil then
+        if type(opts.screen) ~= "table" or not C.windowOf[opts.screen] then
+            C.fail("%s: screen must be a window handle (screen.open's) or nil, got %s", p, C.describe(opts.screen))
+        end
+        rec = C.windowOf[opts.screen]
+        if not (rec.open and SC._widgetOf(rec)) then C.fail("%s: screen '%s' is not open", p, rec.id) end
+    end
+    if SC._dialogOpen(CF.ID) then
+        S.refused = S.refused + 1
+        C.fail("%s: a confirm is already open", p)
+    end
+    local name = rec and C.themeOfWindow(rec).name or nil
+    local onConfirm, onCancel = opts.onConfirm, opts.onCancel
+    S.opens = S.opens + 1
+    SC._dialog(CF.ID, { title = title, body = text, ok = okLabel, cancel = cancelLabel, focus = "cancel", theme = name,
+        over = rec and rec.over or nil, pre = p,
+        onOk = function() S.confirms = S.confirms + 1; run(onConfirm, "onConfirm") end,
+        onCancel = function() S.cancels = S.cancels + 1; run(onCancel, "onCancel") end })
+    return true
+end
+
+function CF.close(...)
+    C.enter("confirm.close")
+    if select("#", ...) > 0 then C.fail("%s: expected 0 arguments, got %d", pre("close"), select("#", ...)) end
+    if SC._dialogOpen(CF.ID) then SC._closeById(CF.ID, "close") end
+end
+
+function CF.isOpen(...)
+    C.enter("confirm.isOpen")
+    if select("#", ...) > 0 then C.fail("%s: expected 0 arguments, got %d", pre("isOpen"), select("#", ...)) end
+    return SC._dialogOpen(CF.ID)
+end
+
+function CF.stats()
+    local out = {}
+    for k, v in pairs(S) do out[k] = v end
+    return out
+end
+CF._S = S
+return CF
