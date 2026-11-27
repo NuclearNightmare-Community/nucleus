@@ -5,7 +5,7 @@
 --   setVisible(handle, visible)     remove(handle)     isShown(handle) -> boolean
 --
 -- shown and total are integers from 0 to 999999 with shown <= total; filters is a list of 0 to 64 strings, each 1 to 64
--- bytes of plain UTF-8 on one line: the first 8 show as plates, the rest as one "+N" plate. It reads "SHOWING {shown} OF
+-- characters of plain UTF-8 on one line: the first 8 show as plates, the rest as one "+N" plate. It reads "SHOWING {shown} OF
 -- {total}" (core's string, the numbers in the theme's number face), the plates, then CLEAR while at least one filter is
 -- set. CLEAR is a core button ("#clear:<id>", the line's only child; story 8's button in the line's theme) with the
 -- device's glyph (the R key; the right stick pressed on a pad): a click on it, or R / the right stick pressed in its
@@ -59,11 +59,8 @@ function FL._validFilters(v, p)
     for i = 1, n do
         local f = v[i]
         if f == nil then C.fail("%s: filters must be a list (keys 1..n), it has a hole at %d", p, i) end
-        if type(f) ~= "string" or #f < 1 or #f > FL.MAX_TEXT then
-            C.fail("%s: filters[%d] must be a string of 1 to %d bytes, got %s", p, i, FL.MAX_TEXT, type(f) == "string" and string.format("%d bytes", #f) or C.describe(f))
-        end
+        C.charText(f, p, "filters[" .. i .. "]", FL.MAX_TEXT)
         if f:find("[%z\1-\31\127]") then C.fail("%s: filters[%d] has a control byte (one line of plain text)", p, i) end
-        if not utf8.len(f) then C.fail("%s: filters[%d] is not valid UTF-8", p, i) end
         out[i] = f
     end
     return out

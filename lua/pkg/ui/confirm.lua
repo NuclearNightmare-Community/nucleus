@@ -4,7 +4,7 @@
 --   close()          closes the open confirm as a cancel (onCancel runs)
 --   isOpen() -> boolean
 --
--- title and the button labels are 1 to 64 bytes, text 1 to 400 bytes, each plain UTF-8 (text may hold newlines; the
+-- title and the button labels are 1 to 64 characters, text 1 to 400 characters, each plain UTF-8 (text may hold newlines; the
 -- others are one line); confirm defaults to core's CONFIRM, cancel to CANCEL. One confirm at a time per Lua state: an
 -- open while one is open is refused ("a confirm is already open") and the first is unchanged.
 --
@@ -30,14 +30,11 @@ local S = { opens = 0, confirms = 0, cancels = 0, throws = 0, refused = 0 }
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function pre(fn) return C.UI .. ".confirm." .. fn end
 
--- A text field: 1 to max bytes of UTF-8, no control byte (newlines only where lines is true). Raises.
+-- A text field: 1 to max characters of UTF-8, no control byte (newlines only where lines is true). Raises.
 function CF._validText(v, p, what, max, lines)
-    if type(v) ~= "string" or #v < 1 or #v > max then
-        C.fail("%s: %s must be a string of 1 to %d bytes, got %s", p, what, max, type(v) == "string" and string.format("%d bytes", #v) or C.describe(v))
-    end
+    C.charText(v, p, what, max)
     local bad = lines and v:find("[%z\1-\9\11-\31\127]") or (not lines and v:find("[%z\1-\31\127]"))
     if bad then C.fail("%s: %s has a control byte%s", p, what, lines and " (plain text; newline is the one allowed)" or " (one line of plain text)") end
-    if not utf8.len(v) then C.fail("%s: %s is not valid UTF-8", p, what) end
     return v
 end
 

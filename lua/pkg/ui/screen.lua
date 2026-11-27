@@ -776,6 +776,8 @@ local function styleSpecCard(w, rec, th, cs)
     end
     if not done then
         local f, o = cs.fill, cs.outline
+        -- a spec drawn by its material alone (nightmare: fill and outline alpha 0): the theme's panel colour instead
+        if f.a <= 0 then f = th.window.background end
         if not X._setter("SetCardFlat", function() C.count(); w:SetCardFlat(f.r, f.g, f.b, f.a, o.r, o.g, o.b, o.a, cs.outlineW) end) then
             X._setter("SetCardSolid", function() C.count(); w:SetCardSolid(f.r, f.g, f.b, f.a) end)
         end
@@ -1561,6 +1563,7 @@ end
 function SC._dialog(id, spec)
     local rec = recFor(id)
     rec.internal = true
+    SC._closeStale(rec) -- its old onClosed (and DLG[id]) go before the new ones are set
     dialogEls(rec)
     local name = spec.theme or C.playerTheme() or theme.DEFAULT
     local th = theme.themes[name] or theme.themes[theme.DEFAULT]
@@ -1696,6 +1699,14 @@ end
 SC._widgetOf = function(rec) return widgetOf(rec) end
 SC._recFor = recFor -- UI design system story 9: core's own popups (dropdown.lua, confirm.lua)
 SC._viewportOf = viewportOf
+-- UI design system story 9: a popup's record still open whose widget is gone closed now (its old onClosed run), before
+-- a new open sets its own callbacks (else SC._openWindow's stale close would run the new ones at once)
+SC._closeStale = function(rec)
+    if rec.open and not widgetOf(rec) then
+        closeOne(rec, "its widget is gone", "lost")
+        runAfterClose()
+    end
+end
 SC._isTop = function(rec) return order[#order] == rec.id end
 D._screen = SC -- the audit reaches windows through this (debug.lua can't require screen.lua: text.lua requires debug.lua)
 

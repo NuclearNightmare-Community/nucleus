@@ -5,8 +5,9 @@
 -- padding 11/9, at most 281 wide, Regular 17). Text only, no title, Slate's own delay (Design Notes decision 6).
 -- Internal: no public function; text.lua's applyTooltip calls X._themedTip.
 --
--- A widget is made once per element, widget, theme and language (a new language or text makes a new one; a fresh
--- element widget too) and set as the inner widget's ToolTipWidget, which holds it: nothing here keeps a reference, so it
+-- A new widget is made at each apply: text.lua applies a tooltip again only when the string it shows changes (a new
+-- text or language) or the element's widget is fresh (its appliedTip), so the same string is never remade. It is set as
+-- the inner widget's ToolTipWidget, which holds it: nothing here keeps a reference, so it
 -- goes with the element's widget. When the theme's widget class can't be made (the game's class missing, an old pak) the
 -- tooltip is plain text with one WARN per theme (today's fallback). Inside a hook a class not cached yet: plain text now
 -- and the widget on the next UI tick. A game-style row's "?" help keeps its own path (text.lua applyHelp).
@@ -56,11 +57,9 @@ end
 -- when it stays plain text (s nil: any widget taken off). Raises only when the inner widget can't take a ToolTipWidget.
 function TT.apply(el, w, inner, s)
     if s == nil then
-        if el.tipKey then
-            pcall(function() C.count(); inner:SetToolTip(nil) end)
-            el.tipKey = nil
-            S.cleared = S.cleared + 1
-        end
+        -- reached only when a tip was shown (text.lua returns early when nothing changed)
+        pcall(function() C.count(); inner:SetToolTip(nil) end)
+        S.cleared = S.cleared + 1
         return false -- the caller clears the plain text too
     end
     local th = X._themeOf(el)
@@ -74,7 +73,6 @@ function TT.apply(el, w, inner, s)
         end
         S.plain = S.plain + 1
         pcall(function() C.count(); inner:SetToolTip(nil) end) -- an earlier widget would win over the text
-        el.tipKey = nil
         return false
     end
     local ok, t = pcall(make, th, cls, w, s)
@@ -82,11 +80,9 @@ function TT.apply(el, w, inner, s)
         C.warnOnce("tooltip make " .. th.name, "the %s tooltip widget could not be made: %s; tooltips show as plain text", th.name, firstLine(t))
         S.plain = S.plain + 1
         pcall(function() C.count(); inner:SetToolTip(nil) end)
-        el.tipKey = nil
         return false
     end
     C.count(); inner:SetToolTip(t)
-    el.tipKey = th.name .. "\0" .. s
     S.made = S.made + 1
     C.stats.themedTips = (C.stats.themedTips or 0) + 1
     return true

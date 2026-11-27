@@ -104,9 +104,12 @@ local function apply(el, w, fresh)
         local img = w["Seg" .. i]
         local s = segs[i + 1]
         if s then
-            local tex = s.done and fillTex or trackTex
+            local tex = trackTex -- (not "s.done and fillTex or trackTex": a nil fillTex would fall through to the track)
+            if s.done then tex = fillTex end
             local c = s.done and fl or tr
-            if tex then C.count(); img:SetBrushFromTexture(tex, false) end
+            -- no texture for this state: the brush's texture cleared (a flat box), so a segment that turned done draws like
+            -- one done from the start
+            C.count(); img:SetBrushFromTexture(tex, false)
             C.count(); img:SetColorAndOpacity({ R = c.r, G = c.g, B = c.b, A = c.a })
             pcall(function() C.count(); img.Slot:SetPadding({ Left = i == 0 and 0 or pg.segGap, Top = 0, Right = 0, Bottom = 0 }) end)
             C.count(); img:SetVisibility(VIS.HitTestInvisible)

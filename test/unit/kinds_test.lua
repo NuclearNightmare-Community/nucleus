@@ -70,13 +70,18 @@ bad(function() DD.create{ id = "d", options = { { text = "A", count = -1 } }, on
 bad(function() DD.create{ id = "d", options = { { text = "A", count = 1000000 } }, onChange = fn } end, DC .. "options[1].count must be an integer from 0 to 999999 or nil, got 1000000", "dd: count too big")
 bad(function() DD.create{ id = "d", options = { "A", "B" }, selected = 99, onChange = fn } end, DC .. "selected must be an integer from 1 to 2, got 99", "dd: selected = 99")
 bad(function() DD.create{ id = "d", options = { "A" }, onChange = 5 } end, DC .. "onChange must be a function, got 5", "dd: onChange = 5")
-bad(function() DD.create{ id = "d", options = { ("x"):rep(300) }, onChange = fn } end, DC .. "options[1] must be a string of 1 to 64 bytes, got 300 bytes", "dd: a 300-character text")
-bad(function() DD.create{ id = "d", options = { { text = ("x"):rep(300) } }, onChange = fn } end, DC .. "options[1].text must be a string of 1 to 64 bytes, got 300 bytes", "dd: a 300-character option text")
+bad(function() DD.create{ id = "d", options = { ("x"):rep(300) }, onChange = fn } end, DC .. "options[1] must be a string of 1 to 64 characters, got 300 bytes (at most 256)", "dd: a 300-character text (over the byte bound)")
+bad(function() DD.create{ id = "d", options = { { text = ("x"):rep(300) } }, onChange = fn } end, DC .. "options[1].text must be a string of 1 to 64 characters, got 300 bytes (at most 256)", "dd: a 300-character option text")
 bad(function() DD.create{ id = "d", options = { { text = "A", z = 1 } }, onChange = fn } end, DC .. "unknown key 'z' in options[1] (valid: count, text)", "dd: an option's unknown key")
 bad(function() DD.create{ id = "d", options = { "A" }, onChange = fn, size = 1 } end, DC .. "unknown key 'size' (valid: enabled, id, onChange, options, place, selected, tooltip, width)", "dd: unknown key")
 bad(function() DD.create{ id = "d", options = { "A" }, onChange = fn, width = 95 } end, DC .. "width must be an integer from 96 to 1024 or nil, got 95", "dd: width 95")
 bad(function() DD.create{ id = "d", options = { "A\tB" }, onChange = fn } end, DC .. "options[1] has a control byte", "dd: a tab")
 bad(function() DD.create{ id = "d", options = { "\xff" }, onChange = fn } end, DC .. "options[1] is not valid UTF-8", "dd: bad UTF-8")
+-- characters, not bytes: 64 Cyrillic letters (128 bytes) pass validation (refused only for the HUD), 65 don't
+local CYR = "\xd0\x96" -- Zhe, 2 bytes
+bad(function() DD.create{ id = "d", options = { CYR:rep(64) }, onChange = fn } end, DC .. "drop-downs need a host with a cursor", "dd: 64 Cyrillic characters accepted")
+bad(function() DD.create{ id = "d", options = { CYR:rep(65) }, onChange = fn } end, DC .. "options[1] must be a string of 1 to 64 characters, got 65 characters", "dd: 65 Cyrillic characters")
+bad(function() DD.create{ id = "d", options = { ("\xe6\x97\xa5"):rep(64) }, onChange = fn } end, DC .. "drop-downs need a host with a cursor", "dd: 64 CJK characters (192 bytes) accepted")
 bad(function() DD.create{ id = "d", options = { "A" }, onChange = fn } end, DC .. "drop-downs need a host with a cursor", "dd: on the HUD (no cursor)")
 local o = DD._validOptions({ "A", { text = "B", count = 0 }, { text = "C" } }, "p")
 ok(#o == 3 and o[1].text == "A" and o[1].count == nil and o[2].count == 0 and o[3].text == "C", "dd: options normalized to { text, count }")
@@ -98,7 +103,7 @@ ok(y == 636 and not flipped, "dd: an unknown viewport: under it")
 local FC = "nucleus.ui.filterline.create: "
 bad(function() FL.create{ id = "f", shown = 7, total = 6 } end, FC .. "shown (7) is greater than total (6)", "fl: shown 7 of 6")
 bad(function() FL.create{ id = "f", shown = 9.5, total = 10 } end, FC .. "shown must be an integer from 0 to 999999, got 9.5", "fl: 9.5")
-bad(function() FL.create{ id = "f", shown = 1, total = 2, filters = { ("f"):rep(65) } } end, FC .. "filters[1] must be a string of 1 to 64 bytes, got 65 bytes", "fl: a 65-character filter")
+bad(function() FL.create{ id = "f", shown = 1, total = 2, filters = { ("f"):rep(65) } } end, FC .. "filters[1] must be a string of 1 to 64 characters, got 65 characters", "fl: a 65-character filter")
 bad(function() FL.create{ id = "f", shown = 1, total = 2, filters = 5 } end, FC .. "filters must be a list of strings or nil, got 5", "fl: filters = 5")
 bad(function() FL.create{ id = "f", shown = 1, total = 2, onClear = 5 } end, FC .. "onClear must be a function or nil, got 5", "fl: onClear = 5")
 bad(function() FL.create{ id = "f", shown = -1, total = 2 } end, FC .. "shown must be an integer from 0 to 999999, got -1", "fl: shown -1")
@@ -115,13 +120,17 @@ parts, plates, more, clears = FL._parts(6, 6, {})
 ok(parts.n == "6" and parts.total == "6" and #plates == 0 and not clears, "fl none: SHOWING 6 OF 6, no plates, no CLEAR")
 parts, plates, more = FL._parts(1, 9, nine)
 ok(#plates == 8 and more == "+1", "fl: 9 filters are 8 plates and +1")
+ok(FL._validFilters({ CYR:rep(64) }, "p")[1] == CYR:rep(64), "fl: 64 Cyrillic characters accepted")
+bad(function() FL.create{ id = "f", shown = 1, total = 2, filters = { "A", "\xff" } } end, FC .. "filters[2] is not valid UTF-8", "fl: bad UTF-8")
 ok(FL._clears({ kind = "filterline", filters = { "A" } }) and not FL._clears({ kind = "filterline", filters = {} }), "fl: CLEAR only with a filter")
 
 -- ---------------------------------------------------------------- badge
 local BC = "nucleus.ui.badge.create: "
 bad(function() BG.create{ id = "b", text = "A", level = "loud" } end, BC .. "unknown level 'loud' (valid: error, info, neutral, off, warn)", "badge: level")
-bad(function() BG.create{ id = "b", text = ("B"):rep(33) } end, BC .. "text must be a string of 1 to 32 bytes, got 33 bytes", "badge: 33 bytes")
+bad(function() BG.create{ id = "b", text = ("B"):rep(33) } end, BC .. "text must be a string of 1 to 32 characters, got 33 characters", "badge: 33 characters")
 bad(function() BG.create{ id = "b", text = "A\nB" } end, BC .. "text has a control byte", "badge: a newline")
+ok(BG._validText(CYR:rep(32), "p") == CYR:rep(32), "badge: 32 Cyrillic characters (64 bytes) accepted")
+bad(function() BG.create{ id = "b", text = ("B"):rep(129) } end, BC .. "text must be a string of 1 to 32 characters, got 129 bytes (at most 128)", "badge: over the byte bound")
 ok(BG._validLevel(nil, "p") == "neutral", "badge: the default level is neutral")
 for _, th in ipairs({ "nightmare", "nucleus" }) do
     for _, lv in ipairs({ "neutral", "info", "warn", "error", "off" }) do
@@ -152,11 +161,13 @@ bad(function() SP.create{ id = "s", size = 3 } end, "nucleus.ui.spinner.create: 
 
 -- ---------------------------------------------------------------- confirm
 local CC = "nucleus.ui.confirm.open: "
-raises(function() CF.open{ title = ("T"):rep(65), text = "B", onConfirm = fn } end, CC .. "title must be a string of 1 to 64 bytes, got 65 bytes", "confirm: a 65-byte title")
-raises(function() CF.open{ title = "T", text = ("b"):rep(401), onConfirm = fn } end, CC .. "text must be a string of 1 to 400 bytes, got 401 bytes", "confirm: a 401-byte text")
-raises(function() CF.open{ title = "T", text = "B", cancel = "", onConfirm = fn } end, CC .. "cancel must be a string of 1 to 64 bytes, got 0 bytes", "confirm: an empty cancel")
+raises(function() CF.open{ title = ("T"):rep(65), text = "B", onConfirm = fn } end, CC .. "title must be a string of 1 to 64 characters, got 65 characters", "confirm: a 65-character title")
+raises(function() CF.open{ title = "T", text = ("b"):rep(401), onConfirm = fn } end, CC .. "text must be a string of 1 to 400 characters, got 401 characters", "confirm: a 401-character text")
+raises(function() CF.open{ title = "T", text = "B", cancel = "", onConfirm = fn } end, CC .. "cancel must be a string of 1 to 64 characters, got 0 characters", "confirm: an empty cancel")
 raises(function() CF.open{ title = "T", text = "B" } end, CC .. "onConfirm must be a function, got nil", "confirm: no onConfirm")
 raises(function() CF.open{ title = "T\tX", text = "B", onConfirm = fn } end, CC .. "title has a control byte", "confirm: a tab in the title")
+ok(CF._validText(("\xe6\x97\xa5"):rep(400), "p", "text", 400, true) ~= nil, "confirm: a 400-character CJK text (1200 bytes) accepted")
+raises(function() CF.open{ title = "T", text = ("b"):rep(1601), onConfirm = fn } end, CC .. "text must be a string of 1 to 400 characters, got 1601 bytes (at most 1600)", "confirm: over the byte bound")
 ok(CF._validText("LINE 1\nLINE 2", "p", "text", 400, true) == "LINE 1\nLINE 2", "confirm: the text may hold newlines")
 raises(function() CF.open{ title = "T", text = "B", onConfirm = fn, screen = {} } end, CC .. "screen must be a window handle (screen.open's) or nil, got table", "confirm: a forged screen")
 do

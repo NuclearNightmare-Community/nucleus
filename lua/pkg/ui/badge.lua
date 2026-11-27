@@ -3,7 +3,7 @@
 --     -> handle
 --   set(handle, text[, level])     setVisible(handle, visible)     remove(handle)     isShown(handle) -> boolean
 --
--- text is 1 to 32 bytes of plain UTF-8 on one line (shown in the theme's badge role: upper case); level defaults to
+-- text is 1 to 32 characters of plain UTF-8 on one line (shown in the theme's badge role: upper case); level defaults to
 -- neutral. The look per level is theme.badge.levels[level] = { ink, border, fill }: nucleus the board's table (a fill in
 -- a 1-unit frame), nightmare derived from the game's banner inks (no fill, a 1-unit outline in the ink; the game has no
 -- badge: Design Notes decision 3). place: any host or container, as text. The widget is WBP_<Core>Badge (Border
@@ -25,11 +25,8 @@ local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function pre(fn) return C.UI .. ".badge." .. fn end
 
 function BG._validText(v, p)
-    if type(v) ~= "string" or #v < 1 or #v > BG.MAX_TEXT then
-        C.fail("%s: text must be a string of 1 to %d bytes, got %s", p, BG.MAX_TEXT, type(v) == "string" and string.format("%d bytes", #v) or C.describe(v))
-    end
+    C.charText(v, p, "text", BG.MAX_TEXT)
     if v:find("[%z\1-\31\127]") then C.fail("%s: text has a control byte (one line of plain text)", p) end
-    if not utf8.len(v) then C.fail("%s: text is not valid UTF-8", p) end
     return v
 end
 function BG._validLevel(v, p)

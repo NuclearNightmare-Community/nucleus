@@ -157,6 +157,11 @@ Nucleus card. Create World's "reset this tab" question (X on a tab) now has the 
     themed tooltips), `versioning_test`; SkelTest `kinds.lua` (`kd-*` cases, `DDMOUSE`, `DDPAD`, `DDOUTSIDE`,
     `FILTERLINE`, `CONFIRM`, `TIPLOOK`; shots `th-dd-open-*`, `th-confirm-*`, `th-tip-*`) and `THEMESWITCH` over 16 kinds
     (shots `th-kinds-*`).
+  Review fixes: text limits count characters (UTF-8 code points; more than 4 bytes per character refused unread); a
+  drop-down list or confirm whose widget went closes (its old callbacks) before the next open sets new ones; a
+  progress segment with no texture for its state draws flat (nightmare's done segments no longer keep `hp_bar`); an
+  internal window's flat card falls back to the theme's panel colour when its spec's fill is clear; `kd-*` cases for
+  every handle function (forged and wrong-type handles).
 
 - UI design system story 8 (CAP-1, feature `ui.button.variant`): button and text box styles.
   - `button.create{ variant = "standard" | "primary" }` (default standard); anything else is refused with

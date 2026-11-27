@@ -6,7 +6,7 @@
 --   isShown(handle) -> boolean              isOpen(handle) -> boolean          close(handle)
 --
 -- An option is a string or { text = <string>, count = <integer 0..999999 | nil> }: 1 to 64 options, each text 1 to 64
--- bytes of plain UTF-8 on one line. selected defaults to 1; width is an integer from 96 to 1024 canvas units (default
+-- characters of plain UTF-8 on one line. selected defaults to 1; width is an integer from 96 to 1024 canvas units (default
 -- theme.dropdown.width). onChange(handle, index, text) runs once per real change (a choice in the open list that differs
 -- from the current one), on the game thread through C.callDependent (a throw logs one WARN per drop-down and it keeps
 -- working); set and setOptions never call it. setOptions keeps the selection while it is still in range, else 1 (or
@@ -70,11 +70,8 @@ local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g
 -- ---------------------------------------------------------------- validation (pure)
 
 local function validText(v, p, what)
-    if type(v) ~= "string" or #v < 1 or #v > DD.MAX_TEXT then
-        C.fail("%s: %s must be a string of 1 to %d bytes, got %s", p, what, DD.MAX_TEXT, type(v) == "string" and string.format("%d bytes", #v) or C.describe(v))
-    end
+    C.charText(v, p, what, DD.MAX_TEXT)
     if v:find("[%z\1-\31\127]") then C.fail("%s: %s has a control byte (one line of plain text)", p, what) end
-    if not utf8.len(v) then C.fail("%s: %s is not valid UTF-8", p, what) end
     return v
 end
 -- options -> a copy { { text, count }, ... }. Raises.
@@ -449,6 +446,7 @@ end
 function DD._open(el)
     if not el.enabled or el.open then return false end
     local rec, list = ensureList(#el.options)
+    SC._closeStale(rec) -- a list record whose widget went: its old onClosed runs before the new one is set
     local cur = openOf()
     if cur then DD._closeList("close") end -- another drop-down's list (one at a time)
     rec.ddId = el.id

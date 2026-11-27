@@ -1508,8 +1508,14 @@ foreach ($p in 'menu1', 'match1') {
         'fl-onclear', 'fl-nine', 'fl-set-forged', 'bg-notable', 'bg-unknown', 'bg-level', 'bg-text33', 'bg-textnil', 'bg-set-forged',
         'pg-notable', 'pg-unknown', 'pg-15', 'pg-nan', 'pg-steps11', 'pg-stepsfrac', 'pg-width', 'pg-set-forged', 'sp-notable',
         'sp-unknown', 'sp-place', 'sp-remove-forged', 'cf-notable', 'cf-unknown', 'cf-title65', 'cf-text401', 'cf-label65', 'cf-noconfirm',
-        'cf-oncancel', 'cf-screen', 'cf-titlectl', 'cf-close-arg', 'cf-isopen-arg', 'none-made', 'has') {
+        'cf-oncancel', 'cf-screen', 'cf-titlectl', 'cf-close-arg', 'cf-isopen-arg', 'none-made', 'has',
+        'bg-cyr33', 'bg-utf8', 'cf-textbig') {
         $badInput += "\[$T\] OK CASE $p\.kd-$id "
+    }
+    # the handle functions, each with a forged ({}) and a wrong-type (5) handle
+    foreach ($fn in 'fl-setvisible', 'fl-isshown', 'bg-setvisible', 'bg-remove', 'bg-isshown', 'pg-setvisible', 'pg-remove', 'pg-isshown',
+        'sp-setvisible', 'sp-isshown', 'dd-setenabled', 'dd-setvisible', 'dd-isshown') {
+        foreach ($k in 'forged', 'type') { $badInput += "\[$T\] OK CASE $p\.kd-$fn-$k " }
     }
     foreach ($id in 'dd', 'ddset', 'fl', 'bg', 'pg', 'sp', 'cf', 'cfopen') { $badInput += "\[$T\] OK CASE $p\.off-kd-$id " }
 }
