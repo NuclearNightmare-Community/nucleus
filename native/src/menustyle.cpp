@@ -81,9 +81,10 @@ namespace core_native::menustyle
             {"disabled", STR("Disabled")},
         }};
         constexpr const char* k_state_names = "normal, hover, pressed, disabled, selected, selectedHover, selectedPressed";
-        // Never copied from the source: the brushes (written per state, or CoreGen's) and the text-style references (ours).
-        constexpr std::array<std::string_view, 13> k_not_copied{
-            "SingleMaterialBrush", "NormalBase", "NormalHovered", "NormalPressed", "SelectedBase", "SelectedHovered", "SelectedPressed", "Disabled",
+        // Never copied from the source: the brushes (written per state, or CoreGen's), the text-style references (ours) and
+        // bSingleMaterial (CoreGen bakes false: on, every state would draw the untinted SingleMaterialBrush).
+        constexpr std::array<std::string_view, 14> k_not_copied{
+            "bSingleMaterial", "SingleMaterialBrush", "NormalBase", "NormalHovered", "NormalPressed", "SelectedBase", "SelectedHovered", "SelectedPressed", "Disabled",
             "NormalTextStyle", "NormalHoveredTextStyle", "SelectedTextStyle", "SelectedHoveredTextStyle", "DisabledTextStyle"};
         constexpr int32_t k_max_entries = 16; // per spec table: more is refused (bounded work on untrusted input)
         constexpr double k_max_width = 8.0;
@@ -508,7 +509,7 @@ namespace core_native::menustyle
             const std::string src_path = to_string(src_cls->GetPathName());
             if (lower(src_path).starts_with(lower("/Game/Mods/" + std::string{CORE_NAME} + "/")))
                 refuse(std::format("{}: argument 2 (source) '{}' is one of {}'s own classes; the source must be the game's", g_fn, quote(src_path), CORE_NAME));
-            if (!src_cls->IsChildOf(base))
+            if (src_cls == base || !src_cls->IsChildOf(base)) // the abstract base itself is no game style
                 refuse(std::format("{}: argument 2 (source) '{}' is not a {} subclass", g_fn, quote(src_path), to_string(base->GetName())));
             UObject* dst = dst_cls->GetClassDefaultObject().Get();
             UObject* src = src_cls->GetClassDefaultObject().Get();

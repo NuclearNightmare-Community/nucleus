@@ -5,7 +5,8 @@
 --                  nothing is written (argument count and types, a target not on the allowlist, a game class as target, a
 --                  path in other case, core's own class as source, a source that isn't a CommonUI style or isn't a
 --                  class, a source of the other kind, a colour of 1.5, a numeric string, a short colour, a width of 9, a
---                  missing or unknown state, an unknown text key, too many entries)
+--                  missing or unknown state, an unknown text key, an unknown key among 21, the abstract CommonUI base
+--                  as source)
 --   offThread(P)   the native off the game thread: refused before any argument check (inside a LoopAsync block)
 return function(X)
     local MS = {}
@@ -96,7 +97,8 @@ return function(X)
                 E.err(n .. ": spec.disabled must have face, outline and width"))
             local many = { color = { 0, 0, 0, 1 } }
             for i = 1, 20 do many["k" .. i] = i end
-            case(P .. "too-many", n .. "(text, source, <21 keys>)", f(M, TEXT, GAME_TEXT, many), E.err(n .. ": spec "))
+            case(P .. "too-many", n .. "(text, source, <color and 20 unknown keys>) [refused at the first unknown key]", f(M, TEXT, GAME_TEXT, many),
+                E.err(n .. ": spec of a text style has an unknown key k"))
             -- the source: the game's own CommonUI style of the same kind, loaded (core's classes loaded first)
             case(P .. "source-ours", n .. "(style, <core's own class>, spec)", loaded(M, STYLE, STYLE, spec()),
                 E.err(n .. ": argument 2 (source) '" .. STYLE .. "' is one of " .. CORE .. "'s own classes; the source must be the game's"))
@@ -106,6 +108,8 @@ return function(X)
                 E.err(n .. ": argument 2 (source) '/Script/Engine.Actor' is not a CommonButtonStyle subclass"))
             case(P .. "source-kind", n .. "(text, <a CommonButtonStyle>, ...)", loaded(M, TEXT, "/Script/CommonUI.CommonButtonStyle", { color = { 0, 0, 0, 1 } }),
                 E.err(n .. ": argument 2 (source) '/Script/CommonUI.CommonButtonStyle' is not a CommonTextStyle subclass"))
+            case(P .. "source-base", n .. "(style, '/Script/CommonUI.CommonButtonStyle', spec) [the abstract base]", loaded(M, STYLE, "/Script/CommonUI.CommonButtonStyle", spec()),
+                E.err(n .. ": argument 2 (source) '/Script/CommonUI.CommonButtonStyle' is not a CommonButtonStyle subclass"))
             case(P .. "source-cdo", n .. "(style, <a default object>, spec)", loaded(M, STYLE, "/Script/Engine.Default__Actor", spec()),
                 E.err(n .. ": argument 2 (source) '/Script/Engine.Default__Actor' is not a loaded class"))
             case(P .. "source-none", n .. "(style, <no such class>, spec)", loaded(M, STYLE, "/Game/NoSuch/Thing.Thing_C", spec()),

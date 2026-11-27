@@ -1488,7 +1488,7 @@ foreach ($p in 'menu1', 'match1') {
                     'source-float', 'spec-str', 'spec-nil', 'target-actor', 'target-game', 'target-case', 'target-space', 'target-pkg', 'color-1.5',
                     'color-neg', 'color-nan', 'color-str', 'color-short', 'color-five', 'color-named', 'text-key', 'text-empty', 'width-9', 'width-str',
                     'face-1.5', 'state-missing', 'state-unknown', 'state-field', 'state-nowidth', 'too-many', 'source-ours', 'source-ours-text',
-                    'source-actor', 'source-kind', 'source-cdo', 'source-none') {
+                    'source-actor', 'source-kind', 'source-base', 'source-cdo', 'source-none') {
         $badInput += "\[$T\] OK CASE $p\.menustyle-$([regex]::Escape($id)) "
     }
     foreach ($id in 'menustyle', 'menustyle-bad') { $badInput += "\[$T\] OK CASE $p\.off-$id " }
@@ -2006,6 +2006,10 @@ $themes = $started + @(
     "#1|\[$T\] OK MENUBTN the eleven buttons and the entry "
     "#3|\[$T\] OK MENUBTN BP_$($N)MenuStyle_\w+_C's normal tint "
     "#3|\[$T\] OK MENUBTN \w+'s label "
+    "#6|\[$T\] OK MENUBTNSTATES BP_$($N)MenuStyle_\w+_C: all seven state brushes "
+    "#3|\[$T\] OK MENUBTNTEXT \w+: Active "
+    "!\[$T\] FAIL MENUBTNSTATES"
+    "!\[$T\] FAIL MENUBTNTEXT"
     "!\[$T\] FAIL MENUBTN"
     "\[$T\] OK MENUBTNFOCUS OPTIONS with key focus "
     "\[$T\] OK MENUBTNFOCUS focus moved to QUIT"
