@@ -36,6 +36,21 @@
 -- CopyBoxStyle; a label through its text record). A widget without an archetype is left unstyled with one WARN. The
 -- focus tick draws a styled button or box holding keyboard focus in its focused state and swaps the box's text colour
 -- between empty and filled.
+-- UI design system story 10 (CAP-8): the title menu's own buttons (UI_Button_Master_C, CommonUI) and core's menu entries
+-- in its column (look.buttons: names, and entriesIn, the column whose other UI_Button_Master_C children are found here;
+-- mods name none). A CommonUI button draws every brush and label colour of every state from its Style class's default
+-- object, so under a frame theme each takes core's own style class for its game style class's slot (C.MENU_STYLE_SLOTS):
+-- SetStyle(<core's class>), then BP_OnUnhovered, whose label pass reads the live state (hovered, selected, disabled).
+-- The game's own hover, select and disable paths then draw the nucleus look; nothing runs per frame and no game function
+-- is hooked or replaced. Core's classes are filled first by the native <Core>_MenuStyle (the game style's layout, sounds
+-- and font; the theme's buttonStyle.standard colours: selected and key focus take hover's) at every styled open, and a
+-- focus variant again before it is set (an unreferenced class can be collected and loaded again with CoreGen's bare
+-- defaults). Each button is recorded first as its original class path (a button already on core's class, an entry
+-- copied from a styled OPTIONS, records the game class its slot mirrors) and restored by SetStyle(<that class>), then
+-- BP_OnUnhovered. A button whose style class is neither the game's nor core's is left unstyled with one WARN. The focus
+-- tick swaps a styled button holding key or pad focus (HasFocusedDescendants: CommonUI draws nothing on focus) to its
+-- slot's focus variant and back, only on a change. An entry the column gains after the styling (Mod Manager's MANAGE
+-- MODS) makes the record partial, so the next tick styles it.
 -- With an owner, under every theme: the scrolling body's bottom padding grows to the footer's height (with the owner's
 -- key-hint bar in it), so no row is drawn under SAVE WORLD PRESET; the body scrolls instead (CW note 4). Re-measured at
 -- most every 500 ms.
@@ -53,7 +68,8 @@ local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
 local S = { applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
-    focusFrames = 0, hintSwaps = 0 } -- story 8
+    focusFrames = 0, hintSwaps = 0, -- story 8
+    menuStyled = 0, menuFills = 0, menuFocus = 0 } -- story 10
 GL._S = S
 local R = {} -- host -> the record of the open (core's state only): { path, theme, frame, fit, saved = { op, ... }, savedKey, refs = { name -> object path }, missing, partial }
 
@@ -159,7 +175,11 @@ local function screenNames(look)
         if row.control then out[row.control] = true end
     end
     -- story 8: the buttons with their labels, the boxes' frames and texts
-    for _, b in ipairs(look.buttons or {}) do out[b[1]] = true if b[2] then out[b[2]] = true end end
+    for _, b in ipairs(look.buttons or {}) do
+        if type(b) == "string" then out[b] = true -- story 10: a menu button (CommonUI) by name
+        else out[b[1]] = true if b[2] then out[b[2]] = true end end
+    end
+    if look.buttons and look.buttons.entriesIn then out[look.buttons.entriesIn] = true end
     for _, bx in ipairs(look.boxes or {}) do out[bx.frame] = true out[bx.text] = true end
     return out
 end
@@ -393,8 +413,8 @@ local function styleControls(r, host, th, look)
     if not (look.buttons or look.boxes) then return end
     local bcdo, tcdo -- core's classes, looked up once a widget of the look is on the screen
     for _, b in ipairs(look.buttons or {}) do
-        local name, labelName = b[1], b[2]
-        local btn = widget(r, name)
+        local name, labelName = type(b) == "table" and b[1] or nil, type(b) == "table" and b[2] or nil -- story 10: strings are menu buttons
+        local btn = name and widget(r, name) or nil
         if btn then bcdo = bcdo or cdoOf("button") end
         if btn and bcdo then
             local arch, path = archetypeOf(host, name)
@@ -480,6 +500,190 @@ local function controlsTick(r, host, th)
 end
 GL._controlsTick = controlsTick
 
+-- ---------------------------------------------------------------- story 10: the menu's CommonUI buttons
+
+-- A class through the asset registry (loaded again when it went; never a missed StaticFindObject's scan), or nil.
+local function classOf(pkg, short)
+    local ok, cls = pcall(function()
+        local helpers = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+        return helpers:GetAsset({ PackageName = FName(pkg), AssetName = FName(short) })
+    end)
+    if ok and C.valid(cls) then return cls end
+    return nil
+end
+GL._classOf = classOf
+local function rgba4(c) return { c.r, c.g, c.b, c.a } end
+-- <Core>_MenuStyle's spec of a style slot from a theme's buttonStyle.standard (pure): normal, hover, pressed, disabled;
+-- selected and selectedHover the hover look, selectedPressed pressed (D4); focus: normal is the hover look too.
+function GL._menuSpec(bs, focus)
+    local function st(s) return { face = rgba4(s.face), outline = rgba4(s.outline), width = s.outlineW } end
+    return { normal = st(focus and bs.hover or bs.normal), hover = st(bs.hover), pressed = st(bs.pressed), disabled = st(bs.disabled),
+        selected = st(bs.hover), selectedHover = st(bs.hover), selectedPressed = st(bs.pressed) }
+end
+-- The label colour of each text state (pure): Normal the standard normal label, Active (hover, selected) hover's, Disabled
+-- disabled's.
+function GL._menuTextColor(bs, state)
+    local s = state == "Active" and bs.hover or state == "Disabled" and bs.disabled or bs.normal
+    return rgba4(s.label)
+end
+local function nativeMenuStyle()
+    local f = rawget(_G, C.NAME .. "_MenuStyle")
+    if type(f) == "function" then return f end
+    C.warnOnce("game look menustyle native", "game look: %s_MenuStyle is missing (main.dll not loaded?); the game's menu buttons keep their look", C.NAME)
+    return nil
+end
+-- Fills one of core's classes (loaded through the asset registry first) from the game class at gamePath; true when done.
+local function fillOne(host, fn, pkg, short, path, gamePath, spec)
+    if not classOf(pkg, short) then
+        C.warnOnce("game look menu class " .. short, "game look %s: %s's class %s could not be loaded (is Content/Paks/LogicMods/%s.pak installed?); the buttons of that slot keep the game's look", host, C.NAME, short, C.NAME)
+        return false
+    end
+    if try(host, "filling " .. short, fn, path, gamePath, spec) then S.menuFills = S.menuFills + 1 return true end
+    return false
+end
+-- Fills slot's classes (its style, its focus variant, its three text styles) from the theme; true when all five are.
+local function fillSlot(host, th, slot)
+    local fn = nativeMenuStyle()
+    if not fn then return false end
+    local bs = th.buttonStyle.standard
+    local okAll = true
+    for _, state in ipairs(C.MENU_TEXT_STATES) do
+        local pkg, short, path = C.menuTextClass(slot, state)
+        local _, _, gpath = C.gameMenuTextClass(slot, state)
+        okAll = fillOne(host, fn, pkg, short, path, gpath, { color = GL._menuTextColor(bs, state) }) and okAll
+    end
+    local _, _, gstyle = C.gameMenuStyleClass(slot)
+    for _, focus in ipairs({ false, true }) do
+        local pkg, short, path = C.menuStyleClass(slot, focus)
+        okAll = fillOne(host, fn, pkg, short, path, gstyle, GL._menuSpec(bs, focus)) and okAll
+    end
+    return okAll
+end
+GL._fillSlot = fillSlot
+-- The short name of a button's current style class, or nil.
+local function styleShort(btn)
+    local ok, n = pcall(function()
+        local st = btn.Style
+        if not C.valid(st) then return nil end
+        return st:GetFName():ToString()
+    end)
+    return ok and type(n) == "string" and n or nil
+end
+GL._styleShort = styleShort
+-- SetStyle(cls) then BP_OnUnhovered (its label pass reads the live state); guarded. True when SetStyle ran.
+local function setStyle(host, what, btn, cls)
+    local ok = try(host, what, function() C.count(); btn:SetStyle(cls) end)
+    if ok then try(host, what .. " (its label)", function() C.count(); btn:BP_OnUnhovered() end) end
+    return ok
+end
+-- The column's live children that are UI_Button_Master_C and not named in the host table (core's entries), as
+-- { name, widget }; and the column's child count.
+local function entriesOf(r, look)
+    local col = look.buttons.entriesIn and widget(r, look.buttons.entriesIn) or nil
+    if not col then return {}, nil end
+    local listed = {}
+    for _, n in ipairs(look.buttons) do listed[n] = true end
+    local out, n = {}, childCountOf(col)
+    for i = 0, n - 1 do
+        local c = childAt(col, i)
+        local nm = c and nameOf(c)
+        if nm and not listed[nm] and classNameOf(c) == C.GAME_BUTTON_SHORT then out[#out + 1] = { nm, c } end
+    end
+    return out, n
+end
+-- Whether the entries column's child count changed since the last styling (one read; false when there is no column).
+local function entriesChanged(r, look)
+    if not (look.buttons and look.buttons.entriesIn and r.entryCount ~= nil) then return false end
+    local col = widget(r, look.buttons.entriesIn)
+    return col ~= nil and childCountOf(col) ~= r.entryCount
+end
+GL._entriesChanged = entriesChanged
+
+-- The look's menu buttons and the column's entries on core's classes, each recorded first (its original class path) and
+-- guarded; r.mbuttons lists what was styled, for the focus tick.
+local function styleMenuButtons(r, host, th, look)
+    if not look.buttons then return end
+    local list = {}
+    for _, n in ipairs(look.buttons) do if type(n) == "string" then list[#list + 1] = { n, widget(r, n) } end end
+    if #list == 0 then return end -- Create World's table buttons are story 8's
+    local entries, count = entriesOf(r, look)
+    r.entryCount = count
+    for _, e in ipairs(entries) do
+        r.refs[e[1]] = r.refs[e[1]] or pathKey(e[2])
+        list[#list + 1] = e
+    end
+    local was = {}
+    for _, c in ipairs(r.mbuttons or {}) do was[c.name] = c end
+    local filled, out = {}, {}
+    for _, e in ipairs(list) do
+        local name, btn = e[1], e[2]
+        if btn then
+            local short = styleShort(btn)
+            local slot, ours = C.menuSlotOf(short)
+            if not slot then
+                C.warnOnce("game look menu style " .. host .. "|" .. tostring(short), "game look %s: '%s' has the style class %s, which %s has no slot for; that button keeps the game's look", host, name, tostring(short), C.NAME)
+            else
+                if filled[slot] == nil then filled[slot] = fillSlot(host, th, slot) end
+                local pkg, cshort = C.menuStyleClass(slot, false)
+                local cls = filled[slot] and classOf(pkg, cshort) or nil
+                if cls then
+                    -- the class it has now (the game's), or for a button already on core's (an entry copied from a styled
+                    -- OPTIONS) the game class its slot mirrors
+                    local _, _, orig = C.gameMenuStyleClass(slot)
+                    if not ours then
+                        local okP, p = pcall(function() return pathKey(btn.Style) end)
+                        if okP and type(p) == "string" then orig = p end
+                    end
+                    local new = GL._record(r, { key = name .. "#mstyle", kind = "mstyle", name = name, orig = orig })
+                    local ok = true
+                    if short ~= cshort then ok = setStyle(host, "styling " .. name, btn, cls)
+                    elseif new then -- already on core's class (copied): only its label for the live state
+                        try(host, "styling " .. name .. " (its label)", function() C.count(); btn:BP_OnUnhovered() end)
+                    end
+                    if ok then
+                        S.menuStyled = S.menuStyled + 1
+                        out[#out + 1] = { name = name, slot = slot, focused = (was[name] and was[name].focused and short == cshort) or false }
+                    end
+                end
+            end
+        end
+    end
+    r.mbuttons = out
+end
+GL._styleMenuButtons = styleMenuButtons
+
+-- The focus tick's part (game mode): a styled menu button holding key or pad focus on its slot's focus variant, back
+-- when it leaves; one HasFocusedDescendants read per button, a SetStyle only on a change.
+local function menuFocusTick(r, host, th)
+    local list = r.mbuttons
+    if not list or #list == 0 then return end
+    for _, c in ipairs(list) do
+        local b = widget(r, c.name)
+        if b then
+            local okF, f = pcall(function() return b:HasFocusedDescendants() end)
+            f = okF and f == true
+            if f ~= c.focused then
+                -- the focus variant filled again first: nothing else keeps it loaded, and a class loaded again has
+                -- CoreGen's bare defaults
+                local okFill = true
+                if f then
+                    local fn = nativeMenuStyle()
+                    local pkg, short, path = C.menuStyleClass(c.slot, true)
+                    local _, _, gstyle = C.gameMenuStyleClass(c.slot)
+                    okFill = fn ~= nil and fillOne(host, fn, pkg, short, path, gstyle, GL._menuSpec(th.buttonStyle.standard, true))
+                end
+                local pkg, short = C.menuStyleClass(c.slot, f)
+                local cls = okFill and classOf(pkg, short) or nil
+                if cls and setStyle(host, "the focus of " .. c.name, b, cls) then
+                    c.focused = f
+                    if f then S.menuFocus = S.menuFocus + 1 end
+                end
+            end
+        end
+    end
+end
+GL._menuFocusTick = menuFocusTick
+
 -- ---------------------------------------------------------------- apply / restore
 
 local function applyFrame(r, host, s, th)
@@ -552,6 +756,7 @@ local function applyFrame(r, host, s, th)
         end
     end
     styleControls(r, host, th, look)
+    styleMenuButtons(r, host, th, look) -- story 10
 end
 
 -- The scrolling body's bottom padding fitted to the footer (any theme). Re-checked on every sync (the key-hint bar joins
@@ -603,6 +808,13 @@ local function restoreOp(r, host, op)
             C.count(); w.Slot:SetPadding(op.pad)
         elseif op.kind == "pos" then
             C.count(); w.Slot:SetPosition(op.pos)
+        elseif op.kind == "mstyle" then
+            -- story 10: the button's original style class back, then its label for the live state
+            local pkg, short = op.orig:match("^(.-)%.([^%.]+)$")
+            local cls = pkg and classOf(pkg, short) or nil
+            if not cls then error("its style class " .. op.orig .. " could not be loaded; it keeps " .. C.NAME .. "'s", 0) end
+            C.count(); w:SetStyle(cls)
+            C.count(); w:BP_OnUnhovered()
         elseif op.kind == "bstyle" or op.kind == "tstyle" then
             -- story 8: the style back from the widget's archetype (the screen class's untouched template)
             local from = op.archetype and C.found(op.archetype) or nil
@@ -631,6 +843,7 @@ function GL.restore(host, s)
         for i = #r.saved, 1, -1 do restoreOp(r, host, r.saved[i]); n = n + 1 end
         if r.band then r.band = nil end
         r.controls = nil
+        r.mbuttons = nil
     end
     freeRefs(r)
     R[host] = nil
@@ -654,6 +867,9 @@ function GL.sync(host, s, name, noFit)
     if r and r.theme ~= nil and (r.theme ~= name or r.fit ~= withFit) then GL.restore(host, s) r = nil end
     if not r then r = GL._newRecord(path, host) R[host] = r end
     ensureFound(r, host, s)
+    -- story 10: an entry the column gained since the styling (Mod Manager inserts MANAGE MODS a tick or two after the
+    -- open) makes the record partial: this tick styles it
+    if th.gameScreen.frame and r.theme == name and not r.partial and entriesChanged(r, look) then r.partial = true end
     if th.gameScreen.frame and (r.theme ~= name or r.partial) then
         r.partial = false
         local ok, err = pcall(applyFrame, r, host, s, th)
@@ -751,6 +967,8 @@ function GL.focusTick(host, s, rowLook)
     local look = C.lookOf(host)
     local okC, errC = pcall(controlsTick, r, host, th) -- story 8: the buttons' and boxes' focused state, the hint swap
     if not okC then C.warnOnce("game look controls " .. host, "game look %s: the buttons' focus look failed: %s", host, firstLine(errC)) end
+    local okM, errM = pcall(menuFocusTick, r, host, th) -- story 10: the menu buttons' focus variant
+    if not okM then C.warnOnce("game look menu focus " .. host, "game look %s: the menu buttons' focus look failed: %s", host, firstLine(errM)) end
     if not (look and look.body) then return end -- story 7: a screen without rows has no focus look
     local body = widget(r, look.body)
     if not body then return end
@@ -929,10 +1147,23 @@ function GL.auditTexts(host, s, drawn)
             if v and drawn(v) then out[#out + 1] = { w = v, id = row.control .. "." .. pk.value, role = "value", row = row.row, scaled = true } end
         end
     end
-    -- story 8: the buttons' labels in the button role
+    -- story 8: the buttons' labels in the button role; story 10: a menu button's label is its ButtonText (the game's font
+    -- and size: only its colour changes), the column's entries' too
+    local menuNames = {}
     for _, b in ipairs(look.buttons or {}) do
-        local lb = b[2] and widget(r, b[2]) or nil
-        if lb and drawn(lb) then out[#out + 1] = { w = lb, id = b[2], role = "button" } end
+        if type(b) == "string" then menuNames[#menuNames + 1] = b
+        else
+            local lb = b[2] and widget(r, b[2]) or nil
+            if lb and drawn(lb) then out[#out + 1] = { w = lb, id = b[2], role = "button" } end
+        end
+    end
+    if #menuNames > 0 then
+        for _, e in ipairs((entriesOf(r, look))) do menuNames[#menuNames + 1] = e[1] r.refs[e[1]] = r.refs[e[1]] or pathKey(e[2]) end
+        for _, n in ipairs(menuNames) do
+            local btn = widget(r, n)
+            local okL, lb = pcall(function() return btn and btn.ButtonText end)
+            if okL and C.valid(lb) and drawn(lb) then out[#out + 1] = { w = lb, id = n .. ".ButtonText", role = "button" } end
+        end
     end
     return out, titles, widget(r, look.panel)
 end

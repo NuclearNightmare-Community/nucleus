@@ -28,6 +28,9 @@ local FONTS = {} -- asset name -> fake font
 local helpers = { ok = true, GetAsset = function(_, spec)
     local n = spec.AssetName
     FONTS[n] = FONTS[n] or { ok = true, name = n, GetFName = function(self) return { ToString = function() return self.name end } end }
+    -- story 10: a class has a full name (look.lua records a class by its path)
+    FONTS[n].pkg = FONTS[n].pkg or spec.PackageName
+    FONTS[n].GetFullName = function(self) return "BlueprintGeneratedClass " .. self.pkg .. "." .. self.name end
     -- story 8: a class's default object (core's widget classes), by its path in OBJ
     FONTS[n].GetCDO = function() return StaticFindObject(spec.PackageName .. ".Default__" .. n) end
     return FONTS[n]
@@ -56,6 +59,13 @@ C.bound, C.mod, C.modTag = true, "Test", "Test"
 local warns = {}
 C.log = { warn = function(f, ...) warns[#warns + 1] = string.format(f, ...) end, info = function() end, debug = function() end }
 C.ref = function(o) return o end
+-- UI design system story 10: core's native <Core>_MenuStyle (fake): each call recorded; failNext makes the next one raise
+local MS = { calls = {}, failNext = nil }
+_G[C.NAME .. "_MenuStyle"] = function(target, source, spec)
+    if MS.failNext then local e = MS.failNext MS.failNext = nil error(e) end
+    MS.calls[#MS.calls + 1] = { target = target, source = source, spec = spec }
+    return true
+end
 C.deref = function(r) if type(r) == "table" and r.ok then return r end return nil end
 C.free = function() end
 
@@ -280,6 +290,26 @@ local function BTN(name)
     b.HasKeyboardFocus = function() return false end
     return b
 end
+-- UI design system story 10: the game's CommonUI menu button (UI_Button_Master_C) on a style class (a class object the
+-- asset registry fake hands out too, so the game's and core's classes are one object each)
+local function styleClass(pkg, short)
+    return StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers"):GetAsset({ PackageName = pkg, AssetName = short })
+end
+local GAME_STYLE_OF = { UI_Button_Master = "Primary", UI_Button_Master_1 = "Primary", UI_Button_Master_104 = "Tab", UI_Button_Master_7 = "Tab" }
+local function GBTN(name, slot)
+    local b = W(name, "UI_Button_Master_C")
+    local pkg, short = C.gameMenuStyleClass(slot or GAME_STYLE_OF[name] or "Secondary")
+    b.Style, b.sets, b.unhov, b.focus, b.bad = styleClass(pkg, short), 0, 0, false, 0
+    b.SetStyle = function(self, cls) if cls ~= self.Style then self.Style = cls self.sets = self.sets + 1 end self.lastSet = cls end
+    b.BP_OnUnhovered = function(self) self.unhov = self.unhov + 1 self.unhovAfter = self.Style end
+    b.HasFocusedDescendants = function(self) return self.focus end
+    -- the BFL_UI colour events: never called (they set colours the style class should own)
+    b.OnUnhovered = function(self) self.bad = self.bad + 1 end
+    b["On Hovered"] = function(self) self.bad = self.bad + 1 end
+    b.ButtonText = TB(name .. "_Label", "SemiBold", 22, 0.82)
+    return b
+end
+local function styleOf(b) return b.Style and b.Style.name end
 local function screen(path)
     local value = TB("TextBlock_55", "Medium", 22, 0.82)
     local sb = W("ScaleBox_0", "ScaleBox", { W("HorizontalBox_0", "HorizontalBox", { BTN("Button_60"), value, BTN("Button") }) })
@@ -608,10 +638,14 @@ do
     local function menuScreen(path)
         local divider = IMG("NN_MenuDivider", 0.3)
         divider.res, divider.origRes, divider.Brush.ResourceObject = nil, nil, nil
-        local btn = BTN("UI_Button_Master")
+        -- story 10: the eleven game buttons (the column holds START GAME, JOIN GAME, CUSTOMIZE, OPTIONS, QUIT)
+        local col = W("VerticalBox_104", "VerticalBox", { GBTN("UI_Button_Master"), GBTN("UI_Button_Master_1"), GBTN("UI_Button_Master_6"),
+            GBTN("UI_Button_Master_2"), GBTN("UI_Button_Master_3") })
+        local more = W("CanvasPanel_5", "CanvasPanel", { GBTN("UI_Button_Master_4"), GBTN("UI_Button_Master_5"), GBTN("UI_Button_Master_8"),
+            GBTN("UI_Button_Master_89"), W("HorizontalBox_7", "HorizontalBox", { GBTN("UI_Button_Master_104"), GBTN("UI_Button_Master_7") }) })
         local page = W("CanvasPanel_17", "CanvasPanel", { TB("NN_PolarStatus", "SemiBold", 18, 0.5), TB("NN_MenuContext", "SemiBold", 18, 0.5),
             TB("NN_MainFooter", "SemiBold", 16, 0.4), TB("NN_ModeHeader", "SemiBold", 16, 0.9), TB("NN_ModeSubline", "SemiBold", 16, 0.6),
-            IMG("NN_FieldNavigationBacking", 0.9), divider, btn })
+            IMG("NN_FieldNavigationBacking", 0.9), divider, col, more })
         local root = W("WidgetSwitcher_1", "WidgetSwitcher", { page })
         local s = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "MainMenu_C " .. path end }
         local by = {}
@@ -632,7 +666,7 @@ do
         "story 7 menu: the backing flat in the panel colour, no brush resource")
     ok(math.abs(wm.NN_MenuDivider.ColorAndOpacity.R - NT7.gameScreen.rule.r) < 1e-6 and math.abs(wm.NN_MenuDivider.ColorAndOpacity.A - NT7.gameScreen.rule.a) < 1e-6,
         "story 7 menu: the divider in the divider colour")
-    ok(wm.UI_Button_Master.BackgroundColor.R == 1, "story 7 menu: the game's button untouched")
+    ok(styleOf(wm.UI_Button_Master) == "BP_" .. C.NAME .. "MenuStyle_Primary_C", "story 7 menu (story 10): the game's button on core's style class")
     ok(wm.NN_PolarStatus.Slot.Position.Y == 42, "story 7 menu: no title move")
     ok(#warns == 0, "story 7 menu: no WARN", table.concat(warns, " | "))
     local nm = #rm.saved
@@ -982,6 +1016,221 @@ do
     ok(roles8.TextBlock_32 == "button" and roles8.TextBlock_12 == "button" and roles8.TextBlock_34 == "value", "story 8 audit: the buttons' labels (button) and the preset name (value)")
     GL.restore(HOST, s14)
     GL._reset()
+end
+
+-- ---------------------------------------------------------------- UI design system story 10: the menu's own buttons
+-- The title menu's eleven UI_Button_Master_C and core's entries in VerticalBox_104 on core's CommonUI style classes under a
+-- frame theme (nucleus): the slots filled through <Core>_MenuStyle from the theme's buttonStyle.standard, SetStyle then
+-- BP_OnUnhovered, each recorded as its original class; the focus variant on a change of key focus; an entry added after
+-- the styling; Auto and nightmare changing nothing; the restore (a theme change, stopCore); a missing name and an unknown
+-- style class one WARN each. No hook is registered and the BFL_UI colour events are never called.
+do
+    local NT, MENU = TH.themes.nucleus, "menu"
+    local BS = NT.buttonStyle.standard
+    local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
+    local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
+    local function sameRgba(t, c) return type(t) == "table" and near(t[1], c.r) and near(t[2], c.g) and near(t[3], c.b) and near(t[4], c.a) end
+    local function ours(slot, focus) local _, short = C.menuStyleClass(slot, focus) return short end
+    local NAMES = C.MENU_LOOK.buttons
+    -- the host table
+    ok(#NAMES == 11 and NAMES.entriesIn == "VerticalBox_104", "story 10 host table: eleven buttons and the entries column")
+    local sn = GL._screenNames(C.MENU_LOOK)
+    local all = sn.VerticalBox_104 == true
+    for _, n in ipairs(NAMES) do all = all and sn[n] == true end
+    ok(all, "story 10 screenNames: the buttons and the column are looked for")
+    ok(C.MENU_STYLE_SLOTS.BP_NNRemasterMenuPrimary_C == "Primary" and C.MENU_STYLE_SLOTS.BP_NNRemasterMenuSecondary_C == "Secondary"
+        and C.MENU_STYLE_SLOTS.BP_NNRemasterMenuTab_C == "Tab", "story 10 slots: the game's three style classes")
+    ok(C.menuSlotOf(ours("Tab", true)) == "Tab" and select(2, C.menuSlotOf(ours("Tab", true))) == true and select(3, C.menuSlotOf(ours("Tab", true))) == true
+        and C.menuSlotOf("BP_SomethingElse_C") == nil and C.menuSlotOf(nil) == nil, "story 10 slots: core's own classes map back to their slot")
+    local _, _, p1 = C.menuStyleClass("Secondary", false)
+    ok(p1 == "/Game/Mods/" .. C.NAME .. "/UI/MenuButton/BP_" .. C.NAME .. "MenuStyle_Secondary.BP_" .. C.NAME .. "MenuStyle_Secondary_C",
+        "story 10 paths: core's class path (the native's allowlist form)", p1)
+
+    -- a fake title menu: the story 7 texts and the eleven buttons, the column holding OPTIONS, QUIT and one entry
+    local function menu10(path, opts)
+        opts = opts or {}
+        local function G(n, slot) return GBTN(n, slot) end
+        local entry = G("UI_Button_Master_C_2147482001", "Secondary") -- core's entry (MANAGE MODS), unnamed in the table
+        local colKids = { G("UI_Button_Master"), G("UI_Button_Master_1"), G("UI_Button_Master_6"), G("UI_Button_Master_2"), entry, G("UI_Button_Master_3") }
+        local col = W("VerticalBox_104", "VerticalBox", colKids)
+        local tabs = W("HorizontalBox_7", "HorizontalBox", { G("UI_Button_Master_104"), G("UI_Button_Master_7") })
+        local more = W("CanvasPanel_5", "CanvasPanel", { G("UI_Button_Master_4"), G("UI_Button_Master_5"), G("UI_Button_Master_8"), G("UI_Button_Master_89"), tabs })
+        local page = W("CanvasPanel_17", "CanvasPanel", { TB("NN_PolarStatus", "SemiBold", 18, 0.5), TB("NN_MenuContext", "SemiBold", 18, 0.5),
+            TB("NN_MainFooter", "SemiBold", 16, 0.4), TB("NN_ModeHeader", "SemiBold", 16, 0.9), TB("NN_ModeSubline", "SemiBold", 16, 0.6),
+            IMG("NN_FieldNavigationBacking", 0.9), IMG("NN_MenuDivider", 0.3), col, more })
+        local root = W("WidgetSwitcher_1", "WidgetSwitcher", { page })
+        local sc = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "MainMenu_C " .. path end }
+        local by = {}
+        local function index(w) by[w.name] = w for _, c in ipairs(w.kids) do index(c) end end
+        index(root)
+        by.Entry, by.Column = entry, col
+        return sc, by
+    end
+    local hooks = 0
+    local prevHook = RegisterHook
+    RegisterHook = function(...) hooks = hooks + 1 return prevHook(...) end
+
+    -- row 1: forced nucleus
+    GL._reset()
+    MS.calls = {}
+    local s1, w1 = menu10("/Engine/Transient.MainMenu_C_100")
+    warns = {}
+    local r1 = GL.sync(MENU, s1, "nucleus", true)
+    local allOn, unhovAfter = true, true
+    for _, n in ipairs(NAMES) do
+        local want = ours(GAME_STYLE_OF[n] or "Secondary", false)
+        allOn = allOn and styleOf(w1[n]) == want
+        unhovAfter = unhovAfter and w1[n].unhov >= 1 and w1[n].unhovAfter == w1[n].Style
+    end
+    ok(allOn, "story 10 nucleus: every listed button on its slot's class (Primary: START/JOIN, Tab: ONLINE/LAN, Secondary: the rest)")
+    ok(unhovAfter, "story 10 nucleus: BP_OnUnhovered after each SetStyle (the label for the live state)")
+    ok(styleOf(w1.Entry) == ours("Secondary", false), "story 10 nucleus: core's entry in the column styled too (mods name nothing)")
+    local recs = {}
+    for _, op in ipairs(r1.saved) do if op.kind == "mstyle" then recs[op.name] = op end end
+    local _, _, gPrim = C.gameMenuStyleClass("Primary")
+    local _, _, gSec = C.gameMenuStyleClass("Secondary")
+    local _, _, gTab = C.gameMenuStyleClass("Tab")
+    ok(recs.UI_Button_Master and recs.UI_Button_Master.orig == gPrim and recs.UI_Button_Master_2.orig == gSec and recs.UI_Button_Master_104.orig == gTab
+        and recs.UI_Button_Master_C_2147482001 and recs.UI_Button_Master_C_2147482001.orig == gSec,
+        "story 10 records: each button's original class path before the first SetStyle", recs.UI_Button_Master and recs.UI_Button_Master.orig)
+    -- the fills: 15 classes, each from the game's class it mirrors, the spec from the tokens
+    local byTarget = {}
+    for _, c in ipairs(MS.calls) do byTarget[c.target] = c end
+    local n15 = 0
+    for _, slot in ipairs(C.MENU_STYLE_SLOT_NAMES) do
+        for _, f in ipairs({ false, true }) do local _, _, t = C.menuStyleClass(slot, f) if byTarget[t] then n15 = n15 + 1 end end
+        for _, st in ipairs(C.MENU_TEXT_STATES) do local _, _, t = C.menuTextClass(slot, st) if byTarget[t] then n15 = n15 + 1 end end
+    end
+    ok(n15 == 15, "story 10 fill: all 15 of core's classes filled at the styled open", n15)
+    local _, _, tSec = C.menuStyleClass("Secondary", false)
+    local _, _, tSecF = C.menuStyleClass("Secondary", true)
+    local cs, cf = byTarget[tSec], byTarget[tSecF]
+    ok(cs and cs.source == gSec and sameRgba(cs.spec.normal.face, BS.normal.face) and sameRgba(cs.spec.normal.outline, BS.normal.outline)
+        and cs.spec.normal.width == BS.normal.outlineW, "story 10 fill: Secondary from the game's class, normal = surface in the divider frame (1)")
+    ok(cs and sameRgba(cs.spec.hover.face, BS.hover.face) and sameRgba(cs.spec.hover.outline, BS.hover.outline) and cs.spec.hover.width == 2
+        and sameRgba(cs.spec.pressed.face, BS.pressed.face) and sameRgba(cs.spec.disabled.face, BS.disabled.face) and sameRgba(cs.spec.disabled.outline, BS.disabled.outline),
+        "story 10 fill: hover plate + the accent 2, pressed sunken, disabled sunken + separator")
+    ok(cs and sameRgba(cs.spec.selected.face, BS.hover.face) and sameRgba(cs.spec.selectedHover.outline, BS.hover.outline)
+        and sameRgba(cs.spec.selectedPressed.face, BS.pressed.face), "story 10 fill: selected (the ONLINE / LAN tab) the hover look (D4)")
+    ok(cf and sameRgba(cf.spec.normal.face, BS.hover.face) and sameRgba(cf.spec.normal.outline, BS.hover.outline) and cf.spec.normal.width == 2,
+        "story 10 fill: the focus variant's normal is the hover look")
+    local _, _, tN = C.menuTextClass("Primary", "Normal")
+    local _, _, tA = C.menuTextClass("Primary", "Active")
+    local _, _, tD = C.menuTextClass("Tab", "Disabled")
+    local _, _, gTN = C.gameMenuTextClass("Primary", "Normal")
+    ok(byTarget[tN] and byTarget[tN].source == gTN and sameRgba(byTarget[tN].spec.color, BS.normal.label) and sameRgba(byTarget[tA].spec.color, BS.hover.label)
+        and sameRgba(byTarget[tD].spec.color, BS.disabled.label), "story 10 fill: the labels (normal, active #ffffff, disabled) from the game's text styles")
+    local bad = 0
+    for _, w in pairs(w1) do if type(w) == "table" and w.bad then bad = bad + w.bad end end
+    ok(bad == 0 and hooks == 0, "story 10: no OnUnhovered / On Hovered call and no hook registered (clicks, focus order and sounds untouched)", bad .. " " .. hooks)
+    ok(count("game look") == 0, "story 10 nucleus: no game look WARN", table.concat(warns, " | "))
+    local list = GL.auditTexts(MENU, s1, function() return true end)
+    local labels = 0
+    for _, t in ipairs(list or {}) do if t.role == "button" then labels = labels + 1 end end
+    ok(labels == 12, "story 10 audit: the 11 buttons' and the entry's labels in the button role", labels)
+
+    -- row 2: key focus on OPTIONS -> its focus variant within a tick, back when it leaves; no SetStyle without a change
+    MS.calls = {}
+    w1.UI_Button_Master_2.focus = true
+    GL.focusTick(MENU, s1)
+    ok(styleOf(w1.UI_Button_Master_2) == ours("Secondary", true) and w1.UI_Button_Master_2.unhovAfter == w1.UI_Button_Master_2.Style,
+        "story 10 focus: key focus on OPTIONS -> the focus variant (hover look), its label again")
+    ok(#MS.calls == 1 and MS.calls[1].target == tSecF, "story 10 focus: the focus variant filled again before it is set (it may have been collected)", #MS.calls)
+    local sets = w1.UI_Button_Master_2.sets
+    GL.focusTick(MENU, s1)
+    ok(w1.UI_Button_Master_2.sets == sets and #MS.calls == 1, "story 10 focus: nothing set while nothing changes")
+    w1.UI_Button_Master_2.focus = false
+    GL.focusTick(MENU, s1)
+    ok(styleOf(w1.UI_Button_Master_2) == ours("Secondary", false), "story 10 focus: focus leaves, the normal class back")
+    ok(styleOf(w1.UI_Button_Master_3) == ours("Secondary", false), "story 10 focus: QUIT (never focused) untouched by the swap")
+
+    -- row 3: an entry added after the styling, its style copied from the styled OPTIONS: styled at the next sync, its
+    -- original the game class OPTIONS's slot mirrors
+    local late = GBTN("UI_Button_Master_C_2147482002", "Secondary")
+    late.Style = w1.UI_Button_Master_2.Style -- entry.lua copies OPTIONS's Style (core's class now)
+    table.insert(w1.Column.kids, 5, late)
+    ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == true, "story 10 entry: the column's growth is seen")
+    GL.sync(MENU, s1, "nucleus", true)
+    local lrec
+    for _, op in ipairs(GL._R[MENU].saved) do if op.name == late.name then lrec = op end end
+    ok(lrec and lrec.orig == gSec and styleOf(late) == ours("Secondary", false) and late.unhov >= 1,
+        "story 10 entry: MANAGE MODS styled on the next tick, its recorded original OPTIONS's game class", lrec and lrec.orig)
+    ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false, "story 10 entry: the column count taken again")
+
+    -- row 4: nightmare on the same open restores (a theme change), and on a new open changes nothing; Auto wants nothing
+    GL.sync(MENU, s1, "nightmare", true)
+    local back = true
+    for _, n in ipairs(NAMES) do back = back and C.MENU_STYLE_SLOTS[styleOf(w1[n])] ~= nil and w1[n].unhovAfter == w1[n].Style end
+    ok(back and styleOf(w1.Entry) == "BP_NNRemasterMenuSecondary_C" and styleOf(late) == "BP_NNRemasterMenuSecondary_C",
+        "story 10 nightmare: a previously styled menu gets its game classes back (BP_OnUnhovered after each)")
+    GL._reset()
+    local s2, w2 = menu10("/Engine/Transient.MainMenu_C_101")
+    MS.calls = {}
+    GL.sync(MENU, s2, "nightmare", true)
+    local sets2 = 0
+    for _, n in ipairs(NAMES) do sets2 = sets2 + w2[n].sets end
+    ok(sets2 == 0 and #MS.calls == 0, "story 10 nightmare: no button's Style changes, nothing filled")
+    ok(GL._wanted(nil, nil) == nil, "story 10 Auto: nothing wanted on the menu (no owner)")
+
+    -- row 5: core unloads with the menu styled: stopCore puts every live button back, then BP_OnUnhovered
+    GL._reset()
+    local prevScreens = GL._core.screens
+    GL._core.stopped = false
+    local s3, w3 = menu10("/Engine/Transient.MainMenu_C_102")
+    s3.IsInViewport = function() return true end
+    local P3 = C.pathOf(s3)
+    GL._core.screens = { menu = { paths = { P3 }, refs = { [P3] = s3 }, path = nil, forced = nil } }
+    C.hostThemes = {} C.ownTheme = {}
+    setting("nucleus")
+    shared[C.hostThemeKey("menu")] = nil
+    GL._coreTick()
+    ok(styleOf(w3.UI_Button_Master_6) == ours("Secondary", false) and styleOf(w3.UI_Button_Master_7) == ours("Tab", false), "story 10 core tick: forced nucleus styles the menu")
+    -- a widget gone (destroyed) is neither set nor restored
+    w3.UI_Button_Master_89.dead = true
+    local s89 = w3.UI_Button_Master_89.sets
+    CancelDelayedAction = function() end
+    local n = GL.stopCore()
+    local restored = true
+    for _, nm in ipairs(NAMES) do
+        if nm ~= "UI_Button_Master_89" then restored = restored and C.MENU_STYLE_SLOTS[styleOf(w3[nm])] ~= nil and w3[nm].unhovAfter == w3[nm].Style end
+    end
+    ok(n > 0 and restored and C.MENU_STYLE_SLOTS[styleOf(w3.Entry)] ~= nil, "story 10 stopCore: every live button back on its game class, then BP_OnUnhovered", n)
+    ok(w3.UI_Button_Master_89.sets == s89, "story 10 stopCore: a destroyed button is not touched")
+    GL._core.stopped = false
+    GL._core.screens = prevScreens
+    setting("auto")
+    C.hostThemes = {}
+
+    -- row 7: a missing name, the column missing, an unknown style class: one WARN each, the rest styled
+    GL._reset()
+    local s4, w4 = menu10("/Engine/Transient.MainMenu_C_103")
+    w4.UI_Button_Master_8.name = "UI_Button_Master_8_Renamed"
+    w4.UI_Button_Master_5.Style = styleClass("/Game/Hyper/UI/CommonUI/Style/Button_Style/BP_ButtonStyle-Home", "BP_ButtonStyle-Home_C")
+    C.forgetWarning("game look missing " .. MENU .. "|UI_Button_Master_8")
+    C.forgetWarning("game look menu style " .. MENU .. "|BP_ButtonStyle-Home_C")
+    warns = {}
+    GL.sync(MENU, s4, "nucleus", true)
+    GL.sync(MENU, s4, "nucleus", true)
+    ok(count("'UI_Button_Master_8' is not on the open screen") == 1 and count("BP_ButtonStyle-Home_C, which " .. C.NAME .. " has no slot for") == 1 and #warns == 2,
+        "story 10 game patch: a missing name and an unknown style class, one WARN each", table.concat(warns, " | "))
+    ok(styleOf(w4.UI_Button_Master_5) == "BP_ButtonStyle-Home_C" and w4.UI_Button_Master_5.sets == 0 and styleOf(w4.UI_Button_Master_2) == ours("Secondary", false),
+        "story 10 game patch: the unknown one unstyled, the rest styled")
+    GL.restore(MENU, s4)
+    -- the native refusing (or missing): those slots unstyled with one WARN, nothing recorded for them
+    GL._reset()
+    local s5, w5 = menu10("/Engine/Transient.MainMenu_C_104")
+    local prevNative = _G[C.NAME .. "_MenuStyle"]
+    _G[C.NAME .. "_MenuStyle"] = nil
+    C.forgetWarning("game look menustyle native")
+    warns = {}
+    local r5 = GL.sync(MENU, s5, "nucleus", true)
+    local m5 = 0
+    for _, op in ipairs(r5.saved) do if op.kind == "mstyle" then m5 = m5 + 1 end end
+    ok(count("_MenuStyle is missing") == 1 and m5 == 0 and styleOf(w5.UI_Button_Master_2) == "BP_NNRemasterMenuSecondary_C",
+        "story 10 no native: one WARN, the buttons keep the game's look, nothing recorded", table.concat(warns, " | "))
+    _G[C.NAME .. "_MenuStyle"] = prevNative
+    GL._reset()
+    RegisterHook = prevHook
 end
 
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))

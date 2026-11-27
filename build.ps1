@@ -36,7 +36,8 @@
                WBP_<name>Slider since Mod Manager story 4, WBP_<name>Textbox since Mod Manager v2 story 4, WBP_<name>Tab
                since core story 55, WBP_<name>Notice and the icons info, error and dot since core story 59;
                WBP_<name>Dropdown, Option, FilterLine, Badge, Progress, Spinner and Tooltip and the art chevron, tick,
-               glyph-r and glyph-rs since UI design system story 9).
+               glyph-r and glyph-rs since UI design system story 9; the 15 CommonUI style classes under UI/MenuButton/ since
+               UI design system story 10).
                Glyphs (core story 55): CoreGen imports art/glyphs/*.png (-GlyphDir; Kenney's Input Prompts 1.5A subset, CC0,
                art/glyphs/README.md) as /Game/Mods/<name>/Glyphs/T_<file>; the pak must hold every glyph ($glyphAssets).
                Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 20; no staged file may name a
@@ -391,6 +392,12 @@ Step 'blueprint' {
     # Core story 22: the replicated host state <name>Net; core story 23: the per-player <name>Presence (a missing class
     # must fail the build).
     $missing += @("$($name)Net", "$($name)Presence" | Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/$_.uasset" })
+    # UI design system story 10: core's 15 CommonUI style classes for the game's menu buttons (UI/MenuButton/).
+    $menuStyles = foreach ($f in 'Primary', 'Secondary', 'Tab') {
+        "BP_$($name)MenuStyle_$f"; "BP_$($name)MenuStyle_$($f)_Focus"
+        foreach ($s in 'Normal', 'Active', 'Disabled') { "BP_$($name)MenuText_$($f)_$s" }
+    }
+    $missing += @($menuStyles | Where-Object { $list -notcontains "NuclearNightmare/Content/Mods/$name/UI/MenuButton/$_.uasset" } | ForEach-Object { "UI/MenuButton/$_" })
     if ($missing) { Remove-Item $pak; throw "Refusing: $name.pak lacks $($missing -join ', ')" }
     Write-Host "   $name.pak:"; $list | ForEach-Object { Write-Host "     $_" }
 }

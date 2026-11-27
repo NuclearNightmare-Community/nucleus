@@ -684,6 +684,7 @@ local function offThreadCases(phase)
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.EV.offThread(P) -- core story 57: the evac native
                 SETS.PG.offThread(P) -- core story 58: the pad glyph natives
+                SETS.MS.offThread(P) -- UI design system story 10: the menu style writer
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
                 SETS.TH.offThread(P) -- UI design system story 1: core.ui.theme
                 SETS.PN.offThread(P) -- UI design system story 3: core.ui.debug.audit
@@ -2087,6 +2088,7 @@ local function badInputCases(phase)
     SETS.PC.cases(phase) -- core story 55
     SETS.EV.cases(phase) -- core story 57
     SETS.PG.cases(phase) -- core story 58
+    SETS.MS.cases(phase) -- UI design system story 10
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
@@ -6321,6 +6323,9 @@ SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step,
 SETS.EV = dofile(scriptDir .. "\\evac.lua")({ case = case, E = E, step = step, CORE = CORE })
 -- Core story 58: the pad glyph natives (padglyph.lua): the pg-* bad-input cases and their off-thread trio.
 SETS.PG = dofile(scriptDir .. "\\padglyph.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- UI design system story 10: the core-internal menu style writer (menustyle.lua): the menustyle-* bad-input cases and their
+-- off-thread pair.
+SETS.MS = dofile(scriptDir .. "\\menustyle.lua")({ case = case, E = E, step = step, CORE = CORE })
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
