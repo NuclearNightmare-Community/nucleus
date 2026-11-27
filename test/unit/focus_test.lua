@@ -4165,6 +4165,14 @@ do
     RS.setMarker(rows[1], false)
     ok(TABS.reset(bar) == true and C.els["#reset:body"].text == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "59 tab reset: reset() opens it; one value", C.els["#reset:body"].text)
     SC.close(C.windows["#reset"].handle)
+    -- a confirm whose widget is gone (still open): the next one's spec survives the old record's onCancel
+    RS.setMarker(rows[1], true)
+    local goneW = openC()
+    kill(goneW)
+    local nRes = #resets
+    ok(TABS.reset(bar) == true and SC._RC.spec ~= nil, "UI design system story 9: a reset confirm over a record whose widget is gone keeps its spec")
+    T.fire("Nucleus_OnClicked", T.tagged("#reset:ok"))
+    ok(#resets == nRes + 1, "UI design system story 9: and RESET TAB on it still runs onReset", #resets - nRes)
     -- the watchers never see core's own window
     local seen = {}
     local wt59 = SC.watch(function(_, info) seen[#seen + 1] = info.id end)

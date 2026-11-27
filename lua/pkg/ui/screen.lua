@@ -1630,6 +1630,7 @@ function SC._confirm(spec)
     local rec = recFor(RC.id)
     rec.internal = true
     local title, body = SC._confirmTexts(spec.label, spec.n)
+    SC._closeStale(rec) -- a record whose widget is gone closes first: its old onCancel clears RC.spec, so it mustn't clear this one's
     RC.spec = spec
     local opening = not (rec.open and widgetOf(rec))
     local over, returnTo = nil, nil
