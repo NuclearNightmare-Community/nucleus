@@ -5117,7 +5117,57 @@ do
         "story 8 nucleus text box, disabled: the separator frame, the disabled text colour, no fade")
     TBm.setEnabled(C.els.S8x.handle, true)
     ok(n(wx.frame[5], TS.frame.outline.r) and n(wx.boxText[1], TS.hintInk.r), "story 8 nucleus text box, enabled again: the normal frame, hintInk")
+    -- (a) a flat button selected: story 15's selected face, its label out of the foreground rule, in the accent's ink
+    B.setSelected(C.els.S8s.handle, true)
+    local ink = NU.color.accentInk
+    ok(ws.labelFg == false and C.els.S8s.flatOn == nil and C.els.S8s.fgOn == nil and ws.content and n(ws.content[1], ink.r) and n(ws.content[2], ink.g),
+        "story 8 (a) a flat button selected: off the foreground rule (SetLabelForeground(false)), not flat, its content in the accent's ink")
+    B.setSelected(C.els.S8s.handle, false)
+    ok(C.els.S8s.flatOn == true and ws.labelFg == true, "story 8 (a) unselected: drawn flat again, its label in the foreground rule")
+    -- (b) a framed text box re-styled to nightmare (its own style.theme): its EditableText style from the generated
+    -- template (CopyBoxStyle from WidgetTree.Box), no longer framed
+    local tmpl = obj({}, "/Game/Mods/Nucleus/WBP_NucleusTextbox.WBP_NucleusTextbox_C:WidgetTree.Box")
+    local et = C.els.S8t
+    et.style.theme = "nightmare"
+    X.KIND.textbox.style(et, wt)
+    ok(wt.boxCopied == tmpl and et.framed == nil and et.lookKey ~= "frame", "story 8 (b) re-styled to nightmare: CopyBoxStyle from WidgetTree.Box, unframed")
+    et.style.theme = nil
+    X.KIND.textbox.style(et, wt)
+    ok(et.framed == true, "story 8 (b) back to nucleus: framed again")
+    -- (c) the same id again, standard -> primary: StyleFlat's arguments carry primary's faces
+    B.create{ id = "S8s", label = "SAVE", variant = "primary", place = { row = C.els.S8r1.handle }, onClick = T.rec("S8s") }
+    ok(C.els.S8s.variant == "primary" and n(ws.flat[1], P.normal.face.r) and n(ws.flat[10], NU.color.primaryInk.r),
+        "story 8 (c) button.create again with variant primary: StyleFlat with primary's normal face and primaryInk")
     SC.close(W)
+    -- (d) an old pak: no StyleFlat / SetLabelForeground on the button, no SetFrame / StyleBoxText on the text box: story
+    -- 15's face and story 1's look, not flat or framed, one theme-setters WARN; the focused unframed box keeps a visible
+    -- focus look (SetFocusLook)
+    local WBL8 = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local create8 = WBL8.Create
+    WBL8.Create = function(self, world, c, owner)
+        local w = create8(self, world, c, owner)
+        w.StyleFlat, w.SetLabelForeground, w.SetFrame, w.StyleBoxText = nil, nil, nil, nil
+        return w
+    end
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local w0 = countLogs("the theme setter ")
+    local W3 = SC.open{ id = "TV", theme = "nucleus" }
+    B.create{ id = "S8o", label = "OLD", place = { screen = W3, corner = "top-left" }, onClick = T.rec("S8o") }
+    TBm.create{ id = "S8ot", place = { screen = W3, corner = "top-right" } }
+    tick()
+    local ow, otw = T.tagged("S8o"), T.tagged("S8ot")
+    local face = NU.button
+    ok(C.els.S8o.flatOn == nil and ow.colors and n(ow.colors[1], face.r) and ow.flat == nil, "story 8 (d) old pak: the button keeps story 15's face (SetColors), not flat")
+    ok(C.els.S8ot.framed == nil and C.els.S8ot.lookKey == "plain" and otw.frame == nil, "story 8 (d) old pak: the text box keeps story 1's flat look, not framed")
+    ok(countLogs("the theme setter ") == w0 + 1, "story 8 (d) old pak: one theme-setters WARN", countLogs("the theme setter ") - w0)
+    otw.looks = 0
+    ok(FO.focusOn(C.els.S8ot) and FO._lookOf(C.els.S8ot, true) ~= "frame" and otw.focusLook == true,
+        "story 8 (d) old pak: the focused unframed text box still shows a focus look (SetFocusLook), not the frame")
+    SC.close(W3)
+    WBL8.Create = create8
+    X._resetSetters()
+    C.forgetWarning("theme setters")
     -- nightmare: the materials path, the disabled strip at 0.20 (no fade), primary as standard, the text box as built
     local W2 = build8("S8n", "nightmare")
     local ns, np, nd, nt = T.tagged("S8ns"), T.tagged("S8np"), T.tagged("S8nd"), T.tagged("S8nt")

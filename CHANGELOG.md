@@ -108,8 +108,8 @@ Also for players: in the Nucleus look, buttons and text boxes have a look for ev
 frame, a red frame when hovered or focused with the keyboard or a pad (no red block any more), pressed a little lower,
 and a dimmed disabled look; the main action of a screen can be a light "primary" button. Text boxes show their
 placeholder, caret and selection in the Nucleus colours. On Create World with the Nucleus look, the game's own SAVE WORLD
-PRESET, UPDATE, DELETE and CONFIRM WORLD SETTINGS buttons and the preset name box look the same, and go back to the
-game's look with it. In the Nightmare look a disabled mod button now looks like the game's (a faint strip, not faded).
+PRESET, UPDATE, DELETE and CONFIRM WORLD SETTINGS buttons and the preset name box look the same (except that the game
+animates their press itself, so they don't sink when pressed), and go back to the game's look with it. In the Nightmare look a disabled mod button now looks like the game's (a faint strip, not faded).
 
 ### Added
 
@@ -136,7 +136,9 @@ game's look with it. In the Nightmare look a disabled mod button now looks like 
     restored from it (`CopyButtonStyle`, `CopyBoxStyle`); a widget without an archetype stays unstyled with one `WARN`.
     The focus tick draws a key-focused or hovered one in its focused state (the game's screen, a native
     `UNNPolishedMenuWidget`, animates hover and press itself and copies `Normal` over its buttons' `Hovered` and
-    `Pressed` brushes, seen in the VM) and swaps the box's text colour on empty and filled.
+    `Pressed` brushes, seen in the VM) and swaps the box's text colour on empty and filled. Known limit: for the same
+    reason the pressed look (sunken, 1 unit lower) never shows on Create World's game buttons; they match core's
+    normal, hovered, focused and disabled looks only.
   - The recooked pak (CoreGen `StyleFlat`, `CopyButtonStyle`, `LabelUsesForeground`, `SetLabelForeground`,
     `StyleBoxText`, `CopyBoxStyle`, `SetFrame`; the defaults unchanged); an older pak keeps story 15's faces with the one
     `theme setters` `WARN`.

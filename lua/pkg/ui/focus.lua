@@ -394,7 +394,8 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 local VALUE_KINDS = { choice = true, slider = true, textbox = true }
 local function lookOf(el, on)
     if not on then return "off" end
-    if (el.kind == "textbox" or (el.kind == "button" and el.flatOn)) and C.themeOf(el).controlFrames then return "frame" end
+    -- (a text box only once it is framed: an old pak without SetFrame keeps story 1's look and its SetFocusLook)
+    if ((el.kind == "textbox" and el.framed) or (el.kind == "button" and el.flatOn)) and C.themeOf(el).controlFrames then return "frame" end
     -- UI design system story 3 (CAP-3, MM note 5): a text box in a theme with a visible underline (nucleus) shows focus
     -- as that underline on its bottom edge and never fills (no chip), in both input modes
     if el.kind == "textbox" and C.themeOf(el).textbox.underline.a > 0 then return "underline" end
@@ -538,8 +539,9 @@ local function setLook(el, on)
     if look == "frame" or el.frameOn then
         local want = look == "frame"
         if want ~= (el.frameOn == true) then
-            local okR, errR = pcall(el.kind == "textbox" and TB._focusFrame or B._focusFrame, el, w, want)
-            if okR and want then S.frames = (S.frames or 0) + 1 end
+            local okR, drawn = pcall(el.kind == "textbox" and TB._focusFrame or B._focusFrame, el, w, want)
+            local errR = drawn
+            if okR and drawn == true and want then S.frames = (S.frames or 0) + 1 end
             if not okR then C.warnOnce("focus frame", "'%s': its focused state failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(errR)) end
         end
     end

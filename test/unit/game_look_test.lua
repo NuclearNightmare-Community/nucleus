@@ -964,7 +964,6 @@ do
         "story 8 missing name: one WARN, the rest styled", table.concat(warns, " | "))
     -- core's class missing: one WARN, nothing styled
     GL._reset()
-    GL._resetCdo()
     OBJ[BCDO_PATH] = nil
     C.forgetWarning("game look class button")
     local s13, w13 = screen8("/Engine/Transient.CreateServer_C_84")
