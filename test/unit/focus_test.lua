@@ -166,6 +166,12 @@ local function tagged(w)
     function w:SetValuePadding(...) self.valuePad = { ... } end
     function w:SetCardBox(m, ...) self.cardBox = { m, ... }; self.cardSolid = nil end
     function w:SetCardSolid(...) self.cardSolid = { ... }; self.cardBox = nil end
+    -- UI design system story 8's setters (CoreGen): recorded
+    function w:StyleFlat(btn, ...) self.flat = { ... }; self.flatCalls = (self.flatCalls or 0) + 1 end
+    function w:SetLabelForeground(on) self.labelFg = on end
+    function w:StyleBoxText(box, ...) self.boxText = { ... } end
+    function w:SetFrame(...) self.frame = { ... } end
+    function w:CopyBoxStyle(from, to) self.boxCopied = from end
     return w
 end
 local function newText()
@@ -4272,9 +4278,12 @@ do
     local W2 = build("TH2", "nucleus")
     local b2, r2 = T.tagged("TH2b"), T.tagged("TH2r")
     local a, ink = NU.color.accent, NU.color.accentInk
-    ok(T.agree("TH2b") and C.els["TH2b"].chipOn == "solid" and b2.colors and T.near(b2.colors[1], a.r) and T.near(b2.colors[2], a.g),
-        "theme nucleus, keys: the focused button's chip is the solid accent #d0443a")
-    ok(b2.content and T.near(b2.content[1], ink.r) and T.near(b2.content[2], ink.g), "theme nucleus, keys: its label in the accent's ink (white)")
+    -- UI design system story 8: no chip on a flat button: its focused state (StyleFlat with the focused state as normal)
+    local fs = NU.buttonStyle.standard.focused
+    ok(T.agree("TH2b") and C.els["TH2b"].chipOn == nil and C.els["TH2b"].frameOn == true and FO._lookOf(C.els["TH2b"], true) == "frame"
+        and b2.flat and T.near(b2.flat[1], fs.face.r) and T.near(b2.flat[5], a.r) and b2.flat[9] == 2 and T.near(b2.flat[10], fs.label.r),
+        "story 8 theme nucleus, keys: the focused button shows its focused state (plate, the 2-unit accent frame), no chip")
+    ok(b2.labelFg == true and b2.focusLook ~= true and ink ~= nil, "story 8 theme nucleus: its label in the style's foreground; no SetFocusLook")
     ok(C.els["TH2r"].selBg == "solid" and r2.bg and T.near(r2.bg[1], NU.color.rowFocus.r), "theme nucleus, keys: the focused row's solid rowFocus band")
     ok(b2.labelLook and b2.labelLook[1].__asset == "AlumniSans-SemiBold_Font" and b2.labelLook[2] == 20, "theme nucleus: the button role's SemiBold 20 label")
     ok(T.tagged("TH2c").icon and T.tagged("TH2c").icon[2] == NU.checkboxSize, "theme nucleus: the checkbox at the theme's size")
@@ -4283,7 +4292,7 @@ do
     local shared = ModRef.GetSharedVariable
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end
     local W3 = build("TH3", "nightmare")
-    ok(C.windows["TH3"].forcedTheme == "nucleus" and C.els["TH3b"].chipOn == "solid" and C.els["TH3r"].selBg == "solid",
+    ok(C.windows["TH3"].forcedTheme == "nucleus" and C.els["TH3b"].frameOn == true and C.els["TH3r"].selBg == "solid",
         "theme setting nucleus: a window asking for nightmare opens as nucleus")
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nightmare" end return shared(self, k) end
     tick()
@@ -4421,16 +4430,22 @@ do
     FO._input("mouse")
     local W = build("TV")
     local sw, tw, cw = T.tagged("TVsl"), T.tagged("TVtb"), T.tagged("TVch")
-    ok(tintIs(sw.Background.tint, NU.controlText) and tintIs(tw.Background.tint, NU.controlText),
-        "review 1 nucleus: a slider's and a text box's typed text in the value colour, unfocused")
+    -- UI design system story 8: a nucleus text box's text is coloured by its style (StyleBoxText; empty: hintInk), its
+    -- content tint white
+    local function white(t) return t ~= nil and T.near(t.R, 1) and T.near(t.G, 1) and T.near(t.B, 1) and T.near(t.A, 1) end
+    local hi = NU.textboxStyle.hintInk
+    ok(tintIs(sw.Background.tint, NU.controlText) and white(tw.Background.tint) and tw.boxText and T.near(tw.boxText[1], hi.r) and T.near(tw.boxText[3], hi.b),
+        "review 1 nucleus: a slider's typed text in the value colour; story 8: an empty text box's text in hintInk, its tint white")
     ok(arrowsAre(cw.arrowTints, NU.arrowHover, NU.arrowPressed) and cw.Prev.bgc == nil,
         "review 1 nucleus: the choice's arrows through SetArrowTints, hover and pressed each its own (accent 0.35 / 0.6)")
     ok(C.els["TVr1"].gapUnits == 24, "review 1 nucleus: gap normal is 24 units (space l)", tostring(C.els["TVr1"].gapUnits))
     ok(C.els["TVpg"].place.gapUnits == 24,
         "review 3 nucleus: a corner placement's gap normal is 24 units", tostring(C.els["TVpg"].place.gapUnits))
     ok(FO.focusOn(C.els["TVsl"]) and tintIs(sw.Background.tint, NU.textHover), "review 1 nucleus, mouse: the focused slider's number in the hover colour")
-    ok(FO.focusOn(C.els["TVtb"]) and tintIs(tw.Background.tint, NU.textHover) and tintIs(sw.Background.tint, NU.controlText),
-        "review 1 nucleus, mouse: the focused text box's text in the hover colour; the slider's back to the value colour")
+    local ff = NU.textboxStyle.frameFocused
+    ok(FO.focusOn(C.els["TVtb"]) and C.els["TVtb"].frameOn == true and tw.frame and T.near(tw.frame[5], ff.outline.r) and tw.frame[9] == ff.outlineW
+        and tintIs(sw.Background.tint, NU.controlText),
+        "review 1 nucleus, mouse: story 8: the focused text box shows its focused frame; the slider's back to the value colour")
     FO._input("keys")
     FO.focusOn(C.els["TVsl"])
     tick()
@@ -4904,15 +4919,19 @@ do
     local f0 = rec.focusId
     T.key(sw, D.up, INV_ACT)
     ok(rec.focusId ~= f0 and (sw.scrolled or 0) > sc0, "story 3 scroll: a key's focus move scrolls the panel body (ScrollIntoView)")
-    -- the text box: an underline in nucleus, never a chip; off again on unfocus
+    -- the text box: story 3's underline is gone in story 8 (alpha 0): the focused frame (the 2-unit accent), never a
+    -- chip or an underline; the normal frame again on unfocus
     local tbox = TBm.create{ id = "p3tb", place = { screen = W, corner = "top-right" }, hint = "TYPE TO SEARCH" }
     tick()
     local tw = T.tagged("p3tb")
     function tw:SetUnderline(r, g, b, a, h) self.under = { r, g, b, a, h } end
-    ok(FO.focusOn(C.els["p3tb"]) and tw.under and T.near(tw.under[4], NU.textbox.underline.a) and tw.under[5] == NU.textbox.underlineH
-        and C.els["p3tb"].chipOn == nil, "story 3 text box: focused, the accent underline (2 units) and no chip")
+    local TS = NU.textboxStyle
+    ok(FO.focusOn(C.els["p3tb"]) and tw.under == nil and tw.frame and T.near(tw.frame[5], TS.frameFocused.outline.r) and tw.frame[9] == 2
+        and C.els["p3tb"].chipOn == nil and FO._lookOf(C.els["p3tb"], true) == "frame",
+        "story 8 text box: focused, the 2-unit accent frame, no chip and no underline")
     FO.focusOn(C.els["p3b1"])
-    ok(tw.under and tw.under[4] == 0, "story 3 text box: unfocused, the underline goes")
+    ok(tw.under == nil and tw.frame and T.near(tw.frame[5], TS.frame.outline.r) and tw.frame[9] == 1 and C.els["p3tb"].frameOn == nil,
+        "story 8 text box: unfocused, the 1-unit divider frame again")
     TBm.remove(tbox)
     -- the icon-only hint: its box holds the glyph and the button's padding (Q = E)
     local hb = HI.create{ id = "p3h", place = { screen = W }, items = { { key = "lbrb", label = "TABS" } } }
@@ -5030,6 +5049,88 @@ do
     ok(not seen.clipOut and not seen["clipOutB.label"], "story 4 clip: the row outside the list's box is skipped (and its children)")
     LS.remove(lst)
     SC.close(W)
+end
+
+-- ---------------------------------------------------------------- UI design system story 8: core's button and text box states
+-- nucleus: every button state through StyleFlat (standard and primary; disabled its own state, no fade), focus its
+-- focused state (no chip), the label in the style's foreground; the text box's frames (normal, focused, disabled), its
+-- text in hintInk while empty and the value colour with text, never a chip or an underline. nightmare: the strip at
+-- 0.20 when disabled, no fade; primary is standard.
+do
+    local TBm = require("nucleus.ui.textbox")
+    T.restoreNightmare()
+    FO._noChip = false
+    FO._input("keys")
+    local NU, NMt = theme.themes.nucleus, theme.themes.nightmare
+    local CHG8 = "WBP_NucleusTextbox_C:Nucleus_OnTextboxChanged"
+    local function build8(id, th)
+        local W = SC.open{ id = "TV", theme = th }
+        local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 400 } }
+        local r1 = RS.create{ id = id .. "r1", place = { list = L } }
+        B.create{ id = id .. "s", label = "SAVE", place = { row = r1 }, onClick = T.rec(id .. "s") }
+        B.create{ id = id .. "p", label = "CONFIRM", variant = "primary", place = { row = r1 }, onClick = T.rec(id .. "p") }
+        B.create{ id = id .. "d", label = "OFF", enabled = false, place = { row = r1 }, onClick = T.rec(id .. "d") }
+        local r2 = RS.create{ id = id .. "r2", place = { list = L } }
+        TBm.create{ id = id .. "t", place = { row = r2, fill = 1 }, hint = "TYPE" }
+        TBm.create{ id = id .. "x", place = { row = r2 }, enabled = false }
+        tick()
+        return W
+    end
+    local W = build8("S8", "nucleus")
+    local ws, wp, wd, wt, wx = T.tagged("S8s"), T.tagged("S8p"), T.tagged("S8d"), T.tagged("S8t"), T.tagged("S8x")
+    local S, P = NU.buttonStyle.standard, NU.buttonStyle.primary
+    local n = T.near
+    ok(C.els.S8s.flatOn and ws.flat and #ws.flat == 53 and n(ws.flat[1], S.normal.face.r) and n(ws.flat[5], S.normal.outline.r) and ws.flat[9] == 1
+        and n(ws.flat[10], S.normal.label.r) and n(ws.flat[14], S.hover.face.r) and n(ws.flat[18], S.hover.outline.r) and ws.flat[22] == 2
+        and n(ws.flat[27], S.pressed.face.r) and ws.flat[35] == 2 and n(ws.flat[40], S.disabled.face.r) and n(ws.flat[44], S.disabled.outline.r)
+        and n(ws.flat[49], S.disabled.label.r) and ws.flat[53] == 1,
+        "story 8 nucleus button: every state from the token table (normal, hover, pressed 1 lower, disabled)")
+    ok(ws.labelFg == true and ws.labelLook and ws.labelLook[2] == NU.type.button.size, "story 8 nucleus button: the button role's label in the style's foreground")
+    ok(wp.flat and n(wp.flat[1], P.normal.face.r) and wp.flat[8] == 0 and n(wp.flat[10], NU.color.primaryInk.r) and n(wp.flat[14], P.hover.face.r),
+        "story 8 nucleus primary: the light face, primaryInk, no outline until hovered")
+    ok(wd.enabled == false and (wd.opacity == nil or wd.opacity == 1) and wd.flat and n(wd.flat[40], S.disabled.face.r),
+        "story 8 nucleus disabled: its own disabled state, no fade", tostring(wd.opacity))
+    -- key focus: the focused state, no chip; back to normal when focus moves on
+    ok(FO.focusOn(C.els.S8s) and C.els.S8s.frameOn == true and C.els.S8s.chipOn == nil and n(ws.flat[1], S.focused.face.r) and ws.flat[9] == 2,
+        "story 8 nucleus, keys: the focused button shows its focused state (= hover), no chip")
+    ok(FO.focusOn(C.els.S8p) and C.els.S8s.frameOn == nil and n(ws.flat[1], S.normal.face.r) and n(wp.flat[1], P.focused.face.r) and wp.flat[9] == 2,
+        "story 8 nucleus, keys: focus moves on, SAVE's normal state back, CONFIRM's focused state")
+    FO._input("mouse")
+    ok(FO.focusOn(C.els.S8s) and C.els.S8s.frameOn == true and ws.focusLook ~= true, "story 8 nucleus, mouse: the focused state too, no SetFocusLook")
+    FO._input("keys")
+    -- the text box: empty (hintInk), focused (accent frame), typed (value colour), unfocused, disabled
+    local TS = NU.textboxStyle
+    ok(wt.frame and n(wt.frame[5], TS.frame.outline.r) and wt.frame[9] == 1 and wt.frame[4] == 0 and wt.boxText and n(wt.boxText[1], TS.hintInk.r)
+        and n(wt.boxText[5], TS.caret.r) and n(wt.boxText[9], TS.selection.r) and n(wt.boxText[12], TS.selection.a),
+        "story 8 nucleus text box, empty: the divider frame, no fill, its text in hintInk, a white caret, the accent selection at 0.40")
+    ok(FO.focusOn(C.els.S8t) and C.els.S8t.chipOn == nil and C.els.S8t.underOn == nil and n(wt.frame[5], TS.frameFocused.outline.r) and wt.frame[9] == 2,
+        "story 8 nucleus text box, focused: the 2-unit accent frame, no chip, no underline")
+    wt.text = "ABC"; fireHook(CHG8, wt)
+    ok(TBm.get(C.els.S8t.handle) == "ABC" and n(wt.boxText[1], TS.text.r) and n(wt.boxText[2], TS.text.g), "story 8 nucleus text box, typed: its text in the value colour")
+    wt.text = ""; fireHook(CHG8, wt)
+    ok(n(wt.boxText[1], TS.hintInk.r), "story 8 nucleus text box, emptied: hintInk again (the placeholder colour)")
+    TBm.set(C.els.S8t.handle, "SET")
+    ok(n(wt.boxText[1], TS.text.r), "story 8 nucleus text box, set: the value colour")
+    FO.focusOn(C.els.S8s)
+    ok(C.els.S8t.frameOn == nil and n(wt.frame[5], TS.frame.outline.r) and wt.frame[9] == 1, "story 8 nucleus text box, unfocused: the divider frame back")
+    ok(wx.frame and n(wx.frame[5], TS.frameDisabled.outline.r) and wx.boxText and n(wx.boxText[1], TS.disabled.r) and (wx.opacity == nil or wx.opacity == 1),
+        "story 8 nucleus text box, disabled: the separator frame, the disabled text colour, no fade")
+    TBm.setEnabled(C.els.S8x.handle, true)
+    ok(n(wx.frame[5], TS.frame.outline.r) and n(wx.boxText[1], TS.hintInk.r), "story 8 nucleus text box, enabled again: the normal frame, hintInk")
+    SC.close(W)
+    -- nightmare: the materials path, the disabled strip at 0.20 (no fade), primary as standard, the text box as built
+    local W2 = build8("S8n", "nightmare")
+    local ns, np, nd, nt = T.tagged("S8ns"), T.tagged("S8np"), T.tagged("S8nd"), T.tagged("S8nt")
+    local NS = NMt.buttonStyle.standard
+    ok(ns.flat == nil and ns.mats and ns.mats[2] == T.SEL and ns.faceTints and n(ns.faceTints[4], NS.normal.face.a) and C.els.S8ns.flatOn == nil,
+        "story 8 nightmare button: the game's strip and selection (no StyleFlat)")
+    ok(nd.faceTints and n(nd.faceTints[4], NS.disabled.face.a) and (nd.opacity == nil or nd.opacity == 1), "story 8 nightmare disabled: the strip at 0.20, no fade", tostring(nd.opacity))
+    ok(np.faceTints and n(np.faceTints[4], ns.faceTints[4]) and n(np.faceTints[8], ns.faceTints[8]), "story 8 nightmare primary: equals standard")
+    B.setEnabled(C.els.S8nd.handle, true)
+    ok(n(nd.faceTints[4], NS.normal.face.a), "story 8 nightmare enabled again: the strip at 0.72")
+    ok(nt.frame == nil and nt.boxText == nil and C.els.S8nt.framed == nil, "story 8 nightmare text box: as built (no frame, no box text style)")
+    SC.close(W2)
+    FO._noChip = true
 end
 
 print(string.format("focus_test: %d passed, %d failed", pass, failN))

@@ -14,6 +14,11 @@
 --                       click on Create, a non-menu world, closed or lost for that screen; at least 20 s in the match
 --                       with the tick profiler on, until one whole one-minute hud tick window lies in it (CSMATCH lines
 --                       around it, judged by check.ps1); then menu2 and one more open (opened) and Back.
+--                       UI design system story 8: on that open (the Theme setting on Nucleus) CSBTN reads Create World's
+--                       four buttons and the preset box back against core's nucleus tokens (UPDATE and DELETE on the
+--                       hidden page included), SAVE WORLD PRESET key-focused (shot cs-states); then one more open on Auto
+--                       with an owner published (CSBTNOWNER styled), the owner cleared on that open: core restores them
+--                       from their archetypes (CSBTNRESTORE), and Back.
 -- Never keeps a UObject across steps: each step finds what it needs again; only paths and counts are kept.
 return function(X)
     local GS = {}
@@ -43,6 +48,113 @@ return function(X)
     end
     local function center(r) return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
     local function rootOf(s) local t = try(function() return s.WidgetTree end) return t and prop(t, "RootWidget") or nil end
+    -- The first widget named name under r (depth-first, user widgets not entered; bounded).
+    local function findIn(r, name)
+        local st, n = { r }, 0
+        while #st > 0 and n < 4096 do
+            local w = table.remove(st)
+            n = n + 1
+            if fname(w) == name then return w end
+            local okC, c = pcall(function() return w:GetChildrenCount() end)
+            for i = (okC and c or 0) - 1, 0, -1 do
+                local okW, ch = pcall(function() return w:GetChildAt(i) end)
+                if okW and ch then st[#st + 1] = ch end
+            end
+        end
+        return nil
+    end
+    -- UI design system story 8: Create World's buttons and preset box read back (CSBTN, CSBTNRESTORE).
+    local CS_BUTTONS = { { "Create_1", "TextBlock_32", "standard" }, { "Create_2", "TextBlock_35", "standard" },
+        { "Create_4", "TextBlock_36", "standard" }, { "Create_3", "TextBlock_12", "primary" } }
+    local STATES8 = { Normal = "normal", Hovered = "hover", Pressed = "pressed", Disabled = "disabled" }
+    -- The game's buttons: their screen (UNNPolishedMenuWidget, native) animates hover and press itself, copying Normal
+    -- into Hovered and Pressed and lerping Normal's tint (seen in the VM, V8.2.3), so only Normal and Disabled are core's
+    -- to judge there; the box's frame has no hover look of its own (all four judged)
+    local GAME_STATES8 = { Normal = "normal", Disabled = "disabled" }
+    local FG8 = { Normal = "NormalForeground", Hovered = "HoveredForeground", Pressed = "PressedForeground", Disabled = "DisabledForeground" }
+    local function col8(c) return c and { r = c.R, g = c.G, b = c.B, a = c.A } or nil end
+    local function near8(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 0.01 end
+    local function colNear8(a, b) return a ~= nil and b ~= nil and near8(a.r, b.r) and near8(a.g, b.g) and near8(a.b, b.b) and math.abs((a.a or 1) - (b.a or 1)) < 0.02 end
+    local function fmt8(c) return c and string.format("%.3f,%.3f,%.3f,%.2f", c.r or -1, c.g or -1, c.b or -1, c.a or -1) or "?" end
+    -- A flat button style against its tokens (state Normal from focused when focused); the problems found. Every value
+    -- is read by its whole path from the widget and copied at once (a struct value UE4SS hands back can be overwritten
+    -- by a later read: the first VM run read other states' values through a kept one).
+    local function flatBad(name, w, bs, focused, frame)
+        local bad = {}
+        for s, k in pairs(frame and STATES8 or GAME_STATES8) do
+            local tok = frame and frame[s] or bs[(s == "Normal" and focused) and "focused" or k]
+            local draw = try(function() return w.WidgetStyle[s].DrawAs end)
+            local face = try(function() return col8(w.WidgetStyle[s].TintColor.SpecifiedColor) end)
+            local oc = try(function() return col8(w.WidgetStyle[s].OutlineSettings.Color.SpecifiedColor) end)
+            local ow = try(function() return w.WidgetStyle[s].OutlineSettings.Width end)
+            local fill = frame and tok.fill or tok.face
+            local outW = tok.outlineW
+            if draw ~= 4 then bad[#bad + 1] = name .. "." .. s .. " draw " .. tostring(draw) end
+            if not colNear8(face, fill) then bad[#bad + 1] = name .. "." .. s .. " face " .. fmt8(face) end
+            if outW > 0 and not (colNear8(oc, tok.outline) and near8(ow, outW)) then bad[#bad + 1] = name .. "." .. s .. " outline " .. fmt8(oc) .. "/" .. tostring(ow) end
+            if not frame then
+                local fg = try(function() return col8(w.WidgetStyle[FG8[s]].SpecifiedColor) end)
+                if not colNear8(fg, tok.label) then bad[#bad + 1] = name .. "." .. s .. " label " .. fmt8(fg) end
+            end
+        end
+        return bad
+    end
+    -- Every button and the box on the open screen r against core's tokens of theme T (focusName: the button holding
+    -- keyboard focus). Returns the problems found (empty: all match).
+    local function csLook(r, T, focusName)
+        local bad = {}
+        for _, b in ipairs(CS_BUTTONS) do
+            local w, lb = findIn(r, b[1]), findIn(r, b[2])
+            local st = w and try(function() return w.WidgetStyle end)
+            if not (st and lb) then bad[#bad + 1] = b[1] .. " not found"
+            else
+                for _, x in ipairs(flatBad(b[1], w, T.buttonStyle[b[3]], b[1] == focusName)) do bad[#bad + 1] = x end
+                local rule = try(function() return lb.ColorAndOpacity.ColorUseRule end)
+                if rule ~= 2 then bad[#bad + 1] = b[2] .. " rule " .. tostring(rule) end
+                local face = try(function() return lb.Font.FontObject:GetFName():ToString() end)
+                if face ~= "AlumniSans-" .. T.type.button.font .. "_Font" then bad[#bad + 1] = b[2] .. " font " .. tostring(face) end
+            end
+        end
+        local fr, tx = findIn(r, "Button"), findIn(r, "EditableText")
+        local fst = fr and try(function() return fr.WidgetStyle end)
+        local ts = T.textboxStyle
+        if not (fst and tx) then bad[#bad + 1] = "the preset box not found"
+        else
+            local n = ts.frame
+            for _, x in ipairs(flatBad("Button", fr, nil, false, { Normal = n, Hovered = n, Pressed = n, Disabled = ts.frameDisabled })) do bad[#bad + 1] = x end
+            local text = try(function() return tx:GetText():ToString() end)
+            local want = (text == "" and ts.hint == "derived") and ts.hintInk or ts.text
+            local c = try(function() return col8(tx.WidgetStyle.ColorAndOpacity.SpecifiedColor) end)
+            local k = try(function() return col8(tx.WidgetStyle.CaretImage.TintColor.SpecifiedColor) end)
+            local q = try(function() return col8(tx.WidgetStyle.BackgroundImageSelected.TintColor.SpecifiedColor) end)
+            if not colNear8(c, want) then bad[#bad + 1] = "EditableText text " .. fmt8(c) .. " want " .. fmt8(want) end
+            if not colNear8(k, ts.caret) then bad[#bad + 1] = "EditableText caret " .. fmt8(k) end
+            if not colNear8(q, ts.selection) then bad[#bad + 1] = "EditableText selection " .. fmt8(q) end
+        end
+        return bad
+    end
+    -- After a restore: every button's normal brush the game's worn strip again (a Box), its label's colour specified
+    -- again, the frame the strip, the box text the game's colour. Returns the problems found.
+    local function csGame(r)
+        local bad = {}
+        local function strip(name, w)
+            local b = w and try(function() return w.WidgetStyle.Normal end)
+            local draw = b and try(function() return b.DrawAs end)
+            local res = b and try(function() local o = b.ResourceObject return o and o:GetFullName() end)
+            if draw ~= 1 or type(res) ~= "string" or not res:find("M_NN_WornStrip", 1, true) then bad[#bad + 1] = name .. " " .. tostring(draw) .. "/" .. tostring(res) end
+        end
+        for _, b in ipairs(CS_BUTTONS) do
+            strip(b[1], findIn(r, b[1]))
+            local lb = findIn(r, b[2])
+            local rule = lb and try(function() return lb.ColorAndOpacity.ColorUseRule end)
+            if rule ~= 0 then bad[#bad + 1] = b[2] .. " rule " .. tostring(rule) end
+        end
+        strip("Button", findIn(r, "Button"))
+        local tx = findIn(r, "EditableText")
+        local c = tx and try(function() return col8(tx.WidgetStyle.ColorAndOpacity.SpecifiedColor) end)
+        if not (c and near8(c.r, 0.82) and near8(c.g, 0.85)) then bad[#bad + 1] = "EditableText text " .. fmt8(c) end
+        return bad
+    end
 
     -- ---------------------------------------------------------------- bad input
     function GS.cases(phase)
@@ -420,20 +532,7 @@ return function(X)
         step("menu2: theme check", function()
             local s = screen()
             local r = s and rootOf(s)
-            local function find(name)
-                local st, n = { r }, 0
-                while #st > 0 and n < 4096 do
-                    local w = table.remove(st)
-                    n = n + 1
-                    if fname(w) == name then return w end
-                    local okC, c = pcall(function() return w:GetChildrenCount() end)
-                    for i = (okC and c or 0) - 1, 0, -1 do
-                        local okW, ch = pcall(function() return w:GetChildAt(i) end)
-                        if okW and ch then st[#st + 1] = ch end
-                    end
-                end
-                return nil
-            end
+            local function find(name) return findIn(r, name) end
             local bg, title = r and find("Image_264"), r and find("TextBlock_8")
             local res = bg and try(function() return bg.Brush.ResourceObject end)
             local face = title and try(function() return title.Font.FontObject:GetFName():ToString() end)
@@ -443,6 +542,36 @@ return function(X)
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
         end)
         shot("cs-menu2")
+        -- UI design system story 8: the buttons and the preset box drawn as core's (the setting was Nucleus at this open)
+        step("menu2: buttons check", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local bad = r and csLook(r, core().ui.theme.get("nucleus"), nil) or { "no screen" }
+            check(#bad == 0, "CSBTN SAVE WORLD PRESET, UPDATE, DELETE (hidden page) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's nucleus tokens%s",
+                #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
+        -- the CONFIGURE panel open (its footer holds the presets row and CONFIRM WORLD SETTINGS), SAVE key-focused
+        clickOn("menu2 CONFIGURE", function() return prop(screen(), "Button_216") end)
+        step("menu2: buttons configure", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local save = r and findIn(r, "Create_1")
+            if save then pcall(function() save:SetKeyboardFocus() end) end
+            return msAfter(0.8), 3
+        end)
+        step("menu2: buttons focus", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local save = r and findIn(r, "Create_1")
+            local has = save and try(function() return save:HasKeyboardFocus() end) == true
+            local bad = r and csLook(r, core().ui.theme.get("nucleus"), "Create_1") or { "no screen" }
+            check(has and #bad == 0, "CSBTNFOCUS SAVE WORLD PRESET key-focused (%s) shows the focused state (the accent frame)%s", tostring(has),
+                #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
+        shot("cs-states")
+        -- CONFIRM WORLD SETTINGS closes the panel (back to the outer screen), then Back
+        clickOn("menu2 CONFIRM WORLD SETTINGS", function() return prop(screen(), "Create_3") end)
+        step("menu2: panel closed", function() return msAfter(1.0), 3 end)
         clickOn("menu2 Back", function() return prop(screen(), "Back") end)
         step("cs: menu2 closed", function()
             return function() return count("closed") > S.closed2 end, 10, "menu2 closed"
@@ -451,8 +580,39 @@ return function(X)
             local e = S.ev[#S.ev]
             check(e ~= nil and e.event == "closed" and e.path == S.opens[OPENS + 3] and not core().ui.game.isOpen(HOST),
                 "CSMENU2 closed path=%s (opened %s)", tostring(e and e.path), tostring(S.opens[OPENS + 3]))
-            pcall(core().ui.game.unwatch, S.tok)
         end)
+        -- UI design system story 8: Auto with an owner (a published host theme, as a mod's game tab bar publishes it): the
+        -- open is styled; the owner leaves on that open: core restores every button and the box from its archetype.
+        local OWNER_KEY = LOWER .. ".ui.hosttheme." .. HOST
+        step("menu2: owner nucleus", function()
+            S.themeWas = ModRef:GetSharedVariable(LOWER .. ".ui.theme")
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "auto")
+            ModRef:SetSharedVariable(OWNER_KEY, "nucleus SkelTestOwner")
+            S.closed3 = count("closed")
+        end)
+        openOnce("menu2", OPENS + 4)
+        step("menu2: owner settle", function() return msAfter(1.5), 4 end)
+        step("menu2: owner check", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local bad = r and csLook(r, core().ui.theme.get("nucleus"), nil) or { "no screen" }
+            check(#bad == 0, "CSBTNOWNER Auto with an owner on nucleus: the buttons and the box drawn as core's%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            ModRef:SetSharedVariable(OWNER_KEY, "")
+            return msAfter(1.0), 3
+        end)
+        step("menu2: restore check", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local bad = r and csGame(r) or { "no screen" }
+            check(#bad == 0, "CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype (the worn strip, the labels' own colours)%s",
+                #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
+        end)
+        clickOn("menu2 Back 2", function() return prop(screen(), "Back") end)
+        step("cs: menu2 closed 2", function()
+            return function() return count("closed") > S.closed3 end, 10, "menu2 closed 2"
+        end)
+        step("cs: menu2 unwatch", function() pcall(core().ui.game.unwatch, S.tok) end)
     end
 
     -- Core story 46: a window over the create-server screen (screen.open{ over, returnTo }), on one open (the n-th) of

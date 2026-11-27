@@ -197,7 +197,10 @@ foreach ($p in 'menu1', 'match1') {
                     'ui-button-setlabel-65', 'ui-button-setenabled-yes', 'ui-button-setenabled-nil', 'ui-button-setvis-1',
                     'ui-button-remove-ok', 'ui-button-remove-again', 'ui-button-removed-setlabel', 'ui-button-removed-isshown', 'ui-button-stats',
                     'off-ui-button-create', 'off-ui-button-setlabel', 'off-ui-button-setenabled', 'off-ui-button-setvis',
-                    'off-ui-button-remove', 'off-ui-button-isshown') {
+                    'off-ui-button-remove', 'off-ui-button-isshown',
+                    # UI design system story 8: button.create's variant (a number, a table, an unknown name, 300 characters, off-thread)
+                    'ui-button-variant-num', 'ui-button-variant-table', 'ui-button-variant-unknown', 'ui-button-variant-300',
+                    'off-ui-button-variant-off') {
         $badInput += "\[$T\] OK CASE $p\.$id "
     }
     foreach ($fn in 'setstyle', 'setvis', 'remove', 'isshown', 'order', 'setorder', 'move') {
@@ -729,7 +732,7 @@ $menuChecks = $started + @(
     "\[$T\] OK TIP ic\.ver Text tooltip=VERSION, root ToolTipText=\S+:ic\.ver \(the tag\), Text 0, Background 4"
     "\[$T\] OK TIP ic\.name no tooltip: Text 4, Background 3 "
     "\[$T\] OK TIP ic\.gap no tooltip: Img visibility 3 "
-    "\[$T\] OK TIP ic\.dis disabled button: tooltip DISABLED TIP, icon T_Restart, opacity 0\.45"
+    "\[$T\] OK TIP ic\.dis disabled button: tooltip DISABLED TIP, icon T_Restart, opacity 1\.00, the disabled strip at 0\.20"
     "\[$T\] ICDISABLED hovered the disabled button"
     # The dimmed gear still clicks, exactly once.
     "\[$T\] OK ICCLICK the dimmed gear's real click ran onClick exactly once \(1\)"
@@ -1091,6 +1094,13 @@ $menuChecks += @(
     "\[$T\] OK THSETTINGS the game's Settings opened for the side-by-side shot"
     "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
     "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches|per-state tints|the theme setter [A-Za-z]+ failed|the selection look failed)"
+    # UI design system story 8 (CAP-1): the states window per theme (TH.statesSteps), every button and text box style read
+    # back against the theme's buttonStyle and textboxStyle; shots th-states-<theme> and th-states-<theme>-box
+    "\[$T\] OK BTNLOOK nucleus standard and primary normal, key-focused and disabled read back as the theme's buttonStyle$"
+    "\[$T\] OK BTNLOOK nightmare standard and primary normal, key-focused and disabled read back as the theme's buttonStyle$"
+    "\[$T\] OK BOXLOOK nucleus empty \(placeholder\), typed and focused, selected, disabled read back as the theme's textboxStyle$"
+    "\[$T\] OK BOXLOOK nightmare empty \(placeholder\), typed and focused, selected, disabled read back as the theme's textboxStyle$"
+    "!\[$T\] WARN .*(its state style failed|its focused state failed|its text colour failed|placeholder can't be drawn)"
 )
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
                 'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
@@ -1682,7 +1692,15 @@ $createServer = $started + @(
     "\[$T\] WORLD menu2 "
     "\[$T\] OK CSOPENED 13 menu2: "
     "\[$T\] OK CSTHEME "   # UI design system story 5: the Theme setting on Nucleus, no owner: core restyles Create World
+    # UI design system story 8: Create World's buttons and preset box as core's (UPDATE and DELETE on the hidden page
+    # too), SAVE key-focused in its focused state (shot cs-states); then Auto with an owner styled, and restored from
+    # the archetypes when the owner leaves on that open
+    "\[$T\] OK CSBTN SAVE WORLD PRESET, UPDATE, DELETE \(hidden page\) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's nucleus tokens$"
+    "\[$T\] OK CSBTNFOCUS SAVE WORLD PRESET key-focused \(true\) shows the focused state \(the accent frame\)$"
     "\[$T\] OK CSMENU2 closed "
+    "\[$T\] OK CSOPENED 14 menu2: "
+    "\[$T\] OK CSBTNOWNER Auto with an owner on nucleus: the buttons and the box drawn as core's$"
+    "\[$T\] OK CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype \(the worn strip, the labels' own colours\)$"
     # AC 4: the bad-input group (before connect, on the game thread, off it).
     "\[$T\] OK CASES game before-connect recorded=3"
     "\[$T\] DEBUG hud tick n=\d+ "

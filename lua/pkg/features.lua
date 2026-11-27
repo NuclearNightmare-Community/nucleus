@@ -106,6 +106,9 @@ M.HAND = {
     -- UI design system story 5: game.tabs.create's theme (the screen restyled in place from core's host table, the
     -- player's Theme setting on game screens) and game.grid.create's align and frame
     "ui.game.tabs.theme", "ui.game.grid.align",
+    -- UI design system story 8: button.create{ variant = "standard" | "primary" } (every state of a button and a text box
+    -- from theme tokens; core restyles Create World's own buttons and preset box under nucleus)
+    "ui.button.variant",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).

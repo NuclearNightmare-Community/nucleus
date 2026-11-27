@@ -1,7 +1,7 @@
 -- UI-7 (story 15): buttons and click callbacks. Exposed as core.ui.button on the connect API:
 --   create{ id = <string>, label = <string|number|nil>, place = <intent>, style = <style|nil>, onClick = <function>,
 --           enabled = <boolean|nil>, icon = <source|nil>, iconSize = n | { w, h } | nil, dimmed = <boolean|nil>,
---           tooltip = <tooltip|nil> } -> handle
+--           tooltip = <tooltip|nil>, selected = <boolean|nil>, variant = "standard" | "primary" | nil } -> handle
 --   setLabel(handle, label)        setEnabled(handle, enabled)       setVisible(handle, visible)
 --   remove(handle)                 isShown(handle) -> boolean        setTooltip(handle, <tooltip> | nil)
 --   stats() -> table (diagnostic copy, not semver API)
@@ -36,6 +36,15 @@
 -- unselected, as story 28's focus face does while focused. It changes neither focusability nor clicks. The UI tick and
 -- every re-style keep it (its own style draws it).
 --
+-- UI design system story 8 (CAP-1, feature ui.button.variant): create{ ..., variant = "standard" | "primary" | nil
+-- (standard) }: every state (normal, hover, pressed, focused, disabled) comes from the theme's buttonStyle[variant]. In a
+-- flat theme with control frames (nucleus) a labelled button with the theme's face is drawn by WBP_<Core>Button
+-- StyleFlat on its Btn (flat faces, the accent frame on hover, pressed 1 unit lower, a disabled state of its own) with
+-- its label in the style's foreground colours (SetLabelForeground); keyboard and pad focus is its focused state
+-- (B._focusFrame, from focus.lua), never the chip. A dimmed, selected or icon-only button and one with its own
+-- style.background keep story 15's faces. nightmare keeps the game's strip and selection material (primary equals
+-- standard); a disabled one is the strip at the disabled state's tint, not a fade.
+--
 -- Where: only on hosts where the game shows a cursor ("journal", story 13), directly or in a panel there. On the HUD
 -- the game's input is game-only and clicks never reach a widget (docs/blueprint-mods.md Q3): host = "hud" raises until
 -- story 16 (input mode) lands.
@@ -55,7 +64,9 @@ local DEBOUNCE_US = 250000
 local S = { clicks = 0, dropped = 0, debounced = 0, ignored = 0, throws = 0, hooked = false, hookTries = 0, hookId = nil }
 local CREATE_KEYS = { id = true, label = true, place = true, style = true, onClick = true, enabled = true,
     icon = true, iconSize = true, dimmed = true, tooltip = true, -- story 24: icon, iconSize, dimmed, tooltip
-    selected = true } -- UI-18
+    selected = true, -- UI-18
+    variant = true } -- UI design system story 8
+local VARIANTS = { standard = true, primary = true }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
@@ -164,10 +175,24 @@ end }
 
 -- ---------------------------------------------------------------- the kind (text.lua's engine)
 
+local gameTints -- below
+-- UI design system story 8: the widget's render opacity: 1 when enabled or when it draws its own disabled state (own),
+-- else the theme's disabledOpacity; no call when unchanged (el.opacity: what the widget has; a fresh one 1).
+local function opacity(el, w, own)
+    local v = (el.enabled or own) and 1 or X._themeOf(el).disabledOpacity
+    if el.opacity == v then return end
+    C.count(); w:SetRenderOpacity(v)
+    el.opacity = v
+end
+-- UI design system story 8: a button drawn by StyleFlat shows its own disabled state (Slate's Disabled brush and
+-- foreground), and a game face the strip at the disabled state's tint (gameTints): neither fades. Any other button (a
+-- dimmed, selected or icon-only one, an explicit style, a checkbox) is drawn at the theme's disabledOpacity, as before.
 local function applyEnabled(el, w)
     if el.appliedEnabled == el.enabled then return end
     C.count(); w:SetEnabledState(el.enabled)
-    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
+    local own = el.flatOn == true
+    if not own and el.gameLook and not el.selOn then own = gameTints(el, w) end
+    opacity(el, w, own)
     el.appliedEnabled = el.enabled
 end
 
@@ -199,15 +224,26 @@ B._faceTints = faceTints
 -- 0.72), the cinematic selection on hover and press, the theme's button role (nightmare: AlumniSans-ExtraBold 22 in
 -- the menu's text colours), its padding and minimum height. False when an asset is missing (the caller keeps the flat
 -- look; assets.lua warned once). Story 24: dimmed, the face doesn't light up on hover either (the strip in every state).
+-- UI design system story 8: the tints are the theme's buttonStyle (nightmare: 3.3's 0.72 / 1.0 / 0.82, the disabled
+-- strip at 0.20 while enabled is false: the Normal and Disabled brushes share the normal tint, and a disabled button
+-- shows only Disabled). True when SetFaceTints took them (an old pak: false, the caller fades it instead).
+gameTints = function(el, w)
+    local bs = X._themeOf(el).buttonStyle[el.variant or "standard"]
+    local n = el.enabled == false and bs.disabled.face or bs.normal.face
+    if el.dimmed then return faceTints(w, n, n, n) end
+    return faceTints(w, n, bs.hover.face, bs.pressed.face)
+end
+B._gameTints = function(el, w) return gameTints(el, w) end
 local function styleGame(el, w, dimmed)
     local g = X._themeOf(el)
     local strip, sel = A.get("mat:strip"), A.get("mat:selection")
     local r = g.buttonFont
     local font = A.get("font:" .. r.font)
     if not (strip and sel and font) then return false end
-    local t, pd, n, h = g.buttonTint, g.buttonPadding, r.color, r.hot
+    local t, pd, n, h = g.buttonStyle[el.variant or "standard"].normal.face, g.buttonPadding, r.color, r.hot
     materials(g, w, "strip", strip, dimmed and strip or sel, t, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
-    if dimmed then faceTints(w, t, t, t) else faceTints(w, t, g.hover.color, g.pressed.color) end
+    local tinted = gameTints(el, w)
+    opacity(el, w, tinted)
     C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.shadowA)
     return true
 end
@@ -328,7 +364,7 @@ local style -- below
 -- The content of a button widget (story 4: shared with the checkbox, which registers no hook here: the poll does).
 local function content(el, w, fresh)
     if not (fresh and el.label == "") then C.count(); w:SetLabel(el.label) end
-    if fresh then el.appliedEnabled = true end -- a new widget is enabled and opaque
+    if fresh then el.appliedEnabled, el.opacity = true, 1 end -- a new widget is enabled and opaque
     applyEnabled(el, w)
     -- Story 24: the icon and the tooltip; a fresh widget has neither, so a button without them makes no call.
     if el.icon or (not fresh and el.layoutKey ~= nil and el.layoutKey ~= "label") then applyIcon(el, w, fresh)
@@ -404,9 +440,60 @@ local function flatLabel(el, w)
     C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, th.shadowA)
     el.labelKey, el.colorKey = th.name, nil
 end
+-- UI design system story 8: whether el is drawn by StyleFlat: a labelled button (not a checkbox) with the theme's own face
+-- (no style.background), not dimmed or selected, in a flat theme with control frames (nucleus).
+function B._flatStyled(el)
+    if el.kind ~= "button" or el.dimmed or el.selected or iconOnly(el) then return false end
+    if not (el.style and el.style.autoFace) then return false end
+    local th = X._themeOf(el)
+    return th.flat == true and th.controlFrames == true
+end
+-- StyleFlat's arguments for the variant's states (theme.flatArgs: normal, or focused while focused).
+local flatArgs = theme.flatArgs
+-- StyleFlat on the button's Btn (focused: the focused state as its normal one). False when the pak has no StyleFlat
+-- (X._setter's one WARN; the caller draws story 15's face). Raises on a failed widget read.
+local function callFlat(el, w, focused)
+    local bs = X._themeOf(el).buttonStyle[el.variant or "standard"]
+    local args = flatArgs(bs, focused)
+    local btn = w.Btn
+    return X._setter("StyleFlat", function() C.count(); w:StyleFlat(btn, table.unpack(args)) end)
+end
+-- The flat state style (B._flatStyled): SetColors first (story 15's padding, no minimum height, FocusLook off, the
+-- sounds; its normal face as the colours), the label's font, then StyleFlat, the label in the style's foreground and the
+-- icon in the normal and hover labels' colours. False when StyleFlat is missing (the caller draws story 15's face).
+local function styleFlat(el, w)
+    local th = X._themeOf(el)
+    local bs = th.buttonStyle[el.variant or "standard"]
+    local s, f = el.style, bs.normal.face
+    C.count(); w:SetColors(f.r, f.g, f.b, f.a, f.r, f.g, f.b, f.a, f.r, f.g, f.b, f.a, s.pad)
+    flatLabel(el, w)
+    if not callFlat(el, w, false) then return false end
+    el.fgOn = X._setter("SetLabelForeground", function() C.count(); w:SetLabelForeground(true) end) or nil
+    local n, h = bs.normal.label, bs.hover.label
+    C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
+    el.colorKey = "flat/" .. th.name .. "/" .. (el.variant or "standard")
+    opacity(el, w, true)
+    el.flatOn, el.gameLook, el.gameFace = true, nil, false
+    return true
+end
+-- Focus (focus.lua's "frame" look): the focused state on (on) or the normal one back. False when el isn't drawn flat.
+function B._focusFrame(el, w, on)
+    if not el.flatOn then return false end
+    if (el.frameOn == true) == (on == true) then return true end
+    if not callFlat(el, w, on) then return false end
+    el.frameOn = on or nil
+    return true
+end
+-- A label left in the foreground rule goes back to its own colours (SetLabelForeground(false); applyColors draws them).
+local function foregroundOff(el, w)
+    if not el.fgOn then return end
+    X._setter("SetLabelForeground", function() C.count(); w:SetLabelForeground(false) end)
+    el.fgOn, el.colorKey = nil, nil
+end
 styleBase = function(el, w, fresh)
-    if fresh then el.colorKey, el.labelKey = "plain", nil end -- the generator's white label
+    if fresh then el.colorKey, el.labelKey, el.fgOn = "plain", nil, nil end -- the generator's white label
     el.faceOn = nil -- core story 28: a re-style draws the button's own look (the UI tick puts a focus face back)
+    el.frameOn = nil -- story 8: and its normal state (the UI tick puts the focused one back)
     -- Core story 39: and no focus chip (its render scales back to 1; the UI tick puts the chip back while it is wanted).
     el.chipOn = nil
     if fresh then el.chipScaled, el.backOn = nil, nil end -- a new widget has scale 1 and no IconBack shown
@@ -415,6 +502,15 @@ styleBase = function(el, w, fresh)
         local okS, errS = pcall(B._chipOff, el, w)
         if not okS then C.warnOnce("focus chip scale", "button '%s': the focus chip's scale was not reset: %s", el.id, firstLine(errS)) end
     end
+    -- UI design system story 8: the flat state style (B._flatStyled), else story 15's and 21's faces below
+    if B._flatStyled(el) then
+        el.styledIconOnly = false
+        local okF, res = pcall(styleFlat, el, w)
+        if okF and res then return end
+        if not okF then C.warnOnce("flat:" .. el.id, "button '%s': its state style failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(res)) end
+    end
+    el.flatOn = nil
+    foregroundOff(el, w)
     local s, h, p = el.style, el.style.hover, el.style.pressed
     local only = iconOnly(el)
     el.styledIconOnly = only
@@ -442,6 +538,7 @@ styleBase = function(el, w, fresh)
         if not only then flatLabel(el, w) end
         el.gameFace = game and only
         applyColors(el, w)
+        if el.kind == "button" then opacity(el, w, false) end -- story 8: faded when disabled (a game face before drew its own)
     end)
     if not ok then C.warnOnce("style:" .. el.id, "button '%s': style not applied (is %s's pak current?): %s", el.id, C.NAME, firstLine(err)) end
 end
@@ -603,7 +700,7 @@ function B.create(opts)
     local pre = C.UI .. ".button.create"
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., label = ..., place = ..., onClick = ... }, got %s", pre, C.describe(opts)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "button.create")
     local label = validLabel(opts.label, "button.create")
@@ -615,6 +712,12 @@ function B.create(opts)
     local iconSize = I._validSize(opts.iconSize, pre, "iconSize", theme.iconSize)
     local dimmed = I._validBool(opts.dimmed, pre, "dimmed")
     local selected = I._validBool(opts.selected, pre, "selected") -- UI-18
+    -- UI design system story 8: the variant (nil: standard)
+    local variant = opts.variant
+    if variant == nil then variant = "standard"
+    elseif type(variant) ~= "string" or not VARIANTS[variant] then
+        C.fail("%s: variant must be one of standard, primary, got %s", pre, C.describe(variant))
+    end
     local tooltip = St.validateTooltip(opts.tooltip, pre)
     if opts.place ~= nil and type(opts.place) ~= "table" then
         C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place))
@@ -629,8 +732,8 @@ function B.create(opts)
         -- Same id: the new label, callback, enabled state, icon, dimmed, tooltip, style and intent.
         el.onClick = opts.onClick
         local iconChanged = not I._sameSource(el.icon, icon) or el.iconSize.w ~= iconSize.w or el.iconSize.h ~= iconSize.h
-        local restyle = el.dimmed ~= dimmed or (el.selected == true) ~= selected
-        el.icon, el.iconSize, el.dimmed, el.tooltip, el.selected = icon, iconSize, dimmed, tooltip, selected
+        local restyle = el.dimmed ~= dimmed or (el.selected == true) ~= selected or el.variant ~= variant
+        el.icon, el.iconSize, el.dimmed, el.tooltip, el.selected, el.variant = icon, iconSize, dimmed, tooltip, selected, variant
         if icon then A.ensureLoadMapHook() end
         local w = X._liveWidget(el)
         if w then
@@ -655,7 +758,7 @@ function B.create(opts)
     ensureHook()
     if icon then A.ensureLoadMapHook() end -- story 24: textures in use are preloaded after every map load
     el = X._new("button", id, { label = label, style = resolved, onClick = opts.onClick, enabled = enabled,
-        icon = icon, iconSize = iconSize, dimmed = dimmed, tooltip = tooltip, selected = selected }, place)
+        icon = icon, iconSize = iconSize, dimmed = dimmed, tooltip = tooltip, selected = selected, variant = variant }, place)
     return el.handle
 end
 

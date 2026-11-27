@@ -25,6 +25,13 @@
 -- types directly. Typing and committing move the window's focus model to the field without moving keyboard focus.
 -- Search needs a keyboard: there is no gamepad virtual keyboard.
 --
+-- UI design system story 8 (CAP-1): in a theme with control frames (nucleus) the box is drawn from its textboxStyle:
+-- WBP_<Core>Textbox SetFrame (no fill, the 1-unit divider frame; focused, the 2-unit accent; disabled, the separator)
+-- and StyleBoxText on its EditableText (the text in the value colour, a white caret, the selection the accent at 0.40).
+-- While the box is empty its text colour is hintInk, so the engine's hint (the text colour at 0.35) is the placeholder
+-- colour; once it has text, the value colour. Disabled: the disabled frame and text colour, no fade. Keyboard and pad
+-- focus is the focused frame (TB._focusFrame, from focus.lua), never the chip or the underline. nightmare is unchanged.
+--
 -- Dispatch: each dependent's Lua state registers one post-hook on <class>:<Core>_OnTextboxChanged and one on
 -- <Core>_OnTextboxCommit, by full path, from the UI poll once a text box exists (never inside a hook). The hooks ignore
 -- other mods' widgets in silence and a widget that isn't the element's current one, and read Box themselves.
@@ -82,16 +89,53 @@ TB._clean = clean
 
 -- ---------------------------------------------------------------- the kind
 
+-- UI design system story 8: whether el is drawn from its theme's textboxStyle (a theme with control frames) and the
+-- widget took it (el.framed; a pak without SetFrame keeps story 1's flat look).
+local function framed(el) return el.framed == true and X._themeOf(el).controlFrames == true end
+-- The text, caret and selection colours (StyleBoxText): disabled; empty (with a derived hint) hintInk; else the text
+-- colour. No call when the widget shows them already (el.boxTextKey).
+local function boxText(el, w)
+    if not framed(el) then return end
+    local th = X._themeOf(el)
+    local ts = th.textboxStyle
+    local state = (not el.enabled) and "off" or ((el.text == "" and ts.hint == "derived") and "hint" or "text")
+    local key = th.name .. "/" .. state
+    if el.boxTextKey == key then return end
+    local c = state == "off" and ts.disabled or (state == "hint" and ts.hintInk or ts.text)
+    local k, q = ts.caret, ts.selection
+    local box = w.Box
+    if X._setter("StyleBoxText", function() C.count(); w:StyleBoxText(box, c.r, c.g, c.b, c.a, k.r, k.g, k.b, k.a, q.r, q.g, q.b, q.a) end) then
+        el.boxTextKey = key
+    end
+end
+TB._boxText = boxText
+-- The frame (SetFrame): disabled, focused (el.frameOn) or normal. No call when the widget shows it (el.frameKey).
+local function boxFrame(el, w)
+    local th = X._themeOf(el)
+    local ts = th.textboxStyle
+    local state = (not el.enabled) and "frameDisabled" or (el.frameOn and "frameFocused" or "frame")
+    local key = th.name .. "/" .. state
+    if el.frameKey == key then return true end
+    local f = ts[state]
+    local fi, o = f.fill, f.outline
+    local ok = X._setter("SetFrame", function() C.count(); w:SetFrame(fi.r, fi.g, fi.b, fi.a, o.r, o.g, o.b, o.a, f.outlineW) end)
+    if ok then el.frameKey = key end
+    return ok
+end
+
 local function showText(el, w)
     C.count(); w:SetBoxText(el.text)
     el.shownText = el.text
+    boxText(el, w) -- story 8: the hint colour while empty, the value colour with text
 end
 
 local function applyEnabled(el, w)
     if el.appliedEnabled == el.enabled then return end
     C.count(); w:SetEnabledState(el.enabled)
-    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
+    -- story 8: a framed box draws its own disabled state (frame and text colour) instead of the fade
+    C.count(); w:SetRenderOpacity((el.enabled or framed(el)) and 1 or X._themeOf(el).disabledOpacity)
     el.appliedEnabled = el.enabled
+    if framed(el) then boxFrame(el, w) boxText(el, w) end
 end
 
 local function applyHint(el, w)
@@ -113,16 +157,55 @@ end
 -- colour (nucleus), the typed text's colour through the box's content tint (X._boxTint); the values the widget bakes
 -- in where the theme's differ.
 local function setBoxFont(w, font, size) C.count(); w:SetBoxLook(font, size) end
+-- UI design system story 8: the framed look (a theme with control frames): the frame, the value role's font, the content
+-- tint white (the text colour is the style's own, StyleBoxText), the text colours. False when the pak has no SetFrame
+-- (X._setter's one WARN): story 1's flat look is drawn instead.
+local function frameLook(el, w)
+    local th = X._themeOf(el)
+    if el.lookKey ~= "frame" then el.frameKey, el.boxTextKey = nil, nil end
+    if not boxFrame(el, w) then return false end
+    local r = th.controlFont
+    local font = A.get("font:" .. r.font) or A.get("font:Engine")
+    if font and el.lookKey ~= "frame" then setBoxFont(w, font, r.size) end
+    el.lookKey, el.gameText, el.framed = "frame", false, true
+    boxText(el, w)
+    C.count(); w:SetRenderOpacity(1)
+    X._boxTint(el, w, false)
+    return true
+end
+-- Back from the framed look to story 1's (the theme changed): the EditableText's style from its generated template
+-- (CopyBoxStyle from the class's WidgetTree.Box), then the look below draws the background again.
+local function unframe(el, w)
+    if not el.framed then return end
+    el.framed, el.frameKey, el.boxTextKey, el.lookKey, el.frameOn = nil, nil, nil, nil, nil
+    local tmpl = C.found(C.TEXTBOX_CLASS .. ":WidgetTree.Box")
+    local box = w.Box
+    if tmpl then X._setter("CopyBoxStyle", function() C.count(); w:CopyBoxStyle(tmpl, box) end) end
+    C.count(); w:SetRenderOpacity(el.enabled and 1 or X._themeOf(el).disabledOpacity)
+end
 local function look(el, w)
+    if X._themeOf(el).controlFrames and frameLook(el, w) then X._applyBaked(el, w) return end
+    unframe(el, w)
     X._controlLook(el, w, setBoxFont)
     X._boxTint(el, w, false)
     X._applyBaked(el, w)
+end
+-- focus.lua's "frame" look: the focused frame on or off. False when the box isn't framed (the caller does nothing).
+function TB._focusFrame(el, w, on)
+    if not framed(el) then return false end
+    if (el.frameOn == true) == (on == true) then return true end
+    el.frameOn = on or nil
+    boxFrame(el, w)
+    return true
 end
 
 X.KIND.textbox = {
     pkg = C.TEXTBOX_PKG, short = C.TEXTBOX_SHORT, cls = C.TEXTBOX_CLASS,
     content = function(el, w, fresh)
-        if fresh then el.appliedHint, el.appliedEnabled, el.appliedWidth, el.lookKey, el.bakedKey = nil, true, nil, nil, nil end
+        if fresh then
+            el.appliedHint, el.appliedEnabled, el.appliedWidth, el.lookKey, el.bakedKey = nil, true, nil, nil, nil
+            el.framed, el.frameKey, el.boxTextKey, el.frameOn = nil, nil, nil, nil -- story 8: a new widget is unframed
+        end
         applyWidth(el, w)
         showText(el, w)
         applyHint(el, w)
@@ -203,6 +286,8 @@ local function readBox(el, w)
         if not okW then C.warnOnce("textbox:" .. el.id, "text box '%s': writing the cleaned text back failed: %s", el.id, firstLine(errW)) end
     else
         el.shownText = text
+        local okB, errB = pcall(boxText, el, w) -- story 8: empty <-> text swaps the hint and value colours
+        if not okB then C.warnOnce("textbox colour:" .. el.id, "text box '%s': its text colour failed: %s", el.id, firstLine(errB)) end
     end
     if text == before then return false end
     S.changes = S.changes + 1

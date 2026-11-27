@@ -15,13 +15,15 @@
 --            { font, size, color, case ("upper" | "none"), tracking (Slate letter spacing, 1/1000 em) }; tab and button
 --            also hot (hover / focus) and tab selected
 --   color    { text, strong, hot, dim, placeholder, accent, accentInk, divider, separator, panel, surface, plate,
---            rowFocus, custom, ok, error, banner = { info, warn, error, paused } = { bg, border, ink } }
+--            rowFocus, custom, ok, error, banner = { info, warn, error, paused } = { bg, border, ink }; story 8: sunken,
+--            disabled, primary, primaryHover, primaryPressed, and the derived primaryInk and hintInk }
 --   space    { xs, s, m, l, xl, xxl }; gap and padding names map to it (gapUnits, padUnits)
 --   focus    { underline, chipPad }; hover, pressed: the hover and pressed looks
 --   and the component tables every module reads (window, tabs, hints, notice, marker, reorder, icons, checkbox,
 --   controls, button faces, the focus chip and band, ...), derived from the tokens above; story 2 (CAP-7): scroll,
 --   window.material, brush, choice and sound (see build()); story 3 (CAP-2, CAP-3): panel (the standard panel's
---   geometry) and textbox (the focus underline); story 5 (CAP-6): gameScreen (a game screen restyled in place).
+--   geometry) and textbox (the focus underline); story 5 (CAP-6): gameScreen (a game screen restyled in place);
+--   story 8 (CAP-1): buttonStyle, textboxStyle and controlFrames (every state of a button and a text box; build()).
 -- Nucleus additions the game doesn't have (the focused-row band, the focus chip, the tab underline, the drag line) keep
 -- their code paths in nightmare but are alpha 0, and its keyboard and pad focus is the game's selection material.
 local M = {}
@@ -66,6 +68,23 @@ function M.ink(accent)
     return copy(ink), ratio, ratio >= M.MIN_CONTRAST
 end
 M.problems = {} -- strings: a theme whose accent ink is under 4.5:1 (core.ui logs each once)
+-- UI design system story 8: the engine draws an EditableText's hint in the text's own colour at a fixed alpha of 0.35
+-- (UE 5.6 Slate/Private/Widgets/Text/SlateEditableTextLayout.cpp:3579, SEditableTextLayout::OnPaint). A text box shows
+-- its placeholder in color.placeholder by drawing its text in hintInk while it is empty: the colour that, at this alpha
+-- over the panel, gives the placeholder.
+M.HINT_ALPHA = 0.35
+-- hintOf(placeholder, under) -> ink, ok: per channel (p - (1 - 0.35) * u) / 0.35; ok false when a channel falls outside
+-- 0..1 (then clamped: the placeholder can't be reached over that colour).
+function M.hintOf(p, u)
+    local a, good = M.HINT_ALPHA, true
+    local function ch(x, y)
+        local v = (x - (1 - a) * y) / a
+        if v < 0 or v > 1 then good = false end
+        return math.max(0, math.min(1, round4(v)))
+    end
+    return { r = ch(p.r, u.r), g = ch(p.g, u.g), b = ch(p.b, u.b), a = 1 }, good
+end
+M.variantNames = { "primary", "standard" } -- story 8: core.ui.button's variants (error-text order: see button.lua)
 
 -- ---------------------------------------------------------------- shared data (not look values)
 
@@ -218,6 +237,10 @@ local NIGHTMARE = {
         plate = srgb("#2c3034"),                   -- a selected tab (drawn as the selection material since UI design system story 2)
         rowFocus = rgba(0.10, 0.012, 0.006, 0),    -- the focused-row band: a Nucleus addition, alpha 0
         custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = rgba(1, 0.083, 0.083), -- 3.2: INVITE's failure red
+        -- story 8: the game's equivalents (no game button draws them: its faces are the strip and the selection material)
+        sunken = rgba(0.01, 0.01, 0.01, 0.96),     -- 3.3: the dialogs' near-black button face
+        disabled = rgba(0.36, 0.41, 0.43, 1),     -- 3.10: the search box's read-only text
+        primary = GAME_TEXT, primaryHover = GAME_HOT, primaryPressed = GAME_TEXT, -- no primary in the game: its text colours
         banner = {
             info  = { bg = srgb("#14283b"), border = srgb("#2f5a85"), ink = srgb("#b8d8f3") },
             warn  = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
@@ -237,6 +260,27 @@ local NIGHTMARE = {
     checkboxTints = { on = rgba(0.88, 0.95, 0.93, 1), onHover = rgba(1, 1, 0.97, 1), onPressed = rgba(0.70, 0.78, 0.77, 1),
         off = rgba(0.55, 0.62, 0.62, 0.8), offHover = rgba(0.88, 0.95, 0.93, 1), offPressed = rgba(0.70, 0.78, 0.77, 1) },
     buttonPad = { l = 12, t = 4, r = 12, b = 4 }, buttonMinHeight = 44, -- 3.3: 128x44 boxes, padding 12/4
+    -- story 15: a plain-face button's colours (a style with its own background; the strip missing); a disabled control's
+    -- opacity (not a button's: story 8 draws a disabled button as its buttonStyle says); the text box's width and padding
+    plainButton = { face = rgba(0.10, 0.10, 0.10, 0.85), hover = rgba(0.24, 0.24, 0.24, 0.90), pressed = rgba(0.04, 0.04, 0.04, 0.95) },
+    disabledOpacity = 0.45, textboxWidth = 320, textboxPad = { x = 8, y = 4 },
+    -- UI design system story 8 (CAP-1): 3.3's screen buttons, every state (primary is standard: the game has none). A
+    -- state: { material ("strip" | "selection": that game face in the face tint; "none": a flat face), face, outline
+    -- (colours: a color key or a value), outlineW, label, shift (the pressed content's shift down: 3.3's padding 0/5/0/3
+    -- against 0/4/0/4) }.
+    buttonStyle = (function()
+        local function st(material, a, label, shift)
+            return { material = material, face = rgba(1, 1, 1, a), outline = "none", outlineW = 0, label = label, shift = shift or 0 }
+        end
+        local s = { normal = st("strip", 0.72, GAME_TEXT), hover = st("selection", 1.0, GAME_HOT), pressed = st("selection", 0.82, GAME_HOT, 1),
+            focused = st("selection", 1.0, GAME_HOT), disabled = st("strip", 0.20, GAME_TEXT) }
+        return { standard = s, primary = s }
+    end)(),
+    -- the text box as built (story 26's number box look on the strip; its focus the selection material); hint "text": the
+    -- engine's own hint (the text colour at 0.35), so hintInk is the value colour. 3.10: the search box's selection.
+    textboxStyle = { frame = { fill = "none", outline = "none", outlineW = 0 }, frameFocused = { fill = "none", outline = "none", outlineW = 0 },
+        frameDisabled = { fill = "none", outline = "none", outlineW = 0 }, text = "value", caret = GAME_TEXT,
+        selection = { color = rgba(0.07, 0.105, 0.12, 1), alpha = 1 }, disabled = GAME_TEXT, hint = "text" },
     -- UI design system story 2 (CAP-7): the looks no colour can reach, from the game.
     -- 3.1: the Settings menu's GraphicsScroll: a faint RoundedBox track, a 5-unit RoundedBox thumb, no texture, the
     -- outline colour on both (its width unset, as the game's); slotA: the track's end images (UMG's default, which the
@@ -280,6 +324,9 @@ local NUCLEUS = {
         divider = srgb("#3a3f44"), separator = srgb("#23262a"),
         panel = srgb("#17191b"), surface = srgb("#1d2023"), plate = srgb("#2c3034"), rowFocus = srgb("#22262a"),
         custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = srgb("#f08070"),
+        -- story 8 (board DS_ButtonsTextbox): a pressed or disabled face, disabled text, the primary button's faces
+        sunken = srgb("#141618"), disabled = srgb("#6b737a"),
+        primary = srgb("#eaeeed"), primaryHover = srgb("#ffffff"), primaryPressed = srgb("#cfd6dc"),
         banner = {
             info  = { bg = srgb("#1d3550"), border = srgb("#2f5a85"), ink = srgb("#cfe2f6") },
             warn  = { bg = srgb("#3b2f14"), border = srgb("#7a6124"), ink = srgb("#f3dfa8") },
@@ -298,6 +345,30 @@ local NUCLEUS = {
     checkboxTints = { on = "accent", onHover = "accent", onPressed = rgba(1, 1, 1, 1),
         off = alpha(N_DIM, 1), offHover = rgba(1, 1, 1, 1), offPressed = rgba(1, 1, 1, 1) },
     buttonPad = { l = 18, t = 6, r = 18, b = 6 }, buttonMinHeight = 44,
+    -- story 15's plain face (a dimmed, selected or explicitly styled button), the accent on hover and press
+    plainButton = { face = "surface", hover = "accent", pressed = "accent" },
+    disabledOpacity = 0.45, textboxWidth = 320, textboxPad = { x = 8, y = 4 },
+    -- UI design system story 8 (CAP-1, board DS_ButtonsTextbox; the story's Design Notes): flat faces in a 1-unit divider
+    -- frame, the 2-unit accent frame on hover and on keyboard or pad focus (focused is hover), pressed sunken and 1 unit
+    -- lower; primary a light face with primaryInk (derived, at least 4.5:1). "none": no outline.
+    buttonStyle = (function()
+        local function st(face, outline, w, label, shift)
+            return { material = "none", face = face, outline = outline, outlineW = w, label = label, shift = shift or 0 }
+        end
+        return {
+            standard = { normal = st("surface", "divider", 1, "text"), hover = st("plate", "accent", 2, "hot"),
+                pressed = st("sunken", "accent", 2, "hot", 1), focused = st("plate", "accent", 2, "hot"),
+                disabled = st("sunken", "separator", 1, "disabled") },
+            primary = { normal = st("primary", "none", 0, "primaryInk"), hover = st("primaryHover", "accent", 2, "primaryInk"),
+                pressed = st("primaryPressed", "accent", 2, "primaryInk", 1), focused = st("primaryHover", "accent", 2, "primaryInk"),
+                disabled = st("divider", "none", 0, "placeholder") },
+        }
+    end)(),
+    -- the text box: no fill, a 1-unit divider frame (focused the 2-unit accent, disabled the separator); its text the value
+    -- role's colour, the placeholder through hintInk ("derived"), a white caret, the selection the accent at 0.40
+    textboxStyle = { frame = { fill = "none", outline = "divider", outlineW = 1 }, frameFocused = { fill = "none", outline = "accent", outlineW = 2 },
+        frameDisabled = { fill = "none", outline = "separator", outlineW = 1 }, text = "value", caret = "hot",
+        selection = { color = "accent", alpha = 0.40 }, disabled = "disabled", hint = "derived" },
     -- UI design system story 2: the flat look keeps its flat card, strips and glyph arrows dimmed at the ends; its own
     -- scrollbar is a flat 4-unit thumb in the divider colour (hovered dim, dragged the accent), no track, no outline;
     -- the game's pressed sound (silent clicks next to the game's would be a defect), no hovered sound.
@@ -345,11 +416,40 @@ local function build(d)
         or { none = rgba(0, 0, 0, 0), dim = rgba(0, 0, 0, 0.35), dark = rgba(0, 0, 0, 0.70) }
     t.padding = { none = 0, tight = sp.xs, normal = sp.s, loose = sp.m }
     t.gap = { compact = sp.xs, tight = sp.s, normal = sp.l, loose = sp.xxl }
-    -- Story 15: a plain (flat) button's face, hover and pressed colours; a disabled one is drawn at disabledOpacity.
-    t.button = d.flat and copy(col.surface) or rgba(0.10, 0.10, 0.10, 0.85)
-    t.buttonHover = d.flat and copy(hoverC) or rgba(0.24, 0.24, 0.24, 0.90)
-    t.buttonPressed = d.flat and copy(pressedC) or rgba(0.04, 0.04, 0.04, 0.95)
-    t.disabledOpacity = 0.45
+    -- a colour token: a color key ("none": the divider at alpha 0, nothing drawn; "value": the value role's colour) or a
+    -- colour value (copied). Raises on an unknown key (theme data only).
+    local function named(v)
+        if v == "none" then return alpha(col.divider, 0) end
+        if v == "value" then return copy(d.type.value.color) end
+        if type(v) == "string" then
+            if not col[v] then error("theme " .. d.name .. ": no colour " .. v, 0) end
+            return copy(col[v])
+        end
+        return copy(v)
+    end
+    -- UI design system story 8: the primary face's ink (white or #101418, whichever contrasts more; under 4.5:1 a
+    -- problem, as the accent's) and the text box's hint ink (M.hintOf over the panel; hint "text": the value colour,
+    -- which the engine draws at 0.35 itself)
+    col.primaryInk = (function()
+        local ink, ratio, good = M.ink(col.primary)
+        if not good then
+            M.problems[#M.problems + 1] = string.format("theme %s: no ink reaches %.1f:1 on its primary face (best %.2f:1)", d.name, M.MIN_CONTRAST, ratio)
+        end
+        return ink
+    end)()
+    if d.textboxStyle.hint == "derived" then
+        local ink, good = M.hintOf(col.placeholder, col.panel)
+        if not good then
+            M.problems[#M.problems + 1] = string.format("theme %s: its placeholder can't be drawn at the engine's hint alpha %.2f over its panel (hintInk clamped)", d.name, M.HINT_ALPHA)
+        end
+        col.hintInk = ink
+    else
+        col.hintInk = copy(d.type.value.color)
+    end
+    -- Story 15: a plain button's face, hover and pressed colours (the theme's plainButton); a disabled control is drawn
+    -- at disabledOpacity (UI design system story 8: a button as its buttonStyle's disabled state instead).
+    t.button, t.buttonHover, t.buttonPressed = named(d.plainButton.face), named(d.plainButton.hover), named(d.plainButton.pressed)
+    t.disabledOpacity = d.disabledOpacity
     t.listInset = 4                 -- core story 27: a list's children keep clear of its right edge (not a look: room)
     t.listRowPadY = sp.xs           -- core story 39: a row in a list is a little taller (the focus chip's room)
     t.listRowPadX = sp.xs
@@ -389,8 +489,8 @@ local function build(d)
     t.arrowPad = { x = 10, y = 2 }
     t.choiceMinWidth = 160
     t.sliderBox = { w = 112, hintW = 200, framePad = { x = 4, y = 2 }, gap = 8 } -- story 26: the number box (16-character hint)
-    t.textboxWidth = 320            -- Mod Manager v2 story 4: a text box's default width
-    t.textboxPad = { x = 8, y = 4 }
+    t.textboxWidth = d.textboxWidth -- Mod Manager v2 story 4: a text box's default width
+    t.textboxPad = { x = d.textboxPad.x, y = d.textboxPad.y }
     -- Core story 30: the focused row's band (a Nucleus addition): an instance of the selection material in the game
     -- look, a solid rowFocus in a flat one; alpha 0 in nightmare (the row keeps its own background).
     t.focusRowStrong = true
@@ -470,11 +570,6 @@ local function build(d)
     --                 hovered, pressed), arrowPad, arrowPressedPad, valuePad, valueTint (the strip behind the value) }
     --   sound         { pressed, hovered }: theme.sounds keys, or false (silent)
     local sc = d.scroll
-    local function named(v)
-        if v == "none" then return alpha(col.divider, 0) end
-        if type(v) == "string" then return copy(col[v]) end
-        return copy(v)
-    end
     t.scroll = { track = named(sc.track), thumb = named(sc.thumb), thumbHover = named(sc.thumbHover), thumbDrag = named(sc.thumbDrag),
         outline = named(sc.outline), size = sc.size, thickness = sc.thickness, slotA = sc.slotA }
     t.window.material = { on = d.windowMaterial.on, key = d.windowMaterial.key, tint = copy(d.windowMaterial.tint) }
@@ -500,7 +595,37 @@ local function build(d)
         tabBar = PANEL.tabBar, rule = PANEL.rule, bottomMargin = PANEL.bottomMargin, eyebrowGap = sp.xs }
     -- UI design system story 3 (CAP-3): a text box shows keyboard focus as an underline on its bottom edge and never
     -- fills: the accent, focus.underline units high, in nucleus; alpha 0 in nightmare (its focus is the game's selection).
-    t.textbox = { underline = d.flat and copy(col.accent) or alpha(col.accent, 0), underlineH = d.focus.underline }
+    -- UI design system story 8: nucleus shows a text box's focus as its accent frame now (textboxStyle.frameFocused), so
+    -- the underline is alpha 0 in both themes (SetUnderline keeps it hidden)
+    t.textbox = { underline = alpha(col.accent, 0), underlineH = d.focus.underline }
+    -- UI design system story 8 (CAP-1): every state of a button and a text box, each value a token resolved here (an
+    -- accent swap recolours the frames and the selection).
+    --   buttonStyle[variant][state]  variant standard | primary; state normal | hover | pressed | focused | disabled:
+    --                 { material ("strip" | "selection": that game face tinted face; "none": a flat face), face, outline
+    --                 (colours), outlineW (units, 0: none), label (the label's colour), shift (the pressed content's
+    --                 shift down, units) }
+    --   textboxStyle  { frame, frameFocused, frameDisabled = { fill, outline, outlineW }, text, caret, disabled (colours),
+    --                 selection (the selected text's back: the colour at its alpha), hint ("derived": its text is hintInk
+    --                 while the box is empty; "text": the engine's own hint), hintInk }
+    --   controlFrames true where the focused button draws a visible frame (nucleus): core's buttons and text boxes show
+    --                 keyboard and pad focus as their own focused state (focus.lua), never the chip or the underline
+    t.buttonStyle = {}
+    for v, states in pairs(d.buttonStyle) do
+        local out = {}
+        for k, s in pairs(states) do
+            out[k] = { material = s.material, face = named(s.face), outline = named(s.outline), outlineW = s.outlineW,
+                label = named(s.label), shift = s.shift }
+        end
+        t.buttonStyle[v] = out
+    end
+    local tbs = d.textboxStyle
+    local function frame(f) return { fill = named(f.fill), outline = named(f.outline), outlineW = f.outlineW } end
+    local sel = named(tbs.selection.color)
+    t.textboxStyle = { frame = frame(tbs.frame), frameFocused = frame(tbs.frameFocused), frameDisabled = frame(tbs.frameDisabled),
+        text = named(tbs.text), caret = named(tbs.caret), selection = alpha(sel, sel.a * tbs.selection.alpha),
+        disabled = named(tbs.disabled), hint = tbs.hint, hintInk = copy(col.hintInk) }
+    local fo = t.buttonStyle.standard.focused
+    t.controlFrames = fo.outline.a > 0 and fo.outlineW > 0
     -- UI design system story 5 (CAP-6, CAP-8): a game screen restyled in place (ui/game/look.lua). frame: whether the
     -- theme restyles the game's own widgets at all (nightmare keeps today's look: false, nothing below is drawn);
     --   panel     the CONFIGURE panel's flat background (color.panel; the worn panel material comes off)
@@ -522,6 +647,36 @@ M.names = { "nightmare", "nucleus" }
 M.DEFAULT = "nightmare"
 -- the legacy look names (style.look = "game" | "plain"): public (style.look is an alias of style.theme), so they stay
 M.lookAlias = { game = "nightmare", plain = "nucleus" }
+
+-- UI design system story 8: WBP_<Core>Button StyleFlat's arguments after its Target (pure; button.lua for core's own
+-- buttons and game/look.lua for the game's, so both draw from one list): per state normal (focused: the focused state
+-- instead, the focus look), hover, pressed, disabled { face, outline, outlineW, label (the foreground) }, then the
+-- pressed shift. bs: a theme's buttonStyle[variant].
+local function stateArgs(out, s, face, outline, w, label)
+    for _, v in ipairs({ face.r, face.g, face.b, face.a, outline.r, outline.g, outline.b, outline.a, w, label.r, label.g, label.b, label.a }) do
+        out[#out + 1] = v
+    end
+end
+function M.flatArgs(bs, focused)
+    local out = {}
+    for _, s in ipairs({ focused and bs.focused or bs.normal, bs.hover, bs.pressed, bs.disabled }) do
+        stateArgs(out, s, s.face, s.outline, s.outlineW, s.label)
+    end
+    out[#out + 1] = bs.pressed.shift
+    return out
+end
+-- StyleFlat's arguments for a game text box's frame Button (ts: a theme's textboxStyle): normal, hover and pressed the
+-- frame (focused: frameFocused; a text box has no hover look), disabled frameDisabled; the foregrounds the text and
+-- disabled colours; no shift.
+function M.frameArgs(ts, focused)
+    local out = {}
+    local n = focused and ts.frameFocused or ts.frame
+    for _, f in ipairs({ n, n, n }) do stateArgs(out, f, f.fill, f.outline, f.outlineW, ts.text) end
+    local d = ts.frameDisabled
+    stateArgs(out, d, d.fill, d.outline, d.outlineW, ts.disabled)
+    out[#out + 1] = 0
+    return out
+end
 
 -- resolve(name) -> the theme table (nil: the default). Raises on an unknown name (callers validate first).
 function M.resolve(name)
