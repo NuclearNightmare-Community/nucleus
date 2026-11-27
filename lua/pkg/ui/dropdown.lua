@@ -453,6 +453,12 @@ function DD._open(el)
     bind(el, rec, list)
     local host = C.hostOf(el)
     local over = C.gameScreen(host) and host or nil
+    -- over a game screen: focus goes back to the control (its live widget), not the screen, after any close
+    local returnTo = nil
+    if over then
+        local w = X._liveWidget(el)
+        if w then returnTo = w end
+    end
     rec.onClosed = function()
         rec.ddId = nil
         S.closes = S.closes + 1
@@ -465,7 +471,7 @@ function DD._open(el)
     end
     el.open = true
     local curOpt = optEl(el.index)
-    local ok, err = pcall(SC._openWindow, DD.LIST_ID, { close = true, dismiss = "outside", over = over, internal = true,
+    local ok, err = pcall(SC._openWindow, DD.LIST_ID, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true,
         exactTheme = C.themeNameOf(el), focus = curOpt and curOpt.id or nil }, pre("open")) -- focus (and the input mode) on the current option
     if not ok then
         el.open, rec.onClosed, rec.ddId = nil, nil, nil
@@ -600,6 +606,7 @@ function DD.create(opts, ...)
         el.options, el.index, el.onChange, el.enabled, el.tooltip, el.width = options, index, opts.onChange, enabled, tooltip, width
         el.lookKey = nil
         refresh(el)
+        ensureList(#options) -- more options than before: their elements now, not inside the click hook
         P.place(el.handle, intent)
         X._resized(el)
         return el.handle

@@ -5429,6 +5429,37 @@ do
     ok(throws == 2 and countLogs("dropdown 'd9t' onChange") == wc + 1 and DD.get(hb) == 3 and not DD.isOpen(hb),
         "story 9 dd: a throwing onChange logs one WARN and the drop-down keeps working", throws)
     DD.remove(hb)
+    do
+        -- re-create with more options than before: the extra option elements are made at once, not inside the click hook
+        hb, wb = ddB("d9r")
+        local nBefore = #C.els["#dd:list"].children
+        local twenty = {}
+        for k = 1, 20 do twenty[k] = "R" .. k end
+        DD.create{ id = "d9r", options = twenty, place = { screen = W, corner = "bottom-left" }, onChange = function() end }
+        ok(nBefore < 20 and #C.els["#dd:list"].children >= 20, "story 9 dd re-create: 20 options make the list's elements at create", #C.els["#dd:list"].children)
+        DD.remove(hb)
+    end
+    -- over a game screen (host createServer): the list opens over it with returnTo the drop-down's live widget, so the
+    -- hand-back after a choice, B / Escape or a click outside focuses the control, not the screen (the hand-back itself is
+    -- game_test's T.overTests); in a window: no returnTo (the window's own focus goes back)
+    do
+        local el, lr = C.els.d9, C.windows["#dd"]
+        local savedHost, savedOpen = el.place.host, SC._openWindow
+        local seen
+        local function openWith(host)
+            el.place.host = host
+            SC._openWindow = function(id, o) seen = o; return { id = id } end
+            local okO = DD._open(el)
+            SC._openWindow = savedOpen
+            el.place.host = savedHost
+            el.open, lr.onClosed, lr.ddId = nil, nil, nil
+            return okO
+        end
+        ok(openWith("createServer") and seen.over == "createServer" and seen.returnTo ~= nil and seen.returnTo == T.tagged("d9")
+            and seen.internal == true and seen.dismiss == "outside", "story 9 dd over a game screen: returnTo is the drop-down's widget (focus back on the control)")
+        ok(openWith(savedHost) and seen.over == nil and seen.returnTo == nil, "story 9 dd in a window: no over, no returnTo")
+        DD.setEnabled(dd, false); DD.setEnabled(dd, true)
+    end
 
     -- ---------------- the filter line and NavKey 5
     local clears = 0
@@ -5468,6 +5499,30 @@ do
     ok(akey9(ws, 5) == false and clears == 2, "story 9 filter line: R with focus in a text box returns false, nothing cleared")
     F.focus = savedFocus
     require("nucleus.ui.textbox").remove(tb9)
+    do
+        -- CLEAR is a focus line of its own: a direction key reaches #clear:f9; Accept there is its Button's (Slate clicks it),
+        -- and that click runs onClear
+        FO.focusOn(C.els.d9)
+        local reached = false
+        for _ = 1, 10 do
+            if SC.stats().focus == "#clear:f9" then reached = true break end
+            T.key(ws, D.down, INV_ACT)
+        end
+        ok(reached, "story 9 filter line: a direction key reaches CLEAR (#clear:f9)", SC.stats().focus)
+        local c0 = clears
+        ok(T.key(ws, INV_DIR, A.accept) == false, "story 9 filter line: Accept on CLEAR is left to its Button")
+        T.fire(T.CLICK, cb)
+        ok(clears == c0 + 1, "story 9 filter line: CLEAR's click (Accept) runs onClear once")
+        -- a filter line inside a panel: NavKey 5 finds it (the window's own line shows no CLEAR)
+        FL.set(fl9, { filters = {} })
+        local pclears = 0
+        local PN9 = require("nucleus.ui.panel").create{ id = "f9p", place = { screen = W, corner = "bottom-right" } }
+        local flp = FL.create{ id = "f9pl", place = { panel = PN9 }, shown = 1, total = 3, filters = { "SCOPE: HOST" }, onClear = function() pclears = pclears + 1 end }
+        tick()
+        ok(akey9(ws, 5) == true and pclears == 1 and clears == c0 + 1, "story 9 filter line in a panel: NavKey 5 runs its onClear once")
+        FL.remove(flp)
+        require("nucleus.ui.panel").remove(PN9)
+    end
     -- a throwing onClear: one WARN, it keeps working
     local fthrows = 0
     local flt = FL.create{ id = "f9t", place = { screen = W, corner = "bottom-left" }, shown = 1, total = 2, filters = { "X" },
@@ -5496,6 +5551,12 @@ do
     ok(C.els["#confirm:title"].text == "DELETE THIS PRESET?" and T.tagged("#confirm:ok").label == "DELETE" and T.tagged("#confirm:cancel").label == "CANCEL"
         and cw9.cardFlat and T.near(cw9.cardFlat[1], NU9.confirm.fill.r) and C.els["#confirm:btns"].place.corner == "bottom-right"
         and C.els["#confirm:title"].panel == nil, "story 9 confirm: its texts and row on the window (as the reset confirm's), labels, card, the row at the right")
+    do
+        local HI9 = require("nucleus.ui.hints")
+        local cbar = HI9._byWindow["#confirm"]
+        ok(cbar and cbar.core and cbar.items[1].key == "a" and cbar.items[1].label == "CHOOSE" and cbar.back == true and cbar.backKey == "cancel"
+            and require("nucleus.ui.strings").core("cancel") == "CANCEL", "story 9 confirm nucleus: its key hints A CHOOSE, B CANCEL")
+    end
     raises(function() CF.open{ title = "AGAIN", text = "TWO.", onConfirm = function() end } end, "nucleus.ui.confirm.open: a confirm is already open", "story 9 confirm twice: refused")
     ok(C.els["#confirm:title"].text == "DELETE THIS PRESET?", "story 9 confirm twice: the first unchanged")
     T.fire(T.CLICK, T.tagged("#confirm:cancel"))
@@ -5524,9 +5585,50 @@ do
     ok(C.themeOfWindow(rec9).name == "nightmare" and row9.place.corner == "bottom-left" and rec9.card and rw9
         and math.abs(row9.place.offset.x - math.max(0, (rec9.card.w - rw9.wd) / 2)) < 1e-6 and T.screenOf("#confirm").cardBox ~= nil,
         "story 9 confirm nightmare: the worn panel card, the button row centred", row9.place.offset.x)
+    ok(require("nucleus.ui.hints")._byWindow["#confirm"] == nil, "story 9 confirm nightmare: no key hints (the nucleus confirm's bar dropped at this reopen)")
     CF.close()
     SC.close(Wn9)
 
+    do
+        -- M_NN_WornPanel missing: a nightmare drop-down list and confirm draw the flat card in the theme's panel colour
+        local WP9 = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel.M_NN_WornPanel"
+        F.missing[WP9] = true
+        require("nucleus.ui.assets")._reset()
+        local Wf9 = SC.open{ id = "D9", theme = "nightmare" }
+        local hf9 = DD.create{ id = "d9f", options = { "ONE", "TWO" }, place = { screen = Wf9, corner = "top-left" }, onChange = function() end }
+        tick()
+        T.fire(DDCLICK, T.tagged("d9f"))
+        local flw, flr = T.screenOf("#dd"), C.windows["#dd"]
+        ok(DD.isOpen(hf9) and flr.cardLook == "flat" and flw.cardFlat and flw.cardFlat[4] > 0,
+            "story 9 dd nightmare, worn panel missing: the flat card in a visible colour", flr.cardLook)
+        DD.close(hf9)
+        DD.remove(hf9)
+        CF.open{ title = "T", text = "B", onConfirm = function() end, screen = Wf9 }
+        local fcw, fcr = T.screenOf("#confirm"), C.windows["#confirm"]
+        ok(fcr.cardLook == "flat" and fcw.cardFlat and fcw.cardFlat[4] > 0, "story 9 confirm nightmare, worn panel missing: the flat card in a visible colour", fcr.cardLook)
+        CF.close()
+        SC.close(Wf9)
+        F.missing[WP9] = nil
+        require("nucleus.ui.assets")._reset()
+    end
+    do
+        -- no screen: the player setting's theme, else nightmare; a click outside cancels (onCancel once, after the close)
+        local shared9 = ModRef.GetSharedVariable
+        ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared9(self, k) end
+        ok(CF.open{ title = "T", text = "B", onConfirm = function() end } == true and C.themeOfWindow(C.windows["#confirm"]).name == "nucleus",
+            "story 9 confirm without screen, setting nucleus: a nucleus confirm")
+        CF.close()
+        ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "auto" end return shared9(self, k) end
+        local outs = {}
+        ok(CF.open{ title = "T", text = "B", onConfirm = function() outs[#outs + 1] = "ok" end, onCancel = function() outs[#outs + 1] = "cancel:" .. tostring(CF.isOpen()) end } == true
+            and C.themeOfWindow(C.windows["#confirm"]).name == "nightmare", "story 9 confirm without screen, setting auto: a nightmare confirm")
+        ModRef.GetSharedVariable = shared9
+        local ocw = T.screenOf("#confirm")
+        ocw.BackdropHandled = false
+        fireHook("Nucleus_OnBackdrop", ocw)
+        ok(#outs == 1 and outs[1] == "cancel:false" and not CF.isOpen() and ocw.BackdropHandled == true,
+            "story 9 confirm: a click outside cancels, onCancel once after the close", table.concat(outs, ","))
+    end
     -- ---------------- themed tooltips
     local function tipBtn(id, th)
         local Wt = SC.open{ id = "D9", theme = th } -- one window id (the test's process is near the 64 ids)
