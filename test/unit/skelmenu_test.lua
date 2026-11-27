@@ -16,11 +16,11 @@ f:close()
 
 -- One local function's text: from its header to the first "end" at the header's own indentation.
 local function extract(name)
-    local indent, s = src:match("\n([ ]*)local function " .. name .. "%(")
+    local indent = src:match("\n([ ]*)local function " .. name .. "%(")
     if not indent then return nil end
     local a = src:find("\n" .. indent .. "local function " .. name .. "%(", 1)
     local b = src:find("\n" .. indent .. "end\n", a + 1, true)
-    return b and src:sub(a + 1, b + #indent + 4) or nil, s
+    return b and src:sub(a + 1, b + #indent + 4) or nil
 end
 
 -- fingerprint: only its nil branch runs here; the rest of its upvalues are stubs that must not be reached.

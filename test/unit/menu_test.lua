@@ -309,6 +309,19 @@ local function newMenu(n, opts)
         into = { play, play, sec, sec, sec }
     elseif opts.wrap == "mixed" then
         into = { vb, vb, vb, vb, "border" }
+    elseif opts.wrap == "split" then -- OPTIONS in NN_PlayActions, QUIT in NN_SecondaryActions: not one box
+        local play = newBox("VerticalBox", path .. ".WidgetTree.NN_PlayActions", false)
+        local sec = newBox("VerticalBox", path .. ".WidgetTree.NN_SecondaryActions", false)
+        vb:AddChild(newBorder(path .. ".WidgetTree.Border_2147476971", play))
+        vb:AddChild(newBorder(path .. ".WidgetTree.Border_2147476968", sec))
+        m.boxes = { play, sec }
+        into = { play, play, sec, play, sec }
+    elseif opts.wrap == "deep" then -- one box three panels inside the column (past C.MENU_NEST = 2)
+        local box = newBox("VerticalBox", path .. ".WidgetTree.NN_DeepActions", false)
+        local b2 = newBorder(path .. ".WidgetTree.Border_Inner", box)
+        vb:AddChild(newBorder(path .. ".WidgetTree.Border_Outer", b2))
+        m.boxes = { box }
+        into = { box, box, box, box, box }
     end
     for i, nm in ipairs(names) do
         local b = newGameButton(nm[1], nm[2], path .. ".WidgetTree." .. nm[1])
@@ -759,6 +772,48 @@ ok(spyX.n == 0 and #mx.VerticalBox_104.children == 5 and mx.Overlay_0.Slot.size.
 E.removeEntry(ex)
 ok(#mx.VerticalBox_104.children == 5, "V8.3 mixed: removeEntry with nothing inserted, nothing changed")
 kill(mx)
+-- Counts AddChild / AddChildToVerticalBox on the given boxes.
+local function spyBoxes(list)
+    local spy = { n = 0 }
+    for _, b in ipairs(list) do
+        local f = b.AddChild
+        b.AddChild = function(...) spy.n = spy.n + 1; return f(...) end
+        b.AddChildToVerticalBox = b.AddChild
+    end
+    return spy
+end
+-- split (OPTIONS and QUIT in different groups) and deep (QUIT's box past C.MENU_NEST): one WARN each, nothing added
+for _, case in ipairs({ { "split", 52, "NN_SecondaryActions, a VerticalBox" }, { "deep", 53, "NN_DeepActions, a VerticalBox" } }) do
+    local mc = newMenu(case[2], { wrap = case[1] })
+    C.forgetWarning("entry parts")
+    for _, nt in ipairs(F.notify) do if nt.cls:find("MainMenu_C", 1, true) then nt.fn(mc) end end
+    local boxes = { mc.VerticalBox_104 }
+    for _, b in ipairs(mc.boxes) do boxes[#boxes + 1] = b end
+    local spyC = spyBoxes(boxes)
+    local before = countLogs("WARN ui menu entry: OPTIONS (UI_Button_Master_2) or QUIT (UI_Button_Master_3) is missing or not in one box")
+    local ec = E.entry{ id = "mc", label = { en = "NOPE" }, onClick = function() end }
+    tick(); tick(); tick()
+    ok(countLogs("WARN ui menu entry: OPTIONS (UI_Button_Master_2) or QUIT (UI_Button_Master_3) is missing or not in one box") == before + 1
+        and countLogs("(QUIT's parent: " .. case[3] .. "); no entry added") == 1, "V8.3 " .. case[1] .. ": one WARN naming QUIT's parent", lastLog("QUIT's parent"))
+    ok(spyC.n == 0 and mc.Overlay_0.Slot.size.Y == 250, "V8.3 " .. case[1] .. ": no AddChildToVerticalBox on any box, the backing unchanged", spyC.n)
+    E.removeEntry(ec)
+    kill(mc)
+end
+-- primary on the grouped column: START GAME (in NN_PlayActions) is the style source, no "entry primary" WARN
+local mp = newMenu(54, { wrap = true })
+for _, nt in ipairs(F.notify) do if nt.cls:find("MainMenu_C", 1, true) then nt.fn(mp) end end
+mp.UI_Button_Master["Button Type Selection"] = 99 -- START GAME's own value, unlike OPTIONS's
+local warnP = countLogs("the column's first button")
+local ep = E.entry{ id = "mp", label = { en = "PRIMARY" }, onClick = function() end, style = "primary" }
+tick(); tick()
+local epW = mp.sec.children[3]
+ok(epW and epW["Button Text"] and epW["Button Text"].s == "PRIMARY" and epW["Button Type Selection"] == 99, "V8.3 grouped primary: the entry copies UI_Button_Master's properties", groups(mp))
+ok(countLogs("the column's first button") == warnP, "V8.3 grouped primary: no 'entry primary' WARN")
+E.removeEntry(ep)
+kill(mp)
+-- the column's tree: one INFO line per Lua state (at the first insert), never again on later inserts or failures
+ok(countLogs("ui menu entry: the menu's column VerticalBox_104:VerticalBox>[") == 1, "the column's tree logged once per Lua state",
+    countLogs("ui menu entry: the menu's column VerticalBox_104:VerticalBox>["))
 
 -- ---------------------------------------------------------------- root not a canvas: WARN, host closed, entry still inserts
 local m6 = newMenu(6, { pageClass = "Image" })

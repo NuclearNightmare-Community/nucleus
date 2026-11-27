@@ -3933,7 +3933,7 @@ local function buildMenu()
         for _, c in ipairs(buttonsIn(vb)) do
             labels[#labels + 1] = textIn(c) or fname(c)
             rows[#rows + 1] = absR(c)
-            boxes[#boxes + 1] = try(function() return c:GetParent():GetAddress() end) or 0
+            boxes[#boxes + 1] = try(function() return c:GetParent():GetAddress() end) or ("?" .. #boxes) -- never equal
         end
         local orderOk = #labels == #WANT_ORDER
         for i, w in ipairs(WANT_ORDER) do if labels[i] ~= w then orderOk = false end end
