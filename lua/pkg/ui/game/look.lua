@@ -320,31 +320,29 @@ end
 -- ---------------------------------------------------------------- story 8: the screen's buttons and text boxes
 
 -- Core's widget classes' default objects (WBP_<Core>Button: StyleFlat, CopyButtonStyle, LabelUsesForeground;
--- WBP_<Core>Textbox: StyleBoxText, CopyBoxStyle), which read and write only the widgets passed to them. The class is
--- loaded once per Lua state through the asset registry (core's own state may have made no element), then its default
--- object is found by path on each use (a hash hit while the class is loaded). nil with one WARN when it can't be had.
+-- WBP_<Core>Textbox: StyleBoxText, CopyBoxStyle), which read and write only the widgets passed to them. Core's own state
+-- may hold no widget of the class, so nothing keeps it loaded: the collector unloads it between uses (seen in the VM,
+-- Custom Game Settings' screen run). So each use gets the class through the asset registry (loaded again when it went;
+-- this runs on core's tick and at a restore, never inside a hook) and takes its default object from the class itself
+-- (GetCDO: no path lookup, so never a missed StaticFindObject's scan). nil with one WARN when it can't be had.
 local CDO_KIND = {
     button = { pkg = C.BUTTON_PKG, short = C.BUTTON_SHORT },
     textbox = { pkg = C.TEXTBOX_PKG, short = C.TEXTBOX_SHORT },
 }
-local cdoLoaded = {}
 local function cdoOf(kind)
     local k = CDO_KIND[kind]
-    if not cdoLoaded[kind] then
-        local okL = pcall(function()
-            local helpers = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
-            return helpers:GetAsset({ PackageName = FName(k.pkg), AssetName = FName(k.short) })
-        end)
-        cdoLoaded[kind] = okL
-    end
-    local o = C.found(k.pkg .. ".Default__" .. k.short)
-    if not o then
-        C.warnOnce("game look class " .. kind, "game look: %s's %s class is not loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons and text boxes keep their look", C.NAME, kind, C.NAME)
-    end
-    return o
+    local ok, o = pcall(function()
+        local helpers = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+        local cls = helpers:GetAsset({ PackageName = FName(k.pkg), AssetName = FName(k.short) })
+        if not C.valid(cls) then return nil end
+        return cls:GetCDO()
+    end)
+    if ok and C.valid(o) then return o end
+    C.warnOnce("game look class " .. kind, "game look: %s's %s class could not be loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons and text boxes keep their look", C.NAME, kind, C.NAME)
+    return nil
 end
 GL._cdoOf = cdoOf
-GL._resetCdo = function() for k in pairs(cdoLoaded) do cdoLoaded[k] = nil end end
+GL._resetCdo = function() end -- unit tests (nothing is cached)
 -- The archetype of the screen widget nm (its class's WidgetTree template, never changed in game) and its path; nil and
 -- one WARN per name when it isn't there (that widget is left unstyled: it couldn't be restored).
 local function archetypeOf(host, nm)
