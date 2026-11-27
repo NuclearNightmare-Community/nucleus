@@ -141,6 +141,8 @@
 -- * The focused-row band is drawn only on a list's rows and on a grip row, never on a layout row, panel or window.
 -- * A text box in a theme whose textbox.underline shows (nucleus) shows focus as that underline on its bottom edge
 --   (WBP_<Core>Textbox SetUnderline) in both input modes, never a chip; nightmare keeps story 1's selection look.
+--   UI design system story 8: no theme shows the underline now (alpha 0): in nucleus a text box and a button drawn by
+--   StyleFlat show focus as their own focused state, the 2-unit accent frame (lookOf "frame").
 -- * In a panel window (screen.open's title) every focus move but a hover scrolls the element into the body's view
 --   (WBP_<Core>Screen ScrollIntoView), after a list's own scroll.
 local BASE = (...):gsub("%.ui%.focus$", "")
@@ -384,11 +386,15 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 --           in the theme's selectionTint) as its background, through the chip's material path (no chip padding, no
 --           ink: its focus look colours the value), then its focus look
 --   "face"  a dimmed button or a faceless game-look icon-only one (story 28): the focus face, then its focus look
+--   "frame" UI design system story 8: in a theme with control frames (nucleus), a button drawn by StyleFlat or a text
+--           box, in both input modes: its own focused state (the 2-unit accent frame: B._focusFrame, TB._focusFrame),
+--           never the chip or the underline, and no SetFocusLook
 --   "hover" anything else focused: its focus look (story 27's hover look) only
 -- The mouse mode never shows a chip; lone controls and BACK never do.
 local VALUE_KINDS = { choice = true, slider = true, textbox = true }
 local function lookOf(el, on)
     if not on then return "off" end
+    if (el.kind == "textbox" or (el.kind == "button" and el.flatOn)) and C.themeOf(el).controlFrames then return "frame" end
     -- UI design system story 3 (CAP-3, MM note 5): a text box in a theme with a visible underline (nucleus) shows focus
     -- as that underline on its bottom edge and never fills (no chip), in both input modes
     if el.kind == "textbox" and C.themeOf(el).textbox.underline.a > 0 then return "underline" end
@@ -528,6 +534,15 @@ local function setLook(el, on)
             el.underOn = (okU and want) or nil
         end
     end
+    -- UI design system story 8: the focused state on (look "frame") or off (any other look)
+    if look == "frame" or el.frameOn then
+        local want = look == "frame"
+        if want ~= (el.frameOn == true) then
+            local okR, errR = pcall(el.kind == "textbox" and TB._focusFrame or B._focusFrame, el, w, want)
+            if okR and want then S.frames = (S.frames or 0) + 1 end
+            if not okR then C.warnOnce("focus frame", "'%s': its focused state failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(errR)) end
+        end
+    end
     if el.faceOn and look ~= "face" then
         local okS, errS = pcall(X.KIND[el.kind].style, el, w, false) -- it clears faceOn
         el.faceOn = nil
@@ -541,6 +556,7 @@ local function setLook(el, on)
         if okF and res then S.faces = S.faces + 1
         elseif not okF then C.warnOnce("focus face", "button '%s': its focus face failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(res)) end
     end
+    if look == "frame" then return end -- story 8: the focused state is the whole look
     local ok, err = pcall(function() C.count(); w:SetFocusLook(on) end)
     if not ok then C.warnOnce("focus look", "the focus look failed (is %s's pak current?): %s", C.NAME, firstLine(err)) end
     if look == "chip" and (el.kind == "slider" or el.kind == "textbox") and el.chipOn then

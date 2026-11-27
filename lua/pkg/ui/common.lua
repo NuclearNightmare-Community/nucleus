@@ -132,11 +132,25 @@ C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
 --               CheckBox)
 --   picker      the MultipleSelectBox_C parts: { value = "TextBlock_55", scale = "ScaleBox_0", arrows = { "Button_60",
 --               "Button" } } (the ScaleBox stops scaling the value up, so a value is never drawn larger than its title)
+-- UI design system story 8 (CAP-1): the screen's own buttons and text boxes, drawn as core.ui's under a frame theme
+-- (the same CoreGen functions draw both), each restored from its archetype (<class>:WidgetTree.<name>):
+--   buttons     { button, label, variant = "standard" | "primary" | nil }: a plain UButton (its own image size and
+--               padding kept) and its label TextBlock (role button, its colour the button style's foreground): SAVE
+--               WORLD PRESET (Create_1), the preset row's UPDATE and DELETE (Create_2, Create_4; on the preset switcher's
+--               page 1, styled while hidden) and CONFIRM WORLD SETTINGS (Create_3, primary). Never the outer CONFIRM
+--               (Create: its hover handlers colour its label), Back, Button_216, the session name (Button_136 /
+--               EditableText_0) or anything outside CreateServer_C
+--   boxes       { frame, text }: a text box: its frame Button (drawn as the text box's frame; no hover look) and its
+--               EditableText (the text box's text, caret and selection colours; hintInk while empty)
+-- texts also holds the preset name (TextBlock_34, on page 1) in the value role.
 local function csRow(row, label, strip, control) return { row = row, label = label, strip = strip, control = control } end
 C.CREATESERVER_LOOK = {
     panel = "Overlay_0", background = "Image_264", scroll = "ScrollBox_54", body = "VerticalBox_202", footer = "VerticalBox_1",
     save = "Create_1", titleMove = true,
-    texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" } },
+    texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" }, { "TextBlock_34", "value" } },
+    buttons = { { "Create_1", "TextBlock_32" }, { "Create_2", "TextBlock_35" }, { "Create_4", "TextBlock_36" },
+        { "Create_3", "TextBlock_12", variant = "primary" } },
+    boxes = { { frame = "Button", text = "EditableText" } },
     rows = {
         csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
         csRow("Overlay_29", "TextBlock_14", "Image_24", "MultipleSelectBox"), csRow("Overlay_30", "TextBlock_9", "Image_25", "MultipleSelectBox_1"),

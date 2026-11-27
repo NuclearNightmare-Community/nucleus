@@ -10,6 +10,10 @@
 --                  again; then the player's Theme setting nucleus (core's own setting, through core.settings.setFor) and
 --                  the window opened asking for nightmare (THEMEFORCED nucleus), the setting put back to auto; then
 --                  THEMESWITCH: every kind's values changed and match its theme's tokens. Shots th-nucleus, th-nightmare.
+--                  UI design system story 8: then a states window per theme (standard and primary buttons normal,
+--                  key-focused and disabled; text boxes empty, typed and focused, selected (its style), disabled), each
+--                  style read back against the theme's buttonStyle and textboxStyle: BTNLOOK <theme>, BOXLOOK <theme>.
+--                  Shots th-states-<theme> (the button focused) and th-states-<theme>-box (the typed box focused).
 -- Never keeps a UObject across steps: widgets are found again through their elements each time.
 return function(X)
     local TH = {}
@@ -132,6 +136,10 @@ return function(X)
         elseif kind == "button" then
             local w = widget("th.button")
             r.size, r.color = try(function() return fontOf(w.Label) end), try(function() return textCol(w.Label) end)
+            -- UI design system story 8: a label in the foreground rule (2) is coloured by its button's style
+            if try(function() return w.Label.ColorAndOpacity.ColorUseRule end) == 2 then
+                r.color = try(function() return col(w.Btn.WidgetStyle.NormalForeground.SpecifiedColor) end)
+            end
             r.bg = first({ function() return col(w.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end, function() return col(w.Btn.BackgroundColor) end })
             r.want = { size = T.type.button.size, color = T.type.button.color } -- its face (a brush in its style) is logged, not judged
         elseif kind == "tabs" then
@@ -157,6 +165,13 @@ return function(X)
             local c = T.controlText
             r.want = { size = T.controlFont.size, bg = T.flat and T.plainControl or nil,
                 color = T.flat and { r = c.r / base.r, g = c.g / base.g, b = c.b / base.b, a = c.a } or { r = 1, g = 1, b = 1, a = 1 } }
+            if kind == "textbox" and T.controlFrames then
+                -- UI design system story 8: a framed box: its text in its style's own colour (the tint white), its frame
+                -- the brush's outline (no fill)
+                r.color = try(function() return col(w.Box.WidgetStyle.ColorAndOpacity.SpecifiedColor) end)
+                r.bg = try(function() return col(w.Background.Background.OutlineSettings.Color.SpecifiedColor) end)
+                r.want = { size = T.controlFont.size, color = T.textboxStyle.text, bg = T.textboxStyle.frame.outline }
+            end
         elseif kind == "choice" then
             local w = widget("th.choice")
             r.size, r.color, r.bg = try(function() return fontOf(w.Value) end), try(function() return textCol(w.Value) end), try(function() return col(w.Background.BrushColor) end)
@@ -275,6 +290,171 @@ return function(X)
             game and "Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound"
                 or "the flat card and faces, glyph arrows dimmed at the ends, its own scrollbar, the pressed sound",
             #bad > 0 and (": not " .. table.concat(bad, ", ")) or "")
+    end
+
+    -- ---------------------------------------------------------------- UI design system story 8: the states window
+    local STATES = { "Normal", "Hovered", "Pressed", "Disabled" }
+    local STATE_TOKEN = { Normal = "normal", Hovered = "hover", Pressed = "pressed", Disabled = "disabled" }
+    local FG = { Normal = "NormalForeground", Hovered = "HoveredForeground", Pressed = "PressedForeground", Disabled = "DisabledForeground" }
+    local function buildStates(theme)
+        local ui = core().ui
+        local W = ui.screen.open{ id = "ths", size = { w = 1100, h = 620 }, theme = theme }
+        local fn = function() end
+        local h = {}
+        local y = 0
+        local function at(x) return { screen = W, absolute = { anchor = "top-left", x = x, y = y } } end
+        for _, v in ipairs({ "standard", "primary" }) do
+            h[v .. ".n"] = ui.button.create{ id = "ths." .. v .. ".n", label = v:upper(), variant = v, place = at(0), onClick = fn }
+            h[v .. ".f"] = ui.button.create{ id = "ths." .. v .. ".f", label = "FOCUSED", variant = v, place = at(260), onClick = fn }
+            h[v .. ".d"] = ui.button.create{ id = "ths." .. v .. ".d", label = "DISABLED", variant = v, enabled = false, place = at(520), onClick = fn }
+            y = y + 80
+        end
+        h["tb.e"] = ui.textbox.create{ id = "ths.tb.e", hint = "TYPE A PRESET NAME", place = at(0) }
+        h["tb.t"] = ui.textbox.create{ id = "ths.tb.t", text = "TYPED", place = at(360) }
+        y = y + 80
+        h["tb.s"] = ui.textbox.create{ id = "ths.tb.s", text = "SELECTED", place = at(0) }
+        h["tb.d"] = ui.textbox.create{ id = "ths.tb.d", text = "DISABLED", enabled = false, place = at(360) }
+        S.sh = h
+        return W
+    end
+    local function closeStates()
+        local ui = core().ui
+        for k, h in pairs(S.sh or {}) do pcall(k:sub(1, 2) == "tb" and ui.textbox.remove or ui.button.remove, h) end
+        S.sh = nil
+        if S.SW then pcall(ui.screen.close, S.SW) end
+        S.SW = nil
+    end
+    -- One button's style against its tokens (focused: the focused state as its normal one). Returns ok, what's off.
+    local function buttonLook(id, T, variant, focused, disabled)
+        local w = widget(id)
+        if not w then return false, id .. ": no widget" end
+        local bs = T.buttonStyle[variant]
+        local bad = {}
+        local st = try(function() return w.Btn.WidgetStyle end)
+        if not st then return false, id .. ": no style" end
+        for _, s in ipairs(STATES) do
+            local tok = bs[(s == "Normal" and focused) and "focused" or STATE_TOKEN[s]]
+            -- each value read by its whole path and copied at once (a kept struct value can be overwritten by a later read)
+            local tint = try(function() return col(w.Btn.WidgetStyle[s].TintColor.SpecifiedColor) end)
+            if T.controlFrames then
+                local draw = try(function() return w.Btn.WidgetStyle[s].DrawAs end)
+                local oc = try(function() return col(w.Btn.WidgetStyle[s].OutlineSettings.Color.SpecifiedColor) end)
+                local ow = try(function() return w.Btn.WidgetStyle[s].OutlineSettings.Width end)
+                local fg = try(function() return col(w.Btn.WidgetStyle[FG[s]].SpecifiedColor) end)
+                if draw ~= 4 then bad[#bad + 1] = s .. " not a RoundedBox (" .. tostring(draw) .. ")" end
+                if not colNear(tint, tok.face) then bad[#bad + 1] = s .. " face " .. fmt(tint) end
+                if tok.outlineW > 0 and not (colNear(oc, tok.outline) and near(ow, tok.outlineW)) then bad[#bad + 1] = s .. " outline " .. fmt(oc) .. "/" .. tostring(ow) end
+                if tok.outlineW == 0 and ow ~= nil and ow > 0 and oc and oc.a > 0 then bad[#bad + 1] = s .. " an outline" end
+                if not colNear(fg, tok.label) then bad[#bad + 1] = s .. " label " .. fmt(fg) end
+            elseif s ~= "Disabled" then
+                -- nightmare: the game's faces at their tints (SetFaceTints; the disabled button's Normal at the disabled one)
+                local want = (disabled and s == "Normal") and bs.disabled.face or tok.face
+                if not (tint and near(tint.a, want.a)) then bad[#bad + 1] = s .. " tint " .. fmt(tint) end
+            end
+        end
+        if T.controlFrames then
+            local rule = try(function() return w.Label.ColorAndOpacity.ColorUseRule end)
+            if rule ~= 2 then bad[#bad + 1] = "label not in the foreground rule (" .. tostring(rule) .. ")" end
+            local shift = try(function() return w.Btn.WidgetStyle.PressedPadding.Top - w.Btn.WidgetStyle.NormalPadding.Top end)
+            if not near(shift, bs.pressed.shift) then bad[#bad + 1] = "pressed shift " .. tostring(shift) end
+        end
+        local op = try(function() return w:GetRenderOpacity() end)
+        if disabled and not near(op, 1) then bad[#bad + 1] = "faded " .. tostring(op) end
+        return #bad == 0, table.concat(bad, "; ")
+    end
+    -- One text box's style against its tokens: the frame (normal, focused or disabled) and the text colour (empty:
+    -- hintInk), the caret and the selection. nightmare: as built (the strip, the generator's text colour).
+    local function boxLook(id, T, state, empty)
+        local w = widget(id)
+        if not w then return false, id .. ": no widget" end
+        local ts = T.textboxStyle
+        local bad = {}
+        local tx = try(function() return col(w.Box.WidgetStyle.ColorAndOpacity.SpecifiedColor) end)
+        if T.controlFrames then
+            local f = ts[state]
+            local draw = try(function() return w.Background.Background.DrawAs end)
+            local oc = try(function() return col(w.Background.Background.OutlineSettings.Color.SpecifiedColor) end)
+            local ow = try(function() return w.Background.Background.OutlineSettings.Width end)
+            local fill = try(function() return col(w.Background.Background.TintColor.SpecifiedColor) end)
+            if draw ~= 4 then bad[#bad + 1] = "frame not a RoundedBox (" .. tostring(draw) .. ")" end
+            if not (colNear(oc, f.outline) and near(ow, f.outlineW)) then bad[#bad + 1] = "frame " .. fmt(oc) .. "/" .. tostring(ow) end
+            if not (fill and near(fill.a, f.fill.a)) then bad[#bad + 1] = "fill " .. fmt(fill) end
+            local want = state == "frameDisabled" and ts.disabled or (empty and ts.hintInk or ts.text)
+            if not colNear(tx, want) then bad[#bad + 1] = "text " .. fmt(tx) .. " want " .. fmt(want) end
+            local caret = try(function() return col(w.Box.WidgetStyle.CaretImage.TintColor.SpecifiedColor) end)
+            local sel = try(function() return col(w.Box.WidgetStyle.BackgroundImageSelected.TintColor.SpecifiedColor) end)
+            if not colNear(caret, ts.caret) then bad[#bad + 1] = "caret " .. fmt(caret) end
+            if not colNear(sel, ts.selection) then bad[#bad + 1] = "selection " .. fmt(sel) end
+            local op = try(function() return w:GetRenderOpacity() end)
+            if state == "frameDisabled" and not near(op, 1) then bad[#bad + 1] = "faded " .. tostring(op) end
+        else
+            local res = nameOf(try(function() return w.Background.Background.ResourceObject end))
+            if res ~= T.materials.strip.name then bad[#bad + 1] = "background " .. res end
+            local g = mod("theme").coreGen.boxText
+            if not colNear(tx, g) then bad[#bad + 1] = "text " .. fmt(tx) end
+        end
+        return #bad == 0, table.concat(bad, "; ")
+    end
+    function TH.statesSteps()
+        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+            step("themes: states " .. theme, function()
+                S.SW = buildStates(theme)
+                return msAfter(1.5), 4
+            end)
+            step("themes: states focus " .. theme, function()
+                core().ui.focus(S.sh["standard.f"])
+                return msAfter(0.8), 3
+            end)
+            step("themes: btnlook " .. theme, function()
+                local T = core().ui.theme.get(theme)
+                local bad = {}
+                for _, v in ipairs({ "standard", "primary" }) do
+                    for _, k in ipairs({ "n", "f", "d" }) do
+                        -- the focused state: the standard one holds focus now (primary's is read after the move below)
+                        local focused = k == "f" and v == "standard"
+                        local okL, why = buttonLook("ths." .. v .. "." .. k, T, v, focused, k == "d")
+                        say("BTNSTATE %s %s.%s %s %s", theme, v, k, okL and "ok" or "off", why)
+                        if not okL then bad[#bad + 1] = v .. "." .. k .. " (" .. why .. ")" end
+                    end
+                end
+                S.btnBad = bad
+            end)
+            step("themes: shot states " .. theme, function() return request("shot th-states-" .. theme), 30, "screenshot th-states-" .. theme end)
+            step("themes: states focus primary " .. theme, function()
+                core().ui.focus(S.sh["primary.f"])
+                return msAfter(0.8), 3
+            end)
+            step("themes: btnlook primary " .. theme, function()
+                local T = core().ui.theme.get(theme)
+                local bad = S.btnBad or {}
+                local okP, whyP = buttonLook("ths.primary.f", T, "primary", true, false)
+                local okS, whyS = buttonLook("ths.standard.f", T, "standard", false, false)
+                if not okP then bad[#bad + 1] = "primary focused (" .. whyP .. ")" end
+                if not okS then bad[#bad + 1] = "standard unfocused again (" .. whyS .. ")" end
+                check(#bad == 0, "BTNLOOK %s standard and primary normal, key-focused and disabled read back as the theme's buttonStyle%s", theme,
+                    #bad > 0 and (": " .. table.concat(bad, ", ")) or "")
+                -- the typed box takes keyboard focus (its frame) for the box shot
+                core().ui.focus(S.sh["tb.t"])
+                return msAfter(0.8), 3
+            end)
+            step("themes: boxlook " .. theme, function()
+                local T = core().ui.theme.get(theme)
+                local bad = {}
+                for _, c in ipairs({ { "ths.tb.e", "frame", true }, { "ths.tb.t", "frameFocused", false }, { "ths.tb.s", "frame", false },
+                    { "ths.tb.d", "frameDisabled", false } }) do
+                    local okB, why = boxLook(c[1], T, c[2], c[3])
+                    say("BOXSTATE %s %s %s %s", theme, c[1], okB and "ok" or "off", why)
+                    if not okB then bad[#bad + 1] = c[1] .. " (" .. why .. ")" end
+                end
+                check(#bad == 0, "BOXLOOK %s empty (placeholder), typed and focused, selected, disabled read back as the theme's textboxStyle%s", theme,
+                    #bad > 0 and (": " .. table.concat(bad, ", ")) or "")
+            end)
+            step("themes: shot states box " .. theme, function() return request("shot th-states-" .. theme .. "-box"), 30, "screenshot th-states-" .. theme .. "-box" end)
+            step("themes: states close " .. theme, function()
+                closeStates()
+                return msAfter(0.8), 3
+            end)
+        end
     end
 
     local function build(theme)
@@ -412,6 +592,7 @@ return function(X)
             check(#bad == 0, "THEMESWITCH every kind changed and matches its theme's tokens (%d kinds)%s", #KINDS, #bad > 0 and (": not " .. table.concat(bad, ", ")) or "")
             return msAfter(0.8), 3
         end)
+        TH.statesSteps() -- UI design system story 8
     end
 
     return TH

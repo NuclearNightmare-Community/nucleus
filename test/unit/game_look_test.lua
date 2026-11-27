@@ -789,5 +789,199 @@ do
     C.hostThemes = {}
 end
 
+-- ---------------------------------------------------------------- UI design system story 8: Create World's buttons and box
+-- The host table's buttons (SAVE WORLD PRESET, UPDATE, DELETE, CONFIRM WORLD SETTINGS) and the preset-name box drawn by
+-- core's CoreGen functions on its classes' default objects (fakes here), each recorded as its archetype and restored
+-- from it; nightmare and no frame change nothing; a missing archetype or name one WARN each, the rest styled; the focus
+-- tick's focused state and hint swap.
+do
+    ok(look.buttons and #look.buttons == 4 and look.buttons[4][1] == "Create_3" and look.buttons[4].variant == "primary"
+        and look.boxes and look.boxes[1].frame == "Button" and look.boxes[1].text == "EditableText", "story 8 host table: four buttons (CONFIRM primary) and the preset box")
+    local hasName = false
+    for _, t in ipairs(look.texts) do if t[1] == "TextBlock_34" and t[2] == "value" then hasName = true end end
+    ok(hasName, "story 8 host table: the preset name in the value role")
+    local sn = GL._screenNames(look)
+    ok(sn.Create_1 and sn.TextBlock_32 and sn.Create_3 and sn.TextBlock_12 and sn.Create_2 and sn.Create_4 and sn.Button and sn.EditableText,
+        "story 8 screenNames: the buttons, their labels and the box are looked for")
+    local NT8, NM8 = TH.themes.nucleus, TH.themes.nightmare
+    -- core's classes' default objects (fakes): what each CoreGen function did, per target
+    local calls = {}
+    local BCDO = { ok = true }
+    function BCDO.StyleFlat(_, btn, ...) btn.flat = { ... } btn.flatN = (btn.flatN or 0) + 1 calls[#calls + 1] = "flat " .. btn.name end
+    function BCDO.CopyButtonStyle(_, from, to) to.copiedFrom = from to.flat = nil calls[#calls + 1] = "copy " .. to.name end
+    function BCDO.LabelUsesForeground(_, lb) lb.ColorAndOpacity = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 1 } lb.fg = true end
+    local TCDO = { ok = true }
+    function TCDO.StyleBoxText(_, tx, ...) tx.boxText = { ... } calls[#calls + 1] = "box " .. tx.name end
+    function TCDO.CopyBoxStyle(_, from, to) to.boxFrom = from to.boxText = nil calls[#calls + 1] = "boxcopy " .. to.name end
+    local BCDO_PATH = C.BUTTON_PKG .. ".Default__" .. C.BUTTON_SHORT
+    local TCDO_PATH = C.TEXTBOX_PKG .. ".Default__" .. C.TEXTBOX_SHORT
+    OBJ[BCDO_PATH], OBJ[TCDO_PATH] = BCDO, TCDO
+    local ARCH = {}
+    for _, n in ipairs({ "Create_1", "Create_2", "Create_3", "Create_4", "Button", "EditableText" }) do
+        ARCH[n] = { ok = true, name = "arch_" .. n }
+        OBJ[C.CREATESERVER_CLASS .. ":WidgetTree." .. n] = ARCH[n]
+    end
+    local function FBTN(name, label)
+        local b = BTN(name)
+        b.kids = { label }
+        return b
+    end
+    local function ET(name, text)
+        local e = W(name, "EditableText")
+        e.text, e.focused = text or "", false
+        e.GetText = function(self) return { ToString = function() return self.text end } end
+        e.HasKeyboardFocus = function(self) return self.focused end
+        return e
+    end
+    -- the footer as V8.2.3's: page 0 SAVE WORLD PRESET and the name box, page 1 (hidden) the name with UPDATE and DELETE
+    local function screen8(path)
+        local s, by = screen(path)
+        local l1, l2, l4, l3 = TB("TextBlock_32", "ExtraBold", 22, 0.82), TB("TextBlock_35", "ExtraBold", 22, 0.82),
+            TB("TextBlock_36", "ExtraBold", 22, 0.82), TB("TextBlock_12", "ExtraBold", 22, 0.82)
+        local c1, c2, c4, c3 = FBTN("Create_1", l1), FBTN("Create_2", l2), FBTN("Create_4", l4), FBTN("Create_3", l3)
+        local et = ET("EditableText")
+        local frame = BTN("Button")
+        frame.kids = { et }
+        local name = TB("TextBlock_34", "Medium", 22, 0.82)
+        local page0 = W("HorizontalBox_29", "HorizontalBox", { c1, frame })
+        local page1 = W("VerticalBox_9", "VerticalBox", { name, W("HorizontalBox_63", "HorizontalBox", { c2, c4 }) })
+        local sw = W("WidgetSwitcher_Preset", "WidgetSwitcher", { page0, page1 })
+        by.Footer = by.VerticalBox_1
+        by.VerticalBox_1.kids = { sw, c3 }
+        for _, w in ipairs({ l1, l2, l3, l4, c1, c2, c3, c4, et, name }) do by[w.name] = w end
+        by.Frame = frame
+        return s, by
+    end
+    local function near8(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
+    local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
+
+    -- nucleus: every button and the box drawn as core's, recorded as archetypes
+    GL._reset()
+    local s9, w9 = screen8("/Engine/Transient.CreateServer_C_80")
+    warns, calls = {}, {}
+    local r9 = GL.sync(HOST, s9, "nucleus")
+    local S8, P8 = NT8.buttonStyle.standard, NT8.buttonStyle.primary
+    for _, n in ipairs({ "Create_1", "Create_2", "Create_4" }) do
+        local f = w9[n].flat
+        ok(f and #f == 53 and near8(f[1], S8.normal.face.r) and near8(f[5], S8.normal.outline.r) and f[9] == 1 and near8(f[10], S8.normal.label.r)
+            and near8(f[18], S8.hover.outline.r) and f[22] == 2 and f[53] == 1, "story 8 nucleus: " .. n .. " drawn standard (StyleFlat: surface, divider 1; hover the accent 2; shift 1)")
+    end
+    local f3 = w9.Create_3.flat
+    ok(f3 and near8(f3[1], P8.normal.face.r) and f3[8] == 0 and near8(f3[10], NT8.color.primaryInk.r), "story 8 nucleus: CONFIRM (Create_3) drawn primary, primaryInk")
+    ok(w9.Create_2.flat ~= nil and w9.Create_4.flat ~= nil, "story 8 hidden page: UPDATE and DELETE styled though page 1 isn't shown")
+    for _, n in ipairs({ "TextBlock_32", "TextBlock_35", "TextBlock_36", "TextBlock_12" }) do
+        ok(w9[n].fg == true and w9[n].Font.Size == NT8.type.button.size and fontName(w9[n]) == "AlumniSans-" .. NT8.type.button.font .. "_Font",
+            "story 8 nucleus: " .. n .. " in the button role, its colour the style's foreground")
+    end
+    local fr = w9.Frame.flat
+    local TS = NT8.textboxStyle
+    ok(fr and near8(fr[4], 0) and near8(fr[5], TS.frame.outline.r) and fr[9] == 1 and near8(fr[18], TS.frame.outline.r) and fr[22] == 1
+        and near8(fr[44], TS.frameDisabled.outline.r) and fr[53] == 0, "story 8 nucleus: the box's frame Button: no fill, divider 1, no hover look, disabled the separator")
+    local bt = w9.EditableText.boxText
+    ok(bt and near8(bt[1], TS.hintInk.r) and near8(bt[3], TS.hintInk.b) and near8(bt[5], TS.caret.r) and near8(bt[12], TS.selection.a),
+        "story 8 nucleus: the empty box's text in hintInk (the placeholder's colour at the engine's 0.35), white caret, the accent selection")
+    ok(w9.TextBlock_34.Font.Size == NT8.type.value.size and fontName(w9.TextBlock_34) == "AlumniSans-" .. NT8.type.value.font .. "_Font", "story 8 nucleus: the preset name in the value role")
+    local recs = {}
+    for _, op in ipairs(r9.saved) do if op.kind == "bstyle" or op.kind == "tstyle" then recs[op.name] = op end end
+    ok(recs.Create_1 and recs.Create_1.archetype == C.CREATESERVER_CLASS .. ":WidgetTree.Create_1" and recs.Create_3 and recs.Button and recs.Button.kind == "bstyle"
+        and recs.EditableText and recs.EditableText.kind == "tstyle", "story 8 records: each button, the frame and the text recorded as their archetypes' paths")
+    ok(count("game look") == 0, "story 8 nucleus: no game look WARN", table.concat(warns, " | "))
+
+    -- the focus tick: a focused button and the box in their focused state, back when focus leaves; the hint swap
+    w9.Create_1.HasKeyboardFocus = function() return true end
+    GL.focusTick(HOST, s9)
+    local ff = w9.Create_1.flat
+    ok(near8(ff[1], S8.focused.face.r) and near8(ff[5], S8.focused.outline.r) and ff[9] == 2, "story 8 focus: a key-focused SAVE WORLD PRESET shows its focused state (plate, the accent 2)")
+    local nflat = w9.Create_1.flatN
+    GL.focusTick(HOST, s9)
+    ok(w9.Create_1.flatN == nflat, "story 8 focus: no call while nothing changes")
+    w9.Create_1.HasKeyboardFocus = function() return false end
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.Create_1.flat[1], S8.normal.face.r) and w9.Create_1.flat[9] == 1, "story 8 focus: focus leaves, the normal state back")
+    -- the game's menu widget animates the hover brush away: a hovered button is drawn in its focused state (= hover)
+    w9.Create_3.IsHovered = function() return true end
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.Create_3.flat[1], P8.focused.face.r) and w9.Create_3.flat[9] == 2, "story 8 hover: the hovered CONFIRM in its focused state (the accent frame)")
+    w9.Create_3.IsHovered = function() return false end
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.Create_3.flat[1], P8.normal.face.r) and w9.Create_3.flat[9] == 0, "story 8 hover: the pointer leaves, its normal state back")
+    w9.EditableText.focused = true
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.Frame.flat[5], TS.frameFocused.outline.r) and w9.Frame.flat[9] == 2, "story 8 focus: the focused box's frame is the accent 2")
+    w9.EditableText.text = "MY PRESET"
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.EditableText.boxText[1], TS.text.r) and near8(w9.EditableText.boxText[2], TS.text.g), "story 8 hint swap: with text, the value colour")
+    w9.EditableText.text = ""
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.EditableText.boxText[1], TS.hintInk.r), "story 8 hint swap: empty again, hintInk")
+    w9.EditableText.focused = false
+    GL.focusTick(HOST, s9)
+    ok(near8(w9.Frame.flat[5], TS.frame.outline.r) and w9.Frame.flat[9] == 1, "story 8 focus: the box unfocused, the divider frame back")
+
+    -- restore: every style from its archetype, the labels' colours back
+    calls = {}
+    GL.restore(HOST, s9)
+    ok(w9.Create_1.copiedFrom == ARCH.Create_1 and w9.Create_3.copiedFrom == ARCH.Create_3 and w9.Create_2.copiedFrom == ARCH.Create_2
+        and w9.Frame.copiedFrom == ARCH.Button and w9.EditableText.boxFrom == ARCH.EditableText, "story 8 restore: each button, the frame and the box from its archetype")
+    ok(w9.TextBlock_32.ColorAndOpacity.SpecifiedColor.R == 0.82 and w9.TextBlock_32.ColorAndOpacity.ColorUseRule == 0 and fontName(w9.TextBlock_32) == "AlumniSans-ExtraBold_Font",
+        "story 8 restore: a label's own colour (specified again) and font back")
+    ok(w9.TextBlock_34.Font.Size == 22 and fontName(w9.TextBlock_34) == "AlumniSans-Medium_Font", "story 8 restore: the preset name's font back")
+
+    -- nightmare (and Auto with no owner: GL._wanted gives nothing) change nothing
+    GL._reset()
+    local s10, w10 = screen8("/Engine/Transient.CreateServer_C_81")
+    calls = {}
+    GL.sync(HOST, s10, "nightmare")
+    ok(#calls == 0 and w10.Create_1.flat == nil and w10.EditableText.boxText == nil and w10.TextBlock_32.fg == nil, "story 8 nightmare: no button or box is restyled")
+    ok(GL._wanted(nil, nil) == nil, "story 8 Auto with no owner: nothing wanted (nothing styled)")
+
+    -- a missing archetype: that widget unstyled with one WARN (nothing recorded for it); the rest styled
+    GL._reset()
+    OBJ[C.CREATESERVER_CLASS .. ":WidgetTree.Create_4"] = nil
+    C.forgetWarning("game look archetype " .. HOST .. "|Create_4")
+    local s11, w11 = screen8("/Engine/Transient.CreateServer_C_82")
+    warns = {}
+    local r11 = GL.sync(HOST, s11, "nucleus")
+    local rec4 = false
+    for _, op in ipairs(r11.saved) do if op.key == "Create_4#style" then rec4 = true end end
+    ok(count("'Create_4' has no archetype") == 1 and w11.Create_4.flat == nil and w11.TextBlock_36.fg == nil and not rec4 and w11.Create_2.flat ~= nil,
+        "story 8 no archetype: one WARN, that button not styled or recorded, the rest styled", table.concat(warns, " | "))
+    GL.sync(HOST, s11, "nucleus")
+    ok(count("'Create_4' has no archetype") == 1, "story 8 no archetype: the WARN once")
+    OBJ[C.CREATESERVER_CLASS .. ":WidgetTree.Create_4"] = ARCH.Create_4
+    GL.restore(HOST, s11)
+
+    -- a missing name: one WARN, the rest styled
+    GL._reset()
+    local s12, w12 = screen8("/Engine/Transient.CreateServer_C_83")
+    w12.Create_2.name = "Renamed_2"
+    C.forgetWarning("game look missing " .. HOST .. "|Create_2")
+    warns = {}
+    GL.sync(HOST, s12, "nucleus")
+    ok(count("'Create_2' is not on the open screen") == 1 and w12.Create_2.flat == nil and w12.Create_1.flat ~= nil and w12.EditableText.boxText ~= nil,
+        "story 8 missing name: one WARN, the rest styled", table.concat(warns, " | "))
+    -- core's class missing: one WARN, nothing styled
+    GL._reset()
+    GL._resetCdo()
+    OBJ[BCDO_PATH] = nil
+    C.forgetWarning("game look class button")
+    local s13, w13 = screen8("/Engine/Transient.CreateServer_C_84")
+    warns = {}
+    GL.sync(HOST, s13, "nucleus")
+    ok(count("button class is not loaded") == 1 and w13.Create_1.flat == nil and w13.EditableText.boxText == nil, "story 8 core's class missing: one WARN, the game's buttons keep their look",
+        table.concat(warns, " | "))
+    OBJ[BCDO_PATH] = BCDO
+    GL._reset()
+    -- the audit: the buttons' labels in the button role
+    local s14 = screen8("/Engine/Transient.CreateServer_C_85")
+    GL.sync(HOST, s14, "nucleus")
+    local out = GL.auditTexts(HOST, s14, function() return true end)
+    local roles8 = {}
+    for _, t in ipairs(out or {}) do roles8[t.id] = t.role end
+    ok(roles8.TextBlock_32 == "button" and roles8.TextBlock_12 == "button" and roles8.TextBlock_34 == "value", "story 8 audit: the buttons' labels (button) and the preset name (value)")
+    GL.restore(HOST, s14)
+    GL._reset()
+end
+
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

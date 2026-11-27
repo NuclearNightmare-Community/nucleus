@@ -104,7 +104,48 @@ Nucleus every mod element there takes that look, and on Nucleus the game's own t
 divider are drawn in the clean look (the game's buttons and art keep theirs). Auto keeps the game's look there. A change
 shows at the screen's next open (the HUD at the next map).
 
+Also for players: in the Nucleus look, buttons and text boxes have a look for every state: a flat face with a thin
+frame, a red frame when hovered or focused with the keyboard or a pad (no red block any more), pressed a little lower,
+and a dimmed disabled look; the main action of a screen can be a light "primary" button. Text boxes show their
+placeholder, caret and selection in the Nucleus colours. On Create World with the Nucleus look, the game's own SAVE WORLD
+PRESET, UPDATE, DELETE and CONFIRM WORLD SETTINGS buttons and the preset name box look the same, and go back to the
+game's look with it. In the Nightmare look a disabled mod button now looks like the game's (a faint strip, not faded).
+
 ### Added
+
+- UI design system story 8 (CAP-1, feature `ui.button.variant`): button and text box styles.
+  - `button.create{ variant = "standard" | "primary" }` (default standard); anything else is refused with
+    `<core>.ui.button.create: variant must be one of standard, primary, got <value>` (cut to 32 characters).
+  - Theme tokens `buttonStyle[variant][state]` (normal, hover, pressed, focused, disabled: `{ material, face, outline,
+    outlineW, label, shift }`), `textboxStyle` (`frame`, `frameFocused`, `frameDisabled`, `text`, `caret`, `selection`,
+    `disabled`, `hint`, `hintInk`) and `controlFrames`; colours `sunken`, `disabled`, `primary`, `primaryHover`,
+    `primaryPressed`, derived `primaryInk` (at least 4.5:1, as `accentInk`) and `hintInk` (the colour that, at the
+    engine's fixed hint alpha 0.35, `theme.HINT_ALPHA`, over the panel draws `color.placeholder`). Story 15's plain faces,
+    `disabledOpacity`, `textboxWidth` and `textboxPad` are theme tokens now (values unchanged).
+  - nucleus: a labelled button with the theme's face is drawn by the new CoreGen `WBP_<name>Button` `StyleFlat` (every
+    state a flat RoundedBox, radius 0, with its outline; pressed 1 unit lower; its own disabled state) with its label in
+    the style's foreground colours (`SetLabelForeground`, `LabelUsesForeground`); a text box by `WBP_<name>Textbox`
+    `SetFrame` and `StyleBoxText` (the text colour hintInk while empty, the value colour with text). Keyboard and pad
+    focus on them is their focused state (the 2-unit accent frame) in both input modes, never the focus chip or the
+    underline; checkboxes, choices and sliders keep the chip. Dimmed, selected, icon-only and explicitly styled buttons
+    keep story 15's faces.
+  - Create World under nucleus (core's host table `buttons` and `boxes`): `Create_1`, `Create_2`, `Create_4` standard,
+    `Create_3` primary, the preset box's frame `Button` and its `EditableText` drawn by the same CoreGen functions (called
+    on the classes' default objects; each game button keeps its own image size and padding), the labels in the button
+    role, `TextBlock_34` in the value role. Each is recorded as its archetype (`CreateServer_C:WidgetTree.<name>`) and
+    restored from it (`CopyButtonStyle`, `CopyBoxStyle`); a widget without an archetype stays unstyled with one `WARN`.
+    The focus tick draws a key-focused or hovered one in its focused state (the game's screen, a native
+    `UNNPolishedMenuWidget`, animates hover and press itself and copies `Normal` over its buttons' `Hovered` and
+    `Pressed` brushes, seen in the VM) and swaps the box's text colour on empty and filled.
+  - The recooked pak (CoreGen `StyleFlat`, `CopyButtonStyle`, `LabelUsesForeground`, `SetLabelForeground`,
+    `StyleBoxText`, `CopyBoxStyle`, `SetFrame`; the defaults unchanged); an older pak keeps story 15's faces with the one
+    `theme setters` `WARN`.
+  - Tests: `theme_test` (the token table, both inks' round trips, an accent swap, the lint's setter list with
+    `StyleFlat`, `SetFrame`, `StyleBoxText`, `SetFaceTints`, `SetPressedColor`, `SetIconBack`, `SetMaterials`),
+    `ui_test` (bad variants), `focus_test` (every state in both themes, the focused frame, the hint swap),
+    `game_look_test` (Create World's buttons and box: records, restore, a missing archetype or name, the focus and hint
+    ticks); SkelTest `button-variant-*`, the menu scenario's `BTNLOOK` / `BOXLOOK` (shots `th-states-*`), createserver's
+    `CSBTN`, `CSBTNFOCUS`, `CSBTNOWNER`, `CSBTNRESTORE` (shot `cs-states`).
 
 - UI design system story 1 (features `ui.theme`, `ui.screen.theme`, `ui.style.theme`): themes.
   - Two token sets with identical keys in `lua/pkg/ui/theme.lua`: `nightmare`, the game's own UI from the game
@@ -287,6 +328,10 @@ shows at the screen's next open (the HUD at the next map).
 
 ### Changed
 
+- UI design system story 8: a nightmare button disabled is the game's worn strip at 0.20 (its disabled state), no
+  longer the 45% fade; a nucleus text box shows focus as its 2-unit accent frame, no longer story 3's underline (the
+  underline token is alpha 0 in both themes); a nucleus button's hover is its plate face and accent frame, not the
+  accent fill. Changed text: `button.create`'s unknown-key list adds `variant`.
 - UI design system story 5 (CAP-8, amended 2026-11-25): the player's Theme setting applies on game screens too (it
   reached only `screen.open` windows). A game screen's hint bar draws in the screen's theme (it was always nightmare).
   Changed texts: `game.tabs.create`'s unknown-key list adds `theme`; `game.grid.create`'s adds `align` and `frame`.

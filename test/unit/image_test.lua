@@ -165,6 +165,12 @@ local function tagged(w)
     function w:SetValuePadding(...) self.valuePad = { ... } end
     function w:SetCardBox(m, ...) self.cardBox = { m, ... }; self.cardSolid = nil end
     function w:SetCardSolid(...) self.cardSolid = { ... }; self.cardBox = nil end
+    -- UI design system story 8's setters (CoreGen): recorded
+    function w:StyleFlat(btn, ...) self.flat = { ... }; self.flatCalls = (self.flatCalls or 0) + 1 end
+    function w:SetLabelForeground(on) self.labelFg = on end
+    function w:StyleBoxText(box, ...) self.boxText = { ... } end
+    function w:SetFrame(...) self.frame = { ... } end
+    function w:CopyBoxStyle(from, to) self.boxCopied = from end
     return w
 end
 local function newText()
@@ -616,7 +622,7 @@ raises(btn({ icon = { icon = "gear" }, iconSize = 600 }), BC .. "iconSize must b
 raises(btn({ iconSize = 28 }), BC .. "iconSize needs an icon", "button: iconSize without an icon")
 raises(btn({ dimmed = 1 }), BC .. "dimmed must be a boolean or nil, got 1", "button: dimmed a number")
 raises(btn({ tooltip = "" }), BC .. "tooltip must be a string of 1 to 512 bytes", "button: an empty tooltip")
-raises(btn({ size = 28 }), BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)", "button: no size beyond iconSize")
+raises(btn({ size = 28 }), BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)", "button: no size beyond iconSize")
 ok(C.els.bb == nil, "bad button icons: nothing created")
 
 -- ---------------------------------------------------------------- game textures, and a missing one
@@ -692,7 +698,10 @@ B.setLabel(both, "OPEN")
 ok(bw.Box.wo == nil and bw.Label.vis == 3 and bw.IconGap.vis == 3, "label back: icon and label again")
 ok(bw.Slot.HorizontalAlignment == 0, "label back: the button fills its slot again (the 0.7.0 slot)")
 B.setEnabled(both, false)
-ok(bw.opacity == theme.disabledOpacity, "enabled = false: the whole button (its icon too) at the disabled opacity")
+-- UI design system story 8: a game-look button shows the game's disabled strip (its Normal and Disabled brushes at the
+-- disabled state's tint, nightmare 0.20), not a fade
+ok((bw.opacity == nil or bw.opacity == 1) and bw.faceTints and math.abs(bw.faceTints[4] - theme.themes.nightmare.buttonStyle.standard.disabled.face.a) < 1e-6,
+    "story 8 enabled = false: a nightmare button is the strip at 0.20, no fade", tostring(bw.opacity))
 B.create{ id = "both", label = "OPEN", place = { list = T.list }, onClick = function() end }
 ok(bw.icon == nil and bw.IconGap.vis == 1 and bw.Label.vis == 3, "re-create without an icon: the 0.7.0 button")
 local plainBtn = B.create{ id = "plain", label = "X", place = { list = T.list }, onClick = function() end }

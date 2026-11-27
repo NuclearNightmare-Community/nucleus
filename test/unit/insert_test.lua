@@ -169,6 +169,12 @@ local function tagged(w)
     function w:SetValuePadding(...) self.valuePad = { ... } end
     function w:SetCardBox(m, ...) self.cardBox = { m, ... }; self.cardSolid = nil end
     function w:SetCardSolid(...) self.cardSolid = { ... }; self.cardBox = nil end
+    -- UI design system story 8's setters (CoreGen): recorded
+    function w:StyleFlat(btn, ...) self.flat = { ... }; self.flatCalls = (self.flatCalls or 0) + 1 end
+    function w:SetLabelForeground(on) self.labelFg = on end
+    function w:StyleBoxText(box, ...) self.boxText = { ... } end
+    function w:SetFrame(...) self.frame = { ... } end
+    function w:CopyBoxStyle(from, to) self.boxCopied = from end
     return w
 end
 local function newText()

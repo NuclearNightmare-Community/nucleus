@@ -484,7 +484,9 @@ local PATTERNS = {
 }
 for _, n in ipairs({ "SetBackgroundBox", "SetMaterialsBox", "SetScrollLook", "SetCardBox", "SetCardSolid", "SetArrowTextures",
     "SetValuePadding", "SetArrowTints",
-    "SetTitleBlock", "SetCardTop", "SetTabBar", "SetUnderline" }) do -- UI design system story 3's setters too
+    "SetTitleBlock", "SetCardTop", "SetTabBar", "SetUnderline", -- UI design system story 3's setters too
+    -- UI design system story 8: its setters, and story 1's and 2's button setters the list missed
+    "StyleFlat", "SetFrame", "StyleBoxText", "SetFaceTints", "SetPressedColor", "SetIconBack", "SetMaterials" }) do
     local NUM = "%d*%.?%d*[1-9][%d%.]*%s*[,%)]"
     PATTERNS[#PATTERNS + 1] = { n .. "%(%s*" .. NUM, "a look literal (" .. n .. ")" }
     PATTERNS[#PATTERNS + 1] = { n .. "%([^%)]-,%s*" .. NUM, "a look literal (" .. n .. ")" }
@@ -558,6 +560,17 @@ do
     for _, l in ipairs(probes3) do if not hit(l) then miss3[#miss3 + 1] = l end end
     for _, l in ipairs(clean3) do if hit(l) then miss3[#miss3 + 1] = "(clean) " .. l end end
     ok(#miss3 == 0, "lint: each story 3 setter's literal is found, its token arguments are not", table.concat(miss3, " | "))
+    -- UI design system story 8: the new setters and the button setters the list missed
+    local probes8 = { "w:StyleFlat(btn, 0.5, f.g)", "w:StyleFlat(btn, f.r, f.g, 2)", "w:SetFrame(fi.r, fi.g, fi.b, fi.a, o.r, o.g, o.b, o.a, 2)",
+        "w:StyleBoxText(box, 1, c.g, c.b)", "w:SetFaceTints(n.r, n.g, n.b, 0.72, h.r)", "w:SetPressedColor(true, 0.7, c.g, c.b, c.a)",
+        "w:SetIconBack(show, 0.01, c.g, c.b, c.a)", "w:SetMaterials(n, h, t.r, t.g, t.b, 0.52, l, tp, r, b, mh)" }
+    local clean8 = { "w:StyleFlat(btn, table.unpack(args))", "w:SetFrame(fi.r, fi.g, fi.b, fi.a, o.r, o.g, o.b, o.a, f.outlineW)",
+        "w:StyleBoxText(box, c.r, c.g, c.b, c.a, k.r, k.g, k.b, k.a, q.r, q.g, q.b, q.a)", "w:SetFaceTints(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a)",
+        "w:SetIconBack(show, c.r, c.g, c.b, c.a)", "w:SetPressedColor(true, c.r, c.g, c.b, c.a)" }
+    local miss8 = {}
+    for _, l in ipairs(probes8) do if not hit(l) then miss8[#miss8 + 1] = l end end
+    for _, l in ipairs(clean8) do if hit(l) then miss8[#miss8 + 1] = "(clean) " .. l end end
+    ok(#miss8 == 0, "lint: each story 8 setter's literal is found (and SetFaceTints, SetPressedColor, SetIconBack, SetMaterials), its token arguments are not", table.concat(miss8, " | "))
 end
 
 -- ---------------------------------------------------------------- UI design system story 3: the panel and text box tokens
@@ -580,8 +593,104 @@ do
     for _, k in ipairs({ "titleLeft", "titleTop", "titleGap", "w", "h", "tabBar", "rule", "bottomMargin" }) do
         ok(NM.panel[k] == NU.panel[k], "panel: " .. k .. " is the same in both themes")
     end
-    ok(NU.textbox.underline.r == NU.color.accent.r and NU.textbox.underline.a == 1, "nucleus: the text box underline is the accent")
+    -- UI design system story 8: nucleus's text box focus is its accent frame, so its underline is alpha 0 too
+    ok(NU.textbox.underline.r == NU.color.accent.r and NU.textbox.underline.a == 0, "story 8 nucleus: the text box underline is alpha 0 (the frame is its focus)")
     ok(NM.textbox.underline.a == 0, "nightmare: no underline (alpha 0: its focus is the game's selection material)")
+end
+
+-- ---------------------------------------------------------------- UI design system story 8: button and text box styles
+do
+    local NM, NU = TH.themes.nightmare, TH.themes.nucleus
+    local STATES = { "normal", "hover", "pressed", "focused", "disabled" }
+    for _, th in ipairs({ NM, NU }) do
+        for _, v in ipairs({ "standard", "primary" }) do
+            for _, st in ipairs(STATES) do
+                local s = th.buttonStyle[v][st]
+                ok(s and type(s.material) == "string" and type(s.face) == "table" and type(s.outline) == "table" and type(s.outlineW) == "number"
+                    and type(s.label) == "table" and type(s.shift) == "number", th.name .. " buttonStyle." .. v .. "." .. st .. " = { material, face, outline, outlineW, label, shift }")
+            end
+        end
+        for _, k in ipairs({ "frame", "frameFocused", "frameDisabled" }) do
+            local f = th.textboxStyle[k]
+            ok(f and type(f.fill) == "table" and type(f.outline) == "table" and type(f.outlineW) == "number", th.name .. " textboxStyle." .. k)
+        end
+        for _, k in ipairs({ "text", "caret", "selection", "disabled", "hintInk" }) do
+            ok(type(th.textboxStyle[k]) == "table" and type(th.textboxStyle[k].r) == "number", th.name .. " textboxStyle." .. k)
+        end
+        for _, k in ipairs({ "sunken", "disabled", "primary", "primaryHover", "primaryPressed", "primaryInk", "hintInk" }) do
+            ok(type(th.color[k]) == "table" and type(th.color[k].r) == "number", th.name .. " color." .. k)
+        end
+    end
+    -- nucleus: the Design Notes' table (board DS_ButtonsTextbox)
+    local S, P = NU.buttonStyle.standard, NU.buttonStyle.primary
+    local function st(s, face, outlineHex, w, labelHex, shift)
+        return hexIs(s.face, face) and (outlineHex and hexIs(s.outline, outlineHex) or s.outline.a == 0) and s.outlineW == w
+            and hexIs(s.label, labelHex) and s.shift == (shift or 0) and s.material == "none"
+    end
+    ok(st(S.normal, "#1d2023", "#3a3f44", 1, "#cfd6dc"), "nucleus standard normal: surface, divider 1, #cfd6dc")
+    ok(st(S.hover, "#2c3034", "#d0443a", 2, "#ffffff") and st(S.focused, "#2c3034", "#d0443a", 2, "#ffffff"), "nucleus standard hover = focused: plate, accent 2, #ffffff")
+    ok(st(S.pressed, "#141618", "#d0443a", 2, "#ffffff", 1), "nucleus standard pressed: sunken, accent 2, 1 unit lower")
+    ok(st(S.disabled, "#141618", "#23262a", 1, "#6b737a"), "nucleus standard disabled: sunken, separator 1, #6b737a")
+    ok(st(P.normal, "#eaeeed", nil, 0, "#101418"), "nucleus primary normal: #eaeeed, no outline, primaryInk #101418")
+    ok(st(P.hover, "#ffffff", "#d0443a", 2, "#101418") and st(P.focused, "#ffffff", "#d0443a", 2, "#101418"), "nucleus primary hover = focused: #ffffff, accent 2")
+    ok(st(P.pressed, "#cfd6dc", "#d0443a", 2, "#101418", 1), "nucleus primary pressed: #cfd6dc, accent 2, 1 lower")
+    ok(st(P.disabled, "#3a3f44", nil, 0, "#858d95"), "nucleus primary disabled: divider, no outline, placeholder")
+    ok(NU.controlFrames == true and NM.controlFrames == false, "controlFrames: nucleus on (the focused frame shows), nightmare off")
+    -- primaryInk: at least 4.5:1 on the primary face, the token round trips through TH.ink
+    local ink, ratio = TH.ink(NU.color.primary)
+    ok(hexIs(NU.color.primaryInk, "#101418") and ratio >= 4.5 and TH.contrast(NU.color.primaryInk, NU.color.primary) >= 4.5,
+        "nucleus primaryInk: #101418, at least 4.5:1 on #eaeeed", string.format("%.2f", ratio))
+    ok(hexIs(ink, "#101418"), "primaryInk round trip: TH.ink(primary) is the token")
+    for _, k in ipairs({ "hover", "pressed" }) do
+        ok(TH.contrast(P[k].label, P[k].face) >= 4.5, "nucleus primary " .. k .. ": its ink at least 4.5:1 on its face")
+    end
+    -- hintInk: at the engine's 0.35 over the panel it draws the placeholder
+    ok(TH.HINT_ALPHA == 0.35, "HINT_ALPHA: the engine's hint alpha (SlateEditableTextLayout.cpp:3579)")
+    local h, pn, ph = NU.color.hintInk, NU.color.panel, NU.color.placeholder
+    local back = { r = h.r * 0.35 + pn.r * 0.65, g = h.g * 0.35 + pn.g * 0.65, b = h.b * 0.35 + pn.b * 0.65 }
+    ok(math.abs(back.r - ph.r) < 0.001 and math.abs(back.g - ph.g) < 0.001 and math.abs(back.b - ph.b) < 0.001,
+        "nucleus hintInk round trip: hintInk at 0.35 over the panel is the placeholder #858d95")
+    ok(NU.textboxStyle.hint == "derived" and NM.textboxStyle.hint == "text" and rgbIs(NM.textboxStyle.hintInk, 0.82, 0.85, 0.84),
+        "hint: nucleus derived; nightmare the engine's own (hintInk is its text colour)")
+    local clamped, good = TH.hintOf(TH.srgb("#ffffff"), TH.srgb("#000000"))
+    ok(good == false and clamped.r == 1, "hintOf: a placeholder out of reach is clamped and reported")
+    -- the text box tokens (Design Notes)
+    local T = NU.textboxStyle
+    ok(T.frame.fill.a == 0 and hexIs(T.frame.outline, "#3a3f44") and T.frame.outlineW == 1, "nucleus text box frame: no fill, divider 1")
+    ok(T.frameFocused.fill.a == 0 and hexIs(T.frameFocused.outline, "#d0443a") and T.frameFocused.outlineW == 2, "nucleus text box focused: accent 2")
+    ok(hexIs(T.frameDisabled.outline, "#23262a") and T.frameDisabled.outlineW == 1, "nucleus text box disabled: separator 1")
+    ok(hexIs(T.text, "#ffffff") and hexIs(T.caret, "#ffffff") and hexIs(T.disabled, "#6b737a") and hexIs(T.selection, "#d0443a", 0.40),
+        "nucleus text box: value #ffffff, caret #ffffff, disabled #6b737a, selection the accent at 0.40")
+    -- nightmare: the game's measured values (3.3), primary = standard; the text box as built
+    local N = NM.buttonStyle.standard
+    ok(N.normal.material == "strip" and near(N.normal.face.a, 0.72) and N.hover.material == "selection" and near(N.hover.face.a, 1.0)
+        and N.focused.material == "selection" and near(N.focused.face.a, 1.0) and N.pressed.material == "selection" and near(N.pressed.face.a, 0.82)
+        and N.disabled.material == "strip" and near(N.disabled.face.a, 0.20) and N.pressed.shift == 1,
+        "nightmare buttons: the strip 0.72, selection 1.0 hovered or focused, 0.82 pressed, the strip 0.20 disabled")
+    ok(NM.type.button.font == "ExtraBold" and NM.type.button.size == 22, "nightmare: ExtraBold 22 labels")
+    local same = true
+    for _, k in ipairs(STATES) do
+        local a, b = NM.buttonStyle.standard[k], NM.buttonStyle.primary[k]
+        if a.material ~= b.material or not rgbIs(a.face, b.face.r, b.face.g, b.face.b, b.face.a) then same = false end
+    end
+    ok(same, "nightmare: primary equals standard")
+    ok(NM.textboxWidth == 320 and NM.textboxPad.x == 8 and NM.textboxPad.y == 4 and NU.textboxWidth == 320 and NM.disabledOpacity == 0.45,
+        "story 8: the moved literals (textboxWidth, textboxPad, disabledOpacity) keep their values")
+    ok(rgbIs(NM.button, 0.10, 0.10, 0.10, 0.85) and rgbIs(NM.buttonHover, 0.24, 0.24, 0.24, 0.90) and rgbIs(NM.buttonPressed, 0.04, 0.04, 0.04, 0.95),
+        "story 8: nightmare's plain faces moved into its tokens, unchanged")
+    ok(hexIs(NU.button, "#1d2023") and hexIs(NU.buttonHover, "#d0443a") and hexIs(NU.buttonPressed, "#d0443a"), "story 8: nucleus's plain faces unchanged")
+end
+-- an accent swap recolours the frames and the selection (the theme's source with the one hex swapped)
+do
+    local f = io.open(ROOT .. "/lua/pkg/ui/theme.lua", "rb")
+    local src = f:read("a")
+    f:close()
+    src = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#6dd5ed")')
+    local U = assert(load(src, "=theme-swapped8"))().themes.nucleus
+    ok(hexIs(U.buttonStyle.standard.hover.outline, "#6dd5ed") and hexIs(U.buttonStyle.standard.focused.outline, "#6dd5ed")
+        and hexIs(U.buttonStyle.primary.pressed.outline, "#6dd5ed"), "story 8 swap: the buttons' hover, focus and pressed frames recoloured")
+    ok(hexIs(U.textboxStyle.frameFocused.outline, "#6dd5ed") and hexIs(U.textboxStyle.selection, "#6dd5ed", 0.40),
+        "story 8 swap: the text box's focused frame and its selection (at 0.40) recoloured")
 end
 
 print(string.format("theme_test: %d passed, %d failed", pass, failN))

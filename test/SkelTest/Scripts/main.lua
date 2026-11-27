@@ -812,7 +812,7 @@ buttonCases = function(P, f)
     local jp = { host = "journal", corner = "top-left" }
     local nop = function() end
     case(P .. "button-create-none", "ui.button.create()", f(B.create), E.err(BC .. "expected a table"))
-    case(P .. "button-create-unknown", "ui.button.create{ ..., colour = 1 }", f(B.create, { id = "bb", onClick = nop, place = jp, colour = 1 }), E.err(BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)"))
+    case(P .. "button-create-unknown", "ui.button.create{ ..., colour = 1 }", f(B.create, { id = "bb", onClick = nop, place = jp, colour = 1 }), E.err(BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)"))
     case(P .. "button-create-noid", "ui.button.create{ onClick = fn }", f(B.create, { onClick = nop, place = jp }), E.err(BC .. "id must be a string, got nil"))
     case(P .. "button-onclick-missing", "ui.button.create{ id, label, place } [no onClick]", f(B.create, { id = "bb", label = "x", place = jp }), E.err(BC .. "onClick must be a function, got nil"))
     case(P .. "button-onclick-str", "ui.button.create{ onClick = 'f' }", f(B.create, { id = "bb", label = "x", place = jp, onClick = "f" }), E.err(BC .. "onClick must be a function, got 'f'"))
@@ -828,6 +828,13 @@ buttonCases = function(P, f)
     case(P .. "button-enabled-num", "ui.button.create{ enabled = 1 }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, enabled = 1 }), E.err(BC .. "enabled must be a boolean or nil, got 1"))
     case(P .. "button-style-pink", "ui.button.create{ style = { background = 'pink' } }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, style = { background = "pink" } }), E.err(UI .. ".button: unknown background 'pink'"))
     case(P .. "button-place-str", "ui.button.create{ place = 'journal' }", f(B.create, { id = "bb", label = "x", place = "journal", onClick = nop }), E.err(BC .. "place must be a table or nil, got 'journal'"))
+    -- UI design system story 8: variant (standard | primary); a refused one makes nothing
+    local VB = BC .. "variant must be one of standard, primary, got "
+    case(P .. "button-variant-num", "ui.button.create{ variant = 5 }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, variant = 5 }), E.err(VB .. "5"))
+    case(P .. "button-variant-table", "ui.button.create{ variant = {} }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, variant = {} }), E.err(VB .. "table"))
+    case(P .. "button-variant-unknown", "ui.button.create{ variant = 'danger' }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, variant = "danger" }), E.err(VB .. "'danger'"))
+    case(P .. "button-variant-300", "ui.button.create{ variant = <300 chars> }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, variant = string.rep("v", 300) }),
+        E.err(VB .. "'" .. string.rep("v", 32) .. "'..."))
     local hp = PN.create{ id = "bhp", place = { absolute = { anchor = "center", x = 0, y = 220 } } }
     case(P .. "button-in-hud-panel", "ui.button.create{ place = { panel = <panel on the HUD> } }", f(B.create, { id = "bb", label = "x", place = { panel = hp }, onClick = nop }), E.err(BC .. "buttons need a host with a cursor (journal, menu, screen)"))
     PN.remove(hp)
@@ -1370,6 +1377,7 @@ uiOffThreadCases = function(P, h)
     off("panel-move", "panel.move", U.panel.move, {}, {}, 1)
     -- story 15
     off("button-create", "button.create", U.button.create, { id = "off" })
+    off("button-variant-off", "button.create", U.button.create, { id = "off", label = "x", variant = "primary" }) -- UI design system story 8
     off("button-setlabel", "button.setLabel", U.button.setLabel, {}, "x")
     off("button-setenabled", "button.setEnabled", U.button.setEnabled, {}, true)
     off("button-setvis", "button.setVisible", U.button.setVisible, {}, true)
@@ -4505,7 +4513,7 @@ local function buildMenu()
             icase("btn-iconsize-noicon", "ui.button.create{ iconSize = 28 } [no icon]", btn({ iconSize = 28 }), E.err(BC .. "iconSize needs an icon"))
             icase("btn-dimmed", "ui.button.create{ dimmed = 1 }", btn({ dimmed = 1 }), E.err(BC .. "dimmed must be a boolean or nil, got 1"))
             icase("btn-tip-empty", "ui.button.create{ tooltip = '' }", btn({ tooltip = "" }), E.err(BC .. "tooltip must be a string of 1 to 512 bytes, got 0 bytes"))
-            icase("btn-size", "ui.button.create{ size = 28 } [no size on buttons]", btn({ size = 28 }), E.err(BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)"))
+            icase("btn-size", "ui.button.create{ size = 28 } [no size on buttons]", btn({ size = 28 }), E.err(BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)"))
             icase("btn-icon-ok", "ui.button.create{ icon = { game = <reset-icon> }, label = 'X' } then remove [control]", function()
                 local b = B.create{ id = "ic.okb", label = "X", place = rp, icon = { game = GAME[4][2] }, onClick = nop }
                 B.remove(b)
@@ -4597,8 +4605,11 @@ local function buildMenu()
                 "TIP ic.name no tooltip: Text %s, Background %s (hit-test invisible), root ToolTipText the tag", tostring(visOf(prop(nameW, "Text"))), tostring(visOf(prop(nameW, "Background"))))
             check(visOf(prop(gapW, "Img")) == 3, "TIP ic.gap no tooltip: Img visibility %s (HitTestInvisible)", tostring(visOf(prop(gapW, "Img"))))
             local dw = cell(3, "ic.dis")
-            check(tip(prop(dw, "Btn")) == "DISABLED TIP" and resName(prop(dw, "Icon")) == "T_Restart" and math.abs((try(function() return dw:GetRenderOpacity() end) or 0) - 0.45) < 0.01,
-                "TIP ic.dis disabled button: tooltip %s, icon %s, opacity %.2f", tostring(tip(prop(dw, "Btn"))), resName(prop(dw, "Icon")), try(function() return dw:GetRenderOpacity() end) or -1)
+            check(tip(prop(dw, "Btn")) == "DISABLED TIP" and resName(prop(dw, "Icon")) == "T_Restart" and math.abs((try(function() return dw:GetRenderOpacity() end) or 0) - 1) < 0.01
+                and math.abs((try(function() return prop(dw, "Btn").WidgetStyle.Disabled.TintColor.SpecifiedColor.A end) or 0) - 0.20) < 0.01,
+                -- UI design system story 8: a nightmare button disabled is the game's strip at 0.20, not faded
+                "TIP ic.dis disabled button: tooltip %s, icon %s, opacity %.2f, the disabled strip at %.2f", tostring(tip(prop(dw, "Btn"))), resName(prop(dw, "Icon")),
+                try(function() return dw:GetRenderOpacity() end) or -1, try(function() return prop(dw, "Btn").WidgetStyle.Disabled.TintColor.SpecifiedColor.A end) or -1)
         end)
         -- ---- core story 47: the wrapped text as Slate measured it on its own (no prepass here), its look, and the card's hug
         step("ic: wrap", function()

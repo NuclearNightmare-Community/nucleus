@@ -935,6 +935,176 @@ namespace
 		return AddFunction(BP, TEXT("SetSounds"), {{TEXT("Pressed"), ObjT(USoundBase::StaticClass())}, {TEXT("Hovered"), ObjT(USoundBase::StaticClass())}}, {});
 	}
 
+	// ---------------------------------------------------------------- UI design system story 8: flat state styles
+
+	/** A Make SlateBrushOutlineSettings: radius 0 on every corner (FixedRadius), colour and width from the pins. Its output pin. */
+	UEdGraphPin* OutlineOf(FGraph& G, UEdGraphPin* LinearColor, UEdGraphPin* Width)
+	{
+		UK2Node_MakeStruct* O = G.MakeStruct(FSlateBrushOutlineSettings::StaticStruct());
+		G.Link(SlateColorOf(G, LinearColor), G.Pin(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Color)));
+		G.Link(Width, G.Pin(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Width)));
+		G.Default(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, CornerRadii), TEXT("(X=0.000000,Y=0.000000,Z=0.000000,W=0.000000)"));
+		G.Default(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, RoundingType), TEXT("FixedRadius"));
+		G.Default(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, bUseBrushTransparency), TEXT("false"));
+		checkf(G.Pin(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, RoundingType))->DefaultValue == TEXT("FixedRadius")
+			&& !G.Pin(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, CornerRadii))->DefaultValue.IsEmpty(), TEXT("The flat outline's defaults did not take"));
+		return G.OnlyOutput(O);
+	}
+	/**
+	 * A flat state brush: a RoundedBox with no resource (a solid face), tint Fill, the outline (radius 0) in Outline at
+	 * Width; ImageSize from the pin when given (a game button keeps its own), else the brush default. Its output pin.
+	 */
+	UEdGraphPin* FlatBrushOf(FGraph& G, UEdGraphPin* Fill, UEdGraphPin* Outline, UEdGraphPin* Width, UEdGraphPin* ImageSize)
+	{
+		TArray<TPair<FName, UEdGraphPin*>> Links = {{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, Fill)},
+			{GET_MEMBER_NAME_CHECKED(FSlateBrush, OutlineSettings), OutlineOf(G, Outline, Width)}};
+		if (ImageSize) Links.Add({GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), ImageSize});
+		return BrushOf(G, Links, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("RoundedBox")}});
+	}
+	/** The colour from four entry pins Prefix + R/G/B/A (ColorFrom's MakeColor); its output pin. */
+	UEdGraphPin* ColorPin(FGraph& G, UEdGraphNode* Entry, const FString& Prefix) { return G.Pin(ColorFrom(G, Entry, Prefix), PN_Ret); }
+
+	/**
+	 * StyleFlat(Target: Button, per state S in N (normal), H (hovered), P (pressed), D (disabled): SR, SG, SB, SA (the face),
+	 * SOR, SOG, SOB, SOA (the outline), SW (its width), SFR, SFG, SFB, SFA (the foreground: a label that uses the
+	 * foreground colour, LabelUsesForeground), then Shift). Target's current style with each state's brush a flat
+	 * RoundedBox (radius 0) of that face and outline, keeping each brush's image size, its four foreground colours, its
+	 * PressedPadding = NormalPadding moved Shift down (top + Shift, bottom - Shift); its padding and sounds kept; then
+	 * Target.SetStyle(it) and Target.SetBackgroundColor(white). It reads and writes only Target, so it is called on the
+	 * class default object for a game button as well as on core's own Btn.
+	 */
+	FFunc AddStyleFlat(UBlueprint* BP)
+	{
+		FParams In = {{TEXT("Target"), ObjT(UButton::StaticClass())}};
+		for (const TCHAR* S : {TEXT("N"), TEXT("H"), TEXT("P"), TEXT("D")})
+		{
+			for (const TCHAR* Part : {TEXT(""), TEXT("O")})
+			{
+				for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) In.Add({FName(FString(S) + Part + Ch), RealT()});
+			}
+			In.Add({FName(FString(S) + TEXT("W")), RealT()});
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) In.Add({FName(FString(S) + TEXT("F") + Ch), RealT()});
+		}
+		In.Add({TEXT("Shift"), RealT()});
+		return AddFunction(BP, TEXT("StyleFlat"), In, {});
+	}
+	void FillStyleFlat(UBlueprint* BP, const FFunc& F)
+	{
+		FGraph G(BP, F.G);
+		UEdGraphPin* Target = G.Pin(F.Entry, TEXT("Target"));
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UButton::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(Target, G.Pin(GetStyle, PN_Self));
+		UK2Node_BreakStruct* Br = BreakOf(G, FButtonStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetStyle")));
+		TMap<FName, UEdGraphPin*> Set;
+		const TPair<FName, FName> States[] = {
+			{GET_MEMBER_NAME_CHECKED(FButtonStyle, Normal), GET_MEMBER_NAME_CHECKED(FButtonStyle, NormalForeground)},
+			{GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), GET_MEMBER_NAME_CHECKED(FButtonStyle, HoveredForeground)},
+			{GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedForeground)},
+			{GET_MEMBER_NAME_CHECKED(FButtonStyle, Disabled), GET_MEMBER_NAME_CHECKED(FButtonStyle, DisabledForeground)}};
+		const TCHAR* Prefix[] = {TEXT("N"), TEXT("H"), TEXT("P"), TEXT("D")};
+		for (int32 I = 0; I < 4; ++I)
+		{
+			const FString P = Prefix[I];
+			UK2Node_BreakStruct* Old = BreakOf(G, FSlateBrush::StaticStruct(), Br->FindPinChecked(States[I].Key, EGPD_Output));
+			Set.Add(States[I].Key, FlatBrushOf(G, ColorPin(G, F.Entry, P), ColorPin(G, F.Entry, P + TEXT("O")), G.Pin(F.Entry, FName(P + TEXT("W"))),
+				Old->FindPinChecked(GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), EGPD_Output)));
+			Set.Add(States[I].Value, SlateColorOf(G, ColorPin(G, F.Entry, P + TEXT("F"))));
+		}
+		UK2Node_BreakStruct* Pad = BreakOf(G, FMargin::StaticStruct(), Br->FindPinChecked(GET_MEMBER_NAME_CHECKED(FButtonStyle, NormalPadding), EGPD_Output));
+		UK2Node_CallFunction* Down = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Add_DoubleDouble));
+		G.Link(Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Top), EGPD_Output), G.Pin(Down, TEXT("A")));
+		G.Link(F.Entry, TEXT("Shift"), Down, TEXT("B"));
+		UK2Node_CallFunction* Up = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Subtract_DoubleDouble));
+		G.Link(Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Bottom), EGPD_Output), G.Pin(Up, TEXT("A")));
+		G.Link(F.Entry, TEXT("Shift"), Up, TEXT("B"));
+		Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedPadding), MarginOf(G, Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Left), EGPD_Output),
+			G.Pin(Down, PN_Ret), Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Right), EGPD_Output), G.Pin(Up, PN_Ret)));
+		UEdGraphPin* Style = MakeFromBreak(G, FButtonStyle::StaticStruct(), Br, Set);
+		UK2Node_CallFunction* SetS = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetStyle));
+		G.Link(Target, G.Pin(SetS, PN_Self));
+		G.Link(Style, G.Pin(SetS, TEXT("InStyle")));
+		UK2Node_CallFunction* White = ConstColor(G, 1.f, 1.f, 1.f, 1.f);
+		UK2Node_CallFunction* Tint = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetBackgroundColor));
+		G.Link(Target, G.Pin(Tint, PN_Self));
+		G.Link(White, PN_Ret, Tint, TEXT("InBackgroundColor"));
+		G.Chain({F.Entry, SetS, Tint});
+	}
+	/**
+	 * CopyButtonStyle(From, To: Button): To.SetStyle(From's style), To.SetBackgroundColor(From's). A game button's restore
+	 * from its archetype (the screen class's WidgetTree template, never changed); called on the class default object.
+	 */
+	FFunc AddCopyButtonStyle(UBlueprint* BP)
+	{
+		return AddFunction(BP, TEXT("CopyButtonStyle"), {{TEXT("From"), ObjT(UButton::StaticClass())}, {TEXT("To"), ObjT(UButton::StaticClass())}}, {});
+	}
+	void FillCopyButtonStyle(UBlueprint* BP, const FFunc& F)
+	{
+		FGraph G(BP, F.G);
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UButton::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(G.Pin(F.Entry, TEXT("From")), G.Pin(GetStyle, PN_Self));
+		UK2Node_CallFunction* SetS = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetStyle));
+		G.Link(G.Pin(F.Entry, TEXT("To")), G.Pin(SetS, PN_Self));
+		G.Link(G.Pin(GetStyle, TEXT("WidgetStyle")), G.Pin(SetS, TEXT("InStyle")));
+		// BackgroundColor has no getter function: read the property (BlueprintReadWrite)
+		FGraphNodeCreator<UK2Node_VariableGet> BC(*G.G);
+		UK2Node_VariableGet* GetBg = BC.CreateNode(false);
+		GetBg->VariableReference.SetExternalMember(TEXT("BackgroundColor"), UButton::StaticClass());
+		G.Place(GetBg);
+		BC.Finalize();
+		G.Link(G.Pin(F.Entry, TEXT("From")), G.Pin(GetBg, PN_Self));
+		UK2Node_CallFunction* SetBg = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetBackgroundColor));
+		G.Link(G.Pin(F.Entry, TEXT("To")), G.Pin(SetBg, PN_Self));
+		G.Link(G.Pin(GetBg, TEXT("BackgroundColor")), G.Pin(SetBg, TEXT("InBackgroundColor")));
+		G.Chain({F.Entry, SetS, SetBg});
+	}
+	/** A Make SlateColor that uses the widget's foreground colour (ColorUseRule UseColor_Foreground); its output pin. */
+	UEdGraphPin* ForegroundColorOf(FGraph& G)
+	{
+		UK2Node_MakeStruct* Color = G.MakeStruct(FSlateColor::StaticStruct());
+		G.Default(Color, FName(TEXT("SpecifiedColor")), WhiteColor);
+		G.Default(Color, FName(TEXT("ColorUseRule")), TEXT("UseColor_Foreground"));
+		const FString Rule = G.Pin(Color, FName(TEXT("ColorUseRule")))->DefaultValue;
+		UE_LOG(LogCoreGen, Display, TEXT("FOREGROUND label colour rule %s"), *Rule);
+		checkf(Rule == TEXT("UseColor_Foreground"), TEXT("The foreground colour rule did not take (%s)"), *Rule);
+		return G.OnlyOutput(Color);
+	}
+	/** LabelUsesForeground(Label: TextBlock): Label.SetColorAndOpacity(the foreground rule), so its button's style colours it. */
+	FFunc AddLabelUsesForeground(UBlueprint* BP)
+	{
+		return AddFunction(BP, TEXT("LabelUsesForeground"), {{TEXT("Label"), ObjT(UTextBlock::StaticClass())}}, {});
+	}
+	void FillLabelUsesForeground(UBlueprint* BP, const FFunc& F)
+	{
+		FGraph G(BP, F.G);
+		UK2Node_CallFunction* SetC = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
+		G.Link(G.Pin(F.Entry, TEXT("Label")), G.Pin(SetC, PN_Self));
+		G.Link(ForegroundColorOf(G), G.Pin(SetC, TEXT("InColorAndOpacity")));
+		G.Chain({F.Entry, SetC});
+	}
+	/**
+	 * WBP_<Core>Button only: PrevThen -> (LabelForeground ? Next : SetC -> Next): while the label uses the foreground rule
+	 * (SetLabelForeground), the generated hover, press, focus and colour functions leave the label's colour alone.
+	 */
+	UK2Node_IfThenElse* GatedLabel(FGraph& G, UEdGraphPin* PrevThen, UEdGraphNode* SetC, UEdGraphNode* Next)
+	{
+		UK2Node_VariableGet* GetLF = G.Get(TEXT("LabelForeground"));
+		UK2Node_IfThenElse* Br = G.Branch();
+		G.Link(GetLF, TEXT("LabelForeground"), Br, UEdGraphSchema_K2::PN_Condition);
+		G.Link(PrevThen, G.Pin(Br, PN_Exec));
+		G.Link(Br, UEdGraphSchema_K2::PN_Then, Next, PN_Exec);
+		G.Link(Br, UEdGraphSchema_K2::PN_Else, SetC, PN_Exec);
+		G.Link(SetC, PN_Then, Next, PN_Exec);
+		return Br;
+	}
+
 	/**
 	 * The window's key override, UUserWidget::OnPreviewKeyDown (a BlueprintImplementableEvent with a return value, so a
 	 * function graph): NavDir and NavAction from the key event (as ints), Escape and Gamepad_FaceButton_Right always
@@ -1165,7 +1335,19 @@ namespace
 	 *   SetSounds(Pressed, Hovered: SoundBase)   PressedSound / HoveredSound = each as a SlateSound (None: silent), and
 	 *                                       Btn's current style takes them; SetColors, SetMaterials and SetMaterialsBox
 	 *                                       put them into every style they make (none until SetSounds: silent, as before)
-	 * Lua draws it disabled at the theme's opacity (SetRenderOpacity on the widget), its icon included.
+	 * UI design system story 8 (CAP-1; the defaults unchanged). The first three read and write only their parameters, so
+	 * core's Lua calls them on the class default object for the game's own buttons too (one code path for both):
+	 *   StyleFlat(Target: Button, N/H/P/D: face RGBA, outline RGBA, outline width, foreground RGBA; Shift)   every state
+	 *                                       a flat RoundedBox (radius 0) of its face and outline, each brush's image size
+	 *                                       kept, the four foregrounds, PressedPadding = NormalPadding moved Shift down,
+	 *                                       padding and sounds kept; Target.SetBackgroundColor(white)
+	 *   CopyButtonStyle(From, To: Button)   To's style and background colour from From's (a restore from an archetype)
+	 *   LabelUsesForeground(Label: TextBlock)   Label's colour is the foreground rule (its button's style colours it)
+	 *   SetLabelForeground(On: Bool)        LabelForeground = On, FocusLook off; On: LabelUsesForeground(Label). While it is
+	 *                                       on, the hover, press and focus events and SetContentColors, SetLabelLook and
+	 *                                       SetFocusLook leave Label's colour alone (the icon still follows them)
+	 * Lua draws it disabled at the theme's opacity (SetRenderOpacity on the widget), its icon included; story 8: a button
+	 * drawn by StyleFlat or the game's strip shows its own disabled state instead.
 	 */
 	UWidgetBlueprint* BuildButton(const FString& Dir, const FString& Core)
 	{
@@ -1174,7 +1356,8 @@ namespace
 		const FString ClickFn = Core + TEXT("_OnClicked");
 		CheckNames({TEXT("SetLabel"), TEXT("SetEnabledState"), TEXT("SetColors"), TEXT("SetTag"), *ClickFn,
 			TEXT("SetMaterials"), TEXT("SetLabelLook"), TEXT("SetIcon"), TEXT("ClearIcon"), TEXT("SetContentColors"), TEXT("SetFocusLook"), TEXT("SetIconBack"),
-			TEXT("SetFaceTints"), TEXT("SetPressedColor"), TEXT("SetMaterialsBox"), TEXT("SetSounds")});
+			TEXT("SetFaceTints"), TEXT("SetPressedColor"), TEXT("SetMaterialsBox"), TEXT("SetSounds"),
+			TEXT("StyleFlat"), TEXT("CopyButtonStyle"), TEXT("LabelUsesForeground"), TEXT("SetLabelForeground")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
@@ -1262,6 +1445,8 @@ namespace
 		// UI design system story 2: the sounds SetSounds gave (none by default), kept by every later SetColors / SetMaterials.
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("PressedSound"), PinType(UEdGraphSchema_K2::PC_Struct, FSlateSound::StaticStruct()));
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("HoveredSound"), PinType(UEdGraphSchema_K2::PC_Struct, FSlateSound::StaticStruct()));
+		// UI design system story 8: the label takes its colour from Btn's style (SetLabelForeground), off by default.
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("LabelForeground"), BoolT(), TEXT("false"));
 
 		// The functions need the compiled widget variables, so compile first.
 		FFunc SetLabel = AddFunction(WBP, TEXT("SetLabel"), {{TEXT("NewLabel"), StrT()}}, {});
@@ -1321,8 +1506,32 @@ namespace
 			{TEXT("MinHeight"), RealT()}, {TEXT("SizeX"), RealT()}, {TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
 		FFunc SetSounds = AddFunction(WBP, TEXT("SetSounds"), {{TEXT("Pressed"), ObjT(USoundBase::StaticClass())},
 			{TEXT("Hovered"), ObjT(USoundBase::StaticClass())}}, {});
+		// UI design system story 8: the flat state styles, the archetype copy, the foreground label.
+		FFunc StyleFlat = AddStyleFlat(WBP);
+		FFunc CopyStyle = AddCopyButtonStyle(WBP);
+		FFunc UsesFg = AddLabelUsesForeground(WBP);
+		FFunc SetFg = AddFunction(WBP, TEXT("SetLabelForeground"), {{TEXT("On"), BoolT()}}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
+		FillStyleFlat(WBP, StyleFlat);
+		FillCopyButtonStyle(WBP, CopyStyle);
+		FillLabelUsesForeground(WBP, UsesFg);
+		{
+			// SetLabelForeground(On): LabelForeground = On, FocusLook = false (a fresh style, as SetColors), then with On
+			// LabelUsesForeground(Label).
+			FGraph G(WBP, SetFg.G);
+			UK2Node_VariableSet* SetLF = G.Set(TEXT("LabelForeground"));
+			G.Link(SetFg.Entry, TEXT("On"), SetLF, TEXT("LabelForeground"));
+			UK2Node_VariableSet* Unfocus = G.Set(TEXT("FocusLook"));
+			G.Default(Unfocus, TEXT("FocusLook"), TEXT("false"));
+			UK2Node_IfThenElse* Br = G.Branch();
+			G.Link(SetFg.Entry, TEXT("On"), Br, UEdGraphSchema_K2::PN_Condition);
+			UK2Node_CallFunction* Call = G.CallSelf(TEXT("LabelUsesForeground"));
+			UK2Node_VariableGet* GetLabel = G.Get(TEXT("Label"));
+			G.Link(GetLabel, TEXT("Label"), Call, TEXT("Label"));
+			G.Chain({SetFg.Entry, SetLF, Unfocus, Br});
+			G.Link(Br, UEdGraphSchema_K2::PN_Then, Call, PN_Exec);
+		}
 		{
 			// UI design system story 2: SetSounds(Pressed, Hovered): PressedSound / HoveredSound = Make SlateSound of each
 			// (None: no sound), then Btn's current style with those two sounds (SetColors and SetMaterials* keep them).
@@ -1435,7 +1644,8 @@ namespace
 			UK2Node_CallFunction* SetI = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
 			G.Link(GetIcon, TEXT("Icon"), SetI, PN_Self);
 			G.Link(Pick, PN_Ret, SetI, TEXT("InColorAndOpacity"));
-			G.Chain({SetContent.Entry, SetN, SetHv, SetC, SetI});
+			G.Chain({SetContent.Entry, SetN, SetHv});
+			GatedLabel(G, G.Pin(SetHv, PN_Then), SetC, SetI); // story 8: a foreground label keeps its colour
 		}
 		{
 			FGraph G(WBP, SetLabel.G);
@@ -1576,7 +1786,9 @@ namespace
 			UK2Node_CallFunction* SetI = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
 			G.Link(GetIcon, TEXT("Icon"), SetI, PN_Self);
 			G.Link(N, PN_Ret, SetI, TEXT("InColorAndOpacity"));
-			G.Chain({SetLook.Entry, SetN, SetH, SetF, SetC, SetS, SetI});
+			G.Chain({SetLook.Entry, SetN, SetH, SetF});
+			GatedLabel(G, G.Pin(SetF, PN_Then), SetC, SetS); // story 8: a foreground label keeps its colour
+			G.Link(SetS, PN_Then, SetI, PN_Exec);
 		}
 		{
 			// Core story 27: SetFocusLook(Focused). Nothing when FocusLook already equals Focused. On: SavedStyle = Btn's
@@ -1631,10 +1843,10 @@ namespace
 			G.Link(SetFL, PN_Then, Which, PN_Exec);
 			G.Link(Which, UEdGraphSchema_K2::PN_Then, Save, PN_Exec);
 			G.Link(Save, PN_Then, SetOn, PN_Exec);
-			G.Link(SetOn, PN_Then, SetC, PN_Exec);
 			G.Link(Which, UEdGraphSchema_K2::PN_Else, SetOff, PN_Exec);
-			G.Link(SetOff, PN_Then, SetC, PN_Exec);
-			G.Link(SetC, PN_Then, SetI, PN_Exec);
+			// story 8: a foreground label keeps its colour (both style paths join at the gate)
+			UK2Node_IfThenElse* Gate = GatedLabel(G, G.Pin(SetOn, PN_Then), SetC, SetI);
+			G.Link(SetOff, PN_Then, Gate, PN_Exec);
 		}
 		{
 			// <Core>_OnClicked(): ClickCount = ClickCount + 1.
@@ -1690,7 +1902,7 @@ namespace
 				UK2Node_CallFunction* SetI = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
 				G.Link(GetIcon, TEXT("Icon"), SetI, PN_Self);
 				G.Link(Pick, PN_Ret, SetI, TEXT("InColorAndOpacity"));
-				G.Chain({HoverBound, SetC, SetI});
+				GatedLabel(G, G.Pin(HoverBound, PN_Then), SetC, SetI); // story 8: a foreground label keeps its colour
 			}
 			// UI design system story 1: with UsePressedColor, Btn.OnPressed draws the label and the icon in
 			// PressedTextColor; Btn.OnReleased in HoverTextColor when focused or hovered, else NormalTextColor.
@@ -1738,8 +1950,7 @@ namespace
 				G.Link(GetIcon, TEXT("Icon"), SetI, PN_Self);
 				G.Link(Color, G.Pin(SetI, TEXT("InColorAndOpacity")));
 				G.Link(Ev, PN_Then, Br, PN_Exec);
-				G.Link(Br, UEdGraphSchema_K2::PN_Then, SetC, PN_Exec);
-				G.Link(SetC, PN_Then, SetI, PN_Exec);
+				GatedLabel(G, G.Pin(Br, UEdGraphSchema_K2::PN_Then), SetC, SetI); // story 8: a foreground label keeps its colour
 			}
 		}
 
@@ -3691,6 +3902,15 @@ namespace
 	 *   SetUnderline(R, G, B, A, Height: Float)   UI design system story 3: Image "Underline" (Frame -> Overlay "Layers" ->
 	 *                                        [Background, Underline], bottom, full width; Collapsed by default): its colour
 	 *                                        and height, shown while A > 0 (a nucleus text box's focus look)
+	 * UI design system story 8 (CAP-1; the defaults unchanged). The first two read and write only their parameters, so
+	 * core's Lua calls them on the class default object for the game's own text boxes too:
+	 *   StyleBoxText(Target: EditableText, TR, TG, TB, TA, CR, CG, CB, CA, SR, SG, SB, SA: Float)   Target's style with
+	 *                                        its text colour T, its caret brush tinted C and its selection brush tinted S,
+	 *                                        written through the WidgetStyle property (its C++ setter reaches Slate; the
+	 *                                        engine draws the hint in the text colour at 0.35)
+	 *   CopyBoxStyle(From, To: EditableText) To.WidgetStyle = From.WidgetStyle (a restore from an archetype)
+	 *   SetFrame(FR, FG, FB, FA, OR, OG, OB, OA, Width: Float)   Background's brush a flat RoundedBox (radius 0) of fill F
+	 *                                        and outline O at Width, its brush colour white (nucleus's frame)
 	 * The class default is focusable (the field takes keyboard focus; Accept on it gives Box the keyboard focus).
 	 */
 	UWidgetBlueprint* BuildTextbox(const FString& Dir, const FString& Core)
@@ -3700,7 +3920,8 @@ namespace
 		const FString ChangedFn = Core + TEXT("_OnTextboxChanged"), CommitFn = Core + TEXT("_OnTextboxCommit");
 		CheckNames({TEXT("SetBoxText"), TEXT("SetHint"), TEXT("SetWidth"), TEXT("SetEnabledState"), TEXT("SetBoxLook"),
 			TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"),
-			TEXT("SetTag"), *ChangedFn, *CommitFn, TEXT("SetFocusLook"), TEXT("SetUnderline")});
+			TEXT("SetTag"), *ChangedFn, *CommitFn, TEXT("SetFocusLook"), TEXT("SetUnderline"),
+			TEXT("StyleBoxText"), TEXT("CopyBoxStyle"), TEXT("SetFrame")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
@@ -3770,7 +3991,82 @@ namespace
 		FFunc Focus = AddTintFocusLook(WBP);
 		FFunc SetUnderline = AddFunction(WBP, TEXT("SetUnderline"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
 			{TEXT("A"), RealT()}, {TEXT("Height"), RealT()}}, {}); // UI design system story 3
+		// UI design system story 8: the text's, caret's and selection's colours, the archetype copy, the flat frame.
+		FParams BoxTextIn = {{TEXT("Target"), ObjT(UEditableText::StaticClass())}};
+		for (const TCHAR* P : {TEXT("T"), TEXT("C"), TEXT("S")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) BoxTextIn.Add({FName(FString(P) + Ch), RealT()});
+		}
+		FFunc BoxText = AddFunction(WBP, TEXT("StyleBoxText"), BoxTextIn, {});
+		FFunc CopyBox = AddFunction(WBP, TEXT("CopyBoxStyle"), {{TEXT("From"), ObjT(UEditableText::StaticClass())},
+			{TEXT("To"), ObjT(UEditableText::StaticClass())}}, {});
+		FParams FrameIn;
+		for (const TCHAR* P : {TEXT("F"), TEXT("O")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) FrameIn.Add({FName(FString(P) + Ch), RealT()});
+		}
+		FrameIn.Add({TEXT("Width"), RealT()});
+		FFunc SetFrame = AddFunction(WBP, TEXT("SetFrame"), FrameIn, {});
 		if (!Compile(WBP)) return nullptr;
+		{
+			// StyleBoxText(Target, T, C, S): Target.WidgetStyle = its style with ColorAndOpacity T, CaretImage tinted C and
+			// BackgroundImageSelected tinted S (the property's C++ setter, SetWidgetStyle, hands it to Slate).
+			FGraph G(WBP, BoxText.G);
+			UEdGraphPin* Target = G.Pin(BoxText.Entry, TEXT("Target"));
+			FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+			UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+			GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UEditableText::StaticClass());
+			G.Place(GetStyle);
+			GC.Finalize();
+			G.Link(Target, G.Pin(GetStyle, PN_Self));
+			UK2Node_BreakStruct* Br = BreakOf(G, FEditableTextStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetStyle")));
+			UEdGraphPin* Style = MakeFromBreak(G, FEditableTextStyle::StaticStruct(), Br, {
+				{GET_MEMBER_NAME_CHECKED(FEditableTextStyle, ColorAndOpacity), SlateColorOf(G, ColorPin(G, BoxText.Entry, TEXT("T")))},
+				{GET_MEMBER_NAME_CHECKED(FEditableTextStyle, CaretImage), BrushTinted(G, Br->FindPinChecked(GET_MEMBER_NAME_CHECKED(FEditableTextStyle, CaretImage), EGPD_Output),
+					ColorPin(G, BoxText.Entry, TEXT("C")))},
+				{GET_MEMBER_NAME_CHECKED(FEditableTextStyle, BackgroundImageSelected), BrushTinted(G,
+					Br->FindPinChecked(GET_MEMBER_NAME_CHECKED(FEditableTextStyle, BackgroundImageSelected), EGPD_Output), ColorPin(G, BoxText.Entry, TEXT("S")))}});
+			FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+			UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
+			SetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UEditableText::StaticClass());
+			G.Place(SetStyle);
+			SC.Finalize();
+			G.Link(Target, G.Pin(SetStyle, PN_Self));
+			G.Link(Style, G.Pin(SetStyle, TEXT("WidgetStyle")));
+			G.Chain({BoxText.Entry, SetStyle});
+		}
+		{
+			// CopyBoxStyle(From, To): To.WidgetStyle = From.WidgetStyle.
+			FGraph G(WBP, CopyBox.G);
+			FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+			UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+			GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UEditableText::StaticClass());
+			G.Place(GetStyle);
+			GC.Finalize();
+			G.Link(G.Pin(CopyBox.Entry, TEXT("From")), G.Pin(GetStyle, PN_Self));
+			FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+			UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
+			SetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UEditableText::StaticClass());
+			G.Place(SetStyle);
+			SC.Finalize();
+			G.Link(G.Pin(CopyBox.Entry, TEXT("To")), G.Pin(SetStyle, PN_Self));
+			G.Link(G.Pin(GetStyle, TEXT("WidgetStyle")), G.Pin(SetStyle, TEXT("WidgetStyle")));
+			G.Chain({CopyBox.Entry, SetStyle});
+		}
+		{
+			// SetFrame(F, O, Width): Background.SetBrush(a flat RoundedBox of fill F, outline O at Width), its brush colour white.
+			FGraph G(WBP, SetFrame.G);
+			UK2Node_VariableGet* GetBg = G.Get(TEXT("Background"));
+			UEdGraphPin* Brush = FlatBrushOf(G, ColorPin(G, SetFrame.Entry, TEXT("F")), ColorPin(G, SetFrame.Entry, TEXT("O")),
+				G.Pin(SetFrame.Entry, TEXT("Width")), nullptr);
+			UK2Node_CallFunction* SetBrush = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrush));
+			G.Link(GetBg, TEXT("Background"), SetBrush, PN_Self);
+			G.Link(Brush, G.Pin(SetBrush, TEXT("InBrush")));
+			UK2Node_CallFunction* SetColor = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrushColor));
+			G.Link(GetBg, TEXT("Background"), SetColor, PN_Self);
+			G.Link(ConstColor(G, 1.f, 1.f, 1.f, 1.f), PN_Ret, SetColor, TEXT("InBrushColor"));
+			G.Chain({SetFrame.Entry, SetBrush, SetColor});
+		}
 		FillTintFocusLook(WBP, Focus);
 		FillBackground(WBP, SetBg, SetPad);
 		FillBackgroundMaterial(WBP, Mat);
@@ -4881,7 +5177,9 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!BuildGlyphs(Dir, GlyphDir)) return 1;
 	if (!LogStory2Setters(BuildText(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	if (!LogStory2Setters(BuildPanel(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
-	if (!LogStory2Setters(BuildButton(Dir, Core), {TEXT("SetMaterialsBox"), TEXT("SetSounds")})) return 1;
+	// UI design system story 8: its flat state styles are checked and logged like story 2's setters
+	if (!LogStory2Setters(BuildButton(Dir, Core), {TEXT("SetMaterialsBox"), TEXT("SetSounds"), TEXT("StyleFlat"), TEXT("CopyButtonStyle"),
+		TEXT("LabelUsesForeground"), TEXT("SetLabelForeground")})) return 1;
 	if (!LogStory2Setters(BuildList(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetScrollLook")})) return 1;
 	if (!LogStory2Setters(BuildRow(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	if (!LogStory2Setters(BuildLift(Dir, Core), {TEXT("SetBackgroundBox")})) return 1; // core story 38: the lifted copy of a dragged row
@@ -4892,7 +5190,8 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!LogStory2Setters(BuildChoice(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetArrowTextures"), TEXT("SetArrowGlyphs"), TEXT("SetEndMode"), TEXT("SetValuePadding"), TEXT("SetSounds")})) return 1;
 	if (!LogStory2Setters(BuildSlider(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	// Mod Manager v2 story 4 (core 0.25.0): the single-line text box.
-	if (!LogStory2Setters(BuildTextbox(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetUnderline")})) return 1;
+	if (!LogStory2Setters(BuildTextbox(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetUnderline"), TEXT("StyleBoxText"), TEXT("CopyBoxStyle"),
+		TEXT("SetFrame")})) return 1;
 	// Core story 55: one tab of a tab bar.
 	if (!LogStory2Setters(BuildTab(Dir, Core), {TEXT("SetSounds")})) return 1;
 	// Core story 59: the notice bar.

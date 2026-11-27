@@ -26,6 +26,16 @@
 --   longer scales it up), its worn strip off (gameScreen.strip) and its picker arrows in gameScreen.arrow, the accent
 --   (arrowHot) while hovered or focused; the band of the game row holding keyboard or pad focus (gameScreen.rowFocus,
 --   solid) on the focus tick. nightmare (frame false) changes none of the game's looks.
+-- UI design system story 8 (CAP-1): Create World's own buttons (look.buttons: SAVE WORLD PRESET, the preset row's UPDATE
+-- and DELETE, CONFIRM WORLD SETTINGS as primary) and its preset-name box (look.boxes) drawn as core.ui's button and text
+-- box, by the same CoreGen functions on core's widget classes' default objects: StyleFlat on each Button (the theme's
+-- buttonStyle, each keeping its own image size and padding, so nothing moves) with its label in the button role and
+-- the style's foreground (LabelUsesForeground); the box's frame Button by StyleFlat in the text box's frames and its
+-- EditableText by StyleBoxText (hintInk while empty, the value colour with text). Each is recorded as its archetype's
+-- path (<class>:WidgetTree.<name>, the screen class's untouched template) and restored from it (CopyButtonStyle,
+-- CopyBoxStyle; a label through its text record). A widget without an archetype is left unstyled with one WARN. The
+-- focus tick draws a styled button or box holding keyboard focus in its focused state and swaps the box's text colour
+-- between empty and filled.
 -- With an owner, under every theme: the scrolling body's bottom padding grows to the footer's height (with the owner's
 -- key-hint bar in it), so no row is drawn under SAVE WORLD PRESET; the body scrolls instead (CW note 4). Re-measured at
 -- most every 500 ms.
@@ -42,7 +52,8 @@ local TH = require(BASE .. ".ui.theme")
 local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
-local S = { applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0 }
+local S = { applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
+    focusFrames = 0, hintSwaps = 0 } -- story 8
 GL._S = S
 local R = {} -- host -> the record of the open (core's state only): { path, theme, frame, fit, saved = { op, ... }, savedKey, refs = { name -> object path }, missing, partial }
 
@@ -147,6 +158,9 @@ local function screenNames(look)
         if row.strip then out[row.strip] = true end
         if row.control then out[row.control] = true end
     end
+    -- story 8: the buttons with their labels, the boxes' frames and texts
+    for _, b in ipairs(look.buttons or {}) do out[b[1]] = true if b[2] then out[b[2]] = true end end
+    for _, bx in ipairs(look.boxes or {}) do out[bx.frame] = true out[bx.text] = true end
     return out
 end
 GL._screenNames = screenNames
@@ -303,6 +317,169 @@ local function flatImage(r, host, key, img, matKey, col)
     end)
 end
 
+-- ---------------------------------------------------------------- story 8: the screen's buttons and text boxes
+
+-- Core's widget classes' default objects (WBP_<Core>Button: StyleFlat, CopyButtonStyle, LabelUsesForeground;
+-- WBP_<Core>Textbox: StyleBoxText, CopyBoxStyle), which read and write only the widgets passed to them. The class is
+-- loaded once per Lua state through the asset registry (core's own state may have made no element), then its default
+-- object is found by path on each use (a hash hit while the class is loaded). nil with one WARN when it can't be had.
+local CDO_KIND = {
+    button = { pkg = C.BUTTON_PKG, short = C.BUTTON_SHORT },
+    textbox = { pkg = C.TEXTBOX_PKG, short = C.TEXTBOX_SHORT },
+}
+local cdoLoaded = {}
+local function cdoOf(kind)
+    local k = CDO_KIND[kind]
+    if not cdoLoaded[kind] then
+        local okL = pcall(function()
+            local helpers = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+            return helpers:GetAsset({ PackageName = FName(k.pkg), AssetName = FName(k.short) })
+        end)
+        cdoLoaded[kind] = okL
+    end
+    local o = C.found(k.pkg .. ".Default__" .. k.short)
+    if not o then
+        C.warnOnce("game look class " .. kind, "game look: %s's %s class is not loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons and text boxes keep their look", C.NAME, kind, C.NAME)
+    end
+    return o
+end
+GL._cdoOf = cdoOf
+GL._resetCdo = function() for k in pairs(cdoLoaded) do cdoLoaded[k] = nil end end
+-- The archetype of the screen widget nm (its class's WidgetTree template, never changed in game) and its path; nil and
+-- one WARN per name when it isn't there (that widget is left unstyled: it couldn't be restored).
+local function archetypeOf(host, nm)
+    local spec = C.LOOK_SCREENS[host]
+    local path = spec and spec.class and (spec.class .. ":WidgetTree." .. nm) or nil
+    local o = path and C.found(path) or nil
+    if o and C.alive(o) then return o, path end
+    C.warnOnce("game look archetype " .. host .. "|" .. nm, "game look %s: '%s' has no archetype (%s); it is not styled", host, nm, tostring(path))
+    return nil, path
+end
+-- Whether a widget holds keyboard focus (false on a failed read).
+local function hasFocus(w)
+    local ok, f = pcall(function() return w:HasKeyboardFocus() end)
+    return ok and f == true
+end
+-- Whether a widget is under the pointer (false on a failed read).
+local function isHovered(w)
+    local ok, h = pcall(function() return w:IsHovered() end)
+    return ok and h == true
+end
+-- An EditableText's text is empty (nil when it can't be read).
+local function isEmpty(w)
+    local ok, t = pcall(function() return w:GetText():ToString() end)
+    if not (ok and type(t) == "string") then return nil end
+    return t == ""
+end
+GL._isEmpty = isEmpty
+-- The box text's colours by state: empty (a derived hint) hintInk, else the text colour.
+local function boxColor(ts, empty)
+    if empty and ts.hint == "derived" then return ts.hintInk end
+    return ts.text
+end
+local function styleBoxText(host, cdo, tx, ts, empty)
+    local c, k, q = boxColor(ts, empty), ts.caret, ts.selection
+    return try(host, "the text box's text", function()
+        C.count(); cdo:StyleBoxText(tx, c.r, c.g, c.b, c.a, k.r, k.g, k.b, k.a, q.r, q.g, q.b, q.a)
+    end)
+end
+local function flatOn(host, what, cdo, btn, args)
+    return try(host, what, function() C.count(); cdo:StyleFlat(btn, table.unpack(args)) end)
+end
+
+-- The look's buttons and boxes on the open screen, each recorded first (its archetype's path) and guarded; r.controls
+-- lists what was styled, for the focus tick.
+local function styleControls(r, host, th, look)
+    r.controls = {}
+    if not (look.buttons or look.boxes) then return end
+    local bcdo, tcdo -- core's classes, looked up once a widget of the look is on the screen
+    for _, b in ipairs(look.buttons or {}) do
+        local name, labelName = b[1], b[2]
+        local btn = widget(r, name)
+        if btn then bcdo = bcdo or cdoOf("button") end
+        if btn and bcdo then
+            local arch, path = archetypeOf(host, name)
+            if arch then
+                GL._record(r, { key = name .. "#style", kind = "bstyle", name = name, archetype = path })
+                local variant = b.variant or "standard"
+                if flatOn(host, "styling " .. name, bcdo, btn, TH.flatArgs(th.buttonStyle[variant], false)) then
+                    r.controls[#r.controls + 1] = { kind = "button", name = name, variant = variant, focused = false }
+                end
+                local lb = labelName and widget(r, labelName) or nil
+                if lb then
+                    styleText(r, host, labelName, lb, th.type.button)
+                    try(host, "the label " .. labelName, function() C.count(); bcdo:LabelUsesForeground(lb) end)
+                end
+            end
+        end
+    end
+    for _, bx in ipairs(look.boxes or {}) do
+        local fr, tx = widget(r, bx.frame), widget(r, bx.text)
+        if fr and tx then bcdo = bcdo or cdoOf("button") end
+        if fr and tx and bcdo then tcdo = tcdo or cdoOf("textbox") end
+        if fr and tx and bcdo and tcdo then
+            local fa, fpath = archetypeOf(host, bx.frame)
+            local ta, tpath = archetypeOf(host, bx.text)
+            if fa and ta then
+                local ts = th.textboxStyle
+                GL._record(r, { key = bx.frame .. "#style", kind = "bstyle", name = bx.frame, archetype = fpath })
+                GL._record(r, { key = bx.text .. "#box", kind = "tstyle", name = bx.text, archetype = tpath })
+                local focused = hasFocus(tx)
+                local okF = flatOn(host, "styling " .. bx.frame, bcdo, fr, TH.frameArgs(ts, focused))
+                local empty = isEmpty(tx)
+                local okT = styleBoxText(host, tcdo, tx, ts, empty)
+                if okF or okT then
+                    r.controls[#r.controls + 1] = { kind = "box", frame = bx.frame, text = bx.text, focused = focused, empty = empty }
+                end
+            end
+        end
+    end
+end
+
+-- The focus tick's part (game mode): a styled button holding keyboard focus or under the pointer (the game's menu
+-- widget animates the hover brush away, above) and a box holding keyboard focus in their focused state, back when it
+-- leaves; a box's text colour swapped when it turns empty or filled. Three reads per control per tick at most.
+local function controlsTick(r, host, th)
+    local list = r.controls
+    if not list or #list == 0 then return end
+    local bcdo
+    for _, c in ipairs(list) do
+        if c.kind == "button" then
+            local b = widget(r, c.name)
+            -- the game's menus (UNNPolishedMenuWidget, native) animate their buttons themselves: seen in the VM (V8.2.3),
+            -- they copy Normal into Hovered and Pressed and lerp Normal's tint, so the style's own hover frame never
+            -- shows; the hovered button is drawn in its focused state (= hover) here, as the focused one
+            local f = b ~= nil and (hasFocus(b) or isHovered(b))
+            if b and f ~= c.focused then
+                bcdo = bcdo or cdoOf("button")
+                if bcdo and flatOn(host, "the focus of " .. c.name, bcdo, b, TH.flatArgs(th.buttonStyle[c.variant], f)) then
+                    c.focused = f
+                    if f then S.focusFrames = S.focusFrames + 1 end
+                end
+            end
+        else
+            local fr, tx = widget(r, c.frame), widget(r, c.text)
+            if fr and tx then
+                local ts = th.textboxStyle
+                local f = hasFocus(tx)
+                if f ~= c.focused then
+                    bcdo = bcdo or cdoOf("button")
+                    if bcdo and flatOn(host, "the focus of " .. c.frame, bcdo, fr, TH.frameArgs(ts, f)) then
+                        c.focused = f
+                        if f then S.focusFrames = S.focusFrames + 1 end
+                    end
+                end
+                local e = isEmpty(tx)
+                if e ~= nil and e ~= c.empty then
+                    local tcdo = cdoOf("textbox")
+                    if tcdo and styleBoxText(host, tcdo, tx, ts, e) then c.empty = e S.hintSwaps = S.hintSwaps + 1 end
+                end
+            end
+        end
+    end
+end
+GL._controlsTick = controlsTick
+
 -- ---------------------------------------------------------------- apply / restore
 
 local function applyFrame(r, host, s, th)
@@ -343,7 +520,7 @@ local function applyFrame(r, host, s, th)
             place(GL._nameOf(tt), tt, pnl.titleTop + ebH + pnl.eyebrowGap)
         end
     end
-    if not (look.rows or look.picker) then return end -- the rest is Create World's rows and pickers
+    -- the rest is Create World's rows and pickers, then (story 8) its buttons and boxes
     local pk = look.picker or {}
     for _, row in ipairs(look.rows or {}) do
         local lb = widget(r, row.label)
@@ -374,6 +551,7 @@ local function applyFrame(r, host, s, th)
             end
         end
     end
+    styleControls(r, host, th, look)
 end
 
 -- The scrolling body's bottom padding fitted to the footer (any theme). Re-checked on every sync (the key-hint bar joins
@@ -425,6 +603,13 @@ local function restoreOp(r, host, op)
             C.count(); w.Slot:SetPadding(op.pad)
         elseif op.kind == "pos" then
             C.count(); w.Slot:SetPosition(op.pos)
+        elseif op.kind == "bstyle" or op.kind == "tstyle" then
+            -- story 8: the style back from the widget's archetype (the screen class's untouched template)
+            local from = op.archetype and C.found(op.archetype) or nil
+            local cdo = cdoOf(op.kind == "bstyle" and "button" or "textbox")
+            if not (from and cdo) then error("its archetype or " .. C.NAME .. "'s widget class is gone; it keeps the restyled look", 0) end
+            if op.kind == "bstyle" then C.count(); cdo:CopyButtonStyle(from, w)
+            else C.count(); cdo:CopyBoxStyle(from, w) end
         end
     end)
     if ok then S.restored = S.restored + 1
@@ -445,6 +630,7 @@ function GL.restore(host, s)
         S.restores = S.restores + 1
         for i = #r.saved, 1, -1 do restoreOp(r, host, r.saved[i]); n = n + 1 end
         if r.band then r.band = nil end
+        r.controls = nil
     end
     freeRefs(r)
     R[host] = nil
@@ -563,6 +749,8 @@ function GL.focusTick(host, s, rowLook)
     if not th then return end
     local gs = th.gameScreen
     local look = C.lookOf(host)
+    local okC, errC = pcall(controlsTick, r, host, th) -- story 8: the buttons' and boxes' focused state, the hint swap
+    if not okC then C.warnOnce("game look controls " .. host, "game look %s: the buttons' focus look failed: %s", host, firstLine(errC)) end
     if not (look and look.body) then return end -- story 7: a screen without rows has no focus look
     local body = widget(r, look.body)
     if not body then return end
@@ -740,6 +928,11 @@ function GL.auditTexts(host, s, drawn)
             local v = ctl and classNameOf(ctl) == pk.class and part(r, host, row.control, pk.value) or nil
             if v and drawn(v) then out[#out + 1] = { w = v, id = row.control .. "." .. pk.value, role = "value", row = row.row, scaled = true } end
         end
+    end
+    -- story 8: the buttons' labels in the button role
+    for _, b in ipairs(look.buttons or {}) do
+        local lb = b[2] and widget(r, b[2]) or nil
+        if lb and drawn(lb) then out[#out + 1] = { w = lb, id = b[2], role = "button" } end
     end
     return out, titles, widget(r, look.panel)
 end

@@ -1578,8 +1578,16 @@ local jplace = { host = "journal", corner = "top-left" }
 
 -- bad input (AC 7)
 raises(function() BN.create() end, BC .. "expected a table", "button: create()")
-raises(function() BN.create{ id = "bb", onClick = counter("x"), place = jplace, colour = 1 } end, BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip)", "button: unknown key")
+raises(function() BN.create{ id = "bb", onClick = counter("x"), place = jplace, colour = 1 } end, BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)", "button: unknown key")
 raises(function() BN.create{ id = "bb", label = "x", place = jplace } end, BC .. "onClick must be a function, got nil", "button: onClick missing")
+-- UI design system story 8: variant is "standard" or "primary"; anything else is refused and nothing is made
+local VB = BC .. "variant must be one of standard, primary, got "
+raises(function() BN.create{ id = "bb", label = "x", place = jplace, onClick = counter("x"), variant = 5 } end, VB .. "5", "story 8 button: variant a number")
+raises(function() BN.create{ id = "bb", label = "x", place = jplace, onClick = counter("x"), variant = {} } end, VB .. "table", "story 8 button: variant a table")
+raises(function() BN.create{ id = "bb", label = "x", place = jplace, onClick = counter("x"), variant = "danger" } end, VB .. "'danger'", "story 8 button: variant 'danger' (no danger variant)")
+raises(function() BN.create{ id = "bb", label = "x", place = jplace, onClick = counter("x"), variant = string.rep("p", 300) } end,
+    VB .. "'" .. string.rep("p", 32) .. "'...", "story 8 button: a 300-character variant, cut in the error")
+ok(C.els.bb == nil, "story 8 button: a refused variant makes nothing")
 raises(function() BN.create{ id = "bb", label = "x", place = jplace, onClick = "f" } end, BC .. "onClick must be a function, got 'f'", "button: onClick a string")
 raises(function() BN.create{ id = "bb", label = {}, place = jplace, onClick = counter("x") } end, BC .. "label must be a string, a number or nil, got table", "button: label a table")
 raises(function() BN.create{ id = "bb", label = string.rep("x", 65), place = jplace, onClick = counter("x") } end, BC .. "label is 65 characters, at most 64", "button: 65-character label")

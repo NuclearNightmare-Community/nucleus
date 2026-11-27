@@ -310,6 +310,16 @@ function X._boxTint(el, w, focused)
     local base = theme.coreGen.boxText
     local c = focused and th.textHover or th.controlText
     local key = th.name .. (focused and "/on" or "/off")
+    -- UI design system story 8: a framed text box (textbox.lua) draws its text in its style's own colours (StyleBoxText):
+    -- the content tint stays white, focused or not
+    if el.kind == "textbox" and el.framed and th.controlFrames then
+        if el.boxTintKey ~= th.name .. "/frame" then
+            local t = theme.WHITE
+            C.count(); w.Background:SetContentColorAndOpacity({ R = t.r, G = t.g, B = t.b, A = t.a })
+            el.boxTintKey = th.name .. "/frame"
+        end
+        return
+    end
     if not th.flat then
         -- the generator's own tints draw the game look (white off, FocusTint on): put back after a flat theme's
         local prev = el.boxTintKey and theme.themes[el.boxTintKey:match("^[^/]+")]
