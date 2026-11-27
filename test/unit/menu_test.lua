@@ -121,6 +121,21 @@ local function newBox(cls, path, horiz)
     return b
 end
 
+-- Game update V8.3 story 6: a Border (one content; desired size its content's)
+local function newBorder(path, content)
+    local b = widget("Border", path)
+    b.children = {}
+    function b:GetChildrenCount() return #self.children end
+    function b:GetChildAt(i) return self.children[i + 1] end
+    function b:SetContent(w) w.parent = self; w.Slot = boxSlot(); self.children = { w } end
+    function b:GetDesiredSize()
+        if F.unmeasured or not self.children[1] then return vec(0, 0) end
+        return self.children[1]:GetDesiredSize()
+    end
+    if content then b:SetContent(content) end
+    return b
+end
+
 -- Classes (StaticFindObject / GetAsset targets) and UMG classes for IsA.
 local function cls(path, isClass) local c = obj({ __isClass = isClass }, path) return c end
 cls("/Script/UMG.WidgetSwitcher", "WidgetSwitcher")
@@ -281,12 +296,31 @@ local function newMenu(n, opts)
     m.VerticalBox_104 = vb
     local names = { { "UI_Button_Master", "START GAME" }, { "UI_Button_Master_1", "JOIN GAME" }, { "UI_Button_Master_6", "CUSTOMIZE" },
         { "UI_Button_Master_2", "OPTIONS" }, { "UI_Button_Master_3", "QUIT" } }
-    for _, nm in ipairs(names) do
+    -- opts.wrap (game update V8.3 story 6): V8.3's native groups, VerticalBox_104 > Border > VerticalBox
+    -- (NN_PlayActions: START GAME, JOIN GAME; NN_SecondaryActions: CUSTOMIZE, OPTIONS, QUIT) > buttons. "mixed": OPTIONS
+    -- a child of the column and QUIT alone in a Border (no box): the entry can't go in.
+    local into = {}
+    if opts.wrap == true then
+        local play = newBox("VerticalBox", path .. ".WidgetTree.NN_PlayActions", false)
+        local sec = newBox("VerticalBox", path .. ".WidgetTree.NN_SecondaryActions", false)
+        vb:AddChild(newBorder(path .. ".WidgetTree.Border_2147476971", play))
+        vb:AddChild(newBorder(path .. ".WidgetTree.Border_2147476968", sec))
+        m.play, m.sec = play, sec
+        into = { play, play, sec, sec, sec }
+    elseif opts.wrap == "mixed" then
+        into = { vb, vb, vb, vb, "border" }
+    end
+    for i, nm in ipairs(names) do
         local b = newGameButton(nm[1], nm[2], path .. ".WidgetTree." .. nm[1])
         m[nm[1]] = b
-        local s = vb:AddChild(b)
-        s.Padding = { Left = 0, Top = 3, Right = 0, Bottom = 3 }
-        s.VerticalAlignment = 2
+        local box = into[i] or vb
+        if box == "border" then
+            vb:AddChild(newBorder(path .. ".WidgetTree.Border_Quit", b))
+        else
+            local s = box:AddChild(b)
+            s.Padding = { Left = 0, Top = 3, Right = 0, Bottom = 3 }
+            s.VerticalAlignment = 2
+        end
     end
     for _, nm in ipairs({ { "Overlay_0", 344, 250 }, { "NN_FieldNavigationBacking", 376, 282 } }) do
         local w = widget("Image", path .. ".WidgetTree." .. nm[1])
@@ -310,6 +344,17 @@ local function column(m)
     local out = {}
     for _, c in ipairs(m.VerticalBox_104.children) do out[#out + 1] = c["Button Text"] and (type(c["Button Text"]) == "table" and c["Button Text"].s or c["Button Text"]) or "?" end
     return table.concat(out, ",")
+end
+-- The grouped column's labels, a "|" between the groups (opts.wrap menus).
+local function groups(m)
+    local out = {}
+    for _, b in ipairs(m.VerticalBox_104.children) do
+        local inner = {}
+        local box = b.children and b.children[1]
+        for _, c in ipairs(box and box.children or {}) do inner[#inner + 1] = type(c["Button Text"]) == "table" and c["Button Text"].s or tostring(c["Button Text"]) end
+        out[#out + 1] = table.concat(inner, ",")
+    end
+    return table.concat(out, "|")
 end
 
 -- UE4SS globals
@@ -400,6 +445,7 @@ local function raises(f, text, name)
     ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
 end
 local function countLogs(pat) local n = 0 for _, l in ipairs(logs) do if l:find(pat, 1, true) then n = n + 1 end end return n end
+local function lastLog(pat) for i = #logs, 1, -1 do if logs[i]:find(pat, 1, true) then return logs[i] end end end
 local function tick() for _, f in ipairs(F.loops) do f() end end
 local function hookCount(sub) local n = 0 for _, h in ipairs(F.hooks) do if h.path:find(sub, 1, true) then n = n + 1 end end return n end
 local function fireHook(sub, w)
@@ -672,6 +718,47 @@ tick(); tick()
 ok(countLogs("WARN ui menu entry: OPTIONS (UI_Button_Master_2) or QUIT (UI_Button_Master_3) is missing") == 1, "missing QUIT: one WARN")
 ok(#m5.VerticalBox_104.children == 4 and m5.Overlay_0.Slot.size.Y == o5, "missing QUIT: no entry, no slot changed")
 E.removeEntry(e4)
+
+-- ---------------------------------------------------------------- V8.3: the buttons grouped in Borders (game update V8.3 story 6)
+-- The entry goes into NN_SecondaryActions above QUIT, bare like QUIT, with QUIT's slot; the column keeps its two groups;
+-- the backing grows by the column's growth; removeEntry and unload take it out and shrink the backing.
+local mw = newMenu(50, { wrap = true })
+kill(m5)
+for _, nt in ipairs(F.notify) do if nt.cls:find("MainMenu_C", 1, true) then nt.fn(mw) end end
+local ew = E.entry{ id = "mw", label = { en = "WRAPPED" }, onClick = function() end }
+tick(); tick()
+ok(groups(mw) == "START GAME,JOIN GAME|CUSTOMIZE,OPTIONS,WRAPPED,QUIT" and #mw.VerticalBox_104.children == 2,
+    "V8.3 grouped: the entry in OPTIONS's and QUIT's box, above QUIT; the column still two groups", groups(mw))
+local ewW = mw.sec.children[3]
+ok(ewW and ewW.parent == mw.sec and ewW.__class == "UI_Button_Master_C" and ewW.Slot.Padding.Top == 3 and ewW.Slot.VerticalAlignment == 2
+    and mw.UI_Button_Master_3.Slot.Padding.Top == 3 and mw.UI_Button_Master_3.Slot.VerticalAlignment == 2, "V8.3 grouped: the bare entry and QUIT both with QUIT's slot")
+ok(mw.Overlay_0.Slot.size.Y == 300 and mw.NN_FieldNavigationBacking.Slot.size.Y == 332, "V8.3 grouped: the backing grew by the column's growth (50)", mw.Overlay_0.Slot.size.Y)
+ok(countLogs("ui menu entry 'mw' inserted between OPTIONS and QUIT in MainMenu_C_50 (") == 1 and countLogs("column grew 50 units") >= 1, "V8.3 grouped: the insert logged", lastLog("inserted between"))
+E.removeEntry(ew)
+ok(groups(mw) == "START GAME,JOIN GAME|CUSTOMIZE,OPTIONS,QUIT" and mw.Overlay_0.Slot.size.Y == 250 and mw.NN_FieldNavigationBacking.Slot.size.Y == 282,
+    "V8.3 grouped: removeEntry takes it out, the backing back to stock", groups(mw))
+ok(pcall(E.removeEntry, ew) and groups(mw) == "START GAME,JOIN GAME|CUSTOMIZE,OPTIONS,QUIT", "V8.3 grouped: removeEntry again, nothing")
+E.entry{ id = "mwu", label = { en = "WRAPPED" }, onClick = function() end }
+ok(groups(mw) == "START GAME,JOIN GAME|CUSTOMIZE,OPTIONS,WRAPPED,QUIT", "V8.3 grouped: entry() with the menu open inserts at once", groups(mw))
+E._unload()
+ok(groups(mw) == "START GAME,JOIN GAME|CUSTOMIZE,OPTIONS,QUIT" and mw.Overlay_0.Slot.size.Y == 250, "V8.3 grouped: unload takes it out", groups(mw))
+-- a mixed column (QUIT alone in a Border, no box): one WARN naming QUIT's parent, nothing added
+local mx = newMenu(51, { wrap = "mixed" })
+kill(mw)
+C.forgetWarning("entry parts")
+for _, nt in ipairs(F.notify) do if nt.cls:find("MainMenu_C", 1, true) then nt.fn(mx) end end
+local spyX = { n = 0 }
+local addX = mx.VerticalBox_104.AddChild
+mx.VerticalBox_104.AddChild = function(...) spyX.n = spyX.n + 1; return addX(...) end
+mx.VerticalBox_104.AddChildToVerticalBox = mx.VerticalBox_104.AddChild
+local ex = E.entry{ id = "mx", label = { en = "MIXED" }, onClick = function() end }
+tick(); tick(); tick()
+ok(countLogs("(QUIT's parent: Border_Quit, a Border); no entry added") == 1, "V8.3 mixed: one WARN naming QUIT's parent and its class")
+ok(spyX.n == 0 and #mx.VerticalBox_104.children == 5 and mx.Overlay_0.Slot.size.Y == 250 and mx.UI_Button_Master_3.parent.__class == "Border",
+    "V8.3 mixed: nothing added, nothing moved", spyX.n)
+E.removeEntry(ex)
+ok(#mx.VerticalBox_104.children == 5, "V8.3 mixed: removeEntry with nothing inserted, nothing changed")
+kill(mx)
 
 -- ---------------------------------------------------------------- root not a canvas: WARN, host closed, entry still inserts
 local m6 = newMenu(6, { pageClass = "Image" })

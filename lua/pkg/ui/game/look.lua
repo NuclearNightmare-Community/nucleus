@@ -576,26 +576,26 @@ local function setStyle(host, what, btn, cls)
     if ok then try(host, what .. " (its label)", function() C.count(); btn:BP_OnUnhovered() end) end
     return ok
 end
--- The column's live children that are UI_Button_Master_C and not named in the host table (core's entries), as
--- { name, widget }; and the column's child count.
+-- The column's live UI_Button_Master_C widgets not named in the host table (core's entries), as { name, widget }; and
+-- the number of buttons in the column. Game update V8.3 story 6: the buttons are the column's children (V8.2.3) or sit in
+-- VerticalBoxes nested in it (V8.3's native groups); C.columnButtons reads both.
 local function entriesOf(r, look)
     local col = look.buttons.entriesIn and widget(r, look.buttons.entriesIn) or nil
     if not col then return {}, nil end
     local listed = {}
     for _, n in ipairs(look.buttons) do listed[n] = true end
-    local out, n = {}, childCountOf(col)
-    for i = 0, n - 1 do
-        local c = childAt(col, i)
-        local nm = c and nameOf(c)
-        if nm and not listed[nm] and classNameOf(c) == C.GAME_BUTTON_SHORT then out[#out + 1] = { nm, c } end
+    local out, all = {}, C.columnButtons(col)
+    for _, c in ipairs(all) do
+        local nm = nameOf(c)
+        if nm and not listed[nm] then out[#out + 1] = { nm, c } end
     end
-    return out, n
+    return out, #all
 end
--- Whether the entries column's child count changed since the last styling (one read; false when there is no column).
+-- Whether the number of buttons in the entries column changed since the last styling (false when there is no column).
 local function entriesChanged(r, look)
     if not (look.buttons and look.buttons.entriesIn and r.entryCount ~= nil) then return false end
     local col = widget(r, look.buttons.entriesIn)
-    return col ~= nil and childCountOf(col) ~= r.entryCount
+    return col ~= nil and #C.columnButtons(col) ~= r.entryCount
 end
 GL._entriesChanged = entriesChanged
 

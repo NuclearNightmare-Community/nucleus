@@ -81,19 +81,34 @@ return function(X)
     end
     local function colStr(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", c.r, c.g, c.b, c.a) or "?" end
     local function szStr(z) return z and string.format("%.1fx%.1f", z.x, z.y) or "?" end
-    -- the title menu's listed buttons and core's entry (the column's unnamed UI_Button_Master_C), by name (valid in this call)
+    -- The column's UI_Button_Master_C widgets in display order: its children (V8.2.3) or in boxes nested in it at most two
+    -- panels deep (V8.3's native groups; game update V8.3 story 6). Core's rule (common.lua C.columnButtons), copied.
+    local function columnButtons(col)
+        local out = {}
+        local function walk(w, depth)
+            local n = try(function() return w:GetChildrenCount() end) or 0
+            for i = 0, math.min(tonumber(n) or 0, 64) - 1 do
+                local c = try(function() return w:GetChildAt(i) end)
+                if v(c) then
+                    if try(function() return c:GetClass():GetFName():ToString() end) == "UI_Button_Master_C" then out[#out + 1] = c
+                    elseif depth < 2 then walk(c, depth + 1) end
+                end
+            end
+        end
+        if v(col) then walk(col, 0) end
+        return out
+    end
+    -- the title menu's listed buttons and core's entry (the column's unnamed UI_Button_Master_C), by name (valid in this
+    -- call)
     local function menuButtons()
         local mm = liveOf("MainMenu_C")
         local r = mm and rootOf(mm)
         if not r then return nil end
         local out, listed = {}, {}
         for _, n in ipairs(BTNS) do out[n] = find(r, n) listed[n] = true end
-        local col = find(r, "VerticalBox_104")
-        local cnt = col and (try(function() return col:GetChildrenCount() end) or 0) or 0
-        for i = 0, cnt - 1 do
-            local c = try(function() return col:GetChildAt(i) end)
+        for _, c in ipairs(columnButtons(find(r, "VerticalBox_104"))) do
             local nm = fname(c)
-            if v(c) and not listed[nm] and try(function() return c:GetClass():GetFName():ToString() end) == "UI_Button_Master_C" then
+            if not listed[nm] then
                 out.entry, out.entryName = c, nm
             end
         end
