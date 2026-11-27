@@ -242,6 +242,40 @@ return function(X)
                 check(sameCol(tint, BS.normal.face) and sameCol(out, BS.normal.outline), "MENUBTN %s's normal tint %s outline %s (tokens %s, %s)", short, colStr(tint),
                     colStr(out), colStr(BS.normal.face), colStr(BS.normal.outline))
             end
+            -- every state brush of core's six button style classes (tint, outline colour, outline width) against the spec
+            -- core fills them from (on _Focus normal is the hover look), and the Active / Disabled label colours
+            local GL = require(LOW .. ".ui.game.look")
+            local BRUSH = { normal = "NormalBase", hover = "NormalHovered", pressed = "NormalPressed", selected = "SelectedBase",
+                selectedHover = "SelectedHovered", selectedPressed = "SelectedPressed", disabled = "Disabled" }
+            local function rgbaT(t) return t and { r = t[1], g = t[2], b = t[3], a = t[4] } or nil end
+            local function cdoOf(name) return StaticFindObject("/Game/Mods/" .. CORE .. "/UI/MenuButton/" .. name .. ".Default__" .. name .. "_C") end
+            for _, slot in ipairs({ "Primary", "Secondary", "Tab" }) do
+                for _, focus in ipairs({ false, true }) do
+                    local short = oursShort(slot, focus)
+                    local cdo = cdoOf(short:sub(1, -3))
+                    local want = GL._menuSpec(BS, focus)
+                    local bad = {}
+                    for state, prop in pairs(BRUSH) do
+                        local w = want[state]
+                        local got = v(cdo) and try(function()
+                            local br = cdo[prop]
+                            local t, o = br.TintColor.SpecifiedColor, br.OutlineSettings.Color.SpecifiedColor
+                            return { tint = { r = t.R, g = t.G, b = t.B, a = t.A }, out = { r = o.R, g = o.G, b = o.B, a = o.A }, width = tonumber(br.OutlineSettings.Width) }
+                        end) or nil
+                        if not (got and sameCol(got.tint, rgbaT(w.face)) and sameCol(got.out, rgbaT(w.outline)) and near(got.width, w.width)) then
+                            bad[#bad + 1] = string.format("%s tint %s outline %s width %s (want %s, %s, %s)", state, colStr(got and got.tint), colStr(got and got.out),
+                                tostring(got and got.width), colStr(rgbaT(w.face)), colStr(rgbaT(w.outline)), tostring(w.width))
+                        end
+                    end
+                    check(#bad == 0, "MENUBTNSTATES %s: all seven state brushes (tint, outline colour, width) as filled%s", short, #bad == 0 and "" or (": " .. table.concat(bad, "; ")))
+                end
+                local cA = cdoOf("BP_" .. CORE .. "MenuText_" .. slot .. "_Active")
+                local cD = cdoOf("BP_" .. CORE .. "MenuText_" .. slot .. "_Disabled")
+                local function colorOf(cdo) return v(cdo) and try(function() local c = cdo.Color return { r = c.R, g = c.G, b = c.B, a = c.A } end) or nil end
+                local a, d = colorOf(cA), colorOf(cD)
+                check(sameCol(a, BS.hover.label) and sameCol(d, BS.disabled.label), "MENUBTNTEXT %s: Active %s (hover label %s), Disabled %s (disabled label %s)", slot,
+                    colStr(a), colStr(BS.hover.label), colStr(d), colStr(BS.disabled.label))
+            end
             for _, n in ipairs({ "UI_Button_Master_2", "UI_Button_Master_3", "entry" }) do
                 local c = b and labelCol(b[n])
                 check(sameCol(c, BS.normal.label), "MENUBTN %s's label %s (the standard normal label %s)", n, colStr(c), colStr(BS.normal.label))

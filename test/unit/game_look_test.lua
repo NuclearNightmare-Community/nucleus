@@ -1156,6 +1156,19 @@ do
     ok(lrec and lrec.orig == gSec and styleOf(late) == ours("Secondary", false) and late.unhov >= 1,
         "story 10 entry: MANAGE MODS styled on the next tick, its recorded original OPTIONS's game class", lrec and lrec.orig)
     ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false, "story 10 entry: the column count taken again")
+    -- an entry added while OPTIONS holds key focus: OPTIONS stays on its focus variant (no flicker), still focused
+    w1.UI_Button_Master_2.focus = true
+    GL.focusTick(MENU, s1)
+    local setsF = w1.UI_Button_Master_2.sets
+    local late2 = GBTN("UI_Button_Master_C_2147482003", "Secondary")
+    table.insert(w1.Column.kids, 5, late2)
+    GL.sync(MENU, s1, "nucleus", true)
+    GL.focusTick(MENU, s1)
+    ok(styleOf(w1.UI_Button_Master_2) == ours("Secondary", true) and w1.UI_Button_Master_2.sets == setsF and styleOf(late2) == ours("Secondary", false),
+        "story 10 entry: added while OPTIONS holds focus, OPTIONS keeps its focus variant (no SetStyle), the entry styled", w1.UI_Button_Master_2.sets - setsF)
+    w1.UI_Button_Master_2.focus = false
+    GL.focusTick(MENU, s1)
+    ok(styleOf(w1.UI_Button_Master_2) == ours("Secondary", false), "story 10 entry: focus leaves after the partial restyle, the normal class back")
 
     -- row 4: nightmare on the same open restores (a theme change), and on a new open changes nothing; Auto wants nothing
     GL.sync(MENU, s1, "nightmare", true)

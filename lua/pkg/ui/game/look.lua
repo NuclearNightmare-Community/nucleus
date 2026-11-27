@@ -636,13 +636,18 @@ local function styleMenuButtons(r, host, th, look)
                     end
                     local new = GL._record(r, { key = name .. "#mstyle", kind = "mstyle", name = name, orig = orig })
                     local ok = true
-                    if short ~= cshort then ok = setStyle(host, "styling " .. name, btn, cls)
+                    local _, fshort = C.menuStyleClass(slot, true)
+                    -- a button recorded focused and still on its slot's focus variant (a partial restyle: an entry added
+                    -- a tick after the open) keeps it; the focus tick swaps it back when focus leaves
+                    local keepFocus = was[name] ~= nil and was[name].focused and short == fshort
+                    if keepFocus then -- left alone
+                    elseif short ~= cshort then ok = setStyle(host, "styling " .. name, btn, cls)
                     elseif new then -- already on core's class (copied): only its label for the live state
                         try(host, "styling " .. name .. " (its label)", function() C.count(); btn:BP_OnUnhovered() end)
                     end
                     if ok then
                         S.menuStyled = S.menuStyled + 1
-                        out[#out + 1] = { name = name, slot = slot, focused = (was[name] and was[name].focused and short == cshort) or false }
+                        out[#out + 1] = { name = name, slot = slot, focused = keepFocus and true or false }
                     end
                 end
             end
