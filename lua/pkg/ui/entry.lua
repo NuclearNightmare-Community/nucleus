@@ -362,21 +362,22 @@ local function backingOf(mm, nm)
 end
 local function describeColumn(mm, vb)
     if described or not C.log then return end
-    described = true
     local bk = {}
     for _, nm in ipairs(BACKINGS) do bk[#bk + 1] = backingOf(mm, nm) end
     C.log.info("ui menu entry: the menu's column %s; before the insert: %s", C.valid(vb) and treeOf(vb, 0) or "is missing", table.concat(bk, ", "))
+    described = true -- only once the line is out (a fault above leaves it for the next try)
 end
 
 -- The box that holds OPTIONS and QUIT (C.buttonBox): the column on V8.2.3, NN_SecondaryActions on V8.3. Returns box,
--- column, OPTIONS, QUIT; or nil and a description of QUIT's parent for the WARN.
+-- column, OPTIONS, QUIT; on a miss nil x4 and, fifth, a description of QUIT's parent for the WARN.
 local function partsOf(mm)
     local vb, opt, quit = prop(mm, COLUMN), prop(mm, OPTIONS), prop(mm, QUIT)
-    pcall(describeColumn, mm, vb)
-    if not (C.valid(vb) and C.valid(opt) and C.valid(quit)) then return nil, "none" end
+    local okD, errD = pcall(describeColumn, mm, vb)
+    if not okD then C.warnOnce("entry describe", "ui menu entry: logging the menu's column failed: %s", tostring(errD):match("^[^\n]*")) end
+    if not (C.valid(vb) and C.valid(opt) and C.valid(quit)) then return nil, nil, nil, nil, "none" end
     local box, qp = C.buttonBox(quit, vb)
     if not (box and parentIs(opt, box)) then
-        return nil, qp and string.format("%s, a %s", tostring(fname(qp)), tostring(cname(qp))) or "none"
+        return nil, nil, nil, nil, qp and string.format("%s, a %s", tostring(fname(qp)), tostring(cname(qp))) or "none"
     end
     return box, vb, opt, quit
 end
@@ -385,9 +386,8 @@ end
 -- Raises only on a broken invariant (callers pcall).
 local function insert(mm, path, how)
     if not ent or records[path] then return false end
-    local box, vb, opt, quit = partsOf(mm)
+    local box, vb, opt, quit, why = partsOf(mm)
     if not box then
-        local why = vb -- partsOf's second value on a miss: QUIT's parent
         records[path] = { failed = true }
         C.warnOnce("entry parts", "ui menu entry: OPTIONS (%s) or QUIT (%s) is missing or not in one box of the menu's column %s (QUIT's parent: %s); no entry added (did a game patch move them?)", OPTIONS, QUIT, COLUMN, tostring(why))
         return false
@@ -435,7 +435,7 @@ local function insert(mm, path, how)
         local qh = desiredY(quit)
         if qh then delta = qh + saved.pad.Top + saved.pad.Bottom end
     end
-    local r = { btn = fname(g), box = fname(box), how = how }
+    local r = { btn = fname(g), how = how }
     if delta and delta < MAX_DELTA then
         r.delta = delta
         r.grown = growBacking(mm, delta)
