@@ -339,6 +339,17 @@ function C.describe(v)
     return t
 end
 
+-- UI design system story 9: a text field of 1 to max characters (UTF-8 code points). Bounded before it is decoded: more
+-- than 4 * max bytes is refused unread; then valid UTF-8, then the count. Control bytes are the caller's. Raises.
+function C.charText(v, p, what, max)
+    if type(v) ~= "string" then C.fail("%s: %s must be a string of 1 to %d characters, got %s", p, what, max, C.describe(v)) end
+    if #v > 4 * max then C.fail("%s: %s must be a string of 1 to %d characters, got %d bytes (at most %d)", p, what, max, #v, 4 * max) end
+    local n = utf8.len(v)
+    if not n then C.fail("%s: %s is not valid UTF-8", p, what) end
+    if n < 1 or n > max then C.fail("%s: %s must be a string of 1 to %d characters, got %d characters", p, what, max, n) end
+    return v
+end
+
 -- ---- UObject helpers (call only inside the game-thread callback that found the object)
 -- Hot-path helpers take their object as an argument instead of capturing it in a closure: a tick allocates as
 -- little as possible, because every allocation brings the Lua collector closer to a step inside the tick.

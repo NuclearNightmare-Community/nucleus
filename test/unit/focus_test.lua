@@ -5379,6 +5379,56 @@ do
     T.fire(DDCLICK, dw)
     ok(not DD.isOpen(dd) and dw.Btn.enabled == false, "story 9 dd: a disabled drop-down ignores clicks")
     DD.setEnabled(dd, true)
+    -- an open list closes on remove, setVisible(false), setEnabled(false)
+    local function ddB(id, onChange)
+        local h = DD.create{ id = id, options = { "ONE", "TWO", "THREE" }, place = { screen = W, corner = "bottom-left" }, onChange = onChange or function() end }
+        tick()
+        return h, T.tagged(id)
+    end
+    local hb, wb = ddB("d9b")
+    T.fire(DDCLICK, wb)
+    ok(DD.isOpen(hb), "story 9 dd b: open")
+    DD.setVisible(hb, false)
+    ok(not DD.isOpen(hb) and not C.windows["#dd"].open and C.els.d9b.open == nil, "story 9 dd: setVisible(false) closes its open list")
+    DD.setVisible(hb, true)
+    T.fire(DDCLICK, wb)
+    DD.setEnabled(hb, false)
+    ok(not DD.isOpen(hb) and not C.windows["#dd"].open, "story 9 dd: setEnabled(false) closes its open list")
+    DD.setEnabled(hb, true)
+    -- set while open: the tick moves to the new current option
+    T.fire(DDCLICK, wb)
+    ok(T.tagged("#dd:o1").TickMark.vis == C.VIS.HitTestInvisible, "story 9 dd set open: the tick on option 1")
+    DD.set(hb, 3)
+    ok(DD.isOpen(hb) and T.tagged("#dd:o3").TickMark.vis == C.VIS.HitTestInvisible and T.tagged("#dd:o1").TickMark.vis == C.VIS.Hidden,
+        "story 9 dd: set(h, 3) while open moves the tick to option 3")
+    -- opening B closes A's list
+    T.fire(DDCLICK, dw)
+    ok(DD.isOpen(dd) and not DD.isOpen(hb) and C.els.d9b.open == nil and C.windows["#dd"].ddId == "d9", "story 9 dd: opening another drop-down closes the first's list")
+    DD.close(dd)
+    -- a list record still open whose widget went: the next open closes it first (its old onClosed), then binds the new one
+    T.fire(DDCLICK, dw)
+    kill(T.screenOf("#dd"))
+    T.fire(DDCLICK, wb)
+    ok(C.els.d9.open == nil and C.els.d9b.open == true and DD.isOpen(hb) and C.windows["#dd"].ddId == "d9b",
+        "story 9 dd stale list: A's open state cleared, B's list open and bound to B")
+    DD.close(hb)
+    ok(C.els.d9b.open == nil and C.windows["#dd"].ddId == nil, "story 9 dd stale list: B closes cleanly after")
+    DD.remove(hb)
+    hb, wb = ddB("d9b")
+    T.fire(DDCLICK, wb)
+    DD.remove(hb)
+    ok(not C.windows["#dd"].open and DD.isOpen(dd) == false, "story 9 dd: remove closes its open list")
+    -- a throwing onChange: one WARN, it keeps working
+    local throws = 0
+    hb, wb = ddB("d9t", function() throws = throws + 1; error("boom") end)
+    local wc = countLogs("dropdown 'd9t' onChange")
+    T.fire(DDCLICK, wb)
+    T.fire(OPTCLICK, T.tagged("#dd:o2"))
+    T.fire(DDCLICK, wb)
+    T.fire(OPTCLICK, T.tagged("#dd:o3"))
+    ok(throws == 2 and countLogs("dropdown 'd9t' onChange") == wc + 1 and DD.get(hb) == 3 and not DD.isOpen(hb),
+        "story 9 dd: a throwing onChange logs one WARN and the drop-down keeps working", throws)
+    DD.remove(hb)
 
     -- ---------------- the filter line and NavKey 5
     local clears = 0
@@ -5391,6 +5441,11 @@ do
         "story 9 FILTERLINE: SHOWING 2 OF 6, one plate, CLEAR")
     local cb = T.tagged("#clear:f9")
     ok(cb and cb.label == "CLEAR" and cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: CLEAR with the R glyph (keyboard)")
+    FO._setDeviceOverride("gamepad")
+    ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphRs", "story 9 filter line: on a gamepad CLEAR shows the right-stick glyph (onDevice)")
+    FO._setDeviceOverride("keyboard")
+    ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: back on the keyboard, the R glyph again")
+    FO._setDeviceOverride(nil)
     local function akey9(w, k)
         w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
         T.fireExact(NAV, w)
@@ -5404,6 +5459,25 @@ do
     FL.set(fl9, { shown = 6, filters = {} })
     ok(fw.Shown.text == "6" and fw.Plate0.vis == 1 and fw.Action.vis == 1 and C.els["#clear:f9"].visible == false, "story 9 FILTERLINE none: no plate, no CLEAR")
     ok(akey9(ws, 5) == false and clears == 2, "story 9 FILTERLINE none: R does nothing")
+    -- R while a text box of the window types: left to the box, nothing cleared
+    FL.set(fl9, { filters = { "CATEGORY: UI" } })
+    local tb9 = require("nucleus.ui.textbox").create{ id = "t9", place = { screen = W, corner = "bottom-right" } }
+    tick()
+    local savedFocus = F.focus
+    F.focus = T.tagged("t9").Box
+    ok(akey9(ws, 5) == false and clears == 2, "story 9 filter line: R with focus in a text box returns false, nothing cleared")
+    F.focus = savedFocus
+    require("nucleus.ui.textbox").remove(tb9)
+    -- a throwing onClear: one WARN, it keeps working
+    local fthrows = 0
+    local flt = FL.create{ id = "f9t", place = { screen = W, corner = "bottom-left" }, shown = 1, total = 2, filters = { "X" },
+        onClear = function() fthrows = fthrows + 1; error("boom") end }
+    tick()
+    local wcl = countLogs("filter line 'f9t' onClear")
+    T.fire(T.CLICK, T.tagged("#clear:f9t"))
+    T.fire(T.CLICK, T.tagged("#clear:f9t"))
+    ok(fthrows == 2 and countLogs("filter line 'f9t' onClear") == wcl + 1, "story 9 filter line: a throwing onClear logs one WARN and keeps working", fthrows)
+    FL.remove(flt)
     local nine = {}
     for k = 1, 9 do nine[k] = "F" .. k end
     FL.set(fl9, { filters = nine })
@@ -5431,6 +5505,15 @@ do
     ok(got[2] == "confirm" and #got == 2, "story 9 confirm: the confirm button runs onConfirm once")
     CF.open{ title = "T", text = "B", onConfirm = function() got[#got + 1] = "confirm" end, onCancel = function() got[#got + 1] = "esc" end, screen = W }
     ok(T.key(T.screenOf("#confirm"), INV_DIR, A.back) and got[3] == "esc" and not CF.isOpen(), "story 9 confirm: B / Escape cancels")
+    -- a confirm record still open whose widget went: the next open runs the old onCancel once, the new one works
+    CF.open{ title = "OLD", text = "B", onConfirm = function() got[#got + 1] = "old-ok" end, onCancel = function() got[#got + 1] = "old-cancel" end, screen = W }
+    kill(T.screenOf("#confirm"))
+    local nGot = #got
+    CF.open{ title = "NEW", text = "B", onConfirm = function() got[#got + 1] = "new-ok" end, onCancel = function() got[#got + 1] = "new-cancel" end, screen = W }
+    ok(#got == nGot + 1 and got[#got] == "old-cancel" and CF.isOpen() and SC._DLG["#confirm"] ~= nil, "story 9 confirm stale: the old onCancel once, the new confirm open",
+        table.concat(got, ","))
+    T.fire(T.CLICK, T.tagged("#confirm:ok"))
+    ok(#got == nGot + 2 and got[#got] == "new-ok" and not CF.isOpen(), "story 9 confirm stale: the new confirm's button runs its onConfirm", table.concat(got, ","))
     SC.close(W)
 
     -- nightmare: the centred row (bottom left, moved by half the card's spare width), no key hints
@@ -5447,13 +5530,18 @@ do
     -- ---------------- themed tooltips
     local function tipBtn(id, th)
         local Wt = SC.open{ id = "D9", theme = th } -- one window id (the test's process is near the 64 ids)
-        B.create{ id = id .. ".b", label = "HOVER", tooltip = "A TIP.", place = { screen = Wt, corner = "top-left" }, onClick = function() end }
+        T.btnHandle9 = B.create{ id = id .. ".b", label = "HOVER", tooltip = "A TIP.", place = { screen = Wt, corner = "top-left" }, onClick = function() end }
         tick()
         return Wt, T.tagged(id .. ".b")
     end
     local Wn, bn = tipBtn("TP9n", "nucleus")
     ok(bn.Btn.tipWidget and bn.Btn.tipWidget.__class == "WBP_NucleusTooltip_C" and bn.Btn.tipWidget.Text.text == "A TIP."
         and bn.Btn.tipWidget.Frame.max == NU9.tooltip.maxWidth, "story 9 TIPLOOK nucleus: core's tooltip widget, the text, its max width")
+    local firstTip = bn.Btn.tipWidget
+    B.setTooltip(T.btnHandle9, nil)
+    ok(bn.Btn.tipWidget == nil and bn.Btn.tip == "", "story 9 tooltip: setTooltip(h, nil) clears the themed widget and the text")
+    B.setTooltip(T.btnHandle9, "OTHER")
+    ok(bn.Btn.tipWidget and bn.Btn.tipWidget ~= firstTip and bn.Btn.tipWidget.Text.text == "OTHER", "story 9 tooltip: setTooltip(h, 'OTHER') makes a new widget")
     SC.close(Wn)
     local Wg, bg9 = tipBtn("TP9g", "nightmare")
     ok(bg9.Btn.tipWidget and bg9.Btn.tipWidget.__class == "W_ToolTip3_C" and bg9.Btn.tipWidget.Description and bg9.Btn.tipWidget.Description.s == "A TIP.",
@@ -5467,6 +5555,70 @@ do
         "story 9 tooltip: the class missing: plain text, one WARN")
     SC.close(Wm)
     F.missing["/Game/HexTree/Widgets/Elements/W_ToolTip3.W_ToolTip3_C"] = nil
+
+    -- ---------------- badges and progress
+    local BG9 = require("nucleus.ui.badge")
+    local PG9 = require("nucleus.ui.progress")
+    T.BADGECLASS = cls("/Game/Mods/Nucleus/WBP_NucleusBadge.WBP_NucleusBadge_C")
+    T.PROGCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusProgress.WBP_NucleusProgress_C")
+    F.assets["/Game/Graphics/ForstbiteSystem/Textures/hp_bar.hp_bar"] = obj({ __asset = "hp_bar" }, "/Game/Graphics/ForstbiteSystem/Textures/hp_bar.hp_bar")
+    F.assets["/Game/Graphics/ForstbiteSystem/Textures/hp_bar_fill.hp_bar_fill"] = obj({ __asset = "hp_bar_fill" }, "/Game/Graphics/ForstbiteSystem/Textures/hp_bar_fill.hp_bar_fill")
+    local create9b = WBL9.Create
+    WBL9.Create = function(self, world, c, owner)
+        if c == T.BADGECLASS then
+            local w = widget("WBP_NucleusBadge_C", "/Engine/Transient.WBP_NucleusBadge_C_" .. (F.addr + 0x100), 20)
+            tagged(w)
+            w.Background, w.Text = { SetPadding = function(s9, m) s9.pad = m end }, text9()
+            function w:SetBadgeLook(...) self.look = { ... }; self.looks = (self.looks or 0) + 1 end
+            return w
+        elseif c == T.PROGCLASS then
+            local w = widget("WBP_NucleusProgress_C", "/Engine/Transient.WBP_NucleusProgress_C_" .. (F.addr + 0x100), 12)
+            tagged(w)
+            w.Frame, w.Bar, w.Steps = T.inner(3), T.inner(3), T.inner(1)
+            function w.Bar:SetPercent(v) self.percent = v end
+            for k = 0, 9 do w["Seg" .. k] = img9(1) end
+            function w:SetBarLook(...) self.look = { ... } end
+            return w
+        end
+        return create9b(self, world, c, owner)
+    end
+    for _, th in ipairs({ "nucleus", "nightmare" }) do
+        local TH = theme.themes[th]
+        local Wk = SC.open{ id = "D9", theme = th }
+        local bh = BG9.create{ id = "b9", text = "LIVE", level = "info", place = { screen = Wk, corner = "top-left" } }
+        tick()
+        local bw = T.tagged("b9")
+        BG9.set(bh, "OFF", "off")
+        local off = TH.badge.levels.off
+        ok(bw and C.els.b9.level == "off" and bw.Text.text == "OFF" and T.near(bw.look[1], off.fill.r) and T.near(bw.look[5], off.border.r)
+            and T.near(bw.Text.color.SpecifiedColor.R, off.ink.r), "story 9 badge " .. th .. ": set(h, 'OFF', 'off') redraws in the off look")
+        BG9.set(bh, "X")
+        ok(C.els.b9.level == "off" and bw.Text.text == "X" and T.near(bw.Text.color.SpecifiedColor.R, off.ink.r), "story 9 badge " .. th .. ": set(h, 'X') keeps the level")
+        BG9.remove(bh)
+        local ph = PG9.create{ id = "p9", value = 0.5, place = { screen = Wk, corner = "top-left" } }
+        tick()
+        local pw = T.tagged("p9")
+        PG9.set(ph, 0.3)
+        ok(pw and T.near(pw.Bar.percent, 0.3) and pw.Bar.vis == C.VIS.HitTestInvisible and pw.Steps.vis == C.VIS.Collapsed, "story 9 progress " .. th .. ": set(h, 0.3) sets the bar's percent")
+        PG9.remove(ph)
+        local sh = PG9.create{ id = "p9s", value = 2, steps = 3, place = { screen = Wk, corner = "top-left" } }
+        tick()
+        local sw = T.tagged("p9s")
+        local pg = TH.progress
+        local function segIs(k, c) local t = sw["Seg" .. k].tint return t and T.near(t.R, c.r) and T.near(t.G, c.g) and T.near(t.B, c.b) end
+        local collapsed = true
+        for k = 3, 9 do if sw["Seg" .. k].vis ~= C.VIS.Collapsed then collapsed = false end end
+        ok(sw and sw.Steps.vis == C.VIS.HitTestInvisible and segIs(0, pg.fill) and segIs(1, pg.fill) and segIs(2, pg.track) and collapsed,
+            "story 9 progress " .. th .. ": steps 3, value 2: segments 0-1 fill, 2 track, 3-9 collapsed")
+        local trackTex = sw.Seg2.tex
+        PG9.set(sh, 3)
+        local fillTex = pg.fillTexture and sw.Seg0.tex or nil
+        ok(segIs(2, pg.fill) and sw.Seg2.tex == fillTex and sw.Seg2.tex == sw.Seg0.tex, "story 9 progress " .. th .. ": set(h, 3): segment 2 done, drawn like the ones done from the start",
+            tostring(sw.Seg2.tex and sw.Seg2.tex.__asset))
+        if pg.trackTexture then ok(trackTex and trackTex.__asset == "hp_bar", "story 9 progress " .. th .. ": the undone segment had the track texture") end
+        PG9.remove(sh)
+        SC.close(Wk)
+    end
     ok(TT.stats().made >= 2, "story 9 tooltip: widgets made", TT.stats().made)
     FO._noChip = true
 end

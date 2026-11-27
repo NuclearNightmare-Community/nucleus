@@ -51,7 +51,7 @@ return function(X)
                 E.err(DC .. "selected must be an integer from 1 to 2, got 99"))
             case(P .. "kd-dd-onchange", "dropdown.create{ onChange = 5 }", dd{ options = { "A" }, onChange = 5 }, E.err(DC .. "onChange must be a function, got 5"))
             case(P .. "kd-dd-text300", "dropdown.create{ a 300-character option }", dd{ options = { ("x"):rep(300) } },
-                E.err(DC .. "options[1] must be a string of 1 to 64 bytes, got 300 bytes"))
+                E.err(DC .. "options[1] must be a string of 1 to 64 characters, got 300 bytes (at most 256)"))
             case(P .. "kd-dd-optkey", "dropdown.create{ { text, x } }", dd{ options = { { text = "A", x = 1 } } },
                 E.err(DC .. "unknown key 'x' in options[1] (valid: count, text)"))
             case(P .. "kd-dd-optnum", "dropdown.create{ options = { 5 } }", dd{ options = { 5 } }, E.err(DC .. "options[1] must be a string or a table { text, count }, got 5"))
@@ -76,7 +76,7 @@ return function(X)
             case(P .. "kd-fl-float", "filterline.create{ shown = 9.5 }", fl{ shown = 9.5, total = 10 }, E.err(FC .. "shown must be an integer from 0 to 999999, got 9.5"))
             case(P .. "kd-fl-big", "filterline.create{ total = 1000000 }", fl{ shown = 1, total = 1000000 }, E.err(FC .. "total must be an integer from 0 to 999999, got 1000000"))
             case(P .. "kd-fl-65", "filterline.create{ a 65-character filter }", fl{ shown = 1, total = 2, filters = { ("f"):rep(65) } },
-                E.err(FC .. "filters[1] must be a string of 1 to 64 bytes, got 65 bytes"))
+                E.err(FC .. "filters[1] must be a string of 1 to 64 characters, got 65 characters"))
             case(P .. "kd-fl-onclear", "filterline.create{ onClear = 5 }", fl{ shown = 1, total = 2, onClear = 5 }, E.err(FC .. "onClear must be a function or nil, got 5"))
             case(P .. "kd-fl-nine", "filterline.create{ 9 filters } (accepted: 8 plates and +1)", function()
                 local h = UI.filterline.create{ id = "kdf9", shown = 1, total = 2, filters = nine }
@@ -88,8 +88,10 @@ return function(X)
             case(P .. "kd-bg-notable", "badge.create(5)", f(UI.badge.create, 5), E.err(BC .. "expected a table"))
             case(P .. "kd-bg-unknown", "badge.create{ size = 1 }", bg{ text = "A", size = 1 }, E.err(BC .. "unknown key 'size' (valid: id, level, place, text)"))
             case(P .. "kd-bg-level", "badge.create{ level = 'loud' }", bg{ text = "A", level = "loud" }, E.err(BC .. "unknown level 'loud' (valid: error, info, neutral, off, warn)"))
-            case(P .. "kd-bg-text33", "badge.create{ 33 bytes }", bg{ text = ("B"):rep(33) }, E.err(BC .. "text must be a string of 1 to 32 bytes, got 33 bytes"))
-            case(P .. "kd-bg-textnil", "badge.create{ text = nil }", bg{}, E.err(BC .. "text must be a string of 1 to 32 bytes, got nil"))
+            case(P .. "kd-bg-text33", "badge.create{ 33 characters }", bg{ text = ("B"):rep(33) }, E.err(BC .. "text must be a string of 1 to 32 characters, got 33 characters"))
+            case(P .. "kd-bg-cyr33", "badge.create{ 33 Cyrillic characters }", bg{ text = ("\xd0\x96"):rep(33) }, E.err(BC .. "text must be a string of 1 to 32 characters, got 33 characters"))
+            case(P .. "kd-bg-utf8", "badge.create{ text = '\\xff' }", bg{ text = "\xff" }, E.err(BC .. "text is not valid UTF-8"))
+            case(P .. "kd-bg-textnil", "badge.create{ text = nil }", bg{}, E.err(BC .. "text must be a string of 1 to 32 characters, got nil"))
             case(P .. "kd-bg-set-forged", "badge.set({}, 'A')", f(UI.badge.set, {}, "A"), E.err(LOW .. ".ui.badge.set: not a badge handle"))
             local function pg(o) o.id = o.id or "kdp" return f(UI.progress.create, o) end
             case(P .. "kd-pg-notable", "progress.create(5)", f(UI.progress.create, 5), E.err(PC .. "expected a table"))
@@ -109,16 +111,33 @@ return function(X)
             case(P .. "kd-cf-notable", "confirm.open(5)", f(UI.confirm.open, 5), E.err(CC .. "expected a table"))
             case(P .. "kd-cf-unknown", "confirm.open{ size = 1 }", cf{ title = "T", text = "B", size = 1 },
                 E.err(CC .. "unknown key 'size' (valid: cancel, confirm, onCancel, onConfirm, screen, text, title)"))
-            case(P .. "kd-cf-title65", "confirm.open{ a 65-byte title }", cf{ title = ("T"):rep(65), text = "B" }, E.err(CC .. "title must be a string of 1 to 64 bytes, got 65 bytes"))
-            case(P .. "kd-cf-text401", "confirm.open{ a 401-byte text }", cf{ title = "T", text = ("b"):rep(401) }, E.err(CC .. "text must be a string of 1 to 400 bytes, got 401 bytes"))
-            case(P .. "kd-cf-label65", "confirm.open{ a 65-byte confirm label }", cf{ title = "T", text = "B", confirm = ("C"):rep(65) },
-                E.err(CC .. "confirm must be a string of 1 to 64 bytes, got 65 bytes"))
+            case(P .. "kd-cf-title65", "confirm.open{ a 65-character title }", cf{ title = ("T"):rep(65), text = "B" }, E.err(CC .. "title must be a string of 1 to 64 characters, got 65 characters"))
+            case(P .. "kd-cf-text401", "confirm.open{ a 401-character text }", cf{ title = "T", text = ("b"):rep(401) }, E.err(CC .. "text must be a string of 1 to 400 characters, got 401 characters"))
+            case(P .. "kd-cf-textbig", "confirm.open{ a 1601-byte text }", cf{ title = "T", text = ("b"):rep(1601) }, E.err(CC .. "text must be a string of 1 to 400 characters, got 1601 bytes (at most 1600)"))
+            case(P .. "kd-cf-label65", "confirm.open{ a 65-character confirm label }", cf{ title = "T", text = "B", confirm = ("C"):rep(65) },
+                E.err(CC .. "confirm must be a string of 1 to 64 characters, got 65 characters"))
             case(P .. "kd-cf-noconfirm", "confirm.open{ onConfirm = 5 }", cf{ title = "T", text = "B", onConfirm = 5 }, E.err(CC .. "onConfirm must be a function, got 5"))
             case(P .. "kd-cf-oncancel", "confirm.open{ onCancel = 5 }", cf{ title = "T", text = "B", onCancel = 5 }, E.err(CC .. "onCancel must be a function or nil, got 5"))
             case(P .. "kd-cf-screen", "confirm.open{ screen = {} }", cf{ title = "T", text = "B", screen = {} }, E.err(CC .. "screen must be a window handle (screen.open's) or nil, got table"))
             case(P .. "kd-cf-titlectl", "confirm.open{ a title with a newline }", cf{ title = "A\nB", text = "B" }, E.err(CC .. "title has a control byte"))
             case(P .. "kd-cf-close-arg", "confirm.close(1)", f(UI.confirm.close, 1), E.err(LOW .. ".ui.confirm.close: expected 0 arguments, got 1"))
             case(P .. "kd-cf-isopen-arg", "confirm.isOpen(1)", f(UI.confirm.isOpen, 1), E.err(LOW .. ".ui.confirm.isOpen: expected 0 arguments, got 1"))
+            -- the handle functions: a forged handle ({}) and a wrong-type one (5), each refused
+            for _, e in ipairs({ { "filterline", "fl", "a filter line", { "setVisible", "isShown" } },
+                { "badge", "bg", "a badge", { "setVisible", "remove", "isShown" } },
+                { "progress", "pg", "a progress bar", { "setVisible", "remove", "isShown" } },
+                { "spinner", "sp", "a spinner", { "setVisible", "isShown" } },
+                { "dropdown", "dd", "a drop-down", { "setEnabled", "setVisible", "isShown" } } }) do
+                local m, short, art = e[1], e[2], e[3]
+                for _, fnName in ipairs(e[4]) do
+                    local two = fnName == "setVisible" or fnName == "setEnabled" -- (handle, true); the others (handle) alone
+                    local function call(h) if two then return f(UI[m][fnName], h, true) end return f(UI[m][fnName], h) end
+                    local fq = LOW .. ".ui." .. m .. "." .. fnName .. ": "
+                    local id = "kd-" .. short .. "-" .. fnName:lower()
+                    case(P .. id .. "-forged", m .. "." .. fnName .. "({})", call({}), E.err(fq .. "not " .. art .. " handle"))
+                    case(P .. id .. "-type", m .. "." .. fnName .. "(5)", call(5), E.err(fq .. "expected " .. art .. " handle, got 5"))
+                end
+            end
             case(P .. "kd-none-made", "text.create{ id = kdd, kdf, kdb, kdp, kds } after the refused creates [the ids are free]", function()
                 for _, id in ipairs({ "kdd", "kdf", "kdb", "kdp", "kds" }) do
                     local h = UI.text.create{ id = id, text = "x" }
