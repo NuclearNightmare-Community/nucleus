@@ -486,7 +486,11 @@ for _, n in ipairs({ "SetBackgroundBox", "SetMaterialsBox", "SetScrollLook", "Se
     "SetValuePadding", "SetArrowTints",
     "SetTitleBlock", "SetCardTop", "SetTabBar", "SetUnderline", -- UI design system story 3's setters too
     -- UI design system story 8: its setters, and story 1's and 2's button setters the list missed
-    "StyleFlat", "SetFrame", "StyleBoxText", "SetFaceTints", "SetPressedColor", "SetIconBack", "SetMaterials" }) do
+    "StyleFlat", "SetFrame", "StyleBoxText", "SetFaceTints", "SetPressedColor", "SetIconBack", "SetMaterials",
+    -- UI design system story 9: the new kinds' setters (and the UMG calls they make with look values)
+    "StyleBox", "SetOutline", "SetPlates", "SetBadgeLook", "SetBarLook", "SetThrobberLook", "SetTipLook", "SetCardFlat",
+    "SetDesiredSizeOverride", "SetWidthOverride", "SetHeightOverride", "SetMaxDesiredWidth", "SetRenderTransformAngle",
+    "SetNumberOfPieces", "SetPeriod", "SetRadius" }) do
     local NUM = "%d*%.?%d*[1-9][%d%.]*%s*[,%)]"
     PATTERNS[#PATTERNS + 1] = { n .. "%(%s*" .. NUM, "a look literal (" .. n .. ")" }
     PATTERNS[#PATTERNS + 1] = { n .. "%([^%)]-,%s*" .. NUM, "a look literal (" .. n .. ")" }
@@ -691,6 +695,90 @@ do
         and hexIs(U.buttonStyle.primary.pressed.outline, "#6dd5ed"), "story 8 swap: the buttons' hover, focus and pressed frames recoloured")
     ok(hexIs(U.textboxStyle.frameFocused.outline, "#6dd5ed") and hexIs(U.textboxStyle.selection, "#6dd5ed", 0.40),
         "story 8 swap: the text box's focused frame and its selection (at 0.40) recoloured")
+end
+
+-- ---------------------------------------------------------------- UI design system story 9: the new kinds' tokens
+do
+    for _, k in ipairs({ "dropdown", "filterline", "badge", "tooltip", "progress", "spinner", "confirm" }) do
+        ok(type(NM[k]) == "table" and type(NU[k]) == "table", "story 9: both themes have " .. k)
+    end
+    for _, lv in ipairs({ "neutral", "info", "warn", "error", "off" }) do
+        for _, part in ipairs({ "ink", "border", "fill" }) do
+            ok(type(NM.color.badge[lv][part]) == "table" and type(NU.color.badge[lv][part]) == "table", "story 9: color.badge." .. lv .. "." .. part .. " in both themes")
+        end
+    end
+    ok(type(NM.color.track) == "table" and type(NU.color.fill) == "table", "story 9: color.track and color.fill")
+    ok(TH.WORN_PANEL.name == "M_NN_WornPanel" and TH.HP_BAR.name == "hp_bar" and TH.HP_BAR_FILL.name == "hp_bar_fill"
+        and NM.materials.wornPanel.pkg == "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel", "story 9: the game's assets by path (worn panel, hp_bar, hp_bar_fill)")
+    ok(NU.font.Bold.pkg == "/Game/Fonts/Remaster/AlumniSans-Bold_Font", "story 9: the Bold face (the nucleus confirm's title)")
+    -- nucleus: the Design Notes table (game units = mockup px x 1.125; hex)
+    local d, l = NU.dropdown, NU.dropdown.list
+    ok(d.height == 34 and d.value.size == 18 and hexIs(d.value.color, "#eaeeed") and hexIs(d.count.color, "#9aa3ab") and hexIs(d.chevron.tint, "#cfd6dc")
+        and d.face == "flat" and d.chevron.art == "chevron", "story 9 nucleus drop-down: 34 high, value 18 #eaeeed, count #9aa3ab, core's chevron #cfd6dc, story 8's flat face")
+    ok(hexIs(l.fill, "#1d2023") and hexIs(l.outline, "#3a3f44") and l.outlineW == 1 and l.optionH == 28 and l.label.size == 17
+        and hexIs(l.current.band, "#2c3034") and hexIs(l.current.ink, "#ffffff") and hexIs(l.focus.band, "#22262a") and hexIs(l.focus.bar, "#d0443a")
+        and l.focus.barW == 2 and hexIs(l.empty, "#6b737a") and l.visible == 12 and l.backdrop.a == 0,
+        "story 9 nucleus list: #1d2023 in a 1-unit divider, 28-high options in 17, current on #2c3034, focus #22262a + 2-unit accent bar, empty #6b737a, 12 shown, no scrim")
+    ok(NU.filterline.font.size == 16 and hexIs(NU.filterline.font.color, "#cfd6dc") and hexIs(NU.filterline.number.color, "#ffffff")
+        and hexIs(NU.filterline.plate.fill, "#2c3034"), "story 9 nucleus filter line: 16 #cfd6dc, white numbers, #2c3034 plates")
+    local B = NU.badge.levels
+    ok(hexIs(B.neutral.ink, "#cfd6dc") and hexIs(B.neutral.border, "#5a6168") and hexIs(B.neutral.fill, "#1d2023")
+        and hexIs(B.warn.ink, "#f3dfa8") and hexIs(B.warn.border, "#7a6124") and hexIs(B.warn.fill, "#3b2f14")
+        and hexIs(B.error.ink, "#f6c7c0") and hexIs(B.error.border, "#8a3b33") and hexIs(B.error.fill, "#3d1a17")
+        and hexIs(B.info.ink, "#cfe2f6") and hexIs(B.info.border, "#2f5a85") and hexIs(B.info.fill, "#1d3550")
+        and hexIs(B.off.ink, "#9aa3ab") and hexIs(B.off.border, "#3a3f44") and B.off.fill.a == 0, "story 9 nucleus badges: the draft table")
+    ok(NU.tooltip.widget == "core" and hexIs(NU.tooltip.fill, "#1d2023") and hexIs(NU.tooltip.outline, "#3a3f44") and NU.tooltip.padX == 11 and NU.tooltip.padY == 9
+        and NU.tooltip.maxWidth == 281 and NU.tooltip.font.size == 17 and hexIs(NU.tooltip.font.color, "#cfd6dc"), "story 9 nucleus tooltip: #1d2023, divider 1, 11/9, max 281, 17 #cfd6dc")
+    ok(NU.progress.height == 7 and hexIs(NU.progress.track, "#2a2d30") and hexIs(NU.progress.fill, "#eaeeed") and NU.progress.segGap == 3 and not NU.progress.trackTexture
+        and not NU.progress.fillTexture,
+        "story 9 nucleus progress: 7 high, #2a2d30 under #eaeeed, segments 3 apart")
+    ok(NU.spinner.pieces == 8 and near(NU.spinner.period, 1.2) and hexIs(NU.spinner.tint, "#eaeeed") and NU.spinner.radius * 2 == 25 and NU.spinner.round,
+        "story 9 nucleus spinner: 8 flat dots, period 1.2, #eaeeed, 25 across")
+    local cf = NU.confirm
+    ok(hexIs(cf.fill, "#17191b") and hexIs(cf.outline, "#3a3f44") and cf.padX == 18 and cf.padY == 16 and cf.title.font == "Bold" and cf.title.size == 25
+        and cf.align == "left" and cf.body.size == 18 and hexIs(cf.body.color, "#cfd6dc") and cf.buttons == "right" and cf.hints,
+        "story 9 nucleus confirm: #17191b in a divider frame, 18/16, title Bold 25 left, body 18 #cfd6dc, buttons right, key hints")
+    -- nightmare: the game's looks (docs/game-ui-components.md), derived where the game has none
+    local nd, nl = NM.dropdown, NM.dropdown.list
+    ok(nd.face == "strip" and nd.value.font == "Medium" and nd.value.size == 22 and rgbIs(nd.value.color, 0.82, 0.85, 0.84) and nd.count.size == 20
+        and nd.chevron.art == "arrow" and nd.chevron.angle == 90 and near(nd.chevron.tint.a, 0.72) and near(nd.chevron.hot.a, 1.0),
+        "story 9 nightmare drop-down: the strip face, Medium 22, count Medium 20, arrow_right turned down at 0.72 / 1.0")
+    ok(nl.material == "wornPanel" and nl.optionH == 44 and nl.label.size == 22 and nl.focus.face == "selection" and rgbIs(nl.current.outline, 0.89, 0.94, 0.94)
+        and NM.brush.wornPanel.on and near(NM.brush.wornPanel.margin, 0.22), "story 9 nightmare list: M_NN_WornPanel Box .22, 44-high Medium 22 options, focus the selection, current outlined")
+    ok(NM.tooltip.widget == "game" and NM.tooltipWidget.name == "W_ToolTip3_C", "story 9 nightmare tooltip: the game's W_ToolTip3_C")
+    ok(NM.progress.trackTexture and not NM.progress.fillTexture and NM.progress.height == 12 and rgbIs(NM.progress.track, 0.026241, 0.026241, 0.026241, 0.501961) and rgbIs(NM.progress.fill, 0.82, 0.85, 0.84)
+        and NM.progress.segGap == 4, "story 9 nightmare progress: hp_bar under its tint, the fill flat in the light text colour (decision 1; hp_bar_fill is red), 12 high")
+    ok(NM.spinner.pieces == 25 and near(NM.spinner.period, 5.946) and rgbIs(NM.spinner.tint, 0, 0, 0) and rgbIs(NM.spinner.outline, 1, 1, 1) and NM.spinner.outlineW == 1
+        and not NM.spinner.round, "story 9 nightmare spinner: the menus' throbber (25, 5.946, black, outline 1 white, corner 3)")
+    ok(rgbIs(NM.confirm.scrim, 0.0015, 0.002, 0.0025, 0.8) and NM.confirm.material == "wornPanel" and NM.confirm.padX == 32 and NM.confirm.title.font == "ExtraBold"
+        and NM.confirm.title.size == 36 and NM.confirm.body.font == "SemiBold" and NM.confirm.body.size == 22 and NM.confirm.wrap == 600 and NM.confirm.align == "center"
+        and NM.confirm.buttons == "center" and not NM.confirm.hints, "story 9 nightmare confirm: W_MainFrame_C's scrim, worn panel 32, ExtraBold 36 / SemiBold 22 centred, wrap 600")
+    ok(NM.badge.levels.neutral.fill.a == 0 and NM.badge.outlineW == 1 and NM.badge.font.case == "upper" and NM.badge.font.size == 18
+        and rgbIs(NM.badge.levels.warn.ink, NM.color.banner.warn.ink.r, NM.color.banner.warn.ink.g, NM.color.banner.warn.ink.b),
+        "story 9 nightmare badges: derived (decision 3): no fill, a 1-unit outline, SemiBold 18 caps, the banner inks")
+    -- inks on fills reach 4.5:1 (build() names a miss in TH.problems)
+    local miss = {}
+    for _, p in ipairs(TH.problems) do miss[#miss + 1] = p end
+    ok(#miss == 0, "story 9: every ink on its fill reaches 4.5:1", table.concat(miss, "; "))
+    for _, lv in ipairs({ "neutral", "info", "warn", "error" }) do
+        local b = NU.badge.levels[lv]
+        ok(TH.contrast(b.ink, b.fill) >= 4.5, "story 9: the nucleus " .. lv .. " badge's ink on its fill >= 4.5:1", string.format("%.2f", TH.contrast(b.ink, b.fill)))
+    end
+    ok(TH.contrast(NU.dropdown.list.current.ink, NU.dropdown.list.current.band) >= 4.5 and TH.contrast(NU.tooltip.font.color, NU.tooltip.fill) >= 4.5,
+        "story 9: the current option's ink on its plate and the tooltip's text on its card >= 4.5:1")
+end
+-- story 9: an accent swap recolours the drop-down's focus frame and the option's focus bar
+do
+    local f = io.open(ROOT .. "/lua/pkg/ui/theme.lua", "rb")
+    local src = f:read("a")
+    f:close()
+    src = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#6dd5ed")')
+    local T2 = assert(load(src, "=theme-swapped9"))()
+    local U = T2.themes.nucleus
+    ok(hexIs(U.dropdown.list.focus.bar, "#6dd5ed"), "story 9 swap: the open list's focus bar recoloured")
+    local args = T2.flatArgs(U.buttonStyle.standard, true)
+    -- the focused normal state's outline is args 5..8 (face 1..4, outline 5..8, width 9)
+    ok(hexIs({ r = args[5], g = args[6], b = args[7], a = args[8] }, "#6dd5ed") and args[9] == 2, "story 9 swap: the drop-down's focus (and open) frame recoloured, 2 units")
 end
 
 print(string.format("theme_test: %d passed, %d failed", pass, failN))

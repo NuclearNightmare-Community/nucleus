@@ -94,7 +94,8 @@ return function(X)
 
     -- ---------------------------------------------------------------- the switch check (menu scenario)
     local S = { runs = {} }
-    local KINDS = { "text", "button", "tabs", "hints", "notice", "slider", "choice", "textbox", "checkbox", "list", "card" }
+    local KINDS = { "text", "button", "tabs", "hints", "notice", "slider", "choice", "textbox", "checkbox", "list", "card",
+        "dropdown", "filterline", "badge", "progress", "spinner" } -- UI design system story 9: the five placed new kinds
     local function el(id) return mod("common").els[id] end
     local function widget(id)
         local e = el(id)
@@ -187,6 +188,35 @@ return function(X)
             r.size, r.color = try(function() return fontOf(t.Text) end), try(function() return textCol(t.Text) end)
             r.bg = try(function() return col(w.Background.BrushColor) end)
             r.want = { size = T.type.body.size, color = T.type.body.color, bg = T.background.dim }
+        elseif kind == "dropdown" then
+            -- UI design system story 9: the closed drop-down's value (its role) and its face (the standard button's normal
+            -- state: nucleus the flat surface, nightmare the strip's white at 0.72)
+            local w = widget("th.dropdown")
+            r.size, r.color = try(function() return fontOf(w.Value) end), try(function() return textCol(w.Value) end)
+            r.bg = try(function() return col(w.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end)
+            r.want = { size = T.dropdown.value.size, color = T.dropdown.value.color, bg = T.buttonStyle.standard.normal.face }
+        elseif kind == "filterline" then
+            local w = widget("th.filterline")
+            r.size, r.color = try(function() return fontOf(w.Pre) end), try(function() return textCol(w.Pre) end)
+            r.bg = try(function() return col(w.Plate0.Background.TintColor.SpecifiedColor) end)
+            r.want = { size = T.filterline.font.size, color = T.filterline.font.color, bg = T.filterline.plate.fill }
+        elseif kind == "badge" then
+            local w = widget("th.badge")
+            r.size, r.color = try(function() return fontOf(w.Text) end), try(function() return textCol(w.Text) end)
+            r.bg = try(function() return col(w.Background.Background.OutlineSettings.Color.SpecifiedColor) end)
+            local lv = T.badge.levels.warn
+            r.want = { size = T.badge.font.size, color = lv.ink, bg = lv.border }
+        elseif kind == "progress" then
+            local w = widget("th.progress")
+            r.size = try(function() return w.Frame.HeightOverride end)
+            r.color = try(function() return col(w.Bar.WidgetStyle.FillImage.TintColor.SpecifiedColor) end)
+            r.bg = try(function() return col(w.Bar.WidgetStyle.BackgroundImage.TintColor.SpecifiedColor) end)
+            r.want = { size = T.progress.height, color = T.progress.fill, bg = T.progress.track }
+        elseif kind == "spinner" then
+            local w = widget("th.spinner")
+            r.size = try(function() return w.Throbber.NumberOfPieces end)
+            r.color = try(function() return col(w.Throbber.Image.TintColor.SpecifiedColor) end)
+            r.want = { size = T.spinner.pieces, color = T.spinner.tint }
         elseif kind == "card" then
             -- review loop 1: the window's card (screen.lua styleCard: the theme's window background); UI design system
             -- story 2: a theme with window.material draws that material in its tint (nightmare: the worn panel, white)
@@ -480,6 +510,14 @@ return function(X)
             ui.text.create{ id = "th.list.t" .. i, text = "ROW " .. i, place = { row = Ri, fill = 1 } }
         end
         h.hints = ui.hints.create{ id = "th.hints", place = { screen = W }, items = { { key = "a", label = "SELECT" } } }
+        -- UI design system story 9: the five placed new kinds, right of the left column, under the list
+        local function at2(y) return { screen = W, absolute = { anchor = "top-left", x = 620, y = y } } end
+        h.dropdown = ui.dropdown.create{ id = "th.dropdown", options = { { text = "ALL MODS", count = 14 }, { text = "UI", count = 3 } }, selected = 1,
+            place = at2(290), onChange = fn }
+        h.filterline = ui.filterline.create{ id = "th.filterline", shown = 2, total = 6, filters = { "CATEGORY: UI" }, place = at2(345) }
+        h.badge = ui.badge.create{ id = "th.badge", text = "UPDATE", level = "warn", place = at2(400) }
+        h.progress = ui.progress.create{ id = "th.progress", value = 0.62, place = at2(440) }
+        h.spinner = ui.spinner.create{ id = "th.spinner", place = at2(470) }
         S.h = h
         return W
     end
@@ -528,6 +566,7 @@ return function(X)
         end)
         step("themes: read nucleus", function() logRun("nucleus", "nucleus"); fidelity("nucleus", "nucleus") end)
         step("themes: shot nucleus", function() return request("shot th-nucleus"), 30, "screenshot th-nucleus" end)
+        step("themes: shot kinds nucleus", function() return request("shot th-kinds-nucleus"), 30, "screenshot th-kinds-nucleus" end) -- story 9
         step("themes: reopen nightmare", function()
             core().ui.screen.close(S.W)
             S.W = core().ui.screen.open{ id = "th", size = { w = 1100, h = 620 }, theme = "nightmare" }
@@ -535,6 +574,7 @@ return function(X)
         end)
         step("themes: read nightmare", function() logRun("nightmare", "nightmare"); fidelity("nightmare", "nightmare") end)
         step("themes: shot nightmare", function() return request("shot th-nightmare"), 30, "screenshot th-nightmare" end)
+        step("themes: shot kinds nightmare", function() return request("shot th-kinds-nightmare"), 30, "screenshot th-kinds-nightmare" end) -- story 9
         -- UI design system story 2: the game's Settings (its worn panel, its scrollbar, its selectors) for the side-by-side
         -- shot; the window is closed first (its backdrop would take the click), Settings closed through its own ExitSelf
         if ctx.clickOptions and ctx.liveOf then

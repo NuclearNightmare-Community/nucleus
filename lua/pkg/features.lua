@@ -109,6 +109,16 @@ M.HAND = {
     -- UI design system story 8: button.create{ variant = "standard" | "primary" } (every state of a button and a text box
     -- from theme tokens; core restyles Create World's own buttons and preset box under nucleus)
     "ui.button.variant",
+    -- UI design system story 9: the new kinds (each a module: the rule lists ui.dropdown ... ui.confirm themselves, so
+    -- every function's path by hand) and every element's tooltip in its theme's tooltip widget (ui.tooltip.themed)
+    "ui.dropdown.create", "ui.dropdown.get", "ui.dropdown.set", "ui.dropdown.setOptions", "ui.dropdown.setEnabled",
+    "ui.dropdown.setVisible", "ui.dropdown.remove", "ui.dropdown.isShown", "ui.dropdown.isOpen", "ui.dropdown.close",
+    "ui.filterline.create", "ui.filterline.set", "ui.filterline.setVisible", "ui.filterline.remove", "ui.filterline.isShown",
+    "ui.badge.create", "ui.badge.set", "ui.badge.setVisible", "ui.badge.remove", "ui.badge.isShown",
+    "ui.progress.create", "ui.progress.set", "ui.progress.setVisible", "ui.progress.remove", "ui.progress.isShown",
+    "ui.spinner.create", "ui.spinner.setVisible", "ui.spinner.remove", "ui.spinner.isShown",
+    "ui.confirm.open", "ui.confirm.close", "ui.confirm.isOpen",
+    "ui.tooltip.themed",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -189,6 +199,21 @@ M.UI = {
     { "debug.audit", "debug", "audit" }, -- UI design system story 3: the UI audit
     -- UI design system story 1: the themes' tokens, read-only (ui.theme is a module: the rule lists "ui.theme")
     { "theme.get", "themes", "get" }, { "theme.names", "themes", "names" },
+    -- UI design system story 9: the drop-down, the active-filter line, badges, progress, the spinner, the confirm dialog
+    { "dropdown.create", "dropdown", "create" }, { "dropdown.get", "dropdown", "get" }, { "dropdown.set", "dropdown", "set" },
+    { "dropdown.setOptions", "dropdown", "setOptions" }, { "dropdown.setEnabled", "dropdown", "setEnabled" },
+    { "dropdown.setVisible", "dropdown", "setVisible" }, { "dropdown.remove", "dropdown", "remove" },
+    { "dropdown.isShown", "dropdown", "isShown" }, { "dropdown.isOpen", "dropdown", "isOpen" }, { "dropdown.close", "dropdown", "close" },
+    { "filterline.create", "filterline", "create" }, { "filterline.set", "filterline", "set" },
+    { "filterline.setVisible", "filterline", "setVisible" }, { "filterline.remove", "filterline", "remove" },
+    { "filterline.isShown", "filterline", "isShown" },
+    { "badge.create", "badge", "create" }, { "badge.set", "badge", "set" }, { "badge.setVisible", "badge", "setVisible" },
+    { "badge.remove", "badge", "remove" }, { "badge.isShown", "badge", "isShown" },
+    { "progress.create", "progress", "create" }, { "progress.set", "progress", "set" }, { "progress.setVisible", "progress", "setVisible" },
+    { "progress.remove", "progress", "remove" }, { "progress.isShown", "progress", "isShown" },
+    { "spinner.create", "spinner", "create" }, { "spinner.setVisible", "spinner", "setVisible" },
+    { "spinner.remove", "spinner", "remove" }, { "spinner.isShown", "spinner", "isShown" },
+    { "confirm.open", "confirm", "open" }, { "confirm.close", "confirm", "close" }, { "confirm.isOpen", "confirm", "isOpen" },
 }
 
 -- The rest of the api table (client.lua sets these by hand): name -> "function" | "module".

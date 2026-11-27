@@ -120,7 +120,7 @@ end
 
 function I._sameSource(a, b)
     if a == nil or b == nil then return a == b end
-    return a.icon == b.icon and a.game == b.game and a.file == b.file and a.cache == b.cache
+    return a.icon == b.icon and a.art == b.art and a.game == b.game and a.file == b.file and a.cache == b.cache
         and a.maxBytes == b.maxBytes and a.minPx == b.minPx and a.maxPx == b.maxPx
 end
 local function isFileSource(src) return src ~= nil and (src.file ~= nil or src.cache ~= nil) end
@@ -179,10 +179,12 @@ end
 
 -- The texture for a source: tex, its asset key; or nil, "pending" (inside a hook and not cached: apply on the next
 -- tick); or nil, nil (no source, or missing with no fallback: nothing to show). A game texture that can't be loaded
--- falls back to core's icon for the same meaning (assets.lua warned once).
+-- falls back to core's icon for the same meaning (assets.lua warned once). UI design system story 9: core's own art
+-- (theme.coreArt, "art:<key>") through the internal source { art = <key> } (no public source names it: the filter line's
+-- CLEAR glyph on its internal button).
 function I._resolve(src)
     if not src then return nil, nil end
-    local key = src.icon and ("tex:" .. src.icon) or ("gtex:" .. src.game)
+    local key = src.icon and ("tex:" .. src.icon) or (src.art and ("art:" .. src.art)) or ("gtex:" .. src.game)
     local tex, why = A.get(key)
     if tex then return tex, key end
     if why == "uncached" then return nil, "pending" end

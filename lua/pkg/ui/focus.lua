@@ -145,6 +145,14 @@
 --   StyleFlat show focus as their own focused state, the 2-unit accent frame (lookOf "frame").
 -- * In a panel window (screen.open's title) every focus move but a hover scrolls the element into the body's view
 --   (WBP_<Core>Screen ScrollIntoView), after a list's own scroll.
+-- UI design system story 9 (CAP-1):
+-- * A drop-down (dropdown.lua) is focusable like a button (its Btn the target): Accept is left to its Button, whose click
+--   opens the list; the open list's options (kind ddoption, core's window "#dd") are one line each, Accept left to their
+--   Button (the click chooses), Back closes the list and focus goes back to the control. Both draw their own focus look
+--   (X.KIND[kind].focusLook: the drop-down's hot face, the option's band or selection), never a chip or a band.
+-- * A filter line's CLEAR (filterline.lua) is a focus line of its own, as a notice's action. NavKey 5 (R, the right
+--   stick pressed) runs the window's first visible filter line's CLEAR (its onClear) while it shows CLEAR; left to the
+--   box while a text box types. No window action uses NavKey 5.
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -163,7 +171,8 @@ local F = {}
 F.DIR = { left = 0, right = 1, up = 2, down = 3, next = 4, previous = 5 }
 F.ACT = { accept = 0, back = 1 }
 F.NAV_FN = C.SCREEN_CLASS .. ":" .. C.NAME .. "_OnNav"
-local FOCUSABLE = { button = true, checkbox = true, choice = true, slider = true, textbox = true, tab = true }
+local FOCUSABLE = { button = true, checkbox = true, choice = true, slider = true, textbox = true, tab = true,
+    dropdown = true, ddoption = true } -- UI design system story 9: a drop-down and its open list's options
 local INPUT_DO_NOT_LOCK = 0
 local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0, refocus = 0, recovered = 0,
     scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, faces = 0,
@@ -247,7 +256,7 @@ function F.lines(host, backId)
         if not el.removed and not el.panel and el.place.host == host and el.id ~= backId then
             if FOCUSABLE[el.kind] then
                 if F.focusable(el) then push({ el }, nil) end
-            elseif el.kind == "notice" and el.visible then push(lineOf(el), nil) -- core story 59: its action button
+            elseif (el.kind == "notice" or el.kind == "filterline") and el.visible then push(lineOf(el), nil) -- core story 59: its action button (story 9: CLEAR)
             elseif el.kind == "row" and el.visible then push(lineOf(el), el.id)
             elseif el.kind == "panel" and el.visible then
                 for _, ch in ipairs(el.children) do
@@ -256,7 +265,7 @@ function F.lines(host, backId)
                             if ch.visible then push(lineOf(ch), ch.id) end
                         elseif ch.kind == "tabs" then
                             if ch.visible then push(TABS.line(ch), ch.id) end
-                        elseif ch.kind == "notice" then -- core story 59
+                        elseif ch.kind == "notice" or ch.kind == "filterline" then -- core story 59 (UI design system story 9)
                             if ch.visible then push(lineOf(ch), nil) end
                         elseif F.focusable(ch) then push({ ch }, nil) end
                     end
@@ -349,7 +358,7 @@ local function targetOf(el)
     local w = widgetOf(el)
     if not w then return nil end
     if el.kind == "row" then focusableRow(el, w, true) return w end
-    if el.kind == "button" or el.kind == "checkbox" or el.kind == "tab" then
+    if el.kind == "button" or el.kind == "checkbox" or el.kind == "tab" or el.kind == "dropdown" or el.kind == "ddoption" then
         local ok, b = pcall(C.prop, w, "Btn")
         return ok and C.valid(b) and b or nil
     end
@@ -517,6 +526,13 @@ local function setLook(el, on)
     local w = el and widgetOf(el)
     if not w then
         if el then el.chipOn = nil end -- its widget is gone (a new one starts without a chip)
+        return
+    end
+    -- UI design system story 9: a kind that draws its own focus look (a drop-down, an option of its open list)
+    local K = X.KIND[el.kind]
+    if K and K.focusLook then
+        local okK, errK = pcall(K.focusLook, el, w, on)
+        if not okK then C.warnOnce("focus look " .. el.kind, "'%s': its focus look failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(errK)) end
         return
     end
     local look = lookOf(el, on)
@@ -1292,6 +1308,9 @@ function F.focusWindow(rec, fresh)
     -- window's first element as elements arrive (F.changed).
     rec.openFresh = fresh == true
     local el = rec.focusId and C.els[rec.focusId] or nil
+    -- UI design system story 9: core's own popups name the element a fresh open focuses (rec.preferFocus: a drop-down
+    -- list's current option, a confirm's CANCEL or RESET TAB), with the input mode on it, so Slate's focus is there too
+    if fresh and rec.preferFocus then el = C.els[rec.preferFocus] end
     if not (el and F.find(lines, el)) then el = lines[1] and lines[1].els[1] or nil end
     if el and focusEl(rec, el, lines, true) then return el end
     focusWindowWidget(rec, true)
@@ -1305,6 +1324,8 @@ function F.changed(rec)
         if not globalTop(rec) then return end
         local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
         local first = lines[1] and lines[1].els[1] or nil
+        local prefer = rec.preferFocus and C.els[rec.preferFocus] -- UI design system story 9 (F.focusWindow)
+        if prefer and F.find(lines, prefer) then first = prefer end
         if first and first.id ~= rec.focusId then focusEl(rec, first, lines, true) end
         if first then return end
     end
@@ -1328,6 +1349,7 @@ end
 -- remembered element; the focus look is put back on (a re-style removes it).
 function F.tick(rec, w)
     rec.openFresh = false
+    rec.preferFocus = nil -- UI design system story 9: only for the open's first moments (F.focusWindow, F.changed)
     pcall(F.checkDevice) -- core story 55: the UI tick reads the device again
     if carry and carry.recId == rec.id then
         -- core story 38: a carried row keeps its look; the tick upgrades a strong band to the carry band
@@ -1397,6 +1419,21 @@ local function validAct(a) return math.type(a) == "integer" and (a == 0 or a == 
 -- UI-18: the window's NavKey (WBP_<Core>Screen) -> the action's name in screen.open's actions.
 F.KEYS = { "x", "y", "lb", "rb" }
 local function validKey(k) return math.type(k) == "integer" and k >= 1 and k <= 4 end
+-- UI design system story 9: NavKey 5 (R, the right stick pressed): the first visible filter line of the window (directly
+-- on it or in a panel there, creation order) that shows CLEAR, or nil. X._filterClears(el) is filterline.lua's.
+F.CLEAR_KEY = 5
+function F._clearLine(host)
+    local function shows(el) return el.kind == "filterline" and el.visible and not el.removed and X._filterClears and X._filterClears(el) end
+    for _, el in ipairs(C.order) do
+        if not el.removed and not el.panel and el.place.host == host then
+            if shows(el) then return el end
+            if el.kind == "panel" and el.visible then
+                for _, ch in ipairs(el.children) do if shows(ch) then return ch end end
+            end
+        end
+    end
+    return nil
+end
 
 -- UI-18: the side panel of a list on host (list.create's side): a live, visible panel on the same window, inside nothing.
 local function sideOf(list, host)
@@ -1463,7 +1500,8 @@ function F.nav(rec, dir, act, key)
     local resetBar = key == 1 and TABS.resetBar(C.windowHost(rec.id)) or nil
     if resetBar then actFn = nil end
     local markY = key == 2 and F._hostHasMarker(C.windowHost(rec.id))
-    if not dOk and not aOk and not actFn and not tabBar and not resetBar and not markY then S.ignored = S.ignored + 1 return false end
+    local clearLine = key == F.CLEAR_KEY and F._clearLine(C.windowHost(rec.id)) or nil -- UI design system story 9
+    if not dOk and not aOk and not actFn and not tabBar and not resetBar and not markY and not clearLine then S.ignored = S.ignored + 1 return false end
     S.navs = S.navs + 1
     if cb.isTop and not cb.isTop(rec) then
         -- A window below the top one holds focus (a stale focus): give it back to the top one.
@@ -1507,6 +1545,14 @@ function F.nav(rec, dir, act, key)
         end
     end
     if markY and not actFn and not dOk and not aOk then S.ignored = S.ignored + 1 return false end -- Y as before: nothing
+    if clearLine and not dOk and not aOk then
+        -- UI design system story 9: R / the right stick pressed runs CLEAR (left to the box while a text box types)
+        if typingIn(lines) then return false end
+        S.clearKeys = (S.clearKeys or 0) + 1
+        local okC, errC = pcall(X._filterClear, clearLine, "keys")
+        if not okC then C.warnOnce("filter clear key", "filter line '%s': CLEAR by key failed: %s", clearLine.id, firstLine(errC)) end
+        return true
+    end
     if resetBar and not dOk and not aOk then
         if typingIn(lines) then return false end -- the x is the box's
         S.resetKeys = S.resetKeys + 1
@@ -1580,8 +1626,9 @@ function F.nav(rec, dir, act, key)
             if w and TB._typeInto(el, w) then S.types = S.types + 1 end
             return true
         end
-        -- Accept: a Button clicks itself (its own Accept); on a choice or a slider nothing changes.
-        if el.kind == "button" or el.kind == "checkbox" then
+        -- Accept: a Button clicks itself (its own Accept); on a choice or a slider nothing changes. UI design system story 9:
+        -- a drop-down's and an option's Button too (the click opens the list, chooses the option).
+        if el.kind == "button" or el.kind == "checkbox" or el.kind == "dropdown" or el.kind == "ddoption" then
             acceptKey = { id = el.id, t = C.micros and C.micros() or 0 } -- story 39: its click is this key's
             return false
         end
@@ -1641,6 +1688,7 @@ local function navBody(ctx)
     local actKey = validKey(key) and type(rec.actions) == "table" and type(rec.actions[F.KEYS[key]]) == "function"
     if not actKey and (key == 3 or key == 4) and TABS.keyed(C.windowHost(rec.id)) then actKey = true end -- core story 55
     if not actKey and key == 1 and TABS.resetBar(C.windowHost(rec.id)) then actKey = true end -- core story 59
+    if not actKey and key == F.CLEAR_KEY and F._clearLine(C.windowHost(rec.id)) then actKey = true end -- UI design system story 9
     if not actKey and key == 2 then
         local fe = rec.focusId and C.els[rec.focusId] or nil
         local row = fe and rowOf(fe)

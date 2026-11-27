@@ -656,7 +656,8 @@ local NEEDS_CURSOR = { button = "buttons", list = "lists", row = "rows",
     checkbox = "checkboxes", choice = "choices", slider = "sliders", -- Mod Manager story 4: the controls
     textbox = "text boxes", -- Mod Manager v2 story 4
     tabs = "tab bars", -- core story 55
-    notice = "notices" } -- core story 59
+    notice = "notices", -- core story 59
+    dropdown = "drop-downs" } -- UI design system story 9 (a filter line may sit on the HUD: it reads there; its CLEAR needs a cursor)
 local CONTROLS = { checkbox = true, choice = true, slider = true, textbox = true }
 X.checkHost = function(kind, host, fn, el)
     if host ~= "hud" then return end

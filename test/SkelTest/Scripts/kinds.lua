@@ -1,0 +1,379 @@
+-- <Core>SkelTest's part for UI design system story 9 (the new kinds: drop-down, active-filter line, badges, progress,
+-- spinner, confirm dialog, themed tooltips), loaded by main.lua with dofile (main.lua is at Lua's 200-locals limit).
+-- Takes main.lua's helpers and returns:
+--   cases(phase)   the kd-* bad-input cases of every new entry point: types, ranges, sizes, unknown keys and handles
+--                  (each refused with its exact message, nothing created); with phase "pieces" (the menu scenario) also
+--                  the ones that need a window (a second confirm)
+--   offThread(P)   every new entry point off the game thread
+--   steps()        the menu scenario's story 9 steps, in each theme (nucleus, then nightmare): window kd9 with a drop-down
+--                  (15 options with counts), a filter line, a button with a tooltip; DDMOUSE (a real click opens the list
+--                  under the control, a real click on option 6 chooses it: onChange once), DDPAD (Enter, Down twice,
+--                  Enter: two below chosen; Enter, Escape: no change, focus back on the control), DDOUTSIDE (a click
+--                  outside closes it, no change), FILTERLINE (SHOWING 2 OF 6, one plate, CLEAR; R runs onClear once; with
+--                  no filter no plate, no CLEAR, R nothing), CONFIRM (the confirm in the window's theme, CANCEL focused,
+--                  Enter: onCancel once after the close; a second open refused), TIPLOOK (the button's tooltip widget is
+--                  the theme's: W_ToolTip3_C, WBP_<Core>Tooltip_C); shots th-dd-open-<theme>, th-confirm-<theme>,
+--                  th-tip-<theme>
+-- Never keeps a UObject across steps: widgets are found again through core's records each time.
+return function(X)
+    local KD = {}
+    local case, E, step, check, say, CORE = X.case, X.E, X.step, X.check, X.say, X.CORE
+    local function core() return X.core() end
+    local request, absR = X.request, X.absR
+    local LOW = CORE:lower()
+    local function try(fn) local ok, r = pcall(fn) if ok then return r end return nil end
+    local function msAfter(sec) local t = os.clock() + sec return function() return os.clock() >= t end end
+    local function mod(name) return require(LOW .. ".ui." .. name) end
+    local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
+    local function rs(r) return r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?" end
+
+    -- ---------------------------------------------------------------- bad input
+    function KD.cases(phase)
+        local P = phase .. "."
+        step(phase .. ": kinds cases", function()
+            local UI = core().ui
+            local fn = function() end
+            local DC, FC, BC, PC, SC, CC = LOW .. ".ui.dropdown.create: ", LOW .. ".ui.filterline.create: ", LOW .. ".ui.badge.create: ",
+                LOW .. ".ui.progress.create: ", LOW .. ".ui.spinner.create: ", LOW .. ".ui.confirm.open: "
+            local function dd(o) o.id = o.id or "kdd" if o.onChange == nil then o.onChange = fn end return f(UI.dropdown.create, o) end
+            local many = {}
+            for i = 1, 65 do many[i] = "O" .. i end
+            case(P .. "kd-dd-notable", "dropdown.create(5)", f(UI.dropdown.create, 5), E.err(DC .. "expected a table"))
+            case(P .. "kd-dd-unknown", "dropdown.create{ size = 1 }", dd{ options = { "A" }, size = 1 },
+                E.err(DC .. "unknown key 'size' (valid: enabled, id, onChange, options, place, selected, tooltip, width)"))
+            case(P .. "kd-dd-empty", "dropdown.create{ options = {} }", dd{ options = {} }, E.err(DC .. "options is empty (1 to 64 options)"))
+            case(P .. "kd-dd-65", "dropdown.create{ 65 options }", dd{ options = many }, E.err(DC .. "options has more than 64 entries"))
+            case(P .. "kd-dd-countneg", "dropdown.create{ count = -1 }", dd{ options = { { text = "A", count = -1 } } },
+                E.err(DC .. "options[1].count must be an integer from 0 to 999999 or nil, got -1"))
+            case(P .. "kd-dd-countfloat", "dropdown.create{ count = 1.5 }", dd{ options = { { text = "A", count = 1.5 } } },
+                E.err(DC .. "options[1].count must be an integer from 0 to 999999 or nil, got 1.5"))
+            case(P .. "kd-dd-sel99", "dropdown.create{ selected = 99 }", dd{ options = { "A", "B" }, selected = 99 },
+                E.err(DC .. "selected must be an integer from 1 to 2, got 99"))
+            case(P .. "kd-dd-onchange", "dropdown.create{ onChange = 5 }", dd{ options = { "A" }, onChange = 5 }, E.err(DC .. "onChange must be a function, got 5"))
+            case(P .. "kd-dd-text300", "dropdown.create{ a 300-character option }", dd{ options = { ("x"):rep(300) } },
+                E.err(DC .. "options[1] must be a string of 1 to 64 bytes, got 300 bytes"))
+            case(P .. "kd-dd-optkey", "dropdown.create{ { text, x } }", dd{ options = { { text = "A", x = 1 } } },
+                E.err(DC .. "unknown key 'x' in options[1] (valid: count, text)"))
+            case(P .. "kd-dd-optnum", "dropdown.create{ options = { 5 } }", dd{ options = { 5 } }, E.err(DC .. "options[1] must be a string or a table { text, count }, got 5"))
+            case(P .. "kd-dd-textctl", "dropdown.create{ a newline }", dd{ options = { "a\nb" } }, E.err(DC .. "options[1] has a control byte"))
+            case(P .. "kd-dd-width", "dropdown.create{ width = 10 }", dd{ options = { "A" }, width = 10 }, E.err(DC .. "width must be an integer from 96 to 1024 or nil, got 10"))
+            case(P .. "kd-dd-enabled", "dropdown.create{ enabled = 1 }", dd{ options = { "A" }, enabled = 1 }, E.err(DC .. "enabled must be a boolean or nil, got 1"))
+            case(P .. "kd-dd-tip", "dropdown.create{ tooltip = 5 }", dd{ options = { "A" }, tooltip = 5 }, E.err(DC .. "tooltip must be a string or a table"))
+            case(P .. "kd-dd-hud", "dropdown.create{ no place: the HUD }", dd{ options = { "A" } }, E.err(DC .. "drop-downs need a host with a cursor"))
+            case(P .. "kd-dd-get-forged", "dropdown.get({})", f(UI.dropdown.get, {}), E.err(LOW .. ".ui.dropdown.get: not a drop-down handle"))
+            case(P .. "kd-dd-set-nil", "dropdown.set(nil, 1)", f(UI.dropdown.set, nil, 1), E.err(LOW .. ".ui.dropdown.set: expected a drop-down handle, got nil"))
+            case(P .. "kd-dd-setopt-forged", "dropdown.setOptions({}, {})", f(UI.dropdown.setOptions, {}, {}), E.err(LOW .. ".ui.dropdown.setOptions: not a drop-down handle"))
+            case(P .. "kd-dd-isopen-forged", "dropdown.isOpen({})", f(UI.dropdown.isOpen, {}), E.err(LOW .. ".ui.dropdown.isOpen: not a drop-down handle"))
+            case(P .. "kd-dd-close-forged", "dropdown.close({})", f(UI.dropdown.close, {}), E.err(LOW .. ".ui.dropdown.close: not a drop-down handle"))
+            case(P .. "kd-dd-remove-two", "dropdown.remove({}, 1)", f(UI.dropdown.remove, {}, 1), E.err(LOW .. ".ui.dropdown.remove: expected 1 argument (handle), got 2"))
+            local function fl(o) o.id = o.id or "kdf" return f(UI.filterline.create, o) end
+            local nine = {}
+            for i = 1, 9 do nine[i] = "F" .. i end
+            case(P .. "kd-fl-notable", "filterline.create(5)", f(UI.filterline.create, 5), E.err(FC .. "expected a table"))
+            case(P .. "kd-fl-unknown", "filterline.create{ size = 1 }", fl{ shown = 1, total = 2, size = 1 },
+                E.err(FC .. "unknown key 'size' (valid: filters, id, onClear, place, shown, total)"))
+            case(P .. "kd-fl-gt", "filterline.create{ shown = 7, total = 6 }", fl{ shown = 7, total = 6 }, E.err(FC .. "shown (7) is greater than total (6)"))
+            case(P .. "kd-fl-float", "filterline.create{ shown = 9.5 }", fl{ shown = 9.5, total = 10 }, E.err(FC .. "shown must be an integer from 0 to 999999, got 9.5"))
+            case(P .. "kd-fl-big", "filterline.create{ total = 1000000 }", fl{ shown = 1, total = 1000000 }, E.err(FC .. "total must be an integer from 0 to 999999, got 1000000"))
+            case(P .. "kd-fl-65", "filterline.create{ a 65-character filter }", fl{ shown = 1, total = 2, filters = { ("f"):rep(65) } },
+                E.err(FC .. "filters[1] must be a string of 1 to 64 bytes, got 65 bytes"))
+            case(P .. "kd-fl-onclear", "filterline.create{ onClear = 5 }", fl{ shown = 1, total = 2, onClear = 5 }, E.err(FC .. "onClear must be a function or nil, got 5"))
+            case(P .. "kd-fl-nine", "filterline.create{ 9 filters } (accepted: 8 plates and +1)", function()
+                local h = UI.filterline.create{ id = "kdf9", shown = 1, total = 2, filters = nine }
+                UI.filterline.remove(h)
+                return true
+            end, E.ret("true", function(r) return r[1] == true end))
+            case(P .. "kd-fl-set-forged", "filterline.set({}, { shown = 1 })", f(UI.filterline.set, {}, { shown = 1 }), E.err(LOW .. ".ui.filterline.set: not a filter line handle"))
+            local function bg(o) o.id = o.id or "kdb" return f(UI.badge.create, o) end
+            case(P .. "kd-bg-notable", "badge.create(5)", f(UI.badge.create, 5), E.err(BC .. "expected a table"))
+            case(P .. "kd-bg-unknown", "badge.create{ size = 1 }", bg{ text = "A", size = 1 }, E.err(BC .. "unknown key 'size' (valid: id, level, place, text)"))
+            case(P .. "kd-bg-level", "badge.create{ level = 'loud' }", bg{ text = "A", level = "loud" }, E.err(BC .. "unknown level 'loud' (valid: error, info, neutral, off, warn)"))
+            case(P .. "kd-bg-text33", "badge.create{ 33 bytes }", bg{ text = ("B"):rep(33) }, E.err(BC .. "text must be a string of 1 to 32 bytes, got 33 bytes"))
+            case(P .. "kd-bg-textnil", "badge.create{ text = nil }", bg{}, E.err(BC .. "text must be a string of 1 to 32 bytes, got nil"))
+            case(P .. "kd-bg-set-forged", "badge.set({}, 'A')", f(UI.badge.set, {}, "A"), E.err(LOW .. ".ui.badge.set: not a badge handle"))
+            local function pg(o) o.id = o.id or "kdp" return f(UI.progress.create, o) end
+            case(P .. "kd-pg-notable", "progress.create(5)", f(UI.progress.create, 5), E.err(PC .. "expected a table"))
+            case(P .. "kd-pg-unknown", "progress.create{ size = 1 }", pg{ value = 0.5, size = 1 }, E.err(PC .. "unknown key 'size' (valid: id, place, steps, value, width)"))
+            case(P .. "kd-pg-15", "progress.create{ value = 1.5 }", pg{ value = 1.5 }, E.err(PC .. "value must be a number from 0 to 1, got 1.5"))
+            case(P .. "kd-pg-nan", "progress.create{ value = NaN }", pg{ value = 0 / 0 }, E.err(PC .. "value must be a number from 0 to 1, got NaN"))
+            case(P .. "kd-pg-steps11", "progress.create{ steps = 11 }", pg{ value = 1, steps = 11 }, E.err(PC .. "steps must be an integer from 2 to 10 or nil, got 11"))
+            case(P .. "kd-pg-stepsfrac", "progress.create{ steps = 3, value = 2.5 }", pg{ value = 2.5, steps = 3 },
+                E.err(PC .. "value must be an integer from 0 to 3 (the steps done), got 2.5"))
+            case(P .. "kd-pg-width", "progress.create{ width = 5 }", pg{ value = 0.5, width = 5 }, E.err(PC .. "width must be an integer from 32 to 2048 or nil, got 5"))
+            case(P .. "kd-pg-set-forged", "progress.set({}, 0.5)", f(UI.progress.set, {}, 0.5), E.err(LOW .. ".ui.progress.set: not a progress bar handle"))
+            case(P .. "kd-sp-notable", "spinner.create(5)", f(UI.spinner.create, 5), E.err(SC .. "expected a table"))
+            case(P .. "kd-sp-unknown", "spinner.create{ size = 1 }", f(UI.spinner.create, { id = "kds", size = 1 }), E.err(SC .. "unknown key 'size' (valid: id, place)"))
+            case(P .. "kd-sp-place", "spinner.create{ place = 5 }", f(UI.spinner.create, { id = "kds", place = 5 }), E.err(SC .. "place must be a table or nil, got 5"))
+            case(P .. "kd-sp-remove-forged", "spinner.remove({})", f(UI.spinner.remove, {}), E.err(LOW .. ".ui.spinner.remove: not a spinner handle"))
+            local function cf(o) if o.onConfirm == nil then o.onConfirm = fn end return f(UI.confirm.open, o) end
+            case(P .. "kd-cf-notable", "confirm.open(5)", f(UI.confirm.open, 5), E.err(CC .. "expected a table"))
+            case(P .. "kd-cf-unknown", "confirm.open{ size = 1 }", cf{ title = "T", text = "B", size = 1 },
+                E.err(CC .. "unknown key 'size' (valid: cancel, confirm, onCancel, onConfirm, screen, text, title)"))
+            case(P .. "kd-cf-title65", "confirm.open{ a 65-byte title }", cf{ title = ("T"):rep(65), text = "B" }, E.err(CC .. "title must be a string of 1 to 64 bytes, got 65 bytes"))
+            case(P .. "kd-cf-text401", "confirm.open{ a 401-byte text }", cf{ title = "T", text = ("b"):rep(401) }, E.err(CC .. "text must be a string of 1 to 400 bytes, got 401 bytes"))
+            case(P .. "kd-cf-label65", "confirm.open{ a 65-byte confirm label }", cf{ title = "T", text = "B", confirm = ("C"):rep(65) },
+                E.err(CC .. "confirm must be a string of 1 to 64 bytes, got 65 bytes"))
+            case(P .. "kd-cf-noconfirm", "confirm.open{ onConfirm = 5 }", cf{ title = "T", text = "B", onConfirm = 5 }, E.err(CC .. "onConfirm must be a function, got 5"))
+            case(P .. "kd-cf-oncancel", "confirm.open{ onCancel = 5 }", cf{ title = "T", text = "B", onCancel = 5 }, E.err(CC .. "onCancel must be a function or nil, got 5"))
+            case(P .. "kd-cf-screen", "confirm.open{ screen = {} }", cf{ title = "T", text = "B", screen = {} }, E.err(CC .. "screen must be a window handle (screen.open's) or nil, got table"))
+            case(P .. "kd-cf-titlectl", "confirm.open{ a title with a newline }", cf{ title = "A\nB", text = "B" }, E.err(CC .. "title has a control byte"))
+            case(P .. "kd-cf-close-arg", "confirm.close(1)", f(UI.confirm.close, 1), E.err(LOW .. ".ui.confirm.close: expected 0 arguments, got 1"))
+            case(P .. "kd-cf-isopen-arg", "confirm.isOpen(1)", f(UI.confirm.isOpen, 1), E.err(LOW .. ".ui.confirm.isOpen: expected 0 arguments, got 1"))
+            case(P .. "kd-none-made", "text.create{ id = kdd, kdf, kdb, kdp, kds } after the refused creates [the ids are free]", function()
+                for _, id in ipairs({ "kdd", "kdf", "kdb", "kdp", "kds" }) do
+                    local h = UI.text.create{ id = id, text = "x" }
+                    UI.text.remove(h)
+                end
+                return true
+            end, E.ret("true", function(r) return r[1] == true end))
+            case(P .. "kd-has", "core.has(ui.dropdown ... ui.tooltip.themed)", function()
+                local c = core()
+                for _, n in ipairs({ "ui.dropdown", "ui.filterline", "ui.badge", "ui.progress", "ui.spinner", "ui.confirm", "ui.tooltip.themed",
+                    "ui.dropdown.setOptions", "ui.confirm.open" }) do
+                    if not c.has(n) then return false end
+                end
+                return true
+            end, E.ret("true", function(r) return r[1] == true end))
+        end)
+        if phase ~= "pieces" then return end
+        step(phase .. ": kinds window cases", function()
+            local UI = core().ui
+            local CC = LOW .. ".ui.confirm.open: "
+            local fn = function() end
+            local ok, W = pcall(UI.screen.open, { id = "kdbad" })
+            if not check(ok, "KDWIN a window opens at %s (%s)", phase, ok and "ok" or tostring(W):match("^[^\n]*")) then return end
+            local first = UI.confirm.open{ title = "FIRST", text = "ONE CONFIRM.", onConfirm = fn, screen = W }
+            case(P .. "kd-cf-twice", "confirm.open while one is open", f(UI.confirm.open, { title = "SECOND", text = "TWO.", onConfirm = fn }),
+                E.err(CC .. "a confirm is already open"))
+            local body = try(function() return mod("common").els["#confirm:title"].text end)
+            case(P .. "kd-cf-first-kept", "the first confirm is unchanged", function() return first == true and body == "FIRST" and UI.confirm.isOpen() end,
+                E.ret("true", function(r) return r[1] == true end))
+            UI.confirm.close()
+            local L = UI.list.create{ id = "kdbad.l", place = { screen = W, corner = "top-left" }, size = { 300, 100 } }
+            case(P .. "kd-fl-inlist", "filterline.create{ place = { list } }", f(UI.filterline.create, { id = "kdf", shown = 1, total = 2, place = { list = L } }),
+                E.err(LOW .. ".ui.filterline.create: a filter line goes on a host or in a panel, not in a list"))
+            local D = UI.dropdown.create{ id = "kdbad.d", options = { "A", "B" }, onChange = fn, place = { screen = W, corner = "top-right" } }
+            case(P .. "kd-dd-set-range", "dropdown.set(h, 3)", f(UI.dropdown.set, D, 3), E.err(LOW .. ".ui.dropdown.set: index must be an integer from 1 to 2, got 3"))
+            case(P .. "kd-dd-setopt-sel", "dropdown.setOptions(h, { 'A' }, 2)", f(UI.dropdown.setOptions, D, { "A" }, 2),
+                E.err(LOW .. ".ui.dropdown.setOptions: selected must be an integer from 1 to 1, got 2"))
+            case(P .. "kd-dd-place-in", "place(row, { panel = drop-down })", f(UI.row.create, { id = "kdbad.r", place = { panel = D } }),
+                E.err(LOW .. ".ui.place: panel is a drop-down ('kdbad.d'), not a panel"))
+            UI.dropdown.remove(D)
+            UI.list.remove(L)
+            UI.screen.close(W)
+        end)
+    end
+
+    -- The new functions off the game thread (inside main.lua's LoopAsync block).
+    function KD.offThread(P)
+        local UI = core().ui
+        case(P .. "off-kd-dd", "dropdown.create{} [off thread]", function() return UI.dropdown.create{ id = "kdo" } end, E.err(LOW .. ".ui.dropdown.create called off the game thread"))
+        case(P .. "off-kd-ddset", "dropdown.setOptions({}, {}) [off thread]", function() return UI.dropdown.setOptions({}, {}) end, E.err(LOW .. ".ui.dropdown.setOptions called off the game thread"))
+        case(P .. "off-kd-fl", "filterline.create{} [off thread]", function() return UI.filterline.create{ id = "kdo" } end, E.err(LOW .. ".ui.filterline.create called off the game thread"))
+        case(P .. "off-kd-bg", "badge.create{} [off thread]", function() return UI.badge.create{ id = "kdo" } end, E.err(LOW .. ".ui.badge.create called off the game thread"))
+        case(P .. "off-kd-pg", "progress.create{} [off thread]", function() return UI.progress.create{ id = "kdo" } end, E.err(LOW .. ".ui.progress.create called off the game thread"))
+        case(P .. "off-kd-sp", "spinner.create{} [off thread]", function() return UI.spinner.create{ id = "kdo" } end, E.err(LOW .. ".ui.spinner.create called off the game thread"))
+        case(P .. "off-kd-cf", "confirm.open{} [off thread]", function() return UI.confirm.open{} end, E.err(LOW .. ".ui.confirm.open called off the game thread"))
+        case(P .. "off-kd-cfopen", "confirm.isOpen() [off thread]", function() return UI.confirm.isOpen() end, E.err(LOW .. ".ui.confirm.isOpen called off the game thread"))
+    end
+
+    -- ---------------------------------------------------------------- the menu scenario's steps
+    local S = {}
+    local function el(id) return mod("common").els[id] end
+    local function live(id)
+        local e = el(id)
+        local w = e and e.ref and try(function() return core().deref(e.ref) end)
+        return w and try(function() return w:IsValid() end) and w or nil
+    end
+    local function screenW(id)
+        local rec = mod("common").windows[id]
+        return rec and rec.ref and try(function() return core().deref(rec.ref) end) or nil
+    end
+    local function centre(r) return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
+    local function at(id, part)
+        return function()
+            local w = live(id)
+            local p = w and (part and try(function() return w[part] end) or w)
+            local r = p and absR(p)
+            if r then return centre(r) end
+        end
+    end
+    local function key(k, label, wait)
+        step("kinds: key " .. label, function() return request("key " .. k), 20, "key " .. label end)
+        step("kinds: settle " .. label, function() return msAfter(wait or 0.7), 3 end)
+    end
+    local function click(label, finder)
+        step("kinds: click " .. label, function()
+            local x, y = finder()
+            if not check(x ~= nil, "KDPOINT %s has a point to click", label) then return end
+            return request(string.format("click %d %d", x, y)), 40, "click " .. label
+        end)
+        step("kinds: settle " .. label, function() return msAfter(1.2), 4 end)
+    end
+    local function shot(label) step("kinds: shot " .. label, function() return request("shot " .. label), 30, "screenshot " .. label end) end
+    local function ddOpen() return try(function() return core().ui.dropdown.isOpen(S.D) end) == true end
+    local function focusId() return mod("screen").stats().focus end
+    local function textOf(w, part) return try(function() return w[part]:GetText():ToString() end) end
+
+    local function build(theme)
+        local ui = core().ui
+        S.changes, S.clears, S.cancels, S.confirms = {}, 0, 0, 0
+        S.W = ui.screen.open{ id = "kd9", size = { w = 1000, h = 600 }, theme = theme }
+        local opts = {}
+        for i = 1, 15 do opts[i] = { text = "OPTION " .. i, count = (i == 4) and 0 or i * 3 } end
+        S.D = ui.dropdown.create{ id = "kd9.dd", options = opts, selected = 1, place = { screen = S.W, absolute = { anchor = "top-left", x = 0, y = 0 } },
+            onChange = function(_, i, t) S.changes[#S.changes + 1] = i .. ":" .. t end, tooltip = "PICK ONE OF FIFTEEN OPTIONS." }
+        S.F = ui.filterline.create{ id = "kd9.fl", shown = 2, total = 6, filters = { "CATEGORY: UI" }, onClear = function() S.clears = S.clears + 1 end,
+            place = { screen = S.W, absolute = { anchor = "top-left", x = 0, y = 80 } } }
+        S.B = ui.button.create{ id = "kd9.tip", label = "HOVER ME", tooltip = "A TOOLTIP IN THE WINDOW'S THEME.", onClick = function() end,
+            place = { screen = S.W, absolute = { anchor = "top-left", x = 0, y = 140 } } }
+        S.bad = {}
+    end
+    local function close()
+        local ui = core().ui
+        for _, h in ipairs({ S.D, S.F, S.B }) do pcall(function() if S.D == h then ui.dropdown.remove(h) elseif S.F == h then ui.filterline.remove(h) else ui.button.remove(h) end end) end
+        pcall(ui.screen.close, S.W)
+        S.W, S.D, S.F, S.B = nil, nil, nil, nil
+    end
+
+    function KD.steps()
+        KD.cases("pieces")
+        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+            step("kinds: open " .. theme, function()
+                build(theme)
+                return msAfter(1.5), 4
+            end)
+            -- DDMOUSE: a real click opens the list under the control; a real click on option 6 chooses it
+            click("drop-down " .. theme, at("kd9.dd", "Btn"))
+            step("kinds: dd open " .. theme, function()
+                local rec = mod("common").windows["#dd"]
+                local ctl, card = absR(live("kd9.dd")), absR(try(function() return screenW("#dd").Card end))
+                S.open1 = ddOpen()
+                S.under = ctl and card and card.t >= ctl.b - 1 and math.abs(card.l - ctl.l) <= 2
+                S.ddTheme = rec and mod("common").themeOfWindow(rec).name
+                say("KDDDPLACE %s control %s list %s theme %s", theme, rs(ctl), rs(card), tostring(S.ddTheme))
+                return msAfter(0.6), 2
+            end)
+            shot("th-dd-open-" .. theme)
+            click("option 6 " .. theme, at("#dd:o6", "Btn"))
+            step("kinds: ddmouse " .. theme, function()
+                local i, t, c = core().ui.dropdown.get(S.D)
+                local w = live("kd9.dd")
+                local shown = w and textOf(w, "Value")
+                check(S.open1 and S.under and S.ddTheme == theme and not ddOpen() and i == 6 and t == "OPTION 6" and c == 18 and shown == "OPTION 6"
+                    and #S.changes == 1 and S.changes[1] == "6:OPTION 6",
+                    "DDMOUSE %s opened %s under %s, option 6 chosen (%s %s), closed shows '%s', onChange %d (%s)", theme, tostring(S.open1), tostring(S.under),
+                    tostring(i), tostring(t), tostring(shown), #S.changes, table.concat(S.changes, ","))
+                core().ui.focus(S.D)
+                return msAfter(0.6), 2
+            end)
+            -- DDPAD: Enter opens (focus on the current option), Down twice, Enter chooses; then Enter, Escape: no change
+            key("ENTER", "dd open " .. theme)
+            step("kinds: ddpad open " .. theme, function() S.padOpen, S.padFocus = ddOpen(), focusId() return msAfter(0.3), 2 end)
+            key("DOWN", "dd down 1 " .. theme)
+            key("DOWN", "dd down 2 " .. theme)
+            key("ENTER", "dd choose " .. theme)
+            step("kinds: ddpad chosen " .. theme, function()
+                S.padIdx, S.padChanges, S.padClosed = core().ui.dropdown.get(S.D), #S.changes, not ddOpen()
+                return msAfter(0.3), 2
+            end)
+            key("ENTER", "dd reopen " .. theme)
+            step("kinds: ddpad reopened " .. theme, function() S.padOpen2 = ddOpen() return msAfter(0.3), 2 end)
+            key("ESCAPE", "dd escape " .. theme)
+            step("kinds: ddpad " .. theme, function()
+                local i = core().ui.dropdown.get(S.D)
+                check(S.padOpen and S.padFocus == "#dd:o6" and S.padIdx == 8 and S.padChanges == 2 and S.padClosed and S.padOpen2 and not ddOpen()
+                    and i == 8 and #S.changes == 2 and focusId() == "kd9.dd",
+                    "DDPAD %s Enter opened (focus %s), Down x2, Enter chose %s (onChange %d); Enter, Escape: no change (%s), focus back on %s", theme,
+                    tostring(S.padFocus), tostring(S.padIdx), S.padChanges, tostring(i), tostring(focusId()))
+            end)
+            -- DDOUTSIDE: a click outside the list closes it with no change
+            click("drop-down again " .. theme, at("kd9.dd", "Btn"))
+            step("kinds: outside open " .. theme, function() S.outOpen = ddOpen() return msAfter(0.3), 2 end)
+            click("outside the list " .. theme, function()
+                local w = screenW("#dd")
+                local r = w and absR(w)
+                if r then return math.floor(r.r - 40), math.floor(r.b - 40) end
+            end)
+            step("kinds: ddoutside " .. theme, function()
+                local i = core().ui.dropdown.get(S.D)
+                check(S.outOpen and not ddOpen() and i == 8 and #S.changes == 2, "DDOUTSIDE %s closed, no change (%s), onChange %d", theme, tostring(i), #S.changes)
+            end)
+            -- FILTERLINE: the texts, one plate, CLEAR; R runs onClear once; no filter: no plate, no CLEAR, R nothing
+            step("kinds: filterline " .. theme, function()
+                local w = live("kd9.fl")
+                local txt = w and table.concat({ textOf(w, "Pre") or "?", textOf(w, "Shown") or "?", textOf(w, "Mid") or "?", textOf(w, "Total") or "?", textOf(w, "Post") or "" })
+                local plates = 0
+                for i = 0, 7 do if w and try(function() return w["Plate" .. i]:GetVisibility() end) ~= 1 then plates = plates + 1 end end
+                local clear = live("#clear:kd9.fl")
+                S.flText, S.flPlates, S.flClear = txt, plates, clear ~= nil and try(function() return clear:GetVisibility() end) ~= 1
+                core().ui.focus(S.D)
+                return msAfter(0.4), 2
+            end)
+            key("R", "r clears " .. theme)
+            step("kinds: filter none " .. theme, function()
+                S.flClears = S.clears
+                core().ui.filterline.set(S.F, { shown = 6, filters = {} })
+                return msAfter(0.6), 2
+            end)
+            key("R", "r with no filter " .. theme)
+            step("kinds: filterline check " .. theme, function()
+                local w = live("kd9.fl")
+                local plates = 0
+                for i = 0, 7 do if w and try(function() return w["Plate" .. i]:GetVisibility() end) ~= 1 then plates = plates + 1 end end
+                local clear = live("#clear:kd9.fl")
+                local noClear = clear == nil or try(function() return clear:GetVisibility() end) == 1
+                local txt = w and (textOf(w, "Pre") or "?") .. (textOf(w, "Shown") or "?") .. (textOf(w, "Mid") or "?") .. (textOf(w, "Total") or "?")
+                check(S.flText == "SHOWING 2 OF 6" and S.flPlates == 1 and S.flClear and S.flClears == 1 and txt == "SHOWING 6 OF 6" and plates == 0 and noClear and S.clears == 1,
+                    "FILTERLINE %s '%s' %d plate, CLEAR %s, R onClear %d; none: '%s' %d plates, CLEAR %s, R %d", theme, tostring(S.flText), S.flPlates,
+                    tostring(S.flClear), S.flClears, tostring(txt), plates, noClear and "hidden" or "shown", S.clears)
+            end)
+            -- CONFIRM: in the window's theme, CANCEL focused, Enter: onCancel once after the close
+            step("kinds: confirm open " .. theme, function()
+                core().ui.confirm.open{ title = "DELETE THIS PRESET?", text = "THE PRESET AND ITS VALUES GO FOR GOOD. THIS CAN'T BE UNDONE.",
+                    confirm = "DELETE", screen = S.W, onConfirm = function() S.confirms = S.confirms + 1 end,
+                    onCancel = function() S.cancels = S.cancels + 1; S.cancelOpen = core().ui.confirm.isOpen() end }
+                return msAfter(1.0), 3
+            end)
+            step("kinds: confirm read " .. theme, function()
+                local rec = mod("common").windows["#confirm"]
+                S.cfTheme = rec and mod("common").themeOfWindow(rec).name
+                S.cfFocus = focusId()
+                S.cfOpen = core().ui.confirm.isOpen()
+            end)
+            shot("th-confirm-" .. theme)
+            key("ENTER", "confirm cancel " .. theme)
+            step("kinds: confirm " .. theme, function()
+                check(S.cfOpen and S.cfTheme == theme and S.cfFocus == "#confirm:cancel" and S.cancels == 1 and S.confirms == 0 and S.cancelOpen == false
+                    and not core().ui.confirm.isOpen(),
+                    "CONFIRM %s opened in %s, CANCEL focused (%s), Enter: onCancel %d after the close, onConfirm %d", theme, tostring(S.cfTheme),
+                    tostring(S.cfFocus), S.cancels, S.confirms)
+            end)
+            -- TIPLOOK: the button's tooltip widget is the theme's; hovered for the shot
+            step("kinds: tiplook " .. theme, function()
+                local w = live("kd9.tip")
+                local tw = w and try(function() return w.Btn.ToolTipWidget end)
+                local cls = tw and try(function() return tw:GetFullName() end) or "none"
+                local want = theme == "nightmare" and "W_ToolTip3_C" or ("WBP_" .. CORE .. "Tooltip_C")
+                check(cls:find(want, 1, true) ~= nil, "TIPLOOK %s the button's tooltip widget is %s (%s)", theme, want, cls:match("^%S+") or cls)
+            end)
+            step("kinds: hover tip " .. theme, function()
+                local x, y = at("kd9.tip", "Btn")()
+                if not check(x ~= nil, "KDPOINT tooltip button has a point") then return end
+                return request(string.format("move %d %d", x, y)), 30, "move to the tooltip button"
+            end)
+            step("kinds: tip delay " .. theme, function() return msAfter(1.6), 4 end)
+            shot("th-tip-" .. theme)
+            step("kinds: close " .. theme, function()
+                close()
+                return msAfter(0.8), 3
+            end)
+        end
+        step("kinds: done", function()
+            local s = mod("dropdown").stats()
+            check(s.throws == 0, "KDSTATS drop-down opens %d, chooses %d, changes %d, placed %d, flipped %d, throws %d", s.opens, s.chooses, s.changes, s.placed, s.flipped, s.throws)
+        end)
+    end
+
+    return KD
+end

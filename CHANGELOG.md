@@ -111,7 +111,52 @@ placeholder, caret and selection in the Nucleus colours. On Create World with th
 PRESET, UPDATE, DELETE and CONFIRM WORLD SETTINGS buttons and the preset name box look the same (except that the game
 animates their press itself, so they don't sink when pressed), and go back to the game's look with it. In the Nightmare look a disabled mod button now looks like the game's (a faint strip, not faded).
 
+Also for players: mods can now show drop-down lists, a "SHOWING 2 OF 6" line with the active filters and a CLEAR (R
+on the keyboard, the right stick pressed on a pad), status badges, progress bars, a busy spinner and confirm dialogs,
+all in the Nightmare and Nucleus looks. Tooltips on mod windows now look like the game's own (Nightmare) or the
+Nucleus card. Create World's "reset this tab" question (X on a tab) now has the new dialog look in each theme.
+
 ### Added
+
+- UI design system story 9 (CAP-1; features `ui.dropdown`, `ui.filterline`, `ui.badge`, `ui.progress`, `ui.spinner`,
+  `ui.confirm` and every function of them, `ui.tooltip.themed`): the new kinds, each a `core.ui` module reading only
+  theme tokens (`t.dropdown`, `t.filterline`, `t.badge`, `t.tooltip`, `t.progress`, `t.spinner`, `t.confirm`; colours
+  `badge.<level>.{ink,border,fill}`, `track`, `fill`; assets `M_NN_WornPanel`, `hp_bar`, `hp_bar_fill`, the Bold face).
+  - `dropdown.create{ id, options (1-64; a string or { text, count 0..999999 }), selected, onChange, place, enabled,
+    tooltip, width (96-1024) }`, `get`, `set`, `setOptions(h, options[, selected])`, `setEnabled`, `setVisible`,
+    `remove`, `isShown`, `isOpen`, `close`. The open list is core's internal window `#dd` under the control (above it
+    near the screen's bottom; `WBP_<name>Dropdown` `ViewportBox`), at most 12 options high (it scrolls past), closed by a
+    choice, B, Escape or a click outside; A or Enter opens and chooses, the D-pad or arrows move; `onChange(handle,
+    index, text)` once per real change. nightmare: the worn strip with the selection material on hover, focus and while
+    open, the game's `arrow_right` turned down, the list on `M_NN_WornPanel`; nucleus: story 8's flat face and accent
+    frame, core's chevron (up while open), the list in its divider frame with the rowFocus band and an accent bar.
+  - `filterline.create{ id, place, shown, total, filters (up to 64; 8 plates, then +N), onClear }`, `set`, `setVisible`,
+    `remove`, `isShown`: SHOWING {n} OF {total} (core strings), the plates, CLEAR (a core button with core's R / right
+    stick glyph) while a filter is set; a click on it, R or the right stick pressed (the window's `NavKey` 5) runs
+    `onClear`.
+  - `badge.create{ id, text (1-32), level = neutral | info | warn | error | off, place }`, `set(h, text[, level])`,
+    `setVisible`, `remove`, `isShown` (nightmare derived: outline-only caption plates in the banner inks).
+  - `progress.create{ id, value, steps (2-10), place, width }`, `set`, `setVisible`, `remove`, `isShown`: a bar (0..1)
+    or step progress (done steps); nightmare the HUD's `hp_bar` track with the fill flat in the light text colour
+    (`hp_bar_fill` is red; theme `progress.fillTexture` off).
+  - `spinner.create{ id, place }`, `setVisible`, `remove`, `isShown` (a `CircularThrobber`: nightmare the menus', nucleus
+    8 flat dots).
+  - `confirm.open{ title (1-64), text (1-400), confirm, cancel (1-64), onConfirm, onCancel, screen }`, `close()`,
+    `isOpen()`: one at a time (`<core>.ui.confirm.open: a confirm is already open`), in `screen`'s theme, CANCEL focused,
+    `onConfirm` or `onCancel` once after the close. The tab reset confirm (core story 59, window `#reset`) uses the same
+    dialog with its strings, counts and RESET TAB focus kept.
+  - Every element's tooltip shows in its theme's tooltip widget (nightmare `W_ToolTip3_C`, nucleus `WBP_<name>Tooltip`);
+    a class that can't be made: plain text with one `WARN`.
+  - The recooked pak: `WBP_<name>Dropdown`, `Option`, `FilterLine`, `Badge`, `Progress`, `Spinner`, `Tooltip`, core's art
+    `T_Chevron`, `T_Tick`, `T_GlyphR`, `T_GlyphRs`, `WBP_<name>Screen` `SetCardFlat` and `NavKey` 5 (R,
+    `Gamepad_RightThumbstick`). `build.ps1`'s editor build passes `-NoHotReloadFromIDE` (another project's editor with
+    Live Coding no longer blocks it).
+  - Tests: `kinds_test` (every validation text, the list's place and size, the filter line's parts, the segments, every
+    entry point off the game thread), `theme_test` (the new tokens, inks, the setters' lint, an accent swap),
+    `focus_test` (the drop-down by mouse, keys, outside and `setOptions` while open, the flip, NavKey 5, the confirm, the
+    themed tooltips), `versioning_test`; SkelTest `kinds.lua` (`kd-*` cases, `DDMOUSE`, `DDPAD`, `DDOUTSIDE`,
+    `FILTERLINE`, `CONFIRM`, `TIPLOOK`; shots `th-dd-open-*`, `th-confirm-*`, `th-tip-*`) and `THEMESWITCH` over 16 kinds
+    (shots `th-kinds-*`).
 
 - UI design system story 8 (CAP-1, feature `ui.button.variant`): button and text box styles.
   - `button.create{ variant = "standard" | "primary" }` (default standard); anything else is refused with

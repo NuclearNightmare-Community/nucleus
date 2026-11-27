@@ -128,7 +128,10 @@ local want = {
     "ref",
     -- core story 45 (0.20.0): core.restart, a module (mode, start)
     "restart",
-    "settings", "ui", "ui.button", "ui.button.icon",
+    "settings", "ui",
+    -- UI design system story 9: the new kinds (modules: every function hand-named)
+    "ui.badge", "ui.badge.create", "ui.badge.isShown", "ui.badge.remove", "ui.badge.set", "ui.badge.setVisible",
+    "ui.button", "ui.button.icon",
     "ui.button.selected", "ui.button.setSelected", -- Mod Manager v2 story 9 (0.28.0)
     "ui.button.setTooltip",
     "ui.button.variant", -- UI design system story 8: button.create{ variant }, by hand
@@ -137,11 +140,16 @@ local want = {
     "ui.checkbox.setTooltip", "ui.checkbox.setVisible",
     "ui.choice", "ui.choice.create", "ui.choice.game", "ui.choice.get", "ui.choice.isShown", "ui.choice.range", "ui.choice.remove", "ui.choice.set", "ui.choice.setEnabled",
     "ui.choice.setTooltip", "ui.choice.setVisible",
+    "ui.confirm", "ui.confirm.close", "ui.confirm.isOpen", "ui.confirm.open", -- UI design system story 9
     "ui.debug",
     "ui.debug.audit", -- UI design system story 3 (0.41.0): debug.audit, by hand (ui.debug is a module)
     "ui.device", -- core story 55 (0.36.0): core.ui.device, by the rule
     "ui.device.family", -- core story 58 (0.45.0): device()'s second value, by hand
+    "ui.dropdown", "ui.dropdown.close", "ui.dropdown.create", "ui.dropdown.get", "ui.dropdown.isOpen", "ui.dropdown.isShown", -- story 9
+    "ui.dropdown.remove", "ui.dropdown.set", "ui.dropdown.setEnabled", "ui.dropdown.setOptions", "ui.dropdown.setVisible",
     "ui.elements",
+    "ui.filterline", "ui.filterline.create", "ui.filterline.isShown", "ui.filterline.remove", "ui.filterline.set", -- story 9
+    "ui.filterline.setVisible",
     "ui.focus", -- Mod Manager v2 story 9 (0.28.0): core.ui.focus, by the rule
     -- core story 31 (0.13.0): the game screens as hosts (ui.game by the rule, its first host hand-named)
     "ui.game", "ui.game.createServer",
@@ -177,6 +185,7 @@ local want = {
     "ui.place.area", -- UI design system story 3: place = { screen, area = tabs | banner }
     "ui.place.container",
     "ui.place.tab", -- UI design system story 3: place = { host, container, ..., tab } (a named game tab)
+    "ui.progress", "ui.progress.create", "ui.progress.isShown", "ui.progress.remove", "ui.progress.set", "ui.progress.setVisible", -- story 9
     "ui.row",
     -- core story 33 (0.15.0): game-style rows and the game's picker (ui.choice.game above)
     "ui.row.like",
@@ -195,6 +204,7 @@ local want = {
     "ui.screen.title", -- UI design system story 3: screen.open{ title, eyebrow } (the standard panel)
     "ui.slider", "ui.slider.create", "ui.slider.get", "ui.slider.isShown", "ui.slider.remove", "ui.slider.set", "ui.slider.setDefault", "ui.slider.setEnabled",
     "ui.slider.setTooltip", "ui.slider.setVisible",
+    "ui.spinner", "ui.spinner.create", "ui.spinner.isShown", "ui.spinner.remove", "ui.spinner.setVisible", -- story 9
     "ui.style.theme", -- UI design system story 1: style.theme on any element, by hand
     "ui.tabs", -- core story 55: a module, by the rule
     "ui.tabs.reset", -- core story 59
@@ -205,8 +215,9 @@ local want = {
     -- Mod Manager v2 story 4 (0.25.0): the text box, every function hand-named
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible",
-    "ui.theme" } -- UI design system story 1: core.ui.theme (get, names), a module, by the rule
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.45.0 feature list (UI design system story 8's ui.button.variant hand-named; UI design system story 5's ui.game.tabs.theme and ui.game.grid.align hand-named; story 58's ui.device.family and ui.hints.steamglyphs hand-named; UI design system story 3's ui.screen.title, ui.place.area, ui.place.tab, ui.game.tabs.othersTab, ui.hints.gameBack and ui.debug.audit hand-named; UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+    "ui.theme", -- UI design system story 1: core.ui.theme (get, names), a module, by the rule
+    "ui.tooltip.themed" } -- UI design system story 9: every element's tooltip in its theme's widget
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.45.0 feature list (UI design system story 9's new kinds and ui.tooltip.themed hand-named; UI design system story 8's ui.button.variant hand-named; UI design system story 5's ui.game.tabs.theme and ui.game.grid.align hand-named; story 58's ui.device.family and ui.hints.steamglyphs hand-named; UI design system story 3's ui.screen.title, ui.place.area, ui.place.tab, ui.game.tabs.othersTab, ui.hints.gameBack and ui.debug.audit hand-named; UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
 -- UI design system story 1: a core before it answers false for ui.theme, ui.screen.theme and ui.style.theme; this one true.
 do
     local new = { ["ui.theme"] = true, ["ui.screen.theme"] = true, ["ui.style.theme"] = true }

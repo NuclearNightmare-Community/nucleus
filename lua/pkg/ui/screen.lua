@@ -643,6 +643,7 @@ local function refit(rec, prepass)
     local cw, ch, clamped = W, H, false
     local vw, vh = viewportOf(w)
     local pad, margin = wt.padding, wt.margin
+    if rec.cardSpec then pad = math.max(rec.cardSpec.padX, rec.cardSpec.padY) end -- UI design system story 9
     local hintH = HI.heightOf(rec) -- core story 55: the key-hint bar under Inner
     if rec.size then
         -- Core story 55: a fixed card: Inner from the outer size, never from the content.
@@ -756,10 +757,58 @@ local function panelLook(w, rec, th)
     return true
 end
 
+-- UI design system story 9: an internal window's own card (rec.cardSpec: the drop-down's open list, the confirm
+-- dialog): { material (a theme.materials key drawn as the theme's brush[key] Box, or "none"), tint, fill, outline,
+-- outlineW (SetCardFlat: a flat card in a frame), padX, padY }. A material that can't be had: the flat card (a miss
+-- inside a hook: the material on the next UI tick). An old pak without SetCardFlat: SetCardSolid in the fill.
+local function styleSpecCard(w, rec, th, cs)
+    local done = false
+    if cs.material and cs.material ~= "none" then
+        local mat, why = A.get("mat:" .. cs.material)
+        local b = th.brush[cs.material]
+        if mat and b then
+            local t = cs.tint
+            done = X._setter("SetCardBox", function() C.count(); w:SetCardBox(mat, t.r, t.g, t.b, t.a, b.w, b.h, b.margin) end)
+        elseif why == "uncached" then
+            cardLater[rec.id] = rec
+            cardSync()
+        end
+    end
+    if not done then
+        local f, o = cs.fill, cs.outline
+        if not X._setter("SetCardFlat", function() C.count(); w:SetCardFlat(f.r, f.g, f.b, f.a, o.r, o.g, o.b, o.a, cs.outlineW) end) then
+            X._setter("SetCardSolid", function() C.count(); w:SetCardSolid(f.r, f.g, f.b, f.a) end)
+        end
+    end
+    rec.cardLook = done and "box" or "flat"
+    C.count(); w.Card:SetPadding({ Left = cs.padX, Top = cs.padY, Right = cs.padX, Bottom = cs.padY })
+end
+-- UI design system story 9: an internal window's card placed at rec.at = { x, y } (viewport units; the drop-down's open
+-- list under or above its control) instead of centred: Card's Root slot aligned top left (EHorizontalAlignment /
+-- EVerticalAlignment 1) with that padding.
+function SC._placeCard(rec, w)
+    w = w or widgetOf(rec)
+    if not (w and rec.at) then return false end
+    local at = rec.at
+    local ok, err = pcall(function()
+        local sl = w.Card.Slot
+        C.count(); sl:SetHorizontalAlignment(1)
+        C.count(); sl:SetVerticalAlignment(1)
+        C.count(); sl:SetPadding({ Left = at.x, Top = at.y, Right = 0, Bottom = 0 })
+    end)
+    if not ok then C.warnOnce("card place " .. rec.id, "window '%s': placing its card failed: %s", rec.id, firstLine(err)) end
+    return ok
+end
+
 local function styleCard(w, rec)
     local th = C.themeOfWindow(rec)
     local wt = th.window
     local bg, pad = wt.background, wt.padding
+    if rec.cardSpec then
+        local okS, errS = pcall(styleSpecCard, w, rec, th, rec.cardSpec)
+        if not okS then C.warnOnce("card look", "a window's card look failed (is %s's pak current?): %s", C.NAME, firstLine(errS)) end
+        return
+    end
     local ok, err = pcall(function()
         local card = w.Card
         local m, done = wt.material, false
@@ -828,7 +877,24 @@ local function ensureBack(rec)
     return el
 end
 
+-- UI design system story 9: core's own windows' close callbacks (rec.onClosed(reason), taken off at the close), run once
+-- the close and its focus hand-back are done (closeAndFocus, loseAll): a confirm's onConfirm / onCancel, a drop-down
+-- list's change. Each under pcall (the callback reaches a dependent through C.callDependent itself).
+local afterClose = {}
+local function runAfterClose()
+    local list = afterClose
+    afterClose = {}
+    for _, e in ipairs(list) do
+        local ok, err = pcall(e.fn, e.reason)
+        if not ok then C.warnOnce("after close " .. e.id, "window '%s': its close callback failed: %s", e.id, firstLine(err)) end
+    end
+end
+SC._runAfterClose = runAfterClose
 local function closeOne(rec, reason, event)
+    if rec.onClosed then
+        afterClose[#afterClose + 1] = { id = rec.id, fn = rec.onClosed, reason = reason }
+        rec.onClosed = nil
+    end
     if F.windowClosed then pcall(F.windowClosed, rec) end -- core story 38: a hold, a carry or a drag in it ends first
     local i = indexOf(rec.id)
     if i then table.remove(order, i) end
@@ -892,9 +958,11 @@ local function closeAndFocus(rec, reason, event)
     local ok, err = pcall(closeOne, rec, reason, event)
     if not ok then
         if ret then pcall(C.free, ret) end
+        runAfterClose()
         error(err, 0)
     end
     focusAfterClose(rec, ret)
+    runAfterClose() -- UI design system story 9
 end
 
 local function closeRec(rec, reason)
@@ -918,6 +986,7 @@ local function loseAll(reason)
         if rec then closeOne(rec, reason, "lost") end
     end
     order = {}
+    runAfterClose() -- UI design system story 9
 end
 
 -- Whether rec is the top window across every dependent (the largest open Z).
@@ -1175,6 +1244,7 @@ function SC._openWindow(id, o, pre)
     if rec and rec.open then
         if widgetOf(rec) then rec.actions = actions return rec.handle end -- UI-18: each open sets or replaces them
         closeOne(rec, "its widget is gone", "lost") -- before the UI tick saw it: its z and its place in the order go
+        runAfterClose() -- UI design system story 9
     end
     -- Core story 37: inside a control's callback the class comes from the cache only (the UI tick reloads it while
     -- this mod has elements on the game's hosts); checked before any record or BACK button is made.
@@ -1193,9 +1263,13 @@ function SC._openWindow(id, o, pre)
     rec.close = o.close ~= false
     rec.actions = actions -- UI-18
     rec.size, rec.dismiss, rec.clipWarned = size, dismiss, false -- core story 55 (a fresh open)
+    rec.preferFocus = o.internal and o.focus or nil -- UI design system story 9: the element a popup's open focuses
     -- UI design system story 1: its theme (nil: the default) and the player's Theme setting (CAP-8), read now: a change
     -- applies when a window next opens; an open window keeps its look
     rec.theme, rec.forcedTheme = o.theme, C.playerTheme()
+    -- UI design system story 9: core's own popups open in exactly the theme they were given (a drop-down's list in its
+    -- control's theme, a confirm in its screen's), never the setting read again now
+    if o.internal and o.exactTheme then rec.theme, rec.forcedTheme = o.exactTheme, nil end
     -- UI design system story 3: a fresh open with a title is a panel (its default footer: BACK alone, when close)
     rec.title, rec.eyebrow, rec.panelOn = o.title, o.eyebrow, false
     pcall(HI.panelDefault, rec)
@@ -1213,9 +1287,10 @@ function SC._openWindow(id, o, pre)
         rec.panelOn = X._setter("SetPanelMode", function() C.count(); w:SetPanelMode(true) end)
     end
     local wth = C.themeOfWindow(rec)
-    local bd = wth.backdrop
+    local bd = (o.internal and rec.backdropColor) or wth.backdrop -- UI design system story 9: a popup's own scrim
     pcall(function() w:SetBackdrop(bd.r, bd.g, bd.b, bd.a) end)
     styleCard(w, rec)
+    if o.internal and rec.at then SC._placeCard(rec, w) end -- UI design system story 9
     rec.z = nextZ()
     addOpenZ(rec.z)
     w:AddToViewport(rec.z)
@@ -1410,23 +1485,135 @@ HI.init{
     end,
 }
 
+-- ---------------------------------------------------------------- UI design system story 9: the confirm dialog
+-- One dialog layout for core's confirms (core.ui.confirm's "#confirm" and the tab reset's "#reset", core story 59): an
+-- internal window (stack, backdrop, B / Escape and dismiss = "outside" closing it with reason "close") in exactly one
+-- theme, its card that theme's confirm card (theme.confirm: nightmare W_MainFrame_C's worn panel and scrim, nucleus
+-- the flat card in its frame), holding core's own elements directly on the window, as the tab reset confirm had them
+-- (drivers find them by tag in the window's tree): "<id>:title" and "<id>:body" (wrapped at theme.confirm.wrap, both
+-- that wide and aligned as the theme says) stacked at the card's top left, and "<id>:btns" (a row: "<id>:cancel",
+-- "<id>:ok") at its bottom right, or bottom left moved to the centre once measured; made once per id and kept; nucleus
+-- adds the key hints ENTER CHOOSE, ESC CANCEL (a core bar). spec:
+--   { title, body, ok, cancel (texts), focus ("ok" | "cancel": the button focused at the open), theme (its name),
+--     over, returnTo (as screen.open's), onOk(), onCancel() (one of them runs once, after the close and the focus
+--     hand-back: onOk for the ok button, onCancel for anything else), pre (the error prefix) }
+-- Opened again while open: its texts and callbacks change in place (the earlier ones are dropped).
+local DLG = {}
+local function dlgEl(id, suffix) return C.els[id .. ":" .. suffix] end
+-- A corner intent on the dialog's window with the theme's units set directly (no gap names: X._respace keeps them).
+local function dlgPlace(rec, corner)
+    local pl = P.validate({ screen = rec.handle, corner = corner })
+    pl.gap, pl.inset, pl.insetUnits = nil, nil, 0
+    return pl
+end
+local function dialogEls(rec)
+    local id = rec.id
+    if dlgEl(id, "title") then return end
+    X._new("text", id .. ":title", { text = "", style = X.resolveStyle(nil), roleOf = function(th) return th.confirm.title end }, dlgPlace(rec, "top-left"))
+    X._new("text", id .. ":body", { text = "", style = X.resolveStyle(nil), roleOf = function(th) return th.confirm.body end }, dlgPlace(rec, "top-left"))
+    local row = X._new("row", id .. ":btns", { style = X.resolveStyle({ background = "none" }, "row"), layout = "horizontal",
+        gapUnits = 0, children = {}, locked = false, markerOn = false }, dlgPlace(rec, "bottom-right"))
+    for _, k in ipairs({ "cancel", "ok" }) do
+        X._new("button", id .. ":" .. k, { label = "", style = X.resolveStyle(nil, "button"), onClick = function() end, enabled = true,
+            iconSize = { w = theme.iconSize, h = theme.iconSize }, dimmed = false }, { panelEl = row })
+    end
+end
+-- The dialog's layout in theme th, set before the open (its widgets are made then): the texts' alignment and width, the
+-- gaps, the row's corner (right, or left until it is centred after the open).
+local function dialogLayout(id, th)
+    local cf = th.confirm
+    for _, k in ipairs({ "title", "body" }) do
+        local el = dlgEl(id, k)
+        el.style = X.resolveStyle({ align = cf.align, minWidth = cf.wrap })
+        el.textKey, el.appliedLayout = nil, nil
+        el.place.gapUnits = cf.gap
+    end
+    local body = dlgEl(id, "body")
+    if body.wrap ~= cf.wrap then body.wrap, body.appliedWrap = cf.wrap, nil end -- written on the fresh widget at the open
+    local row = dlgEl(id, "btns")
+    row.gapUnits = cf.buttonGap
+    row.padKey = nil
+    row.place.corner = cf.buttons == "center" and "bottom-left" or "bottom-right"
+    row.place.offset = { x = 0, y = 0 }
+    row.place.gapUnits = cf.gap
+    row.centred = cf.buttons == "center" or nil
+end
+-- nightmare: the row moved to the card's centre once the window is laid out (its offset from the bottom-left corner:
+-- half the room the card's inner width leaves). Never raises.
+local function centreRow(rec)
+    local row = dlgEl(rec.id, "btns")
+    if not (row and row.centred) then return end
+    local ok, err = pcall(function()
+        local ww, rw = widgetOf(rec), X._liveWidget(row)
+        if not (ww and rw) then return end
+        C.count(); ww:ForceLayoutPrepass()
+        C.count()
+        local ds = rw:GetDesiredSize()
+        local inner = rec.card and rec.card.w
+        local w = ds and tonumber(ds.X)
+        if not (inner and w) then return end
+        row.place.offset = { x = math.max(0, (inner - w) / 2), y = 0 }
+        row.slotKey = nil
+        X._restackHost(C.windowHost(rec.id))
+    end)
+    if not ok then C.warnOnce("dialog centre " .. rec.id, "window '%s': centring its buttons failed: %s", rec.id, firstLine(err)) end
+end
+function SC._dialog(id, spec)
+    local rec = recFor(id)
+    rec.internal = true
+    dialogEls(rec)
+    local name = spec.theme or C.playerTheme() or theme.DEFAULT
+    local th = theme.themes[name] or theme.themes[theme.DEFAULT]
+    dialogLayout(id, th)
+    X.set(dlgEl(id, "title").handle, spec.title)
+    X.set(dlgEl(id, "body").handle, spec.body)
+    B.setLabel(dlgEl(id, "ok").handle, spec.ok)
+    B.setLabel(dlgEl(id, "cancel").handle, spec.cancel)
+    local d = { spec = spec, result = nil }
+    DLG[id] = d
+    B._internal[id .. ":ok"] = function()
+        if DLG[id] ~= d then return end
+        d.result = "ok"
+        closeById(id, "close")
+    end
+    B._internal[id .. ":cancel"] = function()
+        if DLG[id] ~= d then return end
+        d.result = "cancel"
+        closeById(id, "close")
+    end
+    B._ensureHook()
+    -- one of onOk / onCancel, once, after the close (any close: the buttons, B, Escape, a click outside, the window
+    -- below closing, the menu's loss)
+    rec.onClosed = function()
+        if DLG[id] == d then DLG[id] = nil end
+        local f = d.result == "ok" and spec.onOk or spec.onCancel
+        if f then f(d.result or "close") end
+    end
+    if rec.open and widgetOf(rec) then return rec.handle end -- open already: its texts and callbacks changed in place
+    local cf = th.confirm
+    rec.cardSpec = { material = cf.material, tint = th.white, fill = cf.fill, outline = cf.outline, outlineW = cf.outlineW, padX = cf.padX, padY = cf.padY }
+    rec.backdropColor = cf.scrim
+    rec.at = nil
+    if cf.hints then
+        HI._coreBar(rec, { { key = "a", label = S.core("choose") } }, "cancel")
+    else
+        HI._coreBar(rec, nil)
+    end
+    local target = dlgEl(id, spec.focus == "ok" and "ok" or "cancel")
+    local h = SC._openWindow(id, { close = true, dismiss = "outside", over = spec.over, returnTo = spec.returnTo, internal = true,
+        exactTheme = th.name, focus = target and target.id or nil }, spec.pre)
+    centreRow(rec)
+    return h
+end
+function SC._dialogOpen(id)
+    local rec = C.windows[id]
+    return rec ~= nil and rec.open == true and widgetOf(rec) ~= nil and DLG[id] ~= nil
+end
+SC._DLG = DLG
+
 -- ---------------------------------------------------------------- core story 59: the reset confirm
 
 local RC = { id = "#reset", spec = nil, opens = 0, resets = 0, cancels = 0 }
-local function rcEl(suffix) return C.els[RC.id .. ":" .. suffix] end
--- The confirm's elements (made once, before its first open: they attach with the window).
-local function confirmEls(rec)
-    if rcEl("title") then return end
-    local function at() return P.validate({ screen = rec.handle, corner = "top-left" }) end
-    X._new("text", RC.id .. ":title", { text = "", style = X.resolveStyle({ font = "heading" }) }, at())
-    X._new("text", RC.id .. ":body", { text = "", style = X.resolveStyle({ font = "body" }) }, at())
-    local row = X._new("row", RC.id .. ":btns", { style = X.resolveStyle({ background = "none" }, "row"), layout = "horizontal", gap = "normal",
-        gapUnits = P._LIST_GAP.normal, children = {}, locked = false, markerOn = false }, at())
-    for _, k in ipairs({ "ok", "cancel" }) do
-        X._new("button", RC.id .. ":" .. k, { label = S.core(k == "ok" and "resetTab" or "cancel"), style = X.resolveStyle(nil, "button"),
-            onClick = function() end, enabled = true, iconSize = { w = theme.iconSize, h = theme.iconSize }, dimmed = false }, { panelEl = row })
-    end
-end
 -- The texts for spec (pure): title, body.
 function SC._confirmTexts(label, n)
     local up = tostring(label):upper()
@@ -1434,33 +1621,16 @@ function SC._confirmTexts(label, n)
     local body = (n == 1 and S.core("resetTabBody1") or S.core("resetTabBodyN")):gsub("{n}", function() return string.format("%d", n) end)
     return title, body
 end
--- tabs.lua's T._confirm(spec): spec = { bar, tabId, label, n, host, item, onReset }.
+-- tabs.lua's T._confirm(spec): spec = { bar, tabId, label, n, host, item, onReset }. UI design system story 9: drawn as
+-- the confirm dialog above (RESET TAB still focused at the open; RESET TAB runs onReset after the close, CANCEL nothing).
 function SC._confirm(spec)
     local rec = recFor(RC.id)
     rec.internal = true
-    confirmEls(rec)
     local title, body = SC._confirmTexts(spec.label, spec.n)
-    X.set(rcEl("title").handle, title)
-    X.set(rcEl("body").handle, body)
-    B.setLabel(rcEl("ok").handle, S.core("resetTab"))
-    B.setLabel(rcEl("cancel").handle, S.core("cancel"))
     RC.spec = spec
-    B._internal[RC.id .. ":ok"] = function()
-        local sp = RC.spec
-        RC.spec = nil
-        RC.resets = RC.resets + 1
-        closeById(RC.id, "close")
-        if sp and sp.onReset then sp.onReset() end -- after the close (it runs through C.callDependent: tabs.lua)
-    end
-    B._internal[RC.id .. ":cancel"] = function()
-        RC.spec = nil
-        RC.cancels = RC.cancels + 1
-        closeById(RC.id, "close")
-    end
-    B._ensureHook()
-    if rec.open and widgetOf(rec) then return rec.handle end -- open already: its texts and target changed in place
+    local opening = not (rec.open and widgetOf(rec))
     local over, returnTo = nil, nil
-    if C.gameScreen(spec.host) then
+    if opening and C.gameScreen(spec.host) then
         over = spec.host
         local it = spec.item
         if it and it.ref then
@@ -1468,11 +1638,23 @@ function SC._confirm(spec)
             if okW and w then returnTo = w end
         end
     end
-    RC.opens = RC.opens + 1
-    -- UI design system story 1: the confirm in the bar's window's theme (a bar on a game screen: none, the default)
+    if opening then RC.opens = RC.opens + 1 end
+    -- UI design system story 1: the confirm in the bar's window's theme (a bar on a game screen: none, the default); the
+    -- player's setting first, as at any window's open
     local barRec = C.windowOfHost(spec.host)
-    return SC._openWindow(RC.id, { close = true, dismiss = "outside", over = over, returnTo = returnTo, internal = true,
-        theme = barRec and barRec.theme or nil }, C.UI .. ".tabs.reset")
+    local name = C.playerTheme() or (barRec and barRec.theme) or nil
+    return SC._dialog(RC.id, { title = title, body = body, ok = S.core("resetTab"), cancel = S.core("cancel"), focus = "ok", theme = name,
+        over = over, returnTo = returnTo, pre = C.UI .. ".tabs.reset",
+        onOk = function()
+            local sp = RC.spec
+            RC.spec = nil
+            RC.resets = RC.resets + 1
+            if sp and sp.onReset then sp.onReset() end -- after the close (it runs through C.callDependent: tabs.lua)
+        end,
+        onCancel = function(why)
+            RC.spec = nil
+            if why == "cancel" then RC.cancels = RC.cancels + 1 end
+        end })
 end
 TABS._confirm = function(spec) return SC._confirm(spec) end
 SC._RC = RC
@@ -1512,6 +1694,9 @@ function SC._openRecs()
     return out
 end
 SC._widgetOf = function(rec) return widgetOf(rec) end
+SC._recFor = recFor -- UI design system story 9: core's own popups (dropdown.lua, confirm.lua)
+SC._viewportOf = viewportOf
+SC._isTop = function(rec) return order[#order] == rec.id end
 D._screen = SC -- the audit reaches windows through this (debug.lua can't require screen.lua: text.lua requires debug.lua)
 
 -- For unit tests only.

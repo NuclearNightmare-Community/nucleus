@@ -687,6 +687,7 @@ local function offThreadCases(phase)
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
                 SETS.TH.offThread(P) -- UI design system story 1: core.ui.theme
                 SETS.PN.offThread(P) -- UI design system story 3: core.ui.debug.audit
+                SETS.KD.offThread(P) -- UI design system story 9: the new kinds
             end)
             if not ok then check(false, "CASE %s off-thread block threw: %s", P .. "off", firstLine(err)) end
             doneOff = true
@@ -2091,6 +2092,7 @@ local function badInputCases(phase)
     SETS.GG.cases(phase) -- CGS story 22
     SETS.TH.cases(phase) -- UI design system story 1: themes
     SETS.PN.cases(phase) -- UI design system story 3: the panel, areas, named tabs, the audit
+    SETS.KD.cases(phase) -- UI design system story 9: the new kinds
     offThreadCases(phase)
 end
 
@@ -6281,6 +6283,7 @@ local function buildMenu()
     -- UI design system story 1: the theme switch (themes.lua); story 2: its OPTIONS click for the game's Settings shot
     SETS.TH.steps({ clickOptions = function() clickAt("OPTIONS (themes)", widgetPoint(function() return prop(menu(), OPT) end)) end, liveOf = liveOf })
     SETS.PN.steps() -- UI design system story 3: the standard panel, ESC/B and the audit (panel.lua)
+    SETS.KD.steps() -- UI design system story 9: the new kinds (kinds.lua)
 end
 
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
@@ -6333,6 +6336,9 @@ SETS.TH = dofile(scriptDir .. "\\themes.lua")({ case = case, E = E, step = step,
 -- UI design system story 3: the standard panel, the component fixes, ESC/B and the UI audit (panel.lua): the pn-* cases
 -- and the menu scenario's PANELGAP ... ESCBACK, AUDITGOOD and AUDITBROKEN steps.
 SETS.PN = dofile(scriptDir .. "\\panel.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request, absR = absR })
+-- UI design system story 9: the new kinds (kinds.lua): the kd-* bad-input cases and the menu scenario's DDMOUSE ... TIPLOOK.
+SETS.KD = dofile(scriptDir .. "\\kinds.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, absR = absR })
 -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua): the themes
 -- scenario (MENUTHEME, HUDTHEME, JTHEME, JAUTO, the th-* shots and audits).

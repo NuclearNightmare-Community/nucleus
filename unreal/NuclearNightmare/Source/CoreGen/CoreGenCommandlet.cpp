@@ -14,12 +14,14 @@
 #include "Components/ButtonSlot.h"
 #include "Components/BorderSlot.h"
 #include "Components/CanvasPanel.h"
+#include "Components/CircularThrobber.h"
 #include "Components/EditableText.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ProgressBar.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/SizeBoxSlot.h"
@@ -54,6 +56,7 @@
 #include "K2Node_FunctionEntry.h"
 #include "K2Node_FunctionResult.h"
 #include "K2Node_MakeStruct.h"
+#include "K2Node_Self.h"
 #include "K2Node_VariableGet.h"
 #include "K2Node_VariableSet.h"
 #include "Kismet/KismetInputLibrary.h"
@@ -1161,11 +1164,13 @@ namespace
 		G.Link(Sel, PN_Ret, SetAct, TEXT("NavAction"));
 		// Mod Manager v2 story 9 (UI-18): NavKey, the window's action key: 1 Gamepad_FaceButton_Left or X, 2
 		// Gamepad_FaceButton_Top or Y, 3 Gamepad_LeftShoulder or Q, 4 Gamepad_RightShoulder or E, else 0. A chain of
-		// SelectInt from the last code inwards (Select(4 if RB/E else 0), then Select(3 if LB/Q else that), ...).
-		const FKey PadKeys[4] = {EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder};
-		const FKey BoardKeys[4] = {EKeys::X, EKeys::Y, EKeys::Q, EKeys::E};
+		// SelectInt from the last code inwards (Select(5 if RS/R else 0), then Select(4 if RB/E else that), ...).
+		// UI design system story 9: 5 Gamepad_RightThumbstick (the right stick pressed) or R, a filter line's CLEAR.
+		const FKey PadKeys[5] = {EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder,
+			EKeys::Gamepad_RightThumbstick};
+		const FKey BoardKeys[5] = {EKeys::X, EKeys::Y, EKeys::Q, EKeys::E, EKeys::R};
 		UK2Node_CallFunction* KeySel = nullptr;
-		for (int32 I = 3; I >= 0; --I)
+		for (int32 I = 4; I >= 0; --I)
 		{
 			UK2Node_CallFunction* IsPad = KeyIs(G, G.Pin(Key, PN_Ret), PadKeys[I]);
 			UK2Node_CallFunction* IsBoard = KeyIs(G, G.Pin(Key, PN_Ret), BoardKeys[I]);
@@ -2521,6 +2526,10 @@ namespace
 			// Core story 59 (core 0.37.0): the notice bar's info and error icons and the row marker's dot (WBP_<Core>Row
 			// references T_Dot itself).
 			{TEXT("info"), TEXT("T_Info")}, {TEXT("error"), TEXT("T_Error")}, {TEXT("dot"), TEXT("T_Dot")},
+			// UI design system story 9: the drop-down's chevron and tick, the filter line's CLEAR glyphs (core's art,
+			// theme.coreArt).
+			{TEXT("chevron"), TEXT("T_Chevron")}, {TEXT("tick"), TEXT("T_Tick")}, {TEXT("glyph-r"), TEXT("T_GlyphR")},
+			{TEXT("glyph-rs"), TEXT("T_GlyphRs")},
 		};
 		if (IconDir.IsEmpty())
 		{
@@ -2708,7 +2717,8 @@ namespace
 		const FString NavUpFn = Core + TEXT("_OnNavUp"); // core story 38
 		const FString BackdropFn = Core + TEXT("_OnBackdrop"); // core story 55
 		CheckNames({TEXT("SetBackdrop"), TEXT("SetTag"), *NavFn, *NavUpFn, *BackdropFn, TEXT("SetCardBox"), TEXT("SetCardSolid"),
-			TEXT("SetPanelMode"), TEXT("SetTitleBlock"), TEXT("SetCardTop"), TEXT("SetTabBar"), TEXT("ScrollIntoView"), TEXT("SetScrollLook")});
+			TEXT("SetPanelMode"), TEXT("SetTitleBlock"), TEXT("SetCardTop"), TEXT("SetTabBar"), TEXT("ScrollIntoView"), TEXT("SetScrollLook"),
+			TEXT("SetCardFlat")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UOverlay* Root = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
@@ -2910,6 +2920,9 @@ namespace
 			{TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
 		FFunc SetCardSolid = AddFunction(WBP, TEXT("SetCardSolid"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()},
 			{TEXT("A"), RealT()}}, {});
+		// UI design system story 9: a flat card in a frame (the nucleus drop-down list and confirm dialog).
+		FFunc SetCardFlat = AddFunction(WBP, TEXT("SetCardFlat"), {{TEXT("FR"), RealT()}, {TEXT("FG"), RealT()}, {TEXT("FB"), RealT()},
+			{TEXT("FA"), RealT()}, {TEXT("OR"), RealT()}, {TEXT("OG"), RealT()}, {TEXT("OB"), RealT()}, {TEXT("OA"), RealT()}, {TEXT("OW"), RealT()}}, {});
 		// UI design system story 3: the standard panel's setters.
 		FFunc SetPanelMode = AddFunction(WBP, TEXT("SetPanelMode"), {{TEXT("On"), BoolT()}}, {});
 		FFunc SetTitleBlock = AddFunction(WBP, TEXT("SetTitleBlock"), {{TEXT("EyebrowText"), StrT()}, {TEXT("TitleText"), StrT()},
@@ -3093,6 +3106,21 @@ namespace
 			G.Link(GetCard, TEXT("Card"), SetColor, PN_Self);
 			G.Link(ColorFrom(G, Fn.Entry, TEXT("")), PN_Ret, SetColor, TEXT("InBrushColor"));
 			G.Chain({Fn.Entry, SetBrush, SetColor});
+		}
+		{
+			// UI design system story 9: SetCardFlat(F, O, OW): Card.SetBrush(a flat RoundedBox of F with the outline O at OW,
+			// radius 0), Card.SetBrushColor(white).
+			FGraph G(WBP, SetCardFlat.G);
+			UK2Node_VariableGet* GetCard = G.Get(TEXT("Card"));
+			UEdGraphPin* Brush = FlatBrushOf(G, ColorPin(G, SetCardFlat.Entry, TEXT("F")), ColorPin(G, SetCardFlat.Entry, TEXT("O")),
+				G.Pin(SetCardFlat.Entry, TEXT("OW")), nullptr);
+			UK2Node_CallFunction* SetBrush = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrush));
+			G.Link(GetCard, TEXT("Card"), SetBrush, PN_Self);
+			G.Link(Brush, G.Pin(SetBrush, TEXT("InBrush")));
+			UK2Node_CallFunction* SetColor = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrushColor));
+			G.Link(GetCard, TEXT("Card"), SetColor, PN_Self);
+			G.Link(ConstColor(G, 1.f, 1.f, 1.f, 1.f), PN_Ret, SetColor, TEXT("InBrushColor"));
+			G.Chain({SetCardFlat.Entry, SetBrush, SetColor});
 		}
 		{
 			FGraph G(WBP, SetBackdrop.G);
@@ -4437,6 +4465,661 @@ namespace
 		return WBP;
 	}
 
+	// ---------------------------------------------------------------- UI design system story 9 (CAP-1): the new kinds
+	// Each widget carries the tag (SetTag, CoreTag) and only the setters Lua can't reach through UMG's own functions: a
+	// brush (a Box of a material, a flat RoundedBox with an outline), a style struct (a Button's, a ProgressBar's, a
+	// CircularThrobber's piece image) or geometry. Texts, fonts, colours, images, sizes and visibility Lua sets through the
+	// UMG widgets' own UFunctions (as notice.lua does). No look value is baked beyond the generator's neutral defaults.
+
+	/** A Box brush of Resource (None: a solid quad) tinted Tint (a LinearColor pin), SizeX x SizeY, Margin all round. */
+	UEdGraphPin* TintedBoxOf(FGraph& G, UEdGraphPin* Resource, UEdGraphPin* Tint, UEdGraphPin* SizeX, UEdGraphPin* SizeY, UEdGraphPin* Margin)
+	{
+		return BrushOf(G, {{FName(TEXT("ResourceObject")), Resource}, {GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, Tint)},
+			{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Vec2Of(G, SizeX, SizeY)},
+			{GET_MEMBER_NAME_CHECKED(FSlateBrush, Margin), MarginOf(G, Margin, Margin, Margin, Margin)}},
+			{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("Box")}});
+	}
+	/** An Image brush of Resource (None: a solid quad) tinted Tint (a LinearColor pin). */
+	UEdGraphPin* TintedImageOf(FGraph& G, UEdGraphPin* Resource, UEdGraphPin* Tint)
+	{
+		return BrushOf(G, {{FName(TEXT("ResourceObject")), Resource}, {GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, Tint)}},
+			{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("Image")}});
+	}
+	/** A Self node's output pin (the widget the graph runs on). */
+	UEdGraphPin* SelfPin(FGraph& G)
+	{
+		FGraphNodeCreator<UK2Node_Self> C(*G.G);
+		UK2Node_Self* N = C.CreateNode(false);
+		G.Place(N);
+		C.Finalize();
+		return G.Pin(N, PN_Self);
+	}
+
+	/**
+	 * StyleBox(Target: Button, NMat, HMat: Object, per state S in N (normal), H (hovered), P (pressed), D (disabled): SR,
+	 * SG, SB, SA (the tint), SizeX, SizeY, Margin, Shift): Target's current style with Normal and Disabled NMat, Hovered
+	 * and Pressed HMat, each a Box of SizeX x SizeY with Margin all round in its state's tint (the game's worn strip and
+	 * selection material, docs/game-ui-components.md 3.3); its foregrounds, padding and sounds kept, PressedPadding =
+	 * NormalPadding moved Shift down; then SetStyle and SetBackgroundColor(white). The nightmare counterpart of
+	 * StyleFlat; it reads and writes only Target.
+	 */
+	FFunc AddStyleBox(UBlueprint* BP)
+	{
+		FParams In = {{TEXT("Target"), ObjT(UButton::StaticClass())}, {TEXT("NMat"), ObjT(UObject::StaticClass())}, {TEXT("HMat"), ObjT(UObject::StaticClass())}};
+		for (const TCHAR* S : {TEXT("N"), TEXT("H"), TEXT("P"), TEXT("D")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) In.Add({FName(FString(S) + Ch), RealT()});
+		}
+		for (const TCHAR* N : {TEXT("SizeX"), TEXT("SizeY"), TEXT("Margin"), TEXT("Shift")}) In.Add({FName(N), RealT()});
+		return AddFunction(BP, TEXT("StyleBox"), In, {});
+	}
+	void FillStyleBox(UBlueprint* BP, const FFunc& F)
+	{
+		FGraph G(BP, F.G);
+		UEdGraphPin* Target = G.Pin(F.Entry, TEXT("Target"));
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UButton::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(Target, G.Pin(GetStyle, PN_Self));
+		UK2Node_BreakStruct* Br = BreakOf(G, FButtonStyle::StaticStruct(), G.Pin(GetStyle, TEXT("WidgetStyle")));
+		UEdGraphPin* SX = G.Pin(F.Entry, TEXT("SizeX"));
+		UEdGraphPin* SY = G.Pin(F.Entry, TEXT("SizeY"));
+		UEdGraphPin* Mg = G.Pin(F.Entry, TEXT("Margin"));
+		TMap<FName, UEdGraphPin*> Set;
+		Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Normal), TintedBoxOf(G, G.Pin(F.Entry, TEXT("NMat")), ColorPin(G, F.Entry, TEXT("N")), SX, SY, Mg));
+		Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Hovered), TintedBoxOf(G, G.Pin(F.Entry, TEXT("HMat")), ColorPin(G, F.Entry, TEXT("H")), SX, SY, Mg));
+		Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Pressed), TintedBoxOf(G, G.Pin(F.Entry, TEXT("HMat")), ColorPin(G, F.Entry, TEXT("P")), SX, SY, Mg));
+		Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, Disabled), TintedBoxOf(G, G.Pin(F.Entry, TEXT("NMat")), ColorPin(G, F.Entry, TEXT("D")), SX, SY, Mg));
+		UK2Node_BreakStruct* Pad = BreakOf(G, FMargin::StaticStruct(), Br->FindPinChecked(GET_MEMBER_NAME_CHECKED(FButtonStyle, NormalPadding), EGPD_Output));
+		UK2Node_CallFunction* Down = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Add_DoubleDouble));
+		G.Link(Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Top), EGPD_Output), G.Pin(Down, TEXT("A")));
+		G.Link(F.Entry, TEXT("Shift"), Down, TEXT("B"));
+		UK2Node_CallFunction* Up = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Subtract_DoubleDouble));
+		G.Link(Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Bottom), EGPD_Output), G.Pin(Up, TEXT("A")));
+		G.Link(F.Entry, TEXT("Shift"), Up, TEXT("B"));
+		Set.Add(GET_MEMBER_NAME_CHECKED(FButtonStyle, PressedPadding), MarginOf(G, Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Left), EGPD_Output),
+			G.Pin(Down, PN_Ret), Pad->FindPinChecked(GET_MEMBER_NAME_CHECKED(FMargin, Right), EGPD_Output), G.Pin(Up, PN_Ret)));
+		UEdGraphPin* Style = MakeFromBreak(G, FButtonStyle::StaticStruct(), Br, Set);
+		UK2Node_CallFunction* SetS = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetStyle));
+		G.Link(Target, G.Pin(SetS, PN_Self));
+		G.Link(Style, G.Pin(SetS, TEXT("InStyle")));
+		UK2Node_CallFunction* Tint = G.Call(UButton::StaticClass(), GET_FUNCTION_NAME_CHECKED(UButton, SetBackgroundColor));
+		G.Link(Target, G.Pin(Tint, PN_Self));
+		G.Link(ConstColor(G, 1.f, 1.f, 1.f, 1.f), PN_Ret, Tint, TEXT("InBackgroundColor"));
+		G.Chain({F.Entry, SetS, Tint});
+	}
+
+	/** Name(FR, FG, FB, FA, OR, OG, OB, OA, OW): Var.SetBrush(a flat RoundedBox of F, the outline O at OW, radius 0), white. */
+	FFunc AddFlatLook(UBlueprint* BP, const TCHAR* Name)
+	{
+		FParams In;
+		for (const TCHAR* P : {TEXT("F"), TEXT("O")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) In.Add({FName(FString(P) + Ch), RealT()});
+		}
+		In.Add({TEXT("OW"), RealT()});
+		return AddFunction(BP, Name, In, {});
+	}
+	void FillFlatLook(UBlueprint* BP, const FFunc& F, FName Var)
+	{
+		FGraph G(BP, F.G);
+		UK2Node_VariableGet* GetB = G.Get(Var);
+		UEdGraphPin* Brush = FlatBrushOf(G, ColorPin(G, F.Entry, TEXT("F")), ColorPin(G, F.Entry, TEXT("O")), G.Pin(F.Entry, TEXT("OW")), nullptr);
+		UK2Node_CallFunction* SetBrush = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrush));
+		G.Link(GetB, Var, SetBrush, PN_Self);
+		G.Link(Brush, G.Pin(SetBrush, TEXT("InBrush")));
+		UK2Node_CallFunction* SetColor = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrushColor));
+		G.Link(GetB, Var, SetColor, PN_Self);
+		G.Link(ConstColor(G, 1.f, 1.f, 1.f, 1.f), PN_Ret, SetColor, TEXT("InBrushColor"));
+		G.Chain({F.Entry, SetBrush, SetColor});
+	}
+
+	/** A Button with a transparent face (Lua styles it with StyleBox or StyleFlat), padding 0. */
+	UButton* BareButton(UWidgetTree* T, const TCHAR* Name)
+	{
+		UButton* Btn = T->ConstructWidget<UButton>(UButton::StaticClass(), Name);
+		FButtonStyle St;
+		const FLinearColor None(1.f, 1.f, 1.f, 0.f);
+		St.SetNormal(SolidBrush(None));
+		St.SetHovered(SolidBrush(None));
+		St.SetPressed(SolidBrush(None));
+		St.SetDisabled(SolidBrush(None));
+		St.SetNormalPadding(FMargin(0.f));
+		St.SetPressedPadding(FMargin(0.f));
+		Btn->SetStyle(St);
+		Btn->bIsVariable = true;
+		return Btn;
+	}
+	UImage* PlainImage(UWidgetTree* T, const TCHAR* Name, FVector2D Size, float Alpha)
+	{
+		UImage* Img = T->ConstructWidget<UImage>(UImage::StaticClass(), Name);
+		Img->SetBrush(SolidBrush(FLinearColor::White, Size));
+		Img->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, Alpha));
+		Img->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Img->bIsVariable = true;
+		return Img;
+	}
+	/** True when every name is a function of WBP's class (logged as "<What> <path> functions=..."); an error otherwise. */
+	bool HasFunctions(UWidgetBlueprint* WBP, const TCHAR* What, std::initializer_list<FString> Names)
+	{
+		bool bAll = true;
+		for (const FString& Fn : Names) bAll &= WBP->GeneratedClass->FindFunctionByName(FName(Fn), EIncludeSuperFlag::ExcludeSuper) != nullptr;
+		UE_LOG(LogCoreGen, Display, TEXT("%s %s functions=%s"), What, *WBP->GetPathName(), bAll ? TEXT("true") : TEXT("false"));
+		if (!bAll) UE_LOG(LogCoreGen, Error, TEXT("%s: a function did not compile into the class"), What);
+		return bAll;
+	}
+
+	/**
+	 * WBP_<Core>Dropdown (core.ui.dropdown, the closed control): SizeBox "Box" (Lua sets its size) -> Button "Btn"
+	 * (transparent until Lua styles it; focusable) -> HorizontalBox "Content" -> [TextBlock "Value" (fills, one line,
+	 * ellipsis), TextBlock "Count", Image "Chevron" (16 x 16, hidden until Lua gives it a texture)]. Functions:
+	 *   SetTag(NewTag: String)                  CoreTag = NewTag
+	 *   SetSounds(Pressed, Hovered: SoundBase)  Btn's sounds (UI design system story 2)
+	 *   StyleFlat(Target: Button, ...)          story 8's flat state styles, on Btn (nucleus)
+	 *   StyleBox(Target: Button, NMat, HMat, ...)   the game's strip and selection material per state, on Btn (nightmare)
+	 *   ViewportBox(Frac: Vector2D) -> Vector2D the point Frac of the control ((0,0) top left, (1,1) bottom right) in
+	 *                                           viewport units (USlateBlueprintLibrary LocalToViewport's ViewportPosition,
+	 *                                           the space a viewport widget is placed in): Lua places the open list there.
+	 *                                           One Vector2D return per call, the shape proven from Lua (_RectIn)
+	 *   <Core>_OnDropdownClicked()              ClickCount += 1; Btn.OnClicked calls it and nothing else (each
+	 *                                           dependent's Lua post-hooks it by full path, story 15's click pattern)
+	 */
+	UWidgetBlueprint* BuildDropdown(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sDropdown"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		const FString ClickFn = Core + TEXT("_OnDropdownClicked");
+		CheckNames({TEXT("SetTag"), TEXT("SetSounds"), TEXT("StyleFlat"), TEXT("StyleBox"), TEXT("ViewportBox"), *ClickFn});
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
+		Box->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Box->bIsVariable = true;
+		T->RootWidget = Box;
+		UButton* Btn = BareButton(T, TEXT("Btn"));
+		USizeBoxSlot* BtnSlot = CastChecked<USizeBoxSlot>(Box->AddChild(Btn));
+		BtnSlot->SetHorizontalAlignment(HAlign_Fill);
+		BtnSlot->SetVerticalAlignment(VAlign_Fill);
+		UHorizontalBox* Content = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Content"));
+		Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Content->bIsVariable = true;
+		UButtonSlot* ContentSlot = CastChecked<UButtonSlot>(Btn->AddChild(Content));
+		ContentSlot->SetPadding(FMargin(0.f));
+		ContentSlot->SetHorizontalAlignment(HAlign_Fill);
+		ContentSlot->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* Value = PlainText(T, TEXT("Value"), TEXT(""));
+		Value->SetJustification(ETextJustify::Left);
+		Value->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		Value->SetClipping(EWidgetClipping::ClipToBounds);
+		UTextBlock* Count = PlainText(T, TEXT("Count"), TEXT(""));
+		UImage* Chevron = PlainImage(T, TEXT("Chevron"), FVector2D(16.f, 16.f), 1.f);
+		Chevron->SetVisibility(ESlateVisibility::Hidden);
+		for (UWidget* W : {static_cast<UWidget*>(Value), static_cast<UWidget*>(Count), static_cast<UWidget*>(Chevron)})
+		{
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Content->AddChild(W));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Center);
+			if (W == Value) S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+		for (const TCHAR* W : {TEXT("Box"), TEXT("Btn"), TEXT("Content"), TEXT("Value"), TEXT("Count"), TEXT("Chevron")}) WBP->OnVariableAdded(W);
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("ClickCount"), IntT(), TEXT("0"));
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetSounds = AddSounds(WBP);
+		FFunc Flat = AddStyleFlat(WBP);
+		FFunc BoxStyle = AddStyleBox(WBP);
+		FFunc VBox = AddFunction(WBP, TEXT("ViewportBox"), {{TEXT("Frac"), Vec2T()}}, {{PN_Ret, Vec2T()}});
+		FFunc OnClicked = AddFunction(WBP, FName(ClickFn), {}, {});
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		FillButtonSounds(WBP, SetSounds, {TEXT("Btn")});
+		FillStyleFlat(WBP, Flat);
+		FillStyleBox(WBP, BoxStyle);
+		FillCounter(WBP, OnClicked, TEXT("ClickCount"));
+		{
+			// ViewportBox(Frac): LocalToViewport(self, its cached geometry, LocalSize * Frac).ViewportPosition.
+			FGraph G(WBP, VBox.G);
+			UK2Node_CallFunction* Geo = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, GetCachedGeometry));
+			G.Link(SelfPin(G), G.Pin(Geo, PN_Self));
+			UK2Node_CallFunction* Size = G.Call(USlateBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(USlateBlueprintLibrary, GetLocalSize));
+			G.Link(Geo, PN_Ret, Size, TEXT("Geometry"));
+			UK2Node_CallFunction* Mul = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Multiply_Vector2DVector2D));
+			G.Link(Size, PN_Ret, Mul, TEXT("A"));
+			G.Link(VBox.Entry, TEXT("Frac"), Mul, TEXT("B"));
+			UK2Node_CallFunction* VP = G.Call(USlateBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(USlateBlueprintLibrary, LocalToViewport));
+			if (UEdGraphPin* WC = VP->FindPin(TEXT("WorldContextObject")))
+			{
+				if (!WC->bHidden) G.Link(SelfPin(G), WC);
+			}
+			G.Link(Geo, PN_Ret, VP, TEXT("Geometry"));
+			G.Link(Mul, PN_Ret, VP, TEXT("LocalCoordinate"));
+			G.Link(VP, TEXT("ViewportPosition"), VBox.Result, PN_Ret);
+			G.Chain({VBox.Entry, Geo, Size, Mul, VP, VBox.Result});
+		}
+		{
+			UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(WBP);
+			ClearGraph(WBP, EG);
+			FGraph G(WBP, EG);
+			UK2Node_ComponentBoundEvent* Clicked = BindEvent(WBP, EG, G, TEXT("Btn"), UButton::StaticClass(), TEXT("OnClicked"));
+			G.Chain({Clicked, G.CallSelf(FName(ClickFn))});
+		}
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("DROPDOWN"), {ClickFn, FString(TEXT("ViewportBox")), FString(TEXT("StyleBox")), FString(TEXT("StyleFlat"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * WBP_<Core>Option (one option of a drop-down's open list, an internal kind): SizeBox "Box" -> Button "Btn"
+	 * (transparent until styled; focusable) -> Overlay "Layers" -> [Image "Band" (fills; alpha 0: the focused or current
+	 * band), Image "Bar" (left, 2 wide; alpha 0: the focused accent bar), Border "Outline" (fills; no brush: the current
+	 * option's outline, SetOutline), HorizontalBox "Content" -> [Image "TickMark" (16 x 16, hidden), TextBlock "Label" (fills,
+	 * ellipsis), TextBlock "Count"]]. Functions: SetTag, SetSounds, StyleFlat, StyleBox (as the drop-down's),
+	 *   SetOutline(FR, FG, FB, FA, OR, OG, OB, OA, OW)   Outline's brush (a flat RoundedBox, radius 0)
+	 *   <Core>_OnOptionClicked()                ClickCount += 1; Btn.OnClicked calls it
+	 */
+	UWidgetBlueprint* BuildOption(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sOption"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		const FString ClickFn = Core + TEXT("_OnOptionClicked");
+		CheckNames({TEXT("SetTag"), TEXT("SetSounds"), TEXT("StyleFlat"), TEXT("StyleBox"), TEXT("SetOutline"), *ClickFn});
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
+		Box->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Box->bIsVariable = true;
+		T->RootWidget = Box;
+		UButton* Btn = BareButton(T, TEXT("Btn"));
+		USizeBoxSlot* BtnSlot = CastChecked<USizeBoxSlot>(Box->AddChild(Btn));
+		BtnSlot->SetHorizontalAlignment(HAlign_Fill);
+		BtnSlot->SetVerticalAlignment(VAlign_Fill);
+		UOverlay* Layers = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Layers"));
+		Layers->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Layers->bIsVariable = true;
+		UButtonSlot* LayersSlot = CastChecked<UButtonSlot>(Btn->AddChild(Layers));
+		LayersSlot->SetPadding(FMargin(0.f));
+		LayersSlot->SetHorizontalAlignment(HAlign_Fill);
+		LayersSlot->SetVerticalAlignment(VAlign_Fill);
+		UImage* Band = PlainImage(T, TEXT("Band"), FVector2D(8.f, 8.f), 0.f);
+		UImage* Bar = PlainImage(T, TEXT("Bar"), FVector2D(2.f, 8.f), 0.f);
+		UBorder* Outline = T->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Outline"));
+		{
+			FSlateBrush NoDraw;
+			NoDraw.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Outline->SetBrush(NoDraw);
+		}
+		Outline->SetPadding(FMargin(0.f));
+		Outline->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Outline->bIsVariable = true;
+		UHorizontalBox* Content = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Content"));
+		Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Content->bIsVariable = true;
+		for (UWidget* W : {static_cast<UWidget*>(Band), static_cast<UWidget*>(Bar), static_cast<UWidget*>(Outline), static_cast<UWidget*>(Content)})
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(Layers->AddChild(W));
+			S->SetHorizontalAlignment(W == Bar ? HAlign_Left : HAlign_Fill);
+			S->SetVerticalAlignment(W == Content ? VAlign_Center : VAlign_Fill);
+		}
+		UImage* Tick = PlainImage(T, TEXT("TickMark"), FVector2D(16.f, 16.f), 1.f); // not "Tick": UUserWidget has a function Tick
+		Tick->SetVisibility(ESlateVisibility::Hidden);
+		UTextBlock* Label = PlainText(T, TEXT("Label"), TEXT(""));
+		Label->SetJustification(ETextJustify::Left);
+		Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+		Label->SetClipping(EWidgetClipping::ClipToBounds);
+		UTextBlock* Count = PlainText(T, TEXT("Count"), TEXT(""));
+		for (UWidget* W : {static_cast<UWidget*>(Tick), static_cast<UWidget*>(Label), static_cast<UWidget*>(Count)})
+		{
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Content->AddChild(W));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Center);
+			if (W == Label) S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		}
+		for (const TCHAR* W : {TEXT("Box"), TEXT("Btn"), TEXT("Layers"), TEXT("Band"), TEXT("Bar"), TEXT("Outline"), TEXT("Content"), TEXT("TickMark"),
+		                       TEXT("Label"), TEXT("Count")}) WBP->OnVariableAdded(W);
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("ClickCount"), IntT(), TEXT("0"));
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetSounds = AddSounds(WBP);
+		FFunc Flat = AddStyleFlat(WBP);
+		FFunc BoxStyle = AddStyleBox(WBP);
+		FFunc SetOutline = AddFlatLook(WBP, TEXT("SetOutline"));
+		FFunc OnClicked = AddFunction(WBP, FName(ClickFn), {}, {});
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		FillButtonSounds(WBP, SetSounds, {TEXT("Btn")});
+		FillStyleFlat(WBP, Flat);
+		FillStyleBox(WBP, BoxStyle);
+		FillFlatLook(WBP, SetOutline, TEXT("Outline"));
+		FillCounter(WBP, OnClicked, TEXT("ClickCount"));
+		{
+			UEdGraph* EG = FBlueprintEditorUtils::FindEventGraph(WBP);
+			ClearGraph(WBP, EG);
+			FGraph G(WBP, EG);
+			UK2Node_ComponentBoundEvent* Clicked = BindEvent(WBP, EG, G, TEXT("Btn"), UButton::StaticClass(), TEXT("OnClicked"));
+			G.Chain({Clicked, G.CallSelf(FName(ClickFn))});
+		}
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("OPTION"), {ClickFn, FString(TEXT("SetOutline")), FString(TEXT("StyleBox")), FString(TEXT("StyleFlat"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * WBP_<Core>FilterLine (core.ui.filterline): Border "Background" (transparent) -> HorizontalBox "Box" -> [TextBlock
+	 * "Pre", "Shown", "Mid", "Total", "Post" (SHOWING {n} OF {total} in parts: the numbers in their own face), HorizontalBox
+	 * "Plates" -> [Border "Plate0".."Plate7" -> TextBlock "PlateText0".."PlateText7", Border "More" -> TextBlock
+	 * "MoreText"] (each collapsed until Lua shows it), HorizontalBox "Action" (collapsed; core's CLEAR button goes in it)].
+	 * Functions:
+	 *   SetTag(NewTag: String)                  CoreTag = NewTag
+	 *   SetPlates(Material: Object, R, G, B, A, SizeX, SizeY, Margin: Float)   every plate's brush: Material (None: a
+	 *                                           solid quad) as a Box of SizeX x SizeY, Margin all round, tinted (R, G, B, A)
+	 */
+	UWidgetBlueprint* BuildFilterLine(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sFilterLine"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		CheckNames({TEXT("SetTag"), TEXT("SetPlates")});
+		UWidgetTree* T = WBP->WidgetTree;
+		UBorder* Background = RootBackground(T);
+		T->RootWidget = Background;
+		UHorizontalBox* Box = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Box"));
+		Box->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Box->bIsVariable = true;
+		UBorderSlot* BoxSlot = CastChecked<UBorderSlot>(Background->AddChild(Box));
+		BoxSlot->SetPadding(FMargin(0.f));
+		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
+		BoxSlot->SetVerticalAlignment(VAlign_Center);
+		TArray<const TCHAR*> Names = {TEXT("Background"), TEXT("Box")};
+		for (const TCHAR* N : {TEXT("Pre"), TEXT("Shown"), TEXT("Mid"), TEXT("Total"), TEXT("Post")})
+		{
+			UTextBlock* Tx = PlainText(T, N, TEXT(""));
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Box->AddChild(Tx));
+			S->SetPadding(FMargin(0.f));
+			S->SetVerticalAlignment(VAlign_Center);
+			Names.Add(N);
+		}
+		UHorizontalBox* Plates = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Plates"));
+		Plates->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Plates->bIsVariable = true;
+		{
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Box->AddChild(Plates));
+			S->SetPadding(FMargin(0.f));
+			S->SetVerticalAlignment(VAlign_Center);
+		}
+		Names.Add(TEXT("Plates"));
+		static const TCHAR* PlateNames[9] = {TEXT("Plate0"), TEXT("Plate1"), TEXT("Plate2"), TEXT("Plate3"), TEXT("Plate4"), TEXT("Plate5"),
+			TEXT("Plate6"), TEXT("Plate7"), TEXT("More")};
+		static const TCHAR* TextNames[9] = {TEXT("PlateText0"), TEXT("PlateText1"), TEXT("PlateText2"), TEXT("PlateText3"), TEXT("PlateText4"),
+			TEXT("PlateText5"), TEXT("PlateText6"), TEXT("PlateText7"), TEXT("MoreText")};
+		for (int32 I = 0; I < 9; ++I)
+		{
+			UBorder* P = T->ConstructWidget<UBorder>(UBorder::StaticClass(), PlateNames[I]);
+			P->SetBrushColor(FLinearColor::White);
+			P->SetPadding(FMargin(0.f));
+			P->SetVisibility(ESlateVisibility::Collapsed);
+			P->bIsVariable = true;
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Plates->AddChild(P));
+			S->SetPadding(FMargin(0.f));
+			S->SetVerticalAlignment(VAlign_Center);
+			UTextBlock* Tx = PlainText(T, TextNames[I], TEXT(""));
+			UBorderSlot* TS = CastChecked<UBorderSlot>(P->AddChild(Tx));
+			TS->SetPadding(FMargin(0.f));
+			TS->SetHorizontalAlignment(HAlign_Center);
+			TS->SetVerticalAlignment(VAlign_Center);
+			Names.Add(PlateNames[I]);
+			Names.Add(TextNames[I]);
+		}
+		UHorizontalBox* Action = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Action"));
+		Action->SetVisibility(ESlateVisibility::Collapsed);
+		Action->bIsVariable = true;
+		{
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Box->AddChild(Action));
+			S->SetPadding(FMargin(0.f));
+			S->SetVerticalAlignment(VAlign_Center);
+		}
+		Names.Add(TEXT("Action"));
+		for (const TCHAR* W : Names) WBP->OnVariableAdded(W);
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetPlates = AddFunction(WBP, TEXT("SetPlates"), {{TEXT("Material"), ObjT(UObject::StaticClass())}, {TEXT("R"), RealT()},
+			{TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()}, {TEXT("SizeX"), RealT()}, {TEXT("SizeY"), RealT()}, {TEXT("Margin"), RealT()}}, {});
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		{
+			FGraph G(WBP, SetPlates.G);
+			UEdGraphPin* Brush = TintedBoxOf(G, G.Pin(SetPlates.Entry, TEXT("Material")), ColorPin(G, SetPlates.Entry, TEXT("")),
+				G.Pin(SetPlates.Entry, TEXT("SizeX")), G.Pin(SetPlates.Entry, TEXT("SizeY")), G.Pin(SetPlates.Entry, TEXT("Margin")));
+			TArray<UEdGraphNode*> Seq = {SetPlates.Entry};
+			for (int32 I = 0; I < 9; ++I)
+			{
+				UK2Node_VariableGet* GetP = G.Get(PlateNames[I]);
+				UK2Node_CallFunction* SetBrush = G.Call(UBorder::StaticClass(), GET_FUNCTION_NAME_CHECKED(UBorder, SetBrush));
+				G.Link(GetP, PlateNames[I], SetBrush, PN_Self);
+				G.Link(Brush, G.Pin(SetBrush, TEXT("InBrush")));
+				Seq.Add(SetBrush);
+			}
+			for (int32 I = 1; I < Seq.Num(); ++I) G.Link(Seq[I - 1], PN_Then, Seq[I], PN_Exec);
+		}
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("FILTERLINE"), {FString(TEXT("SetTag")), FString(TEXT("SetPlates"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * WBP_<Core>Badge (core.ui.badge): Border "Background" (Lua's padding) -> TextBlock "Text". Functions:
+	 *   SetTag(NewTag: String)                  CoreTag = NewTag
+	 *   SetBadgeLook(FR, FG, FB, FA, OR, OG, OB, OA, OW)   Background's brush: a flat RoundedBox of F, the outline O at OW
+	 */
+	UWidgetBlueprint* BuildBadge(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sBadge"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		CheckNames({TEXT("SetTag"), TEXT("SetBadgeLook")});
+		UWidgetTree* T = WBP->WidgetTree;
+		UBorder* Background = RootBackground(T);
+		T->RootWidget = Background;
+		UTextBlock* Text = PlainText(T, TEXT("Text"), TEXT(""));
+		UBorderSlot* TS = CastChecked<UBorderSlot>(Background->AddChild(Text));
+		TS->SetPadding(FMargin(0.f));
+		TS->SetHorizontalAlignment(HAlign_Center);
+		TS->SetVerticalAlignment(VAlign_Center);
+		for (const TCHAR* W : {TEXT("Background"), TEXT("Text")}) WBP->OnVariableAdded(W);
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetLook = AddFlatLook(WBP, TEXT("SetBadgeLook"));
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		FillFlatLook(WBP, SetLook, TEXT("Background"));
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("BADGE"), {FString(TEXT("SetTag")), FString(TEXT("SetBadgeLook"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * WBP_<Core>Progress (core.ui.progress): SizeBox "Frame" (Lua's width and height) -> Overlay "Layers" -> [ProgressBar
+	 * "Bar" (the bar mode), HorizontalBox "Steps" (collapsed; the step mode) -> Image "Seg0".."Seg9" (collapsed past
+	 * steps; each fills its share)]. Functions:
+	 *   SetTag(NewTag: String)                  CoreTag = NewTag
+	 *   SetBarLook(Track, Fill: Object, TR, TG, TB, TA, FR, FG, FB, FA: Float)   Bar's WidgetStyle (set through the
+	 *                                           property: it has a C++ setter): BackgroundImage Track (None: a solid
+	 *                                           quad) tinted T, FillImage Fill tinted F, both drawn as Image
+	 * Lua sets Bar's percent (SetPercent) and each segment's texture, colour, padding and visibility.
+	 */
+	UWidgetBlueprint* BuildProgress(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sProgress"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		CheckNames({TEXT("SetTag"), TEXT("SetBarLook")});
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
+		Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Frame->bIsVariable = true;
+		T->RootWidget = Frame;
+		UOverlay* Layers = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Layers"));
+		Layers->SetVisibility(ESlateVisibility::HitTestInvisible);
+		USizeBoxSlot* LS = CastChecked<USizeBoxSlot>(Frame->AddChild(Layers));
+		LS->SetHorizontalAlignment(HAlign_Fill);
+		LS->SetVerticalAlignment(VAlign_Fill);
+		UProgressBar* Bar = T->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("Bar"));
+		Bar->SetPercent(0.f);
+		Bar->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Bar->bIsVariable = true;
+		UHorizontalBox* Steps = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Steps"));
+		Steps->SetVisibility(ESlateVisibility::Collapsed);
+		Steps->bIsVariable = true;
+		for (UWidget* W : {static_cast<UWidget*>(Bar), static_cast<UWidget*>(Steps)})
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(Layers->AddChild(W));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
+		TArray<FString> Names = {TEXT("Frame"), TEXT("Layers"), TEXT("Bar"), TEXT("Steps")};
+		for (int32 I = 0; I < 10; ++I)
+		{
+			const FString N = FString::Printf(TEXT("Seg%d"), I);
+			UImage* Img = PlainImage(T, *N, FVector2D(8.f, 8.f), 1.f);
+			Img->SetVisibility(ESlateVisibility::Collapsed);
+			UHorizontalBoxSlot* S = CastChecked<UHorizontalBoxSlot>(Steps->AddChild(Img));
+			S->SetPadding(FMargin(0.f));
+			S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+			Names.Add(N);
+		}
+		for (const FString& W : Names) WBP->OnVariableAdded(FName(W));
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetLook = AddFunction(WBP, TEXT("SetBarLook"), {{TEXT("Track"), ObjT(UObject::StaticClass())}, {TEXT("Fill"), ObjT(UObject::StaticClass())},
+			{TEXT("TR"), RealT()}, {TEXT("TG"), RealT()}, {TEXT("TB"), RealT()}, {TEXT("TA"), RealT()},
+			{TEXT("FR"), RealT()}, {TEXT("FG"), RealT()}, {TEXT("FB"), RealT()}, {TEXT("FA"), RealT()}}, {});
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		{
+			FGraph G(WBP, SetLook.G);
+			UK2Node_MakeStruct* St = G.MakeStruct(FProgressBarStyle::StaticStruct());
+			G.Link(TintedImageOf(G, G.Pin(SetLook.Entry, TEXT("Track")), ColorPin(G, SetLook.Entry, TEXT("T"))),
+				G.Pin(St, GET_MEMBER_NAME_CHECKED(FProgressBarStyle, BackgroundImage)));
+			G.Link(TintedImageOf(G, G.Pin(SetLook.Entry, TEXT("Fill")), ColorPin(G, SetLook.Entry, TEXT("F"))),
+				G.Pin(St, GET_MEMBER_NAME_CHECKED(FProgressBarStyle, FillImage)));
+			FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+			UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
+			SetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UProgressBar::StaticClass());
+			G.Place(SetStyle);
+			SC.Finalize();
+			UK2Node_VariableGet* GetBar = G.Get(TEXT("Bar"));
+			G.Link(GetBar, TEXT("Bar"), SetStyle, PN_Self);
+			G.Link(G.OnlyOutput(St), G.Pin(SetStyle, TEXT("WidgetStyle")));
+			G.Chain({SetLook.Entry, SetStyle});
+		}
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("PROGRESS"), {FString(TEXT("SetTag")), FString(TEXT("SetBarLook"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * WBP_<Core>Spinner (core.ui.spinner): SizeBox "Frame" -> CircularThrobber "Throbber". Functions:
+	 *   SetTag(NewTag: String)                  CoreTag = NewTag
+	 *   SetThrobberLook(R, G, B, A, OR, OG, OB, OA, OW, Size: Float, Round: Bool)   Throbber's piece image (set through
+	 *                                           the property: it has a C++ setter): a RoundedBox Size x Size tinted
+	 *                                           (R, G, B, A), outlined O at OW; Round: a dot (half-height radius), else
+	 *                                           the menus' corner radius 3 (docs/game-ui-components.md 3.15)
+	 * Lua sets the pieces, the period and the radius (the throbber's own UFunctions).
+	 */
+	UWidgetBlueprint* BuildSpinner(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sSpinner"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		CheckNames({TEXT("SetTag"), TEXT("SetThrobberLook")});
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
+		Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Frame->bIsVariable = true;
+		T->RootWidget = Frame;
+		UCircularThrobber* Th = T->ConstructWidget<UCircularThrobber>(UCircularThrobber::StaticClass(), TEXT("Throbber"));
+		Th->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Th->bIsVariable = true;
+		USizeBoxSlot* S = CastChecked<USizeBoxSlot>(Frame->AddChild(Th));
+		S->SetHorizontalAlignment(HAlign_Center);
+		S->SetVerticalAlignment(VAlign_Center);
+		for (const TCHAR* W : {TEXT("Frame"), TEXT("Throbber")}) WBP->OnVariableAdded(W);
+		FFunc SetTag = AddTag(WBP);
+		FFunc SetLook = AddFunction(WBP, TEXT("SetThrobberLook"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()},
+			{TEXT("OR"), RealT()}, {TEXT("OG"), RealT()}, {TEXT("OB"), RealT()}, {TEXT("OA"), RealT()}, {TEXT("OW"), RealT()}, {TEXT("Size"), RealT()},
+			{TEXT("Round"), BoolT()}}, {});
+		if (!Compile(WBP)) return nullptr;
+		FillTag(WBP, SetTag);
+		{
+			FGraph G(WBP, SetLook.G);
+			UK2Node_IfThenElse* Br = G.Branch();
+			G.Link(SetLook.Entry, TEXT("Round"), Br, UEdGraphSchema_K2::PN_Condition);
+			G.Chain({SetLook.Entry, Br});
+			for (const bool bRound : {true, false})
+			{
+				UK2Node_MakeStruct* O = G.MakeStruct(FSlateBrushOutlineSettings::StaticStruct());
+				G.Link(SlateColorOf(G, ColorPin(G, SetLook.Entry, TEXT("O"))), G.Pin(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Color)));
+				G.Link(G.Pin(SetLook.Entry, TEXT("OW")), G.Pin(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, Width)));
+				G.Default(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, CornerRadii), TEXT("(X=3.000000,Y=3.000000,Z=3.000000,W=3.000000)"));
+				G.Default(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, RoundingType), bRound ? TEXT("HalfHeightRadius") : TEXT("FixedRadius"));
+				G.Default(O, GET_MEMBER_NAME_CHECKED(FSlateBrushOutlineSettings, bUseBrushTransparency), TEXT("false"));
+				UEdGraphPin* Size = G.Pin(SetLook.Entry, TEXT("Size"));
+				UEdGraphPin* Brush = BrushOf(G, {{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, ColorPin(G, SetLook.Entry, TEXT("")))},
+					{GET_MEMBER_NAME_CHECKED(FSlateBrush, OutlineSettings), G.OnlyOutput(O)}, {GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Vec2Of(G, Size, Size)}},
+					{{GET_MEMBER_NAME_CHECKED(FSlateBrush, DrawAs), TEXT("RoundedBox")}});
+				FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+				UK2Node_VariableSet* SetImg = SC.CreateNode(false);
+				SetImg->VariableReference.SetExternalMember(TEXT("Image"), UCircularThrobber::StaticClass());
+				G.Place(SetImg);
+				SC.Finalize();
+				UK2Node_VariableGet* GetTh = G.Get(TEXT("Throbber"));
+				G.Link(GetTh, TEXT("Throbber"), SetImg, PN_Self);
+				G.Link(Brush, G.Pin(SetImg, TEXT("Image")));
+				G.Link(Br, bRound ? UEdGraphSchema_K2::PN_Then : UEdGraphSchema_K2::PN_Else, SetImg, PN_Exec);
+			}
+		}
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("SPINNER"), {FString(TEXT("SetTag")), FString(TEXT("SetThrobberLook"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
+	/**
+	 * WBP_<Core>Tooltip (the nucleus tooltip widget; nightmare uses the game's W_ToolTip3_C): SizeBox "Frame" (Lua's
+	 * maximum width) -> Border "Background" (Lua's padding) -> TextBlock "Text" (wraps). Function:
+	 *   SetTipLook(FR, FG, FB, FA, OR, OG, OB, OA, OW)   Background's brush: a flat RoundedBox of F, the outline O at OW
+	 */
+	UWidgetBlueprint* BuildTooltip(const FString& Dir, const FString& Core)
+	{
+		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sTooltip"), *Core),
+			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
+		CheckNames({TEXT("SetTipLook")});
+		UWidgetTree* T = WBP->WidgetTree;
+		USizeBox* Frame = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Frame"));
+		Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Frame->bIsVariable = true;
+		T->RootWidget = Frame;
+		UBorder* Background = RootBackground(T);
+		Background->SetVisibility(ESlateVisibility::HitTestInvisible);
+		USizeBoxSlot* BS = CastChecked<USizeBoxSlot>(Frame->AddChild(Background));
+		BS->SetHorizontalAlignment(HAlign_Fill);
+		BS->SetVerticalAlignment(VAlign_Fill);
+		UTextBlock* Text = PlainText(T, TEXT("Text"), TEXT(""));
+		Text->SetJustification(ETextJustify::Left);
+		Text->SetAutoWrapText(true);
+		UBorderSlot* TS = CastChecked<UBorderSlot>(Background->AddChild(Text));
+		TS->SetPadding(FMargin(0.f));
+		TS->SetHorizontalAlignment(HAlign_Fill);
+		TS->SetVerticalAlignment(VAlign_Fill);
+		for (const TCHAR* W : {TEXT("Frame"), TEXT("Background"), TEXT("Text")}) WBP->OnVariableAdded(W);
+		FFunc SetLook = AddFlatLook(WBP, TEXT("SetTipLook"));
+		if (!Compile(WBP)) return nullptr;
+		FillFlatLook(WBP, SetLook, TEXT("Background"));
+		if (!Compile(WBP)) return nullptr;
+		if (!HasFunctions(WBP, TEXT("TOOLTIP"), {FString(TEXT("SetTipLook"))})) return nullptr;
+		if (!Save(WBP)) return nullptr;
+		return WBP;
+	}
+
 	/** <Core>_Call(Request) -> ReturnValue: "bp-default:" + Request. Core's Lua RegisterHooks it and replaces the result. */
 	void AddChannel(UBlueprint* BP, const FString& Core)
 	{
@@ -5184,7 +5867,7 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!LogStory2Setters(BuildRow(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	if (!LogStory2Setters(BuildLift(Dir, Core), {TEXT("SetBackgroundBox")})) return 1; // core story 38: the lifted copy of a dragged row
 	if (!LogStory2Setters(BuildScreen(Dir, Core), {TEXT("SetCardBox"), TEXT("SetCardSolid"), TEXT("SetPanelMode"), TEXT("SetTitleBlock"),
-		TEXT("SetCardTop"), TEXT("SetTabBar"), TEXT("ScrollIntoView"), TEXT("SetScrollLook")})) return 1; // UI design system story 3: the panel
+		TEXT("SetCardTop"), TEXT("SetTabBar"), TEXT("ScrollIntoView"), TEXT("SetScrollLook"), TEXT("SetCardFlat")})) return 1; // UI design system story 3: the panel; story 9: SetCardFlat
 	if (!BuildImage(Dir, Core)) return 1;
 	// Mod Manager story 4 (core 0.10.0): the choice and the slider (the checkbox is an icon-only button).
 	if (!LogStory2Setters(BuildChoice(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetArrowTextures"), TEXT("SetArrowGlyphs"), TEXT("SetEndMode"), TEXT("SetValuePadding"), TEXT("SetSounds")})) return 1;
@@ -5196,6 +5879,15 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!LogStory2Setters(BuildTab(Dir, Core), {TEXT("SetSounds")})) return 1;
 	// Core story 59: the notice bar.
 	if (!BuildNotice(Dir, Core)) return 1;
+	// UI design system story 9: the drop-down and its options, the filter line, badges, progress, the spinner and the
+	// nucleus tooltip; their setters logged like story 2's.
+	if (!LogStory2Setters(BuildDropdown(Dir, Core), {TEXT("SetTag"), TEXT("SetSounds"), TEXT("StyleFlat"), TEXT("StyleBox"), TEXT("ViewportBox")})) return 1;
+	if (!LogStory2Setters(BuildOption(Dir, Core), {TEXT("SetTag"), TEXT("SetSounds"), TEXT("StyleFlat"), TEXT("StyleBox"), TEXT("SetOutline")})) return 1;
+	if (!LogStory2Setters(BuildFilterLine(Dir, Core), {TEXT("SetTag"), TEXT("SetPlates")})) return 1;
+	if (!LogStory2Setters(BuildBadge(Dir, Core), {TEXT("SetTag"), TEXT("SetBadgeLook")})) return 1;
+	if (!LogStory2Setters(BuildProgress(Dir, Core), {TEXT("SetTag"), TEXT("SetBarLook")})) return 1;
+	if (!LogStory2Setters(BuildSpinner(Dir, Core), {TEXT("SetTag"), TEXT("SetThrobberLook")})) return 1;
+	if (!LogStory2Setters(BuildTooltip(Dir, Core), {TEXT("SetTipLook")})) return 1;
 	if (!BuildActor(Dir, Core)) return 1;
 	// Core story 22 (core 0.11.0): the replicated host state, a class of its own (ModActor stays non-replicated).
 	if (!BuildNet(Dir, Core)) return 1;
