@@ -11,7 +11,9 @@
 -- device's glyph (the R key; the right stick pressed on a pad): a click on it, or R / the right stick pressed in its
 -- window (focus.lua NavKey 5: the window's first visible filter line showing CLEAR), runs onClear(handle) through
 -- C.callDependent (a throw logs one WARN per line). In a window CLEAR is a focus line of its own. onClear nil: CLEAR
--- still shows and does nothing but count.
+-- still shows (while a filter is set) and does nothing but count. Core never clears the line itself: after onClear the
+-- plates, the counts and CLEAR stay as they were until the dependent clears its filters and calls set(h, { filters = {},
+-- shown = ..., total = ... }).
 --
 -- Look (theme.filterline): nightmare Medium 20 in the game's text colour with ExtraBold numbers, worn-strip plates (0.72)
 -- and the game's button; nucleus 16 with white numbers, #2c3034 plates and the flat button with its accent frame.
