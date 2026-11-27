@@ -1052,6 +1052,10 @@ do
         local function G(n, slot) return GBTN(n, slot) end
         local entry = G("UI_Button_Master_C_2147482001", "Secondary") -- core's entry (MANAGE MODS), unnamed in the table
         local colKids = { G("UI_Button_Master"), G("UI_Button_Master_1"), G("UI_Button_Master_6"), G("UI_Button_Master_2"), entry, G("UI_Button_Master_3") }
+        if opts.wrap then -- game update V8.3 story 6: the native groups, VerticalBox_104 > Border > VerticalBox > buttons
+            colKids = { W("Border_2147476971", "Border", { W("NN_PlayActions", "VerticalBox", { colKids[1], colKids[2] }) }),
+                W("Border_2147476968", "Border", { W("NN_SecondaryActions", "VerticalBox", { colKids[3], colKids[4], entry, colKids[6] }) }) }
+        end
         local col = W("VerticalBox_104", "VerticalBox", colKids)
         local tabs = W("HorizontalBox_7", "HorizontalBox", { G("UI_Button_Master_104"), G("UI_Button_Master_7") })
         local more = W("CanvasPanel_5", "CanvasPanel", { G("UI_Button_Master_4"), G("UI_Button_Master_5"), G("UI_Button_Master_8"), G("UI_Button_Master_89"), tabs })
@@ -1184,6 +1188,23 @@ do
     for _, n in ipairs(NAMES) do sets2 = sets2 + w2[n].sets end
     ok(sets2 == 0 and #MS.calls == 0, "story 10 nightmare: no button's Style changes, nothing filled")
     ok(GL._wanted(nil, nil) == nil, "story 10 Auto: nothing wanted on the menu (no owner)")
+
+    -- row 4b (game update V8.3 story 6): V8.3's grouped column (Border > VerticalBox > buttons): the listed buttons and
+    -- core's entry in NN_SecondaryActions styled as on V8.2.3; an entry added there later is the column's growth
+    GL._reset()
+    local s6, w6 = menu10("/Engine/Transient.MainMenu_C_106", { wrap = true })
+    GL.sync(MENU, s6, "nucleus", true)
+    local allOn6 = true
+    for _, n in ipairs(NAMES) do allOn6 = allOn6 and styleOf(w6[n]) == ours(GAME_STYLE_OF[n] or "Secondary", false) end
+    ok(allOn6 and styleOf(w6.Entry) == ours("Secondary", false), "V8.3 grouped column: every listed button and the nested entry styled")
+    ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false, "V8.3 grouped column: no growth right after the styling")
+    local late6 = GBTN("UI_Button_Master_C_2147482006", "Secondary")
+    late6.Style = w6.UI_Button_Master_2.Style
+    table.insert(w6.NN_SecondaryActions.kids, 3, late6)
+    ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == true, "V8.3 grouped column: an entry added in the nested box is seen")
+    GL.sync(MENU, s6, "nucleus", true)
+    ok(styleOf(late6) == ours("Secondary", false) and GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false,
+        "V8.3 grouped column: the late entry styled on the next sync, the count taken again")
 
     -- row 5: core unloads with the menu styled: stopCore puts every live button back, then BP_OnUnhovered
     GL._reset()

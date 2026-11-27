@@ -4,17 +4,20 @@
 --          style = "options" | "primary" | { preset = <name>, textColor, hoverColor, fontSize, bold, italic } } -> handle
 --   removeEntry(handle)          takes the entry out of a live menu and shrinks the backing again; idempotent
 --
--- The entry is one of the game's own buttons (UI_Button_Master_C), created by core and inserted into the column
--- VerticalBox_104 directly above QUIT (UI_Button_Master_3), so it sits between OPTIONS (UI_Button_Master_2) and QUIT;
--- entries of several dependents stack above QUIT in the order they attach. One entry per dependent. The order of
--- operations is the mini-spike's, proven in the VM (docs/mod-manager-research.md 9.5, 9.6):
+-- The entry is one of the game's own buttons (UI_Button_Master_C), created by core and inserted directly above QUIT
+-- (UI_Button_Master_3) in the box that holds QUIT, so it sits between OPTIONS (UI_Button_Master_2) and QUIT; entries of
+-- several dependents stack above QUIT in the order they attach. One entry per dependent. That box is the column
+-- VerticalBox_104 on V8.2.3; on V8.3 the menu's native parent groups the column at runtime into Borders, each around a
+-- VerticalBox, and OPTIONS and QUIT are children of NN_SecondaryActions (game update V8.3 story 6; C.buttonBox). QUIT
+-- is a direct child of its box in both, so the entry goes in bare, like QUIT. The order of operations is the
+-- mini-spike's, proven in the VM (docs/mod-manager-research.md 9.5, 9.6):
 --   1. the button class is loaded (the menu uses it) and found with StaticFindObject (a hit);
---   2. the column, OPTIONS and QUIT are found by name; both must be children of the column, else one WARN per Lua
---      state and nothing is added;
+--   2. the column, OPTIONS and QUIT are found by name; QUIT's box must be the column or a VerticalBox nested in it, and
+--      OPTIONS must be in the same box, else one WARN per Lua state (naming QUIT's parent) and nothing is added;
 --   3. Create, then BEFORE the add copy the style source's instance properties (PreConstruct pushes them on the add)
 --      and set Button Text to the label for the game's language;
---   4. QUIT's VerticalBoxSlot is saved, QUIT taken out, the entry and QUIT added back, both given QUIT's slot (box
---      panels only append; the menu binds clicks by widget and never reads child indices, research 9.2);
+--   4. QUIT's VerticalBoxSlot is saved, QUIT taken out of its box, the entry and QUIT added back, both given QUIT's
+--      slot (box panels only append; the menu binds clicks by widget and never reads child indices, research 9.2);
 --   5. the style again through the button's own unhover path (SetStyle, BP_OnUnhovered, OnUnhovered), then the source's
 --      text colour (the unhover path left it white in the spike);
 --   6. Overlay_0's and NN_FieldNavigationBacking's canvas slots grow by the column's growth (or QUIT's height plus its
@@ -228,7 +231,7 @@ end
 local function sourceOf(mm, vb, opt)
     if ent.style.preset ~= "primary" then return opt end
     local p = prop(mm, PRIMARY)
-    if C.valid(p) and cname(p) == C.GAME_BUTTON_SHORT and parentIs(p, vb) then return p end
+    if C.valid(p) and cname(p) == C.GAME_BUTTON_SHORT and C.buttonBox(p, vb) then return p end
     C.warnOnce("entry primary", "ui menu entry: the column's first button (%s) is missing or not a %s in %s; the entry uses the options style", PRIMARY, C.GAME_BUTTON_SHORT, COLUMN)
     return opt
 end
@@ -306,12 +309,11 @@ end
 
 -- ---------------------------------------------------------------- insertion (steps 2-6)
 
+-- The column's button of that name (in the column or one of its nested boxes, C.columnButtons), or nil.
 local function findChild(vb, name)
-    local okN, n = pcall(C.call0, vb, "GetChildrenCount")
-    if not okN then return nil end
-    for i = 0, (tonumber(n) or 0) - 1 do
-        local okC, c = pcall(function() return vb:GetChildAt(i) end)
-        if okC and fname(c) == name then return c end
+    if not name then return nil end
+    for _, c in ipairs(C.columnButtons(vb)) do
+        if fname(c) == name then return c end
     end
     return nil
 end
@@ -332,14 +334,62 @@ local function finishGrow(mm, r)
     if C.log then C.log.debug("ui menu entry '%s': column growth measured late, %.1f units", ent and ent.id or "?", d) end
 end
 
+-- Game update V8.3 story 6: the column as it is, once per Lua state (at the first insert or the first failure), at INFO:
+-- its tree to the buttons as name:class>[children] (C.MENU_NEST + 1 levels), so a patch that moves the buttons again
+-- shows in the log.
+local described = false
+local function treeOf(w, depth)
+    local s = tostring(fname(w)) .. ":" .. tostring(cname(w))
+    if depth > C.MENU_NEST or cname(w) == C.GAME_BUTTON_SHORT then return s end
+    local okN, n = pcall(C.call0, w, "GetChildrenCount")
+    n = okN and math.tointeger(tonumber(n)) or 0
+    if n <= 0 then return s end
+    local subs = {}
+    for i = 0, math.min(n, 16) - 1 do
+        local okC, c = pcall(function() return w:GetChildAt(i) end)
+        subs[#subs + 1] = (okC and C.valid(c)) and treeOf(c, depth + 1) or "?"
+    end
+    return s .. ">[" .. table.concat(subs, ", ") .. "]"
+end
+local function backingOf(mm, nm)
+    local w = prop(mm, nm)
+    if not C.valid(w) then return nm .. " missing" end
+    local okV, vis = pcall(C.call0, w, "GetVisibility")
+    local s = prop(w, "Slot")
+    local okS, sz = false, nil
+    if C.valid(s) then okS, sz = pcall(function() local z = s:GetSize() return string.format("%.1fx%.1f", z.X, z.Y) end) end
+    return string.format("%s %s (%s)", nm, okS and sz or "?", okV and (C.VIS_NAME[vis] or tostring(vis)) or "?")
+end
+local function describeColumn(mm, vb)
+    if described or not C.log then return end
+    described = true
+    local bk = {}
+    for _, nm in ipairs(BACKINGS) do bk[#bk + 1] = backingOf(mm, nm) end
+    C.log.info("ui menu entry: the menu's column %s; before the insert: %s", C.valid(vb) and treeOf(vb, 0) or "is missing", table.concat(bk, ", "))
+end
+
+-- The box that holds OPTIONS and QUIT (C.buttonBox): the column on V8.2.3, NN_SecondaryActions on V8.3. Returns box,
+-- column, OPTIONS, QUIT; or nil and a description of QUIT's parent for the WARN.
+local function partsOf(mm)
+    local vb, opt, quit = prop(mm, COLUMN), prop(mm, OPTIONS), prop(mm, QUIT)
+    pcall(describeColumn, mm, vb)
+    if not (C.valid(vb) and C.valid(opt) and C.valid(quit)) then return nil, "none" end
+    local box, qp = C.buttonBox(quit, vb)
+    if not (box and parentIs(opt, box)) then
+        return nil, qp and string.format("%s, a %s", tostring(fname(qp)), tostring(cname(qp))) or "none"
+    end
+    return box, vb, opt, quit
+end
+
 -- Inserts the entry into one menu. how: "poll" (the poll's opened) or "call" (entry() with a menu already open).
 -- Raises only on a broken invariant (callers pcall).
 local function insert(mm, path, how)
     if not ent or records[path] then return false end
-    local vb, opt, quit = prop(mm, COLUMN), prop(mm, OPTIONS), prop(mm, QUIT)
-    if not (C.valid(vb) and C.valid(opt) and C.valid(quit) and parentIs(opt, vb) and parentIs(quit, vb)) then
+    local box, vb, opt, quit = partsOf(mm)
+    if not box then
+        local why = vb -- partsOf's second value on a miss: QUIT's parent
         records[path] = { failed = true }
-        C.warnOnce("entry parts", "ui menu entry: OPTIONS (%s) or QUIT (%s) is missing or not in the menu's column %s; no entry added (did a game patch rename them?)", OPTIONS, QUIT, COLUMN)
+        C.warnOnce("entry parts", "ui menu entry: OPTIONS (%s) or QUIT (%s) is missing or not in one box of the menu's column %s (QUIT's parent: %s); no entry added (did a game patch move them?)", OPTIONS, QUIT, COLUMN, tostring(why))
         return false
     end
     local cls = C.found(C.GAME_BUTTON_CLASS) -- the menu's buttons are of this class: always a hit here
@@ -362,8 +412,8 @@ local function insert(mm, path, how)
     local saved = C.valid(qs) and readSlot(qs) or nil
     if not saved then error("QUIT's slot could not be read") end
     quit:RemoveFromParent()
-    local okA, slotA = pcall(function() return vb:AddChildToVerticalBox(g) end)
-    local okQ, slotQ = pcall(function() return vb:AddChildToVerticalBox(quit) end)
+    local okA, slotA = pcall(function() return box:AddChildToVerticalBox(g) end)
+    local okQ, slotQ = pcall(function() return box:AddChildToVerticalBox(quit) end)
     if not okQ then error("QUIT could not be added back: " .. tostring(slotQ)) end
     pcall(writeSlot, saved, slotQ)
     if not okA then error("the entry could not be added: " .. tostring(slotA)) end
@@ -385,7 +435,7 @@ local function insert(mm, path, how)
         local qh = desiredY(quit)
         if qh then delta = qh + saved.pad.Top + saved.pad.Bottom end
     end
-    local r = { btn = fname(g), how = how }
+    local r = { btn = fname(g), box = fname(box), how = how }
     if delta and delta < MAX_DELTA then
         r.delta = delta
         r.grown = growBacking(mm, delta)

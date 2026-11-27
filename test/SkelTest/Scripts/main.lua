@@ -3764,8 +3764,11 @@ local function buildMenu()
     local WANT_ORDER = { "START GAME", "JOIN GAME", "CUSTOMIZE", "OPTIONS", "SKEL ENTRY", "QUIT" }
     local SCREEN_SHORT, LIST_SHORT, ROW_SHORT = "WBP_" .. CORE .. "Screen_C", "WBP_" .. CORE .. "List_C", "WBP_" .. CORE .. "Row_C"
     local TEXT_S, BUTTON_S = "WBP_" .. CORE .. "Text_C", "WBP_" .. CORE .. "Button_C"
-    -- The stock V8.2.3 sizes of the column's frame (mods/menu-spike section 9.6, layout units): grown by the column's growth.
-    local STOCK_OV0_H, STOCK_BACK_H = 250, 282
+    -- The stock sizes of the column's frame (layout units): grown by the column's growth. V8.2.3 (mods/menu-spike section
+    -- 9.6) with the buttons in VerticalBox_104; V8.3 with them grouped (game update V8.3 story 6: core's INFO line "the
+    -- menu's column ... before the insert: Overlay_0 390.0x112.0, NN_FieldNavigationBacking 376.0x282.0", both Collapsed:
+    -- the groups' Borders draw the panels).
+    local STOCK = { direct = { 250, 282 }, grouped = { 112, 282 } }
     local ROWS = 40
 
     local function v(o)
@@ -3818,29 +3821,42 @@ local function buildMenu()
     local function hasKeyFocus(w) return v(w) and (try(function() return w:HasKeyboardFocus() end) == true or try(function() return w:HasFocusedDescendants() end) == true) end
 
     -- ---- the column
+    -- Game update V8.3 story 6: the buttons are VerticalBox_104's children (V8.2.3) or sit in boxes nested in it (V8.3's
+    -- native groups: Border > VerticalBox > buttons). Core's rule (common.lua C.columnButtons), copied: SkelTest doesn't
+    -- load core's internals. In display order; buttons are never entered; at most NEST panels deep.
+    local NEST = 2
     local function column(mm) return prop(mm, "VerticalBox_104") end
+    local function buttonsIn(vb)
+        local out = {}
+        local function walk(w, depth)
+            local n = try(function() return w:GetChildrenCount() end) or 0
+            for i = 0, math.min(tonumber(n) or 0, 64) - 1 do
+                local c = try(function() return w:GetChildAt(i) end)
+                if v(c) then
+                    if cname(c) == "UI_Button_Master_C" then out[#out + 1] = c
+                    elseif depth < NEST then walk(c, depth + 1) end
+                end
+            end
+        end
+        if v(vb) then walk(vb, 0) end
+        return out
+    end
     local function entryOf(mm)
-        local vb = column(mm)
-        local n = vb and (try(function() return vb:GetChildrenCount() end) or 0) or 0
-        for i = 0, n - 1 do
-            local c = try(function() return vb:GetChildAt(i) end)
-            if v(c) and not TEMPLATE[fname(c)] and textIn(c) == "SKEL ENTRY" then return c end
+        for _, c in ipairs(buttonsIn(column(mm))) do
+            if not TEMPLATE[fname(c)] and textIn(c) == "SKEL ENTRY" then return c end
         end
         return nil
     end
     local function extras(mm)
-        local vb, out = column(mm), 0
-        local n = vb and (try(function() return vb:GetChildrenCount() end) or 0) or 0
-        for i = 0, n - 1 do if not TEMPLATE[fname(try(function() return vb:GetChildAt(i) end))] then out = out + 1 end end
+        local out = 0
+        for _, c in ipairs(buttonsIn(column(mm))) do
+            if not TEMPLATE[fname(c)] then out = out + 1 end
+        end
         return out
     end
     local function focusOwner()
-        local mm = menu()
-        local vb = column(mm)
         local own = {}
-        local n = vb and (try(function() return vb:GetChildrenCount() end) or 0) or 0
-        for i = 0, n - 1 do
-            local w = try(function() return vb:GetChildAt(i) end)
+        for _, w in ipairs(buttonsIn(column(menu()))) do
             if focused(w) then own[#own + 1] = (textIn(w) or fname(w)) end
         end
         return #own > 0 and table.concat(own, ",") or "none"
@@ -3859,6 +3875,12 @@ local function buildMenu()
     local function col(c) return c and string.format("%.2f,%.2f,%.2f,%.2f", c.R, c.G, c.B, c.A) or "?" end
     local function fingerprint(b)
         local f = {}
+        if not v(b) then -- no widget (the entry missing): every key "nil", so the checks fail cleanly
+            for _, k in ipairs(COPY_PROPS) do f[k] = "nil" end
+            for _, k in ipairs({ "GetStyle", "CurrentTextStyleClass", "vis", "enabled", "text.Style", "text.Font", "text.Color", "text.Shadow",
+                "text.Transform", "text.Justify", "text.vis", "sizebox", "stroke", "desired" }) do f[k] = "nil" end
+            return f
+        end
         local function put(k, fn) local ok, x = pcall(fn) f[k] = ok and tostring(x) or ("err:" .. firstLine(x)) end
         for _, k in ipairs(COPY_PROPS) do
             put(k, function()
@@ -3906,24 +3928,28 @@ local function buildMenu()
         local vb, opt, quit, ent = column(mm), prop(mm, OPT), prop(mm, QUIT), entryOf(mm)
         if not check(ent ~= nil, "MCOL %s the entry 'SKEL ENTRY' is in VerticalBox_104", phase) then return end
         local sc = scale(mm)
-        local labels, rows = {}, {}
-        local n = try(function() return vb:GetChildrenCount() end) or 0
-        for i = 0, n - 1 do
-            local c = try(function() return vb:GetChildAt(i) end)
+        -- V8.3's CREATE LOBBY (NN_PartyActions) is a NativeWidgetHost, not a UI_Button_Master_C: not in this list
+        local labels, rows, boxes = {}, {}, {}
+        for _, c in ipairs(buttonsIn(vb)) do
             labels[#labels + 1] = textIn(c) or fname(c)
             rows[#rows + 1] = absR(c)
+            boxes[#boxes + 1] = try(function() return c:GetParent():GetAddress() end) or 0
         end
         local orderOk = #labels == #WANT_ORDER
         for i, w in ipairs(WANT_ORDER) do if labels[i] ~= w then orderOk = false end end
         check(orderOk, "MORDER %s column=[%s] (expected %s)", phase, table.concat(labels, ", "), table.concat(WANT_ORDER, ", "))
-        local pitches, pitchOk = {}, true
+        -- Pitches between neighbours in the same box (V8.3's groups have a gap between them that is the game's own).
+        local pitches, pitchOk, pairs_ = {}, true, 0
         for i = 2, #rows do
-            if rows[i] and rows[i - 1] then pitches[#pitches + 1] = (rows[i].t - rows[i - 1].t) / sc end
+            if boxes[i] == boxes[i - 1] then
+                pairs_ = pairs_ + 1
+                if rows[i] and rows[i - 1] then pitches[#pitches + 1] = (rows[i].t - rows[i - 1].t) / sc end
+            end
         end
         for i = 2, #pitches do if math.abs(pitches[i] - pitches[1]) > 1 then pitchOk = false end end
         local ps = {}
         for i, p in ipairs(pitches) do ps[i] = string.format("%.1f", p) end
-        check(pitchOk and #pitches == #rows - 1, "MPITCH %s row pitches (units) [%s] equal within 1", phase, table.concat(ps, ","))
+        check(pitchOk and #pitches == pairs_ and pairs_ > 0, "MPITCH %s row pitches (units, within each box) [%s] equal within 1", phase, table.concat(ps, ","))
         local er, orr, qr = absR(ent), absR(opt), absR(quit)
         check(er and orr and math.abs(er.l - orr.l) <= sc and math.abs((er.r - er.l) - (orr.r - orr.l)) <= sc,
             "MXW %s entry x/width %s vs OPTIONS %s (desktop px, within 1 unit)", phase, rsA(er), rsA(orr))
@@ -3935,13 +3961,24 @@ local function buildMenu()
         check(#d == #dq and #d == 0, "MFP %s fingerprint diffs entry-vs-OPTIONS=%d (OPTIONS vs QUIT: %d)", phase, #d, #dq)
         -- The backing: Overlay_0 and NN_FieldNavigationBacking grew by the column's growth (the entry's row pitch).
         local growth = (er and qr) and (qr.t - er.t) / sc or 0
+        local qp = try(function() return quit:GetParent() end)
+        local grouped = v(qp) and v(vb) and try(function() return qp:GetAddress() ~= vb:GetAddress() end) == true
+        local layout = grouped and "grouped" or "direct"
+        local stockOv, stockBk = STOCK[layout][1], STOCK[layout][2]
         local ov0, back = prop(mm, "Overlay_0"), prop(mm, "NN_FieldNavigationBacking")
         local ovH = try(function() return ov0.Slot:GetSize().Y end) or -1
         local bkH = try(function() return back.Slot:GetSize().Y end) or -1
-        check(math.abs(ovH - (STOCK_OV0_H + growth)) <= 1 and math.abs(bkH - (STOCK_BACK_H + growth)) <= 1,
-            "MGROW %s column grew %.1f units; Overlay_0 %.1f (stock %d), NN_FieldNavigationBacking %.1f (stock %d)", phase, growth, ovH, STOCK_OV0_H, bkH, STOCK_BACK_H)
-        local br = absR(back)
-        check(br and qr and br.b >= qr.b and br.t <= (er and er.t or 0), "MCOVER %s backing %s covers the entry and QUIT %s", phase, rsA(br), rsA(qr))
+        check(math.abs(ovH - (stockOv + growth)) <= 1 and math.abs(bkH - (stockBk + growth)) <= 1,
+            "MGROW %s column grew %.1f units; Overlay_0 %.1f (stock %d), NN_FieldNavigationBacking %.1f (stock %d; %s column)", phase, growth, ovH, stockOv, bkH, stockBk, layout)
+        -- What draws the panel behind the entry: the backing (V8.2.3), or on V8.3 (the backing collapsed) the Border
+        -- around QUIT's group.
+        local cover, coverName = back, "backing"
+        if grouped then
+            local border = try(function() return qp:GetParent() end)
+            if v(border) then cover, coverName = border, fname(border) end
+        end
+        local br = absR(cover)
+        check(br and qr and br.b >= qr.b and br.t <= (er and er.t or 0) and br.r > br.l, "MCOVER %s %s %s covers the entry and QUIT %s", phase, coverName, rsA(br), rsA(qr))
         check(extras(mm) == 1, "MEXTRA %s column has exactly one extra child (%d)", phase, extras(mm))
         MM.entryR = er
     end
@@ -3975,6 +4012,7 @@ local function buildMenu()
 
     -- ---- events
     local function sevAfter(since, event, id, reason)
+        if type(since) ~= "number" then return function() return false end end -- the step that sets it never ran
         return function()
             for i = since + 1, #MM.sev do
                 local e = MM.sev[i]

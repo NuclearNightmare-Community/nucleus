@@ -214,8 +214,9 @@ C.HOST_NAMES = "createServer, hud, journal, menu, screen" -- the hosts an intent
 -- a table. Story 10: the game's own menu buttons (UI_Button_Master_C, a CommonUI button that puts its look back from its
 -- style class on every hover) are, under nucleus only, by their style class (below), never by their hover:
 --   buttons     the menu's UI_Button_Master_C widgets by name (strings; Create World's table buttons are tables) and
---               entriesIn, the column whose other UI_Button_Master_C children (core's menu entries, which mods add
---               through core.ui.menu.entry and never name) are styled too. Each takes core's CommonUI style class for
+--               entriesIn, the column whose other UI_Button_Master_C buttons (core's menu entries, which mods add
+--               through core.ui.menu.entry and never name; children or, on V8.3, in nested boxes: C.columnButtons) are
+--               styled too. Each takes core's CommonUI style class for
 --               its game style class's slot (C.MENU_STYLE_SLOTS), and its original class back at the restore
 --   menu     the title menu (MainMenu.json, page CanvasPanel_17): its texts, panels and rules (story 7), and (story 10) its
 --            eleven buttons: START GAME and JOIN GAME (Primary), OPTIONS, QUIT, CUSTOMIZE, PERKS, BACK, EMOTES and SKINS
@@ -440,6 +441,62 @@ end
 function C.pathOf(o) return (o:GetFullName():gsub("^%S+ ", "")) end
 function C.addr(o) return o:GetAddress() end
 function C.count() C.stats.uobjectCalls = C.stats.uobjectCalls + 1 end
+
+-- ---- the title menu's button column (game update V8.3 story 6). V8.2.3: the buttons are children of VerticalBox_104.
+-- V8.3: the menu's native parent groups them at runtime, VerticalBox_104 > Border > VerticalBox (NN_PlayActions with
+-- START GAME, JOIN GAME, CREATE LOBBY; NN_SecondaryActions with CUSTOMIZE, OPTIONS, QUIT) > buttons. One rule for both:
+-- a button "in the column" is a child of the column, or of a VerticalBox at most MENU_NEST panels inside it. Every object
+-- is checked valid before a method, every call is guarded.
+C.MENU_NEST = 2
+local function parentOf(w)
+    if not C.valid(w) then return nil end
+    local ok, p = pcall(C.call0, w, "GetParent")
+    return ok and C.valid(p) and p or nil
+end
+local function shortClassOf(w)
+    if not C.valid(w) then return nil end
+    local ok, n = pcall(function() return w:GetClass():GetFName():ToString() end)
+    return ok and n or nil
+end
+local function sameObj(a, b)
+    if not (C.valid(a) and C.valid(b)) then return false end
+    local ok, yes = pcall(function() return a:GetAddress() == b:GetAddress() end)
+    return ok and yes == true
+end
+-- The box that holds button w in column: w's parent when that is the column (V8.2.3) or a VerticalBox whose ancestors
+-- reach the column within MENU_NEST steps (V8.3); else nil. Second value: w's parent (for a WARN), or nil.
+function C.buttonBox(w, column)
+    local p = parentOf(w)
+    if not (p and C.valid(column)) then return nil, p end
+    if sameObj(p, column) then return p, p end
+    if shortClassOf(p) ~= "VerticalBox" then return nil, p end
+    local a = p
+    for _ = 1, C.MENU_NEST do
+        a = parentOf(a)
+        if not a then return nil, p end
+        if sameObj(a, column) then return p, p end
+    end
+    return nil, p
+end
+-- The column's UI_Button_Master_C widgets in display order: its children, and through at most MENU_NEST nested panels
+-- (buttons are never entered). An invalid column gives {}.
+function C.columnButtons(column)
+    local out = {}
+    local function walk(w, depth)
+        local okN, n = pcall(C.call0, w, "GetChildrenCount")
+        n = okN and math.tointeger(tonumber(n)) or 0
+        for i = 0, math.min(n, 64) - 1 do
+            local okC, c = pcall(function() return w:GetChildAt(i) end)
+            if okC and C.valid(c) then
+                if shortClassOf(c) == C.GAME_BUTTON_SHORT then out[#out + 1] = c
+                elseif depth < C.MENU_NEST then walk(c, depth + 1) end
+            end
+        end
+    end
+    if C.valid(column) then walk(column, 0) end
+    return out
+end
+C._parentOf, C._shortClassOf, C._sameObj = parentOf, shortClassOf, sameObj
 
 -- ---- tick profiler (diagnostic; off unless hud._profile(true)). Times named phases of one HUD tick with the
 -- microsecond clock. Every probe is `local t = C.pt()` ... `C.pa("phase", t)`; with the profiler off C.pt() returns nil
