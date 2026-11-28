@@ -4,7 +4,7 @@
   "displayName": "Nucleus (Mod Core)",
   "description": "The shared core that other Nuclear Nightmare mods build on: settings, menus, and controls in the game's own style, and safe hooks into the game. Installed once.",
   "categories": ["library"],
-  "version": "0.48.0",
+  "version": "0.49.0",
   "scope": "client",
   "game": { "version": "V8.3", "build": "26967657" },
   "ue4ss": "v3.0.1-1181-g83330635",
@@ -12,7 +12,7 @@
   "dependsOn": [],
   "settings": {
     "theme": { "type": "enum", "values": [ "auto", "nightmare", "nucleus" ], "default": "auto", "label": "Theme",
-               "help": "How mod windows and the game screens Nucleus styles look. auto: each window's own choice, and the game's own look on the game screens; nightmare: the game's own look; nucleus: the clean flat look. Applies when a window or screen next opens.",
+               "help": "How mod windows and the game screens Nucleus styles look. Auto: each window's own choice, and the game's own look on the game screens. Nightmare: the game's own look. Nucleus: the clean flat look. A change applies at once.",
                "changeable": "anytime", "scope": "client" }
   },
   "license": "MIT"

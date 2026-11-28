@@ -132,9 +132,9 @@ local sixtyfive = {}
 for i = 1, 65 do sixtyfive[i] = "F" end
 raises(function() FL._validFilters(sixtyfive, "p") end, "p: filters has more than 64 entries", "fl: 65 filters (bounded)")
 local parts, plates, more, clears = FL._parts(2, 6, { "CATEGORY: UI" })
-ok(parts.pre .. parts.n .. parts.mid .. parts.total .. parts.post == "SHOWING 2 OF 6" and #plates == 1 and more == "" and clears, "fl: SHOWING 2 OF 6, one plate, CLEAR")
+ok(parts.pre .. parts.n .. parts.mid .. parts.total .. parts.post == "Showing 2 of 6" and #plates == 1 and more == "" and clears, "fl: Showing 2 of 6, one plate, CLEAR")
 parts, plates, more, clears = FL._parts(6, 6, {})
-ok(parts.n == "6" and parts.total == "6" and #plates == 0 and not clears, "fl none: SHOWING 6 OF 6, no plates, no CLEAR")
+ok(parts.n == "6" and parts.total == "6" and #plates == 0 and not clears, "fl none: Showing 6 of 6, no plates, no CLEAR")
 parts, plates, more = FL._parts(1, 9, nine)
 ok(#plates == 8 and more == "+1", "fl: 9 filters are 8 plates and +1")
 ok(FL._validFilters({ CYR:rep(64) }, "p")[1] == CYR:rep(64), "fl: 64 Cyrillic characters accepted")

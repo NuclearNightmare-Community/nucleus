@@ -1,8 +1,9 @@
 -- Story 21 (Mod Manager story 2): core's user-facing strings, per language, and the one rule that picks a string from
 -- a per-language table: the game's current language tag (KismetInternationalizationLibrary:GetCurrentLanguage, e.g.
 -- "zh-Hans"), then its prefix before "-" ("zh"), then English. The game registers no string tables a mod could add to
--- (docs/mod-manager-research.md 9.2), so labels are Lua tables. Every string core shows next to the game's own labels
--- is upper case, like theirs (their Transform Policy is none).
+-- (docs/mod-manager-research.md 9.2), so labels are Lua tables. Core's strings follow the capitalization rule (UI design
+-- system story 18, docs/ui-style.md in the workspace): buttons and key hints are upper case like the game's own menus (their
+-- Transform Policy is none); window titles are Title Case; descriptions, banners and notices are sentence case.
 --
 -- A dependent's label table (menu.entry's label) is validated here: en required (the fallback), at most 16
 -- languages, keys of letters and "-" (at most 16 characters), each string 1 to 64 bytes; en must be upper case.
@@ -17,12 +18,12 @@ S.MAX_BYTES = 64
 -- Core's own strings: language -> key -> string. Add a language as one table; English is required for every key.
 S.CORE = {
     en = { close = "CLOSE", back = "BACK", -- core story 27: BACK replaces CLOSE on windows; close stays
-        -- core story 59: a tab bar's reset confirm ({label}: the selected tab's label, upper case; {n}: the count)
-        resetTab = "RESET TAB", cancel = "CANCEL", resetTabTitle = "RESET EVERY {label} SETTING TO DEFAULT?",
-        resetTabBody1 = "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.",
-        resetTabBodyN = "{n} CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.",
+        -- core story 59: a tab bar's reset confirm ({label}: the selected tab's label as the tab shows it, upper case; {n}: the count)
+        resetTab = "RESET TAB", cancel = "CANCEL", resetTabTitle = "Reset Every {label} Setting to Default?",
+        resetTabBody1 = "1 custom value in this tab goes back to default.",
+        resetTabBodyN = "{n} custom values in this tab go back to default.",
         -- UI design system story 9: the confirm dialog's key hint and default labels, the filter line ({n}: shown, {total})
-        choose = "CHOOSE", confirm = "CONFIRM", showing = "SHOWING {n} OF {total}", clear = "CLEAR" },
+        choose = "CHOOSE", confirm = "CONFIRM", showing = "Showing {n} of {total}", clear = "CLEAR" },
 }
 
 local KIL = "/Script/Engine.Default__KismetInternationalizationLibrary"
