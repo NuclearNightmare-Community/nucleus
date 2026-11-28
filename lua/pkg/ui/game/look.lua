@@ -150,12 +150,8 @@ local function findNamed(root, want)
     return found
 end
 GL._findNamed = findNamed
-local function rootOf(obj)
-    local ok, root = pcall(function() return obj.WidgetTree.RootWidget end)
-    return ok and C.valid(root) and root or nil
-end
 -- UI design system story 11 (CAP-9): every widget whose class is short under root, depth-first in display order; a
--- matching widget is not entered; a user widget is, through its own tree. Bounded like findNamed. Second result: the tree's signature, the
+-- matching widget and a user widget are not entered. Bounded like findNamed. Second result: the tree's signature, the
 -- widgets seen plus every panel's child count, which changes whenever a panel gains or loses a child.
 local function findByClass(root, short)
     local out, sig = {}, 0
@@ -174,18 +170,16 @@ local function findByClass(root, short)
                 local c = childAt(w, i)
                 if c then ws[#ws + 1], ds[#ds + 1] = c, d + 1 end
             end
-            -- a user widget (V8.3's NN_PartyActions, a native host holding CREATE LOBBY, INVITE FRIENDS and CLOSE LOBBY) is
-            -- entered through its own tree
-            if n == 0 then
-                local inner = rootOf(w)
-                if inner then ws[#ws + 1], ds[#ds + 1] = inner, d + 1 end
-            end
         end
     end
     return out, sig + seen
 end
 GL._findByClass = findByClass
 
+local function rootOf(obj)
+    local ok, root = pcall(function() return obj.WidgetTree.RootWidget end)
+    return ok and C.valid(root) and root or nil
+end
 
 -- Every name the host table's look uses on the screen (the top level: no picker parts).
 local function screenNames(look)
