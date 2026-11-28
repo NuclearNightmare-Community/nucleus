@@ -1647,11 +1647,13 @@ function F.nav(rec, dir, act, key)
     end
     if dir == F.DIR.left or dir == F.DIR.right then
         local delta = dir == F.DIR.left and -1 or 1
-        if el.kind == "choice" or el.kind == "slider" then
+        -- UI design system story 15: a choice drawn as a drop-down (kind dropdown, fromChoice) steps like a choice
+        local ddChoice = el.kind == "dropdown" and el.fromChoice == true
+        if el.kind == "choice" or el.kind == "slider" or ddChoice then
             local w = widgetOf(el)
             if w then
                 S.steps = S.steps + 1
-                if el.kind == "choice" then CH._stepEl(el, w, delta) else SL._nudge(el, w, delta) end
+                if el.kind == "choice" or ddChoice then CH._stepEl(el, w, delta) else SL._nudge(el, w, delta) end
             end
             return true
         end

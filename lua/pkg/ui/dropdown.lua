@@ -720,4 +720,60 @@ function DD.stats()
     return out
 end
 DD._S, DD._open, DD._bind, DD._optEl = S, DD._open, bind, optEl
+
+-- ---------------------------------------------------------------- UI design system story 15: a choice drawn as a drop-down
+-- choice.lua swaps a choice's element to kind "dropdown" (el.fromChoice = true; el.sopts keeps the choice's canonical
+-- strings) in a nucleus window. The element keeps the choice's handle, and these internal entry points (never public,
+-- so no bad-input cases) run on a validated element: the options as { text } tables, a redraw after a create with the
+-- same id, a set, a setEnabled, and a pad / key step.
+function DD._optionsOf(sopts)
+    local out = {}
+    for i, t in ipairs(sopts) do out[i] = { text = t } end
+    return out
+end
+-- A same-id create or a setOptions of a fromChoice element: its list closes, it is drawn again, the list's elements exist.
+function DD._refit(el)
+    if el.open then DD._closeList("api") end
+    el.lookKey = nil
+    refresh(el)
+    ensureList(#el.options)
+end
+DD._ensureList = ensureList
+function DD._applyIndex(el)
+    refresh(el)
+    local rec, open = openOf()
+    if open == el then bind(el, rec, C.els[DD.LIST_ID .. ":list"]) end
+end
+function DD._applyEnabled(el)
+    if not el.enabled and el.open then DD._closeList("api") end
+    refresh(el)
+end
+-- One step of a focused drop-down made from a choice (Left / Right on the pad or keys): the choice's rules (enabled and
+-- visible, a 250 ms debounce per direction, no wrap), then onChange(handle, index, option) once. w: its live widget.
+function DD._stepEl(el, w, delta)
+    if not (el.kind == "dropdown" and el.fromChoice) or el.removed then return end
+    if not el.enabled or not chainVisible(el) then S.dropped = S.dropped + 1 return end
+    local now = C.micros()
+    el.lastStep = el.lastStep or {}
+    local last = el.lastStep[delta]
+    if last and now - last < DEBOUNCE_US then S.debounced = S.debounced + 1 return end
+    local new = el.index + delta
+    if new < 1 or new > #el.options then S.dropped = S.dropped + 1 return end
+    el.lastStep[delta] = now
+    el.index = new
+    S.changes = S.changes + 1
+    C.inDispatch = C.inDispatch + 1
+    local okA, errA = pcall(DD._applyIndex, el)
+    C.inDispatch = C.inDispatch - 1
+    if not okA then C.warnOnce("dropdown step:" .. el.id, "drop-down '%s': showing its option failed: %s", el.id, firstLine(errA)) end
+    if C.debugOn() then C.log.debug("ui dropdown '%s' -> %d (pad)", el.id, new) end
+    local ok, err = C.callDependent(el.onChange, el.handle, new, el.options[new].text)
+    if not ok then
+        S.throws = S.throws + 1
+        if not el.warnedChange then
+            el.warnedChange = true
+            C.log.warn("choice '%s' onChange: %s", el.id, firstLine(err))
+        end
+    end
+end
 return DD

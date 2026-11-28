@@ -99,6 +99,23 @@ ok(y == 600 - 2 - 200 and flipped, "dd: above it when it would leave the screen"
 x, y, flipped = DD._listPlace({ l = 40, t = 600, r = 300, b = 634 }, 200, nil, 2, 32)
 ok(y == 636 and not flipped, "dd: an unknown viewport: under it")
 
+-- ---------------------------------------------------------------- story 15: a choice drawn as a drop-down (pure parts)
+-- No new public entry point (choice.create / get / set keep their own bad-input cases); the live swap is focus_test.lua's.
+local opts15 = DD._optionsOf({ "A", "B" })
+ok(#opts15 == 2 and opts15[1].text == "A" and opts15[2].text == "B" and opts15[1].count == nil, "story 15: a choice's strings as the drop-down's options")
+do
+    local h15 = setmetatable({}, { __metatable = "element handle" })
+    local el15 = { kind = "dropdown", fromChoice = true, id = "k15", handle = h15 }
+    C.handleOf[h15] = el15
+    ok(C.element(h15, "choice.get", "choice") == el15, "story 15: a drop-down made from a choice is a choice to choice.*")
+    raises(function() C.element(h15, "dropdown.get", "dropdown") end, "not a drop-down handle ('k15' is a choice)", "story 15: and never a drop-down to dropdown.*")
+    C.handleOf[h15] = nil
+    local h15b = setmetatable({}, { __metatable = "element handle" })
+    C.handleOf[h15b] = { kind = "dropdown", id = "k15b", handle = h15b }
+    raises(function() C.element(h15b, "choice.get", "choice") end, "not a choice handle ('k15b' is a drop-down)", "story 15: a real drop-down is not a choice")
+    C.handleOf[h15b] = nil
+end
+
 -- ---------------------------------------------------------------- filter line
 local FC = "nucleus.ui.filterline.create: "
 bad(function() FL.create{ id = "f", shown = 7, total = 6 } end, FC .. "shown (7) is greater than total (6)", "fl: shown 7 of 6")

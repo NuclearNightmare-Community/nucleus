@@ -755,8 +755,11 @@ function C.element(h, fn, kind)
         if kind == nil or kind == "text" then C.fail("%s.%s: not an element handle (use the handle that text.create returned)", C.UI, fn) end
         C.fail("%s.%s: not %s handle (use the handle that %s.create returned)", C.UI, fn, ARTICLE[kind], kind)
     end
-    if kind and el.kind ~= kind and not (kind == "panel" and CONTAINER[el.kind]) and not (kind == "choice" and el.kind == "gchoice") then
-        C.fail("%s.%s: not %s handle ('%s' is %s)", C.UI, fn, ARTICLE[kind], el.id, ARTICLE[el.kind])
+    -- UI design system story 15: a choice drawn as a drop-down (fromChoice) is a choice to every public function, and
+    -- never a drop-down to the dropdown functions.
+    local ek = el.fromChoice and "choice" or el.kind
+    if kind and ek ~= kind and not (kind == "panel" and CONTAINER[ek]) and not (kind == "choice" and ek == "gchoice") then
+        C.fail("%s.%s: not %s handle ('%s' is %s)", C.UI, fn, ARTICLE[kind], el.id, ARTICLE[ek])
     end
     return el
 end

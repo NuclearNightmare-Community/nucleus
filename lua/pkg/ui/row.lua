@@ -58,7 +58,8 @@ local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = 
 local DEBOUNCE_US = 250000
 local MS = { resets = 0, clicks = 0, keys = 0, throws = 0, ignored = 0, hooked = false, hookTries = 0, applies = 0 } -- core story 59
 local LIKE_MAX = 64
-local CONTROL_KINDS = { checkbox = true, choice = true, gchoice = true, slider = true, button = true, textbox = true }
+local CONTROL_KINDS = { checkbox = true, choice = true, gchoice = true, slider = true, button = true, textbox = true,
+    dropdown = true } -- UI design system story 15: only a choice drawn as a drop-down (el.fromChoice), see validControl
 
 local function validGap(v)
     if v == nil then return "tight" end
@@ -84,7 +85,7 @@ local function validControl(h, pre)
     if rid then C.fail("%s: control handle '%s' was removed", pre, rid) end
     local el = C.handleOf[h]
     if not el then C.fail("%s: control is not an element handle of this mod (use the handle that checkbox, choice, slider, textbox or button.create returned)", pre) end
-    if not CONTROL_KINDS[el.kind] then
+    if not CONTROL_KINDS[el.kind] or (el.kind == "dropdown" and not el.fromChoice) then
         C.fail("%s: control '%s' is %s, not a checkbox, choice, slider, text box or button", pre, el.id, C.ARTICLE[el.kind] or el.kind)
     end
     return el
