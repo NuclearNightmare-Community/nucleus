@@ -281,5 +281,52 @@ ok(RS._S.styled[C.pathOf(wk)] ~= nil and pk.border.res == nil, "cap: unstyled pa
 RS.stop()
 RS._reset()
 
+-- ---------------------------------------------------------------- review patches (story 13)
+-- an Image with an unset size (0 x 0) is a panel, not a rule
+ok(RS._imageKind(0, 0) == "panel" and RS._imageKind(-1, 4) == "panel" and RS._imageKind(0, 300) == "panel", "imageKind: an unset or negative size is a panel")
+-- under Auto nothing drains the queue, so nothing is queued; a switch to nucleus seeds the live widgets again
+RS._reset() ALL = {} setting("auto") RS.start()
+local wq, pq = window()
+ALL[1] = wq
+for i = 1, 40 do RS._notice("/Engine/Transient.Q_" .. i) end
+RS.tick()
+ok(#RS._S.queue == 0, "auto: nothing is queued", #RS._S.queue)
+setting("nucleus")
+for _ = 1, 15 do RS.tick() end -- four paths a tick
+ok(pq.border.res == nil, "switch to nucleus: the live widget is seeded and styled")
+-- the wiring in look.lua: core's tick, the restore at stopCore
+RS._reset() ALL = {} setting("nucleus")
+local startedOk = GL.startCore({ log = C.log, ref = C.ref, deref = C.deref, free = C.free, micros = function() return 0 end })
+local wc, pc = window()
+RS._notice(C.pathOf(wc)) -- (startCore's host screens replaced notifyCb)
+GL._coreTick()
+ok(startedOk and pc.border.res == nil, "core's tick runs the restyler")
+local nBack = GL.stopCore()
+ok(pc.border.res == pc.panelM and (tonumber(nBack) or 0) > 0, "stopCore: the window back, its properties counted", nBack)
+-- a border whose material is gone stays flat with one WARN; the other recorded properties still come back
+RS._reset() ALL = {} setting("nucleus") RS.start()
+local wg, pg = window()
+notifyCb(wg)
+RS.tick()
+OBJ[C.pathOf(pg.panelM)] = nil
+warns = {}
+setting("auto")
+RS.tick()
+ok(pg.rule.Brush.ResourceObject == pg.stripM and pg.border.res == nil and #warns >= 1, "restore: a missing material warns, the other pieces are back", table.concat(warns, " | "))
+RS.stop()
+-- a window with a UI_Button_Master_C found by class (story 11's rule): a foreign style class is skipped with one WARN
+RS._reset() ALL = {} setting("nucleus") RS.start()
+local wm, pm, rootM = window()
+local master = W("UI_Button_Master_C_1", "UI_Button_Master_C", {}, { Style = { GetFName = function() return { ToString = function() return "Some_Foreign_Style_C" end } end, ok = true }, HasFocusedDescendants = function() return false end })
+rootM.kids[#rootM.kids + 1] = master
+notifyCb(wm)
+local okM = pcall(RS.tick)
+ok(okM and pm.border.res == nil, "a master button of a foreign style: the tick goes on, the rest is styled")
+local fw = 0
+for _, m in ipairs(warns) do if m:find("Some_Foreign_Style_C", 1, true) then fw = fw + 1 end end
+ok(fw == 1, "a master button of a foreign style: one WARN", table.concat(warns, " | "))
+RS.stop()
+RS._reset()
+
 print(string.format("game_restyle_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)
