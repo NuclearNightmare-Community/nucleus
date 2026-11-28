@@ -284,6 +284,7 @@ local NIGHTMARE = {
     stripAlpha = 0.72,       -- 3.3: M_NN_WornStrip at 0.72 on screen buttons and rows
     controlAlpha = 0.52,     -- story 26: the strip behind a slider's number box and a text box (a choice: choice.valueTint)
     checkboxSize = 22,       -- 3.7: Settings' checkboxes
+    checkboxOn = M.checkboxOn, checkboxOff = M.checkboxOff, -- story 16: the game's own ticked / unticked textures
     -- 3.7: Settings' six tints (checked / hovered / pressed; unchecked / hovered / pressed)
     checkboxTints = { on = rgba(0.88, 0.95, 0.93, 1), onHover = rgba(1, 1, 0.97, 1), onPressed = rgba(0.70, 0.78, 0.77, 1),
         off = rgba(0.55, 0.62, 0.62, 0.8), offHover = rgba(0.88, 0.95, 0.93, 1), offPressed = rgba(0.70, 0.78, 0.77, 1) },
@@ -421,6 +422,7 @@ local NUCLEUS = {
     pressed = { material = "none", color = "accent" },
     stripAlpha = 0, controlAlpha = 0,
     checkboxSize = 28,
+    checkboxOn = { icon = "checkbox-on" }, checkboxOff = { icon = "checkbox-off" }, -- story 16: core's flat icons, tinted by checkboxTints
     -- on and onHover: "accent" (an on state; build() puts the accent in, so a swap recolours them)
     checkboxTints = { on = "accent", onHover = "accent", onPressed = rgba(1, 1, 1, 1),
         off = alpha(N_DIM, 1), offHover = rgba(1, 1, 1, 1), offPressed = rgba(1, 1, 1, 1) },
@@ -573,6 +575,7 @@ local function build(d)
     t.imageNoTint = alpha(M.WHITE, 0) -- an image without a texture draws nothing
     t.imageSize, t.iconSize, t.iconGap = 32, 24, 8
     t.checkboxSize = d.checkboxSize
+    t.checkboxOn, t.checkboxOff = d.checkboxOn, d.checkboxOff
     t.checkboxTints = {}
     for k, c in pairs(d.checkboxTints) do t.checkboxTints[k] = c == "accent" and copy(col.accent) or copy(c) end
     -- the game look's (non-flat) and the flat look's control colours

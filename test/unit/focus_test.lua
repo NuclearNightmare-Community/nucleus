@@ -4303,6 +4303,14 @@ do
     local W3 = build("TH3", "nightmare")
     ok(C.windows["TH3"].forcedTheme == "nucleus" and C.els["TH3b"].frameOn == true and C.els["TH3r"].selBg == "solid",
         "theme setting nucleus: a window asking for nightmare opens as nucleus")
+    do -- story 16: nucleus draws core's flat icons (dim unticked, accent ticked); a click keeps working
+        local w = T.tagged("TH3c")
+        ok(w.icon and w.icon[1] and w.icon[1].__asset == "T_CheckboxOff" and T.near(w.content[1], NU.checkboxTints.off.r),
+            "story 16 nucleus checkbox: core's flat unticked icon, the dim tint", w.icon and w.icon[1] and w.icon[1].__asset)
+        T.fire(T.CLICK, w)
+        ok(C.els["TH3c"].checked == true and w.icon[1].__asset == "T_CheckboxOn" and T.near(w.content[3], NU.checkboxTints.on.b),
+            "story 16 nucleus checkbox click: core's flat ticked icon in the accent")
+    end
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nightmare" end return shared(self, k) end
     tick()
     -- story 11 (CAP-8, 2026-11-28): the setting is re-read while the window is open; the window and its elements follow
@@ -4310,12 +4318,22 @@ do
     ok(C.windows["TH3"].forcedTheme == "nightmare" and X._themeOf(C.els["TH3b"]).name == "nightmare" and SC.stats().rethemed == rethemed,
         "story 11 theme setting changed while open: the window and its elements follow (nightmare), once", C.windows["TH3"].forcedTheme)
     ok(C.els["TH3b"].frameOn == nil and C.els["TH3r"].selBg ~= "solid", "story 11 theme setting changed while open: its button and row are drawn again in nightmare")
+    do
+        local w = T.tagged("TH3c")
+        ok(T.iconPath(w) == T.TICKED and T.near(w.content[1], theme.themes.nightmare.checkboxTints.on.r) and C.els["TH3c"].checked == true,
+            "story 16 checkbox, theme changed live to nightmare: the game's ticked texture and tints, still ticked", T.iconPath(w))
+    end
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "auto" end return shared(self, k) end
     tick()
     ok(C.windows["TH3"].forcedTheme == nil and X._themeOf(C.els["TH3b"]).name == "nightmare", "story 11 theme setting back to Auto: the window's own theme (nightmare)")
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end
     tick()
     ok(C.windows["TH3"].forcedTheme == "nucleus" and X._themeOf(C.els["TH3b"]).name == "nucleus", "story 11 theme setting to nucleus again: the window follows")
+    do
+        local w = T.tagged("TH3c")
+        ok(w.icon[1].__asset == "T_CheckboxOn" and T.near(w.content[1], NU.checkboxTints.on.r) and C.els["TH3c"].checked == true,
+            "story 16 checkbox, theme changed live back to nucleus: core's ticked icon again, state kept", w.icon[1].__asset)
+    end
     SC.close(W3)
     ModRef.GetSharedVariable = shared
     ok(NMt.focusChipSolid.a == 0, "theme: nightmare put back")
