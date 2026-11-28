@@ -1237,6 +1237,12 @@ do
         "story 11 by class: the scan sees the new branch; its button styled, a foreign style class skipped", tostring(styleOf(lobby)) .. " / " .. tostring(styleOf(alien)))
     GL.scanEvery = 1
 
+    do -- a button inside a user widget's own tree (V8.3's NN_PartyActions native host) is found too
+        local pb = GBTN("UI_Button_Master_C_2147482020", "Secondary")
+        local host = W("NN_PartyActions", "NativeWidgetHost", {}, { WidgetTree = { RootWidget = W("VerticalBox_P", "VerticalBox", { pb }) } })
+        local got = GL._findByClass(W("Root_P", "VerticalBox", { host }), "UI_Button_Master_C")
+        ok(#got == 1 and got[1] == pb, "story 11 findByClass: a button in a user widget's own tree is found")
+    end
     -- story 11 bad input: the setting listener takes only a function; a listener that raises is caught, the rest still run;
     -- the class walk gives nothing for a missing root and never raises
     ok(not pcall(C.onThemeSetting, "x") and not pcall(C.onThemeSetting, nil) and not pcall(C.onThemeSetting, 5), "story 11 onThemeSetting: a non-function is refused")
