@@ -63,6 +63,7 @@ local BASE = (...):gsub("%.ui%.game%.look$", "")
 local C = require(BASE .. ".ui.common")
 local A = require(BASE .. ".ui.assets")
 local TH = require(BASE .. ".ui.theme")
+local RS = require(BASE .. ".ui.game.restyle") -- story 13: the general restyler (ticked from _coreTick; it takes this file's helpers by RS.bind)
 
 local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
@@ -881,6 +882,12 @@ local function restoreOp(r, host, op)
                 C.count(); w:SetBrushResourceObject(mat)
                 C.count(); w:SetColorAndOpacity(lin(op.color))
             end
+        elseif op.kind == "border" then
+            -- story 13: a Border's own material by its path, then its brush colour
+            local mat = op.res and C.found(op.res) or nil
+            if not mat then error("its material could not be found; it stays flat", 0) end
+            C.count(); w:SetBrushFromMaterial(mat)
+            C.count(); w:SetBrushColor(lin(op.color))
         elseif op.kind == "stretch" then
             C.count(); w:SetStretchDirection(op.value)
         elseif op.kind == "button" then
@@ -1293,6 +1300,8 @@ function GL.startCore(env)
     if CORE.started then return true end
     if not C.bound then C.bind{ mod = C.NAME, log = env.log, ref = env.ref, deref = env.deref, free = env.free, micros = env.micros } end
     CORE.started = true
+    local okS, errS = pcall(RS.start) -- story 13: the general restyler notices every user widget the game creates
+    if not okS then C.warnOnce("game restyle start", "game restyle: starting failed: %s", firstLine(errS)) end
     for host, spec in pairs(C.LOOK_SCREENS) do
         if spec.look then
             local st = { paths = {}, refs = {}, path = nil, forced = nil }
@@ -1380,6 +1389,9 @@ function GL._coreTick()
             end
         end
     end
+    -- story 13: every other game window, by widget type and properties (never raises)
+    local okR, errR = pcall(RS.tick)
+    if not okR then C.warnOnce("game restyle tick", "game restyle: the tick failed: %s", firstLine(errR)) end
 end
 
 -- Core's OnUnload (main.lua): the loop stops, every open screen core styled goes back to the game's look (each restore
@@ -1389,6 +1401,8 @@ function GL.stopCore()
     CORE.stopped = true
     if CORE.loop ~= nil then pcall(CancelDelayedAction, CORE.loop) CORE.loop = nil end
     local n = 0
+    local okS, k = pcall(RS.stop) -- story 13: every restyled window back
+    if okS then n = n + (tonumber(k) or 0) else C.warnOnce("game restyle stop", "game restyle: restoring at unload failed: %s", firstLine(k)) end
     for host, st in pairs(CORE.screens) do
         local r = R[host]
         if r then
@@ -1411,5 +1425,10 @@ function GL.stats()
     return out
 end
 GL._R = R
+-- Story 13: the helpers the general restyler (restyle.lua) reuses, so the rule is written once.
+GL._x = { find = find, pathKey = pathKey, nameOf = nameOf, classNameOf = classNameOf, childCountOf = childCountOf, childAt = childAt,
+    rootOf = rootOf, try = try, readFont = readFont, readTextColor = readTextColor, flatImage = flatImage, restoreOp = restoreOp,
+    cdoOf = cdoOf, lin = lin, slate = slate, newRecord = GL._newRecord, record = GL._record }
+RS.bind(GL._x)
 function GL._reset() for k in pairs(R) do R[k] = nil end for k in pairs(OWN) do OWN[k] = nil end for k in pairs(AUD) do AUD[k] = nil end end
 return GL
