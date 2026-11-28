@@ -105,11 +105,17 @@ ok(near(theme.marker.color.r, 0xe8) and near(theme.marker.color.g, 0xb8) and nea
 ok(theme.notice.height == 40 and theme.notice.minWidth == 320 and theme.notice.icon == 24 and theme.marker.column == 16 and theme.marker.dot == 8,
     "theme: notice 40 high, at least 320 wide, a 24-unit icon; the marker column 16, the dot 8")
 
--- ---------------------------------------------------------------- the confirm's strings (core strings, upper case)
-for _, k in ipairs({ "resetTab", "cancel", "resetTabTitle", "resetTabBody1", "resetTabBodyN" }) do
+-- ---------------------------------------------------------------- the confirm's strings (core strings, the capitalization rule)
+-- UI design system story 18: buttons and key hints are upper case, a window title is Title Case, a body is sentence case.
+for _, k in ipairs({ "resetTab", "cancel", "close", "back", "choose", "confirm", "clear" }) do
     local v = S.CORE.en[k]
-    local bare = type(v) == "string" and v:gsub("{%a+}", "") or nil -- the {label} / {n} places aside
-    ok(bare ~= nil and bare == bare:upper(), "strings: " .. k .. " is an upper-case core string", v)
+    ok(type(v) == "string" and v == v:upper(), "strings: " .. k .. " (a button or hint) is an upper-case core string", v)
+end
+local function bare(k) return (S.CORE.en[k]:gsub("{%a+}", "")) end -- the {label} / {n} places aside
+ok(bare("resetTabTitle") == "Reset Every  Setting to Default?", "strings: resetTabTitle (a window title) is Title Case", S.CORE.en.resetTabTitle)
+for _, k in ipairs({ "resetTabBody1", "resetTabBodyN", "showing" }) do
+    local v = bare(k)
+    ok(v ~= v:upper() and not v:find("%u%u%u"), "strings: " .. k .. " (a body or notice) is sentence case, not upper case", S.CORE.en[k])
 end
 
 print(string.format("notice_test: %d passed, %d failed", pass, failN))

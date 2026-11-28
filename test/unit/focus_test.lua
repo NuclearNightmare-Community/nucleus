@@ -4143,7 +4143,7 @@ do
     ok(C.themeOfWindow(C.windows["#reset"]).name == "nightmare",
         "UI design system story 1: a bar in a window with no theme opens its confirm in nightmare (story 9: exactly that theme)")
     local cw2 = T.screenOf("#reset")
-    ok(C.els["#reset:title"].text == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and C.els["#reset:body"].text == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.",
+    ok(C.els["#reset:title"].text == "Reset Every ENEMIES Setting to Default?" and C.els["#reset:body"].text == "2 custom values in this tab go back to default.",
         "59 TABRESET the confirm's title and body", C.els["#reset:title"].text .. " / " .. C.els["#reset:body"].text)
     ok(C.els["#reset:ok"].label == "RESET TAB" and C.els["#reset:cancel"].label == "CANCEL" and T.agree("#reset:ok"), "59 tab reset: RESET TAB (focused) and CANCEL")
     ok(C.els["#close:#reset"] == nil and C.windows["#reset"].dismiss == "outside" and C.windows["#reset"].close == true, "59 tab reset: no BACK button; dismiss outside")
@@ -4164,7 +4164,7 @@ do
     ok(c1 and c2 and c3, "59 TABCANCEL none none none (CANCEL, B, a click outside)", tostring(c1) .. tostring(c2) .. tostring(c3))
     -- one count: 1 CUSTOM VALUE ...
     RS.setMarker(rows[1], false)
-    ok(TABS.reset(bar) == true and C.els["#reset:body"].text == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "59 tab reset: reset() opens it; one value", C.els["#reset:body"].text)
+    ok(TABS.reset(bar) == true and C.els["#reset:body"].text == "1 custom value in this tab goes back to default.", "59 tab reset: reset() opens it; one value", C.els["#reset:body"].text)
     SC.close(C.windows["#reset"].handle)
     -- a confirm whose widget is gone (still open): the next one's spec survives the old record's onCancel
     RS.setMarker(rows[1], true)
@@ -4234,12 +4234,12 @@ do
         "59 tab reset: a throwing onReset, confirmed twice: one WARN, two throws", (TABS.stats().resetThrows - throws0) .. " throws")
     -- opened again while open: one #reset window, the new count, one onReset
     thrown, runs = false, 0
-    ok(TABS.reset(tbar) == true and C.els["#reset:body"].text == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.", "59 tab reset: the confirm with 2")
+    ok(TABS.reset(tbar) == true and C.els["#reset:body"].text == "2 custom values in this tab go back to default.", "59 tab reset: the confirm with 2")
     RS.setMarker(trows[2], false)
     ok(TABS.reset(tbar) == true, "59 tab reset: reset() again while the confirm is open")
     local nOpen = 0
     for _, id in ipairs(SC._order()) do if id == "#reset" then nOpen = nOpen + 1 end end
-    ok(nOpen == 1 and C.windows["#reset"].open and C.els["#reset:body"].text == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.",
+    ok(nOpen == 1 and C.windows["#reset"].open and C.els["#reset:body"].text == "1 custom value in this tab goes back to default.",
         "59 tab reset: reopened while open: one confirm, the new count", C.els["#reset:body"].text)
     T.fire("Nucleus_OnClicked", T.tagged("#reset:ok"))
     ok(runs == 1 and not C.windows["#reset"].open, "59 tab reset: RESET TAB then runs onReset once", runs)
@@ -4248,9 +4248,9 @@ do
     SC.close(WT9)
     -- pure: the texts
     local t1, b1 = SC._confirmTexts("Enemies", 2)
-    ok(t1 == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and b1 == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT.", "59 texts: the label upper case; n values")
+    ok(t1 == "Reset Every ENEMIES Setting to Default?" and b1 == "2 custom values in this tab go back to default.", "59 texts: the tab label as shown (upper case); n values")
     local t2 = SC._confirmTexts("100% %d", 1)
-    ok(t2 == "RESET EVERY 100% %D SETTING TO DEFAULT?", "59 texts: a label with % is shown as it is", t2)
+    ok(t2 == "Reset Every 100% %D Setting to Default?", "59 texts: a label with % is shown as it is", t2)
     ok(FO.stats().faults == faults59, "59: no fault in the focus path", FO.stats().faults - faults59)
     FO._noChip = true
 end
@@ -4580,11 +4580,14 @@ do
     local n0 = C.stats.uobjectCalls
     X.setStyle(h, { background = "dim", padding = "normal" })
     ok(C.stats.uobjectCalls == n0, "review 2: the same setStyle again in a nucleus window makes no UObject call (no restyle)")
-    -- X._cased: the title role draws upper case, body its own case
-    X.setStyle(h, { font = "title" })
+    -- X._cased: the eyebrow role draws upper case, body its own case (story 18: nucleus's title and caption roles draw as written)
+    X.setStyle(h, { font = "eyebrow" })
     tick()
     local w = T.tagged("rl2t")
-    ok(w and w.text == "HELLO THERE", "review 2: style.font title shows the text upper case", tostring(w and w.text))
+    ok(w and w.text == "HELLO THERE", "review 2: style.font eyebrow shows the text upper case", tostring(w and w.text))
+    X.setStyle(h, { font = "title" })
+    tick()
+    ok(w.text == "hello There", "story 18: style.font title in a nucleus window shows the text as written", tostring(w.text))
     X.setStyle(h, { font = "body" })
     tick()
     ok(w.text == "hello There", "review 2: back to body, the text in its own case", tostring(w.text))
@@ -4861,8 +4864,8 @@ do
     local rec = C.windows["TV"]
     ok(sw.panelMode == true and rec.panelOn == true, "story 3 panel: SetPanelMode(true) on a window opened with a title")
     local tb = sw.titleBlock or {}
-    ok(tb[1] == "NUCLEUS" and tb[2] == "MODS" and tb[4] == NU.type.eyebrow.size and tb[10] == NU.type.windowTitle.size
-        and tb[15] == 72 and tb[16] == 42 and tb[17] == NU.panel.eyebrowGap, "story 3 panel: the title block in the eyebrow and windowTitle roles at 72,42 (upper case)",
+    ok(tb[1] == "NUCLEUS" and tb[2] == "Mods" and tb[4] == NU.type.eyebrow.size and tb[10] == NU.type.windowTitle.size
+        and tb[15] == 72 and tb[16] == 42 and tb[17] == NU.panel.eyebrowGap, "story 3 panel: the title block in the eyebrow and windowTitle roles at 72,42 (eyebrow upper case, title as written)",
         table.concat({ tostring(tb[1]), tostring(tb[2]), tostring(tb[15]), tostring(tb[16]) }, ","))
     ok(sw.Title.font and sw.Title.font.LetterSpacing == NU.type.windowTitle.tracking, "story 3 panel: the title's tracking through its own SetFont")
     ok(sw.tabBar and sw.tabBar[1] == 78 and T.near(sw.tabBar[2], NU.color.divider.r) and sw.tabBar[6] == 1, "story 3 panel: the top bar 78 high, its rule 1 unit in color.divider")
@@ -5524,9 +5527,9 @@ do
         onClear = function(h) clears = clears + 1; ok(h ~= nil, "story 9 filter line: onClear gets its handle") end }
     tick()
     local fw = T.tagged("f9")
-    ok(fw and fw.Pre.text .. fw.Shown.text .. fw.Mid.text .. fw.Total.text == "SHOWING 2 OF 6" and fw.Plate0.vis == C.VIS.HitTestInvisible and fw.Plate1.vis == 1
+    ok(fw and fw.Pre.text .. fw.Shown.text .. fw.Mid.text .. fw.Total.text == "Showing 2 of 6" and fw.Plate0.vis == C.VIS.HitTestInvisible and fw.Plate1.vis == 1
         and fw.PlateText0.text == "CATEGORY: UI" and fw.Action.vis == C.VIS.SelfHitTestInvisible and C.els["#clear:f9"].visible == true,
-        "story 9 FILTERLINE: SHOWING 2 OF 6, one plate, CLEAR")
+        "story 9 FILTERLINE: Showing 2 of 6, one plate, CLEAR")
     local cb = T.tagged("#clear:f9")
     ok(cb and cb.label == "CLEAR" and cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: CLEAR with the R glyph (keyboard)")
     FO._setDeviceOverride("gamepad")

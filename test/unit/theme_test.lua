@@ -103,14 +103,14 @@ do
         local x = T[r]
         return x.font == font and x.size == size and hexIs(x.color, hex) and x.case == (case or "none")
     end
-    ok(roleIs("windowTitle", "ExtraBold", 40, "#eaeeed", "upper") and T.windowTitle.tracking > 0, "nucleus windowTitle: ExtraBold 40 #eaeeed, upper, tracked")
+    ok(roleIs("windowTitle", "ExtraBold", 40, "#eaeeed", "none") and T.windowTitle.tracking > 0, "nucleus windowTitle: ExtraBold 40 #eaeeed, as written (Title Case, story 18), tracked")
     ok(roleIs("eyebrow", "Regular", 15, "#b9c6d6", "upper"), "nucleus eyebrow: Regular 15 #b9c6d6, upper")
     ok(roleIs("tab", "SemiBold", 22, "#9aa3ab") and hexIs(T.tab.hot, "#eaeeed") and hexIs(T.tab.selected, "#ffffff"), "nucleus tab: SemiBold 22, idle / hot / selected")
     ok(roleIs("rowTitle", "SemiBold", 22, "#eaeeed"), "nucleus rowTitle: SemiBold 22 #eaeeed")
     ok(roleIs("value", "Medium", 22, "#ffffff"), "nucleus value: Medium 22 #ffffff")
     ok(roleIs("body", "Regular", 18, "#cfd6dc"), "nucleus body: Regular 18 #cfd6dc")
     ok(roleIs("meta", "Regular", 16, "#9aa3ab"), "nucleus meta: Regular 16 #9aa3ab")
-    ok(roleIs("caption", "Regular", 15, "#9aa3ab", "upper"), "nucleus caption: Regular 15 #9aa3ab, upper")
+    ok(roleIs("caption", "Regular", 15, "#9aa3ab", "none"), "nucleus caption: Regular 15 #9aa3ab, as written (Title Case, story 18)")
     ok(roleIs("button", "SemiBold", 20, "#cfd6dc") and hexIs(T.button.hot, "#ffffff"), "nucleus button: SemiBold 20 #cfd6dc, focused #ffffff (the drawn 20, not the stale 16)")
     ok(roleIs("keyHint", "SemiBold", 16, "#cfd6dc"), "nucleus keyHint: SemiBold 16 #cfd6dc")
     local c = NU.color
