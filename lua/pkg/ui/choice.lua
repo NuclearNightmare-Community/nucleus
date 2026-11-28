@@ -16,6 +16,10 @@
 -- In the game look (the default on menu and screen) the value and the arrows are AlumniSans in the menu's text colours
 -- on the worn strip; in the plain look the engine font on a dark box.
 --
+-- UI design system story 15 (0.47.0): in a Nucleus window under the nucleus theme, with at most 12 options, the element
+-- draws as story 9's drop-down (kind "dropdown", el.fromChoice; el.sopts keeps the option strings) and back as arrows when
+-- the theme or the option count changes (CH._fit). Same handle, get / set / onChange; Left / Right steps it (DD._stepEl).
+--
 -- Core story 33 (0.15.0): widget = "game" is the game's own picker (MultipleSelectBox_C), on game-screen hosts only
 -- (directly, or in a row, panel or list there; with no place it starts on createServer's canvas, for a game-style
 -- row's control = <handle> to move it into the row). Its element is an internal kind (gchoice): a core-tagged
@@ -43,8 +47,12 @@ local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
 local G = require(BASE .. ".ui.game") -- core story 33: the game choice's hook check on the game screens' ticks
 
+-- The drop-down module, loaded on first use (dropdown.lua reaches focus.lua, which requires this file).
+local function DDmod() return require(BASE .. ".ui.dropdown") end
+
 local CH = {}
 local MAX_OPTIONS, MAX_OPTION_BYTES = 64, 64
+local FIT_MAX = 12 -- UI design system story 15: at most this many options draw as a drop-down (its list's visible count)
 local DEBOUNCE_US = 250000
 local CREATE_KEYS = { id = true, options = true, selected = true, onChange = true, place = true, enabled = true, tooltip = true, widget = true }
 local RANGE_KEYS = { id = true, min = true, max = true, step = true, extra = true }
@@ -70,7 +78,7 @@ local function colourKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g
 -- Disabled brush has no texture, as the game's), glyphs are dimmed. el.endMode: what the widget has.
 local function applyArrows(el, w)
     local prevOn = el.enabled and el.index > 1
-    local nextOn = el.enabled and el.index < #el.options
+    local nextOn = el.enabled and el.index < #el.sopts
     local th = X._themeOf(el)
     local on, off = th.text, th.dimmed
     local collapse = th.choice.ends == "collapse" and el.enabled == true and el.arrowsDrawn == "texture"
@@ -86,7 +94,7 @@ local function applyArrows(el, w)
 end
 
 local function applyValue(el, w)
-    local t = el.options[el.index]
+    local t = el.sopts[el.index]
     if t == el.shownText then return end
     C.count(); w:SetValueText(t)
     el.shownText = t
@@ -207,6 +215,7 @@ end
 -- Core story 27: one step of a validated choice (an arrow click, or Left / Right on the focused choice): the same
 -- enabled, visibility, debounce and end-of-range rules, onChange once.
 function CH._stepEl(el, w, delta)
+    if el.kind == "dropdown" then return DDmod()._stepEl(el, w, delta) end -- story 15: a choice drawn as a drop-down
     if not el.enabled or not chainVisible(el) then S.dropped = S.dropped + 1 return end
     -- A repeat within 250 ms on the same arrow is one click; each arrow has its own time, set only by a click that
     -- changed the option (an inert end arrow's click never delays the other arrow).
@@ -215,7 +224,7 @@ function CH._stepEl(el, w, delta)
     local last = el.lastStep[delta]
     if last and now - last < DEBOUNCE_US then S.debounced = S.debounced + 1 return end
     local new = el.index + delta
-    if new < 1 or new > #el.options then S.dropped = S.dropped + 1 return end -- no wrap: the arrow at its end is inert
+    if new < 1 or new > #el.sopts then S.dropped = S.dropped + 1 return end -- no wrap: the arrow at its end is inert
     el.lastStep[delta] = now
     el.index = new
     S.clicks = S.clicks + 1
@@ -224,7 +233,7 @@ function CH._stepEl(el, w, delta)
     C.inDispatch = C.inDispatch - 1
     if not okA then C.warnOnce("choice:" .. el.id, "choice '%s': showing its option failed: %s", el.id, firstLine(errA)) end
     if C.debugOn() then C.log.debug("ui choice '%s' -> %d", el.id, new) end
-    local ok, err = C.callDependent(el.onChange, el.handle, new, el.options[new]) -- core story 37: no load inside the hook
+    local ok, err = C.callDependent(el.onChange, el.handle, new, el.sopts[new]) -- core story 37: no load inside the hook
     if not ok then
         S.throws = S.throws + 1
         if not el.warnedChange then
@@ -265,6 +274,14 @@ H._host{ poll = function() end, reset = function() end, dispatch = function()
     if S.hooked then return nil end
     for _, el in ipairs(C.order) do
         if el.kind == "choice" and not el.removed then ensureHooks() return nil end
+    end
+    return nil
+end }
+-- UI design system story 15: a swap that waited for its class (the UI tick, outside any hook, tries it again)
+H._host{ poll = function() end, reset = function() end, dispatch = function()
+    if X._inHook() then return nil end
+    for _, el in ipairs(C.order) do
+        if el.fitRetry and not el.removed then CH._fit(el) end
     end
     return nil
 end }
@@ -456,6 +473,52 @@ local function watchGame(host)
     end)
 end
 
+-- ---------------------------------------------------------------- UI design system story 15: a choice as a drop-down
+
+-- The kind a (core-widget) choice draws as: "dropdown" when its theme is nucleus, it sits in a Nucleus window (not the
+-- menu, the HUD, the Journal or a game screen) and has at most FIT_MAX options; else "choice". probe: the element, or a
+-- stand-in { place, panel, style } for one not made yet; n: its option count.
+local function wantKind(probe, n)
+    if n > FIT_MAX then return "choice" end
+    local okH, host = pcall(C.hostOf, probe)
+    if not (okH and C.windowOfHost(host)) then return "choice" end
+    return C.themeNameOf(probe) == "nucleus" and "dropdown" or "choice"
+end
+
+-- Puts el's kind right for its theme, host and option count, in place (X._swapKind): returns "swapped", "same", "none"
+-- (not a core-widget choice) or "failed" (one WARN, the element stays as it was; a class that isn't loaded yet is tried
+-- again on the next UI ticks, up to 30). Never raises.
+function CH._fit(el)
+    if el.removed or not (el.kind == "choice" or el.fromChoice) then return "none" end
+    local want = wantKind(el, #el.sopts)
+    if want == el.kind then el.fitRetry = nil return "same" end
+    local dd = DDmod()
+    if el.kind == "dropdown" and el.open then dd._closeList("api") end
+    local was = { options = el.options, fromChoice = el.fromChoice, width = el.width, kind = el.kind }
+    local ok, res, why = pcall(X._swapKind, el, want, function()
+        if want == "dropdown" then
+            el.options, el.fromChoice, el.width = dd._optionsOf(el.sopts), true, nil
+        else
+            el.options, el.fromChoice, el.width = el.sopts, nil, nil
+        end
+    end)
+    if ok and res then
+        el.fitRetry = nil
+        if want == "dropdown" then pcall(dd._ensureList, #el.options) end -- its list's elements before any click
+        return "swapped"
+    end
+    if el.kind ~= want then -- nothing swapped (or it failed half way): the element as it was
+        el.options, el.fromChoice, el.width = was.options, was.fromChoice, was.width
+    end
+    local tries = (el.fitTries or 0) + 1
+    el.fitTries = tries
+    el.fitRetry = ok and tries < 30 or nil
+    C.warnOnce("choice fit:" .. el.id, "choice '%s': drawing it as a %s failed (is %s's pak current?): %s", el.id,
+        want == "dropdown" and "drop-down" or "choice", C.NAME, firstLine(ok and why or res))
+    return "failed"
+end
+X._fitChoice = CH._fit
+
 -- ---------------------------------------------------------------- validation
 
 local function validOptions(v, pre)
@@ -532,20 +595,25 @@ function CH.create(opts, ...)
     X._checkTipHost("choice", place.panelEl and C.hostOf(place.panelEl) or place.host, tooltip ~= nil)
     local kind = game and "gchoice" or "choice"
     local prior = C.els[id]
-    if prior and not prior.removed and (prior.kind == "choice" or prior.kind == "gchoice") and prior.kind ~= kind then
+    if prior and not prior.removed and (prior.kind == "choice" or prior.kind == "gchoice" or prior.fromChoice)
+        and (prior.fromChoice and "choice" or prior.kind) ~= kind then
         C.fail("%s: id '%s' is already a choice with widget '%s'; remove it first to change its widget", pre, id, prior.kind == "gchoice" and "game" or "core")
     end
     local el = X._existing(id, kind, "choice.create")
     if el and game then
-        el.options, el.index, el.onChange, el.enabled = options, index, opts.onChange, enabled
+        el.options, el.sopts, el.index, el.onChange, el.enabled = options, options, index, opts.onChange, enabled
         gRefresh(el)
         P.place(el.handle, intent)
         return el.handle
     end
     if el then
         -- Same id: the new options, selection, callback, enabled state, tooltip and intent; visibility unchanged.
-        el.options, el.index, el.onChange, el.enabled, el.tooltip = options, index, opts.onChange, enabled, tooltip
-        refresh(el)
+        -- Story 15: a choice drawn as a drop-down keeps the drop-down's options, and the new count may swap its kind.
+        el.sopts, el.index, el.onChange, el.enabled, el.tooltip = options, index, opts.onChange, enabled, tooltip
+        el.options = el.kind == "dropdown" and DDmod()._optionsOf(options) or options
+        if CH._fit(el) ~= "swapped" then
+            if el.kind == "dropdown" then DDmod()._refit(el) else refresh(el) end
+        end
         local w = X._liveWidget(el)
         if w then
             local okT, errT = pcall(X._applyTooltip, el, w, false)
@@ -556,8 +624,21 @@ function CH.create(opts, ...)
     end
     if place.panelEl then X._checkJoin(place.panelEl, "choice", "choice.create", nil, tooltip ~= nil) end
     A.ensureLoadMapHook()
-    el = X._new(kind, id, { options = options, index = index, onChange = opts.onChange, enabled = enabled, tooltip = tooltip,
-        style = X.resolveStyle(nil, "choice") }, place)
+    -- Story 15: in a Nucleus window under the nucleus theme, with at most FIT_MAX options, it is made as a drop-down (its
+    -- class loaded; else a choice now and the UI tick tries again)
+    local fields = { options = options, sopts = options, index = index, onChange = opts.onChange, enabled = enabled, tooltip = tooltip,
+        style = X.resolveStyle(nil, "choice") }
+    local makeKind, retry = kind, false
+    if not game and wantKind({ place = place, panel = place.panelEl, style = {} }, #options) == "dropdown" then
+        if X._classOf("dropdown") then
+            makeKind, fields.options, fields.fromChoice = "dropdown", DDmod()._optionsOf(options), true
+        else
+            retry = true
+        end
+    end
+    el = X._new(makeKind, id, fields, place)
+    if makeKind == "dropdown" then pcall(DDmod()._ensureList, #options) end
+    if retry then el.fitRetry = true end
     if game then
         watchGame(C.hostOf(el))
         GS.needCheck = true
@@ -569,17 +650,17 @@ function CH.get(h, ...)
     C.enter("choice.get")
     local el = C.element(h, "choice.get", "choice")
     if select("#", ...) > 0 then C.fail("%s.choice.get: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
-    return el.index, el.options[el.index]
+    return el.index, el.sopts[el.index]
 end
 
 function CH.set(h, index, ...)
     C.enter("choice.set")
     local el = C.element(h, "choice.set", "choice")
     if select("#", ...) > 0 then C.fail("%s.choice.set: expected 2 arguments (handle, index), got %d", C.UI, 2 + select("#", ...)) end
-    validIndex(index, #el.options, C.UI .. ".choice.set", "index")
+    validIndex(index, #el.sopts, C.UI .. ".choice.set", "index")
     if index == el.index then return end -- no UObject call
     el.index = index
-    if el.kind == "gchoice" then gRefresh(el) else refresh(el) end
+    if el.kind == "gchoice" then gRefresh(el) elseif el.kind == "dropdown" then DDmod()._applyIndex(el) else refresh(el) end
 end
 
 function CH.setEnabled(h, enabled)
@@ -588,7 +669,7 @@ function CH.setEnabled(h, enabled)
     if type(enabled) ~= "boolean" then C.fail("%s.choice.setEnabled: enabled must be a boolean, got %s", C.UI, C.describe(enabled)) end
     if enabled == el.enabled then return end
     el.enabled = enabled
-    if el.kind == "gchoice" then gRefresh(el) else refresh(el) end
+    if el.kind == "gchoice" then gRefresh(el) elseif el.kind == "dropdown" then DDmod()._applyEnabled(el) else refresh(el) end
     X._hostChanged(C.hostOf(el)) -- core story 27: a disabled focused element hands keyboard focus on
 end
 
@@ -596,6 +677,7 @@ function CH.setVisible(h, visible)
     C.enter("choice.setVisible")
     local el = C.element(h, "choice.setVisible", "choice")
     if type(visible) ~= "boolean" then C.fail("%s.choice.setVisible: visible must be a boolean, got %s", C.UI, type(visible)) end
+    if el.kind == "dropdown" and not visible and el.open then DDmod()._closeList("api") end -- story 15
     X._setVisible(el, visible)
 end
 

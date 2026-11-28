@@ -5764,5 +5764,122 @@ do
     FO._noChip = true
 end
 
+-- ---------------------------------------------------------------- UI design system story 15: choices as drop-downs
+-- The matrix rows with fake widgets: a choice in a nucleus window draws as a drop-down (get / set / onChange as before),
+-- 13 options and a nightmare window stay arrows, the Theme setting flips the widget both ways (index, enabled, visibility
+-- and the place in a panel kept), a re-create with more options swaps back, Left / Right steps (no wrap, once, debounced),
+-- a choice handle is refused by dropdown.* and a drop-down's id by dropdown.create. No new public entry point (no
+-- bad-input cases: choice.create / get / set keep their checks). The screenshot in the Mod Manager popup is deferred.
+do
+    local DD = require("nucleus.ui.dropdown")
+    local PN = require("nucleus.ui.panel")
+    local shared = ModRef.GetSharedVariable
+    local function setting(v) ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return v end return shared(self, k) end end
+    FO._noChip = false
+    local got = {}
+    local function rec(id) return function(h, i, t) got[#got + 1] = { id = id, h = h, i = i, t = t } end end
+    local function n(id) local c = 0 for _, e in ipairs(got) do if e.id == id then c = c + 1 end end return c end
+    local function kindOf(id) return C.els[id].kind end
+    local function cls(id) local w = T.tagged(id) return w and w.__class end
+    local five = { "ONE", "TWO", "THREE", "FOUR", "FIVE" }
+    local many = {}
+    for i = 1, 13 do many[i] = "M" .. i end
+    local Wn = SC.open{ id = "D9", theme = "nucleus" }
+    local win = T.screenOf("D9")
+    local pan = PN.create{ id = "c15p", place = { screen = Wn, corner = "top-left" }, layout = "vertical" }
+    local ch1 = CH.create{ id = "c15a", options = five, selected = 2, place = { panel = pan }, onChange = rec("a") }
+    local ch2 = CH.create{ id = "c15b", options = five, place = { panel = pan }, onChange = rec("b") }
+    local ch3 = CH.create{ id = "c15c", options = five, place = { panel = pan }, onChange = rec("c") }
+    tick(); tick()
+    ok(kindOf("c15a") == "dropdown" and C.els["c15a"].fromChoice == true and cls("c15a") == "WBP_NucleusDropdown_C",
+        "story 15 create: 5 options in a nucleus window draw as a drop-down")
+    local i, t = CH.get(ch1)
+    ok(i == 2 and t == "TWO" and type(t) == "string" and T.tagged("c15a").Value.text == "TWO", "story 15 get: index and the option string, as a choice returns them")
+    CH.set(ch1, 4)
+    local i2, t2 = CH.get(ch1)
+    ok(i2 == 4 and t2 == "FOUR" and T.tagged("c15a").Value.text == "FOUR" and n("a") == 0, "story 15 set: the drop-down shows it, onChange is not called")
+    ok(tostring(ch1) == "choice 'c15a'", "story 15: the handle is still a choice's", tostring(ch1))
+    -- handles and ids
+    T.bad(function() DD.get(ch1) end, "nucleus.ui.dropdown.get: not a drop-down handle ('c15a' is a choice)", "story 15 dropdown.get on a choice handle: refused")
+    T.bad(function() DD.set(ch1, 1) end, "not a drop-down handle ('c15a' is a choice)", "story 15 dropdown.set on a choice handle: refused")
+    T.bad(function() DD.create{ id = "c15a", options = { "X" }, onChange = function() end, place = { screen = Wn, corner = "top-left" } } end,
+        "id 'c15a' is already a choice of this mod", "story 15 dropdown.create with a choice's id: refused")
+    local dh = DD.create{ id = "c15d", options = { "X" }, onChange = function() end, place = { screen = Wn, corner = "top-left" } }
+    T.bad(function() CH.get(dh) end, "nucleus.ui.choice.get: not a choice handle ('c15d' is a drop-down)", "story 15 choice.get on a real drop-down handle: refused")
+    DD.remove(dh)
+    -- pad / keys: Left / Right on the focused drop-down
+    tick()
+    SC.focus(ch1)
+    ok(T.agree("c15a"), "story 15 pad: the drop-down is the focus", SC.stats().focus)
+    clock = clock + 300000
+    ok(T.key(win, D.right, INV_ACT) and CH.get(ch1) == 5 and n("a") == 1 and got[#got].i == 5 and got[#got].t == "FIVE" and got[#got].h == ch1,
+        "story 15 pad: Right steps one option, onChange(handle, index, option) once")
+    clock = clock + 300000
+    ok(T.key(win, D.right, INV_ACT) and CH.get(ch1) == 5 and n("a") == 1, "story 15 pad: Right at the end is ignored (no wrap, no onChange)")
+    clock = clock + 300000
+    T.key(win, D.left, INV_ACT)
+    ok(CH.get(ch1) == 4 and n("a") == 2 and T.tagged("c15a").Value.text == "FOUR", "story 15 pad: Left steps back")
+    T.key(win, D.left, INV_ACT)
+    ok(CH.get(ch1) == 4 and n("a") == 2, "story 15 pad: a repeat inside 250 ms is one step")
+    -- live: the setting flips both ways; index, enabled, visibility and the place in the panel stay
+    CH.setEnabled(ch2, false)
+    CH.set(ch2, 3)
+    CH.setVisible(ch3, false)
+    local function order() local o = {} for _, e in ipairs(C.els["c15p"].children) do o[#o + 1] = e.id end return table.concat(o, "|") end
+    local function boxOrder()
+        local pw = T.tagged("c15p")
+        local o = {}
+        for _, c in ipairs(pw.VBox.children) do o[#o + 1] = tostring(c.tag) end
+        return table.concat(o, "|")
+    end
+    local before = boxOrder()
+    setting("nightmare")
+    tick()
+    ok(kindOf("c15a") == "choice" and C.els["c15a"].fromChoice == nil and cls("c15a") == "WBP_NucleusChoice_C" and CH.get(ch1) == 4,
+        "story 15 live (nightmare): the arrows again, the index kept")
+    ok(C.els["c15b"].enabled == false and CH.get(ch2) == 3 and C.els["c15c"].visible == false and order() == "c15a|c15b|c15c",
+        "story 15 live (nightmare): enabled, visibility and the order in the panel kept", order())
+    setting("nucleus")
+    tick()
+    ok(kindOf("c15a") == "dropdown" and cls("c15a") == "WBP_NucleusDropdown_C" and CH.get(ch1) == 4 and T.tagged("c15a").Value.text == "FOUR",
+        "story 15 live (nucleus): the drop-down again, the index kept and shown")
+    ok(C.els["c15b"].enabled == false and T.tagged("c15b").Btn.enabled == false and C.els["c15c"].visible == false and order() == "c15a|c15b|c15c",
+        "story 15 live (nucleus): a disabled one stays disabled, a hidden one hidden, the order kept")
+    ok(boxOrder() == before and n("a") == 2 and n("b") == 0, "story 15 live: the panel's widgets in their order, no onChange from a swap", boxOrder() .. " vs " .. before)
+    -- a re-created choice with the same id and more options swaps back
+    local ch1b = CH.create{ id = "c15a", options = many, selected = 13, place = { panel = pan }, onChange = rec("a2") }
+    tick()
+    ok(ch1b == ch1 and kindOf("c15a") == "choice" and cls("c15a") == "WBP_NucleusChoice_C" and CH.get(ch1) == 13 and select(2, CH.get(ch1)) == "M13",
+        "story 15 re-create: 13 options swap back to arrows, same handle")
+    ok(order() == "c15a|c15b|c15c" and boxOrder() == before, "story 15 re-create: its place in the panel kept", order())
+    CH.create{ id = "c15a", options = { "P", "Q" }, selected = 2, place = { panel = pan }, onChange = rec("a3") }
+    tick()
+    ok(kindOf("c15a") == "dropdown" and select(2, CH.get(ch1)) == "Q" and T.tagged("c15a").Value.text == "Q" and order() == "c15a|c15b|c15c",
+        "story 15 re-create: fewer options swap to a drop-down again")
+    -- a choice with 13 options made new in a nucleus window stays arrows; 12 is a drop-down
+    local twelve = {}
+    for k = 1, 12 do twelve[k] = "T" .. k end
+    CH.create{ id = "c15m", options = many, place = { screen = Wn, corner = "top-left" }, onChange = rec("m") }
+    CH.create{ id = "c15t", options = twelve, place = { screen = Wn, corner = "top-left" }, onChange = rec("t") }
+    tick()
+    ok(kindOf("c15m") == "choice" and kindOf("c15t") == "dropdown", "story 15 limit: 13 options stay arrows, 12 draw as a drop-down")
+    -- a nightmare window: arrows, and its arrow still steps
+    local Wm = SC.open{ id = "TH1", theme = "nightmare" }
+    setting("auto")
+    tick()
+    local cn = CH.create{ id = "c15n", options = five, place = { screen = Wm, corner = "top-left" }, onChange = rec("n") }
+    tick()
+    ok(kindOf("c15n") == "choice" and cls("c15n") == "WBP_NucleusChoice_C", "story 15 nightmare window: arrows")
+    T.fire(T.NEXT, T.tagged("c15n"))
+    ok(CH.get(cn) == 2 and n("n") == 1, "story 15 nightmare window: the arrow still steps, onChange once")
+    -- removing a swapped choice: its handle was a choice's
+    CH.remove(ch3)
+    T.bad(function() CH.get(ch3) end, "was removed", "story 15: a removed choice's handle raises as removed")
+    SC.close(Wm)
+    SC.close(Wn)
+    ModRef.GetSharedVariable = shared
+    FO._noChip = true
+end
+
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

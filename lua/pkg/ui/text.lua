@@ -3056,7 +3056,7 @@ function X._new(kind, id, fields, place)
     else
         el.place = place
     end
-    el.handle = newHandle(id, kind)
+    el.handle = newHandle(id, el.fromChoice and "choice" or kind) -- UI design system story 15: a choice drawn as a drop-down
     C.els[id] = el
     C.order[#C.order + 1] = el
     C.handleOf[el.handle] = el
@@ -3072,7 +3072,8 @@ end
 function X._existing(id, kind, fn)
     local el = C.els[id]
     if el and not el.removed then
-        if el.kind ~= kind then C.fail("%s.%s: id '%s' is already %s of this mod", C.UI, fn, id, C.ARTICLE[el.kind]) end
+        local ek = el.fromChoice and "choice" or el.kind -- story 15: a drop-down made from a choice is a choice here
+        if ek ~= kind then C.fail("%s.%s: id '%s' is already %s of this mod", C.UI, fn, id, C.ARTICLE[ek]) end
         return el
     end
     return nil
@@ -3098,6 +3099,34 @@ local function detach(el)
     if w then hostChanged(wasHost) end
 end
 
+-- UI design system story 15: a choice and the drop-down drawn for it are one element whose kind changes in place (its
+-- id, handle, container and place, order among its siblings, visibility, enabled state and value stay). The widget of the
+-- old kind goes, convert() (the caller's field changes) runs, the new kind attaches where the old one sat (a panel's
+-- box is put back in its order). Returns true; or false and the reason, with nothing changed, when the new kind's class
+-- is not loaded (outside a hook and a dependent's callback, where the attach is deferred to the UI tick instead).
+X._SWAP_CACHES = { "lookKey", "arrowKey", "bakedKey", "fiKey", "arrowsDrawn", "soundKey", "endMode", "shownText", "appliedEnabled",
+    "chipOn", "faceOn", "shown", "enabledOn", "faceKey", "chevKey", "appliedTip", "selBg", "matBg", "focused", "open" }
+function X._swapKind(el, kind, convert)
+    if el.removed or el.kind == kind then return true end
+    if not KIND[kind] then return false, "unknown kind " .. tostring(kind) end
+    if not classOf(kind) and not (C.inDispatch > 0 or inHookNow()) then
+        return false, string.format("%s is not loaded", KIND[kind].cls)
+    end
+    if el.panel and el.panel.kind == "list" then C.listChanged(el.panel) end -- core story 38: cancels a drag or a carry
+    local wasHost = C.hostOf(el)
+    local w = liveWidget(el)
+    if w then removeWidget(w) end
+    freeRef(el); dropParts(el)
+    convert()
+    el.kind = kind
+    for _, k in ipairs(X._SWAP_CACHES) do el[k] = nil end
+    el.attached, el.slotKey, el.appliedVis, el.nearAbsent, el.retryAt, el.padKey = false, nil, nil, false, nil, nil
+    X._respace(el)
+    if w then attachNow(el, "kind swap") end
+    hostChanged(wasHost)
+    return true
+end
+
 -- Removes an element for good (a panel with its children: their handles raise "was removed" from then on).
 local function removeEl(el, underRemovedPanel)
     -- Core story 38: a list's child (or the list itself) going cancels a drag or a carry in it.
@@ -3117,7 +3146,7 @@ local function removeEl(el, underRemovedPanel)
     for i, e in ipairs(C.order) do if e == el then table.remove(C.order, i) break end end
     C.handleOf[el.handle] = nil
     C.removedHandle[el.handle] = el.id
-    C.removedKind[el.handle] = C.publicKind(el.kind)
+    C.removedKind[el.handle] = el.fromChoice and "choice" or C.publicKind(el.kind)
     if el.children then
         local kids = el.children
         el.children = {}
@@ -3219,6 +3248,8 @@ end
 -- UI design system story 11 (CAP-8): the element drawn again after its theme changed live (the player's setting): its
 -- theme units, then its kind's own style on the live widget. A widget not attached yet draws the new theme when it is.
 function X._rethemeEl(el)
+    -- UI design system story 15: a choice may now draw as a drop-down, or back; the swap draws the new kind in the new theme
+    if X._fitChoice and (el.kind == "choice" or el.fromChoice) and X._fitChoice(el) == "swapped" then return end
     X._respace(el)
     local w = liveWidget(el)
     local K = KIND[el.kind]
