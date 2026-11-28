@@ -491,7 +491,7 @@ end
 function CH._fit(el)
     if el.removed or not (el.kind == "choice" or el.fromChoice) then return "none" end
     local want = wantKind(el, #el.sopts)
-    if want == el.kind then el.fitRetry = nil return "same" end
+    if want == el.kind then el.fitRetry, el.fitTries = nil, nil return "same" end
     local dd = DDmod()
     if el.kind == "dropdown" and el.open then dd._closeList("api") end
     local was = { options = el.options, fromChoice = el.fromChoice, width = el.width, kind = el.kind }
@@ -503,7 +503,7 @@ function CH._fit(el)
         end
     end)
     if ok and res then
-        el.fitRetry = nil
+        el.fitRetry, el.fitTries = nil, nil
         if want == "dropdown" then pcall(dd._ensureList, #el.options) end -- its list's elements before any click
         return "swapped"
     end

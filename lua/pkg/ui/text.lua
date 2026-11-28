@@ -3117,6 +3117,7 @@ function X._swapKind(el, kind, convert)
     local w = liveWidget(el)
     if w then removeWidget(w) end
     freeRef(el); dropParts(el)
+    el.attached = false -- a throw from here on leaves the element for the poll to attach again
     convert()
     el.kind = kind
     for _, k in ipairs(X._SWAP_CACHES) do el[k] = nil end
