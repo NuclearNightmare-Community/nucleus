@@ -60,7 +60,8 @@ local function keysOf(t, prefix, out, stack)
     for k, v in pairs(t) do
         local p = prefix .. "." .. tostring(k)
         out[p] = type(v)
-        if type(v) == "table" then keysOf(v, p, out, stack) end
+        -- story 16: a checkbox's source is { game = ... } in one theme and { icon = ... } in the other, by design
+        if type(v) == "table" and k ~= "checkboxOn" and k ~= "checkboxOff" then keysOf(v, p, out, stack) end
     end
     stack[t] = nil
     return out
@@ -155,6 +156,11 @@ do
     ok(near(NM.buttonTint.a, 0.72) and near(NM.rowTint.a, 0.72), "nightmare: M_NN_WornStrip at 0.72 on buttons and rows (3.3)")
     ok(NM.checkboxSize == 22 and rgbIs(NM.checkboxTints.on, 0.88, 0.95, 0.93) and rgbIs(NM.checkboxTints.offHover, 0.88, 0.95, 0.93)
         and rgbIs(NM.checkboxTints.off, 0.55, 0.62, 0.62, 0.8), "nightmare checkbox: 22 with the Settings menu's tints (3.7)")
+    -- story 16: the checkbox look is two theme tokens: nightmare the game's textures, nucleus core's flat icons
+    ok(NM.checkboxOn.game and NM.checkboxOff.game and not NM.checkboxOn.icon and TH.checkboxOn == NM.checkboxOn and TH.checkboxOff == NM.checkboxOff,
+        "story 16 nightmare checkbox: the game's ticked / unticked textures (M.checkboxOn / Off stay nightmare's)")
+    ok(NU.checkboxOn.icon == "checkbox-on" and NU.checkboxOff.icon == "checkbox-off" and not NU.checkboxOn.game
+        and TH.icons["checkbox-on"] and TH.icons["checkbox-off"], "story 16 nucleus checkbox: core's flat checkbox-on / checkbox-off icons")
     ok(NM.hover.material == "selection" and near(NM.hover.color.a, 1.0) and near(NM.pressed.color.a, 0.82),
         "nightmare hover / pressed: M_NN_CinematicSelection at 1.0 / 0.82 (3.3)")
     ok(NM.flat == false, "nightmare: the game look (materials)")

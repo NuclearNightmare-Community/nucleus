@@ -5,9 +5,10 @@
 --   setVisible(handle, visible)     remove(handle)                  isShown(handle) -> boolean
 --   setTooltip(handle, <tooltip> | nil)
 --
--- A checkbox is an icon-only WBP_<Core>Button (button.lua): the game's checkbox_ticked / checkbox_unticked textures (the
--- allow-listed game textures, loaded by path at runtime and never shipped; core's checkbox-on / checkbox-off icons when
--- they can't be loaded), size x size canvas units (default: the theme's checkboxSize, 22 nightmare, 28 nucleus), lit on hover like an icon-only button. It keeps its
+-- A checkbox is an icon-only WBP_<Core>Button (button.lua). Its look is two theme tokens (story 16): nightmare draws the
+-- game's checkbox_ticked / checkbox_unticked textures (the allow-listed game textures, loaded by path at runtime and never
+-- shipped; core's checkbox-on / checkbox-off icons when they can't be loaded), nucleus core's own flat icons tinted by the
+-- theme's accent (on) and dim (off); a live theme change draws it again, the state kept, size x size canvas units (default: the theme's checkboxSize, 22 nightmare, 28 nucleus), lit on hover like an icon-only button. It keeps its
 -- size in panels, lists and rows. A real click toggles it and runs onChange(handle, checked) on the game thread inside
 -- pcall, exactly once per click (the button hook's 250 ms repeat rule applies); set never calls back. A throwing
 -- onChange is logged once per checkbox and the checkbox keeps working. enabled = false keeps it visible, dimmed (the
@@ -34,26 +35,39 @@ local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, 
 local S = { toggles = 0, throws = 0 }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
-local function sourceFor(checked) return checked and theme.checkboxOn or theme.checkboxOff end
+-- Story 16: the source comes from the element's theme (nightmare: the game's textures; nucleus: core's flat icons).
+local function sourceFor(checked, th)
+    th = th or theme
+    return checked and th.checkboxOn or th.checkboxOff
+end
 
 -- ---------------------------------------------------------------- the kind (the button widget, icon only)
 
 local function sync(el)
-    el.icon = sourceFor(el.checked)
+    local okT, th = pcall(C.themeOf, el)
+    el.icon = sourceFor(el.checked, okT and th or nil)
     el.label = ""
 end
 
+local applyState
 X.KIND.checkbox = {
     pkg = C.BUTTON_PKG, short = C.BUTTON_SHORT, cls = C.BUTTON_CLASS,
     content = function(el, w, fresh)
         sync(el)
         B._content(el, w, fresh)
     end,
-    style = function(el, w, fresh) B._style(el, w, fresh) end,
+    style = function(el, w, fresh)
+        B._style(el, w, fresh)
+        if not fresh then
+            -- story 16: a live theme change draws the new theme's icon source and tints, the state kept
+            local ok, err = pcall(applyState, el, w)
+            if not ok then C.warnOnce("checkbox:" .. el.id, "checkbox '%s': drawing the theme failed: %s", el.id, firstLine(err)) end
+        end
+    end,
 }
 
 -- The icon for the current state on the live widget (set, and a click).
-local function applyState(el, w)
+function applyState(el, w)
     sync(el)
     B._applyIcon(el, w, false)
     if el.colorKey ~= "focus" then B._applyColors(el, w) -- UI design system story 1: the ticked / unticked tints
@@ -145,9 +159,14 @@ function K.create(opts, ...)
     X._checkTipHost("checkbox", place.panelEl and C.hostOf(place.panelEl) or place.host, tooltip ~= nil)
     -- Both textures are loaded now (outside any hook) and preloaded after every map load, so a click finds them cached.
     A.ensureLoadMapHook()
-    for _, src in ipairs({ theme.checkboxOn, theme.checkboxOff }) do
+    local srcs = {}
+    for _, name in ipairs(theme.names) do
+        local th = theme.themes[name]
+        srcs[#srcs + 1] = th.checkboxOn; srcs[#srcs + 1] = th.checkboxOff
+    end
+    for _, src in ipairs(srcs) do
         local okR, errR = pcall(I._resolve, src)
-        if not okR then C.warnOnce("checkbox textures", "checkbox: loading %s failed: %s; a click shows it on the next tick", src.game, firstLine(errR)) end
+        if not okR then C.warnOnce("checkbox textures", "checkbox: loading %s failed: %s; a click shows it on the next tick", tostring(src.game or src.icon), firstLine(errR)) end
     end
     local el = X._existing(id, "checkbox", "checkbox.create")
     if el then
