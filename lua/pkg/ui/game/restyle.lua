@@ -99,7 +99,7 @@ end
 
 -- "rule" for an Image whose smaller brush side is 6 or less, else "panel" (also for sizes that can't be read).
 function RS._imageKind(w, h)
-    if type(w) ~= "number" or type(h) ~= "number" or w ~= w or h ~= h then return "panel" end
+    if type(w) ~= "number" or type(h) ~= "number" or w ~= w or h ~= h or w <= 0 or h <= 0 then return "panel" end -- unset or layout-sized: a panel
     return math.min(w, h) <= RULE_MAX and "rule" or "panel"
 end
 
@@ -238,6 +238,14 @@ local function applyWalk(rec, found, th, ownerClass)
     return n
 end
 
+-- Story 11's rule inside any window: every UI_Button_Master_C found by class takes core's menu button style (look.lua's
+-- styleMenuButtons on this window's own record; a style class neither the game's nor core's is skipped with one WARN).
+-- Returns the number of buttons styled.
+local function styleMaster(rec, th)
+    X.styleMenuButtons(rec, HOST, th, { buttons = { byClass = true } })
+    return #(rec.mbuttons or {})
+end
+
 -- ---------------------------------------------------------------- the list of noticed paths
 
 local function removePath(p)
@@ -277,7 +285,7 @@ function RS._notice(path)
     if #S.order >= CAP then dropOne() end
     S.known[path] = true
     S.order[#S.order + 1] = path
-    S.queue[#S.queue + 1] = path
+    if S.theme ~= nil then S.queue[#S.queue + 1] = path end -- under Auto or Nightmare nothing drains it; a switch seeds again
     S.noticed = S.noticed + 1
     return true
 end
@@ -305,7 +313,7 @@ local function process(p, th)
     local found, sig = walk(root)
     rec.sig, rec.nextN, rec.classPath = sig, S.n + REWALK_EVERY, classPath
     S.styled[p] = rec -- kept before the first set: a fault part-way still restores what was recorded
-    local n = applyWalk(rec, found, th, classPath)
+    local n = applyWalk(rec, found, th, classPath) + styleMaster(rec, th)
     if n == 0 and #rec.saved == 0 then S.styled[p] = nil return "drop" end
     S.styledN = S.styledN + 1
     return "styled"
@@ -328,6 +336,7 @@ local function rewalk(p, rec, th)
     if sig == rec.sig then return end
     rec.sig = sig
     applyWalk(rec, found, th, rec.classPath)
+    styleMaster(rec, th)
 end
 
 -- Every styled window back to the game's look, the lists emptied (a later seed finds them again); the number of properties.
@@ -355,11 +364,14 @@ function RS.tick()
     local th = name and TH.themes[name] or nil
     if not (th and th.gameScreen.frame) then
         if S.theme ~= nil then restoreAll() S.theme = nil end
+        S.queue = {}
         return
     end
     if S.theme ~= name then
         if S.theme ~= nil then restoreAll() end
         S.theme = name
+        S.queue = {} -- every path noticed so far (under Auto none was queued) is handled again, then the live ones are seeded
+        for _, q in ipairs(S.order) do S.queue[#S.queue + 1] = q end
         seed()
     end
     for _ = 1, PER_TICK do
@@ -374,6 +386,12 @@ function RS.tick()
             elseif r == "drop" then
                 removePath(p)
             end
+        end
+    end
+    for _, rec in pairs(S.styled) do -- the master buttons' focus variant (one read per button)
+        if rec.mbuttons and #rec.mbuttons > 0 then
+            local okM, errM = pcall(X.menuFocusTick, rec, HOST, th)
+            if not okM then C.warnOnce("game restyle focus", "game restyle: the buttons' focus look failed: %s", firstLine(errM)) end
         end
     end
     local due = {}

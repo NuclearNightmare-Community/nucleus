@@ -1428,7 +1428,7 @@ GL._R = R
 -- Story 13: the helpers the general restyler (restyle.lua) reuses, so the rule is written once.
 GL._x = { find = find, pathKey = pathKey, nameOf = nameOf, classNameOf = classNameOf, childCountOf = childCountOf, childAt = childAt,
     rootOf = rootOf, try = try, readFont = readFont, readTextColor = readTextColor, flatImage = flatImage, restoreOp = restoreOp,
-    cdoOf = cdoOf, lin = lin, slate = slate, newRecord = GL._newRecord, record = GL._record }
+    cdoOf = cdoOf, styleMenuButtons = styleMenuButtons, menuFocusTick = menuFocusTick, lin = lin, slate = slate, newRecord = GL._newRecord, record = GL._record }
 RS.bind(GL._x)
 function GL._reset() for k in pairs(R) do R[k] = nil end for k in pairs(OWN) do OWN[k] = nil end for k in pairs(AUD) do AUD[k] = nil end end
 return GL
