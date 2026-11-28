@@ -499,10 +499,18 @@ do
     GT._arrange(rec, s, box, false)
     ok(barW.parent == ov and names(box) == "Overlay_28" and #ov.children == 2, "pin: a second arrange leaves it there", names(box))
     rec.bar.selected = "match"
-    local mgr = X._boxManagers[HOST .. "|" .. BOX]
+    
     local scanned = {}
     for _, c in ipairs(GT._overlayOf(box).children) do scanned[#scanned + 1] = c.name end
     ok(GT._overlayOf(box) == ov and table.concat(scanned, ",") == "ScrollBox_54,Bar", "pin: the Overlay holds the scrollbox then the bar (drawn above)", table.concat(scanned, ","))
+    -- the insert pass's manager: its stash list holds the stash and the pinned Overlay; only the stash after a failed pin
+    local mgr = GT._manager(rec)
+    local list = mgr.stash(s)
+    ok(list and #list == 1 + 1 and list[1] == GT._stashIfAny(rec) and list[2] == ov, "manager stash: { stash, overlay } while the bar is pinned", list and #list)
+    rec.pinFailed = rec.screenPath
+    list = mgr.stash(s)
+    ok(list and #list == 1 and list[1] == GT._stashIfAny(rec), "manager stash: { stash } only after a failed pin")
+    rec.pinFailed = nil
     -- a failed move: the bar goes back into the box, one WARN, the rows still arranged
     local ov2, box2, barW2 = setup(true)
     ov2.failAdd = true
@@ -587,6 +595,12 @@ do
         "up: a new first row takes the rule, the old one back to Escape")
     rec.screenPath = "open2"
     found = 0
+    -- story 14: a pinned bar is not in ws, so the first entry is already the first row
+    local r28p = row("Overlay_28")
+    rec.screenPath = "open3"
+    GT._upRule(rec, { { w = r28p, name = "Overlay_28" } })
+    ok(r28p.rules[2] and r28p.rules[2][1] == "explicit" and r28p.rules[2][2] == btn and rec.upRow == "Overlay_28", "up: no bar entry in ws (pinned), the rule lands on the first row")
+    rec.screenPath = "open2"
     local r28b = row("Overlay_28")
     GT._upRule(rec, { { key = "bar" }, { w = r28b, name = "Overlay_28" } })
     ok(found == 0 and r18.rules[2][1] == "explicit" and rec.upRow == "Overlay_28" and rec.upOpen == "open2",

@@ -5123,7 +5123,7 @@ do
         and n(wt.boxText[5], TS.caret.r) and n(wt.boxText[9], TS.selection.r) and n(wt.boxText[12], TS.selection.a),
         "story 8 nucleus text box, empty: the divider frame, no fill, its text in hintInk, a white caret, the accent selection at 0.40")
     ok(FO.focusOn(C.els.S8t) and C.els.S8t.chipOn == nil and C.els.S8t.underOn == nil and n(wt.frame[5], TS.frameFocused.outline.r) and wt.frame[9] == 1,
-        "story 8 nucleus text box, focused: the 2-unit accent frame, no chip, no underline")
+        "story 8 nucleus text box, focused: the accent frame (1 unit, as idle), no chip, no underline")
     wt.text = "ABC"; fireHook(CHG8, wt)
     ok(TBm.get(C.els.S8t.handle) == "ABC" and n(wt.boxText[1], TS.text.r) and n(wt.boxText[2], TS.text.g), "story 8 nucleus text box, typed: its text in the value colour")
     wt.text = ""; fireHook(CHG8, wt)

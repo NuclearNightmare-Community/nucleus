@@ -740,6 +740,7 @@ local function manager(rec)
 end
 
 -- The switch after a selection (a click, the keys, select): the live screen's box arranged now.
+GT._manager = manager -- test seam: the insert pass's manager of rec
 local function switchNow(rec)
     if rec.removed then return end
     local s = G._poll(rec.host)

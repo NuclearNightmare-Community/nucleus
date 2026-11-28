@@ -568,6 +568,17 @@ ok(GR._recs.g.align == "left" and GR._recs.g.cardFrame == false, "create: align 
 local h2 = GR.create(base({ rows = 3, align = "center", frame = true }))
 ok(GR._recs.g.align == "center" and GR._recs.g.cardFrame == true, "create again with align center and frame (story 5)")
 ok(h2 == h and GR._recs.g.rows == 3 and GR._recs.g.gap == 4 and GR._recs.g.dirty == true, "create again, same id: the same handle, new rows and gap, rebuilt")
+-- story 14: the default gap (gap = nil) is the host screen's theme gridGap (nucleus 3, nightmare 4)
+do
+    local prevHT = C.hostThemes[HOST]
+    C.hostThemes[HOST] = { forced = "nucleus" }
+    GR.create(base())
+    ok(GR._recs.g.gap == 3, "create: gap nil on a nucleus host is the nucleus gridGap (3)", GR._recs.g.gap)
+    C.hostThemes[HOST] = { forced = "nightmare" }
+    GR.create(base())
+    ok(GR._recs.g.gap == 4, "create: gap nil on a nightmare host is the nightmare gridGap (4)", GR._recs.g.gap)
+    C.hostThemes[HOST] = prevHT
+end
 raises(create(base({ id = "other" })), P .. ": createServer's 'ENEMYSLOTBOX' already has game grid 'g' (one per container)", "create: another id on the same container")
 G._poll = function() return nil end
 TEMPLATE["/Game/Graphics/MainMenu/CreateServer.CreateServer_C:WidgetTree.HB_2"] = "HorizontalBox"
