@@ -1748,13 +1748,14 @@ do
         "story 39 list row: its padding grows by listRowPadX / listRowPadY", rb.pad and table.concat(rb.pad, ","))
     local op = T.tagged("r39off").Background.pad
     ok((op == nil or (op[1] == 0 and op[2] == 0)) and select(2, X._rowPad(C.els["r39off"])) == 0, "story 39 a row outside a list: no extra padding")
-    local function padIs(id, p) local q = T.tagged(id).Background.pad return q ~= nil and q[1] == p and q[2] == p and q[3] == p and q[4] == p end
+    local function padIs(id, p, py) py = py or p local q = T.tagged(id).Background.pad return q ~= nil and q[1] == p and q[2] == py and q[3] == p and q[4] == py end
     T.NUX = theme.themes.nucleus.listRowPadX -- UI design system story 1: plain is nucleus, on its own space scale
-    ok(padIs("r39p0", T.NUX) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight), "story 39 plain (nucleus) list rows: style padding plus listRowPadX / Y on the first build",
+    T.NUY = theme.themes.nucleus.listRowPadY -- story 14: nucleus rows are tighter in Y (rowPadY)
+    ok(padIs("r39p0", T.NUX, T.NUY) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight, T.NUY + theme.themes.nucleus.padding.tight), "story 39 plain (nucleus) list rows: style padding plus listRowPadX / Y on the first build",
         table.concat(T.tagged("r39p0").Background.pad or {}, ",") .. " / " .. table.concat(T.tagged("r39p4").Background.pad or {}, ","))
     X._backgroundStyle(C.els["r39p0"], T.tagged("r39p0"), false)
     X._backgroundStyle(C.els["r39p4"], T.tagged("r39p4"), false)
-    ok(padIs("r39p0", T.NUX) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight) and T.tagged("r39p4").mat == nil, "story 39 plain (nucleus) list rows: the same after a re-style (solid background)")
+    ok(padIs("r39p0", T.NUX, T.NUY) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight, T.NUY + theme.themes.nucleus.padding.tight) and T.tagged("r39p4").mat == nil, "story 39 plain (nucleus) list rows: the same after a re-style (solid background)")
     -- Keys on a row: the window opens (keys mode) on r1's checkbox: the chip (its own instance, not the band's), the ink, scaled
     local cw = T.tagged("r39c1")
     local mid = T.chipMid("r39c1")
@@ -4944,9 +4945,9 @@ do
     local tw = T.tagged("p3tb")
     function tw:SetUnderline(r, g, b, a, h) self.under = { r, g, b, a, h } end
     local TS = NU.textboxStyle
-    ok(FO.focusOn(C.els["p3tb"]) and tw.under == nil and tw.frame and T.near(tw.frame[5], TS.frameFocused.outline.r) and tw.frame[9] == 2
+    ok(FO.focusOn(C.els["p3tb"]) and tw.under == nil and tw.frame and T.near(tw.frame[5], TS.frameFocused.outline.r) and tw.frame[9] == 1
         and C.els["p3tb"].chipOn == nil and FO._lookOf(C.els["p3tb"], true) == "frame",
-        "story 8 text box: focused, the 2-unit accent frame, no chip and no underline")
+        "story 8 text box: focused, the accent frame, same width, no chip and no underline")
     FO.focusOn(C.els["p3b1"])
     ok(tw.under == nil and tw.frame and T.near(tw.frame[5], TS.frame.outline.r) and tw.frame[9] == 1 and C.els["p3tb"].frameOn == nil,
         "story 8 text box: unfocused, the 1-unit divider frame again")
@@ -5121,7 +5122,7 @@ do
     ok(wt.frame and n(wt.frame[5], TS.frame.outline.r) and wt.frame[9] == 1 and wt.frame[4] == 0 and wt.boxText and n(wt.boxText[1], TS.hintInk.r)
         and n(wt.boxText[5], TS.caret.r) and n(wt.boxText[9], TS.selection.r) and n(wt.boxText[12], TS.selection.a),
         "story 8 nucleus text box, empty: the divider frame, no fill, its text in hintInk, a white caret, the accent selection at 0.40")
-    ok(FO.focusOn(C.els.S8t) and C.els.S8t.chipOn == nil and C.els.S8t.underOn == nil and n(wt.frame[5], TS.frameFocused.outline.r) and wt.frame[9] == 2,
+    ok(FO.focusOn(C.els.S8t) and C.els.S8t.chipOn == nil and C.els.S8t.underOn == nil and n(wt.frame[5], TS.frameFocused.outline.r) and wt.frame[9] == 1,
         "story 8 nucleus text box, focused: the 2-unit accent frame, no chip, no underline")
     wt.text = "ABC"; fireHook(CHG8, wt)
     ok(TBm.get(C.els.S8t.handle) == "ABC" and n(wt.boxText[1], TS.text.r) and n(wt.boxText[2], TS.text.g), "story 8 nucleus text box, typed: its text in the value colour")

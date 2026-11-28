@@ -123,6 +123,13 @@ do
     ok(hexIs(b.warn.bg, "#3b2f14") and hexIs(b.warn.border, "#7a6124") and hexIs(b.warn.ink, "#f3dfa8"), "nucleus banner warn")
     ok(hexIs(b.paused.bg, "#3b2f14") and hexIs(b.paused.border, "#7a6124") and hexIs(b.paused.ink, "#f3dfa8"), "nucleus banner paused (as warn)")
     ok(hexIs(b.error.bg, "#3d1a17") and hexIs(b.error.border, "#8a3b33") and hexIs(b.error.ink, "#f6c7c0"), "nucleus banner error")
+    -- story 14: row spacing tokens; nightmare keeps the game's values (4 / 4), nucleus is tighter
+    ok(NM.rowPadY == 4 and NM.rowGap == 4 and NM.listRowPadY == 4 and NM.listRowPadX == 4 and NM.gridGap == 4 and NM.gameBarGap == 4,
+        "rows: nightmare's row padding and gaps are the old values (4 each)")
+    ok(NU.rowPadY < NM.rowPadY * 1.5 and NU.rowPadY < NU.space.xs and NU.rowGap < NU.space.xs and NU.listRowPadY == NU.rowPadY and NU.gridGap == NU.rowGap,
+        "rows: nucleus's row padding and gap are smaller than its xs and feed listRowPadY / gridGap", NU.rowPadY .. "/" .. NU.rowGap)
+    ok(NU.textboxStyle.frame.outlineW == NU.textboxStyle.frameFocused.outlineW and NU.textboxStyle.frame.outlineW == NU.textboxStyle.frameDisabled.outlineW,
+        "text box: the frame is one width in normal, focused (hover) and disabled")
     local s = NU.space
     ok(s.xs == 6 and s.s == 12 and s.m == 18 and s.l == 24 and s.xl == 33 and s.xxl == 48, "nucleus space: mockup 4 8 12 16 22 32 x 1.5")
     ok(NU.focus.underline == 2 and NU.tabs.underlineH == 2 and NU.flat == true, "nucleus focus: a 2-unit underline; flat")
@@ -661,7 +668,7 @@ do
     -- the text box tokens (Design Notes)
     local T = NU.textboxStyle
     ok(T.frame.fill.a == 0 and hexIs(T.frame.outline, "#3a3f44") and T.frame.outlineW == 1, "nucleus text box frame: no fill, divider 1")
-    ok(T.frameFocused.fill.a == 0 and hexIs(T.frameFocused.outline, "#d0443a") and T.frameFocused.outlineW == 2, "nucleus text box focused: accent 2")
+    ok(T.frameFocused.fill.a == 0 and hexIs(T.frameFocused.outline, "#d0443a") and T.frameFocused.outlineW == 1 and T.frame.outlineW == T.frameFocused.outlineW and T.frameDisabled.outlineW == T.frame.outlineW, "nucleus text box focused: accent, the same 1-unit width as normal and disabled (story 14: hover changes colour only)")
     ok(hexIs(T.frameDisabled.outline, "#23262a") and T.frameDisabled.outlineW == 1, "nucleus text box disabled: separator 1")
     ok(hexIs(T.text, "#ffffff") and hexIs(T.caret, "#ffffff") and hexIs(T.disabled, "#6b737a") and hexIs(T.selection, "#d0443a", 0.40),
         "nucleus text box: value #ffffff, caret #ffffff, disabled #6b737a, selection the accent at 0.40")

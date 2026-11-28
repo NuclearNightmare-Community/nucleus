@@ -72,7 +72,6 @@ local DOT_KEY = "mark:dot"
 local HA_RIGHT, VA_TOP = 3, 1
 local NAME_MAX = 64
 local ROWS_MAX, GAP_MAX = 8, 32 -- validation bounds (the default gap is the theme's gridGap)
-local GAP_DEFAULT = theme.themes.nightmare.gridGap -- a game screen's pieces draw in nightmare
 -- EUINavigation Left / Right, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
 local NAV_LEFT, NAV_RIGHT, NAV_STOP = 0, 1, 3
 local FILL = 0 -- EHorizontalAlignment / EVerticalAlignment Fill
@@ -758,8 +757,8 @@ local function validRows(v, p)
     if not n or n < 1 or n > ROWS_MAX then C.fail("%s: rows must be an integer 1 to %d, got %s", p, ROWS_MAX, C.describe(v)) end
     return n
 end
-local function validGap(v, p)
-    if v == nil then return GAP_DEFAULT end
+local function validGap(v, p, host)
+    if v == nil then return C.themeOfHost(host).gridGap end -- the host screen's theme (story 14: rowGap)
     if type(v) ~= "number" or v ~= v or v < 0 or v > GAP_MAX then C.fail("%s: gap must be a number 0 to %d (canvas units) or nil, got %s", p, GAP_MAX, C.describe(v)) end
     return v
 end
@@ -806,7 +805,7 @@ function GR.create(opts, ...)
     if not C.gameScreen(host) then C.fail("%s: host must be a game screen (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(host)) end
     local container = widgetName(opts.container, "container", p)
     local rows = validRows(opts.rows, p)
-    local gap = validGap(opts.gap, p)
+    local gap = validGap(opts.gap, p, host)
     -- CGS story 23: marker = true | nil (false: none)
     if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", p, C.describe(opts.marker)) end
     local marker = opts.marker == true

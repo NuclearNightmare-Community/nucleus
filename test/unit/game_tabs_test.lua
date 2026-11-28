@@ -417,6 +417,116 @@ do
         X._gameBox, G._canvasOf, G._poll, C.ref, C.deref, C.free, ModRef.GetSharedVariable, StaticConstructObject = table.unpack(saved, 1, 16)
 end
 
+-- Story 14: the bar pinned above the ScrollBox. In an Overlay the bar leaves the box (top, full width, in the Overlay), the
+-- rows are arranged without it, a second arrange keeps it there, the insert pass's scan sees it (manager stash) so no
+-- second bar is made, and a failed move puts it back in the box with one WARN.
+do
+    local X = require("nucleus.ui.text")
+    local G = require("nucleus.ui.game")
+    local saved = { X._liveWidget, X._coreTagOf, X._elOfTag, X._saveSlot, X._restoreSlot, X._pickersOf, X._restorePickers, X._afterInsert,
+        X._gameBox, G._canvasOf, G._poll, C.ref, C.deref, C.free, ModRef.GetSharedVariable, StaticConstructObject }
+    local addr = 0x9000
+    local function W(name, cls, tag)
+        addr = addr + 16
+        local w = { ok = true, name = name, cls = cls or "Overlay", children = {}, addr = addr, tag = tag }
+        function w:GetAddress() return self.addr end
+        function w:GetFName() return { ToString = function() return self.name end } end
+        function w:GetClass() local c = self.cls return { GetFName = function() return { ToString = function() return c end } end } end
+        function w:GetChildrenCount() return #self.children end
+        function w:GetChildAt(i) return self.children[i + 1] end
+        function w:RemoveChild(c)
+            for i, x in ipairs(self.children) do if x == c then table.remove(self.children, i) c.parent = nil return true end end
+            return false
+        end
+        function w:AddChild(c)
+            if c.parent then c.parent:RemoveChild(c) end
+            c.parent = self
+            self.children[#self.children + 1] = c
+            c.Slot = { SetPadding = function() end }
+            return c.Slot
+        end
+        function w:AddChildToOverlay(c)
+            if self.failAdd then error("AddChildToOverlay failed") end
+            self:AddChild(c)
+            c.Slot = { ok = true, SetHorizontalAlignment = function(_, v) c.halign = v end, SetVerticalAlignment = function(_, v) c.valign = v end, SetPadding = function() end }
+            return c.Slot
+        end
+        function w:GetParent() return self.parent end
+        function w:HasFocusedDescendants() return false end
+        function w:HasKeyboardFocus() return false end
+        function w:RemoveFromParent() if self.parent then self.parent:RemoveChild(self) end end
+        function w:SetVisibility() end
+        return w
+    end
+    local function setup(withOverlay)
+        local ov = W("Overlay_0", "Overlay")
+        local scroll = W("ScrollBox_54", "ScrollBox")
+        function scroll:ScrollToStart() end
+        function scroll:SetAlwaysShowScrollbar() end
+        function scroll:ScrollWidgetIntoView() end
+        if withOverlay then ov:AddChild(scroll) end
+        local box = W(BOX, "VerticalBox")
+        scroll:AddChild(box)
+        local barW = W("Bar", "WBP_NucleusPanel_C", "nucleus:Test:gtp")
+        local o28 = W("Overlay_28")
+        for _, c in ipairs({ barW, o28 }) do box:AddChild(c) end
+        return ov, box, barW, o28
+    end
+    local ov, box, barW, o28 = setup(true)
+    local canvas = W("CanvasPanel_21", "CanvasPanel")
+    function canvas:AddChildToCanvas(c) return self:AddChild(c) end
+    local s = { ok = true, GetFullName = function() return "CreateServer_C /Engine/Transient.CS_14" end }
+    ModRef.GetSharedVariable = function() return nil end
+    TEMPLATE["/Script/UMG.VerticalBox"] = "Class"
+    StaticConstructObject = function() return W("Stash", "VerticalBox") end
+    X._liveWidget = function(e) return e and e.w end
+    X._coreTagOf = function(c) return c.tag end
+    X._elOfTag = function() return nil end
+    X._saveSlot, X._restoreSlot = function() return {} end, function() end
+    X._pickersOf, X._restorePickers, X._afterInsert = function() return {} end, function() end, function() end
+    local curBox = box
+    X._gameBox = function() return curBox end
+    G._canvasOf = function() return canvas end
+    G._poll = function() return s end
+    C.ref, C.deref, C.free = function(o) return o end, function(h) return h end, function() end
+    local g2 = GT._validGroups({ match = { "Overlay_28" } }, TABS, HOST, BOX, P)
+    local rec = { id = "gtp", host = HOST, container = BOX, tabs = TABS, groups = g2, fallback = "match", othersTab = "match", initial = "match",
+        slots = {}, bar = { id = "gtp", selected = "match", w = barW } }
+    local function names(b) local t = {} for _, c in ipairs(b.children) do t[#t + 1] = c.name end return table.concat(t, ",") end
+    GT._arrange(rec, s, box, false)
+    ok(barW.parent == ov and names(box) == "Overlay_28" and barW.halign == 0 and barW.valign == 1,
+        "pin: the bar in the panel's Overlay (fill, top), the box holds only the rows", names(box))
+    GT._arrange(rec, s, box, false)
+    ok(barW.parent == ov and names(box) == "Overlay_28" and #ov.children == 2, "pin: a second arrange leaves it there", names(box))
+    rec.bar.selected = "match"
+    local mgr = X._boxManagers[HOST .. "|" .. BOX]
+    local scanned = {}
+    for _, c in ipairs(GT._overlayOf(box).children) do scanned[#scanned + 1] = c.name end
+    ok(GT._overlayOf(box) == ov and table.concat(scanned, ",") == "ScrollBox_54,Bar", "pin: the Overlay holds the scrollbox then the bar (drawn above)", table.concat(scanned, ","))
+    -- a failed move: the bar goes back into the box, one WARN, the rows still arranged
+    local ov2, box2, barW2 = setup(true)
+    ov2.failAdd = true
+    curBox = box2
+    local rec2 = { id = "gtq", host = HOST, container = BOX, tabs = TABS, groups = g2, fallback = "match", othersTab = "match", initial = "match",
+        slots = {}, bar = { id = "gtq", selected = "match", w = barW2 } }
+    local warns, wasWarn = {}, C.log.warn
+    C.log.warn = function(fmt, ...) warns[#warns + 1] = string.format(fmt, ...) end
+    C.warned = C.warned or {}
+    GT._arrange(rec2, s, box2, false)
+    GT._arrange(rec2, s, box2, false)
+    C.log.warn = wasWarn
+    ok(barW2.parent == box2 and names(box2) == "Bar,Overlay_28" and #warns == 1 and warns[1]:find("stays in", 1, true), "pin failed: the bar stays in the box, one WARN", names(box2) .. " " .. #warns)
+    -- a ScrollBox outside an Overlay: no pin, one WARN
+    local _, box3, barW3 = setup(false)
+    curBox = box3
+    local rec3 = { id = "gtr", host = HOST, container = BOX, tabs = TABS, groups = g2, fallback = "match", othersTab = "match", initial = "match",
+        slots = {}, bar = { id = "gtr", selected = "match", w = barW3 } }
+    GT._arrange(rec3, s, box3, false)
+    ok(barW3.parent == box3 and names(box3) == "Bar,Overlay_28", "pin: no Overlay around the ScrollBox, the bar stays in the box", names(box3))
+    X._liveWidget, X._coreTagOf, X._elOfTag, X._saveSlot, X._restoreSlot, X._pickersOf, X._restorePickers, X._afterInsert,
+        X._gameBox, G._canvasOf, G._poll, C.ref, C.deref, C.free, ModRef.GetSharedVariable, StaticConstructObject = table.unpack(saved, 1, 16)
+end
+
 local G, X = require("nucleus.ui.game"), require("nucleus.ui.text")
 require("nucleus.ui.button") -- X.checkHost (a successful create below)
 -- UI design system story 5: what create{ theme } publishes and the last bar's remove clears (the owner's theme for

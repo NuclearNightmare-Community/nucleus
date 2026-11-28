@@ -815,8 +815,21 @@ local function applyFrame(r, host, s, th)
     styleMenuButtons(r, host, th, look) -- story 10
 end
 
--- The scrolling body's bottom padding fitted to the footer (any theme). Re-checked on every sync (the key-hint bar joins
--- the footer after the open).
+-- Story 14: the game tab bar pinned above the scrolling body (game/tabs.lua puts it in the panel's Overlay, the body's
+-- parent): core's WBP_<Core>Panel among the panel's children, or nil.
+local function pinnedBar(r, look)
+    local ov = look.panel and widget(r, look.panel) or nil
+    if not ov then return nil end
+    for i = 0, childCountOf(ov) - 1 do
+        local c = childAt(ov, i)
+        if c and classNameOf(c) == C.PANEL_SHORT then return c end
+    end
+    return nil
+end
+
+-- The scrolling body's bottom padding fitted to the footer (any theme), and (story 14) its top padding raised by the
+-- pinned tab bar's height plus the theme's gameBarGap, the bar sitting in that room. Re-checked on every sync (the
+-- key-hint bar joins the footer after the open). The whole original padding is recorded once, put back by the restore.
 local function fit(r, host, th)
     local look = C.lookOf(host)
     if not (look.scroll and look.footer) then return end
@@ -829,11 +842,23 @@ local function fit(r, host, th)
     local key = look.scroll .. "#pad"
     if not r.savedKey[key] then GL._record(r, { key = key, kind = "pad", name = look.scroll, pad = { Left = pad.Left, Top = pad.Top, Right = pad.Right, Bottom = pad.Bottom } }) end
     local orig
-    for _, op in ipairs(r.saved) do if op.key == key then orig = op.pad.Bottom end end
-    local want = GL._fitPad(orig, fh, okB and fb or 0, th.gameScreen.footerGap)
-    if math.abs(want - pad.Bottom) <= 0.5 then return end
+    for _, op in ipairs(r.saved) do if op.key == key then orig = op.pad end end
+    local want = GL._fitPad(orig.Bottom, fh, okB and fb or 0, th.gameScreen.footerGap)
+    local wantTop = orig.Top
+    local bar = pinnedBar(r, look)
+    if bar then
+        local okT, bh = pcall(function() C.count(); bar:ForceLayoutPrepass(); local d = bar:GetDesiredSize() return tonumber(d.Y) end)
+        if okT and bh and bh > 0 then
+            wantTop = math.floor((orig.Top + bh + (th.gameBarGap or 0)) * 10 + 0.5) / 10
+            -- the bar at the body's own left, right and top; its slot is this mod's, not the game's (nothing to restore)
+            try(host, "placing the pinned tab bar", function()
+                C.count(); bar.Slot:SetPadding({ Left = orig.Left, Top = orig.Top, Right = orig.Right, Bottom = 0 })
+            end)
+        end
+    end
+    if math.abs(want - pad.Bottom) <= 0.5 and math.abs(wantTop - pad.Top) <= 0.5 then return end
     if try(host, "fitting the body above the footer", function()
-        C.count(); sc.Slot:SetPadding({ Left = pad.Left, Top = pad.Top, Right = pad.Right, Bottom = want })
+        C.count(); sc.Slot:SetPadding({ Left = pad.Left, Top = wantTop, Right = pad.Right, Bottom = want })
     end) then S.fits = S.fits + 1 end
 end
 

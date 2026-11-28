@@ -379,6 +379,27 @@ GL.sync(HOST, s2, "nucleus")
 ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and GL.styled(HOST, s2) == "nucleus", "nightmare -> nucleus on the same open")
 GL.sync(HOST, s2, "nightmare")
 ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font" and w2.Image_23.ColorAndOpacity.A == 0.72, "nucleus -> nightmare: the game's look back")
+-- story 14: the pinned tab bar (a WBP_<Core>Panel among the panel's children): the body's top padding is the bar's height
+-- plus the theme's gameBarGap above the game's own top, the bar sits at the body's left, right and top, and the restore
+-- puts the padding back; without a pinned bar the top stays the game's.
+for _, nm in ipairs({ "nightmare", "nucleus" }) do
+    GL._reset()
+    local sp, wp = screen("/Engine/Transient.CreateServer_C_P" .. nm)
+    local bar = W("Bar", C.PANEL_SHORT, {}, { ForceLayoutPrepass = function() end, GetDesiredSize = function() return { X = 1200, Y = 78 } end })
+    wp.Overlay_0.kids[#wp.Overlay_0.kids + 1] = bar
+    GL.sync(HOST, sp, nm)
+    local pad, bp = wp.ScrollBox_54.Slot.Padding, bar.Slot.Padding
+    local gap = TH.themes[nm].gameBarGap
+    ok(pad.Top == 78 + gap and pad.Left == 12 and pad.Right == 12, nm .. ": the body's top is the pinned bar's height plus gameBarGap", pad.Top)
+    ok(bp.Left == 12 and bp.Top == 0 and bp.Right == 12 and bp.Bottom == 0, nm .. ": the bar at the body's left, right and top", bp.Top)
+    GL.restore(HOST, sp)
+    ok(wp.ScrollBox_54.Slot.Padding.Top == 0 and wp.ScrollBox_54.Slot.Padding.Bottom == 154, nm .. ": restore: the body's padding back")
+    local sq, wq = screen("/Engine/Transient.CreateServer_C_Q" .. nm)
+    GL.sync(HOST, sq, nm)
+    ok(wq.ScrollBox_54.Slot.Padding.Top == 0, nm .. ": no pinned bar: the top stays the game's")
+    GL.restore(HOST, sq)
+end
+GL._reset()
 -- a new open: a new record (the old screen's widgets are not touched)
 local s3, w3 = screen("/Engine/Transient.CreateServer_C_3")
 GL.sync(HOST, s3, "nucleus")
@@ -954,7 +975,7 @@ do
     ok(near8(w9.Create_3.flat[1], P8.normal.face.r) and w9.Create_3.flat[9] == 0, "story 8 hover: the pointer leaves, its normal state back")
     w9.EditableText.focused = true
     GL.focusTick(HOST, s9)
-    ok(near8(w9.Frame.flat[5], TS.frameFocused.outline.r) and w9.Frame.flat[9] == 2, "story 8 focus: the focused box's frame is the accent 2")
+    ok(near8(w9.Frame.flat[5], TS.frameFocused.outline.r) and w9.Frame.flat[9] == 1, "story 8 focus: the focused box's frame is the accent, 1 unit like normal")
     w9.EditableText.text = "MY PRESET"
     GL.focusTick(HOST, s9)
     ok(near8(w9.EditableText.boxText[1], TS.text.r) and near8(w9.EditableText.boxText[2], TS.text.g), "story 8 hint swap: with text, the value colour")

@@ -275,6 +275,8 @@ local NIGHTMARE = {
         track = rgba(0.026241, 0.026241, 0.026241, 0.501961), fill = GAME_TEXT,
     },
     space = { xs = 4, s = 8, m = 12, l = 16, xl = 22, xxl = 32 },
+    -- row spacing (story 14): a list row's extra padding above and below, and the game grid's default gap
+    rowPadY = 4, rowGap = 4,
     focus = { underline = 2, chipPad = 0 },
     -- 3.3 / 3.16: hover, pressed, selected and keyboard / pad focus are M_NN_CinematicSelection at 1.0 / 0.82 / 1.0 / 1.0
     hover = { material = "selection", color = rgba(1, 1, 1, 1.0) },
@@ -411,6 +413,8 @@ local NUCLEUS = {
         track = srgb("#2a2d30"), fill = srgb("#eaeeed"),
     },
     space = { xs = 6, s = 12, m = 18, l = 24, xl = 33, xxl = 48 },
+    -- row spacing (story 14): tighter than the game's (nightmare 4 / 4)
+    rowPadY = 2, rowGap = 3,
     focus = { underline = 2, chipPad = 4 },
     -- the accent covers hover, keyboard and pad focus, selection marks and on states
     hover = { material = "none", color = "accent" },
@@ -442,7 +446,7 @@ local NUCLEUS = {
     end)(),
     -- the text box: no fill, a 1-unit divider frame (focused the 2-unit accent, disabled the separator); its text the value
     -- role's colour, the placeholder through hintInk ("derived"), a white caret, the selection the accent at 0.40
-    textboxStyle = { frame = { fill = "none", outline = "divider", outlineW = 1 }, frameFocused = { fill = "none", outline = "accent", outlineW = 2 },
+    textboxStyle = { frame = { fill = "none", outline = "divider", outlineW = 1 }, frameFocused = { fill = "none", outline = "accent", outlineW = 1 },
         frameDisabled = { fill = "none", outline = "separator", outlineW = 1 }, text = "value", caret = "hot",
         selection = { color = "accent", alpha = 0.40 }, disabled = "disabled", hint = "derived" },
     -- UI design system story 2: the flat look keeps its flat card, strips and glyph arrows dimmed at the ends; its own
@@ -497,7 +501,7 @@ local PANEL = { titleLeft = 72, titleTop = 42, titleGap = 30, w = 1500, h = 876,
 
 -- build(def) -> a full theme: the tokens plus the component tables, every one derived from the tokens.
 local function build(d)
-    local t = { name = d.name, flat = d.flat, type = d.type, space = d.space, focus = d.focus }
+    local t = { name = d.name, flat = d.flat, type = d.type, space = d.space, focus = d.focus, rowPadY = d.rowPadY, rowGap = d.rowGap }
     local col = d.color
     t.color = col
     col.accentInk = (function()
@@ -558,7 +562,7 @@ local function build(d)
     t.button, t.buttonHover, t.buttonPressed = named(d.plainButton.face), named(d.plainButton.hover), named(d.plainButton.pressed)
     t.disabledOpacity = d.disabledOpacity
     t.listInset = 4                 -- core story 27: a list's children keep clear of its right edge (not a look: room)
-    t.listRowPadY = sp.xs           -- core story 39: a row in a list is a little taller (the focus chip's room)
+    t.listRowPadY = d.rowPadY           -- core story 39: a row in a list is a little taller (the focus chip's room)
     t.listRowPadX = sp.xs
     t.backdrop = rgba(0, 0, 0, 0.85)
     -- Core story 27: the card a window's content sits on (margin: the least space to each viewport edge).
@@ -665,7 +669,7 @@ local function build(d)
     t.reorder = { edge = 32, speed = 600, lineH = d.focus.underline, lift = sp.s, sourceOpacity = 0.4, holdMs = 400, loopMs = 16 }
     t.icons = ICONS
     -- the game grid's default gap (CGS story 22: 0..32, 4) and a game tab bar's underline height
-    t.gridGap = sp.xs
+    t.gridGap = d.rowGap
     t.gameBarGap = sp.xs           -- CGS story 22: below a game tab bar (ENEMIES with its 2 x 7 grid fits at 720p)
     -- UI design system story 2 (CAP-7): the scrollbar, the card's material, the 9-slice brushes, the choice's arrows and
     -- value, the UI sounds (theme.coreGen: what the widgets draw before these setters).

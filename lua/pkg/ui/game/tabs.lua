@@ -127,7 +127,7 @@ function GT._upRule(rec, ws)
         for _, r in ipairs(look and look.rows or {}) do rows[r.row] = true end
         -- a new open: the rule went with the previous screen's widgets (no lookup of their paths: a miss is a scan)
         if rec.upRow and rec.upOpen ~= rec.screenPath then rec.upRow, rec.upRef, rec.upOpen = nil, nil, nil end
-        local first = ws[2]
+        local first = ws[1] and ws[1].key == "bar" and ws[2] or ws[1]
         local target = GT._upTarget(rec)
         local want = (first and first.name and rows[first.name] and target) and first.name or nil
         if rec.upRow and rec.upRow ~= want then
@@ -411,6 +411,45 @@ local function children(w)
     return out
 end
 
+-- Story 14: the Overlay holding the container's ScrollBox (the panel the body sits in), or nil. The tab bar is pinned
+-- there, above the body, so the scrollbar moves the rows only.
+local function overlayOf(box)
+    local okS, sb = pcall(function() return box:GetParent() end)
+    if not (okS and C.valid(sb) and classNameOf(sb) == "ScrollBox") then return nil end
+    local okO, ov = pcall(function() return sb:GetParent() end)
+    if okO and C.valid(ov) and classNameOf(ov) == "Overlay" then return ov end
+    return nil
+end
+GT._overlayOf = overlayOf
+
+-- Takes barW out of the box into the overlay, top and full width (core's look pads the body below it). True when it
+-- sits there now. A failed move puts it back in the box and warns once per open; the bar then stays in the box as the
+-- game's rows do (arrange keeps it in the order).
+function GT._pin(rec, box, barW)
+    if rec.pinFailed == rec.screenPath then return false end
+    local function fail(msg)
+        rec.pinFailed = rec.screenPath
+        C.warnOnce("game tabs pin " .. rec.id, "game tabs '%s': the tab bar stays in '%s' and scrolls with its rows: %s", rec.id, rec.container, msg)
+        return false
+    end
+    local ov = overlayOf(box)
+    if not ov then return fail("its ScrollBox is not in an Overlay") end
+    local okP, par = pcall(function() return barW:GetParent() end)
+    local inOv = okP and C.valid(par) and par:GetAddress() == ov:GetAddress()
+    if inOv then return true end
+    local ok, err = pcall(function()
+        if okP and C.valid(par) then C.count(); barW:RemoveFromParent() end
+        C.count(); local slot = ov:AddChildToOverlay(barW)
+        if not C.valid(slot) then error("no slot", 0) end
+        C.count(); slot:SetHorizontalAlignment(0) -- fill
+        C.count(); slot:SetVerticalAlignment(1) -- top
+    end)
+    if ok then return true end
+    pcall(function() C.count(); barW:RemoveFromParent() end)
+    pcall(function() C.count(); box:AddChild(barW) end)
+    return fail(firstLine(err))
+end
+
 -- The stash of rec on the open screen s: a collapsed VerticalBox on the screen's root canvas (made once per open).
 local function stashOf(rec, s)
     if rec.stashRef then
@@ -473,6 +512,7 @@ local function arrange(rec, s, box, scrollTop)
     S.arranges = S.arranges + 1
     local barW = rec.bar and not rec.bar.removed and X._liveWidget(rec.bar) or nil
     if not barW then return false end
+    local pinned = GT._pin(rec, box, barW)
     local cur = children(box)
     local inStash = children(stash)
     -- Game children (no core tag) by name; this mod's elements of the container by id; other widgets (another mod's)
@@ -530,7 +570,8 @@ local function arrange(rec, s, box, scrollTop)
     for _, o in ipairs(others) do byKey[o.key] = o end
     local ws = {}
     for _, key in ipairs(want) do
-        if key == "bar" then ws[#ws + 1] = { w = barW, key = key }
+        if key == "bar" then
+            if not pinned then ws[#ws + 1] = { w = barW, key = key } end
         elseif key:sub(1, 2) == "g:" then ws[#ws + 1] = { w = game[key:sub(3)].w, key = key, name = key:sub(3) }
         elseif key:sub(1, 2) == "o:" then ws[#ws + 1] = { w = byKey[key].w, key = key } -- UI design system story 3
         else local m = mine[key:sub(3)] ws[#ws + 1] = { w = m.w, key = key, el = m.el } end
@@ -684,7 +725,12 @@ local function manager(rec)
         stash = function(s)
             if not (s and rec.screenPath == C.pathOf(s)) then return nil end
             local st = GT._stashIfAny(rec)
-            return st and { st } or nil
+            local list = { st }
+            -- story 14: the pinned bar sits in the panel's Overlay, so the scan finds it and never makes a second one
+            local box = X._gameBox(rec.host, s, rec.container)
+            local ov = box and overlayOf(box)
+            if ov and rec.pinFailed ~= rec.screenPath then list[#list + 1] = ov end
+            return #list > 0 and list or nil
         end,
         arrange = function(s, box)
             local ok, res = pcall(arrange, rec, s, box, false)
