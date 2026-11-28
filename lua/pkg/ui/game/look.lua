@@ -67,7 +67,7 @@ local TH = require(BASE .. ".ui.theme")
 local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
-local S = { applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
+local S = { liveChanges = 0, applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
     focusFrames = 0, hintSwaps = 0, -- story 8
     menuStyled = 0, menuFills = 0, menuFocus = 0 } -- story 10
 GL._S = S
@@ -150,6 +150,31 @@ local function findNamed(root, want)
     return found
 end
 GL._findNamed = findNamed
+-- UI design system story 11 (CAP-9): every widget whose class is short under root, depth-first in display order; a
+-- matching widget and a user widget are not entered. Bounded like findNamed. Second result: the tree's signature, the
+-- widgets seen plus every panel's child count, which changes whenever a panel gains or loses a child.
+local function findByClass(root, short)
+    local out, sig = {}, 0
+    local ws, ds = { root }, { 0 }
+    local seen = 0
+    while #ws > 0 and seen < WALK_MAX do
+        local w, d = ws[#ws], ds[#ds]
+        ws[#ws], ds[#ds] = nil, nil
+        seen = seen + 1
+        if classNameOf(w) == short then
+            out[#out + 1] = w
+        elseif d < WALK_DEPTH then
+            local n = childCountOf(w)
+            sig = sig + n
+            for i = n - 1, 0, -1 do
+                local c = childAt(w, i)
+                if c then ws[#ws + 1], ds[#ds + 1] = c, d + 1 end
+            end
+        end
+    end
+    return out, sig + seen
+end
+GL._findByClass = findByClass
 
 local function rootOf(obj)
     local ok, root = pcall(function() return obj.WidgetTree.RootWidget end)
@@ -580,10 +605,23 @@ end
 -- the number of buttons in the column. Game update V8.3 story 6: the buttons are the column's children (V8.2.3) or sit in
 -- VerticalBoxes nested in it (V8.3's native groups); C.columnButtons reads both.
 local function entriesOf(r, look)
-    local col = look.buttons.entriesIn and widget(r, look.buttons.entriesIn) or nil
-    if not col then return {}, nil end
     local listed = {}
     for _, n in ipairs(look.buttons) do listed[n] = true end
+    -- story 11 (CAP-9): by class in the whole tree; the name list stays for exceptions (listed, so not entries)
+    if look.buttons.byClass then
+        local scr = find(r.path)
+        local root = scr and rootOf(scr) or nil
+        if not root then return {}, nil end
+        local all, sig = findByClass(root, C.GAME_BUTTON_SHORT)
+        local out = {}
+        for _, c in ipairs(all) do
+            local nm = nameOf(c)
+            if nm and not listed[nm] then out[#out + 1] = { nm, c } end
+        end
+        return out, sig
+    end
+    local col = look.buttons.entriesIn and widget(r, look.buttons.entriesIn) or nil
+    if not col then return {}, nil end
     local out, all = {}, C.columnButtons(col)
     for _, c in ipairs(all) do
         local nm = nameOf(c)
@@ -591,9 +629,22 @@ local function entriesOf(r, look)
     end
     return out, #all
 end
--- Whether the number of buttons in the entries column changed since the last styling (false when there is no column).
+-- Whether the buttons changed since the last styling: the number of buttons in the entries column, or (byClass) the
+-- tree's signature, looked at again at most every GL.scanEvery calls (core's tick is 100 ms: about once a second).
+-- False when there is nothing to compare.
+GL.scanEvery = 10 -- (unit tests set 1)
 local function entriesChanged(r, look)
-    if not (look.buttons and look.buttons.entriesIn and r.entryCount ~= nil) then return false end
+    if not (look.buttons and r.entryCount ~= nil) then return false end
+    if look.buttons.byClass then
+        r.scanN = (r.scanN or 0) + 1
+        if r.scanN % GL.scanEvery ~= 0 then return false end
+        local scr = find(r.path)
+        local root = scr and rootOf(scr) or nil
+        if not root then return false end
+        local _, sig = findByClass(root, C.GAME_BUTTON_SHORT)
+        return sig ~= r.entryCount
+    end
+    if not look.buttons.entriesIn then return false end
     local col = widget(r, look.buttons.entriesIn)
     return col ~= nil and #C.columnButtons(col) ~= r.entryCount
 end
@@ -605,7 +656,7 @@ local function styleMenuButtons(r, host, th, look)
     if not look.buttons then return end
     local list = {}
     for _, n in ipairs(look.buttons) do if type(n) == "string" then list[#list + 1] = { n, widget(r, n) } end end
-    if #list == 0 then return end -- Create World's table buttons are story 8's
+    if #list == 0 and not look.buttons.byClass then return end -- Create World's table buttons are story 8's
     local entries, count = entriesOf(r, look)
     r.entryCount = count
     for _, e in ipairs(entries) do
@@ -1162,7 +1213,7 @@ function GL.auditTexts(host, s, drawn)
             if lb and drawn(lb) then out[#out + 1] = { w = lb, id = b[2], role = "button" } end
         end
     end
-    if #menuNames > 0 then
+    if #menuNames > 0 or (look.buttons and look.buttons.byClass) then
         for _, e in ipairs((entriesOf(r, look))) do menuNames[#menuNames + 1] = e[1] r.refs[e[1]] = r.refs[e[1]] or pathKey(e[2]) end
         for _, n in ipairs(menuNames) do
             local btn = widget(r, n)
@@ -1283,7 +1334,15 @@ function GL._coreTick()
             if r and not live then pcall(GL.restore, host, nil) end
             if not live then st.path = nil end
         else
-            if st.path ~= p then st.path, st.forced = p, C.playerTheme() end -- the setting as of this open
+            -- the setting as of this open, read again every tick (story 11, CAP-8: a change applies live, in both directions):
+            -- the host's themes are read again with it, and the sync below restores and applies on the changed theme
+            local now = C.playerTheme()
+            if st.path ~= p then st.path, st.forced = p, now
+            elseif now ~= st.forced then
+                st.forced = now
+                S.liveChanges = S.liveChanges + 1
+                pcall(C.refreshHostTheme, host)
+            end
             local name, withFit = GL._wanted(st.forced, (C.readHostTheme(host)))
             if not name then
                 if R[host] then GL.restore(host, s) end

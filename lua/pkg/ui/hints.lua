@@ -589,6 +589,12 @@ local function changed(bar)
     end
 end
 
+-- UI design system story 11: the window's key-hint bar built again in its (changed) theme.
+function HI.retheme(rec)
+    local bar = rec and byWindow[rec.id]
+    if bar and rec.open then changed(bar) end
+end
+
 local function preload()
     if C.inDispatch > 0 or X._inHook() then return end
     for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end

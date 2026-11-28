@@ -173,7 +173,7 @@ C.CREATESERVER_LOOK = {
     save = "Create_1", titleMove = true,
     texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" }, { "TextBlock_34", "value" } },
     buttons = { { "Create_1", "TextBlock_32" }, { "Create_2", "TextBlock_35" }, { "Create_4", "TextBlock_36" },
-        { "Create_3", "TextBlock_12", variant = "primary" } },
+        { "Create_3", "TextBlock_12", variant = "primary" }, byClass = true },
     boxes = { { frame = "Button", text = "EditableText" } },
     rows = {
         csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
@@ -214,9 +214,9 @@ C.HOST_NAMES = "createServer, hud, journal, menu, screen" -- the hosts an intent
 -- a table. Story 10: the game's own menu buttons (UI_Button_Master_C, a CommonUI button that puts its look back from its
 -- style class on every hover) are, under nucleus only, by their style class (below), never by their hover:
 --   buttons     the menu's UI_Button_Master_C widgets by name (strings; Create World's table buttons are tables) and
---               entriesIn, the column whose other UI_Button_Master_C buttons (core's menu entries, which mods add
---               through core.ui.menu.entry and never name; children or, on V8.3, in nested boxes: C.columnButtons) are
---               styled too. Each takes core's CommonUI style class for
+--               byClass (story 11, CAP-9): every other UI_Button_Master_C found by class anywhere in the screen's tree
+--               (core's menu entries, which mods add through core.ui.menu.entry and never name, V8.3's lobby buttons,
+--               whatever a patch adds) is styled too; looked at again on a change of the tree (look.lua). Each takes core's CommonUI style class for
 --               its game style class's slot (C.MENU_STYLE_SLOTS), and its original class back at the restore
 --   menu     the title menu (MainMenu.json, page CanvasPanel_17): its texts, panels and rules (story 7), and (story 10) its
 --            eleven buttons: START GAME and JOIN GAME (Primary), OPTIONS, QUIT, CUSTOMIZE, PERKS, BACK, EMOTES and SKINS
@@ -231,7 +231,7 @@ C.MENU_LOOK = {
     rules = { "NN_MenuDivider" },
     buttons = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master_4",
         "UI_Button_Master_5", "UI_Button_Master_6", "UI_Button_Master_7", "UI_Button_Master_8", "UI_Button_Master_89",
-        "UI_Button_Master_104", entriesIn = "VerticalBox_104" },
+        "UI_Button_Master_104", byClass = true },
 }
 -- UI design system story 10: the game's CommonUI style classes of its menu buttons (MainMenu.json's Style per instance)
 -- -> core's slot that mirrors each. Per slot F core has (CoreGen, /Game/Mods/<Core>/UI/MenuButton/) BP_<Core>MenuStyle_F,
@@ -272,7 +272,8 @@ C.JOURNAL_LOOK = {
 }
 -- Every game screen with a host table: host -> { class, look }. Core's own state restyles each (ui/game/look.lua).
 -- The pause menu (pauseMenu) joins when core story 62 adds it to C.GAME_SCREENS (its own table then; story 10: with
--- buttons = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2" }, RESUME, OPTIONS and LEAVE, all Tab).
+-- buttons = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", byClass = true }, RESUME, OPTIONS and LEAVE, all
+-- Tab; story 11: byClass finds any other UI_Button_Master_C on it, so a patch's new button needs no code change).
 C.LOOK_SCREENS = {}
 for host, spec in pairs(C.GAME_SCREENS) do
     if spec.look then C.LOOK_SCREENS[host] = { class = spec.class, look = spec.look } end
@@ -694,6 +695,28 @@ function C.playerTheme()
     if type(v) == "string" and TH.themes[v] then return v end
     C.warnOnce("theme setting", "the Theme setting %s is not one of auto, nightmare, nucleus; using auto", C.describe(v))
     return nil
+end
+
+-- UI design system story 11 (CAP-8, 2026-11-28: a change applies live): each state polls the setting from its own tickers
+-- (the open windows' tick, a game screen's tick) and calls the listeners once per change, with the new setting (a theme
+-- name, nil for auto). A listener's fault is caught and logged once; the first poll only records the setting.
+C.themeListeners = {}
+C._settingSeen = nil
+function C.onThemeSetting(fn)
+    if type(fn) ~= "function" then error("core.ui: onThemeSetting expects a function, got " .. C.describe(fn), 2) end
+    C.themeListeners[#C.themeListeners + 1] = fn
+end
+function C.pollThemeSetting()
+    local now = C.playerTheme()
+    local key = now or "auto"
+    if C._settingSeen == nil then C._settingSeen = key return false end
+    if C._settingSeen == key then return false end
+    C._settingSeen = key
+    for i, fn in ipairs(C.themeListeners) do
+        local ok, err = pcall(fn, now)
+        if not ok then C.warnOnce("theme listener " .. i, "applying the Theme setting live failed: %s", (tostring(err):match("^[^\n]*"))) end
+    end
+    return true
 end
 
 local ARTICLE = { text = "a text element", panel = "a panel", button = "a button", list = "a list", row = "a row", image = "an image",

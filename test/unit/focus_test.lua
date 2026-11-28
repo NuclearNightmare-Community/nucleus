@@ -4304,7 +4304,17 @@ do
         "theme setting nucleus: a window asking for nightmare opens as nucleus")
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nightmare" end return shared(self, k) end
     tick()
-    ok(C.windows["TH3"].forcedTheme == "nucleus" and X._themeOf(C.els["TH3b"]).name == "nucleus", "theme setting changed while open: the window keeps its look")
+    -- story 11 (CAP-8, 2026-11-28): the setting is re-read while the window is open; the window and its elements follow
+    local rethemed = SC.stats().rethemed
+    ok(C.windows["TH3"].forcedTheme == "nightmare" and X._themeOf(C.els["TH3b"]).name == "nightmare" and SC.stats().rethemed == rethemed,
+        "story 11 theme setting changed while open: the window and its elements follow (nightmare), once", C.windows["TH3"].forcedTheme)
+    ok(C.els["TH3b"].frameOn == nil and C.els["TH3r"].selBg ~= "solid", "story 11 theme setting changed while open: its button and row are drawn again in nightmare")
+    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "auto" end return shared(self, k) end
+    tick()
+    ok(C.windows["TH3"].forcedTheme == nil and X._themeOf(C.els["TH3b"]).name == "nightmare", "story 11 theme setting back to Auto: the window's own theme (nightmare)")
+    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end
+    tick()
+    ok(C.windows["TH3"].forcedTheme == "nucleus" and X._themeOf(C.els["TH3b"]).name == "nucleus", "story 11 theme setting to nucleus again: the window follows")
     SC.close(W3)
     ModRef.GetSharedVariable = shared
     ok(NMt.focusChipSolid.a == 0, "theme: nightmare put back")

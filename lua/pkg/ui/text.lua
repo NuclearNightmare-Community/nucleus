@@ -3216,6 +3216,18 @@ function X._setStyle(el, s)
 end
 
 
+-- UI design system story 11 (CAP-8): the element drawn again after its theme changed live (the player's setting): its
+-- theme units, then its kind's own style on the live widget. A widget not attached yet draws the new theme when it is.
+function X._rethemeEl(el)
+    X._respace(el)
+    local w = liveWidget(el)
+    local K = KIND[el.kind]
+    if w and K and K.style then
+        K.style(el, w, false)
+        resized(el)
+    end
+end
+
 -- ---------------------------------------------------------------- public: text
 
 local CREATE_KEYS = { id = true, text = true, place = true, style = true, wrap = true } -- core story 47: wrap

@@ -770,6 +770,35 @@ local function onResetOf(rec)
 end
 GT._onResetOf = onResetOf
 
+-- UI design system story 11 (CAP-8): the Theme setting changed while a screen with this state's bar is open: the
+-- screen's themes are read again and the bar's rows arranged again in them (core's state restyles the game's own
+-- widgets on its tick). One polling ticker per host, added at the first bar there. Never raises.
+function GT._retheme()
+    local done = {}
+    for _, rec in pairs(recs) do
+        local host = rec.host
+        if host and not done[host] and G._openNow(host) then
+            done[host] = true
+            pcall(C.refreshHostTheme, host)
+        end
+    end
+    for _, rec in pairs(recs) do
+        local okS, errS = pcall(function()
+            local s = G._poll(rec.host)
+            local box = s and rec.container and X._gameBox(rec.host, s, rec.container)
+            if box then arrange(rec, s, box, false) end
+        end)
+        if not okS then C.warnOnce("game tabs retheme " .. tostring(rec.id), "game tabs '%s': drawing the rows in the new theme failed: %s", tostring(rec.id), firstLine(errS)) end
+    end
+end
+C.onThemeSetting(GT._retheme)
+local pollers = {}
+local function ensurePoller(host)
+    if pollers[host] then return end
+    pollers[host] = true
+    G._ticker(host, function() C.pollThemeSetting() end)
+end
+
 function GT.create(opts, ...)
     C.enter("game.tabs.create")
     local p = pre("create")
@@ -870,6 +899,7 @@ function GT.create(opts, ...)
     -- core's); an open screen reads it again now (its next arrange draws it)
     rec.theme = theme
     GL.own(host, theme or false)
+    ensurePoller(host)
     if G._openNow(host) then pcall(C.refreshHostTheme, host) end
     rec.onDrawn = function(drawn) onDrawn(rec, drawn) end
     if not rec.handle then

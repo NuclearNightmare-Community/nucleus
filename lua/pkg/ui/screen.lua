@@ -998,6 +998,39 @@ isGlobalTop = function(rec)
     return z == nil or rec.z >= z
 end
 
+-- UI design system story 11 (CAP-8, 2026-11-28): an open window follows the Theme setting live. Its card, every element
+-- and its key-hint bar are drawn again in the theme the setting (or, on Auto, the window's own) now gives; core's own
+-- popups (exact) keep the theme they opened in. Never raises.
+function SC._rethemeWindow(rec, now)
+    local w = widgetOf(rec)
+    if not w then return false end
+    rec.forcedTheme = now
+    local host = C.windowHost(rec.id)
+    pcall(styleCard, w, rec)
+    local n = 0
+    for _, el in ipairs(C.order) do
+        if not el.removed and el.place and C.hostOf(el) == host then
+            local ok, err = pcall(X._rethemeEl, el)
+            if ok then n = n + 1 else C.warnOnce("retheme " .. tostring(el.id), "window '%s': drawing '%s' in the new theme failed: %s", rec.id, tostring(el.id), firstLine(err)) end
+        end
+    end
+    pcall(HI.retheme, rec)
+    rec.cardKey = nil -- the card is fitted again
+    rec.dirty = true
+    pcall(X._hostChanged, host)
+    T.rethemed = (T.rethemed or 0) + 1
+    return true, n
+end
+function SC._liveTheme()
+    local now = C.playerTheme()
+    for _, id in ipairs(order) do
+        local rec = C.windows[id]
+        if rec and rec.open and not rec.exact and rec.forcedTheme ~= now then
+            local ok, err = pcall(SC._rethemeWindow, rec, now)
+            if not ok then C.warnOnce("retheme window " .. id, "window '%s': following the Theme setting failed: %s", id, firstLine(err)) end
+        end
+    end
+end
 local watchingMenu = false
 local function ensureMenu()
     if watchingMenu then return end
@@ -1010,6 +1043,7 @@ local function ensureMenu()
     end)
     -- A window widget that is gone while open (another mod removed it): lost.
     M._ticker(function()
+        SC._liveTheme() -- story 11: the Theme setting changed while a window is open
         if #order > 0 then -- UI design system story 3: a driver's audit request (<core>.ui.audit) for this state's windows
             local okA, errA = pcall(D.auditPoll, "windows")
             if not okA then C.warnOnce("audit poll", "reading the audit request failed: %s", firstLine(errA)) end
@@ -1272,6 +1306,7 @@ function SC._openWindow(id, o, pre)
     -- UI design system story 9: core's own popups open in exactly the theme they were given (a drop-down's list in its
     -- control's theme, a confirm in its screen's), never the setting read again now
     if o.internal and o.exactTheme then rec.theme, rec.forcedTheme = o.exactTheme, nil end
+    rec.exact = (o.internal and o.exactTheme) and true or nil -- story 11: such a window never follows the setting
     -- UI design system story 3: a fresh open with a title is a panel (its default footer: BACK alone, when close)
     rec.title, rec.eyebrow, rec.panelOn = o.title, o.eyebrow, false
     pcall(HI.panelDefault, rec)
@@ -1419,6 +1454,7 @@ function SC.stats()
     local top = order[#order] and C.windows[order[#order]] or nil
     local card = top and top.card or nil
     return { open = #order, opens = T.opens, closes = T.closes, lost = T.lost, focus = top and top.focusId or nil,
+        rethemed = T.rethemed or 0, -- story 11: windows drawn again after a live theme change
         returned = T.returned, -- core story 46: the last close's focus outcome
         dismissed = T.dismissed, backdropIgnored = T.backdropIgnored, -- core story 55
         card = card and { w = card.w, h = card.h, contentW = card.contentW, contentH = card.contentH, clamped = card.clamped,

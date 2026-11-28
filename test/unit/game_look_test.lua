@@ -563,10 +563,21 @@ do
         and GL._R[HOST].fit == false, "core tick, the owner leaves (forced): the screen stays nucleus and loses only the fit")
     -- row 4: forced, no owner (CSTHEME): as story 5
     ok(w9.Image_23.ColorAndOpacity.A == 0, "core tick, forced and no owner: the strips off")
-    -- a setting change while open waits for the next open
+    -- story 11 (CAP-8): a setting change while the screen is open applies live, both ways, without a new open
+    local lc = GL.stats().liveChanges
     setting("auto")
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus", "core tick: the setting as read at the open")
+    ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font" and GL.stats().liveChanges == lc + 1,
+        "core tick, story 11: the setting back to Auto while open: the game's look back at once")
+    GL._coreTick()
+    ok(GL.stats().liveChanges == lc + 1, "core tick, story 11: an unchanged setting is no change")
+    setting("nucleus")
+    GL._coreTick()
+    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and GL.stats().liveChanges == lc + 2,
+        "core tick, story 11: the setting to Nucleus while open: styled at once")
+    setting("nightmare")
+    GL._coreTick()
+    ok(GL.styled(HOST, s9) ~= "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, story 11: the setting to Nightmare while open: the look comes off")
     -- row 6: a freed widget (the game destroyed it, GC not yet): neither set nor restored
     st.path = nil setting("auto") owner(nil)
     GL._coreTick()
@@ -772,10 +783,10 @@ do
     for _ = 1, 3 do GL._coreTick() end
     ok(GL._R.menu == nil and GL._R.journal == nil and fontName(wmA.NN_MenuContext) == "AlumniSans-SemiBold_Font" and wjA.TextBlock_2.Font.Size == 19,
         "story 7 core tick, Auto: nothing recorded on the menu or the Journal (the game's look)")
-    -- forced Nucleus at the next open (the Journal closed and opened again: a new Journal_C each open)
+    -- story 11 (supersedes story 7's "waits for the next open"): the change applies to the open screens at once
     setting("nucleus")
     GL._coreTick()
-    ok(GL._R.menu == nil and GL._R.journal == nil, "story 7 core tick: a change while open waits for the next open")
+    ok(GL._R.menu ~= nil and GL._R.journal ~= nil and GL._R.menu.theme == "nucleus", "story 11 core tick: a change while open applies to every open screen")
     alive.j = false
     GL._coreTick()
     local sjB, wjB = journalScreen("/Engine/Transient.Journal_C_11")
@@ -784,12 +795,12 @@ do
     stJ.paths[#stJ.paths + 1] = PJB
     stJ.refs[PJB] = sjB
     GL._coreTick()
-    ok(GL._R.journal ~= nil and GL._R.journal.path == PJB and wjB.TextBlock_2.Font.Size == NT7.type.tab.size and GL._R.menu == nil,
-        "story 7 core tick: the next Journal open takes Nucleus; the menu (still the same open) keeps the game's look")
-    -- a setting change with the Journal open: held until its next open
+    ok(GL._R.journal ~= nil and GL._R.journal.path == PJB and wjB.TextBlock_2.Font.Size == NT7.type.tab.size and GL._R.menu ~= nil,
+        "story 7 core tick: the next Journal open takes Nucleus; the menu stays styled")
+    -- story 11: a setting change with the Journal open applies at once
     setting("auto")
     GL._coreTick()
-    ok(wjB.TextBlock_2.Font.Size == NT7.type.tab.size and GL.styled(JOURNAL, sjB) == "nucleus", "story 7 core tick: Auto while the Journal is open: that open keeps nucleus")
+    ok(wjB.TextBlock_2.Font.Size ~= NT7.type.tab.size and GL._R.journal == nil, "story 11 core tick: Auto while the Journal is open: its look comes off at once")
     -- the Journal closes and is destroyed: its record dropped, nothing set on the gone widgets
     sjB.IsInViewport = function() return false end
     sjB.ok = false
@@ -1033,11 +1044,11 @@ do
     local function ours(slot, focus) local _, short = C.menuStyleClass(slot, focus) return short end
     local NAMES = C.MENU_LOOK.buttons
     -- the host table
-    ok(#NAMES == 11 and NAMES.entriesIn == "VerticalBox_104", "story 10 host table: eleven buttons and the entries column")
+    ok(#NAMES == 11 and NAMES.byClass == true, "story 10 host table: eleven buttons (exceptions) and the by-class discovery (story 11)")
     local sn = GL._screenNames(C.MENU_LOOK)
-    local all = sn.VerticalBox_104 == true
+    local all = true
     for _, n in ipairs(NAMES) do all = all and sn[n] == true end
-    ok(all, "story 10 screenNames: the buttons and the column are looked for")
+    ok(all, "story 10 screenNames: the buttons are looked for")
     ok(C.MENU_STYLE_SLOTS.BP_NNRemasterMenuPrimary_C == "Primary" and C.MENU_STYLE_SLOTS.BP_NNRemasterMenuSecondary_C == "Secondary"
         and C.MENU_STYLE_SLOTS.BP_NNRemasterMenuTab_C == "Tab", "story 10 slots: the game's three style classes")
     ok(C.menuSlotOf(ours("Tab", true)) == "Tab" and select(2, C.menuSlotOf(ours("Tab", true))) == true and select(3, C.menuSlotOf(ours("Tab", true))) == true
@@ -1067,6 +1078,7 @@ do
         local by = {}
         local function index(w) by[w.name] = w for _, c in ipairs(w.kids) do index(c) end end
         index(root)
+        OBJ[path] = sc -- story 11: the buttons are found by class from the screen's tree (found again by its path)
         by.Entry, by.Column = entry, col
         return sc, by
     end
@@ -1074,6 +1086,7 @@ do
     local prevHook = RegisterHook
     RegisterHook = function(...) hooks = hooks + 1 return prevHook(...) end
 
+    GL.scanEvery = 1 -- story 11: the tree is looked at on every call here; the throttle has its own test below
     -- row 1: forced nucleus
     GL._reset()
     MS.calls = {}
@@ -1205,6 +1218,42 @@ do
     GL.sync(MENU, s6, "nucleus", true)
     ok(styleOf(late6) == ours("Secondary", false) and GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false,
         "V8.3 grouped column: the late entry styled on the next sync, the count taken again")
+
+    -- story 11: a button found by class anywhere (a new branch of the tree: V8.3's lobby buttons), looked at again only every
+    -- scanEvery-th call, styled by its slot like any entry; a button whose style class is neither the game's nor core's skipped
+    GL._reset()
+    GL.scanEvery = 3
+    local s7, w7 = menu10("/Engine/Transient.MainMenu_C_107")
+    GL.sync(MENU, s7, "nucleus", true)
+    local lobby = GBTN("UI_Button_Master_C_2147482010", "Secondary")
+    local alien = GBTN("UI_Button_Master_C_2147482011", "Secondary")
+    alien.Style = styleClass("/Game/Other/BP_Other", "BP_Other_C")
+    table.insert(w7.CanvasPanel_5.kids, W("VerticalBox_Lobby", "VerticalBox", { W("Border_Lobby", "Border", { lobby, alien }) }))
+    GL.sync(MENU, s7, "nucleus", true)
+    GL.sync(MENU, s7, "nucleus", true)
+    ok(styleOf(lobby) == "BP_NNRemasterMenuSecondary_C", "story 11 throttle: a changed tree is not looked at between scans")
+    GL.sync(MENU, s7, "nucleus", true)
+    ok(styleOf(lobby) == ours("Secondary", false) and styleOf(alien) == "BP_Other_C",
+        "story 11 by class: the scan sees the new branch; its button styled, a foreign style class skipped", tostring(styleOf(lobby)) .. " / " .. tostring(styleOf(alien)))
+    GL.scanEvery = 1
+
+    -- story 11 bad input: the setting listener takes only a function; a listener that raises is caught, the rest still run;
+    -- the class walk gives nothing for a missing root and never raises
+    ok(not pcall(C.onThemeSetting, "x") and not pcall(C.onThemeSetting, nil) and not pcall(C.onThemeSetting, 5), "story 11 onThemeSetting: a non-function is refused")
+    do
+        local seen, was = {}, C._settingSeen
+        local keep = C.themeListeners
+        C.themeListeners = {}
+        C.onThemeSetting(function() error("boom") end)
+        C.onThemeSetting(function(now) seen[#seen + 1] = now or "auto" end)
+        C._settingSeen = "auto"
+        setting("nucleus")
+        ok(C.pollThemeSetting() == true and seen[1] == "nucleus", "story 11 pollThemeSetting: a change reaches every listener, a faulty one caught")
+        ok(C.pollThemeSetting() == false and #seen == 1, "story 11 pollThemeSetting: no change, no call")
+        C.themeListeners, C._settingSeen = keep, was
+        setting("auto")
+    end
+    ok(#GL._findByClass(nil, "UI_Button_Master_C") == 0, "story 11 findByClass: a nil root gives no buttons, no raise")
 
     -- row 5: core unloads with the menu styled: stopCore puts every live button back, then BP_OnUnhovered
     GL._reset()

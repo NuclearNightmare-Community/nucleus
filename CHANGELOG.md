@@ -2,6 +2,15 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased]
+
+### Changed
+
+- UI design system story 11 (CAP-8, user 2026-11-28): the Theme setting applies live. Core's tick reads it every 100 ms (`game/look.lua` `GL._coreTick`; it read it only when a screen opened) and restores and applies the open title menu, Create World, HUD and Journal on a change, both ways, with no restart. Every state follows for its own pieces: an open Nucleus window re-draws its card, elements and key-hint bar in the new theme (`screen.lua` `SC._liveTheme`, `X._rethemeEl`, `HI.retheme`; core's own popups, which open in an exact theme, keep it), and a mod's rows on a game screen are arranged again (`GT._retheme`, through `C.onThemeSetting` / `C.pollThemeSetting`). This replaces 2026-11-24's "applies at the next window open".
+- The game's menu buttons are found by class: every `UI_Button_Master_C` in the whole tree of the title menu and Create World (`common.lua` `byClass` in the host tables; `look.lua` `findByClass`), so V8.3's CREATE LOBBY, INVITE FRIENDS and CLOSE LOBBY, which exist only once a lobby does, and anything a patch adds take the nucleus button style with no code change. The name list stays for exceptions. The tree is walked on open and again at most about once a second (a signature of the widgets seen plus every panel's child count), and only a change styles the new buttons. A button whose style class is neither the game's nor core's stays skipped, with one WARN.
+- Note for core story 62 (the pause menu): give its host table `buttons = { ..., byClass = true }` (RESUME, OPTIONS and LEAVE are found by class anyway); nothing else changes.
+- Tests: `game_look_test` (live setting both ways on Create World, the menu and the Journal; the class walk and its throttle with a new nested branch and a foreign style class; the listener bad-input cases) and `focus_test` (a window follows the setting).
+
 ## [0.45.1] - 2026-11-27
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635.
