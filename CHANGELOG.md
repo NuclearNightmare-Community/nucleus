@@ -2,7 +2,7 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
-## [Unreleased] - 0.45.1
+## [0.45.1] - 2026-11-27
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635.
 
@@ -20,7 +20,7 @@ For players: fixes a crash that could happen when a mod window or a mod using Nu
 
 - Tests: `<name>WeakSerialTest.exe` (`weakserial_cli.cpp`, never packaged) and `native/test/weakserial.tests.ps1` (run by `test.ps1`): every serial-acquisition outcome (existing, allocated, still zero, slot changed before or after, faults, engine path missing) and the flag combinations (bit 29 alone live, bits 21 and 28 dead). The `bad-input` scenario's `refstress` cases (`test/SkelTest/Scripts/refstress.lua`): a TextBlock 60 deep under 1000-character names (a ~60 KB sub-path, the crash's repro), 500 fresh objects referenced, dereferenced and freed in one tick, a destroyed actor, a forced GC, and 300 handles to the menu's objects checked after travel.
 
-## [Unreleased] - 0.45.0
+## [0.45.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -33,7 +33,7 @@ For players: with a pad that Steam Input manages (a PlayStation, Switch Pro or S
 - `native/src/image/file.hpp`: `take()`'s absolute-path variant (`Request.absolute`: the path rule `valid_abs_png`, lexical containment under `root`, then the existing final-path containment and checks); `image.hpp` `shared_stager()`; `core_shared.hpp` result kind `TrueTextIntsText`.
 - Tests: `<name>PadGlyphTest.exe` (`padglyph_cli.cpp`, never packaged) and `native/test/padglyph.tests.ps1` (run by `test.ps1`; skipped under `NN_CI=1` or without the build): the key -> EXboxOrigin and type -> family mapping, the glyph root, and the absolute take over generated PNGs (good files, every path rule, outside the root and a prefix-sharing sibling, a junction, a hard link, a folder, missing, too large, too big, not a PNG, a bad CRC, one staged copy per content). `focus_test`'s story 58 block (the I/O matrix with stubbed natives and import: the override, a Steam pad, a bad path and an import failure per key, no Steam API, plain gamepad, keyboard, the real CommonInput read, a pad swap, no controller, the 250 ms throttle, inside a hook, a raising or missing native). The `pg-*` and `off-pg-*` bad-input cases (`test/SkelTest/Scripts/padglyph.lua`) and the menu scenario's `PGDEVICE`, `PGKENNEY` and `PGANSWER` steps (`pieces.lua`).
 
-## [Unreleased] - 0.44.0
+## [0.44.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -44,7 +44,7 @@ For map makers: the satellite levers can move between matches, as on stock maps.
 - Core story 56: satellite lever spots picked at random. Settings appended to two marker kinds (`unreal/map-markers.layout` gains their lines; every existing line is unchanged): the Start marker's `LeversMin`, `LeversMax` and `LeverGroupMin` (integers, clamped 0..64 in the editor, default 0) and the Lever marker's `Group` (a string). The rule is off while `LeversMax` is 0: every lever spawns and the log is unchanged. With it on, once per match the host keeps k Lever markers, k = lo + pick(hi - lo + 1) - 1 with lo = max(`LeversMin`, 1, groups x `LeverGroupMin`) and hi = min(`LeversMax`, markers), at least `LeverGroupMin` from every named group (groups in name order, drawn without replacement, then the rest from every lever not yet kept), and spawns only those (`OK PICK levers kept <k> of <N> (min <a> max <b> groupMin <c>): <names>`, an `OK SKIP Lever marker=<m> group=<g> not picked` per unpicked marker). Nothing is destroyed and no RPC or replicated state is added: the game's `AllHavePoweredOn?` (`GetAllActorsOfClass`), the Journal's lever count and clients see only the spawned levers. A rule that can't be met (a value that isn't an integer 0..64, `LeversMin` > `LeversMax`, a group with fewer than `LeverGroupMin` levers, groups x `LeverGroupMin` > `LeversMax`, `LeversMin` > the markers) is one `FAIL PICK levers: <why>; kept all <N>` and every lever spawns. A bad `Group` (not printable ASCII of at most 128 characters) is one `FAIL PICK Lever marker=<m>: Group <why>; treated as no group`. A generator's `Equipment` entry naming an unpicked lever is left out with an `OK PICK` line; a generator whose `Equipment` names only unpicked levers is skipped with `OK SKIP ... Equipment only names unpicked levers` (no FAIL). New internal functions `M.planLevers` and `M.checkLeverRule` in `lua/pkg/map/setup.lua`; `M.checkEquipment` takes the unpicked set (no public API change).
 - Tests: `map_setup_test`'s story 56 block: every row of the story's matrix through `M.planLevers` with `pick` injected (rule off, no Start marker, no markers, every pick outcome of the 8-marker case with its group minimum, 500 default picks reaching k 2, 3 and 4, the group draws in name order, max above the marker count, each infeasible rule and bad value, a bad or non-string `Group`, an out-of-range pick), `checkEquipment` with unpicked levers, and the lever section in a level: only kept levers spawn, one pick per world (a doubled LoadMap, the BeginPlay deferral), a client never picks, the FAIL PICK cases spawn all, the generator's Equipment left out or skipped.
 
-## [Unreleased] - 0.43.0
+## [0.43.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -60,7 +60,7 @@ For map makers: the evac helicopter comes in over a computer's Landing, wherever
 - Tests: `map_setup_test`'s evac block (the pairs on the demo level with a computer without a Landing skipped, the cap, the host and the client, a client armed from the LoadMap alone, a stock world cleared, a failed travel, the native's `nil, why`, a raising native, a refused clear, the helicopter's class not loading, the native missing); the `evac-*` and `off-evac-*` bad-input cases (`test/SkelTest/Scripts/evac.lua`); map-spike's `demo-evac` scenario.
 - Tests (story 57 matrix audit): the evac's geometry (the nearest computer within 100 uu, the helicopter's start with its (1, 0, 0) fallback under 1 uu) moved unchanged into the header-only `native/src/evac/geom.hpp` (no UE4SS), which `evac.cpp` uses; its console test build `<name>EvacTest.exe` (`evac_cli.cpp`, never packaged) and `native/test/evac.tests.ps1` (run by `test.ps1`; skipped under `NN_CI=1`) cover PLAYER_AT_PAD (0, 0.5 and 0.999 uu, straight above the pad; 1 uu uses its own direction), demo-evac's numbers, NO_MATCH (100.1 uu none, exactly 100 uu a match, the nearer of two, the first of a tie) and the Z component in the match distance.
 
-## [Unreleased] - 0.42.0
+## [0.42.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -77,7 +77,7 @@ For map makers: snowmobiles, snowcats, fuel pumps and gas cans on custom maps.
 - The `ORDER game state BeginPlay` line's section list names `pump` and `vehicle` too (after `inside`, before `generator`); the preload loads 19 game classes.
 - `build.ps1`'s blueprint step expects 20 map files (19 markers and `E_MarkerItem`).
 
-## [Unreleased] - 0.41.0
+## [0.41.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -471,7 +471,7 @@ Nucleus card. Create World's "reset this tab" question (X on a tab) now has the 
 - A game tab bar's reset count is what is drawn: a marker row in core's collapsed stash (another tab's) no longer
   counts, and the shown dots of the screen's game grids on drawn items do. Window bars count as before.
 
-## [Unreleased] - 0.40.0
+## [0.40.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -510,7 +510,7 @@ for the lobby mod warnings that come next.
 - The feature rule skips constants (api keys in capitals, like `net.SCOPE`): they are data, never features, and leave
   `core.net` a module.
 
-## [Unreleased] - 0.39.0
+## [0.39.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -547,7 +547,7 @@ with the D-pad moving along and between the rows.
 - A button label may already hold a line break (`\n`, as before; nothing changed in its check), so a tile shows two
   lines; no new feature name was needed.
 
-## [Unreleased] - 0.38.0
+## [0.38.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -588,7 +588,7 @@ a click or LB / RB, with key hints under them.
 - `ui.game` is a namespace now (it holds `ui.game.tabs`): `core.features()` lists `ui.game.watch`, `ui.game.unwatch`
   and `ui.game.isOpen` too.
 
-## [Unreleased] - 0.37.0
+## [0.37.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -610,7 +610,7 @@ For players: mod settings can show a status line, a yellow dot next to each sett
 - `row.create`'s unknown-key text adds `marker` and `onReset`, and `tabs.create`'s adds `onReset`; `image`'s unknown-icon text lists `error` and `info`.
 - The game-screen key loop also runs while a Lua state has a marker row with `onReset` on a game screen; its missing-native WARN names tab bars and row markers.
 
-## [Unreleased] - 0.36.0
+## [0.36.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -637,7 +637,7 @@ For players: mod windows can keep a fixed size, show tabs you switch with LB/RB 
 - A window's card clips to its bounds (only content larger than the card, which the clamp already warned about, is affected).
 - A tab bar placed directly on a window is the first focus line (before the lists), so a window that holds one opens with focus on its first enabled tab; a dependent moves it with `core.ui.focus`.
 
-## [Unreleased] - 0.35.0
+## [0.35.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -654,7 +654,7 @@ For map makers: buildings that count as indoors, so players stop freezing inside
 - `build.ps1`'s blueprint step expects 17 map files (16 markers and `E_MarkerItem`); the pack guard also refuses a cooked marker that names `EngineDebugMaterials`.
 - `main.dll` no longer holds the build folder's path: miniz is compiled with `NDEBUG`, so its `assert()`s (which embedded `__FILE__`) are gone; the map kit's zip guard refused base packs for it.
 
-## [Unreleased] - 0.34.0
+## [0.34.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -672,7 +672,7 @@ For players: the Mod Manager can turn every mod off for the next start (DISABLE 
 
 - A staged pause or enable refuses installs, updates and uninstalls (`switch-staged`) until the restart; `modstxt` also takes `off`; the plan's pak targets also take a `.disabled` name.
 
-## [Unreleased] - 0.33.0
+## [0.33.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -693,7 +693,7 @@ For players: mods can show their own pictures (PNG files from their own folder, 
 - `image.create`/`image.set`'s source errors name the new keys: `image must be { icon = <key> }, { game = <path> }, { file = <path> } or { cache = <sha256> }`, `image must have exactly one of icon, game, file or cache (got ...)`, `unknown key ... in image (valid: cache, file, game, icon, maxBytes, maxPx, minPx)`. A button's `icon` keeps its 0.8.0 texts and refuses `file` and `cache` (`icon: file and cache images are available on image only`).
 - Removing an element runs its kind's own clean-up (an image drops its file's use), also when its container is removed.
 
-## [Unreleased] - 0.32.0
+## [0.32.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -713,7 +713,7 @@ For map makers: classified lever objectives, working doors and the helicopter th
 - The `ORDER game state BeginPlay` line's section list names `door` and `showcase` too.
 - `build.ps1`'s blueprint step expects 16 map files (15 markers and `E_MarkerItem`).
 
-## [Unreleased] - 0.31.0
+## [0.31.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -732,7 +732,7 @@ For players: a mod can show its own text in the game's enemy tooltip.
 
 - `core.fn.intercept`'s value error reads `fn.intercept: value must be a UObject, a tip (fn.enemyTooltip) or nil, got <x>` (was `value must be a UObject or nil`).
 
-## [Unreleased] - 0.30.0
+## [0.30.0] - not released on its own (ships with 0.45.1)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -1160,7 +1160,7 @@ For players: a mod's window on the title screen now sits on one panel in the mid
 - A `mod.json` `version` that isn't strict `x.y.z` keeps that mod out of presence (one line at `connect`); an invalid `netCompat`, or one above `version`, is left out (one line at `connect`).
 - Test dependent: `test/SkelTest/mod.json`'s `version` is now `0.1.0`.
 
-## [Unreleased] - 0.11.0
+## [0.11.0] - not released on its own (ships with 0.12.0)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -1180,7 +1180,7 @@ For players: in a hosted match, mods on the host can pass a few numbers (a diffi
 - A client reads the host's values only when both run exactly the same Nucleus version (the replicated `CoreVersion`); otherwise reads say `"version"` and the client logs one line per world. Everything that arrives is checked again on the client (size, numbers, ids, names, caps) before any mod sees it; bad entries are dropped with at most one log line per key per minute.
 - Test dependent: `test/SkelTest/mod.json`'s `id` is now `skeltest` (the id its `core.net` keys use).
 
-## [Unreleased] - 0.10.0
+## [0.10.0] - not released on its own (ships with 0.12.0)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -1201,7 +1201,7 @@ For players: mods' screens can now have checkboxes, pickers with arrows (one val
 - Each dependent's Lua state registers the new Blueprint hooks (`Nucleus_OnPrev`, `Nucleus_OnNext`, `Nucleus_OnSliderEnd`, `Nucleus_OnSliderCommit`, and the button click hook for checkboxes) once, from the UI poll, never inside a hook: a control is live for input within about half a second of its creation.
 - The slider is not focusable; keyboard edits go through its box. No gamepad pass yet.
 
-## [Unreleased] - 0.9.0
+## [0.9.0] - not released on its own (ships with 0.12.0)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -1218,7 +1218,7 @@ For players: mods' settings are kept by Nucleus in each mod's own folder (`Mods/
 
 - Nothing changes for 0.8.0 callers: every existing call, op, shared variable and test case is as before.
 
-## [Unreleased] - 0.8.0
+## [0.8.0] - not released on its own (ships with 0.12.0)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
@@ -1241,7 +1241,7 @@ For players: mods' screens can show small icons (a checkbox, a gear, a lock, a w
 
 - A disabled button (`enabled = false`) shows its tooltip too (seen in the VM).
 
-## [Unreleased] - 0.7.0
+## [0.7.0] - not released on its own (ships with 0.12.0)
 
 Game: Nuclear Nightmare V8.2.3 (build 26601774). UE4SS: v3.0.1-1181-g83330635.
 
