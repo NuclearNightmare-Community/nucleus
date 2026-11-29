@@ -517,6 +517,8 @@ return function(X)
             local th = themeOf(S.hudPin)
             check(th == "nucleus", "HUDPIN a HUD element pinned nightmare resolves %s at the new map's HUD (the setting beats the pin)", th)
         end)
+        -- story 22: the first shot of a new match caught the game's "preparing shaders" overlay; wait it out before the shot
+        step("match1: shaders settle", function() return msAfter(12), 16 end)
         shot("th-hud")
         audit("hud", "th-hud")
         X.lobbyOver("match1")
