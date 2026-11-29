@@ -467,6 +467,40 @@ return function(X)
             check(visibleLabels(lv) == "CREATE LOBBY", "LOBBYCLOSED no party again: only CREATE LOBBY shows (%s)", visibleLabels(lv))
         end)
         shot("th-lobby-closed-nucleus")
+        -- UI design system story 22: two more surveyed windows, pages of the title menu's WidgetSwitcher_1 (the emotes page
+        -- UI_Emote_Menu_C and the outfits page ClothingMenuNew_C), shown in nucleus and in nightmare; THPAGE lines, th-page-*
+        -- shots. The page is switched with the switcher (no click); page 0 comes back afterwards.
+        local function pageIndexOf(want)
+            local mm = liveOf("MainMenu_C")
+            local sw = mm and try(function() return mm.WidgetSwitcher_1 end)
+            if not v(sw) then return nil, nil end
+            for i = 0, (try(function() return sw:GetChildrenCount() end) or 0) - 1 do
+                local c = try(function() return sw:GetChildAt(i) end)
+                local cls = v(c) and try(function() return c:GetClass():GetFName():ToString() end)
+                if cls == want then return i, sw end
+            end
+            return nil, sw
+        end
+        local PAGES = { { id = "emotes", cls = "UI_Emote_Menu_C" }, { id = "outfits", cls = "ClothingMenuNew_C" } }
+        for _, pg in ipairs(PAGES) do
+            for _, th in ipairs({ "nucleus", "nightmare" }) do
+                step("page " .. pg.id .. " " .. th .. ": open", function()
+                    setTheme(th)
+                    local i, sw = pageIndexOf(pg.cls)
+                    local ok = i ~= nil and pcall(function() sw:SetActiveWidgetIndex(i) end)
+                    local now = sw and try(function() return sw:GetActiveWidgetIndex() end)
+                    check(ok and now == i, "THPAGE %s: %s page at switcher index %s, active %s (%s)", th, pg.id, tostring(i), tostring(now), pg.cls)
+                    return msAfter(2.5), 5
+                end)
+                shot("th-page-" .. pg.id .. "-" .. th)
+            end
+            step("page " .. pg.id .. ": back", function()
+                local _, sw = pageIndexOf(pg.cls)
+                if sw then pcall(function() sw:SetActiveWidgetIndex(0) end) end
+                setTheme("nucleus")
+                return msAfter(1), 3
+            end)
+        end
         -- 2. Tower Island: the HUD (made per map) in nucleus
         X.travel("match1", X.MATCH_MAP, "listen")
         X.waitWorld("match1", "SmallMap", 150)
