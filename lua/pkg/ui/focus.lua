@@ -1396,6 +1396,18 @@ function F.tick(rec, w)
     elseif rec.lookRowId then setRow(rec, nil) end
 end
 
+-- Story 23: the window of a mouse-only checkbox takes its keyboard focus back to the model's focused element.
+function F._reclaim(el)
+    local host = C.hostOf(el)
+    if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return end
+    local rec = C.windows[host:sub(8)]
+    if not (rec and rec.open) then return end
+    local lines = F.lines(host, backIdOf(rec))
+    local cur = rec.focusId and C.els[rec.focusId]
+    if cur and not cur.removed and F.find(lines, cur) then focusEl(rec, cur, lines, false, true)
+    else F.focusWindow(rec) end
+end
+
 -- A mouse click (or drag, or commit) on an element of a window: the model's focus moves there.
 local used
 function F.used(el, noClick)
@@ -1411,7 +1423,13 @@ used = function(el, noClick)
     -- Story 39: a click is the mouse's (on any host: the menu's elements too), unless it is a key's (the Accept key's
     -- click, a step inside the key's own handling).
     if navDepth == 0 and not noClick then clickInput(el and el.id) end
-    if not F.focusable(el) then return end
+    if not F.focusable(el) then
+        -- UI design system story 23: a mouse-only checkbox (focusable = false) still takes Slate's keyboard focus with the
+        -- click, and a focus holder the model doesn't know reads as typing (the hover would stop moving the band): the
+        -- model's own element gets the focus back (the window's first, when it had none).
+        if el and el.kind == "checkbox" and el.focusable == false and not el.removed then F._reclaim(el) end
+        return
+    end
     local host = C.hostOf(el)
     if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return end
     local rec = C.windows[host:sub(8)]
