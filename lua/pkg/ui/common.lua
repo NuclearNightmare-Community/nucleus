@@ -666,9 +666,11 @@ end
 -- returns a non-boolean; true otherwise (also without a target or a check). Never raises.
 function C.bindingGate(el)
     if el.target == nil or el.check == nil then return true end
-    local ok, res = C.callDependent(el.check, el.target)
+    local target = el.target
+    local ok, res = C.callDependent(el.check, target)
     local reason
-    if not ok then reason = "check raised: " .. logText((tostring(res):match("^[^\n]*")), 160)
+    if el.removed or el.target ~= target then reason = "the element changed while its check ran" -- the handler never runs on it
+    elseif not ok then reason = "check raised: " .. logText((tostring(res):match("^[^\n]*")), 160)
     elseif type(res) ~= "boolean" then reason = "check raised: returned " .. type(res) .. ", not a boolean"
     elseif not res then reason = "target is gone" end
     if not reason then return true end

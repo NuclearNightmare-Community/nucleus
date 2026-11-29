@@ -120,10 +120,10 @@ local function dispatch(ctx)
     el.lastClick = now
     local kd = B._kindDispatch[el.kind]
     if kd then return kd(el, w) end -- story 4: a checkbox toggles (checkbox.lua)
+    if not C.bindingGate(el) then return end -- story 25: a bound click on a target that failed its check (not counted)
     S.clicks = S.clicks + 1
     el.clicks = (el.clicks or 0) + 1
     if C.debugOn() then C.log.debug("ui button '%s' clicked (%d)", el.id, el.clicks) end
-    if not C.bindingGate(el) then return end -- story 25: a bound click on a target that failed its check
     local ok, err
     if el.target ~= nil then ok, err = C.callDependent(el.onClick, el.handle, el.target)
     else ok, err = C.callDependent(el.onClick, el.handle) end -- core story 37: no load or hook registration inside the hook

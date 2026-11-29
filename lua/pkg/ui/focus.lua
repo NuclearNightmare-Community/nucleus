@@ -682,7 +682,7 @@ end
 F._listRowOf = listRowOf
 -- UI design system story 25: whether a list's onFocus is held back. list.frozen (list.setFrozen), or freezeWhenCovered
 -- while the list's window is not the global top window (another window, of any mod, is above it).
-local function listFrozen(list)
+local function listFrozenRaw(list)
     if list.frozen == true then return true end
     if list.freezeWhenCovered ~= true then return false end
     local host = C.hostOf(list)
@@ -690,6 +690,12 @@ local function listFrozen(list)
     local rec = C.windows[host:sub(8)]
     if not (rec and rec.open) then return false end
     return not globalTop(rec)
+end
+-- Never raises: a fault while asking (a dead window, a failing host lookup) counts as not frozen, logged once.
+local function listFrozen(list)
+    local ok, res = pcall(listFrozenRaw, list)
+    if not ok then C.warnOnce("listFrozen", "list freeze check failed: %s (treated as not frozen)", firstLine(res)) return false end
+    return res == true
 end
 F.listFrozen = listFrozen
 -- Lists that heard a focus move while frozen: they owe one catch-up when they thaw (F.thaw).
