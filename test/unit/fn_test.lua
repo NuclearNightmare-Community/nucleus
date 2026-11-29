@@ -453,7 +453,7 @@ do
     -- story 30: fn.lua's isLive asks ui/common.lua C.alive (KismetSystemLibrary:IsValid in game); here the fake's own
     local CC = require("nucleus.ui.common")
     local prevAlive = CC.alive
-    CC.alive = function(o) local f = FAKE[o] return f ~= nil and f.IsValid() == true end
+    CC.alive = function(o) local f = FAKE[o] return f ~= nil and f.IsValid() == true and not f.dead end
     mt.__index = function(o, k)
         local f = FAKE[o]
         if f and f[k] then return f[k] end
@@ -476,6 +476,13 @@ do
         nt:set{ status = true }
         eq(vis[#vis], 0, "STATUS line: set{ status = true } on a no-status tip's live panel shows it (0)")
         nt:free()
+        -- story 30: a line whose address is valid (IsValid() true) but that the game destroyed (C.alive false): isLive
+        -- refuses it, so no SetVisibility reaches it
+        FAKE[line].dead = true
+        local n0 = #vis
+        pcall(F._deps.fill, panel(), { name = "N", threat = 1, status = true, text = "T" })
+        eq(#vis, n0, "STATUS line: a dead line (IsValid() true, C.alive false) gets no SetVisibility")
+        FAKE[line].dead = nil
     end)
     G.mkPanel = nil
     mt.__index = idx
