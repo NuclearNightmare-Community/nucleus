@@ -5937,8 +5937,11 @@ do
     B.create{ id = "f23b", place = { row = r23 }, icon = { icon = "gear" }, iconSize = 28, dimmed = true, onClick = T.rec("f23b") }
     tick()
     ok(FO.focusable(C.els["f23c"]) == false and FO.focusable(C.els["f23b"]) == true, "story 23: a checkbox made with focusable = false is no focus stop")
+    local before23 = SC.stats().focus
+    F.focus = T.tagged("f23c").Btn -- Slate gives the clicked button the keyboard focus
     T.fire(T.CLICK, T.tagged("f23c"))
     ok(cbn == 1 and cbv == true and CK.get(h23) == true, "story 23: a mouse-only checkbox still toggles on a click")
+    ok(F.focus ~= T.tagged("f23c").Btn and SC.stats().focus == before23 and T.agree(before23), "story 23: the click hands keyboard focus back to the model's element (no unknown focus holder)")
     CK.create{ id = "f23c", place = { row = r23 }, onChange = function() end }
     tick()
     ok(FO.focusable(C.els["f23c"]) == true, "story 23: the same id made again without the key is a focus stop again")

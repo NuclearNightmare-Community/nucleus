@@ -6,7 +6,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ### Added
 
-- UI design system story 23 (core 0.51.1): `core.ui.checkbox.create{ focusable = false }` makes a checkbox mouse-only: keys and the pad skip it, a click still toggles it. Unit tests in `focus_test` and `controls_test`; bad-input case `cb-focusable`.
+- UI design system story 23 (core 0.51.1): `core.ui.checkbox.create{ focusable = false }` makes a checkbox mouse-only: keys and the pad skip it, a click still toggles it. A click on it gives keyboard focus back to the window's focused element (Slate focuses the clicked button, which would read as typing and stop the hover from moving the band). Unit tests in `focus_test` and `controls_test`; bad-input case `cb-focusable`.
 
 
 ### Changed
