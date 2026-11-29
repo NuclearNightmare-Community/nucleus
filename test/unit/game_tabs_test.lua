@@ -621,6 +621,22 @@ do
     GT.handleOf[h] = rec
     pcall(GT.remove, h)
     ok(r28b.rules[2] and r28b.rules[2][1] == "base" and r28b.rules[2][2] == 0 and rec.upRow == nil and rec.upRef == nil, "up: remove puts the first row's Up back to Escape")
+    -- UI design system story 30, review loop 1 (e): a dead first row (destroyed, not yet collected: C.alive false)
+    -- gets no SetNavigationRuleBase, when the rule moves off it and when remove puts it back
+    local r40, r41 = row("Overlay_29"), row("Overlay_18")
+    r40.dead = true
+    local recD = { id = "upD", host = HOST, screenPath = "openD", upRow = "Overlay_29", upOpen = "openD" }
+    GT._upRule(recD, { { key = "bar" }, { w = r41, name = "Overlay_18" }, { w = r40, name = "Overlay_29" } })
+    ok(r40.rules[2] == nil and recD.upRow == "Overlay_18", "story 30 (e): the rule moves on; the dead old first row gets no SetNavigationRuleBase")
+    local r28d = row("Overlay_28")
+    r28d.dead = true
+    C.found = function(p) if p == "/T.Overlay_28" then return r28d end return nil end
+    local recR = { id = "upR", host = HOST, screenPath = "open2", upRow = "Overlay_28", upRef = "/T.Overlay_28", upOpen = "open2" }
+    local hR = {}
+    recR.handle = hR
+    GT.handleOf[hR] = recR
+    pcall(GT.remove, hR)
+    ok(r28d.rules[2] == nil and recR.upRef == nil, "story 30 (e): remove gives a dead first row no SetNavigationRuleBase")
     GT._upTarget, C.found, C.pathOf = prevTarget, prevFound, prevPath
     ModRef.SetSharedVariable, ModRef.GetSharedVariable, G._poll, X._gameBox = prevSet, prevGet, prevPoll, prevGameBox
 end

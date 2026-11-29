@@ -1329,6 +1329,104 @@ do
     setting("auto")
     C.hostThemes = {}
 
+    -- UI design system story 30, review loop 1 (c): a restore (a theme change to nightmare) leaves an alive but
+    -- detached mstyle button untouched (no SetStyle, no BP_OnUnhovered); the attached ones go back
+    GL._reset()
+    local sC, wC = menu10("/Engine/Transient.MainMenu_C_130")
+    GL.sync(MENU, sC, "nucleus", true)
+    local det = wC.UI_Button_Master_2
+    ok(styleOf(det) == ours("Secondary", false), "story 30 (c): OPTIONS styled first")
+    det.detached = true
+    local setsC, unhovC = det.sets, det.unhov
+    GL.sync(MENU, sC, "nightmare", true)
+    ok(det.sets == setsC and det.unhov == unhovC and styleOf(det) == ours("Secondary", false),
+        "story 30 (c): the detached OPTIONS gets no SetStyle and no BP_OnUnhovered from the restore", (det.sets - setsC) .. " " .. (det.unhov - unhovC))
+    ok(C.MENU_STYLE_SLOTS[styleOf(wC.UI_Button_Master_3)] ~= nil, "story 30 (c): an attached button (QUIT) is restored")
+    det.detached = nil
+
+    -- UI design system story 30, review loop 1 (a): core's tick with the V8.3 lobby host on the menu and the real
+    -- lobby.lua: its stand-ins are styled and listed like any menu button; when the game rebuilds the box (a stand-in
+    -- leaves it), lobby.lua drops the record and the tick hands the names to GL._forget: none stays in R.menu.refs or
+    -- R.menu.mbuttons
+    do
+        local LB = require("nucleus.ui.game.lobby")
+        GL._reset()
+        LB._reset()
+        local prevScreens = GL._core.screens
+        GL._core.stopped = false
+        local sA, wA = menu10("/Engine/Transient.MainMenu_C_131")
+        sA.IsInViewport = function() return true end
+        local col = wA.Column
+        local host = W("NN_PartyActions", "NativeWidgetHost")
+        host.vis = 0
+        host.GetVisibility = function(self) return self.vis end
+        host.SetVisibility = function(self, v) self.vis = v end
+        col.kids[#col.kids + 1] = host
+        -- parent links for the lobby's GetParent and RemoveFromParent
+        local function link(w) for _, c in ipairs(w.kids or {}) do c.parent = w link(c) end end
+        local function parentOf(self) return self.parent or { ok = false } end
+        local function withParent(w) w.GetParent = parentOf for _, c in ipairs(w.kids or {}) do withParent(c) end end
+        link(sA.WidgetTree.RootWidget)
+        withParent(sA.WidgetTree.RootWidget)
+        col.AddChildToVerticalBox = function(self, g)
+            g.parent = self
+            self.kids[#self.kids + 1] = g
+            return g.Slot
+        end
+        sA.UI_Button_Master = wA.UI_Button_Master
+        sA.GetOwningPlayer = function() return { ok = true } end
+        local nMade = 0
+        local function standIn()
+            nMade = nMade + 1
+            local g = GBTN("UI_Button_Master_C_21474830" .. string.format("%02d", nMade), "Secondary")
+            g.GetParent = parentOf
+            g.SetVisibility = function(self, v) self.vis = v end
+            g.SetIsEnabled = function() end
+            g.RemoveFromParent = function(self)
+                local p = self.parent
+                if p then for i, k in ipairs(p.kids) do if k == self then table.remove(p.kids, i) break end end end
+                self.parent = nil
+            end
+            return g
+        end
+        local prevLib, prevCls = OBJ["/Script/UMG.Default__WidgetBlueprintLibrary"], OBJ[C.GAME_BUTTON_CLASS]
+        OBJ["/Script/UMG.Default__WidgetBlueprintLibrary"] = { ok = true, Create = function() return standIn() end }
+        OBJ[C.GAME_BUTTON_CLASS] = { ok = true }
+        local prevFFO, prevFText = FindFirstOf, FText
+        FText = FText or function(s) return s end
+        FindFirstOf = function() return nil end -- no party subsystem: the stand-ins keep their first state
+        local PA = C.pathOf(sA)
+        GL._core.screens = { menu = { paths = { PA }, refs = { [PA] = sA }, path = nil, forced = nil } }
+        C.hostThemes = {} C.ownTheme = {}
+        setting("nucleus")
+        shared[C.hostThemeKey("menu")] = nil
+        GL._coreTick()
+        GL._coreTick()
+        local names = LB._rec() and LB._rec().names or {}
+        local function listedA(nm) for _, c in ipairs(GL._R[MENU] and GL._R[MENU].mbuttons or {}) do if c.name == nm then return true end end return false end
+        ok(host.vis == LB.COLLAPSED and names.create and GL._R[MENU] and GL._R[MENU].refs[names.create] ~= nil and listedA(names.create),
+            "story 30 (a): the stand-ins are installed, styled and listed by the menu's record", tostring(names.create))
+        -- the game rebuilds the box: one stand-in leaves it
+        local gone = nil
+        for _, k in ipairs(col.kids) do if k.name == names.invite then gone = k end end
+        if gone then gone:RemoveFromParent() end
+        local old = { names.create, names.invite, names.close }
+        for _ = 1, 6 do GL._coreTick() if LB._rec() == nil or LB._rec().names.create ~= old[1] then break end end
+        local left = 0
+        for _, nm in ipairs(old) do
+            if GL._R[MENU] and (GL._R[MENU].refs[nm] ~= nil or listedA(nm)) then left = left + 1 end
+        end
+        ok(gone ~= nil and left == 0, "story 30 (a): after the rebuild no old stand-in name is in R.menu.refs or mbuttons", left)
+        ok(#LB.takeDropped() == 0, "story 30 (a): the tick took the dropped names (nothing left over)")
+        OBJ["/Script/UMG.Default__WidgetBlueprintLibrary"], OBJ[C.GAME_BUTTON_CLASS] = prevLib, prevCls
+        FindFirstOf, FText = prevFFO, prevFText
+        GL._core.screens = prevScreens
+        setting("auto")
+        C.hostThemes = {}
+        LB._reset()
+        GL._reset()
+    end
+
     -- row 7: a missing name, the column missing, an unknown style class: one WARN each, the rest styled
     GL._reset()
     local s4, w4 = menu10("/Engine/Transient.MainMenu_C_103")

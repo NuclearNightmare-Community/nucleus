@@ -86,7 +86,7 @@ local function seed()
     C.stats.journalFindAllCalls = (C.stats.journalFindAllCalls or 0) + 1
     local n = 0
     for _, w in ipairs(FindAllOf(C.JOURNAL_SHORT) or {}) do
-        if C.valid(w) then n = n + 1; track(C.pathOf(w), w) end
+        if C.alive(w) then n = n + 1; track(C.pathOf(w), w) end -- story 30: alive (FindAllOf returns one being destroyed)
     end
     local dt = C.micros and (C.micros() - t0) or 0
     if C.log then C.log.debug("journal seed FindAllOf(%s) found %d Journal(s) in %d us; new ones come from their creation callback%s",

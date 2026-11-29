@@ -2025,5 +2025,32 @@ constructTests()
 H.unwatch(token); H.unwatch(throws)
 ok(asyncUsed == 0, "poller: never LoopAsync or ExecuteInGameThread", asyncUsed)
 ok(cancelled == 0 or H.stats().running == true, "poller: a stop cancels its loop")
+-- UI design system story 30, review loop 1 (d): every FindAllOf seed (menu, HUD, Journal, game screens) proves each
+-- result alive (C.alive: the garbage flag in game) before it reads its path; a dead one (destroyed, not yet collected)
+-- is skipped untouched. Each module is loaded fresh, so its seed runs here once.
+do
+    local saved = { alive = C.alive, ref = C.ref, findAll = FindAllOf }
+    C.alive = function(o) return C.valid(o) and not o.__dead end
+    C.ref = function(o) return o end
+    for _, case in ipairs({ { mod = "nucleus.ui.menu" }, { mod = "nucleus.ui.hud" }, { mod = "nucleus.ui.journal" },
+        { mod = "nucleus.ui.game", host = "createServer" } }) do
+        local touched = {}
+        local function fake(name, dead)
+            return { __alive = true, __dead = dead, IsValid = function() return true end,
+                GetFullName = function() touched[name] = true return "UserWidget /Engine/Transient.Seed_" .. name end }
+        end
+        local deadW, liveW = fake("dead", true), fake("live", false)
+        FindAllOf = function() return { deadW, liveW } end
+        local prev = package.loaded[case.mod]
+        package.loaded[case.mod] = nil
+        local okL, Mfresh = pcall(require, case.mod)
+        if okL and type(Mfresh) == "table" and Mfresh._poll then pcall(Mfresh._poll, case.host) end
+        ok(okL and touched.live == true, "story 30 (d) " .. case.mod .. ": the seed reads a live FindAllOf result", okL and "" or tostring(Mfresh))
+        ok(touched.dead == nil, "story 30 (d) " .. case.mod .. ": the seed skips a dead FindAllOf result untouched")
+        package.loaded[case.mod] = prev
+    end
+    C.alive, C.ref, FindAllOf = saved.alive, saved.ref, saved.findAll
+end
+
 print(string.format("ui_test: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

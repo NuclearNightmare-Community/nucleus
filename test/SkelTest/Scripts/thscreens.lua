@@ -593,6 +593,12 @@ return function(X)
             step("lobbymm " .. th .. ": entry settle", function() return msAfter(1.5), 4 end)
             -- Mod Manager's real MANAGE MODS (installed by the VM run)
             step("lobbymm " .. th .. ": mm click", function()
+                -- story 30 loop 1: the test entry's window must be gone first, so the Mod Manager checks below can't
+                -- pass on a window left over from it
+                if not check(screensOpen() == 0, "LOBBYMM %s the test entry's window closed before MANAGE MODS (%d open)", th, screensOpen()) then
+                    S.noMM = true
+                    return
+                end
                 local x, y, r = centerOf(entryNamed("MANAGE MODS"))
                 if not x then
                     S.noMM = true

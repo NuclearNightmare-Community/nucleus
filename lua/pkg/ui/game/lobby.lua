@@ -59,7 +59,23 @@ local T = { installs = 0, removes = 0, clicks = 0, failures = 0, rebuilds = 0 }
 -- look.lua to forget in its records (L.takeDropped); and the host's own visibility kept across a rebuild (the host is
 -- still collapsed then, so reading it again would keep it collapsed under nightmare)
 local dropped = {}
-local keptVis = nil
+local keptVis, keptPath = nil, nil  -- the host's own visibility, and the menu path it belongs to
+-- Story 30, review loop 1: the host must never stay collapsed with no stand-ins. After a rebuild dropped the record,
+-- the host gets keptVis back when the next sync does not want stand-ins (nightmare on that tick) or when the next
+-- install builds none. host: the host found this tick, or nil (found here from env).
+local function giveBack(env, host)
+    local vis, path = keptVis, keptPath
+    keptVis, keptPath = nil, nil
+    if vis == nil or path ~= env.path then return false end
+    if not host and env.findNamed and env.root then
+        local okF, found = pcall(env.findNamed, env.root, { [L.HOST] = true })
+        host = okF and type(found) == "table" and found[L.HOST] or nil
+    end
+    if not C.alive(host) then return false end
+    local ok = pcall(function() host:SetVisibility(vis) end)
+    if ok and C.log then C.log.info("lobby buttons: no stand-ins after the rebuild; the game's %s has its visibility %d back", L.HOST, vis) end
+    return ok
+end
 local function drop(r)
     for _, k in ipairs(L.KEYS) do
         local nm = r and r.names and r.names[k]
@@ -177,7 +193,7 @@ local function install(menu, path, host)
     local okV, vis = pcall(C.call0, host, "GetVisibility")
     vis = okV and math.tointeger(tonumber(vis)) or nil
     -- story 30: after a rebuild the host is still collapsed by core: its own visibility is the one kept from before
-    if vis == L.COLLAPSED and keptVis ~= nil then vis = keptVis end
+    if vis == L.COLLAPSED and keptVis ~= nil and keptPath == path then vis = keptVis end
     if vis == nil then
         C.warnOnce("lobby vis", "lobby buttons: %s's visibility could not be read; the game's buttons stay", L.HOST)
         return nil
@@ -212,7 +228,7 @@ local function install(menu, path, host)
         return nil
     end
     T.installs = T.installs + 1
-    keptVis = nil
+    keptVis, keptPath = nil, nil
     if C.log then C.log.info("lobby buttons: the game's %s is collapsed (was visibility %d) and %s stand in", L.HOST, vis, table.concat({ names.create or "?", names.invite or "?", names.close or "?" }, ", ")) end
     return { path = path, hostName = fname(host), boxName = fname(box), hostVis = vis, names = names, shown = {}, label = {}, enabled = {} }
 end
@@ -220,7 +236,7 @@ end
 -- Takes the stand-ins out and gives the host its visibility back. menu: the live menu or nil (gone: nothing to touch).
 function L.remove(menu)
     local r = rec
-    rec, pending, keptVis = nil, nil, nil
+    rec, pending, keptVis, keptPath = nil, nil, nil, nil
     if not r then return false end
     drop(r) -- story 30: look.lua forgets them too
     if not C.alive(menu) then return true end
@@ -251,16 +267,24 @@ function L.sync(env)
         L._findNamed = env.findNamed or L._findNamed
         if not env.menu or not env.wanted then
             if rec then L.remove(env.menu) return true end
+            -- story 30 loop 1: dropped by a rebuild and not wanted now: the host's own visibility back
+            if keptVis ~= nil and env.menu then return giveBack(env, nil) end
             return false
         end
-        if rec and rec.path ~= env.path then drop(rec) rec, pending, keptVis = nil, nil, nil end -- another menu: the old one's widgets went with it
+        if rec and rec.path ~= env.path then drop(rec) rec, pending, keptVis, keptPath = nil, nil, nil, nil end -- another menu: the old one's widgets went with it
+        if keptVis ~= nil and keptPath ~= env.path then keptVis, keptPath = nil, nil end -- kept for a menu that is gone
         local changed = false
         local host = nil
         if env.findNamed and env.root then host = env.findNamed(env.root, { [L.HOST] = true })[L.HOST] end
         if not rec then
             if not host then return false end -- not a V8.3 menu (or between worlds): nothing to draw over
             rec = install(env.menu, env.path, host)
-            if not rec then return false end
+            if not rec then
+                -- story 30 loop 1: no stand-ins built after a rebuild: the host's own visibility back (the next
+                -- tick installs from it as from a fresh menu)
+                if keptVis ~= nil then giveBack(env, host) end
+                return false
+            end
             n = 0
             changed = true
         elseif host and fname(host) == rec.hostName then
@@ -283,7 +307,7 @@ function L.sync(env)
                 end
                 if gone then
                     for _, g in ipairs(left) do pcall(C.call0, g, "RemoveFromParent") end
-                    keptVis = rec.hostVis
+                    keptVis, keptPath = rec.hostVis, rec.path
                     drop(rec)
                     rec, pending = nil, nil
                     T.rebuilds = T.rebuilds + 1
@@ -356,5 +380,6 @@ function L.stats()
     return o
 end
 function L._rec() return rec end
-function L._reset() rec, pending, lastClick, n, keptVis, dropped = nil, nil, 0, 0, nil, {} end
+function L._reset() rec, pending, lastClick, n, keptVis, keptPath, dropped = nil, nil, 0, 0, nil, nil, {} end
+function L._kept() return keptVis, keptPath end
 return L
