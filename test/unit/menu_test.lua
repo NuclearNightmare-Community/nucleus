@@ -1223,7 +1223,7 @@ ok(hookCount("MainMenu_C:Construct") == 1, "pop-in: no new Construct hook (only 
     lc({})()
     ok(C.els["l38"].reorderable == false and C.els["l38"].onReorder == nil, "38 list: the same-id create updates both")
     raises(function() RS.create{ id = "r38", place = { list = l38 }, locked = "no" } end, RC .. "locked must be a boolean or nil, got 'no'", "38 locked: a string")
-    raises(function() RS.create{ id = "r38", place = { list = l38 }, nope = 1 } end, RC .. "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)", "38 row: the valid keys list locked")
+    raises(function() RS.create{ id = "r38", place = { list = l38 }, nope = 1 } end, RC .. "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)", "38 row: the valid keys list locked")
     local r38 = RS.create{ id = "r38", place = { list = l38 }, locked = true }
     ok(C.els["r38"].locked == true, "38 row: locked kept")
     RS.create{ id = "r38", place = { list = l38 } }

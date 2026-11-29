@@ -2,6 +2,10 @@
 --   create{ id = <string>, place = { screen = <window> }, items = { { key, label, onClick = fn|nil }, ... 0 to 8 },
 --           back = <boolean|nil> } -> handle
 --   set(handle, items)     the items again (the same rules)
+-- UI design system story 19: an item may carry disabled = true (a boolean or nil): its label draws in the theme's
+-- hints.disabledInk and its glyph at hints.disabledGlyphA of its opacity, it is not clickable (no face, hit-test
+-- invisible) and its onClick never runs. Core does not handle keys for items: the dependent ignores the key itself
+-- while the item is disabled and calls set again when that changes.
 --   remove(handle)
 --
 -- A hint bar works in a window only (any other place raises "hints need a window"); one per window, its id unique among
@@ -60,7 +64,7 @@ local HI = {}
 HI.MAX_ITEMS = 8
 local LABEL_MAX = 32
 local CREATE_KEYS = { id = true, place = true, items = true, back = true }
-local ITEM_KEYS = { key = true, label = true, onClick = true }
+local ITEM_KEYS = { key = true, label = true, onClick = true, disabled = true } -- UI design system story 19: disabled
 local KEYS = {}
 for _, k in ipairs(theme.hintKeys) do KEYS[k] = true end
 local KEY_LIST = table.concat(theme.hintKeys, ", ")
@@ -97,7 +101,7 @@ function HI._validItems(v, p)
         local it, what = v[i], "items[" .. i .. "]"
         if type(it) ~= "table" then C.fail("%s: %s must be a table { key, label, onClick }, got %s", p, what, C.describe(it)) end
         for k in pairs(it) do
-            if not ITEM_KEYS[k] then C.fail("%s: unknown key %s in %s (valid: key, label, onClick)", p, C.describe(k), what) end
+            if not ITEM_KEYS[k] then C.fail("%s: unknown key %s in %s (valid: disabled, key, label, onClick)", p, C.describe(k), what) end
         end
         if type(it.key) ~= "string" or not KEYS[it.key] then C.fail("%s: %s.key must be one of %s, got %s", p, what, KEY_LIST, C.describe(it.key)) end
         local l = it.label
@@ -105,7 +109,8 @@ function HI._validItems(v, p)
         if #l < 1 or #l > LABEL_MAX then C.fail("%s: %s.label is %d bytes, 1 to %d allowed", p, what, #l, LABEL_MAX) end
         if not utf8.len(l) then C.fail("%s: %s.label is not valid UTF-8", p, what) end
         if it.onClick ~= nil and type(it.onClick) ~= "function" then C.fail("%s: %s.onClick must be a function or nil, got %s", p, what, C.describe(it.onClick)) end
-        out[i] = { key = it.key, label = l, onClick = it.onClick }
+        if it.disabled ~= nil and type(it.disabled) ~= "boolean" then C.fail("%s: %s.disabled must be a boolean or nil, got %s", p, what, C.describe(it.disabled)) end
+        out[i] = { key = it.key, label = l, onClick = it.onClick, disabled = it.disabled == true }
     end
     return out
 end
@@ -188,7 +193,7 @@ end
 
 -- One hint widget (a WBP_<Core>Button) in side (HintLeft or HintRight): the glyph, the label (none: icon only), a face
 -- only when clickable.
-local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable, padLeft, device, th, family)
+local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable, padLeft, device, th, family, disabled)
     local ht = th.hints -- UI design system story 1: the bar's theme (its window's; a game bar's is the default)
     local wbl = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
     C.count()
@@ -199,7 +204,7 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     local none = ht.none
     local hv, pr = clickable and ht.hover or none, clickable and ht.pressed or none
     C.count(); hw:SetColors(none.r, none.g, none.b, none.a, hv.r, hv.g, hv.b, hv.a, pr.r, pr.g, pr.b, pr.a, ht.itemPad)
-    local f, ink = ht.font, ht.ink
+    local f, ink = ht.font, disabled and ht.disabledInk or ht.ink -- story 19: a disabled hint's label is dim
     local font = A.get("font:" .. f.font, true)
     if font then C.count(); hw:SetLabelLook(font, f.size, ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a, th.shadowA)
     else C.count(); hw:SetContentColors(ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a) end
@@ -209,7 +214,8 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     local tex, name = glyphTex(device, entry.key, entry.slot, true, entry, hw, family)
     if tex then
         C.count(); hw:SetIcon(tex, g, g)
-        pcall(function() C.count(); hw.Icon:SetColorAndOpacity({ R = white.r, G = white.g, B = white.b, A = white.a }) end)
+        local ga = disabled and white.a * ht.disabledGlyphA or white.a
+        pcall(function() C.count(); hw.Icon:SetColorAndOpacity({ R = white.r, G = white.g, B = white.b, A = ga }) end)
     else bar.pendingGlyph = true end
     entry.shown = tex and name or nil
     local V = C.VIS
@@ -319,12 +325,12 @@ local function build(bar)
     local h = bar.handle
     for i, item in ipairs(bar.items) do
         local names = HI._glyphNames(device, item.key)
-        local clickable = item.onClick ~= nil
+        local clickable = item.onClick ~= nil and not item.disabled
         for slot = 1, math.max(#names, 1) do
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
             local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th, family)
+            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th, family, item.disabled)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -379,12 +385,12 @@ local function buildGame(bar, w)
     local h = bar.handle
     for i, item in ipairs(bar.items) do
         local names = HI._glyphNames(device, item.key)
-        local clickable = item.onClick ~= nil
+        local clickable = item.onClick ~= nil and not item.disabled
         for slot = 1, math.max(#names, 1) do
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
             local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th, family)
+            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i }, last and item.label or "", clickable, pad, device, th, family, item.disabled)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true

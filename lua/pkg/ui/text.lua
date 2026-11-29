@@ -2559,6 +2559,22 @@ function X._gameRowBand(w, on)
     return true
 end
 
+-- UI design system story 19: a game-style row's labelAlign over the copied (or fallback) look: the label's justification
+-- (ETextJustify Left 0, Center 1, Right 2) and its slot's horizontal alignment (EHorizontalAlignment Left 1, Center 2,
+-- Right 3). el.appliedAlign: what is applied now (nil: the copied look's own).
+-- (a field of U18: the main chunk is at Lua's 200-local limit)
+function U18.applyLabelAlign(el, parts)
+    local al = el.labelAlign
+    if not al then el.appliedAlign = nil return end
+    local ok, err = pcall(function()
+        C.count(); parts.label:SetJustification(U18.ALIGNS[al])
+        local s = C.prop(parts.label, "Slot")
+        if s ~= nil then C.count(); s:SetHorizontalAlignment(U18.ALIGNS[al] + 1) end
+    end)
+    if ok then el.appliedAlign = al
+    else warnFirst("like align:" .. el.id, "row '%s': its label alignment was not applied: %s", err, el.id) end
+end
+
 X._likeStyle = function(el, w, fresh)
     el.selBg = nil
     local parts = likeParts(w)
@@ -2571,6 +2587,7 @@ X._likeStyle = function(el, w, fresh)
             el.matBg, el.likeLook = nil, "copied"
             C.stats.likeCopies = (C.stats.likeCopies or 0) + 1
             X._likeTheme(el, w, parts) -- UI design system story 5: a frame theme's title and flat row over the copy
+            U18.applyLabelAlign(el, parts)
             if C.debugOn() then C.log.debug("ui %s: row '%s' copied its look from '%s'", host, el.id, el.like) end
             return
         end
@@ -2583,6 +2600,7 @@ X._likeStyle = function(el, w, fresh)
     el.likeLook = "fallback"
     local ok, err = pcall(fallbackLook, el, w, parts, fresh)
     if not ok then warnFirst("like fallback:" .. el.id, "row '%s': core's game look was not applied: %s", err, el.id) end
+    U18.applyLabelAlign(el, parts)
 end
 
 -- The owning player for a widget core creates inside a row (the tooltip widget): the screen's, else player 0's.
@@ -2660,6 +2678,9 @@ function X._likeRefresh(el)
     if not w then return end
     local parts = likeParts(w)
     if not parts then return end
+    -- UI design system story 19: an alignment cleared goes back to the copied look (the whole look is applied again)
+    if not el.labelAlign and el.appliedAlign then X._likeStyle(el, w, false) end
+    if el.labelAlign and el.labelAlign ~= el.appliedAlign then U18.applyLabelAlign(el, parts) end
     local ok, err = pcall(function()
         local label = el.label and S.pick(el.label) or ""
         if label ~= el.appliedLabel then C.count(); parts.label:SetText(FText(label)); el.appliedLabel = label end

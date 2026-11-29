@@ -1033,7 +1033,7 @@ local function mmCases(P, f)
     mcase("mm-list-in-panel", "ui.list.create{ place = { panel = <panel> } }", f(LS.create, { id = "bl", place = { panel = pj }, size = sz }), E.err(LC .. "a list can't go inside a panel, list or row"))
     -- rows
     local RS, RC = U.row, UI .. ".row.create: "
-    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)"))
+    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)"))
     mcase("mm-row-hud", "ui.row.create{ place = { host = 'hud', corner } }", f(RS.create, { id = "br", place = { host = "hud", corner = "top-left" } }), E.err(RC .. "rows need a host with a cursor (journal, menu, screen); see input mode, story 16"))
     local ra
     mcase("mm-row-ok", "ui.row.create{ id = 'bra', place = { list = <list> } } [control]", function()
@@ -6033,7 +6033,7 @@ local function buildMenu()
             rcase("locked-str", "ui.row.create{ locked = 'no' }", f(UI.row.create, { id = "ro.x3", place = { list = L }, locked = "no" }),
                 E.err(RC .. "locked must be a boolean or nil, got 'no'"))
             rcase("row-key", "ui.row.create{ nope = 1 }", f(UI.row.create, { id = "ro.x3", place = { list = L }, nope = 1 }),
-                E.err(RC .. "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)"))
+                E.err(RC .. "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)"))
             local r = UI.row.create{ id = "ro.x4", place = { list = L } }
             rcase("setlocked-args", "ui.row.setLocked(h)", f(UI.row.setLocked, r), E.err(SLK .. "expected 2 arguments (handle, locked), got 1"))
             rcase("setlocked-str", "ui.row.setLocked(h, 'yes')", f(UI.row.setLocked, r, "yes"), E.err(SLK .. "locked must be a boolean, got 'yes'"))

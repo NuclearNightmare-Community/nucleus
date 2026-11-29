@@ -4,6 +4,8 @@
 -- (core story 27: "compact" is 4 units; a row's default stays "tight")
 --   setStyle(handle, style)    setVisible(handle, visible)    remove(handle)    isShown(handle) -> boolean
 --   setLabel(handle, label)    setHelp(handle, help | nil)     (core story 33: game-style rows only)
+--   setLabelAlign(handle, "left" | "center" | "right" | nil)   (UI design system story 19: game-style rows only; create's
+--   labelAlign too. The label's justification and its slot's horizontal alignment; nil keeps what was copied from the like row)
 --   setLocked(handle, locked)  (core story 38; create's locked = <boolean|nil> too)
 -- (panel.setStyle, setVisible, remove and isShown take a row too, and core.ui.place moves it.)
 --
@@ -54,7 +56,7 @@ local St = require(BASE .. ".ui.strings")
 
 local R = {}
 local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,
-    marker = true, onReset = true } -- core story 59
+    marker = true, onReset = true, labelAlign = true } -- core story 59; UI design system story 19
 local DEBOUNCE_US = 250000
 local MS = { resets = 0, clicks = 0, keys = 0, throws = 0, ignored = 0, hooked = false, hookTries = 0, applies = 0 } -- core story 59
 local LIKE_MAX = 64
@@ -97,7 +99,7 @@ function R.create(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., place = ..., style = ..., gap = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)", pre, C.describe(k)) end
     end
     -- Core story 59: marker and onReset.
     if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", pre, C.describe(opts.marker)) end
@@ -110,16 +112,17 @@ function R.create(opts, ...)
     local id = X._validId(opts.id, "row.create")
     if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place)) end
     -- Core story 33: like, label, help, control.
-    local like, label, help, ctl
+    local like, label, help, ctl, labelAlign
     if opts.like == nil then
         local got = {}
-        for _, k in ipairs({ "label", "help", "control" }) do if opts[k] ~= nil then got[#got + 1] = k end end
+        for _, k in ipairs({ "label", "labelAlign", "help", "control" }) do if opts[k] ~= nil then got[#got + 1] = k end end
         if #got > 0 then C.fail("%s: %s %s like = <game row name> (a game-style row)", pre, table.concat(got, " and "), #got == 1 and "needs" or "need") end
     else
         like = validLike(opts.like, pre)
         if opts.label ~= nil then label = St.validateRowLabel(opts.label, pre) end
         help = St.validateHelp(opts.help, pre)
         if opts.control ~= nil then ctl = validControl(opts.control, pre) end
+        labelAlign = R._validAlign(opts.labelAlign, pre) -- UI design system story 19
     end
     local intent = opts.place or { corner = "top-right" }
     local place = P.validate(intent)
@@ -133,7 +136,10 @@ function R.create(opts, ...)
         if (el.like ~= nil) ~= (like ~= nil) then
             C.fail("%s: id '%s' is already a row %s like; remove it first to change that", pre, id, el.like and "with" or "without")
         end
-        if like then el.like, el.label, el.help = like, label, help end
+        if like then
+            el.like, el.label, el.help = like, label, help
+            el.labelAlign = labelAlign
+        end
         -- Core story 59: the marker and its callback (the dot's state stays; no marker any more: the column goes)
         if el.marker ~= marker or el.onReset ~= opts.onReset then
             el.marker, el.onReset = marker, opts.onReset
@@ -154,7 +160,7 @@ function R.create(opts, ...)
         return el.handle
     end
     el = X._new("row", id, { style = style, layout = "horizontal", gap = gap, gapUnits = P._LIST_GAP[gap], children = {},
-        like = like, label = label, help = help, locked = locked, marker = marker, onReset = opts.onReset, markerOn = false }, place)
+        like = like, label = label, help = help, labelAlign = labelAlign, locked = locked, marker = marker, onReset = opts.onReset, markerOn = false }, place)
     if ctl and ctl.panel ~= el then P.place(ctl.handle, { row = el.handle }) end
     return el.handle
 end
@@ -189,7 +195,7 @@ end
 local function likeRow(h, fn, nargs, want)
     C.enter("row." .. fn)
     local el = C.element(h, "row." .. fn, "row")
-    if nargs ~= want then C.fail("%s.row.%s: expected %d arguments (handle, %s), got %d", C.UI, fn, want, fn == "setLabel" and "label" or "help", nargs) end
+    if nargs ~= want then C.fail("%s.row.%s: expected %d arguments (handle, %s), got %d", C.UI, fn, want, fn == "setLabel" and "label" or fn == "setLabelAlign" and "labelAlign" or "help", nargs) end
     if not el.like then C.fail("%s.row.%s: row '%s' is not a game-style row (made without like)", C.UI, fn, el.id) end
     return el
 end
@@ -197,6 +203,22 @@ end
 function R.setLabel(h, ...)
     local el = likeRow(h, "setLabel", 1 + select("#", ...), 2)
     el.label = St.validateRowLabel((...), C.UI .. ".row.setLabel")
+    X._likeRefresh(el)
+end
+
+-- UI design system story 19: the label's alignment ("left", "center" or "right"; nil: the like row's own, as copied), for a
+-- game-style row (create's labelAlign too). Raises on anything else.
+function R._validAlign(v, pre)
+    if v == nil then return nil end
+    if v ~= "left" and v ~= "center" and v ~= "right" then
+        C.fail("%s: labelAlign must be 'left', 'center' or 'right' (or nil), got %s", pre, C.describe(v))
+    end
+    return v
+end
+
+function R.setLabelAlign(h, ...)
+    local el = likeRow(h, "setLabelAlign", 1 + select("#", ...), 2)
+    el.labelAlign = R._validAlign((...), C.UI .. ".row.setLabelAlign")
     X._likeRefresh(el)
 end
 

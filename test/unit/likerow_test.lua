@@ -893,7 +893,7 @@ do
     local function bad(o, text, name) raises(function() RS.create(o) end, RC .. text, "bad input: " .. name) end
     local IN = { host = CSH, container = VB, after = "Overlay_28" }
     local L65 = string.rep("a", 65)
-    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)", "an unknown key lists the new keys")
+    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)", "an unknown key lists the new keys")
     bad({ id = "bx", like = 28, place = IN }, "like must be a game widget's name (a string), got 28", "like a number")
     bad({ id = "bx", like = "", place = IN }, "like must not be empty", "like empty")
     bad({ id = "bx", like = L65, place = IN }, "like is 65 characters, at most 64", "like 65 characters")
@@ -950,6 +950,13 @@ do
     raises(function() RS.setHelp(lr) end, "nucleus.ui.row.setHelp: expected 2 arguments (handle, help), got 1", "bad input: setHelp with no help")
     raises(function() RS.setLabel(tx, "X") end, "nucleus.ui.row.setLabel: not a row handle ('bl.text' is a text element)", "bad input: setLabel on a text")
     raises(function() RS.setHelp({}, "X") end, "nucleus.ui.row.setHelp: not a row handle", "bad input: setHelp on a forged handle")
+    raises(function() RS.setLabelAlign(plain, "left") end, "nucleus.ui.row.setLabelAlign: row 'bl.plain' is not a game-style row (made without like)", "19 bad input: setLabelAlign on a row without like")
+    raises(function() RS.setLabelAlign(lr, "middle") end, "nucleus.ui.row.setLabelAlign: labelAlign must be 'left', 'center' or 'right' (or nil), got 'middle'", "19 bad input: setLabelAlign a wrong word")
+    raises(function() RS.setLabelAlign(lr, 5) end, "nucleus.ui.row.setLabelAlign: labelAlign must be 'left', 'center' or 'right' (or nil), got 5", "19 bad input: setLabelAlign a number")
+    raises(function() RS.setLabelAlign(lr) end, "nucleus.ui.row.setLabelAlign: expected 2 arguments (handle, labelAlign), got 1", "19 bad input: setLabelAlign with no value")
+    raises(function() RS.setLabelAlign({}, "left") end, "nucleus.ui.row.setLabelAlign: not a row handle", "19 bad input: setLabelAlign on a forged handle")
+    bad({ id = "bx", like = "Overlay_28", labelAlign = "top", place = IN }, "labelAlign must be 'left', 'center' or 'right' (or nil), got 'top'", "19 bad input: create labelAlign a wrong word")
+    bad({ id = "bx", labelAlign = "left", place = IN }, "labelAlign needs like = <game row name>", "19 bad input: labelAlign without like")
     -- moving a game-style row off its game screen, or into a core container
     raises(function() P.place(lr, { host = "menu", corner = "top-left" }) end, "nucleus.ui.place: like needs a game screen host (createServer), got 'menu'", "bad input: place a like row on the menu")
     raises(function() P.place(lr, { list = lst }) end, "nucleus.ui.place: a row with like can't go inside a panel, list or row", "bad input: place a like row in a list")
@@ -1137,6 +1144,21 @@ do
     RS.setHelp(like1, HELP3)
     RS.setLabel(like1, "Enemy Damage")
     ok(p.help.vis == C.VIS.Visible and p.help.ToolTipWidget.Description.s == HELP3, "setHelp again: shown")
+    -- UI design system story 19: labelAlign
+    ok(p.label.Justification == 0, "19 labelAlign: unset keeps the copied justification")
+    RS.setLabelAlign(like1, "right")
+    ok(p.label.Justification == 2 and p.label.Slot.HorizontalAlignment == 3, "19 labelAlign: right is justification 2 and slot alignment 3")
+    RS.setLabelAlign(like1, "center")
+    ok(p.label.Justification == 1 and p.label.Slot.HorizontalAlignment == 2, "19 labelAlign: center is 1 and 2")
+    RS.setLabelAlign(like1, "left")
+    ok(p.label.Justification == 0 and p.label.Slot.HorizontalAlignment == 1, "19 labelAlign: left is 0 and 1")
+    RS.setLabelAlign(like1, nil)
+    ok(Q.sameSlot(p.label.Slot, Q.SLOTS.label) and p.label.Justification == 0, "19 labelAlign: nil copies the like row's look again")
+    RS.create{ id = "nr.al", like = "Overlay_28", label = "Aligned", labelAlign = "left", place = { host = CSH, container = VB, after = "Overlay_28" } }
+    tick()
+    local pal = Q.parts(Q.ours(vb, "nr.al"))
+    ok(pal.label.Justification == 0 and pal.label.Slot.HorizontalAlignment == 1, "19 labelAlign: create's labelAlign applies at attach")
+    RS.remove(C.els["nr.al"].handle)
     -- a create with the same id while open: the new label, help and control at once
     local cb2 = CK.create{ id = "nr.cb2", onChange = function() end, place = { host = CSH, corner = "top-left" } }
     RS.create{ id = "nr.r2", like = "Overlay_28", label = "Spread Again", help = "new help", control = cb2, place = { host = CSH, container = VB, after = "Overlay_28" } }

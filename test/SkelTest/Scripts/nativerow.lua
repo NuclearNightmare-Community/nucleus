@@ -43,7 +43,9 @@ return function(X, GS)
             local L65 = string.rep("a", 65)
             local function mk(o) o.id = o.id or "gnr"; if o.place == false then o.place = nil else o.place = o.place or IN end return function() return U.row.create(o) end end
             local rows = {
-                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: control, gap, help, id, label, like, locked, marker, onReset, place, style)" },
+                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)" },
+                { "align-word", "labelAlign = 'top'", { like = "Overlay_28", labelAlign = "top" }, "labelAlign must be 'left', 'center' or 'right' (or nil), got 'top'" },
+                { "align-nolike", "labelAlign without like", { labelAlign = "left" }, "labelAlign needs like = <game row name>" },
                 { "like-num", "like = 28", { like = 28 }, "like must be a game widget's name (a string), got 28" },
                 { "like-empty", "like = ''", { like = "" }, "like must not be empty" },
                 { "like-65", "like of 65 characters", { like = L65 }, "like is 65 characters, at most 64" },
@@ -102,6 +104,12 @@ return function(X, GS)
                     case(P .. "sethelp-513", "ui.row.setHelp(h, <513 bytes>)", f(U.row.setHelp, lr, string.rep("h", 513)), E.err(SH .. "help must be a string of 1 to 512 bytes, got 513 bytes"))
                     case(P .. "sethelp-none", "ui.row.setHelp(h)", f(U.row.setHelp, lr), E.err(SH .. "expected 2 arguments (handle, help), got 1"))
                     case(P .. "setlabel-text", "ui.row.setLabel(<text>, 'X')", f(U.row.setLabel, tx, "X"), E.err(SL .. "not a row handle ('gnr-text' is a text element)"))
+                    local SA = LOWER .. ".ui.row.setLabelAlign: "
+                    case(P .. "setalign-plain", "ui.row.setLabelAlign(<row without like>, 'left')", f(U.row.setLabelAlign, plain, "left"), E.err(SA .. "row 'gnr-plain' is not a game-style row (made without like)"))
+                    case(P .. "setalign-word", "ui.row.setLabelAlign(h, 'middle')", f(U.row.setLabelAlign, lr, "middle"), E.err(SA .. "labelAlign must be 'left', 'center' or 'right' (or nil), got 'middle'"))
+                    case(P .. "setalign-num", "ui.row.setLabelAlign(h, 5)", f(U.row.setLabelAlign, lr, 5), E.err(SA .. "labelAlign must be 'left', 'center' or 'right' (or nil), got 5"))
+                    case(P .. "setalign-none", "ui.row.setLabelAlign(h)", f(U.row.setLabelAlign, lr), E.err(SA .. "expected 2 arguments (handle, labelAlign), got 1"))
+                    case(P .. "setalign-forged", "ui.row.setLabelAlign({}, 'left')", f(U.row.setLabelAlign, {}, "left"), E.err(SA .. "not a row handle"))
                     case(P .. "sethelp-forged", "ui.row.setHelp({}, 'X')", f(U.row.setHelp, {}, "X"), E.err(SH .. "not a row handle"))
                     case(P .. "place-menu", "ui.place(<like row>, { host = 'menu', corner })", f(U.place, lr, { host = "menu", corner = "top-left" }), E.err(LOWER .. ".ui.place: like needs a game screen host (createServer), got 'menu'"))
                     case(P .. "place-list", "ui.place(<like row>, { list = <list> })", f(U.place, lr, { list = lst }), E.err(LOWER .. ".ui.place: a row with like can't go inside a panel, list or row"))

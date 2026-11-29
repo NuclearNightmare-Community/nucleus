@@ -3820,6 +3820,25 @@ do
     ok(#tw.HintLeft.children == 1 and tw.HintLeft.children[1].vis ~= C.VIS.HitTestInvisible, "55 hints: set() rebuilds; an onClick item is clickable")
     T.fire("Nucleus_OnClicked", tw.HintLeft.children[1])
     ok(xs == 1, "55 hints: a click on an item runs its onClick")
+    -- UI design system story 19: a disabled item is dimmed and not clickable; its onClick never runs
+    local ds = 0
+    HI.set(hb, { { key = "y", label = "RESET ROW", onClick = function() ds = ds + 1 end, disabled = true },
+                 { key = "x", label = "RESET TAB", onClick = function() ds = ds + 1 end, disabled = false } })
+    local dw, ew = tw.HintLeft.children[1], tw.HintLeft.children[2]
+    ok(dw.vis == C.VIS.HitTestInvisible and ew.vis ~= C.VIS.HitTestInvisible, "19 hints: a disabled item is hit-test invisible, an enabled one is not")
+    local function inkOf(x) local l = x.labelLook or x.content; local o = x.labelLook and 3 or 1; return l and l[o], l and l[o + 1], l and l[o + 2] end
+    local dr, dg, db = inkOf(dw)
+    local dim = C.themeOfWindow(C.windows["T55"]).hints.disabledInk
+    local er = inkOf(ew)
+    ok(dr == dim.r and dg == dim.g and db == dim.b and er ~= dim.r, "19 hints: a disabled item's label is in the theme's disabledInk, an enabled one's is not", dr)
+    T.fire("Nucleus_OnClicked", dw)
+    ok(ds == 0, "19 hints: a click on a disabled item runs nothing")
+    T.fire("Nucleus_OnClicked", ew)
+    ok(ds == 1, "19 hints: disabled = false stays clickable")
+    HI.set(hb, { { key = "y", label = "RESET ROW", onClick = function() ds = ds + 1 end, disabled = true } })
+    HI.set(hb, { { key = "y", label = "RESET ROW", onClick = function() ds = ds + 1 end } })
+    T.fire("Nucleus_OnClicked", tw.HintLeft.children[1])
+    ok(ds == 2, "19 hints: set again without disabled makes it clickable")
     -- bad shapes
     local HC = "nucleus.ui.hints.create: "
     raises(function() HI.create{ id = "h55x", items = {} } end, HC .. "hints need a window", "55 hints bad: no place")
@@ -3828,8 +3847,11 @@ do
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "z", label = "Z" } } } end, HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'", "55 hints bad: key z")
     raises(function() HI.create{ id = "h55x", place = { screen = WT }, items = {} } end, HC .. "window 'T55' already has hint bar 'h55' (one per window)", "55 hints bad: a second bar")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "" } } } end, HC .. "items[1].label is 0 bytes, 1 to 32 allowed", "55 hints bad: empty label")
-    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: key, label, onClick)", "55 hints bad: item key")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: disabled, key, label, onClick)", "55 hints bad: item key")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, item = {} } end, HC .. "unknown key 'item' (valid: back, id, items, place)", "55 hints bad: unknown key")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = 1 } } } end, HC .. "items[1].disabled must be a boolean or nil, got 1", "19 hints bad: disabled a number")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = "yes" } } } end, HC .. "items[1].disabled must be a boolean or nil, got 'yes'", "19 hints bad: disabled a string")
+    raises(function() HI.set(hb, { { key = "a", label = "A", disabled = {} } }) end, "nucleus.ui.hints.set: items[1].disabled must be a boolean or nil, got table", "19 hints bad: set with disabled a table")
     local nine2 = {}
     for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = nine2 } end, HC .. "items has 9 entries, at most 8", "55 hints bad: 9 items")
