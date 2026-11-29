@@ -1,6 +1,6 @@
 -- UI-11 (Mod Manager story 4, core 0.10.0, core story 26): checkboxes. Exposed as core.ui.checkbox on the connect API:
 --   create{ id = <string>, checked = <boolean|nil>, onChange = <function>, place = <intent|nil>, enabled = <boolean|nil>,
---           tooltip = <tooltip|nil>, size = 16..64 | nil } -> handle
+--           tooltip = <tooltip|nil>, size = 16..64 | nil, focusable = <boolean|nil> } -> handle
 --   get(handle) -> boolean          set(handle, checked)            setEnabled(handle, enabled)
 --   setVisible(handle, visible)     remove(handle)                  isShown(handle) -> boolean
 --   setTooltip(handle, <tooltip> | nil)
@@ -13,6 +13,8 @@
 -- pcall, exactly once per click (the button hook's 250 ms repeat rule applies); set never calls back. A throwing
 -- onChange is logged once per checkbox and the checkbox keeps working. enabled = false keeps it visible, dimmed (the
 -- disabled opacity, like a disabled button) and ignores clicks: read-only settings use it.
+-- focusable = false (UI design system story 23, core 0.51.1) makes it a mouse-only control: keys and the pad skip it
+-- (focus.lua) and a click still toggles it; default true. Creating the same id again sets it again.
 --
 -- The click arrives through the button widget's one click hook per Lua state (button.lua), registered from the UI poll
 -- once a checkbox exists, never inside a hook; the dispatch routes by element kind. Inside that hook the new texture
@@ -31,7 +33,7 @@ local theme = require(BASE .. ".ui.theme")
 
 local K = {}
 local SIZE_MIN, SIZE_MAX = 16, 64
-local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, enabled = true, tooltip = true, size = true }
+local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, enabled = true, tooltip = true, size = true, focusable = true }
 local S = { toggles = 0, throws = 0 }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -150,6 +152,7 @@ function K.create(opts, ...)
     local checked = validBool(opts.checked, pre, "checked", false)
     if type(opts.onChange) ~= "function" then C.fail("%s: onChange must be a function, got %s", pre, C.describe(opts.onChange)) end
     local enabled = validBool(opts.enabled, pre, "enabled", true)
+    local focusable = validBool(opts.focusable, pre, "focusable", true)
     local size = validSize(opts.size, pre)
     local tooltip = St.validateTooltip(opts.tooltip, pre)
     if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place)) end
@@ -188,12 +191,15 @@ function K.create(opts, ...)
                 X._resized(el)
             end
         end
+        local wasFocusable = el.focusable ~= false
+        el.focusable = focusable
+        if wasFocusable ~= focusable then X._hostChanged(C.hostOf(el)) end
         K.setEnabled(el.handle, enabled)
         P.place(el.handle, intent)
         return el.handle
     end
     if place.panelEl then X._checkJoin(place.panelEl, "checkbox", "checkbox.create", nil, tooltip ~= nil) end
-    el = X._new("checkbox", id, { checked = checked, onChange = opts.onChange, enabled = enabled, tooltip = tooltip,
+    el = X._new("checkbox", id, { checked = checked, onChange = opts.onChange, enabled = enabled, tooltip = tooltip, focusable = focusable,
         icon = sourceFor(checked), label = "", iconSize = { w = size, h = size }, dimmed = false,
         style = X.resolveStyle(nil, "button"), sizeAuto = opts.size == nil }, place)
     return el.handle

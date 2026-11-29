@@ -4,6 +4,11 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- UI design system story 23 (core 0.51.1): `core.ui.checkbox.create{ focusable = false }` makes a checkbox mouse-only: keys and the pad skip it, a click still toggles it. Unit tests in `focus_test` and `controls_test`; bad-input case `cb-focusable`.
+
+
 ### Changed
 
 - UI design system story 21 (DW-222; core 0.51.0): V8.3's CREATE LOBBY, INVITE FRIENDS and CLOSE LOBBY follow the Theme setting live. They are native Slate buttons in `NN_PartyActions`, a `NativeWidgetHost` with no widget tree. Decision: no native restyle (the Shipping exe exports no Slate symbol, UE4SS has no `SWidget` headers and the host's Slate layout is in no dump, so it would write engine memory with no verified layout). Instead, under a frame theme (`nucleus`) `game/lobby.lua` (ticked from `look.lua`'s core loop) collapses the host (`SetVisibility`, a UFunction) and puts three of the game's own `UI_Button_Master_C` widgets in its box, copied from START GAME the way menu entries are; the nucleus look styles them like every other menu button. A click is named by a `HandleButtonClicked` hook and run on the next tick through the game's own `NNPartySubsystem` (`CreateMenuParty`, `InviteFriends`, `LeaveParty`); which buttons show follows `HasParty`, `IsPartyHost`, `IsPartyBusy` and `CanCreateMenuParty` (read every 500 ms; a member who is not the host sees LEAVE LOBBY). Nightmare, a setting change back, and unload remove the stand-ins and restore the host's own visibility; a layout that does not match (the host's parent is not a VerticalBox) or a failing build leaves the game's buttons with one WARN. Nothing is held across ticks but names. Verified in the VM (V8.3, account B, a real lobby): `themes` scenario LOBBYHOST, LOBBYSTAND, LOBBYNONE, LOBBYSTYLE, LOBBYCREATE, LOBBYPARTY, LOBBYRESTORE, LOBBYLIVE, LOBBYINVITE, LOBBYCLOSE, LOBBYCLOSED; shots `th-lobby-*`. Alternative kept for later: a native restyle through the host's Slate widget, if a layout for the pinned engine build is ever verified.

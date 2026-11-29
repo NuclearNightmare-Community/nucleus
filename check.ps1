@@ -1179,7 +1179,7 @@ foreach ($id in 'style-key', 'overflow-bad', 'overflow-num', 'overflow-button', 
     $menuChecks += "\[$T\] OK CASE menu3\.ic-$id "
 }
 # Mod Manager story 4: the ct-* group, on window CT (menu3), and every new function off the game thread.
-foreach ($id in 'cb-none', 'cb-args', 'cb-unknown', 'cb-onchange', 'cb-size-8', 'cb-size-65', 'cb-checked', 'cb-enabled', 'cb-hud', 'cb-kindid',
+foreach ($id in 'cb-none', 'cb-args', 'cb-unknown', 'cb-onchange', 'cb-size-8', 'cb-size-65', 'cb-checked', 'cb-enabled', 'cb-focusable', 'cb-hud', 'cb-kindid',
                 'cb-set-num', 'cb-get-choice', 'cb-get-forged', 'cb-setenabled', 'cb-setvis', 'cb-isshown-slider', 'cb-tip', 'cb-tip-create', 'cb-place', 'cb-remove-forged', 'cb-remove-slider', 'cb-label-button', 'cb-ok',
                 'ch-none', 'ch-unknown', 'ch-empty', 'ch-65', 'ch-nonstring', 'ch-long', 'ch-sel-7', 'ch-sel-0', 'ch-onchange', 'ch-game', 'ch-widget',
                 'ch-hud', 'ch-enabled', 'ch-tip-create', 'ch-place', 'ch-hole', 'ch-key', 'ch-setvis', 'ch-remove-forged', 'ch-isshown-checkbox',
