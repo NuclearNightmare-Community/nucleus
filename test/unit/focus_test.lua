@@ -5924,5 +5924,28 @@ do
     FO._noChip = true
 end
 
+
+-- ---------------------------------------------------------------- UI design system story 23: a mouse-only checkbox
+-- checkbox.create{ focusable = false }: keys and the pad skip it (the row's first focusable is its other control), a
+-- click still toggles it; creating the same id again sets the flag again.
+do
+    local W23 = SC.open{ id = "R36" }
+    local L23 = LS.create{ id = "f23l", place = { screen = W23, corner = "top-left" }, size = { 600, 400 } }
+    local r23 = RS.create{ id = "f23r", place = { list = L23 } }
+    local cbn, cbv = 0, nil
+    local h23 = CK.create{ id = "f23c", place = { row = r23 }, onChange = function(_, v) cbn, cbv = cbn + 1, v end, focusable = false }
+    B.create{ id = "f23b", place = { row = r23 }, icon = { icon = "gear" }, iconSize = 28, dimmed = true, onClick = T.rec("f23b") }
+    tick()
+    ok(FO.focusable(C.els["f23c"]) == false and FO.focusable(C.els["f23b"]) == true, "story 23: a checkbox made with focusable = false is no focus stop")
+    T.fire(T.CLICK, T.tagged("f23c"))
+    ok(cbn == 1 and cbv == true and CK.get(h23) == true, "story 23: a mouse-only checkbox still toggles on a click")
+    CK.create{ id = "f23c", place = { row = r23 }, onChange = function() end }
+    tick()
+    ok(FO.focusable(C.els["f23c"]) == true, "story 23: the same id made again without the key is a focus stop again")
+    CK.create{ id = "f23c", place = { row = r23 }, onChange = function() end, focusable = false }
+    tick()
+    ok(FO.focusable(C.els["f23c"]) == false, "story 23: and focusable = false again takes it out")
+    SC.close(W23)
+end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

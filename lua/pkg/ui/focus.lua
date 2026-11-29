@@ -16,7 +16,8 @@
 -- each list (creation order) gives one line per child (a row's focusables left to right; a lone button, checkbox,
 -- choice or slider is its own line); then what sits directly on the window, one line each in creation order (a row
 -- there is one line, a panel's focusables one line each); then Back. Focusable: a button (a checkbox, Back), a choice
--- or a slider that is attached, visible down its chain and enabled (dimmed stays focusable). Empty lines are skipped.
+-- or a slider that is attached, visible down its chain and enabled (dimmed stays focusable; a checkbox made with
+-- focusable = false is skipped, UI design system story 23). Empty lines are skipped.
 --   Up / Down (and Previous / Next): the previous / next line, the nearest column (clamped), no wrap. Always Handled.
 --   Left / Right: a focused choice steps its option, a slider its value (value +- step, clamped; a Default slider starts
 --   at defaultValue); onChange once per real change. Otherwise the previous / next element of the line, no wrap.
@@ -204,7 +205,7 @@ function F.focusable(el)
     if el ~= nil and el.kind == "row" then return gripRow(el) end -- core story 38
     if el ~= nil and el.kind == "tab" then return TABS.focusable(el) and chainVisible(el) end -- core story 55
     return el ~= nil and not el.removed and FOCUSABLE[el.kind] == true and el.attached == true
-        and el.enabled ~= false and chainVisible(el)
+        and el.enabled ~= false and el.focusable ~= false and chainVisible(el)
 end
 
 local function lineOf(container)

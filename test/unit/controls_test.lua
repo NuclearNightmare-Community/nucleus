@@ -855,7 +855,7 @@ function T.sld(o) o.id = o.id or "s1"; o.place = o.place or T.rp; if o.onChange 
 -- checkbox
 T.bad(function() CK.create() end, T.KC .. "expected a table", "checkbox.create(nil)")
 T.bad(function() CK.create({ id = "b1", onChange = T.nop }, 2) end, T.KC .. "expected 1 argument (a table), got 2", "checkbox.create two args")
-T.bad(T.cbo({ label = "x" }), T.KC .. "unknown key 'label' (valid: checked, enabled, id, onChange, place, size, tooltip)", "checkbox unknown key")
+T.bad(T.cbo({ label = "x" }), T.KC .. "unknown key 'label' (valid: checked, enabled, focusable, id, onChange, place, size, tooltip)", "checkbox unknown key")
 T.bad(T.cbo({ onChange = false }), T.KC .. "onChange must be a function, got nil", "checkbox no onChange")
 T.bad(T.cbo({ onChange = "f" }), T.KC .. "onChange must be a function, got 'f'", "checkbox onChange string")
 T.bad(T.cbo({ size = 8 }), T.KC .. "size must be a number from 16 to 64, got 8", "checkbox size 8")
@@ -863,6 +863,8 @@ T.bad(T.cbo({ size = 65 }), T.KC .. "size must be a number from 16 to 64, got 65
 T.bad(T.cbo({ size = 0 / 0 }), T.KC .. "size must be a number from 16 to 64, got NaN", "checkbox size NaN")
 T.bad(T.cbo({ checked = 1 }), T.KC .. "checked must be a boolean or nil, got 1", "checkbox checked 1")
 T.bad(T.cbo({ enabled = "no" }), T.KC .. "enabled must be a boolean or nil, got 'no'", "checkbox enabled string")
+T.bad(T.cbo({ focusable = "no" }), T.KC .. "focusable must be a boolean or nil, got 'no'", "checkbox focusable string")
+T.bad(T.cbo({ focusable = 0 }), T.KC .. "focusable must be a boolean or nil, got 0", "checkbox focusable number")
 T.bad(T.cbo({ place = { host = "hud", corner = "top-left" } }), "nucleus.ui.checkbox.create: checkboxes need a host with a cursor (journal, menu, screen)", "checkbox on the HUD")
 T.bad(T.cbo({ id = "ch" }), T.KC .. "id 'ch' is already a choice of this mod", "checkbox with a choice's id")
 raises(function() CK.set(cb, 1) end, "nucleus.ui.checkbox.set: checked must be a boolean, got 1", "checkbox.set 1")
