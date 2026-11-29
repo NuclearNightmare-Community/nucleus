@@ -1215,7 +1215,7 @@ ok(hookCount("MainMenu_C:Construct") == 1, "pop-in: no new Construct hook (only 
     raises(lc({ reorderable = true, onReorder = "f" }), LC .. "onReorder must be a function or nil, got 'f'", "38 onReorder: a string")
     raises(lc({ onReorder = function() end }), LC .. "onReorder needs reorderable = true", "38 onReorder without reorderable")
     raises(lc({ reorderable = false, onReorder = function() end }), LC .. "onReorder needs reorderable = true", "38 onReorder with reorderable = false")
-    raises(lc({ order = true }), LC .. "unknown key 'order' (valid: gap, id, onFocus, onReorder, place, reorderable, side, size, style)", "38 list: the valid keys list the new ones")
+    raises(lc({ order = true }), LC .. "unknown key 'order' (valid: freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style)", "38 list: the valid keys list the new ones")
     ok(C.els["l38"] == nil, "38 list: a bad create makes nothing")
     local f = function() end
     local l38 = lc({ reorderable = true, onReorder = f })()
@@ -1223,7 +1223,7 @@ ok(hookCount("MainMenu_C:Construct") == 1, "pop-in: no new Construct hook (only 
     lc({})()
     ok(C.els["l38"].reorderable == false and C.els["l38"].onReorder == nil, "38 list: the same-id create updates both")
     raises(function() RS.create{ id = "r38", place = { list = l38 }, locked = "no" } end, RC .. "locked must be a boolean or nil, got 'no'", "38 locked: a string")
-    raises(function() RS.create{ id = "r38", place = { list = l38 }, nope = 1 } end, RC .. "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)", "38 row: the valid keys list locked")
+    raises(function() RS.create{ id = "r38", place = { list = l38 }, nope = 1 } end, RC .. "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)", "38 row: the valid keys list locked")
     local r38 = RS.create{ id = "r38", place = { list = l38 }, locked = true }
     ok(C.els["r38"].locked == true, "38 row: locked kept")
     RS.create{ id = "r38", place = { list = l38 } }

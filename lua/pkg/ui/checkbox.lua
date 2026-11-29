@@ -33,7 +33,8 @@ local theme = require(BASE .. ".ui.theme")
 
 local K = {}
 local SIZE_MIN, SIZE_MAX = 16, 64
-local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, enabled = true, tooltip = true, size = true, focusable = true }
+local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, enabled = true, tooltip = true, size = true, focusable = true,
+    target = true, check = true } -- story 25: bound actions
 local S = { toggles = 0, throws = 0 }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -84,6 +85,7 @@ end
 
 -- A click that passed the button hook's checks (its own tag and live widget, enabled, visible, not a repeat).
 B._kindDispatch.checkbox = function(el, w)
+    if not C.bindingGate(el) then return end -- story 25: a refused click leaves the state as it was
     el.checked = not el.checked
     S.toggles = S.toggles + 1
     C.inDispatch = C.inDispatch + 1
@@ -91,7 +93,9 @@ B._kindDispatch.checkbox = function(el, w)
     C.inDispatch = C.inDispatch - 1
     if not okA then C.warnOnce("checkbox:" .. el.id, "checkbox '%s': showing its state failed: %s", el.id, firstLine(errA)) end
     if C.debugOn() then C.log.debug("ui checkbox '%s' clicked: %s", el.id, tostring(el.checked)) end
-    local ok, err = C.callDependent(el.onChange, el.handle, el.checked) -- core story 37: no load inside the hook
+    local ok, err
+    if el.target ~= nil then ok, err = C.callDependent(el.onChange, el.handle, el.checked, el.target) -- story 25
+    else ok, err = C.callDependent(el.onChange, el.handle, el.checked) end -- core story 37: no load inside the hook
     if not ok then
         S.throws = S.throws + 1
         if not el.warnedChange then
@@ -151,6 +155,7 @@ function K.create(opts, ...)
     local id = X._validId(opts.id, "checkbox.create")
     local checked = validBool(opts.checked, pre, "checked", false)
     if type(opts.onChange) ~= "function" then C.fail("%s: onChange must be a function, got %s", pre, C.describe(opts.onChange)) end
+    local target, check = C.validBinding(opts, pre, true) -- story 25
     local enabled = validBool(opts.enabled, pre, "enabled", true)
     local focusable = validBool(opts.focusable, pre, "focusable", true)
     local size = validSize(opts.size, pre)
@@ -174,7 +179,7 @@ function K.create(opts, ...)
     local el = X._existing(id, "checkbox", "checkbox.create")
     if el then
         -- Same id: the new state, callback, size, tooltip, enabled state and intent; visibility unchanged.
-        el.onChange = opts.onChange
+        el.onChange, el.target, el.check = opts.onChange, target, check
         local oldSize = el.iconSize.w
         el.checked, el.iconSize, el.tooltip, el.sizeAuto = checked, { w = size, h = size }, tooltip, opts.size == nil
         X._respace(el) -- the theme's default size
@@ -199,7 +204,7 @@ function K.create(opts, ...)
         return el.handle
     end
     if place.panelEl then X._checkJoin(place.panelEl, "checkbox", "checkbox.create", nil, tooltip ~= nil) end
-    el = X._new("checkbox", id, { checked = checked, onChange = opts.onChange, enabled = enabled, tooltip = tooltip, focusable = focusable,
+    el = X._new("checkbox", id, { checked = checked, onChange = opts.onChange, target = target, check = check, enabled = enabled, tooltip = tooltip, focusable = focusable,
         icon = sourceFor(checked), label = "", iconSize = { w = size, h = size }, dimmed = false,
         style = X.resolveStyle(nil, "button"), sizeAuto = opts.size == nil }, place)
     return el.handle

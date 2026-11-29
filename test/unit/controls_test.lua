@@ -855,7 +855,7 @@ function T.sld(o) o.id = o.id or "s1"; o.place = o.place or T.rp; if o.onChange 
 -- checkbox
 T.bad(function() CK.create() end, T.KC .. "expected a table", "checkbox.create(nil)")
 T.bad(function() CK.create({ id = "b1", onChange = T.nop }, 2) end, T.KC .. "expected 1 argument (a table), got 2", "checkbox.create two args")
-T.bad(T.cbo({ label = "x" }), T.KC .. "unknown key 'label' (valid: checked, enabled, focusable, id, onChange, place, size, tooltip)", "checkbox unknown key")
+T.bad(T.cbo({ label = "x" }), T.KC .. "unknown key 'label' (valid: check, checked, enabled, focusable, id, onChange, place, size, target, tooltip)", "checkbox unknown key")
 T.bad(T.cbo({ onChange = false }), T.KC .. "onChange must be a function, got nil", "checkbox no onChange")
 T.bad(T.cbo({ onChange = "f" }), T.KC .. "onChange must be a function, got 'f'", "checkbox onChange string")
 T.bad(T.cbo({ size = 8 }), T.KC .. "size must be a number from 16 to 64, got 8", "checkbox size 8")

@@ -65,7 +65,8 @@ local S = { clicks = 0, dropped = 0, debounced = 0, ignored = 0, throws = 0, hoo
 local CREATE_KEYS = { id = true, label = true, place = true, style = true, onClick = true, enabled = true,
     icon = true, iconSize = true, dimmed = true, tooltip = true, -- story 24: icon, iconSize, dimmed, tooltip
     selected = true, -- UI-18
-    variant = true } -- UI design system story 8
+    variant = true, -- UI design system story 8
+    target = true, check = true } -- story 25: bound actions
 local VARIANTS = { standard = true, primary = true }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -119,10 +120,13 @@ local function dispatch(ctx)
     el.lastClick = now
     local kd = B._kindDispatch[el.kind]
     if kd then return kd(el, w) end -- story 4: a checkbox toggles (checkbox.lua)
+    if not C.bindingGate(el) then return end -- story 25: a bound click on a target that failed its check (not counted)
     S.clicks = S.clicks + 1
     el.clicks = (el.clicks or 0) + 1
     if C.debugOn() then C.log.debug("ui button '%s' clicked (%d)", el.id, el.clicks) end
-    local ok, err = C.callDependent(el.onClick, el.handle) -- core story 37: no load or hook registration inside the hook
+    local ok, err
+    if el.target ~= nil then ok, err = C.callDependent(el.onClick, el.handle, el.target)
+    else ok, err = C.callDependent(el.onClick, el.handle) end -- core story 37: no load or hook registration inside the hook
     if not ok then
         S.throws = S.throws + 1
         if not el.warnedClick then
@@ -703,7 +707,7 @@ function B.create(opts)
     local pre = C.UI .. ".button.create"
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., label = ..., place = ..., onClick = ... }, got %s", pre, C.describe(opts)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: check, dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, target, tooltip, variant)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "button.create")
     local label = validLabel(opts.label, "button.create")
@@ -721,6 +725,7 @@ function B.create(opts)
     elseif type(variant) ~= "string" or not VARIANTS[variant] then
         C.fail("%s: variant must be one of standard, primary, got %s", pre, C.describe(variant))
     end
+    local target, check = C.validBinding(opts, pre, true) -- story 25
     local tooltip = St.validateTooltip(opts.tooltip, pre)
     if opts.place ~= nil and type(opts.place) ~= "table" then
         C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place))
@@ -733,7 +738,7 @@ function B.create(opts)
     local el = X._existing(id, "button", "button.create")
     if el then
         -- Same id: the new label, callback, enabled state, icon, dimmed, tooltip, style and intent.
-        el.onClick = opts.onClick
+        el.onClick, el.target, el.check = opts.onClick, target, check
         local iconChanged = not I._sameSource(el.icon, icon) or el.iconSize.w ~= iconSize.w or el.iconSize.h ~= iconSize.h
         local restyle = el.dimmed ~= dimmed or (el.selected == true) ~= selected or el.variant ~= variant
         el.icon, el.iconSize, el.dimmed, el.tooltip, el.selected, el.variant = icon, iconSize, dimmed, tooltip, selected, variant
@@ -760,7 +765,7 @@ function B.create(opts)
     if place.panelEl then X._checkJoin(place.panelEl, "button", "button.create", nil, tooltip ~= nil) end
     ensureHook()
     if icon then A.ensureLoadMapHook() end -- story 24: textures in use are preloaded after every map load
-    el = X._new("button", id, { label = label, style = resolved, onClick = opts.onClick, enabled = enabled,
+    el = X._new("button", id, { label = label, style = resolved, onClick = opts.onClick, target = target, check = check, enabled = enabled,
         icon = icon, iconSize = iconSize, dimmed = dimmed, tooltip = tooltip, selected = selected, variant = variant }, place)
     return el.handle
 end

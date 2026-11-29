@@ -500,7 +500,7 @@ do
     GT._arrange(rec, s, box, false)
     ok(barW.parent == ov and names(box) == "Overlay_28" and #ov.children == 2, "pin: a second arrange leaves it there", names(box))
     rec.bar.selected = "match"
-    
+
     local scanned = {}
     for _, c in ipairs(GT._overlayOf(box).children) do scanned[#scanned + 1] = c.name end
     ok(GT._overlayOf(box) == ov and table.concat(scanned, ",") == "ScrollBox_54,Bar", "pin: the Overlay holds the scrollbox then the bar (drawn above)", table.concat(scanned, ","))

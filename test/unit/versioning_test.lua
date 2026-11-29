@@ -131,6 +131,7 @@ local want = {
     "settings", "ui",
     -- UI design system story 9: the new kinds (modules: every function hand-named)
     "ui.badge", "ui.badge.create", "ui.badge.isShown", "ui.badge.remove", "ui.badge.set", "ui.badge.setVisible",
+    "ui.bound", -- UI design system story 25 (0.52.0): bound actions
     "ui.button", "ui.button.icon",
     "ui.button.selected", "ui.button.setSelected", -- Mod Manager v2 story 9 (0.28.0)
     "ui.button.setTooltip",
@@ -172,9 +173,11 @@ local want = {
     "ui.image", "ui.image.create", "ui.image.file", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",
     "ui.image.status", -- core story 50 (0.33.0): ui.image.file, ui.image.status
     "ui.journal", "ui.journal.regions", "ui.list",
+    "ui.list.freeze", "ui.list.isFrozen", -- UI design system story 25 (0.52.0)
     -- core story 38 (0.16.0): drag to reorder rows in a list
     "ui.list.onFocus", -- Mod Manager v2 story 9 (0.28.0)
     "ui.list.reorderable",
+    "ui.list.setFrozen",
     "ui.list.side", -- Mod Manager v2 story 9
     "ui.look", "ui.menu",
     "ui.notice", -- core story 59 (0.37.0): a module, by the rule
@@ -217,7 +220,7 @@ local want = {
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible",
     "ui.theme", -- UI design system story 1: core.ui.theme (get, names), a module, by the rule
     "ui.tooltip.themed" } -- UI design system story 9: every element's tooltip in its theme's widget
-eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.45.0 feature list (UI design system story 9's new kinds and ui.tooltip.themed hand-named; UI design system story 8's ui.button.variant hand-named; UI design system story 5's ui.game.tabs.theme and ui.game.grid.align hand-named; story 58's ui.device.family and ui.hints.steamglyphs hand-named; UI design system story 3's ui.screen.title, ui.place.area, ui.place.tab, ui.game.tabs.othersTab, ui.hints.gameBack and ui.debug.audit hand-named; UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
+eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.45.0 feature list (UI design system story 25's ui.bound, ui.list.freeze, ui.list.isFrozen and ui.list.setFrozen hand-named; UI design system story 9's new kinds and ui.tooltip.themed hand-named; UI design system story 8's ui.button.variant hand-named; UI design system story 5's ui.game.tabs.theme and ui.game.grid.align hand-named; story 58's ui.device.family and ui.hints.steamglyphs hand-named; UI design system story 3's ui.screen.title, ui.place.area, ui.place.tab, ui.game.tabs.othersTab, ui.hints.gameBack and ui.debug.audit hand-named; UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
 -- UI design system story 1: a core before it answers false for ui.theme, ui.screen.theme and ui.style.theme; this one true.
 do
     local new = { ["ui.theme"] = true, ["ui.screen.theme"] = true, ["ui.style.theme"] = true }

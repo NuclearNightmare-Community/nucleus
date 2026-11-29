@@ -5950,5 +5950,159 @@ do
     ok(FO.focusable(C.els["f23c"]) == false, "story 23: and focusable = false again takes it out")
     SC.close(W23)
 end
+
+-- ---------------------------------------------------------------- UI design system story 25: bound actions, list freeze
+do
+    local W25 = SC.open{ id = "R36" }
+    local L25 = LS.create{ id = "b25l", place = { screen = W25, corner = "top-left" }, size = { 600, 400 } }
+    local r25 = RS.create{ id = "b25r", place = { list = L25 } }
+    local function lastLog() return logs[#logs] end
+    local function wcount() return countLogs("action refused") end
+    -- button: bound click, refused click (one WARN), check raises, non-boolean, no target, re-create
+    local alive, checks = true, 0
+    local function chk(t) checks = checks + 1 return alive end
+    B.create{ id = "b25b", label = "GO", place = { row = r25 }, onClick = T.rec("b25b"), target = "modA", check = chk }
+    B.create{ id = "b25p", label = "PLAIN", place = { row = r25 }, onClick = T.rec("b25p") }
+    tick()
+    T.fire(T.CLICK, T.tagged("b25b"))
+    local e = T.last("b25b")
+    ok(e and e.a == "modA" and T.ncalls("b25b") == 1 and checks == 1, "25 bound click: onClick(handle, target) when check is true")
+    alive = false
+    local w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25b"))
+    ok(T.ncalls("b25b") == 1 and wcount() == w0 + 1, "25 target gone: handler not run, exactly one WARN", wcount() - w0)
+    ok(lastLog():find("button 'b25b'", 1, true) and lastLog():find("modA", 1, true) and lastLog():find("target is gone", 1, true), "25 the WARN names the element, the target and the reason", lastLog())
+    B.create{ id = "b25b", label = "GO", place = { row = r25 }, onClick = T.rec("b25b"), target = "modB", check = function() error("nope\nsecond line") end }
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25b"))
+    ok(T.ncalls("b25b") == 1 and wcount() == w0 + 1 and lastLog():find("check raised: ", 1, true) and lastLog():find("nope", 1, true) and not lastLog():find("second line", 1, true) and C.inDispatch == 0,
+        "25 check raises: refused, one WARN with the first error line", lastLog())
+    B.create{ id = "b25b", label = "GO", place = { row = r25 }, onClick = T.rec("b25b"), target = 7, check = function() return "yes" end }
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25b"))
+    ok(T.ncalls("b25b") == 1 and wcount() == w0 + 1, "25 check returns a non-boolean: refused, one WARN")
+    B.create{ id = "b25b", label = "GO", place = { row = r25 }, onClick = T.rec("b25b"), target = string.rep("x", 100), check = function() return false end }
+    T.fire(T.CLICK, T.tagged("b25b"))
+    ok(lastLog():find(string.rep("x", 64) .. "...", 1, true) and not lastLog():find(string.rep("x", 65), 1, true), "25 the logged target is capped at 64 bytes", lastLog())
+    B.create{ id = "b25b", label = "GO", place = { row = r25 }, onClick = T.rec("b25b"), target = "modC" } -- no check: always passes
+    T.fire(T.CLICK, T.tagged("b25b"))
+    ok(T.ncalls("b25b") == 2 and T.last("b25b").a == "modC", "25 re-create: the new target is used at the next click (no check: passes)")
+    T.fire(T.CLICK, T.tagged("b25p"))
+    local ep = T.last("b25p")
+    ok(ep and ep.a == nil and ep.h ~= nil, "25 no target: onClick(handle) as before")
+    B.create{ id = "b25b", label = "GO", place = { row = r25 }, onClick = T.rec("b25b") }
+    T.fire(T.CLICK, T.tagged("b25b"))
+    ok(T.last("b25b").a == nil, "25 re-created without a target: unbound again")
+    -- checkbox: handler gets (checked, target); a refused click leaves the state
+    local calls, ok25 = {}, true
+    local ch = CK.create{ id = "b25c", place = { row = r25 }, onChange = function(h, v, t) calls[#calls + 1] = { v, t } end, target = "modK", check = function() return ok25 end }
+    tick()
+    T.fire(T.CLICK, T.tagged("b25c"))
+    ok(#calls == 1 and calls[1][1] == true and calls[1][2] == "modK" and CK.get(ch) == true, "25 checkbox: onChange(handle, checked, target)")
+    ok25 = false
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25c"))
+    ok(#calls == 1 and CK.get(ch) == true and wcount() == w0 + 1, "25 checkbox: a refused click leaves the state as it was, one WARN")
+    CK.create{ id = "b25c2", place = { row = r25 }, onChange = function(h, v, t) calls[#calls + 1] = { v, t, "plain" } end }
+    tick()
+    T.fire(T.CLICK, T.tagged("b25c2"))
+    ok(calls[#calls][3] == "plain" and calls[#calls][2] == nil, "25 checkbox without target: unchanged arguments")
+    -- row marker: onReset(handle, how, target)
+    local resets, ok2 = {}, true
+    local rm = RS.create{ id = "b25m", place = { list = L25 }, marker = true, onReset = function(h, how, t) resets[#resets + 1] = { how, t } end, target = "modR", check = function() return ok2 end }
+    B.create{ id = "b25mb", label = "M", place = { row = rm }, onClick = function() end }
+    tick()
+    RS.setMarker(rm, true)
+    T.fire("Nucleus_OnMarker", T.tagged("b25m"))
+    ok(#resets == 1 and resets[1][1] == "click" and resets[1][2] == "modR", "25 row: onReset(handle, how, target)")
+    ok2 = false
+    w0 = wcount()
+    T.fire("Nucleus_OnMarker", T.tagged("b25m"))
+    ok(#resets == 1 and wcount() == w0 + 1, "25 row: a refused reset does not run onReset, one WARN")
+    -- re-create (same id) replaces or clears the binding on a checkbox and a row (review of story 25)
+    CK.create{ id = "b25c", place = { row = r25 }, onChange = function(h, v, t) calls[#calls + 1] = { v, t, "re" } end, target = "modK2", check = function() return false end }
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25c"))
+    ok(calls[#calls][3] ~= "re" and wcount() == w0 + 1, "25 checkbox re-create: the new check gates")
+    CK.create{ id = "b25c", place = { row = r25 }, onChange = function(h, v, t) calls[#calls + 1] = { v, t, "re" } end }
+    T.fire(T.CLICK, T.tagged("b25c"))
+    ok(calls[#calls][3] == "re" and calls[#calls][2] == nil, "25 checkbox re-created without a target: unbound again")
+    RS.create{ id = "b25m", place = { list = L25 }, marker = true, onReset = function(h, how, t) resets[#resets + 1] = { how, t, "re" } end, target = "modR2" }
+    T.fire("Nucleus_OnMarker", T.tagged("b25m"))
+    ok(resets[#resets][3] == "re" and resets[#resets][2] == "modR2", "25 row re-create: the new target is used")
+    RS.create{ id = "b25m", place = { list = L25 }, marker = true, onReset = function(h, how, t) resets[#resets + 1] = { how, t, "re2" } end }
+    T.fire("Nucleus_OnMarker", T.tagged("b25m"))
+    ok(resets[#resets][3] == "re2" and resets[#resets][2] == nil, "25 row re-created without a target: unbound again")
+    -- a check that removes its own element: the action is refused (the handler never runs on a removed element)
+    local gone = {}
+    local bg
+    bg = B.create{ id = "b25g", label = "G", place = { row = r25 }, onClick = function() gone[#gone + 1] = true end, target = "modG", check = function() B.remove(bg) return true end }
+    tick()
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25g"))
+    ok(#gone == 0 and wcount() == w0 + 1, "25 a check that removes its element: refused, one WARN")
+    -- bad input
+    local BC, KC, RC, LC = "nucleus.ui.button.create: ", "nucleus.ui.checkbox.create: ", "nucleus.ui.row.create: ", "nucleus.ui.list."
+    local function bb(o) o.id, o.label, o.place, o.onClick = "b25x", "X", { row = r25 }, function() end return function() return B.create(o) end end
+    T.bad(bb{ target = "" }, BC .. "target must be a string of 1 to 128 bytes or an integer, got a string of 0 bytes", "25 bad: empty target")
+    T.bad(bb{ target = string.rep("a", 129) }, BC .. "target must be a string of 1 to 128 bytes or an integer, got a string of 129 bytes", "25 bad: 129-byte target")
+    T.bad(bb{ target = 1.5 }, BC .. "target must be a string of 1 to 128 bytes or an integer, got 1.5", "25 bad: float target")
+    T.bad(bb{ target = {} }, BC .. "target must be a string of 1 to 128 bytes or an integer, got table", "25 bad: table target")
+    T.bad(bb{ check = function() end }, BC .. "check needs a target", "25 bad: check without target")
+    T.bad(bb{ target = "a", check = 5 }, BC .. "check must be a function or nil, got 5", "25 bad: check not a function")
+    ok(C.els["b25x"] == nil, "25 bad: nothing created")
+    T.bad(function() return CK.create{ id = "b25y", place = { row = r25 }, onChange = function() end, target = false } end, KC .. "target must be a string of 1 to 128 bytes or an integer, got boolean", "25 bad: checkbox target = false")
+    T.bad(function() return RS.create{ id = "b25z", place = { list = L25 }, target = "a" } end, RC .. "target needs the handler it is passed to (onReset on a row)", "25 bad: target on a row without onReset")
+    T.bad(function() return RS.create{ id = "b25z", place = { list = L25 }, marker = true, onReset = function() end, check = print } end, RC .. "check needs a target", "25 bad: row check without target")
+    -- freeze
+    local seen = {}
+    local function onF(l, row) seen[#seen + 1] = row.id end
+    local LF = LS.create{ id = "b25f", place = { screen = W25, corner = "top-right" }, size = { 300, 200 }, onFocus = onF }
+    local fr = {}
+    for i = 1, 3 do
+        fr[i] = RS.create{ id = "b25fr" .. i, place = { list = LF } }
+        B.create{ id = "b25fb" .. i, label = "B", place = { row = fr[i] }, onClick = function() end }
+    end
+    tick()
+    local function mv(i) FO._noteRow(C.els["b25fb" .. i]) end
+    mv(1)
+    ok(#seen == 1 and seen[1] == "b25fr1" and LS.isFrozen(LF) == false, "25 freeze: unfrozen list fires onFocus", #seen)
+    LS.setFrozen(LF, true)
+    ok(LS.isFrozen(LF) == true, "25 freeze: isFrozen after setFrozen(true)")
+    mv(2); mv(3)
+    ok(#seen == 1, "25 freeze: focus moves while frozen make no onFocus", #seen)
+    LS.setFrozen(LF, false)
+    ok(#seen == 2 and seen[2] == "b25fr3" and LS.isFrozen(LF) == false, "25 thaw: one catch-up onFocus for the current row", #seen)
+    LS.setFrozen(LF, true); mv(2); mv(3); LS.setFrozen(LF, false)
+    ok(#seen == 2, "25 thaw: none when the focus returned to the last fired row", #seen)
+    LS.setFrozen(LF, true); mv(1)
+    LS.setFrozen(LF, true); LS.setFrozen(LF, false)
+    ok(#seen == 3 and seen[3] == "b25fr1", "25 thaw: setFrozen(true) twice then false: one catch-up", #seen)
+    LS.setFrozen(LF, false)
+    ok(#seen == 3, "25 thaw: setFrozen(false) on a thawed list: nothing", #seen)
+    -- freezeWhenCovered
+    LS.create{ id = "b25f", place = { screen = W25, corner = "top-right" }, size = { 300, 200 }, freezeWhenCovered = true, onFocus = onF }
+    ok(LS.isFrozen(LF) == false, "25 covered: on top the list is not frozen")
+    local W25b = SC.open{ id = "U18" }
+    tick()
+    ok(LS.isFrozen(LF) == true, "25 covered: a window above freezes the list")
+    mv(2)
+    ok(#seen == 3, "25 covered: no onFocus while covered", #seen)
+    SC.close(W25b)
+    tick()
+    ok(LS.isFrozen(LF) == false and #seen == 4 and seen[4] == "b25fr2", "25 covered: closing that window thaws it with one catch-up on the UI tick", #seen)
+    LS.create{ id = "b25f", place = { screen = W25, corner = "top-right" }, size = { 300, 200 }, onFocus = onF }
+    local W25c = SC.open{ id = "U18" }
+    tick()
+    ok(LS.isFrozen(LF) == false, "25 covered: re-created without the key: not frozen when covered")
+    SC.close(W25c)
+    -- bad input
+    T.bad(function() return LS.setFrozen(LF, 1) end, LC .. "setFrozen: frozen must be a boolean, got 1", "25 bad: setFrozen(h, 1)")
+    T.bad(function() return LS.setFrozen(LF) end, LC .. "setFrozen: frozen must be a boolean, got nil", "25 bad: setFrozen(h)")
+    raises(function() LS.setFrozen(nil, true) end, "nucleus.ui.list.setFrozen", "25 bad: setFrozen(nil, true)")
+    raises(function() LS.isFrozen("x") end, "nucleus.ui.list.isFrozen", "25 bad: isFrozen('x')")
+    T.bad(function() return LS.create{ id = "b25f", place = { screen = W25, corner = "top-right" }, size = { 300, 200 }, freezeWhenCovered = "yes" } end, LC .. "create: freezeWhenCovered must be a boolean or nil, got 'yes'", "25 bad: freezeWhenCovered = 'yes'")
+    SC.close(W25)
+end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

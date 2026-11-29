@@ -680,6 +680,26 @@ local function listRowOf(el)
     return nil
 end
 F._listRowOf = listRowOf
+-- UI design system story 25: whether a list's onFocus is held back. list.frozen (list.setFrozen), or freezeWhenCovered
+-- while the list's window is not the global top window (another window, of any mod, is above it).
+local function listFrozenRaw(list)
+    if list.frozen == true then return true end
+    if list.freezeWhenCovered ~= true then return false end
+    local host = C.hostOf(list)
+    if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return false end
+    local rec = C.windows[host:sub(8)]
+    if not (rec and rec.open) then return false end
+    return not globalTop(rec)
+end
+-- Never raises: a fault while asking (a dead window, a failing host lookup) counts as not frozen, logged once.
+local function listFrozen(list)
+    local ok, res = pcall(listFrozenRaw, list)
+    if not ok then C.warnOnce("listFrozen", "list freeze check failed: %s (treated as not frozen)", firstLine(res)) return false end
+    return res == true
+end
+F.listFrozen = listFrozen
+-- Lists that heard a focus move while frozen: they owe one catch-up when they thaw (F.thaw).
+local frozenPending = {}
 -- Lists whose focused row changed and whose onFocus hasn't heard it yet; drained once, never re-entrantly.
 local focusQueue, firing = {}, false
 local drainBody
@@ -698,7 +718,9 @@ drainBody = function()
         guard = guard + 1
         local list = table.remove(focusQueue, 1)
         local row = list.focusRowId and C.els[list.focusRowId] or nil
-        if type(list.onFocus) == "function" and not list.removed and row and not row.removed and list.firedRowId ~= row.id then
+        if listFrozen(list) then
+            if type(list.onFocus) == "function" and not list.removed then frozenPending[list] = true end -- story 25
+        elseif type(list.onFocus) == "function" and not list.removed and row and not row.removed and list.firedRowId ~= row.id then
             list.firedRowId = row.id
             S.rowFocus = S.rowFocus + 1
             local ok, err = C.callDependent(list.onFocus, list.handle, row.handle)
@@ -722,10 +744,29 @@ local function noteRow(el)
     if not row or list.focusRowId == row.id then return end
     list.focusRowId = row.id
     if type(list.onFocus) ~= "function" then list.firedRowId = row.id return end
+    if listFrozen(list) then frozenPending[list] = true return end -- story 25: recorded, heard on the thaw
     focusQueue[#focusQueue + 1] = list
     if not firing then drainFocus() end
 end
 F._noteRow = noteRow
+-- Story 25: a list that thawed hears one catch-up onFocus for its current row when that differs from the last one fired.
+-- Called from the UI tick and from list.setFrozen; never raises.
+function F.thaw()
+    if next(frozenPending) == nil then return end
+    local due = {}
+    for list in pairs(frozenPending) do
+        if list.removed or type(list.onFocus) ~= "function" then frozenPending[list] = nil
+        elseif not listFrozen(list) then frozenPending[list] = nil; due[#due + 1] = list end
+    end
+    for _, list in ipairs(due) do
+        local row = list.focusRowId and C.els[list.focusRowId] or nil
+        if row and not row.removed and list.firedRowId ~= row.id then focusQueue[#focusQueue + 1] = list end
+    end
+    if #focusQueue > 0 and not firing then
+        local ok, err = pcall(drainFocus)
+        if not ok then C.warnOnce("onFocus thaw", "list onFocus catch-up failed: %s", firstLine(err)) end
+    end
+end
 -- A fresh open: the window's lists forget their focused row (the first focus there is a move into a row).
 local function forgetRows(host)
     for _, el in ipairs(C.order) do

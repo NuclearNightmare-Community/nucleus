@@ -64,7 +64,7 @@ return function(X)
             case(P .. "pc-row-onreset-nomarker", "row.create{ onReset without marker }", f(UI.row.create, { id = "pcr", onReset = fn }), E.err(RC .. "onReset needs marker = true"))
             case(P .. "pc-row-marker-num", "row.create{ marker = 1 }", f(UI.row.create, { id = "pcr", marker = 1 }), E.err(RC .. "marker must be a boolean or nil, got 1"))
             case(P .. "pc-row-onreset-num", "row.create{ marker, onReset = 5 }", f(UI.row.create, { id = "pcr", marker = true, onReset = 5 }), E.err(RC .. "onReset must be a function or nil, got 5"))
-            case(P .. "pc-row-unknown", "row.create{ dot = true }", f(UI.row.create, { id = "pcr", dot = true }), E.err(RC .. "unknown key 'dot' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)"))
+            case(P .. "pc-row-unknown", "row.create{ dot = true }", f(UI.row.create, { id = "pcr", dot = true }), E.err(RC .. "unknown key 'dot' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)"))
             case(P .. "pc-row-setmarker-forged", "row.setMarker({}, true)", f(UI.row.setMarker, {}, true), E.err(LOW .. ".ui.row.setMarker: not a row handle"))
             case(P .. "pc-row-marker-nil", "row.marker(nil)", f(UI.row.marker, nil), E.err(LOW .. ".ui.row.marker: expected a row handle, got nil"))
             case(P .. "pc-tabs-onreset-num", "tabs.create{ onReset = 5 }", f(UI.tabs.create, { id = "pct", tabs = { { id = "a", label = "A" } }, selected = "a", onSelect = fn, onReset = 5 }),
