@@ -628,6 +628,56 @@ function C.warnOnce(key, fmt, ...)
 end
 function C.forgetWarning(key) warned[key] = nil end
 
+-- UI design system story 25: bound actions. A button, checkbox or row made with a target (a string of 1-128 bytes or an
+-- integer) and an optional check(target) -> boolean hands the target to its handler, and a click on a target that no
+-- longer passes the check is refused with one WARN. The target is the dependent's data: bounded, never a path or code.
+C.TARGET_MAX = 128
+local LOG_TARGET_MAX = 64
+-- Validates opts.target and opts.check (raises). hasHandler: the element has the handler the target goes to (a row
+-- needs onReset). Returns target, check (nil, nil without a target).
+function C.validBinding(opts, pre, hasHandler)
+    local target, check = opts.target, opts.check
+    if target == nil then
+        if check ~= nil then C.fail("%s: check needs a target", pre) end
+        return nil, nil
+    end
+    local t = type(target)
+    if t == "string" then
+        if #target < 1 or #target > C.TARGET_MAX then
+            C.fail("%s: target must be a string of 1 to %d bytes or an integer, got a string of %d bytes", pre, C.TARGET_MAX, #target)
+        end
+    elseif t == "number" then
+        if math.type(target) ~= "integer" then C.fail("%s: target must be a string of 1 to %d bytes or an integer, got %s", pre, C.TARGET_MAX, C.describe(target)) end
+    else
+        C.fail("%s: target must be a string of 1 to %d bytes or an integer, got %s", pre, C.TARGET_MAX, C.describe(target))
+    end
+    if check ~= nil and type(check) ~= "function" then C.fail("%s: check must be a function or nil, got %s", pre, C.describe(check)) end
+    if not hasHandler then C.fail("%s: target needs the handler it is passed to (onReset on a row)", pre) end
+    return target, check
+end
+
+local function logText(s, max)
+    s = tostring(s):gsub("[^%w%p ]", "?")
+    if #s > max then s = s:sub(1, max) .. "..." end
+    return s
+end
+
+-- The click gate of a bound element (el.target set): false, after one WARN, when check(target) is false, throws or
+-- returns a non-boolean; true otherwise (also without a target or a check). Never raises.
+function C.bindingGate(el)
+    if el.target == nil or el.check == nil then return true end
+    local ok, res = C.callDependent(el.check, el.target)
+    local reason
+    if not ok then reason = "check raised: " .. logText((tostring(res):match("^[^\n]*")), 160)
+    elseif type(res) ~= "boolean" then reason = "check raised: returned " .. type(res) .. ", not a boolean"
+    elseif not res then reason = "target is gone" end
+    if not reason then return true end
+    if C.log then
+        C.log.warn("%s '%s': action refused for target '%s' (%s)", tostring(el.kind), tostring(el.id), logText(el.target, LOG_TARGET_MAX), reason)
+    end
+    return false
+end
+
 -- ---- element registry (filled by text.lua, panel.lua, button.lua; read by place.lua)
 -- An element is a plain table: kind ("text", "panel", "button"), id, place, style, visible, ref/path of its live
 -- widget. A panel's children (story 14) have el.panel = the panel element and el.place = { inPanel = true } (no host:

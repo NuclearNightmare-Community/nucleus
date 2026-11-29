@@ -82,11 +82,6 @@ local function prop(o, k)
     local ok, v = pcall(C.prop, o, k)
     return ok and v or nil
 end
-local function sameObj(a, b)
-    if not (C.valid(a) and C.valid(b)) then return false end
-    local ok, yes = pcall(function() return a:GetAddress() == b:GetAddress() end)
-    return ok and yes == true
-end
 -- Story 30: the box proved alive first (a box the game rebuilt may be one it is destroying); its children are reached
 -- from it and are only named here.
 local function childNamed(box, name)

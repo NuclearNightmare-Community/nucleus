@@ -1579,7 +1579,7 @@ local jplace = { host = "journal", corner = "top-left" }
 
 -- bad input (AC 7)
 raises(function() BN.create() end, BC .. "expected a table", "button: create()")
-raises(function() BN.create{ id = "bb", onClick = counter("x"), place = jplace, colour = 1 } end, BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)", "button: unknown key")
+raises(function() BN.create{ id = "bb", onClick = counter("x"), place = jplace, colour = 1 } end, BC .. "unknown key 'colour' (valid: check, dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, target, tooltip, variant)", "button: unknown key")
 raises(function() BN.create{ id = "bb", label = "x", place = jplace } end, BC .. "onClick must be a function, got nil", "button: onClick missing")
 -- UI design system story 8: variant is "standard" or "primary"; anything else is refused and nothing is made
 local VB = BC .. "variant must be one of standard, primary, got "

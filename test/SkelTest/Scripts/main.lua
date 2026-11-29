@@ -814,7 +814,7 @@ buttonCases = function(P, f)
     local jp = { host = "journal", corner = "top-left" }
     local nop = function() end
     case(P .. "button-create-none", "ui.button.create()", f(B.create), E.err(BC .. "expected a table"))
-    case(P .. "button-create-unknown", "ui.button.create{ ..., colour = 1 }", f(B.create, { id = "bb", onClick = nop, place = jp, colour = 1 }), E.err(BC .. "unknown key 'colour' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)"))
+    case(P .. "button-create-unknown", "ui.button.create{ ..., colour = 1 }", f(B.create, { id = "bb", onClick = nop, place = jp, colour = 1 }), E.err(BC .. "unknown key 'colour' (valid: check, dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, target, tooltip, variant)"))
     case(P .. "button-create-noid", "ui.button.create{ onClick = fn }", f(B.create, { onClick = nop, place = jp }), E.err(BC .. "id must be a string, got nil"))
     case(P .. "button-onclick-missing", "ui.button.create{ id, label, place } [no onClick]", f(B.create, { id = "bb", label = "x", place = jp }), E.err(BC .. "onClick must be a function, got nil"))
     case(P .. "button-onclick-str", "ui.button.create{ onClick = 'f' }", f(B.create, { id = "bb", label = "x", place = jp, onClick = "f" }), E.err(BC .. "onClick must be a function, got 'f'"))
@@ -1014,7 +1014,7 @@ local function mmCases(P, f)
     local jp = { host = "journal", corner = "top-left" }
     local sz = { w = 400, h = 300 }
     mcase("mm-list-none", "ui.list.create()", f(LS.create), E.err(LC .. "expected a table"))
-    mcase("mm-list-unknown", "ui.list.create{ ..., rows = 3 }", f(LS.create, { id = "bl", place = jp, size = sz, rows = 3 }), E.err(LC .. "unknown key 'rows' (valid: gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
+    mcase("mm-list-unknown", "ui.list.create{ ..., rows = 3 }", f(LS.create, { id = "bl", place = jp, size = sz, rows = 3 }), E.err(LC .. "unknown key 'rows' (valid: freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
     mcase("mm-list-size-nil", "ui.list.create{ no size }", f(LS.create, { id = "bl", place = jp }), E.err(LC .. "size must be a table { w = 32..4096, h = 32..4096 }, got nil"))
     mcase("mm-list-size-str", "ui.list.create{ size = '400x300' }", f(LS.create, { id = "bl", place = jp, size = "400x300" }), E.err(LC .. "size must be a table { w = 32..4096, h = 32..4096 }, got '400x300'"))
     mcase("mm-list-size-w31", "ui.list.create{ size = { w = 31, h = 300 } }", f(LS.create, { id = "bl", place = jp, size = { w = 31, h = 300 } }), E.err(LC .. "size.w must be a number from 32 to 4096, got 31"))
@@ -1033,7 +1033,7 @@ local function mmCases(P, f)
     mcase("mm-list-in-panel", "ui.list.create{ place = { panel = <panel> } }", f(LS.create, { id = "bl", place = { panel = pj }, size = sz }), E.err(LC .. "a list can't go inside a panel, list or row"))
     -- rows
     local RS, RC = U.row, UI .. ".row.create: "
-    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)"))
+    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)"))
     mcase("mm-row-hud", "ui.row.create{ place = { host = 'hud', corner } }", f(RS.create, { id = "br", place = { host = "hud", corner = "top-left" } }), E.err(RC .. "rows need a host with a cursor (journal, menu, screen); see input mode, story 16"))
     local ra
     mcase("mm-row-ok", "ui.row.create{ id = 'bra', place = { list = <list> } } [control]", function()
@@ -4555,7 +4555,12 @@ local function buildMenu()
             icase("btn-iconsize-noicon", "ui.button.create{ iconSize = 28 } [no icon]", btn({ iconSize = 28 }), E.err(BC .. "iconSize needs an icon"))
             icase("btn-dimmed", "ui.button.create{ dimmed = 1 }", btn({ dimmed = 1 }), E.err(BC .. "dimmed must be a boolean or nil, got 1"))
             icase("btn-tip-empty", "ui.button.create{ tooltip = '' }", btn({ tooltip = "" }), E.err(BC .. "tooltip must be a string of 1 to 512 bytes, got 0 bytes"))
-            icase("btn-size", "ui.button.create{ size = 28 } [no size on buttons]", btn({ size = 28 }), E.err(BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)"))
+            icase("btn-size", "ui.button.create{ size = 28 } [no size on buttons]", btn({ size = 28 }), E.err(BC .. "unknown key 'size' (valid: check, dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, target, tooltip, variant)"))
+            icase("btn-target-long", "ui.button.create{ target = <129 bytes> }", btn({ target = string.rep("a", 129) }), E.err(BC .. "target must be a string of 1 to 128 bytes or an integer, got a string of 129 bytes"))
+            icase("btn-target-float", "ui.button.create{ target = 1.5 }", btn({ target = 1.5 }), E.err(BC .. "target must be a string of 1 to 128 bytes or an integer, got 1.5"))
+            icase("btn-target-table", "ui.button.create{ target = {} }", btn({ target = {} }), E.err(BC .. "target must be a string of 1 to 128 bytes or an integer, got table"))
+            icase("btn-check-notarget", "ui.button.create{ check = fn } [no target]", btn({ check = nop }), E.err(BC .. "check needs a target"))
+            icase("btn-check-notfn", "ui.button.create{ target = 7, check = 'f' }", btn({ target = 7, check = "f" }), E.err(BC .. "check must be a function or nil, got 'f'"))
             icase("btn-icon-ok", "ui.button.create{ icon = { game = <reset-icon> }, label = 'X' } then remove [control]", function()
                 local b = B.create{ id = "ic.okb", label = "X", place = rp, icon = { game = GAME[4][2] }, onClick = nop }
                 B.remove(b)
@@ -4582,6 +4587,8 @@ local function buildMenu()
                     off("image-settip", "image.setTooltip", UI.image.setTooltip, {}, "x")
                     off("text-settip", "text.setTooltip", UI.text.setTooltip, {}, "x")
                     off("button-settip", "button.setTooltip", UI.button.setTooltip, {}, "x")
+                    off("list-setfrozen", "list.setFrozen", UI.list.setFrozen, {}, true)
+                    off("list-isfrozen", "list.isFrozen", UI.list.isFrozen, {})
                 end)
                 if not ok then check(false, "CASE menu3.ic-off block threw: %s", firstLine(err)) end
                 done = true
@@ -4932,13 +4939,17 @@ local function buildMenu()
             -- checkbox
             ccase("cb-none", "ui.checkbox.create()", f(CK.create), E.err(KC .. "expected a table"))
             ccase("cb-args", "ui.checkbox.create({...}, 2)", f(CK.create, { id = "ct.bad", onChange = nop }, 2), E.err(KC .. "expected 1 argument (a table), got 2"))
-            ccase("cb-unknown", "ui.checkbox.create{ label = 'x' }", cb({ label = "x" }), E.err(KC .. "unknown key 'label' (valid: checked, enabled, focusable, id, onChange, place, size, tooltip)"))
+            ccase("cb-unknown", "ui.checkbox.create{ label = 'x' }", cb({ label = "x" }), E.err(KC .. "unknown key 'label' (valid: check, checked, enabled, focusable, id, onChange, place, size, target, tooltip)"))
             ccase("cb-onchange", "ui.checkbox.create{ no onChange }", cb({ onChange = false }), E.err(KC .. "onChange must be a function, got nil"))
             ccase("cb-size-8", "ui.checkbox.create{ size = 8 }", cb({ size = 8 }), E.err(KC .. "size must be a number from 16 to 64, got 8"))
             ccase("cb-size-65", "ui.checkbox.create{ size = 65 }", cb({ size = 65 }), E.err(KC .. "size must be a number from 16 to 64, got 65"))
             ccase("cb-checked", "ui.checkbox.create{ checked = 1 }", cb({ checked = 1 }), E.err(KC .. "checked must be a boolean or nil, got 1"))
             ccase("cb-enabled", "ui.checkbox.create{ enabled = 'no' }", cb({ enabled = "no" }), E.err(KC .. "enabled must be a boolean or nil, got 'no'"))
             ccase("cb-focusable", "ui.checkbox.create{ focusable = 'no' }", cb({ focusable = "no" }), E.err(KC .. "focusable must be a boolean or nil, got 'no'"))
+            ccase("cb-target-empty", "ui.checkbox.create{ target = '' }", cb({ target = "" }), E.err(KC .. "target must be a string of 1 to 128 bytes or an integer, got a string of 0 bytes"))
+            ccase("cb-target-bool", "ui.checkbox.create{ target = true }", cb({ target = true }), E.err(KC .. "target must be a string of 1 to 128 bytes or an integer, got boolean"))
+            ccase("cb-check-notarget", "ui.checkbox.create{ check = fn } [no target]", cb({ check = nop }), E.err(KC .. "check needs a target"))
+            ccase("cb-check-notfn", "ui.checkbox.create{ target = 'a', check = 5 }", cb({ target = "a", check = 5 }), E.err(KC .. "check must be a function or nil, got 5"))
             ccase("cb-hud", "ui.checkbox.create{ place = <hud corner> }", cb({ place = HUD }), E.err(KC .. "checkboxes need a host with a cursor (journal, menu, screen)"))
             ccase("cb-kindid", "ui.checkbox.create{ id = 'ct.ch' } [a choice's id]", cb({ id = "ct.ch" }), E.err(KC .. "id 'ct.ch' is already a choice of this mod"))
             ccase("cb-set-num", "ui.checkbox.set(cb, 1)", f(CK.set, CT.cb, 1), E.err(UIP .. ".checkbox.set: checked must be a boolean, got 1"))
@@ -6029,12 +6040,26 @@ local function buildMenu()
             rcase("onreorder-noflag", "ui.list.create{ onReorder = fn }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, onReorder = function() end }),
                 E.err(LC .. "onReorder needs reorderable = true"))
             rcase("list-key", "ui.list.create{ order = 1 }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, order = 1 }),
-                E.err(LC .. "unknown key 'order' (valid: gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
+                E.err(LC .. "unknown key 'order' (valid: freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
             local L = UI.list.create{ id = "ro.x2", place = P, size = { w = 100, h = 60 }, reorderable = true }
             rcase("locked-str", "ui.row.create{ locked = 'no' }", f(UI.row.create, { id = "ro.x3", place = { list = L }, locked = "no" }),
                 E.err(RC .. "locked must be a boolean or nil, got 'no'"))
             rcase("row-key", "ui.row.create{ nope = 1 }", f(UI.row.create, { id = "ro.x3", place = { list = L }, nope = 1 }),
-                E.err(RC .. "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)"))
+                E.err(RC .. "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)"))
+            rcase("row-target-noreset", "ui.row.create{ target = 'a' } [no onReset]", f(UI.row.create, { id = "ro.x3", place = { list = L }, target = "a" }),
+                E.err(RC .. "target needs the handler it is passed to (onReset on a row)"))
+            rcase("row-target-num", "ui.row.create{ marker, onReset, target = 1.5 }", f(UI.row.create, { id = "ro.x3", place = { list = L }, marker = true, onReset = function() end, target = 1.5 }),
+                E.err(RC .. "target must be a string of 1 to 128 bytes or an integer, got 1.5"))
+            rcase("row-check-notarget", "ui.row.create{ marker, onReset, check = fn } [no target]", f(UI.row.create, { id = "ro.x3", place = { list = L }, marker = true, onReset = function() end, check = function() end }),
+                E.err(RC .. "check needs a target"))
+            rcase("list-freeze-str", "ui.list.create{ freezeWhenCovered = 'yes' }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, freezeWhenCovered = "yes" }),
+                E.err(LC .. "freezeWhenCovered must be a boolean or nil, got 'yes'"))
+            rcase("setfrozen-str", "ui.list.setFrozen(list, 'yes')", f(UI.list.setFrozen, L, "yes"), E.err(UIP .. ".list.setFrozen: frozen must be a boolean, got 'yes'"))
+            rcase("setfrozen-nil", "ui.list.setFrozen(list)", f(UI.list.setFrozen, L), E.err(UIP .. ".list.setFrozen: frozen must be a boolean, got nil"))
+            rcase("setfrozen-row", "ui.list.setFrozen(<row handle>, true)", f(UI.list.setFrozen, UI.row.create{ id = "ro.x5", place = { list = L } }, true), E.err(UIP .. ".list.setFrozen: not a list handle ('ro.x5' is a row)"))
+            rcase("isfrozen-forged", "ui.list.isFrozen({ id = 'ro.x2' }) [forged]", f(UI.list.isFrozen, { id = "ro.x2" }), E.err(UIP .. ".list.isFrozen: not a list handle (use the handle that list.create returned)"))
+            rcase("freeze-ok", "ui.list.setFrozen(list, true), isFrozen, setFrozen(list, false) [control]", function() UI.list.setFrozen(L, true) local a = UI.list.isFrozen(L) UI.list.setFrozen(L, false) return a, UI.list.isFrozen(L) end,
+                E.ret("true, false", function(r) return r[1] == true and r[2] == false end))
             local r = UI.row.create{ id = "ro.x4", place = { list = L } }
             rcase("setlocked-args", "ui.row.setLocked(h)", f(UI.row.setLocked, r), E.err(SLK .. "expected 2 arguments (handle, locked), got 1"))
             rcase("setlocked-str", "ui.row.setLocked(h, 'yes')", f(UI.row.setLocked, r, "yes"), E.err(SLK .. "locked must be a boolean, got 'yes'"))

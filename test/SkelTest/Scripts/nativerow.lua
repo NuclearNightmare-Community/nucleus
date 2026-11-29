@@ -43,7 +43,7 @@ return function(X, GS)
             local L65 = string.rep("a", 65)
             local function mk(o) o.id = o.id or "gnr"; if o.place == false then o.place = nil else o.place = o.place or IN end return function() return U.row.create(o) end end
             local rows = {
-                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)" },
+                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)" },
                 { "align-word", "labelAlign = 'top'", { like = "Overlay_28", labelAlign = "top" }, "labelAlign must be 'left', 'center' or 'right' (or nil), got 'top'" },
                 { "align-nolike", "labelAlign without like", { labelAlign = "left" }, "labelAlign needs like = <game row name>" },
                 { "like-num", "like = 28", { like = 28 }, "like must be a game widget's name (a string), got 28" },

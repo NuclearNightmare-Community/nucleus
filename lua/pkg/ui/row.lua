@@ -56,7 +56,8 @@ local St = require(BASE .. ".ui.strings")
 
 local R = {}
 local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,
-    marker = true, onReset = true, labelAlign = true } -- core story 59; UI design system story 19
+    marker = true, onReset = true, labelAlign = true,
+    target = true, check = true } -- core story 59; UI design system story 19
 local DEBOUNCE_US = 250000
 local MS = { resets = 0, clicks = 0, keys = 0, throws = 0, ignored = 0, hooked = false, hookTries = 0, applies = 0 } -- core story 59
 local LIKE_MAX = 64
@@ -99,13 +100,14 @@ function R.create(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., place = ..., style = ..., gap = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)", pre, C.describe(k)) end
     end
     -- Core story 59: marker and onReset.
     if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", pre, C.describe(opts.marker)) end
     local marker = opts.marker == true
     if opts.onReset ~= nil and type(opts.onReset) ~= "function" then C.fail("%s: onReset must be a function or nil, got %s", pre, C.describe(opts.onReset)) end
     if opts.onReset ~= nil and not marker then C.fail("%s: onReset needs marker = true", pre) end
+    local target, check = C.validBinding(opts, pre, opts.onReset ~= nil) -- story 25
     -- Core story 38: locked.
     if opts.locked ~= nil and type(opts.locked) ~= "boolean" then C.fail("%s: locked must be a boolean or nil, got %s", pre, C.describe(opts.locked)) end
     local locked = opts.locked == true
@@ -141,6 +143,7 @@ function R.create(opts, ...)
             el.labelAlign = labelAlign
         end
         -- Core story 59: the marker and its callback (the dot's state stays; no marker any more: the column goes)
+        el.target, el.check = target, check -- story 25: a re-create replaces the binding
         if el.marker ~= marker or el.onReset ~= opts.onReset then
             el.marker, el.onReset = marker, opts.onReset
             if not marker then el.markerOn = false end
@@ -160,7 +163,7 @@ function R.create(opts, ...)
         return el.handle
     end
     el = X._new("row", id, { style = style, layout = "horizontal", gap = gap, gapUnits = P._LIST_GAP[gap], children = {},
-        like = like, label = label, help = help, labelAlign = labelAlign, locked = locked, marker = marker, onReset = opts.onReset, markerOn = false }, place)
+        like = like, label = label, help = help, labelAlign = labelAlign, locked = locked, marker = marker, onReset = opts.onReset, target = target, check = check, markerOn = false }, place)
     if ctl and ctl.panel ~= el then P.place(ctl.handle, { row = el.handle }) end
     return el.handle
 end
@@ -300,9 +303,12 @@ function R._resettable(el) return R._dotShown(el) and type(el.onReset) == "funct
 -- Runs a row's onReset(handle, how) ("click" or "keys") when it applies. Returns whether it ran.
 function R._fire(el, how)
     if not R._resettable(el) then return false end
+    if not C.bindingGate(el) then return false end -- story 25: a refused reset
     MS.resets = MS.resets + 1
     if how == "click" then MS.clicks = MS.clicks + 1 else MS.keys = MS.keys + 1 end
-    local ok, err = C.callDependent(el.onReset, el.handle, how)
+    local ok, err
+    if el.target ~= nil then ok, err = C.callDependent(el.onReset, el.handle, how, el.target)
+    else ok, err = C.callDependent(el.onReset, el.handle, how) end
     if not ok then
         MS.throws = MS.throws + 1
         if not el.warnedReset then

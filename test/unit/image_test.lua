@@ -622,7 +622,7 @@ raises(btn({ icon = { icon = "gear" }, iconSize = 600 }), BC .. "iconSize must b
 raises(btn({ iconSize = 28 }), BC .. "iconSize needs an icon", "button: iconSize without an icon")
 raises(btn({ dimmed = 1 }), BC .. "dimmed must be a boolean or nil, got 1", "button: dimmed a number")
 raises(btn({ tooltip = "" }), BC .. "tooltip must be a string of 1 to 512 bytes", "button: an empty tooltip")
-raises(btn({ size = 28 }), BC .. "unknown key 'size' (valid: dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, tooltip, variant)", "button: no size beyond iconSize")
+raises(btn({ size = 28 }), BC .. "unknown key 'size' (valid: check, dimmed, enabled, icon, iconSize, id, label, onClick, place, selected, style, target, tooltip, variant)", "button: no size beyond iconSize")
 ok(C.els.bb == nil, "bad button icons: nothing created")
 
 -- ---------------------------------------------------------------- game textures, and a missing one
