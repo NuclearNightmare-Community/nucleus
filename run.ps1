@@ -36,6 +36,8 @@
   image (core story 50): in the VM the run also moves the copy's ue4ss\<name>Data aside and installs the stage's (the
   download-cache fixtures; -DataDirs), and makes the link fixtures inside the VM after publish (test/SkelTest/img/
   links.ps1 through -AfterPublish: links don't survive the copy); the restore puts <name>Data back.
+  themes (UI design system story 30): in the VM the run also stages Mod Manager (its deploy.ps1 -Staged; -ModManager
+  names the checkout, default <workspace>\mods\mod-manager) so the LOBBYMM steps click its real MANAGE MODS.
   controls and controls-restart (core story 44) run in that order: before controls the copy's
   EnhancedInputUserSettings.sav is moved into _userdir\Saved\_nucleus-controls-<stamp>-before\, and after
   controls-restart the run's .sav into _userdir\Saved\_nucleus-controls-<stamp>-after\ (nothing is deleted).
@@ -49,7 +51,8 @@ param(
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 900 s for ui (it travels four times and waits for layout), menu (about 40 requests and three map loads), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
-    [switch] $AllowOtherDrivers # run even when another runner's test mod is enabled in the copy (tools/run-guard)
+    [switch] $AllowOtherDrivers, # run even when another runner's test mod is enabled in the copy (tools/run-guard)
+    [string] $ModManager = '' # UI design system story 30: the Mod Manager checkout the VM themes run stages (default <workspace>\mods\mod-manager)
 )
 $ErrorActionPreference = 'Stop'
 # Core story 43: intercept presses Ctrl+R, which only the VM run enables (Invoke-NNBSpRun -HotReload); never on the host.
@@ -101,13 +104,23 @@ if ($Target -eq 'vm') {
             Invoke-NNB -Session $session -ScriptBlock $linksSb -ArgumentList $paths.UE4SS, $coreName | Write-Host
         } }
     }
+    # UI design system story 30: the themes run also stages Mod Manager (its deploy.ps1 -Staged), so the LOBBYMM steps
+    # click its real MANAGE MODS after the lobby buttons.
+    $vmMods = @($name, $testName, "${name}SkelPeer", "${name}SkelNative")
+    $mmDir = $null
+    if ($Scenario -eq 'themes') {
+        $mmDir = if ($ModManager) { (Resolve-Path $ModManager).Path } else { Join-Path $root 'mods\mod-manager' }
+        if (-not (Test-Path (Join-Path $mmDir 'deploy.ps1'))) { Write-Host "refused: no Mod Manager checkout at $mmDir (-ModManager)"; exit 1 }
+        $vmMods += 'ModManager'
+    }
     try {
-        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $name, $testName, "${name}SkelPeer", "${name}SkelNative" -Paks "$name.pak" @imageArgs `
+        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks "$name.pak" @imageArgs `
             -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm
                 if ($refusal) { throw $refusal }
                 & (Join-Path $here 'deploy.ps1') -Instance $stage -Test -Scenario $Scenario -Staged
+                if ($mmDir) { & (Join-Path $mmDir 'deploy.ps1') -Instance $stage -Staged }
                 # core story 44: the VM is up and its game closed here; the copy's .sav goes aside before controls
                 if ($Scenario -eq 'controls') { Invoke-NNB -ScriptBlock $controlsSav -ArgumentList $vmUserDir, 'before', $stamp | Write-Host }
             }

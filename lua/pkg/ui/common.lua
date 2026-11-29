@@ -428,7 +428,7 @@ local function kslIsValid(o)
     return ksl.fn(ksl.cdo, o)
 end
 function C.alive(o)
-    if type(o) ~= "userdata" then return false end
+    if not C.isUObject(o) then return false end
     local okT, t = pcall(typeOf, o)
     if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
     if not C.valid(o) then return false end
@@ -438,6 +438,63 @@ function C.alive(o)
         return false
     end
     return r == true
+end
+-- UI design system story 30 (the crash opening MANAGE MODS after the lobby buttons, 2026-11-29: a member read on a freed
+-- game widget): the gate before every styling, focus or text call on a game widget drawn on screen. w is attached when
+-- it is alive (C.alive) and its parent chain reaches a user widget in the viewport: up through GetParent, and at a widget
+-- tree's root (no parent) on to the user widget that owns the tree (root -> its WidgetTree outer -> that tree's outer),
+-- at most C.ATTACH_MAX steps. With top (a live user widget: the record's own screen), reaching top is enough, so a
+-- screen the game shows some other way than AddToViewport counts too. A widget taken out with RemoveFromParent (no
+-- parent, its outer not a WidgetTree) or a tree whose user widget left the viewport is not attached. Every read is
+-- guarded; a raise is false and one WARN. UFunctions only (GetParent, IsInViewport, GetClass); GetOuter is UE4SS's.
+-- V8.3's dump has no reflected GetCachedWidget, so "has a live Slate widget" is read as "in the viewport's tree".
+C.ATTACH_MAX = 64
+local function parentRaw(w) return w:GetParent() end
+local function outerRaw(o) return o:GetOuter() end
+local function inViewportRaw(w) return w:IsInViewport() end
+local function classShortRaw(o) return o:GetClass():GetFName():ToString() end
+local function sameAddr(a, b) return a:GetAddress() == b:GetAddress() end
+local function attachedBody(w, top)
+    local cur = w
+    for _ = 1, C.ATTACH_MAX do
+        if top ~= nil then
+            local okS, same = pcall(sameAddr, cur, top)
+            if okS and same then return true end
+        end
+        local okP, p = pcall(parentRaw, cur)
+        if okP and C.valid(p) then
+            cur = p
+        else
+            -- a top-level widget: in the viewport (no top asked), or a tree's root whose user widget goes on up
+            if top == nil then
+                local okV, inVp = pcall(inViewportRaw, cur)
+                if okV and inVp == true then return true end
+            end
+            local okT, tree = pcall(outerRaw, cur)
+            if not (okT and C.valid(tree)) then return false end
+            local okC, cls = pcall(classShortRaw, tree)
+            if not (okC and cls == "WidgetTree") then return false end
+            local okU, uw = pcall(outerRaw, tree)
+            if not (okU and C.valid(uw)) then return false end
+            cur = uw
+        end
+    end
+    return false
+end
+function C.attached(w, top)
+    if not C.alive(w) then return false end
+    if top ~= nil and not C.alive(top) then return false end
+    local ok, yes = pcall(attachedBody, w, top)
+    if not ok then
+        C.warnOnce("attached", "the attached check raised (%s); answered not attached", (tostring(yes):match("^[^\n]*")))
+        return false
+    end
+    return yes == true
+end
+-- w when it is alive and attached (C.attached), else nil: the one gate a game-widget call site goes through.
+function C.liveWidget(w, top)
+    if C.attached(w, top) then return w end
+    return nil
 end
 function C.pathOf(o) return (o:GetFullName():gsub("^%S+ ", "")) end
 function C.addr(o) return o:GetAddress() end

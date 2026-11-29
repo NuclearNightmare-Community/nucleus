@@ -76,9 +76,11 @@ F._deps = {
 }
 
 -- ---- core story 48: the seams of the enemy-tooltip panel (the game side; the unit tests replace them)
+-- UI design system story 30: alive, not only a valid address (ui/common.lua C.alive: KismetSystemLibrary:IsValid as a
+-- UFunction); the panel is the game's, and one the game destroyed must not be touched.
 local function isLive(o)
     if type(o) ~= "userdata" then return false end
-    local ok, yes = pcall(function() return o:IsValid() end)
+    local ok, yes = pcall(function() return require(BASE .. ".ui.common").alive(o) end)
     return ok and yes == true
 end
 local function enemyTipSpec()

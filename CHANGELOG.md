@@ -2,6 +2,18 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [Unreleased]
+
+### Fixed
+
+- UI design system story 30 (the user's test pass 2026-11-29: CREATE LOBBY, INVITE FRIENDS and CLOSE LOBBY after a live theme change, then MANAGE MODS crashed the game; the minidump: `FName::ToString` reading 0x0 under UE4SS's Lua `__index`, a member read on a freed UObject inside the click hook). Game widgets are touched only while alive and attached. New gate in `ui/common.lua`: `C.attached(w, top)` (alive through `KismetSystemLibrary:IsValid` as a UFunction, then the parent chain through each widget tree reaches a user widget in the viewport, or the given `top`; bounded, guarded, a raise is false and one WARN) and `C.liveWidget(w, top)`; `C.alive`'s type gate goes through `C.isUObject`. The lobby stand-ins: their label pass, the plan's calls and the box lookup go through the gate; a stand-in that left the box, died or left the menu's tree drops the record (the ones left are removed, the host's own visibility is kept for the rebuild) and every dropped name is forgotten by the game look's records (`GL._forget`: refs and the focus list). The game look: a menu button's focus swap and its style restore run only while it is on the record's screen; a widget whose path no longer resolves leaves the record (no repeated StaticFindObject miss). `FindAllOf` results are proved alive before any read (the menu seed, the general restyler's seed, the overlap audit), and so are the enemy tooltip's panel (`fn.lua`) and a game tab's first row found again by path.
+- The VM themes scenario repeats the user's path with real mouse clicks in both themes (LOBBYMM: a live theme change, CREATE LOBBY, INVITE FRIENDS with Steam's dialog shot and closed, CLOSE LOBBY, the SkelTest entry's window, and Mod Manager's real MANAGE MODS, which the VM run now stages; `run.ps1 -ModManager <checkout>`).
+- Tests: `attach_test` (live, destroyed, freed, detached, out of the viewport, another top, a cycle, not a UObject, a raise), and `lobby_test` and `game_look_test` cases for dropped and rebuilt stand-ins.
+
+### Changed
+
+- `build.ps1` keeps main.dll's symbols beside it as `build/native-out/main.pdb` (and in the build tree); the package step refuses any `.pdb`. Symbolising a dump: the workspace's `docs/cpp-mods.md`, "Symbolising a crash dump".
+
 ## [0.51.1] - 2026-11-29
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Everything below, up to the 0.45.1 section, is new since 0.45.1 and ships with 0.51.1 (0.46.0 to 0.51.0 were not released on their own).

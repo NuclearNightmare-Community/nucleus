@@ -2023,6 +2023,30 @@ $themes = $started + @(
     "!\] WARN game look"
     "\[$T\] END result=PASS"
 )
+# UI design system story 30: the user's crash path by real clicks in both themes (thscreens.lua lobbyMM): a live theme
+# change, CREATE LOBBY, INVITE FRIENDS (Steam's dialog shot and closed), CLOSE LOBBY, then the SkelTest entry's window;
+# in the VM (which stages Mod Manager) also Mod Manager's real MANAGE MODS, its window open and closed again. A click
+# that missed and needed the Lua fallback fails.
+foreach ($th in 'nightmare', 'nucleus') {
+    $themes += @(
+        "\[$T\] LOBBYMM $th the live change "
+        "\[$T\] OK LOBBYMM $th a real click on CREATE LOBBY: party has=true"
+        "\[$T\] LOBBYMM $th Escape for Steam's invite dialog"
+        "\[$T\] OK LOBBYMM $th a real click on CLOSE LOBBY: party has=false"
+        "\[$T\] OK LOBBYMM $th the game runs and the test entry opened its window"
+    )
+    if ($Target -eq 'vm') {
+        $themes += @(
+            "\[$T\] OK LOBBYMM $th the game runs and Mod Manager's window opened"
+            "\[$T\] OK LOBBYMM $th Mod Manager's window closed with Escape"
+        )
+    }
+}
+$themes += @(
+    "!\[$T\] FAIL LOBBYMM"
+    "!\[$T\] LOBBYMM \w+ fallback: "
+    "!\[$T\] LOBBYMM the test entry's window did not open"
+)
 # Distribution story 14: the host gate. SkelPeer, installed with scope host, stays dormant at the title (one CONNECT
 # dormant line, no onReady) and gets CONNECT ok and onReady exactly once after the test dependent hosts Tower Island;
 # the order is checked below.

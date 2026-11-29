@@ -134,6 +134,7 @@ function GT._upRule(rec, ws)
             local old = nil
             for _, e in ipairs(ws) do if e.name == rec.upRow then old = e.w end end
             if not old and rec.upRef then old = C.found(rec.upRef) end -- its path (no weak handle for a game widget)
+            if old and not C.alive(old) then old = nil end -- story 30: never a call on one the game destroyed
             if old then pcall(function() C.count(); old:SetNavigationRuleBase(NAV_UP, NAV_ESCAPE) end) end
             rec.upRef = nil
             rec.upRow = nil
@@ -1051,7 +1052,7 @@ function GT.remove(h, ...)
     -- UI design system story 5: the first row's explicit Up (to a tab button that goes now) back to Escape
     if rec.upRef and s and rec.upOpen == rec.screenPath and rec.screenPath == C.pathOf(s) then
         local w = C.found(rec.upRef)
-        if w then pcall(function() C.count(); w:SetNavigationRuleBase(NAV_UP, NAV_ESCAPE) end) end
+        if w and C.alive(w) then pcall(function() C.count(); w:SetNavigationRuleBase(NAV_UP, NAV_ESCAPE) end) end
     end
     rec.upRow, rec.upRef, rec.upOpen = nil, nil, nil
     rec.removed = true

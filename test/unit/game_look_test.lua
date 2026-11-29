@@ -55,6 +55,9 @@ local realAlive = C.alive
 -- story 6: liveness through KismetSystemLibrary:IsValid in game; here a fake: a widget the game destroyed (dead) is
 -- still found by path and passes C.valid, but is not alive
 C.alive = function(o) return C.valid(o) and not o.dead end
+-- story 30: on the screen's tree in game (C.attached walks the parent chain; attach_test.lua); here a fake: a widget
+-- taken out of its parent (detached) is still alive but not attached
+C.attached = function(o, top) return C.alive(o) and not o.detached and (top == nil or C.alive(top)) end
 C.bound, C.mod, C.modTag = true, "Test", "Test"
 local warns = {}
 C.log = { warn = function(f, ...) warns[#warns + 1] = string.format(f, ...) end, info = function() end, debug = function() end }
@@ -1207,6 +1210,27 @@ do
     w1.UI_Button_Master_2.focus = false
     GL.focusTick(MENU, s1)
     ok(styleOf(w1.UI_Button_Master_2) == ours("Secondary", false), "story 10 entry: focus leaves after the partial restyle, the normal class back")
+
+    -- UI design system story 30: a styled entry taken out of its parent (alive, not attached) is touched no more: the
+    -- focus tick gives it no SetStyle and drops it from the focus list and the record; GL._forget drops the names the
+    -- lobby buttons gave up from refs and the focus list
+    late2.detached = true
+    late2.focus = true
+    local sets30 = late2.sets
+    GL.focusTick(MENU, s1)
+    local function listed(nm) for _, c in ipairs(GL._R[MENU].mbuttons or {}) do if c.name == nm then return true end end return false end
+    ok(late2.sets == sets30 and not listed(late2.name) and GL._R[MENU].refs[late2.name] == nil,
+        "story 30 focus: a detached button gets no SetStyle and leaves the focus list and the record", late2.sets - sets30)
+    local late3 = GBTN("UI_Button_Master_C_2147482004", "Secondary")
+    table.insert(w1.Column.kids, 5, late3)
+    GL.sync(MENU, s1, "nucleus", true)
+    for i, k in ipairs(w1.Column.kids) do if k == late2 then table.remove(w1.Column.kids, i) break end end
+    ok(listed(late3.name) and GL._R[MENU].refs[late3.name] ~= nil, "story 30 forget: a stand-in styled and listed first")
+    local nF = GL._forget({ late3.name, 42 })
+    ok(nF == 1 and not listed(late3.name) and GL._R[MENU].refs[late3.name] == nil, "story 30 forget: the name leaves refs and the focus list (a non-string ignored)", nF)
+    ok(GL._forget(nil) == 0 and GL._forget({}) == 0, "story 30 forget: nothing to forget is a no-op")
+    for i, k in ipairs(w1.Column.kids) do if k == late3 then table.remove(w1.Column.kids, i) break end end
+    late3.detached = true
 
     -- row 4: nightmare on the same open restores (a theme change), and on a new open changes nothing; Auto wants nothing
     GL.sync(MENU, s1, "nightmare", true)

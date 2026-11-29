@@ -63,6 +63,8 @@ local function widget(name, class)
     function w:GetClass() return { GetFName = function() return { ToString = function() return w.class end } end } end
     function w:GetAddress() return w end
     function w:GetParent() return w.parent end
+    function w:GetOuter() return w.outer end -- story 30: C.attached walks root -> WidgetTree -> its user widget
+    function w:IsInViewport() return w.inViewport == true end
     function w:GetChildrenCount() return #w.kids end
     function w:GetChildAt(i) return w.kids[i + 1] end
     function w:GetVisibility() return w.vis end
@@ -92,6 +94,10 @@ local function build(boxClass)
     start.Slot = { Padding = { Left = 0, Top = 0, Right = 0, Bottom = 8 }, HorizontalAlignment = 0, VerticalAlignment = 0, Size = { SizeRule = 0, Value = 1 } }
     menu = widget("MainMenu_C_0")
     menu.WidgetTree = { RootWidget = box }
+    menu.inViewport = true
+    local tree = widget("WidgetTree_0", "WidgetTree")
+    tree.outer = menu
+    box.outer = tree
     menu.UI_Button_Master = start
     function menu:GetOwningPlayer() return { ok = true } end
     created = 0
@@ -199,6 +205,60 @@ build()
 tick(true)
 L.sync({ menu = menu, wanted = false, findNamed = findNamed })
 ok(host.vis == 0 and #box.kids == 2, "unload: the game's host is back")
+
+-- UI design system story 30: the names that left are handed to look.lua (L.takeDropped), once each
+build()
+tick(true)
+names = L._rec().names
+L.takeDropped()
+tick(false)
+local d = L.takeDropped()
+local set = {}
+for _, nm in ipairs(d) do set[nm] = true end
+ok(#d == 3 and set[names.create] and set[names.invite] and set[names.close], "story 30 remove: the three stand-in names are dropped for look.lua", #d)
+ok(#L.takeDropped() == 0, "story 30 remove: handed over once")
+
+-- a stand-in that left the box (the game rebuilt it on a party change): the rest removed, every name dropped, the rec
+-- gone; the next tick builds new ones and the host's own visibility (from before core collapsed it) is kept
+build()
+host.vis = 4
+tick(true)
+names = L._rec().names
+L.takeDropped()
+btn("invite"):RemoveFromParent()
+local changedAt = nil
+for i = 1, 6 do if tick(true) and not changedAt then changedAt = i end if L._rec() == nil then break end end
+ok(changedAt ~= nil and L._rec() == nil, "story 30 rebuild: a missing stand-in drops the record and reports a change", changedAt)
+ok(#box.kids == 2, "story 30 rebuild: the stand-ins left in the box are removed", #box.kids)
+d = L.takeDropped()
+ok(#d == 3, "story 30 rebuild: all three names dropped", #d)
+ok(host.vis == L.COLLAPSED, "story 30 rebuild: the host stays collapsed meanwhile")
+tick(true)
+ok(L._rec() ~= nil and L._rec().hostVis == 4 and #box.kids == 5, "story 30 rebuild: new stand-ins, the host's own visibility kept", L._rec() and L._rec().hostVis)
+tick(false)
+ok(host.vis == 4, "story 30 rebuild: nightmare gives the host its own visibility back, not core's collapse", host.vis)
+
+-- a dead stand-in (destroyed, not yet collected: C.alive false) is touched no more: no label pass, the record rebuilt
+build()
+tick(true)
+names = L._rec().names
+L.takeDropped()
+local dead = btn("create")
+local unhov = 0
+dead.BP_OnUnhovered = function() unhov = unhov + 1 end
+dead.dead = true
+for _ = 1, 6 do tick(true) if L._rec() == nil then break end end
+ok(L._rec() == nil and unhov == 0, "story 30 dead: a dead stand-in gets no call and the record goes", unhov)
+ok(#L.takeDropped() == 3, "story 30 dead: its names dropped")
+
+-- a stand-in no longer under the menu (detached: alive, no parent): the same
+build()
+tick(true)
+L.takeDropped()
+local lone = btn("close")
+lone.parent = nil
+for _ = 1, 6 do tick(true) if L._rec() == nil then break end end
+ok(L._rec() == nil and #L.takeDropped() == 3, "story 30 detached: a stand-in off the menu's tree drops the record")
 
 print(string.format("lobby_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)
