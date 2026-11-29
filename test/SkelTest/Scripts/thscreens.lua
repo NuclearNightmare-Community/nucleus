@@ -339,6 +339,134 @@ return function(X)
             local mm = liveOf("MainMenu_C")
             if mm then pcall(function() mm:SetKeyboardFocus() end) end
         end)
+        -- UI design system story 21 (DW-222): the native lobby buttons at menu2, under nucleus and back. The game's own
+        -- party (NNPartySubsystem) is real here: a friends-only lobby from the VM's account, closed again before the
+        -- match. LOBBY* lines are the checks; the shots th-lobby-* are the screenshots.
+        local function partySub()
+            local o = try(function() return FindFirstOf("NNPartySubsystem") end)
+            return v(o) and o or nil
+        end
+        local function partyState()
+            local sub = partySub()
+            if not sub then return nil end
+            return { has = try(function() return sub:HasParty() end), host = try(function() return sub:IsPartyHost() end),
+                busy = try(function() return sub:IsPartyBusy() end), can = try(function() return sub:CanCreateMenuParty() end) }
+        end
+        -- the buttons of the box that holds the host: { host = widget, vis = ESlateVisibility, stand = { { w, name, label, vis, style }... } }
+        local function lobbyView()
+            local mm = liveOf("MainMenu_C")
+            local r = mm and rootOf(mm)
+            local host = r and find(r, "NN_PartyActions")
+            if not v(host) then return nil end
+            local box = try(function() return host:GetParent() end)
+            local out = { host = host, vis = try(function() return tonumber(host:GetVisibility()) end), stand = {} }
+            local listed = {}
+            for _, n in ipairs(BTNS) do listed[n] = true end
+            for _, c in ipairs(columnButtons(box)) do
+                if not listed[fname(c)] then
+                    out.stand[#out.stand + 1] = { w = c, name = fname(c), label = try(function() return c.ButtonText:GetText():ToString() end),
+                        vis = try(function() return tonumber(c:GetVisibility()) end), style = styleShort(c) }
+                end
+            end
+            return out
+        end
+        local function lobbyStr(lv)
+            if not lv then return "no host" end
+            local t = {}
+            for _, b in ipairs(lv.stand) do t[#t + 1] = string.format("%s=%s/vis%s/%s", b.name, tostring(b.label), tostring(b.vis), tostring(b.style)) end
+            return string.format("host vis %s; stand-ins: %s", tostring(lv.vis), #t > 0 and table.concat(t, ", ") or "none")
+        end
+        local function visibleLabels(lv)
+            local out = {}
+            for _, b in ipairs(lv and lv.stand or {}) do if b.vis == 0 then out[#out + 1] = b.label end end
+            table.sort(out)
+            return table.concat(out, "|")
+        end
+        local function lobbyClick(label)
+            local lv = lobbyView()
+            for _, b in ipairs(lv and lv.stand or {}) do
+                if b.label == label and b.vis == 0 then
+                    local okA = pcall(function() b.w:HandleButtonClicked() end)
+                    say("LOBBYCLICK %s: HandleButtonClicked %s", label, okA and "called" or "failed")
+                    if not okA then
+                        local okB = pcall(function() b.w:BP_OnClicked() end)
+                        say("LOBBYCLICK %s: BP_OnClicked %s", label, okB and "called" or "failed")
+                    end
+                    return true
+                end
+            end
+            say("LOBBYCLICK %s: no such visible stand-in (%s)", label, lobbyStr(lv))
+            return false
+        end
+        local function lobbyWait(pred, sec, what)
+            local deadline = os.clock() + sec
+            return function() return pred() or os.clock() > deadline end, sec * 2, what
+        end
+        step("lobby: stand-ins", function()
+            return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis == 1 and #lv.stand >= 3 end, 20, "lobby stand-ins built")
+        end)
+        step("lobby: LOBBYNONE", function()
+            local lv, st = lobbyView(), partyState()
+            say("LOBBYNONE %s; party %s", lobbyStr(lv), st and string.format("has=%s host=%s busy=%s can=%s", tostring(st.has), tostring(st.host), tostring(st.busy), tostring(st.can)) or "no subsystem")
+            check(lv ~= nil and lv.vis == 1, "LOBBYHOST the native host is collapsed under nucleus (visibility %s)", lv and tostring(lv.vis) or "no host")
+            check(lv ~= nil and #lv.stand == 3, "LOBBYSTAND three stand-ins in the box (%s)", lobbyStr(lv))
+            check(visibleLabels(lv) == "CREATE LOBBY", "LOBBYNONE no party: only CREATE LOBBY shows (%s)", visibleLabels(lv))
+            local look = lv and lv.stand[1]
+            check(look ~= nil and (look.style == oursShort("Secondary", false) or look.style == oursShort("Primary", false)),
+                "LOBBYSTYLE the stand-in is on %s's menu style (%s)", CORE, tostring(look and look.style))
+        end)
+        shot("th-lobby-none-nucleus")
+        step("lobby: create click", function()
+            check(lobbyClick("CREATE LOBBY"), "LOBBYCLICK CREATE LOBBY was clickable")
+            return lobbyWait(function() local st = partyState() return st ~= nil and st.has == true end, 40, "lobby: party exists")
+        end)
+        step("lobby: LOBBYPARTY", function()
+            local st = partyState()
+            check(st ~= nil and st.has == true and st.host == true, "LOBBYCREATE the click made a party (has %s host %s)", st and tostring(st.has) or "?", st and tostring(st.host) or "?")
+            return lobbyWait(function() return visibleLabels(lobbyView()) == "CLOSE LOBBY|INVITE FRIENDS" end, 8, "lobby: INVITE and CLOSE shown")
+        end)
+        step("lobby: LOBBYPARTY check", function()
+            local lv = lobbyView()
+            check(visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS", "LOBBYPARTY a party: INVITE FRIENDS and CLOSE LOBBY show (%s)", visibleLabels(lv))
+            say("LOBBYPARTY %s", lobbyStr(lv))
+        end)
+        shot("th-lobby-party-nucleus")
+        -- the live switch with the party up: nightmare gives the game's own buttons back, nucleus the stand-ins again
+        step("lobby: to nightmare", function()
+            setTheme("nightmare")
+            return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis ~= 1 and #lv.stand == 0 end, 6, "lobby: nightmare gives the host back")
+        end)
+        step("lobby: LOBBYRESTORE", function()
+            local lv = lobbyView()
+            check(lv ~= nil and lv.vis ~= 1 and #lv.stand == 0, "LOBBYRESTORE nightmare: the game's host visible again, no stand-ins (%s)", lobbyStr(lv))
+        end)
+        shot("th-lobby-party-nightmare")
+        step("lobby: back to nucleus", function()
+            setTheme("nucleus")
+            return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS" end, 6, "lobby: nucleus again")
+        end)
+        step("lobby: LOBBYLIVE", function()
+            local lv = lobbyView()
+            check(lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS", "LOBBYLIVE nucleus again, party still up: the stand-ins show the party state (%s)", lobbyStr(lv))
+        end)
+        step("lobby: invite click", function()
+            check(lobbyClick("INVITE FRIENDS"), "LOBBYINVITE INVITE FRIENDS was clickable (the Steam overlay may open; the run does not wait for it)")
+            return msAfter(2), 4
+        end)
+        step("lobby: close click", function()
+            check(lobbyClick("CLOSE LOBBY"), "LOBBYCLOSE CLOSE LOBBY was clickable")
+            return lobbyWait(function() local st = partyState() return st ~= nil and st.has == false end, 30, "lobby: party closed")
+        end)
+        step("lobby: LOBBYCLOSED", function()
+            local st = partyState()
+            check(st ~= nil and st.has == false, "LOBBYCLOSED the click closed the party (has %s)", st and tostring(st.has) or "?")
+            return lobbyWait(function() return visibleLabels(lobbyView()) == "CREATE LOBBY" end, 8, "lobby: CREATE shown again")
+        end)
+        step("lobby: LOBBYCLOSED check", function()
+            local lv = lobbyView()
+            check(visibleLabels(lv) == "CREATE LOBBY", "LOBBYCLOSED no party again: only CREATE LOBBY shows (%s)", visibleLabels(lv))
+        end)
+        shot("th-lobby-closed-nucleus")
         -- 2. Tower Island: the HUD (made per map) in nucleus
         X.travel("match1", X.MATCH_MAP, "listen")
         X.waitWorld("match1", "SmallMap", 150)
