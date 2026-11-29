@@ -63,6 +63,7 @@ local BASE = (...):gsub("%.ui%.game%.look$", "")
 local C = require(BASE .. ".ui.common")
 local A = require(BASE .. ".ui.assets")
 local TH = require(BASE .. ".ui.theme")
+local LB = require(BASE .. ".ui.game.lobby") -- story 21: the title menu's native lobby buttons (ticked from _coreTick)
 local RS = require(BASE .. ".ui.game.restyle") -- story 13: the general restyler (ticked from _coreTick; it takes this file's helpers by RS.bind)
 
 local GL = {}
@@ -1365,6 +1366,7 @@ function GL._coreTick()
             -- the record stays, so a screen shown again is never recorded over its restyled look
             local r = R[host]
             local live = r and st.refs[r.path] ~= nil and deref(st.refs[r.path]) ~= nil
+            if host == "menu" then LB.sync({ wanted = false }) end -- its stand-ins went with the menu
             if r and not live then pcall(GL.restore, host, nil) end
             if not live then st.path = nil end
         else
@@ -1378,6 +1380,15 @@ function GL._coreTick()
                 pcall(C.refreshHostTheme, host)
             end
             local name, withFit = GL._wanted(st.forced, (C.readHostTheme(host)))
+            if host == "menu" then
+                -- story 21: the lobby buttons' stand-ins under a frame theme only; the screen's own record is told to style them
+                local th = name and TH.themes[name] or nil
+                local okL, errL = pcall(function()
+                    local changed = LB.sync({ menu = s, path = p, root = rootOf(s), wanted = th ~= nil and th.gameScreen.frame == true, findNamed = findNamed })
+                    if changed and R[host] then R[host].partial = true end
+                end)
+                if not okL then C.warnOnce("game look lobby", "game look menu: the lobby buttons failed: %s", firstLine(errL)) end
+            end
             if not name then
                 if R[host] then GL.restore(host, s) end
             else
@@ -1401,6 +1412,11 @@ function GL.stopCore()
     CORE.stopped = true
     if CORE.loop ~= nil then pcall(CancelDelayedAction, CORE.loop) CORE.loop = nil end
     local n = 0
+    -- story 21: the lobby buttons' stand-ins out and the game's host back, on the menu still in the viewport
+    local stM = CORE.screens.menu
+    local sM = stM and coreScreen(stM) or nil
+    local okB, errB = pcall(LB.sync, { menu = sM, wanted = false })
+    if not okB then C.warnOnce("game look lobby stop", "game look: giving the lobby buttons back at unload failed: %s", firstLine(errB)) end
     local okS, k = pcall(RS.stop) -- story 13: every restyled window back
     if okS then n = n + (tonumber(k) or 0) else C.warnOnce("game restyle stop", "game restyle: restoring at unload failed: %s", firstLine(k)) end
     for host, st in pairs(CORE.screens) do
