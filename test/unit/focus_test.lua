@@ -6019,6 +6019,28 @@ do
     w0 = wcount()
     T.fire("Nucleus_OnMarker", T.tagged("b25m"))
     ok(#resets == 1 and wcount() == w0 + 1, "25 row: a refused reset does not run onReset, one WARN")
+    -- re-create (same id) replaces or clears the binding on a checkbox and a row (review of story 25)
+    CK.create{ id = "b25c", place = { row = r25 }, onChange = function(h, v, t) calls[#calls + 1] = { v, t, "re" } end, target = "modK2", check = function() return false end }
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25c"))
+    ok(calls[#calls][3] ~= "re" and wcount() == w0 + 1, "25 checkbox re-create: the new check gates")
+    CK.create{ id = "b25c", place = { row = r25 }, onChange = function(h, v, t) calls[#calls + 1] = { v, t, "re" } end }
+    T.fire(T.CLICK, T.tagged("b25c"))
+    ok(calls[#calls][3] == "re" and calls[#calls][2] == nil, "25 checkbox re-created without a target: unbound again")
+    RS.create{ id = "b25m", place = { list = L25 }, marker = true, onReset = function(h, how, t) resets[#resets + 1] = { how, t, "re" } end, target = "modR2" }
+    T.fire("Nucleus_OnMarker", T.tagged("b25m"))
+    ok(resets[#resets][3] == "re" and resets[#resets][2] == "modR2", "25 row re-create: the new target is used")
+    RS.create{ id = "b25m", place = { list = L25 }, marker = true, onReset = function(h, how, t) resets[#resets + 1] = { how, t, "re2" } end }
+    T.fire("Nucleus_OnMarker", T.tagged("b25m"))
+    ok(resets[#resets][3] == "re2" and resets[#resets][2] == nil, "25 row re-created without a target: unbound again")
+    -- a check that removes its own element: the action is refused (the handler never runs on a removed element)
+    local gone = {}
+    local bg
+    bg = B.create{ id = "b25g", label = "G", place = { row = r25 }, onClick = function() gone[#gone + 1] = true end, target = "modG", check = function() B.remove(bg) return true end }
+    tick()
+    w0 = wcount()
+    T.fire(T.CLICK, T.tagged("b25g"))
+    ok(#gone == 0 and wcount() == w0 + 1, "25 a check that removes its element: refused, one WARN")
     -- bad input
     local BC, KC, RC, LC = "nucleus.ui.button.create: ", "nucleus.ui.checkbox.create: ", "nucleus.ui.row.create: ", "nucleus.ui.list."
     local function bb(o) o.id, o.label, o.place, o.onClick = "b25x", "X", { row = r25 }, function() end return function() return B.create(o) end end
