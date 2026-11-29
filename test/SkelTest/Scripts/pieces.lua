@@ -148,6 +148,8 @@ return function(X)
                 E.err(SO .. "actions.lb and actions.rb can't be used while window 'pcbad' has a keyed tab bar 'pcbad.t'"))
             case(P .. "pc-hints-key-z", "hints.create{ key = 'z' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "z", label = "Z" } } }),
                 E.err(HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'"))
+            case(P .. "pc-hints-disabled-num", "hints.create{ disabled = 1 }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "a", label = "A", disabled = 1 } } }),
+                E.err(HC .. "items[1].disabled must be a boolean or nil, got 1"))
             case(P .. "pc-hints-gap", "hints.create{ items = { [1], [3] } }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } } }),
                 E.err(HC .. "items must be a sequence (keys 1 to 2 without gaps), items[2] is missing"))
             case(P .. "pc-hints-corner", "hints.create{ screen + corner }", f(UI.hints.create, { id = "pch", place = { screen = W, corner = "top-left" }, items = {} }), E.err(HC .. "hints need a window"))

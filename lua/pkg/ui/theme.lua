@@ -646,6 +646,8 @@ local function build(d)
     t.hints = {
         height = 40, gap = sp.s, glyph = 28, itemGap = sp.l, rule = copy(col.divider), font = ty.keyHint,
         ink = copy(ty.keyHint.color), none = rgba(0, 0, 0, 0),
+        -- UI design system story 19: a disabled hint's label colour and its glyph's opacity
+        disabledInk = copy(col.dim), disabledGlyphA = 0.4,
         hover = d.flat and alpha(col.accent, 0.35) or rgba(1, 1, 1, 0.10),
         pressed = d.flat and alpha(col.accent, 0.6) or rgba(1, 1, 1, 0.18), itemPad = 2,
         -- core story 58: records the style of Steam's glyph PNGs that the native uses (light, medium; hard-coded there). Not

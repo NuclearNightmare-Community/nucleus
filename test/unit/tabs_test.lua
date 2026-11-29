@@ -116,7 +116,7 @@ raises(function() HI._validItems({ { key = "b", label = "B" } }, H) end, H .. ":
 raises(function() HI._validItems({ { key = "a" } }, H) end, H .. ": items[1].label must be a string, got nil", "hints: no label")
 raises(function() HI._validItems({ { key = "a", label = ("L"):rep(33) } }, H) end, H .. ": items[1].label is 33 bytes, 1 to 32 allowed", "hints: a long label")
 raises(function() HI._validItems({ { key = "a", label = "A", onClick = 1 } }, H) end, H .. ": items[1].onClick must be a function or nil, got 1", "hints: onClick not a function")
-raises(function() HI._validItems({ { key = "a", label = "A", x = 1 } }, H) end, H .. ": unknown key 'x' in items[1] (valid: key, label, onClick)", "hints: an unknown key")
+raises(function() HI._validItems({ { key = "a", label = "A", x = 1 } }, H) end, H .. ": unknown key 'x' in items[1] (valid: disabled, key, label, onClick)", "hints: an unknown key")
 local nine2 = {}
 for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
 raises(function() HI._validItems({ [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } }, H) end, H .. ": items must be a sequence (keys 1 to 2 without gaps), items[2] is missing", "hints: a gap")
