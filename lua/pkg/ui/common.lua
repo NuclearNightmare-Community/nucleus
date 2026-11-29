@@ -443,10 +443,12 @@ end
 -- game widget): the gate before every styling, focus or text call on a game widget drawn on screen. w is attached when
 -- it is alive (C.alive) and its parent chain reaches a user widget in the viewport: up through GetParent, and at a widget
 -- tree's root (no parent) on to the user widget that owns the tree (root -> its WidgetTree outer -> that tree's outer),
--- at most C.ATTACH_MAX steps. With top (a live user widget: the record's own screen), reaching top is enough, so a
--- screen the game shows some other way than AddToViewport counts too. A widget taken out with RemoveFromParent (no
--- parent, its outer not a WidgetTree) or a tree whose user widget left the viewport is not attached. Every read is
--- guarded; a raise is false and one WARN. UFunctions only (GetParent, IsInViewport, GetClass); GetOuter is UE4SS's.
+-- but only when that tree's RootWidget is the root itself (same address); at most C.ATTACH_MAX steps. With top (a live
+-- user widget: the record's own screen), reaching top is enough, so a screen the game shows some other way than
+-- AddToViewport counts too. A widget taken out with RemoveFromParent (no parent, and its outer not a WidgetTree, or a
+-- WidgetTree whose RootWidget is another widget: a designer widget keeps its tree as its outer after the removal) or a
+-- tree whose user widget left the viewport is not attached. Every read is guarded; a raise is false and one WARN.
+-- UFunctions only (GetParent, IsInViewport, GetClass) plus the tree's RootWidget property; GetOuter is UE4SS's.
 -- V8.3's dump has no reflected GetCachedWidget, so "has a live Slate widget" is read as "in the viewport's tree".
 C.ATTACH_MAX = 64
 local function parentRaw(w) return w:GetParent() end
@@ -454,6 +456,7 @@ local function outerRaw(o) return o:GetOuter() end
 local function inViewportRaw(w) return w:IsInViewport() end
 local function classShortRaw(o) return o:GetClass():GetFName():ToString() end
 local function sameAddr(a, b) return a:GetAddress() == b:GetAddress() end
+local function rootWidgetRaw(tree) return tree.RootWidget end
 local function attachedBody(w, top)
     local cur = w
     for _ = 1, C.ATTACH_MAX do
@@ -474,6 +477,10 @@ local function attachedBody(w, top)
             if not (okT and C.valid(tree)) then return false end
             local okC, cls = pcall(classShortRaw, tree)
             if not (okC and cls == "WidgetTree") then return false end
+            local okR, root = pcall(rootWidgetRaw, tree)
+            if not (okR and C.valid(root)) then return false end
+            local okA, isRoot = pcall(sameAddr, root, cur)
+            if not (okA and isRoot) then return false end
             local okU, uw = pcall(outerRaw, tree)
             if not (okU and C.valid(uw)) then return false end
             cur = uw

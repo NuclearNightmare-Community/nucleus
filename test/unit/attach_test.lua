@@ -71,6 +71,7 @@ local function tree(name)
     wt.outer = menu
     local root = obj("CanvasPanel_17", "CanvasPanel")
     root.outer = wt
+    wt.RootWidget = root
     local box = obj("VerticalBox_104", "VerticalBox")
     box.parent, box.outer = root, wt
     local btn = obj("UI_Button_Master_C_1", "UI_Button_Master_C")
@@ -83,8 +84,9 @@ local function tree(name)
     label.outer = bwt
     local inner = obj("Overlay_0", "Overlay")
     inner.outer = bwt
+    bwt.RootWidget = inner
     label.parent = inner
-    return { menu = menu, root = root, box = box, btn = btn, label = label, wt = wt }
+    return { menu = menu, root = root, box = box, btn = btn, label = label, wt = wt, inner = inner, bwt = bwt }
 end
 
 -- live: alive, and up the chain to the menu in the viewport
@@ -117,6 +119,24 @@ ok(C.alive(t.btn) == true and C.attached(t.btn) == false, "detached: alive but n
 ok(C.attached(t.btn, t.menu) == false, "detached: not attached to the menu either")
 ok(C.liveWidget(t.btn) == nil, "detached: liveWidget nil")
 t.btn.parent = t.box
+-- (h) a designer widget taken out with RemoveFromParent: no parent, and its outer is still the menu's WidgetTree,
+-- whose RootWidget is another widget (the canvas): not attached, and nothing under it either
+t.box.parent = nil
+ok(C.alive(t.box) == true and C.attached(t.box) == false, "removed designer widget (outer the tree, not its root): not attached")
+ok(C.attached(t.btn) == false and C.attached(t.btn, t.menu) == false, "removed designer widget: a button under it is not attached")
+t.box.parent = t.root
+ok(C.attached(t.btn) == true, "the designer widget put back: attached again")
+-- a tree whose RootWidget reads as null: not attached
+t.wt.RootWidget = NIL
+ok(C.attached(t.btn) == false, "a tree with no RootWidget: not attached")
+t.wt.RootWidget = t.root
+-- the button's own tree has another RootWidget now: its old root (and the label under it) is not attached
+local otherRoot = obj("Overlay_1", "Overlay")
+otherRoot.outer = t.bwt
+t.bwt.RootWidget = otherRoot
+ok(C.attached(t.label) == false, "a tree root that is no longer its tree's RootWidget: not attached")
+t.bwt.RootWidget = t.inner
+ok(C.attached(t.label) == true, "the tree's RootWidget back: the label is attached again")
 -- the menu out of the viewport: attached only when its own top is given
 t.menu.inViewport = false
 ok(C.attached(t.btn) == false, "menu out of the viewport: not attached to the viewport")

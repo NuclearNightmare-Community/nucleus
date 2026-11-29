@@ -29,6 +29,7 @@ ModRef = { GetSharedVariable = function(_, k) return shared[k] end, SetSharedVar
 
 local C = require("nucleus.ui.common")
 local L = require("nucleus.ui.game.lobby")
+REAL_ATTACHED, REAL_LIVE = C.attached, C.liveWidget
 C.valid = function(o) return type(o) == "table" and o.ok == true end
 C.alive = function(o) return C.valid(o) and not o.dead end
 C.bound, C.mod, C.modTag = true, "Test", "Test"
@@ -93,10 +94,11 @@ local function build(boxClass)
     box:AddChildToVerticalBox(host)
     start.Slot = { Padding = { Left = 0, Top = 0, Right = 0, Bottom = 8 }, HorizontalAlignment = 0, VerticalAlignment = 0, Size = { SizeRule = 0, Value = 1 } }
     menu = widget("MainMenu_C_0")
-    menu.WidgetTree = { RootWidget = box }
     menu.inViewport = true
     local tree = widget("WidgetTree_0", "WidgetTree")
     tree.outer = menu
+    tree.RootWidget = box -- story 30 loop 1: the real C.attached goes up from a tree's root only when it is RootWidget
+    menu.WidgetTree = tree
     box.outer = tree
     menu.UI_Button_Master = start
     function menu:GetOwningPlayer() return { ok = true } end
@@ -259,6 +261,72 @@ local lone = btn("close")
 lone.parent = nil
 for _ = 1, 6 do tick(true) if L._rec() == nil then break end end
 ok(L._rec() == nil and #L.takeDropped() == 3, "story 30 detached: a stand-in off the menu's tree drops the record")
+
+-- ---- story 30, review loop 1
+-- (f) the gate these tests exercise is core's own C.attached (only C.valid and C.alive are faked): a stand-in under the
+-- menu is attached through the real walk, and one taken off it is not
+ok(C.attached == REAL_ATTACHED and C.liveWidget == REAL_LIVE, "loop 1 (f): lobby_test runs the real C.attached")
+build()
+tick(true)
+ok(C.attached(btn("create"), menu) == true and C.attached(btn("create")) == true, "loop 1 (f): a stand-in in the box is attached (real walk, with and without top)")
+local offTree = widget("Loose", "UI_Button_Master_C")
+offTree.outer = menu.WidgetTree -- a designer-style widget whose outer is the tree but is not its RootWidget
+ok(C.attached(offTree, menu) == false, "loop 1 (f): a widget whose outer is the tree but is not its root is not attached")
+
+-- (b) the label pass on the install tick (changed: the rebuild check is skipped) with a stand-in that turned dead or
+-- detached after it was built: no Button Text write and no BP_OnUnhovered from the label pass
+for _, how in ipairs({ "dead", "detached" }) do
+    build()
+    local victim, unhovB = nil, 0
+    local realCreate = lib.Create
+    lib.Create = function(...)
+        local g = realCreate(...)
+        if not victim then
+            victim = g
+            -- install's last call on each new button is BP_OnUnhovered: from then on this one is gone for the game
+            g.BP_OnUnhovered = function(self)
+                if how == "dead" then self.dead = true else self.parent = nil end
+                self["Button Text"] = "SENTINEL"
+                self.BP_OnUnhovered = function() unhovB = unhovB + 1 end
+            end
+        end
+        return g
+    end
+    ok(tick(true) == true and L._rec() ~= nil, "loop 1 (b) " .. how .. ": the install tick ran")
+    ok(victim["Button Text"] == "SENTINEL", "loop 1 (b) " .. how .. ": no Button Text write from the label pass", tostring(victim["Button Text"]))
+    ok(unhovB == 0, "loop 1 (b) " .. how .. ": no BP_OnUnhovered from the label pass", unhovB)
+    ok(L._rec().label.create == nil, "loop 1 (b) " .. how .. ": its label is not recorded as set")
+    -- the others got theirs
+    ok(btn("invite")["Button Text"] == "INVITE FRIENDS", "loop 1 (b) " .. how .. ": a live stand-in got its label", tostring(btn("invite")["Button Text"]))
+end
+
+-- (g) keptVis: after a rebuild drop, the host is never left collapsed with no stand-ins
+local function rebuildDrop()
+    build()
+    host.vis = 4
+    tick(true)
+    names = L._rec().names
+    btn("invite"):RemoveFromParent()
+    for _ = 1, 6 do tick(true) if L._rec() == nil then break end end
+    L.takeDropped()
+end
+-- (g1) the next sync is not wanted (a theme change to nightmare on that tick)
+rebuildDrop()
+ok(L._rec() == nil and host.vis == L.COLLAPSED and L._kept() == 4, "loop 1 (g1): dropped, host still collapsed, its visibility kept")
+ok(tick(false) == true and host.vis == 4, "loop 1 (g1): nightmare next gives the host its own visibility back", host.vis)
+ok(L._kept() == nil and #box.kids == 2, "loop 1 (g1): nothing kept, no stand-ins", #box.kids)
+-- (g2) the next install returns nil (the button class is not loaded on that tick)
+rebuildDrop()
+OBJ[C.GAME_BUTTON_CLASS] = nil
+ok(tick(true) == false and L._rec() == nil, "loop 1 (g2): install builds nothing")
+ok(host.vis == 4 and #box.kids == 2 and L._kept() == nil, "loop 1 (g2): the host has its own visibility back", host.vis)
+OBJ[C.GAME_BUTTON_CLASS] = { ok = true }
+tick(true)
+ok(L._rec() ~= nil and L._rec().hostVis == 4 and host.vis == L.COLLAPSED, "loop 1 (g2): the next install reads the host's own visibility", L._rec() and L._rec().hostVis)
+-- (g3) the menu changed meanwhile: what was kept belongs to the old menu and is not applied
+rebuildDrop()
+L.sync({ menu = menu, path = "OTHER", root = menu.WidgetTree.RootWidget, wanted = false, findNamed = findNamed })
+ok(host.vis == L.COLLAPSED, "loop 1 (g3): another menu path does not get the old host's visibility")
 
 print(string.format("lobby_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)
