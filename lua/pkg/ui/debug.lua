@@ -110,7 +110,7 @@ end
 local function topLevel(hudAddr, add)
     local n = 0
     for _, x in ipairs(FindAllOf("UserWidget") or {}) do
-        if C.valid(x) and x:IsInViewport() and x:GetAddress() ~= hudAddr then n = n + 1; add(x) end
+        if C.alive(x) and x:IsInViewport() and x:GetAddress() ~= hudAddr then n = n + 1; add(x) end -- story 30: alive first
     end
     return n, "FindAllOf(UserWidget)"
 end

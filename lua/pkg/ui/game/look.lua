@@ -69,7 +69,7 @@ local RS = require(BASE .. ".ui.game.restyle") -- story 13: the general restyler
 local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
-local S = { liveChanges = 0, applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
+local S = { detached = 0, liveChanges = 0, applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
     focusFrames = 0, hintSwaps = 0, -- story 8
     menuStyled = 0, menuFills = 0, menuFocus = 0 } -- story 10
 GL._S = S
@@ -257,9 +257,32 @@ local function ensureFound(r, host, s)
 end
 
 -- The live widget named nm on the record's open (valid only in this call), or nil.
+-- Story 30: a name whose widget is gone (destroyed or collected) is dropped from the record, so a later look is no
+-- StaticFindObject miss (a scan of every object) and nothing of it is touched again.
 local function widget(r, nm)
     if not nm then return nil end
-    return find(r.refs[nm])
+    local p = r.refs[nm]
+    local w = find(p)
+    if w == nil and p ~= nil then r.refs[nm] = nil end
+    return w
+end
+-- UI design system story 30: names of game widgets that left the screen (lobby.lua's stand-ins after a removal, a
+-- rebuild or another menu): out of every record's refs and its focus list, so no styling or focus call reaches them.
+function GL._forget(names)
+    if type(names) ~= "table" or #names == 0 then return 0 end
+    local set, n = {}, 0
+    for _, nm in ipairs(names) do if type(nm) == "string" then set[nm] = true end end
+    for _, r in pairs(R) do
+        for nm in pairs(set) do
+            if r.refs[nm] ~= nil then r.refs[nm] = nil n = n + 1 end
+        end
+        if r.mbuttons then
+            local keep = {}
+            for _, c in ipairs(r.mbuttons) do if not set[c.name] then keep[#keep + 1] = c end end
+            r.mbuttons = keep
+        end
+    end
+    return n
 end
 -- A part of a picker (a MultipleSelectBox_C: a user widget, walked from its own tree), kept as "<picker>/<part>".
 -- Story 7: also a host table's inner user widget's names (look.inner), warned whatever its class.
@@ -715,8 +738,18 @@ GL._styleMenuButtons = styleMenuButtons
 local function menuFocusTick(r, host, th)
     local list = r.mbuttons
     if not list or #list == 0 then return end
+    -- story 30: a button is touched only while alive and on the record's screen (C.attached up to it); one that left
+    -- goes out of the list and the record
+    local top = find(r.path)
+    if not top then return end
+    local gone = nil
     for _, c in ipairs(list) do
         local b = widget(r, c.name)
+        if b and not C.attached(b, top) then
+            b = nil
+            gone = gone or {}
+            gone[#gone + 1] = c.name
+        end
         if b then
             local okF, f = pcall(function() return b:HasFocusedDescendants() end)
             f = okF and f == true
@@ -738,6 +771,15 @@ local function menuFocusTick(r, host, th)
                 end
             end
         end
+    end
+    if gone then
+        for _, nm in ipairs(gone) do r.refs[nm] = nil end
+        local keep = {}
+        local set = {}
+        for _, nm in ipairs(gone) do set[nm] = true end
+        for _, c in ipairs(list) do if not set[c.name] then keep[#keep + 1] = c end end
+        r.mbuttons = keep
+        S.detached = S.detached + #gone
     end
 end
 GL._menuFocusTick = menuFocusTick
@@ -867,6 +909,11 @@ end
 local function restoreOp(r, host, op)
     local w = find(r.refs[op.name])
     if not w then S.skipped = S.skipped + 1 return end
+    -- story 30: a menu button's style goes back only while it is on the record's screen (one that left is touched no more)
+    if op.kind == "mstyle" then
+        local top = find(r.path)
+        if not (top and C.attached(w, top)) then S.skipped = S.skipped + 1 return end
+    end
     local ok, err = pcall(function()
         if op.kind == "text" then
             if op.font and op.font.face and op.font.size then setFont(w, op.font.face, op.font.size, op.font.spacing) end
@@ -1366,7 +1413,7 @@ function GL._coreTick()
             -- the record stays, so a screen shown again is never recorded over its restyled look
             local r = R[host]
             local live = r and st.refs[r.path] ~= nil and deref(st.refs[r.path]) ~= nil
-            if host == "menu" then LB.sync({ wanted = false }) end -- its stand-ins went with the menu
+            if host == "menu" then LB.sync({ wanted = false }) GL._forget(LB.takeDropped()) end -- its stand-ins went with the menu
             if r and not live then pcall(GL.restore, host, nil) end
             if not live then st.path = nil end
         else
@@ -1385,6 +1432,7 @@ function GL._coreTick()
                 local th = name and TH.themes[name] or nil
                 local okL, errL = pcall(function()
                     local changed = LB.sync({ menu = s, path = p, root = rootOf(s), wanted = th ~= nil and th.gameScreen.frame == true, findNamed = findNamed })
+                    GL._forget(LB.takeDropped()) -- story 30: the stand-ins that left are no record's any more
                     if changed and R[host] then R[host].partial = true end
                 end)
                 if not okL then C.warnOnce("game look lobby", "game look menu: the lobby buttons failed: %s", firstLine(errL)) end

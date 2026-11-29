@@ -38,6 +38,7 @@ local C = require("nucleus.ui.common")
 local T = require("nucleus.ui.tabs")
 local GT = require("nucleus.ui.game.tabs")
 C.valid = function(o) return type(o) == "table" and o.ok == true end
+C.alive = function(o) return C.valid(o) and not o.dead end -- story 30: liveness (KismetSystemLibrary:IsValid in game)
 C.bound, C.mod, C.modTag = true, "Test", "Test"
 C.log = { warn = function() end, info = function() end, debug = function() end }
 

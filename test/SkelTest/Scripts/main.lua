@@ -6387,7 +6387,7 @@ SETS.KD = dofile(scriptDir .. "\\kinds.lua")({ case = case, E = E, step = step, 
 -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua): the themes
 -- scenario (MENUTHEME, HUDTHEME, JTHEME, JAUTO, the th-* shots and audits).
 SETS.TS = dofile(scriptDir .. "\\thscreens.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
-    request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver, readMapKey = readMapKey,
+    request = request, absR = absR, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver, readMapKey = readMapKey,
     mapKey = function() return JS.key end, MENU_MAP = MENU_MAP, MATCH_MAP = MATCH_MAP })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its

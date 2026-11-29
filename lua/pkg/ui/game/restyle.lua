@@ -294,7 +294,9 @@ local function seed()
     local ok, all = pcall(FindAllOf, "UserWidget")
     if not (ok and type(all) == "table") then return end
     for _, w in ipairs(all) do
-        local okP, p = pcall(C.pathOf, w)
+        -- story 30: FindAllOf also returns widgets the game is destroying; nothing of one is read before it is proved alive
+        local okP, p = false, nil
+        if C.alive(w) then okP, p = pcall(C.pathOf, w) end
         if okP then RS._notice(p) end
     end
 end

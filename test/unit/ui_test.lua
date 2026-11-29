@@ -251,6 +251,7 @@ end
 -- ---------------------------------------------------------------- the modules under test
 local C = require("nucleus.ui.common")
 C.valid = function(o) return type(o) == "table" and o.__alive == true end
+C.alive = function(o) return C.valid(o) end -- story 30: liveness (KismetSystemLibrary:IsValid in game)
 local H = require("nucleus.ui.hud")
 local J = require("nucleus.ui.journal")
 local P = require("nucleus.ui.place")

@@ -450,6 +450,10 @@ do
     local idx = mt.__index
     local vis = {}
     local FAKE = { [line] = { IsValid = function() return true end, SetVisibility = function(_, v) vis[#vis + 1] = v end } }
+    -- story 30: fn.lua's isLive asks ui/common.lua C.alive (KismetSystemLibrary:IsValid in game); here the fake's own
+    local CC = require("nucleus.ui.common")
+    local prevAlive = CC.alive
+    CC.alive = function(o) local f = FAKE[o] return f ~= nil and f.IsValid() == true end
     mt.__index = function(o, k)
         local f = FAKE[o]
         if f and f[k] then return f[k] end
@@ -475,6 +479,7 @@ do
     end)
     G.mkPanel = nil
     mt.__index = idx
+    CC.alive = prevAlive
     line:close()
     ok(okL, "STATUS line cases ran", errL)
 end

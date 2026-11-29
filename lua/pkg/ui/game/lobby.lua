@@ -54,7 +54,23 @@ local pending = nil              -- the key of a click the hook caught, run by t
 local lastClick = 0
 local hooked = false
 local n = 0
-local T = { installs = 0, removes = 0, clicks = 0, failures = 0 }
+local T = { installs = 0, removes = 0, clicks = 0, failures = 0, rebuilds = 0 }
+-- UI design system story 30: the stand-ins' names that left (removed, another menu, or the game rebuilt the box), for
+-- look.lua to forget in its records (L.takeDropped); and the host's own visibility kept across a rebuild (the host is
+-- still collapsed then, so reading it again would keep it collapsed under nightmare)
+local dropped = {}
+local keptVis = nil
+local function drop(r)
+    for _, k in ipairs(L.KEYS) do
+        local nm = r and r.names and r.names[k]
+        if nm and #dropped < 64 then dropped[#dropped + 1] = nm end
+    end
+end
+function L.takeDropped()
+    local d = dropped
+    dropped = {}
+    return d
+end
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function fname(o)
@@ -71,8 +87,10 @@ local function sameObj(a, b)
     local ok, yes = pcall(function() return a:GetAddress() == b:GetAddress() end)
     return ok and yes == true
 end
+-- Story 30: the box proved alive first (a box the game rebuilt may be one it is destroying); its children are reached
+-- from it and are only named here.
 local function childNamed(box, name)
-    if not (C.valid(box) and name) then return nil end
+    if not (name and C.alive(box)) then return nil end
     local okN, cnt = pcall(C.call0, box, "GetChildrenCount")
     cnt = okN and math.tointeger(tonumber(cnt)) or 0
     for i = 0, math.min(cnt, 64) - 1 do
@@ -115,10 +133,10 @@ local function writeSlot(saved, s)
         s:SetSize({ SizeRule = saved.rule, Value = saved.value })
     end)
 end
-local function setText(g, text)
+local function setText(g, text, top)
     pcall(function() g["Button Text"] = FText(text) end)
-    -- a button already drawn takes a changed label from its own unhover path
-    pcall(C.call0, g, "BP_OnUnhovered")
+    -- a button already drawn takes a changed label from its own unhover path (story 30: only one still on screen)
+    if C.attached(g, top) then pcall(C.call0, g, "BP_OnUnhovered") end
 end
 
 -- ---------------------------------------------------------------- hook: a click only names the button
@@ -158,6 +176,8 @@ local function install(menu, path, host)
     if not (C.valid(src) and cls and okO and C.valid(owner)) then return nil end -- between worlds: the next tick tries again
     local okV, vis = pcall(C.call0, host, "GetVisibility")
     vis = okV and math.tointeger(tonumber(vis)) or nil
+    -- story 30: after a rebuild the host is still collapsed by core: its own visibility is the one kept from before
+    if vis == L.COLLAPSED and keptVis ~= nil then vis = keptVis end
     if vis == nil then
         C.warnOnce("lobby vis", "lobby buttons: %s's visibility could not be read; the game's buttons stay", L.HOST)
         return nil
@@ -192,6 +212,7 @@ local function install(menu, path, host)
         return nil
     end
     T.installs = T.installs + 1
+    keptVis = nil
     if C.log then C.log.info("lobby buttons: the game's %s is collapsed (was visibility %d) and %s stand in", L.HOST, vis, table.concat({ names.create or "?", names.invite or "?", names.close or "?" }, ", ")) end
     return { path = path, hostName = fname(host), boxName = fname(box), hostVis = vis, names = names, shown = {}, label = {}, enabled = {} }
 end
@@ -199,8 +220,9 @@ end
 -- Takes the stand-ins out and gives the host its visibility back. menu: the live menu or nil (gone: nothing to touch).
 function L.remove(menu)
     local r = rec
-    rec, pending = nil, nil
+    rec, pending, keptVis = nil, nil, nil
     if not r then return false end
+    drop(r) -- story 30: look.lua forgets them too
     if not C.alive(menu) then return true end
     local ok, err = pcall(function()
         local root = menu.WidgetTree.RootWidget
@@ -231,7 +253,7 @@ function L.sync(env)
             if rec then L.remove(env.menu) return true end
             return false
         end
-        if rec and rec.path ~= env.path then rec = nil pending = nil end -- another menu: the old one's widgets went with it
+        if rec and rec.path ~= env.path then drop(rec) rec, pending, keptVis = nil, nil, nil end -- another menu: the old one's widgets went with it
         local changed = false
         local host = nil
         if env.findNamed and env.root then host = env.findNamed(env.root, { [L.HOST] = true })[L.HOST] end
@@ -248,6 +270,28 @@ function L.sync(env)
         end
         n = n + 1
         local due = pending ~= nil or changed or n % L.SYNC_EVERY == 1
+        -- story 30: the stand-ins must still be in the host's box, on screen. When the game rebuilt the box (a party
+        -- change) or took one out, the ones left are removed, every name is forgotten (here and in look.lua's records)
+        -- and the next tick builds new ones; nothing of the old ones is touched again.
+        if due and not changed then
+            local box = host and (function() local okP, p = pcall(C.call0, host, "GetParent") return okP and C.valid(p) and p or nil end)() or nil
+            if box and C.alive(box) then
+                local left, gone = {}, false
+                for _, k in ipairs(L.KEYS) do
+                    local g = childNamed(box, rec.names[k])
+                    if g and C.attached(g, env.menu) then left[#left + 1] = g else gone = true end
+                end
+                if gone then
+                    for _, g in ipairs(left) do pcall(C.call0, g, "RemoveFromParent") end
+                    keptVis = rec.hostVis
+                    drop(rec)
+                    rec, pending = nil, nil
+                    T.rebuilds = T.rebuilds + 1
+                    if C.log then C.log.info("lobby buttons: a stand-in left the box (the game rebuilt it?); %d removed, new ones on the next tick", #left) end
+                    return true
+                end
+            end
+        end
         local sub = due and subsystem() or nil
         if sub and pending then
             local k = pending
@@ -277,11 +321,11 @@ function L.sync(env)
                 for _, k in ipairs(L.KEYS) do
                     local g = box and childNamed(box, rec.names[k]) or nil
                     local p = plan[k]
-                    if g then
+                    if g and C.attached(g, env.menu) then
                         local text = S.pick(p.leave and L.SPEC[k].leave or L.SPEC[k].label)
                         if rec.label[k] ~= text then
                             rec.label[k] = text
-                            setText(g, text)
+                            setText(g, text, env.menu)
                         end
                         if rec.shown[k] ~= p.show then
                             rec.shown[k] = p.show
@@ -312,5 +356,5 @@ function L.stats()
     return o
 end
 function L._rec() return rec end
-function L._reset() rec, pending, lastClick, n = nil, nil, 0, 0 end
+function L._reset() rec, pending, lastClick, n, keptVis, dropped = nil, nil, 0, 0, nil, {} end
 return L

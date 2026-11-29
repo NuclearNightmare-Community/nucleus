@@ -112,7 +112,7 @@ local function seed()
     C.stats.menuFindAllCalls = (C.stats.menuFindAllCalls or 0) + 1
     local n = 0
     for _, w in ipairs(FindAllOf(C.MENU_SHORT) or {}) do
-        if C.valid(w) then n = n + 1; track(C.pathOf(w), w) end
+        if C.alive(w) then n = n + 1; track(C.pathOf(w), w) end -- story 30: alive (FindAllOf returns one being destroyed)
     end
     if C.log then C.log.debug("menu seed FindAllOf(%s) found %d menu(s); new ones come from their creation callback%s",
         C.MENU_SHORT, n, okNotify ~= false and "" or (" (NOT registered: " .. tostring(errNotify) .. ")")) end

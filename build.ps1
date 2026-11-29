@@ -233,6 +233,15 @@ Step 'native' {
         Write-Host ("   {0} {1:N0} bytes ({2})" -f $t.Out, $dll.Length, $t.Name)
         & $abiCheck -Dll $dest
         if ($LASTEXITCODE) { throw "abi-check.ps1 reports imports the shipped UE4SS.dll lacks ($($t.Name))" }
+        # UI design system story 30: main.dll's PDB beside it (build/native-out/main.pdb; it stays in the build tree too),
+        # so a crash dump of a deployed build can be symbolised (docs/cpp-mods.md). /PDBALTPATH:%_PDB% keeps only its
+        # file name in the DLL. Never packaged: the package step refuses any .pdb.
+        if ($t.Name -eq 'CoreNative') {
+            $pdb = [IO.Path]::ChangeExtension($dll.FullName, '.pdb')
+            if (-not (Test-Path $pdb)) { throw "CoreNative.pdb was not produced next to $($dll.FullName)" }
+            Copy-Item $pdb (Join-Path $staged 'main.pdb') -Force
+            Write-Host ("   main.pdb {0:N0} bytes (CoreNative's symbols: never packaged)" -f (Get-Item $pdb).Length)
+        }
     }
     # Core story 45: the relaunch helper (shipped as bin/<name>Restart.exe) and its test build (never packaged); Mod Manager
     # v2 story 2: the catalog test exe (never packaged; it may also import WinHTTP and CNG, as main.dll's catalog code does).
@@ -462,6 +471,9 @@ Step 'package' {
     Copy-Item $parts['miniz'] (Join-Path $modDir 'LICENSES\miniz.txt')
     Copy-Item $parts['Scripts'] $modDir -Recurse
     Copy-Item $parts["$name.pak"] (Join-Path $pkgRoot 'LogicMods')
+    # UI design system story 30: symbols stay beside the build output, never in the package or a release zip.
+    $pdbs = @(Get-ChildItem $pkgRoot -Recurse -File -Filter '*.pdb')
+    if ($pdbs) { throw "build/package holds a PDB ($($pdbs.FullName -join ', ')); symbols never ship" }
     Get-ChildItem $pkgRoot -Recurse -File | ForEach-Object {
         Write-Host ("   {0,-48} {1,10:N0} bytes" -f $_.FullName.Substring($pkgRoot.Length + 1), $_.Length)
     }

@@ -201,7 +201,14 @@ return function(X)
             setTheme("nucleus")
             S.jPin = T.create{ id = "thjpin", text = CORE .. " pinned", style = { theme = "nightmare" }, place = { host = "journal", corner = "top-right" } }
             -- story 10: an entry in the title menu's column, as Mod Manager adds MANAGE MODS
-            local okE, e = pcall(core().ui.menu.entry, { id = "thentry", label = { en = "SKEL THEME ENTRY" }, onClick = function() end, style = "options" })
+            -- story 30: a click opens a window, as Mod Manager's MANAGE MODS does (the LOBBYMM steps count the opens)
+            local function onEntry()
+                S.entryOpens = (S.entryOpens or 0) + 1
+                local okW, w = pcall(core().ui.screen.open, { id = "thlobbymm", close = true })
+                S.entryWin = okW and w or nil
+                if not okW then say("LOBBYMM the test entry's window did not open: %s", tostring(w):match("^[^\n]*")) end
+            end
+            local okE, e = pcall(core().ui.menu.entry, { id = "thentry", label = { en = "SKEL THEME ENTRY" }, onClick = onEntry, style = "options" })
             S.entry = okE and e or nil
             say("THENTRY the menu entry %s", okE and "added" or ("failed: " .. tostring(e)))
             S.jPlain = T.create{ id = "thjplain", text = CORE .. " plain", place = { host = "journal", corner = "top-left" } }
@@ -467,6 +474,160 @@ return function(X)
             check(visibleLabels(lv) == "CREATE LOBBY", "LOBBYCLOSED no party again: only CREATE LOBBY shows (%s)", visibleLabels(lv))
         end)
         shot("th-lobby-closed-nucleus")
+        -- UI design system story 30: the user's crash path (2026-11-29: a live theme change, CREATE LOBBY, INVITE FRIENDS,
+        -- CLOSE LOBBY, then MANAGE MODS crashed the game), with real mouse clicks (the runner's "click x y" at each
+        -- button's centre) in both themes: nightmare (the game's own native buttons, at points inside NN_PartyActions)
+        -- and nucleus (core's stand-ins). Steam's invite dialog is shot and closed with Escape. Then the SkelTest entry
+        -- (it opens a window, as Mod Manager's onClick does) and, when Mod Manager is installed (the VM run stages it),
+        -- its real MANAGE MODS. LOBBYMM lines are the checks; th-lobbymm-* the shots. Ends in nucleus with no party.
+        local function centerOf(w)
+            local r = w and X.absR and X.absR(w)
+            if r and r.r > r.l and r.b > r.t then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5), r end
+            return nil
+        end
+        local function entryNamed(label)
+            local mm = liveOf("MainMenu_C")
+            local r = mm and rootOf(mm)
+            if not r then return nil end
+            for _, c in ipairs(columnButtons(find(r, "VerticalBox_104"))) do
+                if try(function() return c.ButtonText:GetText():ToString() end) == label then return c end
+            end
+            return nil
+        end
+        local SCREEN_S = "WBP_" .. CORE .. "Screen_C"
+        local function screensOpen()
+            local n = 0
+            for _, w in ipairs(FindAllOf(SCREEN_S) or {}) do
+                if v(w) and try(function() return w:IsInViewport() end) then n = n + 1 end
+            end
+            return n
+        end
+        local function rs(r) return r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?" end
+        -- the desktop point of the lobby button label under theme th: a stand-in's centre (nucleus), or inside the game's
+        -- native host (nightmare: one button fills it; two are stacked, or side by side when the host is wide and low)
+        local function lobbyPoint(th, label)
+            local lv = lobbyView()
+            if not lv then return nil end
+            if th == "nucleus" then
+                for _, b in ipairs(lv.stand) do
+                    if b.label == label and b.vis == 0 then return centerOf(b.w) end
+                end
+                return nil
+            end
+            local x, y, r = centerOf(lv.host)
+            if not x or label == "CREATE LOBBY" then
+                if r then S.lobbyOneH = r.b - r.t end
+                return x, y, r
+            end
+            local w, h = r.r - r.l, r.b - r.t
+            local first = label == "INVITE FRIENDS"
+            if h >= 1.5 * (S.lobbyOneH or h / 2) then
+                return x, math.floor(r.t + h * (first and 0.25 or 0.75) + 0.5), r
+            end
+            return math.floor(r.l + w * (first and 0.25 or 0.75) + 0.5), y, r
+        end
+        local function lobbyRealClick(th, label)
+            step("lobbymm " .. th .. ": click " .. label, function()
+                local x, y, r = lobbyPoint(th, label)
+                if not check(x ~= nil, "LOBBYMM %s %s has a point to click (%s)", th, label, lobbyStr(lobbyView())) then return end
+                say("LOBBYMMCLICK %s %s at (%d,%d) in %s", th, label, x, y, rs(r))
+                return request(string.format("click %d %d", x, y)), 40, "click " .. label
+            end)
+        end
+        local function partyIs(want) return function() local st = partyState() return st ~= nil and st.has == want end end
+        -- a click that should change the party: wait, then the check; on a miss the subsystem is called from Lua so the
+        -- rest of the path still runs (the miss stays a FAIL)
+        local function partyAfter(th, label, want, call)
+            step("lobbymm " .. th .. ": " .. label .. " wait", function() return lobbyWait(partyIs(want), 20, "lobbymm " .. label) end)
+            step("lobbymm " .. th .. ": " .. label .. " check", function()
+                local st = partyState()
+                local ok = st ~= nil and st.has == want
+                check(ok, "LOBBYMM %s a real click on %s: party has=%s (want %s)", th, label, st and tostring(st.has) or "?", tostring(want))
+                if ok then return end
+                local sub = partySub()
+                local okC = sub ~= nil and pcall(function() return sub[call](sub) end)
+                say("LOBBYMM %s fallback: %s called from Lua (%s)", th, call, okC and "called" or "failed")
+                return lobbyWait(partyIs(want), 20, "lobbymm " .. label .. " fallback")
+            end)
+            step("lobbymm " .. th .. ": " .. label .. " settle", function() return msAfter(2), 4 end)
+        end
+        local function lobbyMM(th)
+            local other = th == "nucleus" and "nightmare" or "nucleus"
+            step("lobbymm " .. th .. ": theme", function()
+                say("LOBBYMM %s the live change %s -> %s", th, other, th)
+                setTheme(th)
+                if th == "nucleus" then
+                    return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CREATE LOBBY" end, 10, "lobbymm stand-ins")
+                end
+                return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis ~= 1 and #lv.stand == 0 end, 10, "lobbymm game host")
+            end)
+            step("lobbymm " .. th .. ": settle", function() return msAfter(2), 4 end)
+            lobbyRealClick(th, "CREATE LOBBY")
+            partyAfter(th, "CREATE LOBBY", true, "CreateMenuParty")
+            shot("th-lobbymm-party-" .. th)
+            lobbyRealClick(th, "INVITE FRIENDS")
+            step("lobbymm " .. th .. ": invite dialog", function() return msAfter(4), 8 end)
+            shot("th-lobbymm-invite-" .. th)
+            step("lobbymm " .. th .. ": invite escape", function() say("LOBBYMM %s Escape for Steam's invite dialog", th) return request("key ESCAPE"), 30, "escape" end)
+            step("lobbymm " .. th .. ": invite closed", function() return msAfter(2), 4 end)
+            shot("th-lobbymm-invite-closed-" .. th)
+            lobbyRealClick(th, "CLOSE LOBBY")
+            partyAfter(th, "CLOSE LOBBY", false, "LeaveParty")
+            -- the SkelTest entry: its onClick opens a window (menu1's thentry)
+            step("lobbymm " .. th .. ": entry click", function()
+                local x, y, r = centerOf(entryNamed("SKEL THEME ENTRY"))
+                if not check(x ~= nil, "LOBBYMM %s the test entry has a point to click", th) then return end
+                S.mmBefore = S.entryOpens or 0
+                say("LOBBYMMCLICK %s entry at (%d,%d) in %s", th, x, y, rs(r))
+                return request(string.format("click %d %d", x, y)), 40, "click the test entry"
+            end)
+            step("lobbymm " .. th .. ": entry open", function()
+                return lobbyWait(function() return (S.entryOpens or 0) > (S.mmBefore or 0) and screensOpen() > 0 end, 10, "lobbymm entry window")
+            end)
+            step("lobbymm " .. th .. ": LOBBYMM entry", function()
+                check((S.entryOpens or 0) > (S.mmBefore or 0) and screensOpen() > 0, "LOBBYMM %s the game runs and the test entry opened its window (%d open)", th, screensOpen())
+                if S.entryWin then pcall(core().ui.screen.close, S.entryWin) end
+                S.entryWin = nil
+                return lobbyWait(function() return screensOpen() == 0 end, 6, "lobbymm entry window closed")
+            end)
+            step("lobbymm " .. th .. ": entry settle", function() return msAfter(1.5), 4 end)
+            -- Mod Manager's real MANAGE MODS (installed by the VM run)
+            step("lobbymm " .. th .. ": mm click", function()
+                local x, y, r = centerOf(entryNamed("MANAGE MODS"))
+                if not x then
+                    S.noMM = true
+                    say("LOBBYMM %s MANAGE MODS skipped: no Mod Manager entry in the menu", th)
+                    return
+                end
+                S.noMM = false
+                say("LOBBYMMCLICK %s MANAGE MODS at (%d,%d) in %s", th, x, y, rs(r))
+                return request(string.format("click %d %d", x, y)), 40, "click MANAGE MODS"
+            end)
+            step("lobbymm " .. th .. ": mm open", function()
+                if S.noMM then return end
+                return lobbyWait(function() return screensOpen() > 0 end, 15, "lobbymm Mod Manager window")
+            end)
+            step("lobbymm " .. th .. ": LOBBYMM mm", function()
+                if S.noMM then return end
+                check(screensOpen() > 0, "LOBBYMM %s the game runs and Mod Manager's window opened (%d open)", th, screensOpen())
+            end)
+            shot("th-lobbymm-mm-" .. th)
+            step("lobbymm " .. th .. ": mm escape", function()
+                if S.noMM or screensOpen() == 0 then return end
+                return request("key ESCAPE"), 30, "escape Mod Manager"
+            end)
+            step("lobbymm " .. th .. ": mm closed", function()
+                if S.noMM then return end
+                return lobbyWait(function() return screensOpen() == 0 end, 10, "lobbymm Mod Manager window closed")
+            end)
+            step("lobbymm " .. th .. ": LOBBYMM closed", function()
+                if S.noMM then return end
+                check(screensOpen() == 0, "LOBBYMM %s Mod Manager's window closed with Escape (%d open)", th, screensOpen())
+            end)
+            step("lobbymm " .. th .. ": done settle", function() return msAfter(1.5), 4 end)
+        end
+        lobbyMM("nightmare")
+        lobbyMM("nucleus")
         -- UI design system story 22: two more surveyed windows, pages of the title menu's WidgetSwitcher_1 (the emotes page
         -- UI_Emote_Menu_C and the outfits page ClothingMenuNew_C), shown in nucleus and in nightmare; THPAGE lines, th-page-*
         -- shots. The page is switched with the switcher (no click); page 0 comes back afterwards.
