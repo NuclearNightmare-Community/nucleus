@@ -38,8 +38,9 @@ local X = require(BASE .. ".ui.text")
 local L = {}
 local SIZE_MIN, SIZE_MAX = 32, 4096
 local CREATE_KEYS = { id = true, place = true, size = true, style = true, gap = true, reorderable = true, onReorder = true,
-    onFocus = true, side = true } -- UI-18
-local VALID_KEYS = "gap, id, onFocus, onReorder, place, reorderable, side, size, style"
+    onFocus = true, side = true, -- UI-18
+    freezeWhenCovered = true } -- story 25
+local VALID_KEYS = "freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style"
 
 -- UI-18: side is a live panel handle of this mod, on host (the list's), inside nothing. Returns the panel element.
 local function validSide(h, host, pre)
@@ -102,6 +103,10 @@ function L.create(opts, ...)
     if opts.onFocus ~= nil and type(opts.onFocus) ~= "function" then
         C.fail("%s: onFocus must be a function or nil, got %s", pre, C.describe(opts.onFocus))
     end
+    if opts.freezeWhenCovered ~= nil and type(opts.freezeWhenCovered) ~= "boolean" then
+        C.fail("%s: freezeWhenCovered must be a boolean or nil, got %s", pre, C.describe(opts.freezeWhenCovered))
+    end
+    local freezeWhenCovered = opts.freezeWhenCovered == true
     local reorderable = opts.reorderable == true
     local id = X._validId(opts.id, "list.create")
     if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place)) end
@@ -120,6 +125,7 @@ function L.create(opts, ...)
         if el.reorderable ~= reorderable then C.listChanged(el) end
         el.reorderable, el.onReorder = reorderable, opts.onReorder
         el.onFocus, el.sideId = opts.onFocus, side and side.id or nil -- UI-18: replaced or cleared
+        el.freezeWhenCovered = freezeWhenCovered -- story 25: replaced (the frozen flag stays)
         el.size = size
         local w = X._liveWidget(el)
         if w then pcall(X.KIND.list.content, el, w, false); X._resized(el) end
@@ -129,8 +135,33 @@ function L.create(opts, ...)
         return el.handle
     end
     el = X._new("list", id, { style = style, layout = "vertical", gap = gap, gapUnits = P._LIST_GAP[gap], size = size, children = {},
-        reorderable = reorderable, onReorder = opts.onReorder, onFocus = opts.onFocus, sideId = side and side.id or nil }, place)
+        reorderable = reorderable, onReorder = opts.onReorder, onFocus = opts.onFocus, sideId = side and side.id or nil,
+        freezeWhenCovered = freezeWhenCovered }, place)
     return el.handle
+end
+
+-- Story 25: setFrozen(handle, frozen) holds back the list's onFocus (focus moves are recorded); thawing runs one catch-up
+-- onFocus for the current row when it differs from the last one fired. isFrozen(handle) -> boolean: frozen by
+-- setFrozen, or by freezeWhenCovered while another window is above the list's.
+function L.setFrozen(h, frozen, ...)
+    C.enter("list.setFrozen")
+    local el = C.element(h, "list.setFrozen", "list")
+    if select("#", ...) > 0 then C.fail("%s.list.setFrozen: expected 2 arguments (handle, frozen), got %d", C.UI, 2 + select("#", ...)) end
+    if type(frozen) ~= "boolean" then C.fail("%s.list.setFrozen: frozen must be a boolean, got %s", C.UI, C.describe(frozen)) end
+    local was = el.frozen == true
+    el.frozen = frozen
+    if was and not frozen then
+        local F = require(BASE .. ".ui.focus")
+        pcall(F.thaw)
+    end
+end
+
+function L.isFrozen(h, ...)
+    C.enter("list.isFrozen")
+    local el = C.element(h, "list.isFrozen", "list")
+    if select("#", ...) > 0 then C.fail("%s.list.isFrozen: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local F = require(BASE .. ".ui.focus")
+    return F.listFrozen(el) == true
 end
 
 function L.setStyle(h, style)

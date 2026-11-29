@@ -1044,6 +1044,7 @@ local function ensureMenu()
     -- A window widget that is gone while open (another mod removed it): lost.
     M._ticker(function()
         SC._liveTheme() -- story 11: the Theme setting changed while a window is open
+        pcall(F.thaw) -- story 25: a list whose window is on top again hears its catch-up onFocus
         if #order > 0 then -- UI design system story 3: a driver's audit request (<core>.ui.audit) for this state's windows
             local okA, errA = pcall(D.auditPoll, "windows")
             if not okA then C.warnOnce("audit poll", "reading the audit request failed: %s", firstLine(errA)) end

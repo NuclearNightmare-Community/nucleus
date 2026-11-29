@@ -119,6 +119,10 @@ M.HAND = {
     "ui.spinner.create", "ui.spinner.setVisible", "ui.spinner.remove", "ui.spinner.isShown",
     "ui.confirm.open", "ui.confirm.close", "ui.confirm.isOpen",
     "ui.tooltip.themed",
+    -- UI design system story 25 (0.52.0, CAP-3, CAP-9): bound actions (button, checkbox and row.create's target and check:
+    -- the handler gets the target, a click on a target that failed its check is refused) and a list's freeze
+    -- (list.setFrozen, list.isFrozen, list.create's freezeWhenCovered; ui.list is a module, so by hand)
+    "ui.bound", "ui.list.freeze", "ui.list.setFrozen", "ui.list.isFrozen",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -150,10 +154,12 @@ M.UI = {
     { "focus", "screen", "focus" }, -- Mod Manager v2 story 9 (UI-18): core.ui.focus
     { "list.create", "list", "create" }, { "list.setStyle", "list", "setStyle" }, { "list.setVisible", "list", "setVisible" },
     { "list.remove", "list", "remove" }, { "list.isShown", "list", "isShown" },
+    { "list.setFrozen", "list", "setFrozen" }, { "list.isFrozen", "list", "isFrozen" }, -- UI design system story 25 (0.52.0)
     { "row.create", "row", "create" }, { "row.setStyle", "row", "setStyle" }, { "row.setVisible", "row", "setVisible" },
     { "row.remove", "row", "remove" }, { "row.isShown", "row", "isShown" },
     { "row.setLabel", "row", "setLabel" }, { "row.setHelp", "row", "setHelp" }, -- core story 33 (0.15.0): game-style rows
     { "row.setLocked", "row", "setLocked" }, -- core story 38 (0.16.0): a row that can't be dragged in a reorderable list
+    { "row.setLabelAlign", "row", "setLabelAlign" }, -- UI design system story 19 (0.50.0), left out of the table until story 25
     -- story 24 (core 0.8.0, Mod Manager CAP-2): images and icons
     { "image.create", "image", "create" }, { "image.set", "image", "set" }, { "image.setVisible", "image", "setVisible" },
     { "image.remove", "image", "remove" }, { "image.isShown", "image", "isShown" }, { "image.setTooltip", "image", "setTooltip" },
