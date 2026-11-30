@@ -3271,7 +3271,11 @@ end
 -- theme units, then its kind's own style on the live widget. A widget not attached yet draws the new theme when it is.
 function X._rethemeEl(el)
     -- UI design system story 15: a choice may now draw as a drop-down, or back; the swap draws the new kind in the new theme
-    if X._fitChoice and (el.kind == "choice" or el.fromChoice) and X._fitChoice(el) == "swapped" then return end
+    -- UI design system story 24: whichever way it ends, the window's check follows (screen.lua's C.topGuard)
+    if X._fitChoice and (el.kind == "choice" or el.fromChoice) and X._fitChoice(el) == "swapped" then
+        if C.topGuard then C.topGuard(C.hostOf(el), "element retheme") end
+        return
+    end
     X._respace(el)
     local w = liveWidget(el)
     local K = KIND[el.kind]
@@ -3279,6 +3283,7 @@ function X._rethemeEl(el)
         K.style(el, w, false)
         resized(el)
     end
+    if C.topGuard then C.topGuard(C.hostOf(el), "element retheme") end
 end
 
 -- ---------------------------------------------------------------- public: text

@@ -92,6 +92,11 @@
 -- footer: with no hint bar of the dependent's, core's own with only B BACK at the right (close ~= false; hints.lua
 -- HI.panelDefault). BACK, Escape and the gamepad's B are one action: close with reason "close". A window without title
 -- is exactly as before (no rules, no title, no scroll).
+-- UI design system story 24: only the top window takes input, always. SC._enforceTop (called after open, every close,
+-- a live retheme, a re-fit, an element change, the card look and on the UI tick) keeps every open window of this state
+-- Visible only when it is the global top (the largest Z in the shared registry, across every mod's windows) and
+-- HitTestInvisible otherwise, read from the real widget and written only on a mismatch; a drift (the widget no longer
+-- as this module last left it) is repaired with one WARN naming the window and the path.
 -- UI design system story 4: while a window of the same mod is open above a panel, the panel's title block is collapsed
 -- (two titles at the screen's top left would overlap); it shows again when the panel is the top window again. The card
 -- doesn't move.
@@ -205,16 +210,32 @@ end
 local function titleBlockShown(rec, w, shown)
     if not (rec and rec.panelOn and w) then return end
     rec.titleHidden = not shown or nil
+    rec.titleVis = shown == true -- story 24: what was last written (setTop writes only a different one)
     pcall(function() C.count(); w.TitleBlock:SetVisibility(shown and C.VIS.HitTestInvisible or C.VIS.Collapsed) end)
 end
 SC._titleBlockShown = titleBlockShown
 
--- Only the top window takes input: Visible on top, HitTestInvisible below.
+-- Only the top window takes input: Visible on top, HitTestInvisible below. UI design system story 24: the window's
+-- real visibility is read first and written only when it differs (a tick that finds it right costs one read); returns
+-- whether it wrote and what it read. A window's widget gone: nothing (the tick's lost path closes it).
 local function setTop(rec, top)
     local w = widgetOf(rec)
-    if w then pcall(function() w:SetVisibility(top and C.VIS.Visible or C.VIS.HitTestInvisible) end) end
-    titleBlockShown(rec, w, top) -- UI design system story 4
+    local wrote, drifted = false, false
+    if w then
+        local want = top and C.VIS.Visible or C.VIS.HitTestInvisible
+        local okR, cur = pcall(function() return w:GetVisibility() end)
+        -- what this module last put on the widget: another reading is a drift (something else changed it)
+        if okR and rec.topVis ~= nil and cur ~= rec.topVis then drifted = true end
+        if not (okR and cur == want) then
+            wrote = pcall(function() w:SetVisibility(want) end)
+        end
+        if (okR and cur == want) or wrote then rec.topVis = want end
+    end
+    -- UI design system story 4: the title block follows (written only when it differs from what the record says)
+    if w and rec.panelOn and rec.titleVis ~= (top == true) then titleBlockShown(rec, w, top) end
+    return wrote, drifted
 end
+SC._setTop = setTop -- unit tests
 
 -- Core story 27: focus goes to the window's remembered element, else its first focusable, else the window (focus.lua).
 local function focusWindow(rec, fresh)
@@ -618,7 +639,7 @@ end
 
 -- Sizes the card's inner area to the hug of the window's elements. prepass: lay the window out first (open, a change);
 -- the tick reads the sizes Slate cached. Calls Inner only when the size changed.
-local function refit(rec, prepass)
+local function refitBody(rec, prepass)
     local w = widgetOf(rec)
     if not w then return end
     if prepass then pcall(function() C.count(); w:ForceLayoutPrepass() end) end
@@ -691,6 +712,11 @@ local function refit(rec, prepass)
     if ok then rec.cardKey = key
     else C.warnOnce("card size", "window '%s': sizing its card failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
 end
+local function refit(rec, prepass)
+    local r = refitBody(rec, prepass)
+    SC._enforceTop("refit") -- UI design system story 24
+    return r
+end
 SC._refit = refit
 
 -- The card's look: its window's theme (C.themeOfWindow: the player setting it opened with, its theme, the default):
@@ -738,6 +764,7 @@ local function panelLook(w, rec, th)
         C.count(); w:SetTitleBlock(et, tt, ef, er.size, ec.r, ec.g, ec.b, ec.a, tf, tr.size, tc.r, tc.g, tc.b, tc.a, pt.titleLeft, pt.titleTop, gap)
     end)
     pcall(function() C.count(); w.Eyebrow:SetVisibility(rec.eyebrow and C.VIS.HitTestInvisible or C.VIS.Collapsed) end)
+    rec.titleVis = nil -- story 24: SetTitleBlock showed it (the next check writes the state again)
     if rec.titleHidden then titleBlockShown(rec, w, false) end -- UI design system story 4: SetTitleBlock showed it
     -- tracking (Slate letter spacing): no setter takes it; the TextBlock's own SetFont
     for _, p in ipairs({ { w = "Eyebrow", r = er, f = ef }, { w = "Title", r = tr, f = tf } }) do
@@ -802,7 +829,12 @@ function SC._placeCard(rec, w)
     return ok
 end
 
+local styleCardBody
 local function styleCard(w, rec)
+    styleCardBody(w, rec)
+    SC._enforceTop("card look") -- UI design system story 24: SetCardBox, SetCardSolid, SetPanelMode, panelLook ran
+end
+styleCardBody = function(w, rec)
     local th = C.themeOfWindow(rec)
     local wt = th.window
     local bg, pad = wt.background, wt.padding
@@ -908,6 +940,8 @@ local function closeOne(rec, reason, event)
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
     rec.areaVisKey = nil -- UI design system story 3: its panel areas too
+    rec.topVis = nil -- UI design system story 24: the next open's widget has no recorded visibility
+    rec.titleVis = nil
     rec.titleHidden, rec.titleSize = nil, nil -- UI design system story 4: the next open's title block is shown and measured again
     rec.lookId, rec.lookRowId = nil, nil -- core story 28: the focus look went with the widgets; nothing stays recorded
     if rec.returnRef then pcall(C.free, rec.returnRef) end -- core story 46: freed at every close (a hand-back took it first)
@@ -927,7 +961,7 @@ end
 local function focusAfterClose(closed, ret)
     local top = order[#order] and C.windows[order[#order]] or nil
     local returned = nil
-    if top then setTop(top, true) end
+    SC._enforceTop("close") -- UI design system story 24: this state's windows against the shared Z list
     if top and isGlobalTop(top) then focusWindow(top) returned = "window"
     elseif not top and #openZs() == 0 then
         if closed and closed.over then
@@ -961,6 +995,7 @@ local function closeAndFocus(rec, reason, event)
     if not ok then
         if ret then pcall(C.free, ret) end
         runAfterClose()
+        SC._enforceTop("close failed")
         error(err, 0)
     end
     focusAfterClose(rec, ret)
@@ -989,6 +1024,7 @@ local function loseAll(reason)
     end
     order = {}
     runAfterClose() -- UI design system story 9
+    SC._enforceTop("lost")
 end
 
 -- Whether rec is the top window across every dependent (the largest open Z).
@@ -996,6 +1032,57 @@ isGlobalTop = function(rec)
     if not (rec and rec.open and rec.z) then return false end
     local z = topZ()
     return z == nil or rec.z >= z
+end
+
+-- UI design system story 24 (2026-11-29): only the top window across every mod's windows takes input, always. One check,
+-- run after anything that touches a window's widgets (open, every close, a live retheme, a re-fit, an element change,
+-- panel mode, a host change) and on the UI tick as a backstop: every open window of this state is Visible when it is
+-- the global top (the largest Z in the shared registry) and HitTestInvisible otherwise, read from the real widget and
+-- written only on a mismatch; a lower window that holds a focus look loses it; when a window had to be put right, the
+-- global top takes focus if focus is elsewhere. A window found changed by something else (not by this module) is
+-- repaired with one WARN naming the window and the path (reason) that was running. Another state's windows are never
+-- touched: each state keeps its own against the one shared Z list. Idempotent, cheap (at most SC.MAX_OPEN windows,
+-- one read each), game thread only, never raises. onlyId: just that window (an element change in it).
+local enforcing = false
+local function enforceBody(reason, onlyId)
+    local ids = {}
+    for i, id in ipairs(order) do ids[i] = id end
+    local zTop = topZ()
+    local fixed, topRec = false, nil
+    for _, id in ipairs(ids) do
+        local rec = C.windows[id]
+        if rec and rec.open and rec.ref and (onlyId == nil or onlyId == id) then
+            local isTop = rec.z ~= nil and (zTop == nil or rec.z >= zTop)
+            local wrote, drifted = setTop(rec, isTop)
+            if wrote and drifted then
+                fixed = true
+                C.warnOnce("top drift " .. id .. " " .. reason,
+                    "window '%s': it was %s when it should be %s (only the top window takes input); put right (path: %s)", id,
+                    isTop and "not taking input" or "taking input under the window above it", isTop and "taking it" or "off", reason)
+            end
+            if isTop then topRec = rec
+            elseif rec.lookId or rec.lookRowId then
+                -- core story 28: a covered window doesn't show focus
+                local okB, errB = pcall(F.blur, rec)
+                if not okB then C.warnOnce("focus blur", "window '%s': clearing its focus look failed: %s", id, tostring(errB):match("^[^\n]*")) end
+            end
+        end
+    end
+    if fixed and topRec then
+        local w = widgetOf(topRec)
+        if w and not focusedIn(w) then focusWindow(topRec) end
+    end
+end
+function SC._enforceTop(reason, onlyId)
+    if enforcing or C.offGameThread() then return end
+    enforcing = true
+    local ok, err = pcall(enforceBody, tostring(reason), onlyId)
+    enforcing = false
+    if not ok then C.warnOnce("top enforce " .. tostring(reason), "keeping input on the top window failed (%s): %s", tostring(reason), tostring(err):match("^[^\n]*")) end
+end
+local function enforceTop(reason, onlyId) SC._enforceTop(reason, onlyId) end
+C.topGuard = function(host, reason) -- the one hook elements call (text.lua's hostChanged): that window's check
+    if type(host) == "string" and host:sub(1, 7) == "screen#" then enforceTop(reason or "element change", host:sub(8)) end
 end
 
 -- UI design system story 11 (CAP-8, 2026-11-28): an open window follows the Theme setting live. Its card, every element
@@ -1020,6 +1107,7 @@ function SC._rethemeWindow(rec, now)
     rec.dirty = true
     pcall(X._hostChanged, host)
     T.rethemed = (T.rethemed or 0) + 1
+    SC._enforceTop("retheme")
     return true, n
 end
 function SC._liveTheme()
@@ -1031,6 +1119,7 @@ function SC._liveTheme()
             if not ok then C.warnOnce("retheme window " .. id, "window '%s': following the Theme setting failed: %s", id, firstLine(err)) end
         end
     end
+    SC._enforceTop("live theme") -- UI design system story 24
 end
 local watchingMenu = false
 local function ensureMenu()
@@ -1075,6 +1164,7 @@ local function ensureMenu()
                 end
             end
         end
+        SC._enforceTop("tick") -- UI design system story 24: the backstop
     end)
 end
 
@@ -1347,7 +1437,6 @@ function SC._openWindow(id, o, pre)
     if over then ensureOver(over) end
     for _, oid in ipairs(order) do
         local below = C.windows[oid]
-        setTop(below, false)
         if below then
             -- core story 28: a covered window doesn't show focus (its row highlight and focus face go until it is back)
             local okB, errB = pcall(F.blur, below)
@@ -1355,7 +1444,7 @@ function SC._openWindow(id, o, pre)
         end
     end
     order[#order + 1] = id
-    setTop(rec, true)
+    SC._enforceTop("open") -- UI design system story 24: the new window on top, every other one off input
     local okC, canvas = pcall(C.prop, w, "Canvas")
     if okC and C.valid(canvas) then
         X._attachHost(C.windowHost(id), w, canvas, "window opened")
@@ -1486,6 +1575,7 @@ flushWindow = function(rec)
     if not (rec.open and rec.ref) then return end
     refit(rec, true)
     F.changed(rec)
+    SC._enforceTop("re-fit", rec.id) -- UI design system story 24
 end
 local function flushAll()
     pending = false
@@ -1500,6 +1590,7 @@ end
 X._onHostChange = function(host)
     local rec = C.windows[host:sub(8)]
     if not (rec and rec.open and rec.ref) then return end
+    SC._enforceTop("host change", rec.id) -- UI design system story 24
     rec.dirty = true
     if pending then return end
     local sched = ExecuteInGameThreadWithDelay

@@ -185,6 +185,156 @@ return function(X)
         end)
     end
 
+    -- ---------------------------------------------------------------- UI design system story 24: only the top window takes input
+    -- Two panels shaped like Mod Manager's main window and its Configure window (the upper one smaller, centred over the
+    -- lower), the Theme setting changed live both ways through core's own settings, then a real mouse hover and click over
+    -- the lower window's buttons through the upper window: nothing may reach the lower window (zero clicks, not hovered,
+    -- HitTestInvisible), the upper window stays Visible and still takes its own click. TOPINPUT lines.
+    local TI = { lowHits = 0, lowHits2 = 0, upHits = 0 }
+    local function visName(n)
+        for k, val in pairs(C().VIS) do if val == n then return k end end
+        return tostring(n)
+    end
+    local function winVis(id)
+        local rec = C().windows[id]
+        local w = rec and rec.ref and try(function() return C().deref(rec.ref) end)
+        if not v(w) then return nil end
+        return try(function() return w:GetVisibility() end)
+    end
+    local function elWidget(id)
+        local e = C().els[id]
+        return e and try(function() return require(LOW .. ".ui.text")._liveWidget(e) end) or nil
+    end
+    local function elPoint(id)
+        local r = X.absR and X.absR(elWidget(id))
+        if r and r.r > r.l then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
+    end
+    local function hovered(id)
+        local w = elWidget(id)
+        if not w then return nil end
+        return try(function() return w:IsHovered() end)
+    end
+    local function sayVis(label)
+        local lo, up = winVis("tilo"), winVis("tiup")
+        say("TOPINPUT vis %s lower=%s upper=%s", label, visName(lo), visName(up))
+        return lo, up
+    end
+    local function topCheck(label)
+        step("topinput: vis " .. label, function()
+            local lo, up = sayVis(label)
+            local V = C().VIS
+            check(lo == V.HitTestInvisible and up == V.Visible, "TOPINPUT %s: the lower window reads HitTestInvisible and the upper Visible (lower=%s, upper=%s)",
+                label, visName(lo), visName(up))
+        end)
+    end
+    -- The Theme setting changed the way the player does it in Configure: the drop-down clicked with the real mouse, its
+    -- option clicked (the list closes, onChange sets the setting through core's own settings).
+    local function ddPoint(id, part)
+        local w = elWidget(id)
+        local p = w and part and try(function() return w[part] end) or w
+        local r = p and X.absR and X.absR(p)
+        if r and r.r > r.l then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
+    end
+    local function themeStep(to, opt)
+        if opt then
+            step("topinput: open list " .. to, function()
+                local x, y = ddPoint("ti.dd")
+                if not check(x ~= nil, "TOPINPUT the Theme drop-down has a point to click") then return end
+                return request(string.format("click %d %d", x, y)), 40, "click Theme drop-down"
+            end)
+            step("topinput: list settle " .. to, function() return msAfter(1.2), 4 end)
+            step("topinput: choose " .. to, function()
+                local x, y = ddPoint("#dd:o" .. opt, "Btn")
+                if not check(x ~= nil, "TOPINPUT the %s option has a point to click", to) then return end
+                say("TOPINPUT choosing the Theme %s", to)
+                return request(string.format("click %d %d", x, y)), 40, "click option " .. to
+            end)
+        else
+            -- back to nucleus: the choice is the game's arrows under nightmare; the setting is set through core's settings
+            step("topinput: set " .. to, function()
+                local ok, err = pcall(core().settings.setFor, CORE, "theme", to)
+                say("TOPINPUT the Theme %s through core's settings (%s)", to, tostring(ok and err))
+            end)
+        end
+        step("topinput: theme settle " .. to, function() return msAfter(2.5), 6 end)
+        topCheck("after " .. to)
+    end
+    local function clickLow(label, id, field)
+        step("topinput: move " .. label, function()
+            local x, y = elPoint(id)
+            if not check(x ~= nil, "TOPINPUT %s has a point to hover", label) then return end
+            return request(string.format("move %d %d", x, y)), 30, "move " .. label
+        end)
+        step("topinput: hover " .. label, function()
+            local hv = hovered(id)
+            check(hv ~= true, "TOPINPUT %s: the lower button is not hovered through the upper window (IsHovered=%s)", label, tostring(hv))
+            return msAfter(0.5), 3
+        end)
+        step("topinput: click " .. label, function()
+            local x, y = elPoint(id)
+            if not x then return end
+            return request(string.format("click %d %d", x, y)), 40, "click " .. label
+        end)
+        step("topinput: clicked " .. label, function()
+            check(TI[field] == 0, "TOPINPUT %s: no click reached the lower button (%d)", label, TI[field])
+            return msAfter(0.5), 3
+        end)
+    end
+    function TS.topInput()
+        step("topinput: open", function()
+            local UI = core().ui
+            local lo = UI.screen.open{ id = "tilo", size = { w = 900, h = 560 }, theme = "nucleus", title = "TOP INPUT LOWER" }
+            TI.lo = lo
+            TI.h = TI.h or {}
+            TI.h[#TI.h + 1] = UI.button.create{ id = "ti.low", label = "LOWER CENTRE", place = { screen = lo, absolute = { anchor = "center", x = 0, y = 0 } },
+                onClick = function() TI.lowHits = TI.lowHits + 1 say("TOPINPUT lower centre clicked") end }
+            TI.h[#TI.h + 1] = UI.button.create{ id = "ti.low2", label = "LOWER CORNER", place = { screen = lo, absolute = { anchor = "top-left", x = 0, y = 0 } },
+                onClick = function() TI.lowHits2 = TI.lowHits2 + 1 say("TOPINPUT lower corner clicked") end }
+            return msAfter(1.5), 4
+        end)
+        step("topinput: open upper", function()
+            local UI = core().ui
+            local up = UI.screen.open{ id = "tiup", size = { w = 500, h = 300 }, theme = "nucleus", title = "TOP INPUT UPPER" }
+            TI.up = up
+            -- Mod Manager's Configure draws a setting with values as a core.ui.choice (a drop-down under nucleus, arrows
+            -- under nightmare: the element is swapped when the theme changes)
+            TI.dd = UI.choice.create{ id = "ti.dd", options = { "AUTO", "NIGHTMARE", "NUCLEUS" }, selected = 3,
+                place = { screen = up, absolute = { anchor = "top-left", x = 0, y = 0 } },
+                onChange = function(_, i)
+                    local to = ({ "auto", "nightmare", "nucleus" })[i]
+                    local ok, err = pcall(core().settings.setFor, CORE, "theme", to)
+                    if not (ok and err ~= false) then say("THEMESET setFor failed (%s)", tostring(err)) end
+                end }
+            TI.h[#TI.h + 1] = TI.dd
+            TI.h[#TI.h + 1] = UI.button.create{ id = "ti.up", label = "UPPER", place = { screen = up, absolute = { anchor = "top-left", x = 0, y = 100 } },
+                onClick = function() TI.upHits = TI.upHits + 1 say("TOPINPUT upper clicked") end }
+            return msAfter(1.5), 4
+        end)
+        topCheck("opened")
+        themeStep("nightmare", 2)
+        clickLow("centre after nightmare", "ti.low", "lowHits")
+        themeStep("nucleus", nil)
+        clickLow("centre after nucleus", "ti.low", "lowHits")
+        clickLow("corner after nucleus", "ti.low2", "lowHits2")
+        step("topinput: move upper", function()
+            local x, y = elPoint("ti.up")
+            if not check(x ~= nil, "TOPINPUT the upper button has a point") then return end
+            return request(string.format("click %d %d", x, y)), 40, "click upper"
+        end)
+        step("topinput: clicked upper", function()
+            check(TI.upHits == 1, "TOPINPUT the upper window still takes its own click (%d)", TI.upHits)
+            return msAfter(0.5), 3
+        end)
+        topCheck("end")
+        step("topinput: close", function()
+            local UI = core().ui
+            for _, h in ipairs(TI.h or {}) do pcall(UI.button.remove, h) pcall(UI.choice.remove, h) end
+            pcall(UI.screen.close, TI.lo)
+            pcall(UI.screen.close, TI.up)
+            return msAfter(1), 3
+        end)
+    end
+
     function TS.build()
         X.waitWorld("menu1", "NewMainMenu", 120)
         reachMenu("menu1")
@@ -234,6 +384,7 @@ return function(X)
         end)
         shot("th-menu")
         audit("menu", "th-menu")
+        TS.topInput() -- story 24
         -- story 10: the menu's own buttons and the entry on core's classes
         step("menu2: entry styled", function()
             return function()
