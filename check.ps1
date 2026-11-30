@@ -846,7 +846,7 @@ $menuChecks = $started + @(
     "\[$Peer\] PEER ready: checkbox 'peer\.cb' created"
     "#1|\[$Peer\] PEERCB \d+ "
     "\[$Peer\] PEERCB 1 'peer\.cb' true"
-    "!\[$Peer\] (ERROR|WARN (?!$slowWarnOk))"
+    "!\[$Peer\] (ERROR|WARN (?!$slowWarnOk|button 'peer\.bound': action refused for target 'peer-target' ))"   # story 27: the two expected refusals
     "\[$T\] OK CTPEER a click on SkelPeer's checkbox ran none of this mod's callbacks"
     # The controls' own failures: none.
     "!\[$T\] WARN (checkbox|choice|slider) "
@@ -1086,6 +1086,19 @@ $menuChecks += @(
     "\[$T\] OK THEMEKEEP "
     "\[$T\] THEMESW nucleus card "
     "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(16 kinds\)$"   # UI design system story 9: 11 + the five placed new kinds
+    # UI design system story 27 (bound actions across Lua states): SkelPeer's button with a target and a check reading a
+    # shared flag: its handler ran once (check true, the target handed over), and a false check, then a raising one, refused
+    # the click with one core WARN each and no handler run
+    "\[$Peer\] PEER ready: bound button 'peer\.bound' created"
+    "\[$T\] OK BOUNDPEER SkelPeer's bound button is on the menu"
+    "#1|\[$Peer\] PEERBOUND \d+ "
+    "\[$Peer\] PEERBOUND 1 'peer\.bound' target=peer-target"
+    "\[$T\] OK BOUNDPEER the handler ran once while the check was true \(runs 1\)"
+    "\[$T\] OK BOUNDPEER a false check refused the click \(runs 1\)"
+    "\[$T\] OK BOUNDPEER a raising check refused the click \(runs 1\)"
+    "#1|\[$Peer\] WARN button 'peer\.bound': action refused for target 'peer-target' \(target is gone\)"
+    "#1|\[$Peer\] WARN button 'peer\.bound': action refused for target 'peer-target' \(check raised: .*peer check raised on purpose"
+    "#2|\[$Peer\] WARN button 'peer\.bound': action refused "
     # UI design system story 2 (CAP-7): the fidelity looks read back from the widgets, per theme (nucleus first, its
     # reopen after nightmare too), and the game's Settings opened for the side-by-side shot
     "\[$T\] FIDELITY nightmare thickness=5(\.0+)? .*card=M_NN_WornPanel1/Box button=Box/.* row=Box/.* arrows=arrow_left,arrow_right left=Collapsed sound=mouse_click_pressed,mouse_click_pressed,mouse_click_pressed$"

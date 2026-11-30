@@ -11,6 +11,10 @@
 -- menu (Mod Manager story 4: two mods' controls on one screen): one checkbox "peer.cb" on the title-screen menu
 -- (bottom-right); it logs one PEERCB line per change it hears. The test dependent clicks it through the OS with its own
 -- controls live; check.ps1 checks that the peer heard exactly its own click and none of the test dependent's.
+-- UI design system story 27 (menu, bound actions across Lua states): a button "peer.bound" on the title menu with a target
+-- and a check that reads the shared variable <core>.test.bound.flag (1: true, 2: raises, else false); its handler logs
+-- one PEERBOUND line per run and publishes the run count in <core>.test.bound.runs. The test dependent's themes steps set
+-- the flag and click it through the OS: it runs once while the check is true, and a false or raising check refuses it.
 -- intercept (core story 43: several dependents): in pass 1 an any skip on the Bat card's click, and card A's click
 -- (held by the test dependent) refused, logged as PEERFN lines; nothing in pass 2. The test dependent then stops it
 -- with UninstallMod.
@@ -143,6 +147,23 @@ client.connect{
                 end,
             })
             say("PEER ready: checkbox %s", okC and ("'" .. hc.id .. "' created") or ("failed: " .. tostring(hc)))
+            local FLAG, RUNS = CORE:lower() .. ".test.bound.flag", CORE:lower() .. ".test.bound.runs"
+            local runs = 0
+            local okB, hb = pcall(core.ui.button.create, {
+                id = "peer.bound", label = "Peer bound", place = { host = "menu", corner = "bottom-right" },
+                target = "peer-target",
+                check = function(target)
+                    local flag = ModRef:GetSharedVariable(FLAG)
+                    if flag == 2 then error("peer check raised on purpose for " .. tostring(target)) end
+                    return flag == 1
+                end,
+                onClick = function(handle, target)
+                    runs = runs + 1
+                    ModRef:SetSharedVariable(RUNS, runs)
+                    say("PEERBOUND %d '%s' target=%s", runs, tostring(handle.id), tostring(target))
+                end,
+            })
+            say("PEER ready: bound button %s", okB and ("'" .. hb.id .. "' created") or ("failed: " .. tostring(hb)))
             return
         end
         -- Story 18 AC 8: the test-only deprecated op, twice; one DEPRECATED line for this dependent (check.ps1, ui).
