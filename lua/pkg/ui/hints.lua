@@ -206,7 +206,7 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     C.count(); hw:SetColors(none.r, none.g, none.b, none.a, hv.r, hv.g, hv.b, hv.a, pr.r, pr.g, pr.b, pr.a, ht.itemPad)
     local f, ink = ht.font, disabled and ht.disabledInk or ht.ink -- story 19: a disabled hint's label is dim
     local font = A.get("font:" .. f.font, true)
-    if font then C.count(); hw:SetLabelLook(font, f.size, ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a, th.shadowA)
+    if font then bar.fontMiss = false C.count(); hw:SetLabelLook(font, f.size, ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a, th.shadowA)
     else
         C.count(); hw:SetContentColors(ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a)
         bar.fontMiss = true -- UI design system story 28: the next UI tick loads it and builds the bar again
@@ -601,6 +601,7 @@ local function changed(bar)
 end
 
 HI._changed = changed
+function HI._fontMissOf(id) local b = bars[id] return b and b.fontMiss or false end -- unit tests
 
 -- UI design system story 28: a bar whose label font was not cached when it was built (outside hooks here: the UI tick):
 -- the theme's fonts load, then the bar is built again (rebuild raises nothing past the caller's pcall). A font that can't
