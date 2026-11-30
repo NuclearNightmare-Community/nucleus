@@ -595,6 +595,33 @@ return function(X)
                 return msAfter(1), 3
             end)
         end
+        -- UI design system story 27 (bound actions across Lua states): <Core>SkelPeer's button "peer.bound" has a target and a
+        -- check reading <core>.test.bound.flag (set here): clicked through the OS with the flag true its handler runs once
+        -- (its PEERBOUND line, runs = 1); with the flag false, then with the check raising, the handler does not run
+        -- (runs stays 1) and core logs one WARN each (check.ps1 counts them)
+        if ctx.peerClick and ctx.peerFound then
+            local FLAG, RUNS = LOW .. ".test.bound.flag", LOW .. ".test.bound.runs"
+            local function runs() return tonumber(ModRef:GetSharedVariable(RUNS)) or 0 end
+            step("themes: bound peer ready", function()
+                check(ctx.peerFound(), "BOUNDPEER SkelPeer's bound button is on the menu")
+                ModRef:SetSharedVariable(FLAG, 1)
+            end)
+            ctx.peerClick("peer bound, check true")
+            step("themes: bound peer ran", function()
+                check(runs() == 1, "BOUNDPEER the handler ran once while the check was true (runs %d)", runs())
+                ModRef:SetSharedVariable(FLAG, 0)
+            end)
+            ctx.peerClick("peer bound, check false")
+            step("themes: bound peer refused", function()
+                check(runs() == 1, "BOUNDPEER a false check refused the click (runs %d)", runs())
+                ModRef:SetSharedVariable(FLAG, 2)
+            end)
+            ctx.peerClick("peer bound, check raises")
+            step("themes: bound peer raised", function()
+                check(runs() == 1, "BOUNDPEER a raising check refused the click (runs %d)", runs())
+                ModRef:SetSharedVariable(FLAG, 0)
+            end)
+        end
         -- the player's Theme setting: nucleus, through core's own settings (core publishes it), then a window asking for
         -- nightmare opens as nucleus; put back to auto
         step("themes: setting nucleus", function()

@@ -6347,7 +6347,16 @@ local function buildMenu()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
     -- UI design system story 1: the theme switch (themes.lua); story 2: its OPTIONS click for the game's Settings shot
-    SETS.TH.steps({ clickOptions = function() clickAt("OPTIONS (themes)", widgetPoint(function() return prop(menu(), OPT) end)) end, liveOf = liveOf })
+    -- UI design system story 27: <Core>SkelPeer's bound button on the menu (themes.lua clicks it with its check true, false, raising)
+    local function peerBound()
+        local want = CORE:lower() .. ":" .. CORE .. "SkelPeer:peer.bound"
+        for _, w in ipairs(FindAllOf(BUTTON_S) or {}) do
+            if v(w) and try(function() return w.CoreTag:ToString() end) == want and absR(w) then return w end
+        end
+        return nil
+    end
+    SETS.TH.steps({ clickOptions = function() clickAt("OPTIONS (themes)", widgetPoint(function() return prop(menu(), OPT) end)) end, liveOf = liveOf,
+        peerFound = function() return peerBound() ~= nil end, peerClick = function(label) clickAt(label, widgetPoint(peerBound)) end })
     SETS.PN.steps() -- UI design system story 3: the standard panel, ESC/B and the audit (panel.lua)
     SETS.KD.steps() -- UI design system story 9: the new kinds (kinds.lua)
 end
