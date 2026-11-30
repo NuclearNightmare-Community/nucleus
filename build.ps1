@@ -28,7 +28,9 @@
                marker its components, its properties in order with their types, its functions, and the enum's
                entries. That layout must equal the committed golden file unreal/map-markers.layout line for line: the
                layout is frozen (cooked levels store a placed marker's values by position), so any difference fails.
-               Author template (-Template, default the workspace's mods/map-spike/unreal/NuclearNightmare): it carries
+               Author template (-Template; default the map kit's unreal/NuclearNightmare: $env:NN_MAP_KIT, else the
+               workspace's git-ignored map-kit.json ({"kit": "<kit folder>"}), else C:\nn-maps\kit, else the old
+               mods/map-spike/unreal/NuclearNightmare; the kit moved to C:\nn-maps on 2026-11-29): it carries
                committed copies of the 20 uncooked files at Content/Mods/<name>/Map/. -RefreshTemplate rewrites them
                from this build; without it they are left alone. Either way their layout is read back (CoreGen
                -LayoutOnly on the copies, swapped in for the generated files and swapped back) and must equal the
@@ -110,12 +112,26 @@ if (-not (Test-Path $repak)) {
     $repak = Join-Path $mainWs 'tools\repak\repak.exe'
 }
 $abiCheck = Join-Path $root 'mods\cpp-spike\abi-check.ps1'
+# The map kit's author template (the kit moved to C:\nn-maps on 2026-11-29, map kit story 22), in order:
+# $env:NN_MAP_KIT; the workspace's map-kit.json ({"kit": "<kit folder>"}, git-ignored); C:\nn-maps\kit; the old
+# mods\map-spike. The first kit folder that holds unreal\NuclearNightmare wins.
+function Resolve-MapKitTemplate([string] $Root) {
+    $kits = @()
+    if ($env:NN_MAP_KIT) { $kits += $env:NN_MAP_KIT }
+    $cfg = Join-Path $Root 'map-kit.json'
+    if (Test-Path -LiteralPath $cfg) {
+        try { $k = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).kit; if ($k) { $kits += [string]$k } } catch { Write-Warning "map-kit.json could not be read: $($_.Exception.Message)" }
+    }
+    $kits += 'C:\nn-maps\kit'
+    foreach ($k in $kits) { $t = Join-Path $k 'unreal\NuclearNightmare'; if (Test-Path -LiteralPath $t) { return $t } }
+    return (Join-Path $Root 'mods\map-spike\unreal\NuclearNightmare')
+}
 # -RefreshTemplate writes files: only into a template named explicitly. From a Nucleus worktree the default is the main
 # checkout's map-spike, which a refresh must never rewrite behind the user's back.
 if ($RefreshTemplate -and -not $PSBoundParameters.ContainsKey('Template')) {
-    throw "-RefreshTemplate rewrites the template's map files, so it needs -Template <the template project> passed explicitly (the default would be $(Join-Path $root 'mods\map-spike\unreal\NuclearNightmare'))"
+    throw "-RefreshTemplate rewrites the template's map files, so it needs -Template <the template project> passed explicitly (the default would be $(Resolve-MapKitTemplate $root)"
 }
-if (-not $Template) { $Template = Join-Path $root 'mods\map-spike\unreal\NuclearNightmare' }
+if (-not $Template) { $Template = Resolve-MapKitTemplate $root }
 # The map markers' kinds (CoreGenCommandlet.cpp BuildMarkers) and the Item enum: the assets under /Game/Mods/<name>/Map/.
 # Core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter, core story 52 Inside, core story 54 Snowmobile, Snowcat
 # and FuelPump (add-only, CoreGenCommandlet.cpp MarkerKinds' order).
