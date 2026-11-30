@@ -298,6 +298,25 @@ B._applyColors = applyColors
 
 local function iconOnly(el) return el.icon ~= nil and el.label == "" end
 
+-- B._faceColors(el) -> normal, hover, pressed: the faces styleBase draws with SetColors (not the game's strip, StyleFlat,
+-- the selected face, the focus face or the chip). Story 24: an icon-only button in the game look has no face (its icon
+-- is the button); dimmed, hover doesn't light the face up. UI design system story 29: in a flat theme pressing doesn't
+-- either (its pressed face is the accent, on which the dimmed colour is about 1.8:1; nightmare keeps its dark pressed
+-- face, which passes).
+function B._faceColors(el)
+    local th = X._themeOf(el)
+    local s, h, p = el.style, el.style.hover, el.style.pressed
+    if X._lookOf(el) == "game" and not s.explicitBg and iconOnly(el) then
+        local z = th.background.none
+        return z, z, z
+    end
+    if el.dimmed then
+        h = s
+        if th.flat then p = s end
+    end
+    return s, h, p
+end
+
 -- Core story 42 (0.17.1): the box behind a chipped checkbox's icon (WBP_<Core>Button's IconBack, SetIconBack): shown in
 -- theme.themes.nightmare.focusChipBack while the checkbox is chipped, so its transparent inside stays dark (the light chip shows
 -- only as the ring around it); hidden by its own style when the chip leaves. el.backOn: the widget shows it now. A pak
@@ -517,7 +536,7 @@ styleBase = function(el, w, fresh)
     end
     el.flatOn = nil
     foregroundOff(el, w)
-    local s, h, p = el.style, el.style.hover, el.style.pressed
+    local s = el.style
     local only = iconOnly(el)
     el.styledIconOnly = only
     local game = X._lookOf(el) == "game" and not s.explicitBg
@@ -531,15 +550,8 @@ styleBase = function(el, w, fresh)
         end
     end
     local ok, err = pcall(function()
-        if game and only then
-            -- Story 24: an icon-only button in the game look has no face; its icon is the button.
-            local z = X._themeOf(el).background.none
-            C.count(); w:SetColors(z.r, z.g, z.b, z.a, z.r, z.g, z.b, z.a, z.r, z.g, z.b, z.a, 0)
-        else
-            -- Story 24: dimmed, hover doesn't light the face up; icon only, no content padding.
-            local hv = el.dimmed and s or h
-            C.count(); w:SetColors(s.r, s.g, s.b, s.a, hv.r, hv.g, hv.b, hv.a, p.r, p.g, p.b, p.a, only and 0 or s.pad)
-        end
+        local n, hv, pv = B._faceColors(el)
+        C.count(); w:SetColors(n.r, n.g, n.b, n.a, hv.r, hv.g, hv.b, hv.a, pv.r, pv.g, pv.b, pv.a, only and 0 or s.pad)
         el.gameLook = nil
         if not only then flatLabel(el, w) end
         el.gameFace = game and only

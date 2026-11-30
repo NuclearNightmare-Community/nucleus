@@ -1312,7 +1312,9 @@ namespace
 	 *                                       IconBox HitTestInvisible (shown)
 	 *   ClearIcon()                         IconBox Collapsed, Icon's brush resource cleared
 	 *   SetContentColors(NR, NG, NB, NA, HR, HG, HB, HA: Float)   NormalTextColor/HoverTextColor = N/H, Label and Icon
-	 *                                       drawn in N now; Btn.OnHovered/OnUnhovered colour the Icon like the Label
+	 *                                       drawn now in H while Btn is hovered or FocusLook is on (UI design system
+	 *                                       story 29: the colour of the face they sit on), else in N;
+	 *                                       Btn.OnHovered/OnUnhovered colour the Icon like the Label
 	 *                                       (SetLabelLook colours the Icon too)
 	 * Core story 27 (keyboard and gamepad focus):
 	 *   SetFocusLook(Focused: Bool)         on: SavedStyle = Btn's style, Btn shows it with Normal = Hovered (the hover
@@ -1629,7 +1631,8 @@ namespace
 			G.Chain({ClearIcon.Entry, Hide, SetRes});
 		}
 		{
-			// SetContentColors(N, H): the two colour variables, then the Label and the Icon in N.
+			// SetContentColors(N, H): the two colour variables, then the Label and the Icon in N, or in H while the
+			// button shows its hover face (UI design system story 29: content is chosen against the face it is drawn on).
 			FGraph G(WBP, SetContent.G);
 			UK2Node_CallFunction* N = ColorFrom(G, SetContent.Entry, TEXT("N"));
 			UK2Node_CallFunction* H = ColorFrom(G, SetContent.Entry, TEXT("H"));
@@ -1637,12 +1640,20 @@ namespace
 			G.Link(N, PN_Ret, SetN, TEXT("NormalTextColor"));
 			UK2Node_VariableSet* SetHv = G.Set(TEXT("HoverTextColor"));
 			G.Link(H, PN_Ret, SetHv, TEXT("HoverTextColor"));
-			// Core story 27: while the focus look is on, both are drawn in H.
+			// Core story 27: while the focus look is on, both are drawn in H. UI design system story 29: also while
+			// the pointer is on Btn (the rule OnReleased uses), so a click that re-colours the content (a checkbox's
+			// tick) doesn't draw the normal colour on the hover face until OnUnhovered.
+			UK2Node_VariableGet* GetBtn = G.Get(TEXT("Btn"));
+			UK2Node_CallFunction* Hov = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, IsHovered));
+			G.Link(GetBtn, TEXT("Btn"), Hov, PN_Self);
 			UK2Node_VariableGet* GetFL = G.Get(TEXT("FocusLook"));
+			UK2Node_CallFunction* Or = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR));
+			G.Link(Hov, PN_Ret, Or, TEXT("A"));
+			G.Link(GetFL, TEXT("FocusLook"), Or, TEXT("B"));
 			UK2Node_CallFunction* Pick = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, SelectColor));
 			G.Link(H, PN_Ret, Pick, TEXT("A"));
 			G.Link(N, PN_Ret, Pick, TEXT("B"));
-			G.Link(GetFL, TEXT("FocusLook"), Pick, TEXT("bPickA"));
+			G.Link(Or, PN_Ret, Pick, TEXT("bPickA"));
 			UK2Node_VariableGet* GetLabel = G.Get(TEXT("Label"));
 			UK2Node_CallFunction* SetC = G.Call(UTextBlock::StaticClass(), GET_FUNCTION_NAME_CHECKED(UTextBlock, SetColorAndOpacity));
 			G.Link(GetLabel, TEXT("Label"), SetC, PN_Self);
