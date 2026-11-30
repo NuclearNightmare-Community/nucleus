@@ -1005,6 +1005,7 @@ function SC._rethemeWindow(rec, now)
     local w = widgetOf(rec)
     if not w then return false end
     rec.forcedTheme = now
+    pcall(A.preloadThemes) -- UI design system story 28: the new theme's fonts and sounds are cached before it draws
     local host = C.windowHost(rec.id)
     pcall(styleCard, w, rec)
     local n = 0
@@ -1317,6 +1318,7 @@ function SC._openWindow(id, o, pre)
     end
     if not cls then C.fail("%s: %s is not loaded (is Content/Paks/LogicMods/%s.pak installed?)", pre, C.SCREEN_CLASS, C.NAME) end
     A.ensureLoadMapHook()
+    A.preloadThemes() -- UI design system story 28: fonts and sounds cached before the window's first draw (no-op in a hook)
     local w = wbl():Create(mm, cls, ownerOf(mm))
     if not C.valid(w) then C.fail("%s: creating %s failed", pre, C.SCREEN_SHORT) end
     pcall(function() w:SetTag(C.LOWER .. ":" .. C.modTag .. ":#screen:" .. id) end)

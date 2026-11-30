@@ -1893,6 +1893,20 @@ local function versionCases(phase)
                 E.ret("'nuclearnightmare-community.nucleus'", function(r) return r[1] == "nuclearnightmare-community.nucleus" end))
         end
     end
+    -- UI design system story 28: ui.assets.preloadTheme (internal): anything but a theme table is false, nothing loaded, no raise.
+    do
+        local okA, AS = pcall(require, CORE:lower() .. ".ui.assets")
+        check(okA and type(AS) == "table" and type(AS.preloadTheme) == "function", "CASE %s require('%s.ui.assets') -> %s (expected the module)",
+            P .. "preloadtheme-require", CORE:lower(), okA and type(AS) or ("error: " .. firstLine(AS)))
+        if okA and type(AS) == "table" and type(AS.preloadTheme) == "function" then
+            local function pre(...) local a = table.pack(...) return function() return AS.preloadTheme(table.unpack(a, 1, a.n)) end end
+            case(P .. "preloadtheme-nil", "assets.preloadTheme(nil)", pre(nil), isFalse)
+            case(P .. "preloadtheme-none", "assets.preloadTheme()", pre(), isFalse)
+            case(P .. "preloadtheme-num", "assets.preloadTheme(5)", pre(5), isFalse)
+            case(P .. "preloadtheme-table", "assets.preloadTheme({})", pre({}), isFalse)
+            case(P .. "preloadtheme-string", "assets.preloadTheme('nucleus')", pre("nucleus"), isFalse)
+        end
+    end
     case(P .. "ver-has-bool", "core.has(true)", has(true), isFalse)
     case(P .. "ver-has-skip", "core.has('version') [data, not a feature]", has("version"), isFalse)
 

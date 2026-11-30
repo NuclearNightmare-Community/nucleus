@@ -247,6 +247,31 @@ function A.preload()
     if A.extra then pcall(A.extra) end
 end
 
+-- UI design system story 28 (internal, not public API): loads, outside hooks, every font of a theme (and the engine
+-- font) and the sounds it names (SPEC "snd:", lazy), so an element's first draw already has them. th: a built theme
+-- (theme.themes[name]). Returns true when it ran; false for anything but a theme table, or inside a hook or core's own
+-- dispatch (a load there is fatal: nothing is loaded). Never raises; an asset that can't be loaded warns once (A.get).
+function A.preloadTheme(th)
+    if type(th) ~= "table" or type(th.fonts) ~= "table" or type(th.sound) ~= "table" then return false end
+    if A.hooked() then return false end
+    pcall(A.get, "font:Engine")
+    for k in pairs(th.fonts) do
+        if type(k) == "string" then pcall(A.get, "font:" .. k) end
+    end
+    for _, name in pairs({ th.sound.pressed, th.sound.hovered }) do
+        if type(name) == "string" then pcall(A.get, "snd:" .. name) end
+    end
+    return true
+end
+
+-- Every built theme at once (a create doesn't know which theme its element will end up in: a pinned style.theme, the
+-- Theme setting). Fonts and sounds are shared, so the second theme costs only cache hits.
+function A.preloadThemes()
+    if A.hooked() then return false end
+    for _, th in pairs(theme.themes) do pcall(A.preloadTheme, th) end
+    return true
+end
+
 -- The dependent's own LoadMap post-hook (once per Lua state): preloads before the new map's widgets are constructed.
 -- Core story 37: asked inside a hook (a dependent's callback, a Construct): no RegisterLoadMapPostHook there; remembered,
 -- and the next UI tick (outside hooks) registers it (text.lua).
