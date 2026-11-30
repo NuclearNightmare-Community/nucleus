@@ -1862,6 +1862,33 @@ do
     local chw = T.tagged("r39ch")
     ok(chw.look and T.inkIs(chw.look, 3) and chw.focusLook == true, "story 39 keys, choice: its value in the chip's ink, its focus look on")
     ok(T.key(wr, D.right, INV_ACT) and T.agree("r39ch") and T.chipMid("r39ch") == mid and T.last("r39ch") ~= nil and FO._mode() == "keys", "story 39 keys, choice: RIGHT steps it, the chip stays")
+    -- UI design system story 28: a chipped choice drawn with its font uncached is "solid" with a redraw queued; the next
+    -- UI tick (outside hooks) loads the font and completes the chip; an unloadable font stops after three tries
+    do
+        local fkey = "font:" .. C.themeOf(C.els["r39ch"]).controlFont.font
+        local fs = AS.SPEC[fkey]
+        local fpath = fs.pkg .. "." .. fs.name
+        local fo = F.objects[fpath]
+        local eo, epath = F.objects["/Engine/EngineFonts/Roboto.Roboto"], "/Engine/EngineFonts/Roboto.Roboto" -- the chip falls back to it
+        local function refocus() T.key(wr, D.up, INV_ACT) T.key(wr, D.down, INV_ACT) end
+        local function uncache() fo.__alive, eo.__alive, F.missing[fpath], F.missing[epath] = false, false, true, true end
+        local function restore() fo.__alive, eo.__alive, F.missing[fpath], F.missing[epath] = true, true, nil, nil end
+        uncache()
+        refocus()
+        local el = C.els["r39ch"]
+        ok(T.agree("r39ch") and el.chipOn == "solid" and IM._laterKeep() ~= nil, "story 28 chip, font uncached: solid, a redraw queued", tostring(el.chipOn))
+        restore()
+        IM._flushLater()
+        ok(el.chipOn == "strong" and el.chipTries == nil, "story 28 chip: the next tick completes it and clears the tries", tostring(el.chipOn) .. "/" .. tostring(el.chipTries))
+        uncache()
+        refocus()
+        for _ = 1, 6 do IM._flushLater() end
+        ok(el.chipOn == "solid" and el.chipTries == 3 and IM._laterKeep() == nil, "story 28 chip, unloadable font: three redraws, then it stops", tostring(el.chipTries))
+        restore()
+        AS.get(fkey)
+        refocus()
+        ok(T.agree("r39ch") and el.chipOn == "strong" and el.chipTries == nil, "story 28 chip: healed by the next focus, tries cleared", tostring(el.chipOn))
+    end
     ok(T.key(wr, D.down, INV_ACT) and T.agree("r39sl") and T.chipMid("r39sl") == mid and T.tagged("r39sl").pad == 0 and T.inkNumber("r39sl") and T.tagged("r39sl").focusLook == true,
         "story 39 keys, slider in a row: its Background is the chip, its number in the ink")
     ok(T.matOf("r39ch") == T.STRIP and C.els["r39ch"].chipOn == nil and chw.look and T.near(chw.look[3], g.text.r), "story 39 choice unfocused: its own strip and text colour")
@@ -3660,6 +3687,25 @@ do
     SC.debugDevice(nil)
     ok(glyphs() == "keyboard_enter,keyboard_q,keyboard_e,keyboard_escape" and SC.device() == "keyboard", "55 HINTDEV: nil swaps back to keyboard", glyphs())
     ok(SC.debugDevice("gamepad") == "gamepad" and SC.debugDevice(nil) == "keyboard", "55 debug.device returns the device now")
+    -- UI design system story 28: a hint bar built with its label font uncached keeps the plain colours and sets fontMiss; the
+    -- UI tick loads the font and builds it again with the label look; a build that finds the font cached clears the flag
+    do
+        local hf = theme.themes.nucleus.hints.font.font
+        local fs = require("nucleus.ui.assets").SPEC["font:" .. hf]
+        local fpath = fs.pkg .. "." .. fs.name
+        local fo = F.objects[fpath]
+        local function labels() local n = 0 for _, c in ipairs(tw.HintLeft.children) do if c.labelLook then n = n + 1 end end return n end
+        ok(labels() >= 1, "story 28 hints: with the font cached the labels have the label look", labels())
+        fo.__alive, F.missing[fpath] = false, true
+        HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "SELECT" }, { key = "lbrb", label = "TABS" } } }
+        ok(labels() == 0 and tw.HintLeft.children[1].content ~= nil, "story 28 hints: font uncached: the plain content colours, no label look", labels())
+        fo.__alive, F.missing[fpath] = true, nil
+        tick()
+        ok(labels() >= 1, "story 28 hints: the next UI tick draws the label look", labels())
+        local n = labels()
+        HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "SELECT" }, { key = "lbrb", label = "TABS" } } }
+        ok(labels() == n and HI._fontMissOf("h55") == false, "story 28 hints: a build that finds the font cached leaves no fontMiss", tostring(HI._fontMissOf("h55")))
+    end
     -- the real read (no override): CommonInput's current input type; the UI tick and a navigation key read it again
     FO._resetGamepadInput()
     F.ciSub.type, F.ciSub.throw, F.ciFail = 1, nil, nil
@@ -4319,6 +4365,37 @@ do
     ok(b2.labelLook and b2.labelLook[1].__asset == "AlumniSans-SemiBold_Font" and b2.labelLook[2] == 20, "theme nucleus: the button role's SemiBold 20 label")
     ok(T.tagged("TH2c").icon and T.tagged("TH2c").icon[2] == NU.checkboxSize, "theme nucleus: the checkbox at the theme's size")
     SC.close(W2)
+    -- UI design system story 28: a button's label and a text's font and size at the first draw (fonts preloaded when the
+    -- window opens) equal the ones after a restyle, in both themes. Buttons and texts have no cached-only font lookup
+    -- (button.lua and text.lua call A.get without cachedOnly: outside a hook the first draw loads the font itself, inside
+    -- one the existing retries draw it), which the source check below asserts.
+    for _, file in ipairs({ "button", "text" }) do
+        local f = io.open(ROOT .. "/lua/pkg/ui/" .. file .. ".lua", "r")
+        local src = f and f:read("a") or ""
+        if f then f:close() end
+        ok(src ~= "" and not src:find("font:[^%)]-, true%)"),
+            "story 28: " .. file .. ".lua has no cached-only font lookup")
+    end
+    for _, th in ipairs({ "nightmare", "nucleus" }) do
+        local id = "F28" .. th
+        local W = SC.open{ id = th == "nightmare" and "TH1" or "TH2", theme = th } -- the ids of the blocks above (a mod has at most 64)
+        local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
+        local r = RS.create{ id = id .. "r", place = { list = L } }
+        B.create{ id = id .. "b", label = "GO", place = { row = r }, onClick = function() end }
+        X.create{ id = id .. "t", text = "HELLO", place = { row = r } }
+        tick()
+        local bw, tw = T.tagged(id .. "b"), T.tagged(id .. "t")
+        local bl = bw and bw.labelLook
+        local tf, ts = tw and tw.font, tw and tw.size
+        ok(bl ~= nil and bl[1] ~= nil and bl[2] ~= nil, "story 28 " .. th .. ": the button's first draw has its label font and size")
+        ok(tf ~= nil and ts ~= nil, "story 28 " .. th .. ": the text's first draw has its font and size", tostring(tf) .. "/" .. tostring(ts))
+        for _, e in ipairs({ id .. "b", id .. "t" }) do pcall(X._rethemeEl, C.els[e]) end
+        tick()
+        local bl2 = bw.labelLook
+        ok(bl2 and bl and bl2[1] == bl[1] and bl2[2] == bl[2], "story 28 " .. th .. ": the button's label font and size equal after a restyle")
+        ok(tw.font == tf and tw.size == ts, "story 28 " .. th .. ": the text's font and size equal after a restyle")
+        SC.close(W)
+    end
     -- the player setting: nucleus beats a window asking for nightmare
     local shared = ModRef.GetSharedVariable
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end

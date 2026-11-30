@@ -467,6 +467,7 @@ local function chipControl(el, w, mid)
         end
     end
     el.chipOn = whole and "strong" or "solid"
+    if whole then el.chipTries = nil end
     return true
 end
 local function chipOn(el, w)
@@ -599,14 +600,13 @@ local function setLook(el, on)
 end
 
 chipFontLater = function(e)
-    e.chipTries = (e.chipTries or 0) + 1
-    pcall(A.preloadThemes)
     if e.chipOn ~= "solid" then return end
     for _, rec in pairs(C.windows) do
         if rec.open and rec.lookId == e.id then
+            e.chipTries = (e.chipTries or 0) + 1
+            pcall(A.preloadThemes)
             e.chipOn = nil
             setLook(e, true)
-            if e.chipOn == "strong" then e.chipTries = nil end
             return
         end
     end
