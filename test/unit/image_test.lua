@@ -759,6 +759,24 @@ B.create{ id = "dp", label = "GO", place = { list = T.list }, dimmed = true, sty
 local dpw = T.tagged("dp")
 ok(dpw.colors and dpw.colors[5] == dpw.colors[1] and dpw.colors[6] == dpw.colors[2] and dpw.colors[7] == dpw.colors[3] and dpw.colors[8] == dpw.colors[4],
     "dimmed, plain look: the hover colour is the normal one")
+-- UI design system story 29: styleBase draws B._faceColors. Dimmed in nucleus (flat; look "plain" is nucleus), pressing
+-- doesn't light the face up either (the accent under the dimmed colour was 1.8:1): the pressed entries (9..12) are the
+-- normal ones (1..4). Dimmed in nightmare (its own background), the pressed face stays the theme's own dark one.
+do
+    local NU, NP = theme.themes.nucleus, theme.themes.nightmare.buttonPressed
+    local function cs(w) return w.colors and table.concat({ tostring(w.colors[1]), tostring(w.colors[9]), tostring(w.colors[12]) }, "|") end
+    ok(dpw.colors and dpw.colors[9] == dpw.colors[1] and dpw.colors[10] == dpw.colors[2] and dpw.colors[11] == dpw.colors[3] and dpw.colors[12] == dpw.colors[4]
+        and T.near(dpw.colors[1], NU.button.r) and not T.near(dpw.colors[9], NU.buttonPressed.r),
+        "story 29: dimmed in nucleus, the pressed face is the normal one (not the accent)", cs(dpw))
+    B.create{ id = "dpu", label = "GO", place = { list = T.list }, style = { look = "plain", background = "dim" }, onClick = function() end }
+    local dpu = T.tagged("dpu")
+    ok(dpu.colors and T.near(dpu.colors[9], NU.buttonPressed.r) and T.near(dpu.colors[10], NU.buttonPressed.g) and T.near(dpu.colors[11], NU.buttonPressed.b),
+        "story 29: not dimmed in nucleus (its own background: not StyleFlat), the pressed face is still the accent", cs(dpu))
+    B.create{ id = "dmn", label = "GO", place = { list = T.list }, dimmed = true, style = { theme = "nightmare", background = "dim" }, onClick = function() end }
+    local dmn = T.tagged("dmn")
+    ok(dmn.colors and T.near(dmn.colors[9], NP.r) and T.near(dmn.colors[10], NP.g) and T.near(dmn.colors[11], NP.b) and T.near(dmn.colors[12], NP.a)
+        and not T.near(dmn.colors[12], dmn.colors[4]), "story 29: dimmed in nightmare, the pressed face is the theme's own dark one", cs(dmn))
+end
 IM.create{ id = "r.on", place = { row = T.row }, image = { icon = "lock" }, size = 30, style = { tint = { r = 1, g = 0, b = 0 } }, tooltip = "ON" }
 ok(T.tagged("r.on") == T.boxW and T.boxW.tex.__asset == "T_Lock" and T.boxW.size[1] == 30 and T.tintIs(T.boxW.tint, { r = 1, g = 0, b = 0, a = 1 }),
     "same id: the same image widget gets the new source, size and tint")
