@@ -2,7 +2,10 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
-## [Unreleased]
+## [0.52.3] - 2026-11-30
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Everything below, up to the 0.45.1 section, is new since 0.45.1 and ships with 0.52.3: 0.46.0 to 0.52.2 were not released on their own, and 0.51.1 (tagged locally, never sent) is replaced by 0.52.3.
+
 
 ### Added
 
@@ -29,9 +32,9 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 - `build.ps1` keeps main.dll's symbols beside it as `build/native-out/main.pdb` (and in the build tree); the package step refuses any `.pdb`. Symbolising a dump: the workspace's `docs/cpp-mods.md`, "Symbolising a crash dump".
 - `build.ps1` also keeps every build's `main.dll` and `main.pdb` under `build/symbols/<version>-<first 12 hex of main.dll's SHA-256>/`, so a released build's symbols survive later rebuilds (never packaged).
 
-## [0.51.1] - 2026-11-29
+## [0.51.1] - not released on its own (ships with 0.52.3)
 
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Everything below, up to the 0.45.1 section, is new since 0.45.1 and ships with 0.51.1 (0.46.0 to 0.51.0 were not released on their own).
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. This section and the ones below it, down to the 0.45.1 section, ship with 0.52.3.
 
 
 ### Added
