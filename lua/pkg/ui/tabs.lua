@@ -212,8 +212,21 @@ end
 
 local function key4(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
 
--- Draws one tab's look on its live widget (only what changed). Loads no asset but the click sound (outside a hook; the font from the cache).
+-- UI design system story 28: the redraw of a tab bar whose font or sound was not cached. The same function every time
+-- (image.lua runs one fn per element once), outside hooks: the assets load first, then every tab is drawn again.
+local ASSET_TRIES = 3
+local function tabsLater(e)
+    e.assetTries = (e.assetTries or 0) + 1
+    pcall(A.preloadThemes)
+    T._restyle(e)
+end
+function T._missed(el)
+    if (el.assetTries or 0) < ASSET_TRIES then X._laterAlso(el, tabsLater) end
+end
+
+-- Draws one tab's look on its live widget (only what changed). Loads no asset (the font and the sounds from the cache; a miss is drawn again by tabsLater).
 local function applyTab(el, it, w)
+    local missed = false
     local t = tabOf(el, it.tabId)
     if not t then return end
     local p, u, tx, b = T._lookOf(t, it)
@@ -249,7 +262,8 @@ local function applyTab(el, it, w)
         if font then
             C.count(); w:SetTabFont(font, f.size)
             it.fontOn = tt.name
-        end
+            el.assetTries = nil
+        else missed = true end
     end
     -- UI design system story 2 (G13): the theme's click sound (WBP_<Core>Tab SetSounds). A sound missed inside a hook is
     -- set by the next restyle (a hover, a selection); an old pak clicks silently (X._setter's one WARN).
@@ -262,8 +276,12 @@ local function applyTab(el, it, w)
         if whyP ~= "uncached" and whyH ~= "uncached" then
             X._setter("SetSounds", function() C.count(); w:SetSounds(p, h) end)
             it.soundOn = tt.name -- an old pak or a sound that can't be loaded: not tried again for this tab and theme
-        end
+        else missed = true end
     end
+    -- UI design system story 28 (CAP-1, CAP-3): a font or sound not cached (a draw inside a hook, or before any preload):
+    -- drawn again on the next UI tick, outside hooks, never waiting for a hover (a bounded number of times: an asset that
+    -- can't be loaded stops there).
+    if missed then T._missed(el) end
 end
 
 local function restyle(el, only)
@@ -978,6 +996,7 @@ function T.create(opts, ...)
     if keys then checkKeys(el, host, p) end
     if opts.onReset then checkReset(el, host, p) end -- core story 59
     A.ensureLoadMapHook()
+    A.preloadThemes() -- UI design system story 28: the fonts and sounds are cached before the first draw (no-op in a hook)
     if el then
         el.tabs, el.selected, el.onSelect, el.keys, el.onReset = tabs, sel, opts.onSelect, keys, opts.onReset
         makeItems(el)

@@ -207,7 +207,10 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
     local f, ink = ht.font, disabled and ht.disabledInk or ht.ink -- story 19: a disabled hint's label is dim
     local font = A.get("font:" .. f.font, true)
     if font then C.count(); hw:SetLabelLook(font, f.size, ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a, th.shadowA)
-    else C.count(); hw:SetContentColors(ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a) end
+    else
+        C.count(); hw:SetContentColors(ink.r, ink.g, ink.b, ink.a, ink.r, ink.g, ink.b, ink.a)
+        bar.fontMiss = true -- UI design system story 28: the next UI tick loads it and builds the bar again
+    end
     local white = th.white -- story 55: the glyph itself stays untinted
     local g = ht.glyph
     entry.id = tagId
@@ -527,6 +530,7 @@ function HI.tick(rec)
     local bar = byWindow[rec.id]
     if not bar then return end
     if bar.pending then HI.attach(rec) return end
+    if bar.fontMiss then HI._fontRetry(bar, function() HI._changed(bar) end) return end
     local dev, fam = F.device()
     if bar.pendingGlyph or dev ~= bar.device or fam ~= bar.family then
         -- outside hooks here: textures may load (marked used, so the LoadMap preload keeps them)
@@ -547,6 +551,7 @@ local function gameTick(host)
         if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
         return
     end
+    if bar.fontMiss then HI._fontRetry(bar, function() buildGame(bar, w) end) return end
     local dev, fam = F.checkDevice()
     if not dev then dev, fam = F.device() end
     if bar.pendingGlyph or dev ~= bar.device or fam ~= bar.family then
@@ -595,6 +600,21 @@ local function changed(bar)
     end
 end
 
+HI._changed = changed
+
+-- UI design system story 28: a bar whose label font was not cached when it was built (outside hooks here: the UI tick):
+-- the theme's fonts load, then the bar is built again (rebuild raises nothing past the caller's pcall). A font that can't
+-- be loaded stops after 3 tries (its hints keep the plain content colours).
+function HI._fontRetry(bar, rebuild)
+    bar.fontMiss = false
+    bar.fontTries = (bar.fontTries or 0) + 1
+    if bar.fontTries > 3 then return end
+    pcall(A.preloadThemes)
+    local ok, err = pcall(rebuild)
+    if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
+    if not bar.fontMiss then bar.fontTries = nil end
+end
+
 -- UI design system story 11: the window's key-hint bar built again in its (changed) theme.
 function HI.retheme(rec)
     local bar = rec and byWindow[rec.id]
@@ -603,6 +623,7 @@ end
 
 local function preload()
     if C.inDispatch > 0 or X._inHook() then return end
+    A.preloadThemes() -- UI design system story 28: the label font is cached before the first build
     for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
 end
 

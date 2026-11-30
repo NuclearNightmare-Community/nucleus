@@ -441,6 +441,7 @@ end
 -- choice's value in the chip's ink (its font from the cache; a miss leaves the chip "solid", so the tick completes it).
 -- lookKey "chip": its own look is drawn again by its style. A slider's number takes the ink after its focus look
 -- (setLook).
+local chipFontLater -- UI design system story 28: set after setLook (the redraw of a chip whose font was not cached)
 local function chipControl(el, w, mid)
     local th = C.themeOf(el)
     el.lookKey = "chip"
@@ -458,7 +459,12 @@ local function chipControl(el, w, mid)
         local font = A.get("font:" .. r.font, true) or A.get("font:Engine", true)
         local ink = th.focusChipInk
         if font then C.count(); w:SetValueLook(font, r.size, ink.r, ink.g, ink.b, ink.a)
-        else whole = false end
+        else
+            whole = false
+            -- story 28: a flat theme never gets the instance, so no tick would draw the chip's font again: it is drawn
+            -- again on the next UI tick, outside hooks (3 tries: a font that can't be loaded stops there)
+            if (el.chipTries or 0) < 3 then X._laterAlso(el, chipFontLater) end
+        end
     end
     el.chipOn = whole and "strong" or "solid"
     return true
@@ -589,6 +595,20 @@ local function setLook(el, on)
         -- UI design system story 1: after SetFocusLook, the typed text in its theme's colour (focused: hover)
         local okT, errT = pcall(X._boxTint, el, w, on)
         if not okT then C.warnOnce("focus look", "the focus look failed (is %s's pak current?): %s", C.NAME, firstLine(errT)) end
+    end
+end
+
+chipFontLater = function(e)
+    e.chipTries = (e.chipTries or 0) + 1
+    pcall(A.preloadThemes)
+    if e.chipOn ~= "solid" then return end
+    for _, rec in pairs(C.windows) do
+        if rec.open and rec.lookId == e.id then
+            e.chipOn = nil
+            setLook(e, true)
+            if e.chipOn == "strong" then e.chipTries = nil end
+            return
+        end
     end
 end
 
