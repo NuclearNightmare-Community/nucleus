@@ -2047,6 +2047,7 @@ foreach ($th in 'nightmare', 'nucleus') {
         "\[$T\] LOBBYMM $th Escape for Steam's invite dialog"
         "\[$T\] OK LOBBYMM $th a real click on CLOSE LOBBY: party has=false"
         "\[$T\] OK LOBBYMM $th the game runs and the test entry opened its window"
+        "\[$T\] OK LOBBYMM $th the test entry's window closed before MANAGE MODS"
     )
     if ($Target -eq 'vm') {
         $themes += @(
@@ -2060,6 +2061,15 @@ $themes += @(
     "!\[$T\] LOBBYMM \w+ fallback: "
     "!\[$T\] LOBBYMM the test entry's window did not open"
 )
+# Story 30, review loop 1: in the VM, Mod Manager's two opens (one per theme) read every mod's settings and the running
+# game's version: no reply lost to the Blueprint default (a channel call inside the click hook while core's own
+# HandleButtonClicked pre-hook waits on core's hook thread; docs/blueprint-mods.md pitfall 18), and a version on both.
+if ($Target -eq 'vm') {
+    $themes += @(
+        "!\[ModManager\] WARN the settings of .* could not be read: call-failed bp-default"
+        "#2|\[ModManager\] OPEN rows=\d+ total=\d+ lang=\w+ game=V\d"
+    )
+}
 # Distribution story 14: the host gate. SkelPeer, installed with scope host, stays dormant at the title (one CONNECT
 # dormant line, no onReady) and gets CONNECT ok and onReady exactly once after the test dependent hosts Tower Island;
 # the order is checked below.

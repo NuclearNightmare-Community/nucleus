@@ -113,7 +113,7 @@ local function seed()
     local list = FindAllOf(C.HUD_SHORT) or {}
     local n = 0
     for _, w in ipairs(list) do
-        if C.valid(w) then n = n + 1; track(C.pathOf(w), w) end
+        if C.alive(w) then n = n + 1; track(C.pathOf(w), w) end -- story 30: alive (FindAllOf returns one being destroyed)
     end
     local dt = C.micros and (C.micros() - t0) or 0
     if C.log then C.log.info("hud seed FindAllOf(%s) call %d found %d HUD(s) in %d us; new HUDs come from their creation callback%s",

@@ -14,7 +14,9 @@
                <name>PadGlyphTest (the pad glyph code's console test build without Steam, core story 58:
                build/native-out/test/, never packaged; test.ps1 runs native/test/padglyph.tests.ps1 over it) and
                <name>WeakSerialTest (the weak pointers' decision logic, core story 63: build/native-out/test/, never
-               packaged; test.ps1 runs native/test/weakserial.tests.ps1 over it). Then
+               packaged; test.ps1 runs native/test/weakserial.tests.ps1 over it). main.dll's PDB is kept beside it as
+               build/native-out/main.pdb and, with that DLL, in build/symbols/<version>-<first 12 hex of main.dll's
+               SHA-256>/ (UI design system story 30: a dump of any kept build can be symbolised; never packaged). Then
                mods/cpp-spike/abi-check.ps1 must report no missing imports for both DLLs, the helper and the catalog test
                exe may import only Windows system DLLs (dumpbin /dependents), and Windows Defender scans main.dll and the
                helper (MpCmdRun -Scan -ScanType 3 -File
@@ -241,6 +243,15 @@ Step 'native' {
             if (-not (Test-Path $pdb)) { throw "CoreNative.pdb was not produced next to $($dll.FullName)" }
             Copy-Item $pdb (Join-Path $staged 'main.pdb') -Force
             Write-Host ("   main.pdb {0:N0} bytes (CoreNative's symbols: never packaged)" -f (Get-Item $pdb).Length)
+            # Story 30, review loop 1: each build's pair also kept under build/symbols/<version>-<first 12 hex of
+            # main.dll's SHA-256>/ (main.dll, main.pdb), so a released build's symbols survive later rebuilds. The hash
+            # names the exact DLL a dump loaded (docs/cpp-mods.md). Never packaged (build/package is separate).
+            $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $dest).Hash.ToLowerInvariant()
+            $symDir = Join-Path $out ("symbols\{0}-{1}" -f $version, $sha.Substring(0, 12))
+            New-Item -ItemType Directory -Force $symDir | Out-Null
+            Copy-Item $dest (Join-Path $symDir 'main.dll') -Force
+            Copy-Item $pdb (Join-Path $symDir 'main.pdb') -Force
+            Write-Host ("   symbols kept in build/symbols/{0}" -f (Split-Path $symDir -Leaf))
         }
     }
     # Core story 45: the relaunch helper (shipped as bin/<name>Restart.exe) and its test build (never packaged); Mod Manager

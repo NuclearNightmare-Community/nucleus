@@ -96,7 +96,7 @@ local function seed(host)
     C.stats.gameFindAllCalls = (C.stats.gameFindAllCalls or 0) + 1
     local n = 0
     for _, w in ipairs(FindAllOf(short) or {}) do
-        if C.valid(w) then n = n + 1; track(host, C.pathOf(w), w) end
+        if C.alive(w) then n = n + 1; track(host, C.pathOf(w), w) end -- story 30: alive (FindAllOf returns one being destroyed)
     end
     if C.log then C.log.debug("game %s seed FindAllOf(%s) found %d screen(s); new ones come from their creation callback%s",
         host, short, n, st.okNotify ~= false and "" or (" (NOT registered: " .. tostring(st.errNotify) .. ")")) end
