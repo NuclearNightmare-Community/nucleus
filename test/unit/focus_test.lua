@@ -6224,5 +6224,128 @@ do
     T.bad(function() return LS.create{ id = "b25f", place = { screen = W25, corner = "top-right" }, size = { 300, 200 }, freezeWhenCovered = "yes" } end, LC .. "create: freezeWhenCovered must be a boolean or nil, got 'yes'", "25 bad: freezeWhenCovered = 'yes'")
     SC.close(W25)
 end
+-- ---------------------------------------------------------------- UI design system story 24: only the top window takes input
+-- Every open window is Visible only when it is the global top (the largest Z in the shared registry) and HitTestInvisible
+-- otherwise, read from the real widget; repaired with one WARN naming the window and the path; across two states (a fake
+-- foreign Z); never raising.
+do
+    local VIS = require("nucleus.ui.common").VIS
+    local ZK = SC._OPEN_Z_KEY
+    -- the earlier blocks used up the 64 window ids: forget the closed windows' records
+    for id, wrec in pairs(C.windows) do if not wrec.open and not wrec.internal then C.windows[id] = nil end end
+    local function vis(id) local w = T.screenOf(id) return w and w.vis end
+    local function onlyTop(top, others, what)
+        ok(vis(top) == VIS.Visible, what .. ": " .. top .. " is Visible", vis(top))
+        for _, o in ipairs(others) do ok(vis(o) == VIS.HitTestInvisible, what .. ": " .. o .. " is HitTestInvisible", vis(o)) end
+    end
+    local function warns(text) return countLogs(text) end
+
+    -- open, open, open; close the top; close a middle one
+    local A = SC.open{ id = "TI1" }
+    onlyTop("TI1", {}, "one window")
+    local B = SC.open{ id = "TI2" }
+    onlyTop("TI2", { "TI1" }, "two windows")
+    local Cw = SC.open{ id = "TI3" }
+    onlyTop("TI3", { "TI1", "TI2" }, "three windows")
+    SC.close(Cw)
+    onlyTop("TI2", { "TI1" }, "the top closed")
+    local D = SC.open{ id = "TI4" }
+    SC.close(B) -- a middle window closes: closing a window closes those above it too ("parent")
+    onlyTop("TI1", {}, "a middle one closed (the ones above go with it)")
+    ok(not SC.isOpen(D), "a middle close takes the window above with it")
+    SC.close(A)
+
+    -- a lower window found Visible (drifted): repaired with exactly one WARN naming the window and the path
+    local L = SC.open{ id = "TIL" }
+    local U = SC.open{ id = "TIU" }
+    local lw = T.screenOf("TIL")
+    local n0 = warns("only the top window takes input")
+    lw.vis = VIS.Visible -- something else changed it
+    SC._enforceTop("test path")
+    ok(lw.vis == VIS.HitTestInvisible, "drift: the lower window is HitTestInvisible again")
+    ok(warns("only the top window takes input") == n0 + 1 and countLogs("window 'TIL'") >= 1 and countLogs("path: test path") >= 1, "drift: one WARN naming the window and the path")
+    local writes = 0
+    local sv = lw.SetVisibility
+    function lw:SetVisibility(v) writes = writes + 1 return sv(self, v) end
+    SC._enforceTop("test path")
+    SC._enforceTop("tick")
+    ok(writes == 0 and warns("only the top window takes input") == n0 + 1, "a second check: no write, no WARN")
+    lw.vis = VIS.Visible
+    SC._enforceTop("test path")
+    ok(lw.vis == VIS.HitTestInvisible and warns("only the top window takes input") == n0 + 1, "the same drift on the same path again: repaired, no second WARN")
+    lw.vis = VIS.Visible
+    SC._enforceTop("another path")
+    ok(lw.vis == VIS.HitTestInvisible and warns("only the top window takes input") == n0 + 2, "a drift on another path: one more WARN")
+    lw.SetVisibility = sv
+    -- the top found HitTestInvisible: repaired too
+    local uw = T.screenOf("TIU")
+    uw.vis = VIS.HitTestInvisible
+    SC._enforceTop("top path")
+    ok(uw.vis == VIS.Visible, "the top window found HitTestInvisible is Visible again")
+
+    -- retheme while two windows are open (SC._liveTheme through the player's setting): visibility unchanged
+    local th = require("nucleus.ui.common")
+    local prevPlayer = th.playerTheme
+    th.playerTheme = function() return "nightmare" end
+    SC._liveTheme()
+    th.playerTheme = prevPlayer
+    onlyTop("TIU", { "TIL" }, "after a live retheme")
+    -- a retheme while a third window (a popup) is above both, the player's setting changing back
+    local P3 = SC.open{ id = "TIP" }
+    th.playerTheme = function() return "nucleus" end
+    SC._liveTheme()
+    th.playerTheme = prevPlayer
+    onlyTop("TIP", { "TIL", "TIU" }, "a live retheme with a popup above")
+    SC.close(P3)
+    onlyTop("TIU", { "TIL" }, "the popup closed")
+    -- a re-fit and an element change in the lower window
+    local rl = T.screenOf("TIL")
+    rl.vis = VIS.Visible
+    X.create{ id = "ti.el", text = "x", place = { screen = L, corner = "top-left" } }
+    tick()
+    ok(rl.vis == VIS.HitTestInvisible, "an element added to the lower window: it stays off input (repaired by the change or the tick)")
+    X.remove(C.els["ti.el"].handle)
+    rl.vis = VIS.Visible
+    SC._refit(T and require("nucleus.ui.common").windows["TIL"], false)
+    ok(rl.vis == VIS.HitTestInvisible, "a re-fit of the lower window leaves it off input")
+
+    -- two states: another state's window above ours (the shared registry), then below
+    local other = T.screenOf("TIU").z + 50
+    local before = ModRef:GetSharedVariable(ZK) or ""
+    ModRef:SetSharedVariable(ZK, before .. "," .. other)
+    tick()
+    ok(vis("TIL") == VIS.HitTestInvisible and vis("TIU") == VIS.HitTestInvisible, "two states: another state's window on top: ours are both off input (a tick)")
+    SC.close(U) -- our top closes: the one below is still under the other state's window
+    ok(vis("TIL") == VIS.HitTestInvisible, "two states: a close of ours doesn't give input to the window under the other state's")
+    local base = SC._openZs()
+    for i, z in ipairs(base) do if z == other then table.remove(base, i) break end end
+    local baseStr = table.concat((function() local t = {} for i, z in ipairs(base) do t[i] = tostring(z) end return t end)(), ",")
+    ModRef:SetSharedVariable(ZK, baseStr)
+    tick()
+    ok(vis("TIL") == VIS.Visible, "two states: the other window gone: ours is the top again (a tick)")
+    -- a window of ours between two foreign ones is off input as well
+    local zl = T.screenOf("TIL").z
+    ModRef:SetSharedVariable(ZK, (ModRef:GetSharedVariable(ZK) or "") .. "," .. (zl + 1))
+    tick()
+    ok(vis("TIL") == VIS.HitTestInvisible, "two states: a window of another state above ours (z + 1)")
+    ModRef:SetSharedVariable(ZK, baseStr)
+
+    -- never raises: a widget whose GetVisibility / SetVisibility throw; a window that is closed; a dead widget
+    local tw = T.screenOf("TIL")
+    local gv, sv2 = tw.GetVisibility, tw.SetVisibility
+    tw.GetVisibility = function() error("boom") end
+    tw.SetVisibility = function() error("boom") end
+    ok(pcall(SC._enforceTop, "boom"), "a throwing widget: the check doesn't raise")
+    tw.GetVisibility, tw.SetVisibility = gv, sv2
+    tick()
+    ok(vis("TIL") == VIS.Visible, "the widget answering again: it is right again")
+    ok(pcall(SC._enforceTop, nil), "a nil reason doesn't raise")
+    SC.close(L)
+    ok(pcall(SC._enforceTop, "nothing open") and not SC.isOpen(L), "no window open: nothing to do")
+    -- loseAll
+    local M1, M2 = SC.open{ id = "TIM1" }, SC.open{ id = "TIM2" }
+    SC._loseAll("test")
+    ok(not SC.isOpen(M1) and not SC.isOpen(M2) and pcall(SC._enforceTop, "after lost"), "loseAll: both closed, the check is a no-op")
+end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
