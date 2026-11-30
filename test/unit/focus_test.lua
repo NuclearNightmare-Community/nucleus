@@ -5951,6 +5951,49 @@ do
     SC.close(W23)
 end
 
+-- ---------------------------------------------------------------- UI design system story 29: a mouse-only checkbox is never chipped
+-- With the chip on and in the keys input mode, a clicked focusable = false checkbox never gets the focus chip (chipOn
+-- stays nil through the click, the ticks after it and key presses), while a focusable one in the same list does.
+do
+    local savedNoChip = FO._noChip
+    FO._noChip = false
+    FO._input("keys")
+    local W29 = SC.open{ id = "CKR", theme = "nucleus" } -- the chip is drawn in nucleus (alpha 0 in nightmare)
+    local wk29 = T.screenOf("CKR")
+    local L29 = LS.create{ id = "k29l", place = { screen = W29, corner = "top-left" }, size = { 600, 400 } }
+    local r29a = RS.create{ id = "k29ra", place = { list = L29 } }
+    local n29 = 0
+    local h29 = CK.create{ id = "k29m", place = { row = r29a }, onChange = function() n29 = n29 + 1 end, focusable = false }
+    local r29b = RS.create{ id = "k29rb", place = { list = L29 } }
+    CK.create{ id = "k29f", place = { row = r29b }, onChange = function() end }
+    tick()
+    ok(C.els["k29m"].chipOn == nil, "story 29: a mouse-only checkbox isn't chipped on open")
+    F.focus = T.tagged("k29m").Btn -- Slate gives the clicked button the keyboard focus
+    T.fire(T.CLICK, T.tagged("k29m"))
+    ok(n29 == 1 and CK.get(h29) == true, "story 29: the mouse-only checkbox toggles on a click")
+    ok(C.els["k29m"].chipOn == nil, "story 29: the click doesn't chip it")
+    tick(); tick()
+    ok(C.els["k29m"].chipOn == nil, "story 29: nor do the ticks after it")
+    FO._input("keys")
+    T.key(wk29, D.down, INV_ACT); tick()
+    T.key(wk29, D.up, INV_ACT); tick()
+    ok(C.els["k29m"].chipOn == nil, "story 29: nor key presses (keys skip it)")
+    T.fire(T.CLICK, T.tagged("k29m")); tick()
+    ok(n29 == 2 and CK.get(h29) == false and C.els["k29m"].chipOn == nil, "story 29: unticked by a second click, still not chipped")
+    FO._input("keys"); tick()
+    -- the window id is shared with earlier blocks (the mod's 64 are used up), so walk to the focusable box by keys
+    for _ = 1, 12 do
+        if SC.stats().focus == "k29f" then break end
+        T.key(wk29, D.down, INV_ACT); tick()
+        ok(C.els["k29m"].chipOn == nil, "story 29: walking the window by keys never chips the mouse-only checkbox")
+    end
+    ok(SC.stats().focus == "k29f" and C.els["k29f"].chipOn ~= nil and C.els["k29m"].chipOn == nil,
+        "story 29: in keys mode the focusable checkbox in the same list holds focus and is chipped (the chip is on)",
+        tostring(SC.stats().focus) .. "|" .. tostring(FO._mode()) .. "|" .. tostring(C.els["k29f"].chipOn))
+    SC.close(W29)
+    FO._noChip = savedNoChip
+end
+
 -- ---------------------------------------------------------------- UI design system story 25: bound actions, list freeze
 do
     local W25 = SC.open{ id = "R36" }
