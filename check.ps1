@@ -1030,7 +1030,7 @@ $menuChecks += @(
     "\[$T\] OK NODISMISS open "
     "\[$T\] OK PCSTATS "
     # The Spec Change Log entry of 2026-11-23: a keyed tab bar on createServer through core's native input preprocessor.
-    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true Y true FaceTop true X true FaceLeft true Escape true FaceRight true\)"
+    "#1|\[$N\] native: tab keys: armed on the CommonInput preprocessor \(key names Q true LB true E true RB true FaceTop true FaceLeft true Escape true FaceRight true Delete true F true F2 true F1 true\)"
     "\[$T\] OK GAMEARM armed=true "
     "\[$T\] OK GAMETABKEY 3 1 3 "
     "\[$T\] OK GAMETABTYPE nochange \(Q while the text box types: no switch; dropped because a text box is typing"
