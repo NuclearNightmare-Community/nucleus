@@ -220,7 +220,7 @@ function M._checkTick(gen, pkg, deadline)
     end
     if v.kind == "mismatch" then
         pcall(ENV.log.warn, "JOIN map mod '%s': the host has version %s, this machine %s; leaving to the main menu", v.name, v.hostVersion, v.ownVersion)
-        if queue("mismatch", v, 120) then
+        if queue("mismatch", v, M.FAIL_KEEP_S) then
             local ok, err = pcall(ENV.leave)
             if not ok then pcall(ENV.log.error, "JOIN leaving to the main menu failed: %s", firstLine(err)) end
         end
@@ -332,7 +332,7 @@ function M.stop()
     cancel(S.check) cancel(S.show)
     S.check, S.show, S.pending = nil, nil, nil
     if S.hostId then pcall(ENV.removeHost, S.hostId) S.hostId = nil end
-    S.started = false
+    S.started, S.lastMenu, S.menuTicks, S.showErr = false, nil, nil, nil
 end
 
 return M

@@ -8,7 +8,7 @@
 --                           45 s after it is in the fixture's level.
 --   mapjoin-client          (B, same version) logs every world, hostMods() (source host, the fixture 1.0.0) and the game's
 --                           failure events; ends after 25 s in the level (it must stay).
---   mapjoin-client-old      (B, the fixture's mod.json at another version) as above; ends 20 s after it is back on the
+--   mapjoin-client-old      (B, the fixture's mod.json at another version) as above; ends 40 s after it is back on the
 --                           title menu (core must take it there).
 --   mapjoin-client-missing  (B without the fixture) as above; the level never loads; ends 40 s after the first failure
 --                           event it sees, or 150 s after the first world.
@@ -160,7 +160,7 @@ return function(X)
                 say("MAPJOIN no failure event within 150 s")
                 finish("no-event")
             end
-            if R.inMap then finish("in-level") end
+            if R.inMap then rcheck(false, "MAPJOIN the missing-map client reached the level") finish("in-level") end
         end
     end
 

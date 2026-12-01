@@ -37,7 +37,7 @@ local lookStarted = false
 -- Map mods v1 story 2 (CAP-2): installed map mods in Create World's MAP choice (lua/pkg/map/mods.lua scans, choice.lua lists and
 -- travels). Scanned once, from the first LoadMap post-hook (game thread); started only when a map mod is installed and on.
 local mapChoiceStarted, mapChoice = false, nil
--- Map mods v1 story 3 (CAP-3): the join check (lua/pkg/map/join.lua); nil until a map mod is installed and on.
+-- Map mods v1 story 3 (CAP-3): the join check (lua/pkg/map/join.lua); nil until the module is started (it runs with no map mod installed too).
 local mapJoin, mapJoinProbed = nil, false
 
 local CLASS_PKG = "/Game/Mods/" .. NAME .. "/ModActor"
