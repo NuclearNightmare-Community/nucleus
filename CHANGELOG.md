@@ -4,6 +4,15 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-11-30
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 2 (CAP-2).
+
+### Added
+
+- Installed map mods in Create World's MAP choice (feature `map.mods`; `lua/pkg/map/mods.lua`, `lua/pkg/map/choice.lua`). A mod whose `mod.json` has a `map` block (`level` under its own `/Game/Mods/<Folder>/`, `name`, optional `credits`), is turned on and has its `<Folder>_P.pak` enabled is added to the MAP choice after the game's four maps; creating the session with it selected opens its level with `listen` (solo included) after the game's own travel, and the map service sets it up as for any level. The block is validated (types, sizes, charsets, a level outside the mod's folder, a stock or repeated name each skip that mod with one `MAPMODS skipped` line); with no map mod installed nothing is registered and nothing changes. The option is matched only against the local list (nothing from another player is used). No public API.
+- Tests: `map_mods_test` (every row of the story's I/O matrix), the `mm-*` bad-input cases, the `mapmod` scenario (a fixture map mod from the map kit's `DemoMap_P.pak`; VM) and `deploy.ps1 -Scenario mapmod`.
+
 ## [0.52.4] - 2026-12-01
 
 ### Fixed

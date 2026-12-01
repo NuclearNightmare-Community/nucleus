@@ -34,6 +34,9 @@ local okIn, INPUT = pcall(require, LOWER .. ".input.service")
 -- the LoadMap post-hook (game thread).
 local okLook, LOOK = pcall(require, LOWER .. ".ui.game.look")
 local lookStarted = false
+-- Map mods v1 story 2 (CAP-2): installed map mods in Create World's MAP choice (lua/pkg/map/mods.lua scans, choice.lua lists and
+-- travels). Scanned once, from the first LoadMap post-hook (game thread); started only when a map mod is installed and on.
+local mapChoiceStarted, mapChoice = false, nil
 
 local CLASS_PKG = "/Game/Mods/" .. NAME .. "/ModActor"
 local CLASS = CLASS_PKG .. ".ModActor_C"
@@ -429,6 +432,23 @@ local function start()
                 if not okG then log.error("game screen look could not start: %s", tostring(errG):match("^[^\n]*")) end
             end
         end
+        if not mapChoiceStarted then
+            mapChoiceStarted = true
+            local okC, errC = pcall(function()
+                local MODS = require(LOWER .. ".map.mods")
+                local fs, paths = MODS.gameFs(scriptDir:match("^(.*)[/\\][^/\\]+[/\\][Ss]cripts$"))
+                if not fs then log.warn("MAPMODS the installed map mods could not be looked up: %s", tostring(paths)) return end
+                local r = MODS.scan(fs, paths)
+                for _, sk in ipairs(r.skipped) do
+                    if not sk.quiet then log.warn("MAPMODS skipped %s: %s", sk.folder, tostring(sk.why)) end
+                end
+                if #r.maps == 0 then return end
+                local CH = require(LOWER .. ".map.choice")
+                local refm = require(LOWER .. ".ref")
+                if CH.start({ log = log, maps = r.maps, ref = refm.ref, deref = refm.deref, free = refm.free }) then mapChoice = CH end
+            end)
+            if not okC then log.error("MAPMODS map choice could not start: %s", tostring(errC):match("^[^\n]*")) end
+        end
         local okL, errL = pcall(ExecuteInGameThreadWithDelay, 3000, function()
             local ok, err = pcall(ensureClass)
             if not ok then log.error("class check failed: %s", tostring(err)) end
@@ -444,6 +464,7 @@ local function start()
         if netReady then pcall(NET.stop); pcall(NET.unload) end
         if playersReady then pcall(PLAYERS.stop); pcall(PLAYERS.unload) end
         if inputReady then pcall(INPUT.unload) end
+        if mapChoice then pcall(mapChoice.stop) end
         -- UI design system story 6: core's state is the game screens' single applier: the open screen's look back, its loop stopped
         if okLook and lookStarted then
             local okS, errS = pcall(LOOK.stopCore)
