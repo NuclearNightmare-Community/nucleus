@@ -52,7 +52,7 @@ $script:NucleusName = (Get-Content (Join-Path $NucleusRepo 'mod.json') -Raw | Co
 $script:NucleusPairPackage = Join-Path $NucleusRepo 'build\package'
 
 # Where Get-NucleusNetStage stages a role (no checks, no side effects).
-function Get-NucleusNetStagePath([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host')] [string] $Role) {
+function Get-NucleusNetStagePath([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')] [string] $Role) {
     Join-Path (Join-Path ([IO.Path]::GetTempPath()) "nn-nucleus-stage-$Role") "${NucleusName}SkelTest"
 }
 
@@ -68,7 +68,7 @@ function Get-NucleusNetRemovePaths {
 
 # The test dependent staged with its role: a copy of test/SkelTest named <Core>SkelTest (it takes core's name from its
 # folder) with scenario.txt, exactly what deploy.ps1 -Test -Scenario <role> installs. Returns the folder.
-function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host')] [string] $Role) {
+function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')] [string] $Role) {
     if (-not (Test-Path (Join-Path $NucleusPairPackage "Mods\$NucleusName\mod.json"))) { throw "No $NucleusName package at $NucleusPairPackage; build it with build.ps1 (not while a game runs)." }
     if (-not (Test-Path (Join-Path $NucleusPairPackage "LogicMods\$NucleusName.pak"))) { throw "No $NucleusName.pak in $NucleusPairPackage\LogicMods; rebuild." }
     $dest = Get-NucleusNetStagePath -Role $Role
@@ -265,5 +265,124 @@ $script:NucleusPairScenarios['presence-vanilla'] = @{
     }
 }
 
+
+# Map mods v1 story 3 (core 0.55.0): the join check for map-mod lobbies. The fixture map mod DemoMap (test/SkelTest/fixture
+# at the version asked for, with a placeholder Scripts\main.lua so pair.ps1 takes the folder as a mod; the map kit's
+# DemoMap_P.pak, never copied into the repo) goes onto the host (1.0.0) and, per scenario, onto B. The host's test
+# dependent rewrites the map of the game's own OpenHostedMap travel to the fixture's level (there is no Create World
+# screen in a pair run); B joins by lobby id.
+function Get-NucleusMapPak {
+    $kits = @()
+    if ($env:NN_MAP_KIT) { $kits += $env:NN_MAP_KIT }
+    $cfg = Join-Path $Workspace 'map-kit.json'
+    if (Test-Path -LiteralPath $cfg) { try { $k = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).kit; if ($k) { $kits += [string]$k } } catch { } }
+    $kits += 'C:\nn-maps\kit'
+    $pak = $kits | ForEach-Object { Join-Path $_ 'build\paks\DemoMap_P.pak' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $pak) { throw 'the mapjoin scenarios need the map kit''s build\paks\DemoMap_P.pak (set NN_MAP_KIT, or map-kit.json, or C:\nn-maps\kit)' }
+    $pak
+}
+function Get-NucleusMapStage([Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version) {
+    $dest = Join-Path (Join-Path ([IO.Path]::GetTempPath()) "nn-nucleus-stage-map-$Version") 'DemoMap'
+    Remove-Item (Split-Path $dest) -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Join-Path $dest 'Scripts') | Out-Null
+    $json = Get-Content (Join-Path $NucleusRepo 'test\SkelTest\fixture\DemoMap.mod.json') -Raw
+    $new = $json -replace '"version"\s*:\s*"[^"]*"', "`"version`": `"$Version`""
+    if ($new -eq $json -and $Version -ne '0.0.1') { throw 'the fixture mod.json has no version to set' }
+    Set-Content (Join-Path $dest 'mod.json') $new -NoNewline
+    Set-Content (Join-Path $dest 'Scripts\main.lua') '-- placeholder: a map mod has no Lua; this file only lets pair.ps1 treat the folder as a mod' -NoNewline
+    $dest
+}
+function Get-NucleusMapRemovePaths {
+    $r = Join-Path ([IO.Path]::GetTempPath()) 'nn-nucleus-remove-map'
+    New-Item -ItemType Directory -Force (Join-Path $r 'DemoMap') | Out-Null
+    $pak = Join-Path $r 'DemoMap_P.pak'
+    if (-not (Test-Path $pak)) { Set-Content $pak '' -NoNewline }
+    @((Join-Path $r 'DemoMap'), $pak)
+}
+function Get-NucleusMapJoinPlayers {
+    # the matching client must stay: every sample at 2 players
+    $s = @($result.PlayersDuringPlay)
+    [ordered]@{ Verdict = $(if ($result.Joined -and $s.Count -gt 0 -and -not ($s | Where-Object { $_ -lt 2 })) { 'PASS' } else { 'FAIL' }); Samples = ($s -join ',') }
+}
+# B returns to NewMainMenu with the game's "press any key" screen up (a client that joined by lobby id never passed it), and
+# core's message needs the title menu behind it: a background job watches B's log and presses Enter once, when the
+# menu world has loaded a second time. Only the scenarios whose B ends on the menu use it.
+function Start-NucleusMenuKeyJob([switch] $ClickNotice) {
+    $ws = $Workspace
+    $label = "$Label-keyjob"
+    $script:NucleusKeyJob = Start-Job -ArgumentList $ws, $label, [bool]$ClickNotice -ScriptBlock {
+        param($ws, $label, $click)
+        $deadline = (Get-Date).AddMinutes(8)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep 4
+            try { & (Join-Path $ws 'tools\vm\vm-log.ps1') -Label $label *> $null } catch { continue }
+            $path = Get-ChildItem -Path (Join-Path $env:NN_MAIN_CHECKOUT 'dumps') -Recurse -Filter "$label.UE4SS.log" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $path) { continue }
+            $n = @(Select-String -Path $path.FullName -Pattern 'MAPJOIN world \d+ /Game/Maps/NewMainMenu').Count
+            if ($n -ge 2) { Start-Sleep 6; & (Join-Path $ws 'tools\vm\vm-key.ps1') -Key ENTER; if ($click) { Start-Sleep 12; & (Join-Path $ws 'tools\vm\vm-click.ps1') -X 1152 -Y 585; 1..3 | ForEach-Object { Start-Sleep 8; & (Join-Path $ws 'tools\vm\vm-key.ps1') -Key ENTER } }; return "enter sent" }
+        }
+        'no second menu load seen'
+    }
+}
+function Stop-NucleusMenuKeyJob {
+    if ($script:NucleusKeyJob) { Stop-Job $script:NucleusKeyJob -ErrorAction SilentlyContinue; Remove-Job $script:NucleusKeyJob -Force -ErrorAction SilentlyContinue; $script:NucleusKeyJob = $null }
+}
+function New-NucleusMapJoinScenario([string] $Summary, [string] $ClientRole, [string] $ClientMapVersion) {
+    # $ClientMapVersion: the version of B's fixture map mod, or '' for B without the map. The scriptblocks are made from
+    # text (not closures): pair.ps1 runs them in its own scope, where $result, $outDir and $Label live.
+    $block = { param([string] $Text) [scriptblock]::Create($Text) }
+    $sc = @{
+        Summary = $Summary
+        Prereq = $NucleusNetPrereq
+        HostModPaths = (& $block '@($NucleusPairPackage, (Get-NucleusNetStage -Role ''mapjoin-host''), (Get-NucleusMapStage -Version ''1.0.0''), (Get-NucleusMapPak))')
+        VMSetup = (& $block @"
+`$client = Get-NucleusNetStage -Role '$ClientRole'
+Restore-VMBaseline
+Invoke-VMDeploy -UE4SS On
+& (Join-Path `$Workspace 'tools/vm/vm-deploy.ps1') -Path `$NucleusPairPackage -First
+Invoke-VMDeploy -Path `$client
+if ('$ClientMapVersion') {
+    Invoke-VMDeploy -Path (Get-NucleusMapStage -Version '$ClientMapVersion')
+    Invoke-VMDeploy -Path (Get-NucleusMapPak)
+}
+"@)
+        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -eq 'mapjoin-client-missing') { ' -ClickNotice' } else { '' }) }))
+        VMRestore = (& $block @'
+Stop-NucleusMenuKeyJob
+Invoke-VMDeploy -Remove -Path (Get-NucleusNetRemovePaths)
+Invoke-VMDeploy -Remove -Path (Get-NucleusMapRemovePaths)
+Restore-VMBaseline
+'@)
+        AfterJoin = (& $block @'
+$T = [regex]::Escape("${NucleusName}SkelTest")
+Save-ShotAt -Seconds 12 -Name 'mapjoin-12s' -Expect 'B in the map level (same version), or on the main menu with the join message (other version)'
+Wait-HostLine "\[$T\] END result=" 120 | Out-Null
+Save-ShotAt -Seconds 25 -Name 'mapjoin-after' -Expect 'B on the main menu with core''s confirm naming the map and both versions (other version); in the level (same version)'
+'@)
+        PlaySec = 40; LobbyMinutes = 2
+        Check = (& $block @"
+`$hostLog = Join-Path `$outDir "`$Label.host.UE4SS.log"
+`$r = [ordered]@{
+    Host = (Get-NucleusNetCheck `$hostLog 'mapjoin-host')
+    Client = (Get-NucleusNetCheck `$vmLogPath '$ClientRole' -Target vm)
+    Session = `$result.Outcome
+    Joined = `$result.Joined
+}
+`$ok = `$r.Host.Verdict -eq 'PASS' -and `$r.Client.Verdict -eq 'PASS'
+if ('$ClientRole' -eq 'mapjoin-client') { `$r.Players = (Get-NucleusMapJoinPlayers); `$ok = `$ok -and `$r.Players.Verdict -eq 'PASS' }
+`$r.Verdict = if (`$ok) { 'PASS' } else { 'FAIL' }
+`$r
+"@)
+    }
+    # B leaves or never arrives on purpose in the other two scenarios
+    if ($ClientRole -ne 'mapjoin-client') { $sc.LeaveAllowed = { $true } }
+    $sc
+}
+$script:NucleusPairScenarios['mapjoin'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client' -ClientMapVersion '1.0.0' `
+    -Summary "Map mods v1 story 3: A (host) = $NucleusName + SkelTest mapjoin-host on the fixture map mod DemoMap 1.0.0; B (VM) has DemoMap 1.0.0: it joins, spawns in the level, stays, no message."
+$script:NucleusPairScenarios['mapjoin-old'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client-old' -ClientMapVersion '0.9.0' `
+    -Summary "Map mods v1 story 3: as mapjoin, but B's DemoMap mod.json says 0.9.0: B is taken to the main menu with a message naming the map, 1.0.0 and 0.9.0."
+$script:NucleusPairScenarios['mapjoin-missing'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client-missing' -ClientMapVersion '' `
+    -Summary "Map mods v1 story 3: as mapjoin, but B has no DemoMap: the join fails, B ends on the main menu with a message (the game's failure events are logged: the README's measurement)."
 # Into pair.ps1's table (it checks that no built-in scenario is replaced); a test may dot-source this file without it.
 if ($script:PairScenarios -is [hashtable]) { foreach ($k in $NucleusPairScenarios.Keys) { $script:PairScenarios[$k] = $NucleusPairScenarios[$k] } }

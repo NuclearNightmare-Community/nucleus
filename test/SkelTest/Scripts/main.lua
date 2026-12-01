@@ -6435,6 +6435,7 @@ SETS.PG = dofile(scriptDir .. "\\padglyph.lua")({ case = case, E = E, step = ste
 SETS.MS = dofile(scriptDir .. "\\menustyle.lua")({ case = case, E = E, step = step, CORE = CORE })
 -- Map mods v1 story 2: installed map mods in Create World's MAP choice (mapmod.lua): the mm-* bad-input cases and the
 -- mapmod scenario (gamescreen.lua's helpers).
+SETS.MJ = dofile(scriptDir .. "\\mapjoin.lua")({ say = say, CORE = CORE, core = function() return core end })
 SETS.MM = dofile(scriptDir .. "\\mapmod.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName }, SETS.GAME)
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
@@ -6681,6 +6682,7 @@ client.connect{
         -- Core story 22: the pair-run roles run on their own loop (no steps, no travel: PairDriver drives the session).
         if SCENARIO == "net-host" or SCENARIO == "net-client" then SETS.NET.run(SCENARIO) return end
         if SCENARIO:match("^presence%-") then SETS.PRES.run(SCENARIO) return end -- core story 23
+        if SCENARIO:match("^mapjoin%-") then SETS.MJ.run(SCENARIO) return end -- map mods v1 story 3
         if SCENARIO == "bad-input" then buildBadInput()
         elseif SCENARIO == "menu" then
             buildMenu() -- story 21 (Mod Manager story 2): the menu entry, the menu host and the window stack

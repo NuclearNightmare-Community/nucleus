@@ -1,7 +1,7 @@
 -- <Core>SkelTest's part for map mods v1 story 2 (installed map mods in Create World's MAP choice and the host and solo
 -- travel; core's lua/pkg/map/mods.lua and choice.lua), loaded by main.lua with dofile (main.lua is at Lua's 200-locals
 -- limit). Takes main.lua's helpers and gamescreen.lua's (GS.util) and returns:
---   cases(phase)   the mm-* bad-input cases (bad-input, menu1 and match1): hostile map blocks, a file system that lies,
+--   cases(phase)   the mm-* and mj-* bad-input cases (bad-input, menu1 and match1): hostile map blocks, a file system that lies,
 --                  names that aren't ours and the real game adapter, all through core's pure modules (they never raise)
 --   build()        the mapmod scenario, written for the VM at 1280x720 (run.ps1 -Scenario mapmod -Target vm; the
 --                  fixture map mod is installed by deploy.ps1 -Scenario mapmod: Mods/DemoMap/mod.json with a map block
@@ -103,6 +103,43 @@ return function(X, GS)
             case(P .. "start-nomaps", "choice.start({ maps = {} }) [nothing registered]", f(function() return choice().start({ maps = {} }) end),
                 E.ret("false", function(r) return r[1] == false end))
             case(P .. "start-nonsense", "choice.start(5)", f(function() return choice().start(5) end), E.ret("false", function(r) return r[1] == false end))
+            -- map mods v1 story 3: the join check's pure entry points (map.join) never raise and never act on junk
+            local join = function() return require(LOWER .. ".map.join") end
+            local jm = { { folder = "DemoMap", level = MAP_LEVEL, name = MAP_NAME, version = "1.0.0", id = "nuclearnightmare-community.demomap" } }
+            local hl = { { id = "nuclearnightmare-community.demomap", version = "1.0.0", scope = "both" } }
+            local function kindIs(k) return E.ret("kind " .. k, function(r) return type(r[1]) == "table" and r[1].kind == k end) end
+            case(P .. "join-pkg-ok", "map.join.worldPackage(<the level's world>)", f(function() return join().worldPackage("World " .. MAP_LEVEL .. ".L_DemoMap") end),
+                E.ret("the package", function(r) return r[1] == MAP_LEVEL end))
+            case(P .. "join-pkg-nil", "map.join.worldPackage(nil)", f(function() return join().worldPackage(nil) end), isNil())
+            case(P .. "join-pkg-num", "map.join.worldPackage(5)", f(function() return join().worldPackage(5) end), isNil())
+            case(P .. "join-pkg-long", "map.join.worldPackage(<5000 bytes>)", f(function() return join().worldPackage(string.rep("x", 5000)) end), isNil())
+            case(P .. "join-entry-ok", "map.join.hostEntry(maps, level)", f(function() return join().hostEntry(jm, MAP_LEVEL) end),
+                E.ret("the payload", function(r) return r[1] == "nuclearnightmare-community.demomap=1.0.0;both" end))
+            case(P .. "join-entry-stock", "map.join.hostEntry(maps, <a stock level>)", f(function() return join().hostEntry(jm, "/Game/Maps/SmallMap") end), nilAndWhy())
+            case(P .. "join-entry-nil", "map.join.hostEntry(nil, nil)", f(function() return join().hostEntry(nil, nil) end), nilAndWhy())
+            case(P .. "join-entry-junk", "map.join.hostEntry({ 5 }, {})", f(function() return join().hostEntry({ 5 }, {}) end), nilAndWhy())
+            case(P .. "join-judge-ok", "map.join.judge(maps, level, <same version>, 'host')", f(function() return join().judge(jm, MAP_LEVEL, hl, "host") end), kindIs("ok"))
+            case(P .. "join-judge-old", "map.join.judge(<local 0.9.0>, level, <host 1.0.0>, 'host')", f(function()
+                local old = { { folder = "DemoMap", level = MAP_LEVEL, name = MAP_NAME, version = "0.9.0", id = "nuclearnightmare-community.demomap" } }
+                return join().judge(old, MAP_LEVEL, hl, "host")
+            end), kindIs("mismatch"))
+            case(P .. "join-judge-absent", "map.join.judge(maps, level, {}, 'host')", f(function() return join().judge(jm, MAP_LEVEL, {}, "host") end), kindIs("absent"))
+            case(P .. "join-judge-stock", "map.join.judge(maps, <stock level>, hl, 'host')", f(function() return join().judge(jm, "/Game/Maps/SmallMap", hl, "host") end), kindIs("none"))
+            case(P .. "join-judge-junk", "map.join.judge(5, {}, 'x', 7)", f(function() return join().judge(5, {}, "x", 7) end), kindIs("none"))
+            case(P .. "join-judge-junklist", "map.join.judge(maps, level, { 5, 'x', {} }, 'host')", f(function() return join().judge(jm, MAP_LEVEL, { 5, "x", {} }, "host") end), kindIs("absent"))
+            case(P .. "join-text-ok", "map.join.text('mismatch', <valid>)", f(function()
+                return join().text("mismatch", { name = MAP_NAME, hostVersion = "1.0.0", ownVersion = "0.9.0" })
+            end), E.ret("a title and a text", function(r) return type(r[1]) == "string" and type(r[2]) == "string" and r[2]:find("1.0.0", 1, true) ~= nil end))
+            case(P .. "join-text-badver", "map.join.text('mismatch', <version with markup>)", f(function()
+                return join().text("mismatch", { name = MAP_NAME, hostVersion = "1.0.0<b>", ownVersion = "0.9.0" })
+            end), isNil())
+            case(P .. "join-text-badfolder", "map.join.text('missing', { folder = '../x' })", f(function() return join().text("missing", { folder = "../x" }) end),
+                E.ret("a text that doesn't carry the folder", function(r) return type(r[2]) == "string" and not r[2]:find("../x", 1, true) end))
+            case(P .. "join-text-junk", "map.join.text(5, 5)", f(function() return join().text(5, 5) end), isNil())
+            case(P .. "join-note-unstarted", "map.join.note({}) [not started]", f(function() return join().note({}) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "join-load-unstarted", "map.join.onLoadMap(5) [not started]", f(function() return join().onLoadMap(5) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "join-start-nonsense", "map.join.start(5)", f(function() return join().start(5) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "join-start-nomaps", "map.join.start({ maps = {} })", f(function() return join().start({ maps = {} }) end), E.ret("false", function(r) return r[1] == false end))
         end)
     end
 
