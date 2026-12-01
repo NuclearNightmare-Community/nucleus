@@ -140,6 +140,29 @@ return function(X, GS)
             case(P .. "join-load-unstarted", "map.join.onLoadMap(5) [not started]", f(function() return join().onLoadMap(5) end), E.ret("a boolean, no raise (core may already have started it)", function(r) return type(r[1]) == "boolean" end))
             case(P .. "join-start-nonsense", "map.join.start(5)", f(function() return join().start(5) end), E.ret("false", function(r) return r[1] == false end))
             case(P .. "join-start-nomaps", "map.join.start({ maps = {} })", f(function() return join().start({ maps = {} }) end), E.ret("a boolean, no raise (core may already have started it)", function(r) return type(r[1]) == "boolean" end))
+            -- map mods v1 story 6: the arrival screens' map name (map.title): the pure entry points never raise and never match junk
+            local title = function() return require(LOWER .. ".map.title") end
+            case(P .. "mt-shown-ok", "map.title.shownName(maps, <the level's file name>)", f(function() return title().shownName(jm, "L_DemoMap") end),
+                E.ret("the map's name", function(r) return r[1] == MAP_NAME end))
+            case(P .. "mt-shown-stock", "map.title.shownName(maps, 'SmallMap')", f(function() return title().shownName(jm, "SmallMap") end), nilAndWhy())
+            case(P .. "mt-shown-unknown", "map.title.shownName(maps, 'LowIslandMap')", f(function() return title().shownName(jm, "LowIslandMap") end), nilAndWhy())
+            case(P .. "mt-shown-hostile", "map.title.shownName(maps, '../../x;rm -rf')", f(function() return title().shownName(jm, "../../x;rm -rf") end), nilAndWhy())
+            case(P .. "mt-shown-long", "map.title.shownName(maps, <5000 bytes>)", f(function() return title().shownName(jm, string.rep("x", 5000)) end), nilAndWhy())
+            case(P .. "mt-shown-nil", "map.title.shownName(maps, nil)", f(function() return title().shownName(jm, nil) end), nilAndWhy())
+            case(P .. "mt-shown-num", "map.title.shownName(maps, 5)", f(function() return title().shownName(jm, 5) end), nilAndWhy())
+            case(P .. "mt-shown-nomaps", "map.title.shownName(nil, level)", f(function() return title().shownName(nil, "L_DemoMap") end), nilAndWhy())
+            case(P .. "mt-shown-junkmaps", "map.title.shownName({ 5, {} }, level)", f(function() return title().shownName({ 5, {} }, "L_DemoMap") end), nilAndWhy())
+            case(P .. "mt-text-ok", "map.title.touchdownText('Touchdown on Low Island', name)", f(function() return title().touchdownText("Touchdown on Low Island", MAP_NAME) end),
+                E.ret("the text with the map's name", function(r) return r[1] == "Touchdown on " .. MAP_NAME end))
+            case(P .. "mt-text-nostock", "map.title.touchdownText('Touchdown', name)", f(function() return title().touchdownText("Touchdown", MAP_NAME) end), nilAndWhy())
+            case(P .. "mt-text-badname", "map.title.touchdownText(text, 'a<b')", f(function() return title().touchdownText("Low Island", "a<b") end), nilAndWhy())
+            case(P .. "mt-text-junk", "map.title.touchdownText(5, 5)", f(function() return title().touchdownText(5, 5) end), nilAndWhy())
+            case(P .. "mt-text-long", "map.title.touchdownText(<5000 bytes>, name)", f(function() return title().touchdownText(string.rep("x", 5000), MAP_NAME) end), nilAndWhy())
+            case(P .. "mt-hook-junk", "map.title.onCountdown(5) / onFade(nil) [no raise]", f(function() return title().onCountdown(5), title().onFade(nil) end),
+                E.ret("false", function(r) return r[1] == false end))
+            case(P .. "mt-start-nonsense", "map.title.start(5)", f(function() return title().start(5) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "mt-start-nomaps", "map.title.start({ maps = {} })", f(function() return title().start({ maps = {} }) end),
+                E.ret("a boolean, no raise (false: nothing is hooked with no map mod; true when a map mod started it)", function(r) return type(r[1]) == "boolean" end))
         end)
     end
 

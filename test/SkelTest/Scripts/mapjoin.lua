@@ -25,6 +25,16 @@ return function(X)
     local OPEN_HOSTED = "/Script/NuclearNightmare.NNPartyTravelLibrary:OpenHostedMap"
     local GI = "/Game/FirstPerson/Blueprints/BP_GameInstance.BP_GameInstance_C:"
     local R = { checks = 0, failures = 0 }
+    -- Map mods v1 story 6 (the maptitle pair scenario): Scripts/stay.txt, when staged, is how long the host stays in the level (the
+    -- matching client 10 s less), so the lobby countdown ends and the touchdown line is typed; otherwise 45 s and 25 s.
+    local STAY_HOST, STAY_CLIENT = 45, 25
+    do
+        local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]")
+        local f = dir and io.open(dir .. "\\stay.txt", "r")
+        local n = f and tonumber(f:read("*l") or "")
+        if f then f:close() end
+        if n and n >= 45 and n <= 600 then STAY_HOST, STAY_CLIENT = n, n - 10 end
+    end
     local function core() return X.core() end
     local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
     local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
@@ -127,7 +137,7 @@ return function(X)
     local function hostTick()
         local now = os.clock()
         common(now)
-        if R.inMap and now - R.mapAt >= 45 then finish() end
+        if R.inMap and now - R.mapAt >= STAY_HOST then finish() end
         if not R.mapAt and now - (R.t0 or now) > 600 then rcheck(false, "MAPJOIN host never reached the fixture's level") finish("no-map") end
         R.t0 = R.t0 or now
     end
@@ -137,8 +147,8 @@ return function(X)
         R.t0 = R.t0 or now
         common(now)
         if variant == "match" then
-            if R.inMap and now - R.mapAt >= 25 then
-                rcheck(R.inMap, "MAPJOIN client stayed in the fixture's level for 25 s")
+            if R.inMap and now - R.mapAt >= STAY_CLIENT then
+                rcheck(R.inMap, "MAPJOIN client stayed in the fixture's level for %d s", STAY_CLIENT)
                 finish()
             elseif R.menuAfterMapAt then
                 rcheck(false, "MAPJOIN client left the level although the version matches")

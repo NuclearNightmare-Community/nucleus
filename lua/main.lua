@@ -455,6 +455,39 @@ local function start()
         log.info("JOIN the join check for map-mod lobbies is on (%d map mod(s))", #maps)
     end
 
+    -- Map mods v1 story 6 (a map mod's own name on the arrival screens): wires map/title.lua to the game's lobby countdown
+    -- and touchdown widgets. Started with the map scan, only when a map mod is installed; its hooks are retried every second
+    -- for a while (the widget classes may not be loaded before a lobby) and at every map load.
+    local function startMapTitle(maps)
+        local TITLE = require(LOWER .. ".map.title")
+        local ok = TITLE.start({
+            log = log, maps = maps,
+            registerHook = function(path, fn)
+                RegisterHook(path, function() end, function(self)
+                    local okW, w = pcall(function() return self:get() end)
+                    if okW and w ~= nil then fn(w) end
+                end)
+                return true
+            end,
+            levelName = function(w)
+                local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetGameState(w)
+                if gs == nil or not gs:IsValid() then error("no game state", 0) end
+                return gs.LevelName:ToString()
+            end,
+            setTitle = function(w, name) w.TextBlock_1:SetText(FText(name)) end,
+            getStatus = function(w) return w.StatusReportString:ToString() end,
+            setStatus = function(w, text) w.StatusReportString = text end,
+        })
+        if not ok then log.warn("MAPTITLE the map name on the arrival screens could not start") return end
+        local tries = 0
+        pcall(LoopInGameThreadWithDelay, 1000, function()
+            tries = tries + 1
+            local okL, done = pcall(TITLE.hook)
+            return (okL and done) or tries >= 900
+        end)
+        log.info("MAPTITLE the map name on the arrival screens is on (%d map mod(s))", #maps)
+    end
+
     RegisterLoadMapPostHook(function(_, world)
         local okW, name = pcall(function() return world:get():GetFullName() end)
         currentWorld = okW and type(name) == "string" and name or nil
@@ -518,6 +551,7 @@ local function start()
                 -- map is told why its join failed)
                 if netReady and playersReady then startMapJoin(r.maps) end
                 if #r.maps == 0 then return end
+                startMapTitle(r.maps) -- map mods v1 story 6
                 local CH = require(LOWER .. ".map.choice")
                 local refm = require(LOWER .. ".ref")
                 if CH.start({ log = log, maps = r.maps, ref = refm.ref, deref = refm.deref, free = refm.free }) then mapChoice = CH end
@@ -528,6 +562,8 @@ local function start()
             local okJ, errJ = pcall(mapJoin.onLoadMap, currentWorld)
             if not okJ then log.error("map join check LoadMap part failed: %s", tostring(errJ):match("^[^\n]*")) end
         end
+        local TT = package.loaded[LOWER .. ".map.title"] -- story 6: hooks whose classes weren't loaded yet
+        if TT then pcall(TT.hook) end
         local okL, errL = pcall(ExecuteInGameThreadWithDelay, 3000, function()
             local ok, err = pcall(ensureClass)
             if not ok then log.error("class check failed: %s", tostring(err)) end
@@ -545,6 +581,8 @@ local function start()
         if inputReady then pcall(INPUT.unload) end
         if mapChoice then pcall(mapChoice.stop) end
         if mapJoin then pcall(mapJoin.stop) end
+        local TT = package.loaded[LOWER .. ".map.title"]
+        if TT then pcall(TT.stop) end
         -- UI design system story 6: core's state is the game screens' single applier: the open screen's look back, its loop stopped
         if okLook and lookStarted then
             local okS, errS = pcall(LOOK.stopCore)
