@@ -4,7 +4,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-## [0.56.0] - 2026-12-01
+## [0.57.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 6 (the map workspace's request of 2026-11-30).
 
@@ -16,6 +16,30 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 ### Verified
 
 - Unit tests pass. The widget hook behaviour and the `TouchdownStatus` texts were measured on V8.3 in the VM; after the final rewrite the VM runs `bad-input` and `mapmod` and the `maptitle` pair run (host A, VM client B, friends-only lobby, both with the fixture DemoMap) passed: both machines log the countdown title and the touchdown line with the map's name (README "Map mods: the arrival screens' name").
+## [0.56.1] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 35.
+
+### Fixed
+
+- The emotes page (and any other game window reached after the title menu loaded) could stay in the game's look under the Nucleus theme. The restyler's list of noticed widgets held 256 paths and dropped the oldest first, but the title menu loads hundreds of widget templates (a class's WidgetTree archetypes, under `/Game/`, which `FindAllOf` returns too) that filled it and pushed the menu's own pages out, at the first look and again at every live theme change. Archetype paths are no longer kept; the list holds 4096; the tick works a backlog off within a 5 ms budget (at least four paths); a class whose instances turned out three times not to be windows is skipped unseen. Verified in the VM with the EMOTES button's real click: the page takes the theme, follows nucleus to nightmare to nucleus live (before the fix it stayed worn after the switch back), and still does when opened again. Unit-tested.
+- The themes scenario opens the emotes page by the player's path (real clicks on CUSTOMIZE, EMOTES and the back button) on the first and the third title menu.
+
+## [0.56.0] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 39 (clickable hints that show the keyboard keys; the user's decision of 2026-11-30). Lua only: the pak and `main.dll` of 0.54.0 stay.
+
+### Added
+
+- Hint items take `kb = "del" | "shiftdel" | "ctrlf" | "f1" | "f2"` (a string or nil): while the keyboard is the current device the item shows that key as a text chip (`[Shift+Del] RESET TAB`, our own text, no game art); while the pad is current its pad glyph shows, as before. New hint key `kb` (no pad glyph, the chip only). A bar with such an item is built again when the device changes, so the bar redraws without the window reopening. An item with `onClick` is a button unless `disabled`; a disabled item is greyed, never hidden, and nothing runs on a click (as since 0.50.0). A malformed `kb` raises with the valid names.
+- `core.ui.row.resetFocused(where)` (feature `ui.row.resetFocused`): `where` is a window handle or a game screen's name; runs `onReset(handle, "keys")` of the row that last held focus there (on a game screen the key loop remembers the focused marker row) and returns whether one ran. A hint's RESET ROW click uses it.
+- `core.ui.game.tabs.askReset(handle)` (feature `ui.game.tabs.askReset`): opens a game tab bar's reset confirm as the pad's X and Shift+Delete do (on the next UI tick), false while nothing is custom or a core window is open or a text box types; raises for a bar without `onReset`. A hint's RESET TAB click uses it.
+- A test driver can switch another mod's device from outside (the VM sends no pad input): the shared variable `<core>.ui.devicetest` = `<seq> <device> <mod or *>` (`keyboard`, `gamepad`, `gamepad:<family>` or `none`), read on the same ticks as the audit request (`<core>.ui.audit`): the first read only records the sequence number, a new one for the named mod calls `core.ui.debug.device` in that mod's state; at most 80 bytes, parsed by pattern, a malformed value is ignored with one WARN. No public API.
+- Tests: `focus_test` (chips on both devices, device swap, enabled and greyed clicks, a throwing action, bad `kb`, `resetFocused`), `tabs_test` (`resetLastRow`, `askReset`), the bad-input cases `kb-hint-*`, `rr-*` and `gt-askreset-*`.
+
+### Changed
+
+- The hint glyphs `x` and `y` have no keyboard glyph any more (story 38's keys are not X and Y), and the filter line's CLEAR shows no key glyph on the keyboard (the right stick's on a pad). An item without `kb` shows no key on the keyboard. Pad glyphs are unchanged.
 
 ## [0.55.1] - 2026-12-01
 

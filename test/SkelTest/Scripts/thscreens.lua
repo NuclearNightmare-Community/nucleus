@@ -336,6 +336,173 @@ return function(X)
     end
 
     function TS.build()
+        local function centerOf(w)
+            local r = w and X.absR and X.absR(w)
+            if r and r.r > r.l and r.b > r.t then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5), r end
+            return nil
+        end
+        local function rs(r) return r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?" end
+        local function pageIndexOf(want)
+            local mm = liveOf("MainMenu_C")
+            local sw = mm and try(function() return mm.WidgetSwitcher_1 end)
+            if not v(sw) then return nil, nil end
+            for i = 0, (try(function() return sw:GetChildrenCount() end) or 0) - 1 do
+                local c = try(function() return sw:GetChildAt(i) end)
+                local cls = v(c) and try(function() return c:GetClass():GetFName():ToString() end)
+                if cls == want then return i, sw end
+            end
+            return nil, sw
+        end
+        -- story 35: the pieces of a page still in the game's worn look (Border/Image with an M_NN_Worn material, Button
+        -- whose Normal brush has one), counted under the page's root (nested user widgets are walked too: their children
+        -- are children of the page's tree in GetChildAt)
+        local function wornIn(page)
+            local r = v(page) and rootOf(page)
+            if not r then return nil end
+            local n, tot, st, seen = 0, 0, { r }, 0
+            while #st > 0 and seen < 4096 do
+                local w = table.remove(st)
+                seen = seen + 1
+                local cls = try(function() return w:GetClass():GetFName():ToString() end)
+                local res
+                if cls == "Border" then res = try(function() return w.Background.ResourceObject end)
+                elseif cls == "Image" then res = try(function() return w.Brush.ResourceObject end)
+                elseif cls == "Button" then res = try(function() return w.WidgetStyle.Normal.ResourceObject end) end
+                if cls == "Border" or cls == "Image" or cls == "Button" then
+                    tot = tot + 1
+                    local nm = v(res) and try(function() return res:GetFName():ToString() end) or ""
+                    if nm:find("M_NN_Worn", 1, true) then n = n + 1 end
+                end
+                for i = (try(function() return w:GetChildrenCount() end) or 0) - 1, 0, -1 do
+                    local ch = try(function() return w:GetChildAt(i) end)
+                    if v(ch) then st[#st + 1] = ch end
+                end
+            end
+            return n, tot
+        end
+        -- the page widget itself: a child of the title menu's switcher (not in the viewport on its own)
+        local function pageOf(cls)
+            local i, sw = pageIndexOf(cls)
+            local c = i ~= nil and try(function() return sw:GetChildAt(i) end)
+            return v(c) and c or nil
+        end
+        local function pageButton(page, cls)
+            local r = v(page) and rootOf(page)
+            if not r then return nil end
+            local st = { r }
+            while #st > 0 do
+                local w = table.remove(st)
+                if try(function() return w:GetClass():GetFName():ToString() end) == cls then return w end
+                for i = (try(function() return w:GetChildrenCount() end) or 0) - 1, 0, -1 do
+                    local ch = try(function() return w:GetChildAt(i) end)
+                    if v(ch) then st[#st + 1] = ch end
+                end
+            end
+            return nil
+        end
+        -- UI design system story 35: the emotes page the way a player reaches it. The title menu's own EMOTES button
+        -- (UI_Button_Master_8, a real click) opens it, the theme (nucleus) set while the menu it belongs to exists, as with a
+        -- saved setting at launch. tag names the menu ("menu1": the first one, whose pages the game built at launch; "menu3":
+        -- the one after a return to the title). Checks: the page's panels, images and buttons are off the game's worn
+        -- materials (nucleus), the theme changes live both ways while it is open, the back button (a real click) and a
+        -- second open (the page shown again by the game's handlers) keep the look.
+        local EMOTES = { id = "emotes", cls = "UI_Emote_Menu_C", btn = "UI_Button_Master_8" }
+        local function clickButton(tag, what, name)
+            local mb = menuButtons()
+            local x, y, r = centerOf(mb and mb[name])
+            if not x then
+                say("THPAGECLICK %s %s: %s has no rectangle", tag, what, name)
+                return nil
+            end
+            say("THPAGECLICK %s %s: %s (%s) at (%d,%d) in %s", tag, what, name,
+                tostring(try(function() return mb[name].ButtonText:GetText():ToString() end)), x, y, rs(r))
+            return request(string.format("click %d %d", x, y)), 40, "click " .. name
+        end
+        local function wornCheck(tag, what, wantWorn)
+            local n, tot = wornIn(pageOf(EMOTES.cls))
+            if wantWorn then
+                check(n ~= nil and n > 0, "THPAGELIVE %s %s: the game's worn material is back (%s of %s)", tag, what, tostring(n), tostring(tot))
+            else
+                check(n ~= nil and tot > 0 and n == 0, "THPAGETHEME %s %s: no worn material left (%s of %s)", tag, what, tostring(n), tostring(tot))
+            end
+        end
+        -- the EMOTES button sits in the CUSTOMIZE sub-menu (the title menu's WidgetSwitcher_0 page 1): a real click on
+        -- CUSTOMIZE (UI_Button_Master_6) first when EMOTES has no rectangle yet
+        local function customize(tag, what)
+            step("emotes " .. tag .. ": " .. what .. " customize", function()
+                local mb = menuButtons()
+                for _, bn in ipairs({ "UI_Button_Master_6", EMOTES.btn }) do
+                    local b = mb and mb[bn]
+                    local _, _, br = centerOf(b)
+                    say("THBTN %s %s: %s text=%s visible=%s rect=%s", tag, what, bn, tostring(v(b) and try(function() return b.ButtonText:GetText():ToString() end)),
+                        tostring(v(b) and try(function() return b:IsVisible() end)), rs(br))
+                end
+                if centerOf(mb and mb[EMOTES.btn]) then return end
+                return clickButton(tag, what .. " (CUSTOMIZE first)", "UI_Button_Master_6")
+            end)
+            step("emotes " .. tag .. ": " .. what .. " customize settle", function() return msAfter(3.5), 6 end)
+        end
+        local function emotesFlow(tag)
+            step("emotes " .. tag .. ": theme", function() setTheme("nucleus") return msAfter(1.5), 4 end)
+            customize(tag, "open")
+            step("emotes " .. tag .. ": click EMOTES", function()
+                S.emotesOk = false
+                local a, b, c = clickButton(tag, "open", EMOTES.btn)
+                if a then S.emotesOk = true end
+                return a, b, c
+            end)
+            step("emotes " .. tag .. ": settle", function() return msAfter(2.5), 5 end)
+            step("emotes " .. tag .. ": opened", function()
+                local i, sw = pageIndexOf(EMOTES.cls)
+                local now = sw and try(function() return sw:GetActiveWidgetIndex() end)
+                check(S.emotesOk and i ~= nil and now == i, "THPAGE %s: the EMOTES button's real click opened the page (switcher index %s, active %s)", tag, tostring(i), tostring(now))
+                wornCheck(tag, "emotes page opened with the theme set before (nucleus)", false)
+            end)
+            shot("th-page-emotes-" .. tag)
+            step("emotes " .. tag .. ": live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
+            step("emotes " .. tag .. ": live nightmare check", function() wornCheck(tag, "emotes page open, theme to nightmare", true) end)
+            step("emotes " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
+            step("emotes " .. tag .. ": live nucleus check", function() wornCheck(tag, "emotes page open, theme to nucleus", false) end)
+            step("emotes " .. tag .. ": back click", function()
+                local b = pageButton(pageOf(EMOTES.cls), "UI_Button_Master_C")
+                local x, y, r = centerOf(b)
+                S.noBack = not x
+                if not x then say("THPAGEBACK %s: no back button rectangle; switching to page 0", tag) return end
+                say("THPAGEBACK %s: %s at (%d,%d) in %s", tag, fname(b), x, y, rs(r))
+                return request(string.format("click %d %d", x, y)), 40, "click back"
+            end)
+            step("emotes " .. tag .. ": back settle", function()
+                local i, sw = pageIndexOf(EMOTES.cls)
+                local now = sw and try(function() return sw:GetActiveWidgetIndex() end)
+                say("THPAGEBACK %s: the switcher is on %s after the click", tag, tostring(now))
+                if sw and (S.noBack or now == i) then pcall(function() sw:SetActiveWidgetIndex(0) end) end
+                return msAfter(1.5), 4
+            end)
+            customize(tag, "reopen")
+            step("emotes " .. tag .. ": reopen click", function()
+                S.emotesOk = false
+                local a, b, c = clickButton(tag, "reopen", EMOTES.btn)
+                if a then S.emotesOk = true end
+                return a, b, c
+            end)
+            step("emotes " .. tag .. ": reopen settle", function() return msAfter(2.5), 5 end)
+            step("emotes " .. tag .. ": reopened", function()
+                local i, sw = pageIndexOf(EMOTES.cls)
+                local now = sw and try(function() return sw:GetActiveWidgetIndex() end)
+                check(S.emotesOk and i ~= nil and now == i, "THPAGE %s: the page opened again by a real click (switcher index %s, active %s)", tag, tostring(i), tostring(now))
+                wornCheck(tag, "emotes page opened again (nucleus)", false)
+            end)
+            shot("th-page-emotes-" .. tag .. "-reopen")
+            step("emotes " .. tag .. ": nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
+            step("emotes " .. tag .. ": nightmare check", function() wornCheck(tag, "emotes page open, nightmare (game's look)", true) end)
+            shot("th-page-emotes-" .. tag .. "-nightmare")
+            step("emotes " .. tag .. ": done", function()
+                local _, sw = pageIndexOf(EMOTES.cls)
+                if sw then pcall(function() sw:SetActiveWidgetIndex(0) end) end
+                setTheme("nucleus")
+                return msAfter(1), 3
+            end)
+        end
         X.waitWorld("menu1", "NewMainMenu", 120)
         reachMenu("menu1")
         step("menu1: theme nucleus", function()
@@ -363,6 +530,7 @@ return function(X)
             say("THENTRY the menu entry %s", okE and "added" or ("failed: " .. tostring(e)))
             S.jPlain = T.create{ id = "thjplain", text = CORE .. " plain", place = { host = "journal", corner = "top-left" } }
         end)
+        emotesFlow("menu1")
         -- 1. the title menu, at its next open (a return to the title builds a new MainMenu_C)
         X.travel("menu2", X.MENU_MAP, "")
         X.waitWorld("menu2", "NewMainMenu", 150)
@@ -631,11 +799,6 @@ return function(X)
         -- and nucleus (core's stand-ins). Steam's invite dialog is shot and closed with Escape. Then the SkelTest entry
         -- (it opens a window, as Mod Manager's onClick does) and, when Mod Manager is installed (the VM run stages it),
         -- its real MANAGE MODS. LOBBYMM lines are the checks; th-lobbymm-* the shots. Ends in nucleus with no party.
-        local function centerOf(w)
-            local r = w and X.absR and X.absR(w)
-            if r and r.r > r.l and r.b > r.t then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5), r end
-            return nil
-        end
         local function entryNamed(label)
             local mm = liveOf("MainMenu_C")
             local r = mm and rootOf(mm)
@@ -653,7 +816,6 @@ return function(X)
             end
             return n
         end
-        local function rs(r) return r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?" end
         -- the desktop point of the lobby button label under theme th: a stand-in's centre (nucleus), or inside the game's
         -- native host (nightmare: one button fills it; two are stacked, or side by side when the host is wide and low)
         local function lobbyPoint(th, label)
@@ -787,19 +949,11 @@ return function(X)
         lobbyMM("nucleus")
         -- UI design system story 22: two more surveyed windows, pages of the title menu's WidgetSwitcher_1 (the emotes page
         -- UI_Emote_Menu_C and the outfits page ClothingMenuNew_C), shown in nucleus and in nightmare; THPAGE lines, th-page-*
-        -- shots. The page is switched with the switcher (no click); page 0 comes back afterwards.
-        local function pageIndexOf(want)
-            local mm = liveOf("MainMenu_C")
-            local sw = mm and try(function() return mm.WidgetSwitcher_1 end)
-            if not v(sw) then return nil, nil end
-            for i = 0, (try(function() return sw:GetChildrenCount() end) or 0) - 1 do
-                local c = try(function() return sw:GetChildAt(i) end)
-                local cls = v(c) and try(function() return c:GetClass():GetFName():ToString() end)
-                if cls == want then return i, sw end
-            end
-            return nil, sw
-        end
-        local PAGES = { { id = "emotes", cls = "UI_Emote_Menu_C" }, { id = "outfits", cls = "ClothingMenuNew_C" } }
+        -- shots. Story 35: the emotes page is opened by the player's path (emotesFlow: the EMOTES button, a real click),
+        -- once more here on the menu this scenario returned to; the outfits page is switched with the switcher (no click),
+        -- page 0 comes back afterwards.
+        emotesFlow("menu3")
+        local PAGES = { { id = "outfits", cls = "ClothingMenuNew_C" } }
         for _, pg in ipairs(PAGES) do
             for _, th in ipairs({ "nucleus", "nightmare" }) do
                 step("page " .. pg.id .. " " .. th .. ": open", function()

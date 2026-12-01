@@ -119,7 +119,7 @@ local want = {
     "map.join", -- map mods v1 story 3 (0.55.0)
     "map.mods", -- map mods v1 story 2 (0.53.0)
     "map.setup",
-    "map.title", -- map mods v1 story 6 (0.56.0)
+    "map.title", -- map mods v1 story 6 (0.57.0)
     -- core story 22 (0.11.0): core.net, a module, its functions hand-named; core story 23 (0.12.0): presence, netCompat
     "net", "net.compatible",
     "net.hostMods", -- lobby sync story 1 (0.40.0): the host's mod list (net.SCOPE, a constant, is not a feature)

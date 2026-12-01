@@ -1005,7 +1005,8 @@ $menuChecks += @(
     "\[$T\] OK TABOFF nochange "
     "\[$T\] OK TABFOCUS underline=2 selected=1 "
     "\[$T\] OK TABACCEPT "
-    "\[$T\] OK HINTDEV keyboard \(T_keyboard_enter,T_keyboard_x,T_keyboard_q,T_keyboard_e,T_keyboard_escape\)"
+    "\[$T\] OK HINTDEV keyboard \(T_keyboard_enter,\?,T_keyboard_q,T_keyboard_e,T_keyboard_escape\)"
+    "\[$T\] OK HINTKB the keyboard hint shows its F2 chip"
     "\[$T\] OK HINTNOBACK "
     "\[$T\] OK HINTDEV gamepad \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
     # Core story 58: debug.device("gamepad:xbox") with no pad in the VM: PadGlyph answers "no controller" for every key
@@ -1489,7 +1490,7 @@ foreach ($p in 'menu1', 'match1') {
 $badInput += "\[$N\] native: evac: callbacks registered"
 # Map mods v1 story 2 (core 0.53.0): installed map mods in Create World's MAP choice, the bad-input group
 # (story 3, core 0.55.0, adds the join check's mm-join-* cases: map.join worldPackage/hostEntry/judge/text/note/onLoadMap/start)
-# (story 6, core 0.56.0, adds mm-mt-* cases: map.title shownName/touchdownText/onCountdown/onFade/start)
+# (story 6, core 0.57.0, adds mm-mt-* cases: map.title shownName/touchdownText/onCountdown/onFade/start)
 # (test/SkelTest/Scripts/mapmod.lua MM.cases), in both worlds: hostile map blocks, file systems and names through core's pure
 # modules (map.mods validate/scan/gameFs, map.choice pick/missing/start); none raises, none lists a map.
 foreach ($p in 'menu1', 'match1') {

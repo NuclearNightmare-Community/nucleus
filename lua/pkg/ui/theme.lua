@@ -170,12 +170,17 @@ M.gameTextureNames = {
 M.glyphs = {
     gamepad = { a = { "xbox_button_a" }, b = { "xbox_button_b" }, x = { "xbox_button_x" }, y = { "xbox_button_y" },
         lb = { "xbox_lb" }, rb = { "xbox_rb" }, lbrb = { "xbox_lb", "xbox_rb" }, dpad = { "xbox_dpad" } },
-    keyboard = { a = { "keyboard_enter" }, b = { "keyboard_escape" }, x = { "keyboard_x" }, y = { "keyboard_y" },
+    -- UI design system story 39: no X and Y on the keyboard (no printable key but Q / E acts): an item's `kb` chip shows there
+    keyboard = { a = { "keyboard_enter" }, b = { "keyboard_escape" },
         lb = { "keyboard_q" }, rb = { "keyboard_e" }, lbrb = { "keyboard_q", "keyboard_e" }, dpad = { "keyboard_arrows" } },
 }
 M.glyphNames = { "keyboard_arrows", "keyboard_e", "keyboard_enter", "keyboard_escape", "keyboard_q", "keyboard_x", "keyboard_y",
     "xbox_button_a", "xbox_button_b", "xbox_button_x", "xbox_button_y", "xbox_dpad", "xbox_lb", "xbox_rb" }
-M.hintKeys = { "a", "dpad", "lb", "lbrb", "rb", "x", "y" } -- the keys a hint item names (b is BACK's own)
+M.hintKeys = { "a", "dpad", "kb", "lb", "lbrb", "rb", "x", "y" } -- the keys a hint item names (b is BACK's own)
+-- UI design system story 39: the keyboard keys a hint item may show instead of its pad glyph while the keyboard is current
+-- (item.kb): drawn as text chips ("[Shift+Del]"), never as art.
+M.kbKeys = { del = "Del", shiftdel = "Shift+Del", ctrlf = "Ctrl+F", f1 = "F1", f2 = "F2" }
+M.kbKeyNames = { "ctrlf", "del", "f1", "f2", "shiftdel" }
 -- Mod Manager story 4 (core 0.10.0): a checkbox shows the game's checkbox textures (falling back to core's
 -- checkbox-on / checkbox-off icons when they can't be loaded).
 M.checkboxOn = { game = "/Game/Graphics/MainMenu/Textures/checkbox_ticked.checkbox_ticked" }

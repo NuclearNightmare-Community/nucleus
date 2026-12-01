@@ -20,7 +20,7 @@ local SKIP = { name = true, version = true, log = true, has = true, features = t
 -- Hand-named features. Add-only: a name, once shipped, stays (story 18: core only ever adds).
 M.HAND = {
     "map.join", -- map mods v1 story 3 (0.55.0): the join check for map-mod lobbies (the host lists the running map mod in core.net.hostMods; a client with another version or without the map is taken to the menu with a message)
-    "map.title", -- map mods v1 story 6 (0.56.0): a map mod's own name (map.name) on the lobby countdown's title and the touchdown line, replacing the game's "Low Island"
+    "map.title", -- map mods v1 story 6 (0.57.0): a map mod's own name (map.name) on the lobby countdown's title and the touchdown line, replacing the game's "Low Island"
     "map.mods", -- map mods v1 story 2 (0.53.0): installed map mods (mod.json "map" block) listed in Create World's MAP choice, opened with listen
     "map.setup", -- map service (0.5.0): the nucleus.map.setup shared variable, outside the api table (user 2026-11-08)
     "ui.journal.regions", -- story 19 (0.6.0): named Journal regions in core.ui.place (region, inset, near = <region>) and elements("journal")
@@ -201,6 +201,8 @@ M.UI = {
     { "notice.create", "notice", "create" }, { "notice.set", "notice", "set" }, { "notice.setVisible", "notice", "setVisible" },
     { "notice.remove", "notice", "remove" }, { "notice.isShown", "notice", "isShown" },
     { "row.setMarker", "row", "setMarker" }, { "row.marker", "row", "marker" }, { "tabs.reset", "tabs", "reset" },
+    -- UI design system story 39 (core 0.56.0): a hint bar's RESET ROW and RESET TAB clicks
+    { "row.resetFocused", "row", "resetFocused" }, { "game.tabs.askReset", "game.tabs", "askReset" },
     { "device", "screen", "device" }, { "debug.device", "screen", "debugDevice" },
     { "place", "place", "place" },
     { "elements", "place", "elements" },

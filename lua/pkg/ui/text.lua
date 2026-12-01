@@ -2958,6 +2958,8 @@ ensureGame = function(host)
         X._tickHost(host, s)
         local okA, errA = pcall(D.auditPoll, "game", host) -- UI design system story 3: a driver's audit request
         if not okA then C.warnOnce("audit poll " .. host, "ui %s: reading the audit request failed: %s", host, firstLineOf(errA)) end
+        local okD, errD = pcall(D.devicePoll, "game", host) -- UI design system story 39: a driver's device request
+        if not okD then C.warnOnce("device poll " .. host, "ui %s: reading the device request failed: %s", host, firstLineOf(errD)) end
     end)
 end
 X._ensureGame = function(host) ensureGame(host) end

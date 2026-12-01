@@ -177,5 +177,45 @@ do
     C.bound = false
 end
 
+-- UI design system story 39: the device request ("<seq> <device> <mod or *>"): parsed by pattern, bounded, this mod's only
+do
+    local function dreq(v) return D._deviceRequest(v, "SkelTest", "SkelTest") end
+    local r5 = dreq("7 gamepad ModManager")
+    ok(r5 and r5.seq == "7" and r5.device == "gamepad" and r5.mine == false, "device request: parsed, another mod's")
+    r5 = dreq("8 keyboard SkelTest")
+    ok(r5 and r5.device == "keyboard" and r5.mine, "device request: this mod's keyboard")
+    r5 = dreq("9 gamepad:xbox *")
+    ok(r5 and r5.device == "gamepad:xbox" and r5.mine, "device request: a pad family for every mod")
+    r5 = dreq("10 none SkelTest")
+    ok(r5 and r5.device == false and r5.mine, "device request: none ends the override")
+    ok(dreq(nil) == nil and select(2, dreq(nil)) == nil and dreq("") == nil and select(2, dreq("")) == nil, "device request: none (nil, \"\") is silent")
+    for _, bad in ipairs({ "zz", "1", "1 gamepad", "1 mouse x", "1 gamepad:Xbox x", "1 gamepad: x", "1 keyboard b/c", "1 keyboard ../x", "1234567890 keyboard x", "1 keyboard **", "1 keyboard x*" }) do
+        local rr, why = dreq(bad)
+        ok(rr == nil and type(why) == "string", "device request: malformed refused: " .. bad, why)
+    end
+    ok(dreq(string.rep("1", 200)) == nil and select(2, dreq(string.rep("1", 200))):find("200 bytes", 1, true), "device request: 200 bytes refused by length first")
+    ok(dreq({}) == nil and select(2, dreq({})) == "not a string", "device request: a table refused")
+    -- D.devicePoll: the first read records, a new seq for this mod sets the override, another mod's does not, a bad family warns once
+    local F = require("nucleus.ui.focus")
+    C.mod, C.modTag = "SkelTest", "SkelTest"
+    F._setDeviceOverride(nil)
+    shared[D.DEVICE_KEY] = "1 gamepad SkelTest"
+    D.devicePoll("windows")
+    ok(F._deviceOverride() == nil, "device poll: the first read only records the seq")
+    shared[D.DEVICE_KEY] = "2 gamepad SkelTest"
+    D.devicePoll("windows")
+    ok(F._deviceOverride() == "gamepad", "device poll: a new seq for this mod sets the override")
+    shared[D.DEVICE_KEY] = "3 keyboard Other"
+    D.devicePoll("windows")
+    ok(F._deviceOverride() == "gamepad", "device poll: another mod's request changes nothing")
+    shared[D.DEVICE_KEY] = "4 none *"
+    D.devicePoll("windows")
+    ok(F._deviceOverride() == nil, "device poll: none clears the override")
+    shared[D.DEVICE_KEY] = "5 gamepad:nosuch *"
+    D.devicePoll("windows")
+    ok(F._deviceOverride() == nil, "device poll: an unknown pad family is refused")
+    shared[D.DEVICE_KEY] = nil
+end
+
 print(string.format("audit_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
