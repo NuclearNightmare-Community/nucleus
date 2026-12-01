@@ -10,12 +10,12 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 
 ### Added
 
-- A map mod's own name on the arrival screens (feature `map.title`; `lua/pkg/map/title.lua`). With a map mod installed, post-hooks on `LobbyCountDown_C:Construct` / `:AddUsernames` and `LobbyFade_C:Construct` write the map mod's `map.name` over the lobby countdown's title (`TextBlock_1`) and the touchdown line (`StatusReportString`, the game's own text with its stock map name replaced), instead of the game's "Low Island", on the host and on every client with the mod. `GameState.LevelName` (untrusted) is only compared with the last segment of each installed map's `level`; stock maps, an unknown level, an ambiguous match or an invalid name keep the game's text (an unknown level logs one `MAPTITLE` line). With no map mod installed nothing is hooked. No public API.
+- A map mod's own name on the arrival screens (feature `map.title`; `lua/pkg/map/title.lua`). With a map mod installed, the map mod's `map.name` is written over the lobby countdown's title (`LobbyCountDown_C` `TextBlock_1`) and the touchdown line (`LobbyFade_C` `StatusReportString`: the game's text `"<place>, <region> (<date>)"` becomes `"<name> (<date>)"`), instead of the game's "Low Island", on the host and on every client with the mod. Hooks on those widgets never fire on V8.3 (measured), so `NotifyOnNewObject` on the two classes arms a 1 s poll that finds the widgets by class. `GameState.LevelName` (untrusted) is only compared with the last segment of each installed map's `level`; stock maps, an unknown level, an ambiguous match or an invalid name keep the game's text (an unknown level logs one `MAPTITLE` line). With no map mod installed nothing is watched. No public API.
 - Tests: `map_title_test` (every row of the story's I/O matrix over fakes) and the `mm-mt-*` bad-input cases.
 
 ### Verified
 
-- Unit tests only so far; the VM and pair runs (`maptitle`) are still to do (README "Map mods: the arrival screens' name").
+- Unit tests pass. The widget hook behaviour and the `TouchdownStatus` texts were measured on V8.3 in the VM; the `maptitle` pair run and `bad-input` re-run after the final rewrite are still to do (README "Map mods: the arrival screens' name").
 
 ## [0.55.0] - 2026-12-01
 

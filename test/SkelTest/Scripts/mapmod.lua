@@ -154,12 +154,16 @@ return function(X, GS)
             case(P .. "mt-shown-junkmaps", "map.title.shownName({ 5, {} }, level)", f(function() return title().shownName({ 5, {} }, "L_DemoMap") end), nilAndWhy())
             case(P .. "mt-text-ok", "map.title.touchdownText('Touchdown on Low Island', name)", f(function() return title().touchdownText("Touchdown on Low Island", MAP_NAME) end),
                 E.ret("the text with the map's name", function(r) return r[1] == "Touchdown on " .. MAP_NAME end))
-            case(P .. "mt-text-nostock", "map.title.touchdownText('Touchdown', name)", f(function() return title().touchdownText("Touchdown", MAP_NAME) end), nilAndWhy())
+            case(P .. "mt-text-dated", "map.title.touchdownText('Low Island, Antarctica (December 1)', name) [the measured V8.3 text]", f(function() return title().touchdownText("Low Island, Antarctica (December 1)", MAP_NAME) end),
+                E.ret("the name and the date", function(r) return r[1] == MAP_NAME .. " (December 1)" end))
+            case(P .. "mt-text-nostock","map.title.touchdownText('Touchdown', name)", f(function() return title().touchdownText("Touchdown", MAP_NAME) end), nilAndWhy())
             case(P .. "mt-text-badname", "map.title.touchdownText(text, 'a<b')", f(function() return title().touchdownText("Low Island", "a<b") end), nilAndWhy())
             case(P .. "mt-text-junk", "map.title.touchdownText(5, 5)", f(function() return title().touchdownText(5, 5) end), nilAndWhy())
             case(P .. "mt-text-long", "map.title.touchdownText(<5000 bytes>, name)", f(function() return title().touchdownText(string.rep("x", 5000), MAP_NAME) end), nilAndWhy())
             case(P .. "mt-hook-junk", "map.title.onCountdown(5) / onFade(nil) [no raise]", f(function() return title().onCountdown(5), title().onFade(nil) end),
                 E.ret("false", function(r) return r[1] == false end))
+            case(P .. "mt-tick-junk", "map.title.tick() / arm() [no raise, a boolean]", f(function() title().arm() return type(title().tick()) end),
+                E.ret("boolean", function(r) return r[1] == "boolean" end))
             case(P .. "mt-start-nonsense", "map.title.start(5)", f(function() return title().start(5) end), E.ret("false", function(r) return r[1] == false end))
             case(P .. "mt-start-nomaps", "map.title.start({ maps = {} })", f(function() return title().start({ maps = {} }) end),
                 E.ret("a boolean, no raise (false: nothing is hooked with no map mod; true when a map mod started it)", function(r) return type(r[1]) == "boolean" end))

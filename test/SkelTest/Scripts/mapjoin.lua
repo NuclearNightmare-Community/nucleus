@@ -73,7 +73,7 @@ return function(X)
             local missing = 0
             for _, hk in ipairs(list) do
                 if not hooked[hk.path] then
-                    local ok = pcall(function() if not StaticFindObject(hk.path) then error("no") end end)
+                    local ok = hk.nocheck or pcall(function() if not StaticFindObject(hk.path) then error("no") end end)
                     local okR = ok and pcall(RegisterHook, hk.path, hk.pre or function() end, hk.post)
                     if okR then hooked[hk.path] = true; say("MAPJOIN hooked %s", hk.path:match("[^:.]+$")) else missing = missing + 1 end
                 end
@@ -119,6 +119,29 @@ return function(X)
             if R.inMap then R.mapAt = R.mapAt or now end
             if R.inMenu and R.mapAt then R.menuAfterMapAt = R.menuAfterMapAt or now end
             say("MAPJOIN world %d %s role=%s server=%s", R.worlds, pkgOf(w), tostring(try(function() return core().net.role() end)), serverTime())
+        end
+        -- Map mods v1 story 6 probe (the maptitle scenario): what the arrival screens' code sees, every 5 s in the level
+        if R.inMap and STAY_HOST > 45 and now - (R.probeAt or 0) >= 5 then
+            R.probeAt = now
+            local function cnt(c) return try(function() local a = FindAllOf(c); return a and #a or 0 end) end
+            local ln = try(function()
+                local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetGameState(FindFirstOf("PlayerController"))
+                return gs.LevelName:ToString()
+            end)
+            local title = try(function() local w = FindFirstOf("LobbyCountDown_C"); return w and w.TextBlock_1:GetText():ToString() end)
+            local status = try(function() local w = FindFirstOf("LobbyFade_C"); return w and w.StatusReportString:ToString() end)
+            say("MAPTITLE probe t=%.0f LevelName=%s countdown=%s title=%s fade=%s status=%s", now - (R.mapAt or now), tostring(ln), tostring(cnt("LobbyCountDown_C")), tostring(title), tostring(cnt("LobbyFade_C")), tostring(status))
+            if not R.tdProbed then
+                R.tdProbed = true
+                for _, k in ipairs({ "SmallMap", "CravasseMap", "ForestMap", "L_DemoMap", "" }) do
+                    local t = try(function()
+                        local lib = StaticFindObject("/Script/NuclearNightmare.Default__NNPlayerNoticeLocalizationLibrary")
+                        local r = lib:TouchdownStatus(k)
+                        return type(r) == "userdata" and r:ToString() or tostring(r)
+                    end)
+                    say("MAPTITLE probe TouchdownStatus(%q) = %s", k, tostring(t))
+                end
+            end
         end
         local okH, l, src, ver = pcall(function() return core().net.hostMods() end)
         if not okH then l = nil end

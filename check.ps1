@@ -1505,7 +1505,7 @@ foreach ($p in 'menu1', 'match1') {
                     'join-judge-junklist', 'join-text-ok', 'join-text-badver', 'join-text-badfolder', 'join-text-junk', 'join-note-unstarted',
                     'join-load-unstarted', 'join-start-nonsense', 'join-start-nomaps',
                     'mt-shown-ok', 'mt-shown-stock', 'mt-shown-unknown', 'mt-shown-hostile', 'mt-shown-long', 'mt-shown-nil', 'mt-shown-num', 'mt-shown-nomaps',
-                    'mt-shown-junkmaps', 'mt-text-ok', 'mt-text-nostock', 'mt-text-badname', 'mt-text-junk', 'mt-text-long', 'mt-hook-junk', 'mt-start-nonsense',
+                    'mt-shown-junkmaps', 'mt-text-ok', 'mt-text-dated', 'mt-text-nostock', 'mt-text-badname', 'mt-text-junk', 'mt-text-long', 'mt-hook-junk', 'mt-tick-junk', 'mt-start-nonsense',
                     'mt-start-nomaps') {
         $badInput += "\[$T\] OK CASE $p\.mm-$id "
     }

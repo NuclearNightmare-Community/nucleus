@@ -456,34 +456,45 @@ local function start()
     end
 
     -- Map mods v1 story 6 (a map mod's own name on the arrival screens): wires map/title.lua to the game's lobby countdown
-    -- and touchdown widgets. Started with the map scan, only when a map mod is installed; its hooks are retried every second
-    -- for a while (the widget classes may not be loaded before a lobby) and at every map load.
+    -- and touchdown widgets. Started with the map scan, only when a map mod is installed. Hooks on those widgets never fire on
+    -- V8.3 (measured), so a new widget of either class (NotifyOnNewObject) arms a 1 s poll that finds them by class.
     local function startMapTitle(maps)
         local TITLE = require(LOWER .. ".map.title")
+        local KSL = "/Script/Engine.Default__KismetSystemLibrary"
+        local function alive(o) -- the UFunction check (AGENTS.md): FindAllOf keeps returning an actor until the next GC
+            local ksl = StaticFindObject(KSL)
+            return o ~= nil and ksl ~= nil and ksl:IsValid(o) == true
+        end
         local ok = TITLE.start({
             log = log, maps = maps,
-            registerHook = function(path, fn)
-                RegisterHook(path, function() end, function(self)
-                    local okW, w = pcall(function() return self:get() end)
-                    if okW and w ~= nil then fn(w) end
-                end)
-                return true
+            find = function()
+                local out = {}
+                for _, c in ipairs({ { "LobbyCountDown_C", "countdown" }, { "LobbyFade_C", "fade" } }) do
+                    local l = FindAllOf(c[1])
+                    if type(l) == "table" then
+                        for _, w in ipairs(l) do
+                            if #out >= 16 then break end
+                            if alive(w) then out[#out + 1] = { kind = c[2], widget = w } end
+                        end
+                    end
+                end
+                return out
             end,
             levelName = function(w)
                 local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetGameState(w)
                 if gs == nil or not gs:IsValid() then error("no game state", 0) end
                 return gs.LevelName:ToString()
             end,
+            getTitle = function(w) return w.TextBlock_1:GetText():ToString() end,
             setTitle = function(w, name) w.TextBlock_1:SetText(FText(name)) end,
             getStatus = function(w) return w.StatusReportString:ToString() end,
             setStatus = function(w, text) w.StatusReportString = text end,
+            onNew = function(classPath, fn) NotifyOnNewObject(classPath, function() fn() end) end,
         })
         if not ok then log.warn("MAPTITLE the map name on the arrival screens could not start") return end
-        local tries = 0
         pcall(LoopInGameThreadWithDelay, 1000, function()
-            tries = tries + 1
-            local okL, done = pcall(TITLE.hook)
-            return (okL and done) or tries >= 900
+            local okT, more = pcall(TITLE.tick)
+            return okT and more == false -- stop only when stopped
         end)
         log.info("MAPTITLE the map name on the arrival screens is on (%d map mod(s))", #maps)
     end
