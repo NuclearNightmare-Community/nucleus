@@ -4,11 +4,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-### Fixed
-
-- UI design system story 36 (the create-world enemy cards lost their images under the Nucleus theme): the general restyler (CAP-9) treated each enemy card (EnemySlot_Button_C, BatSlot_Button1_C) as a game window, found its button's resting brush still on the worn strip material (Custom Game Settings only sets that brush's draw type to none) and gave the button core's flat button style, whose filled rounded box draws over the card's icon (a sibling Image): the icons went dark within about a minute of opening and came back when a theme change rebuilt the cards. Both card classes are on the restyler's keep list now, so the cards are never restyled under any theme setting. Unit tests: game_restyle_test (isKept for both cards).
-
-## [0.53.0] - 2026-11-30
+## [0.54.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 38 (the user's decision of 2026-11-30: one keyboard map; the clickable hints are story 39). Needs the new pak (the window's key mapping is Blueprint) and the new `main.dll` (game-screen keys).
 
@@ -18,6 +14,21 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI 
 - The keyboard's X, Y and R no longer act: NavKey 1, 2 and 5 come from the pad only (`Gamepad_FaceButton_Left`, `Gamepad_FaceButton_Top`, `Gamepad_RightThumbstick`). The hint glyphs and the filter line's CLEAR glyph on the keyboard still show the old X, Y and R tiles until the key chips of story 39 replace them (they are drawn, not actions).
 - Game screens: `<Core>_TabKeysCount` returns five more values (Delete, Shift+Delete, Ctrl+F, F2, F1 first presses; the modifiers are read from the key event's `FModifierKeysState`), and no longer counts the X and Y keys as y and x. `tabs.lua`'s key loop runs Delete as the pad's Y and Shift+Delete as X.
 - Tests: `focus_test` (every key of the matrix: each action key, the keys inside a text box, the pad's X and Y unchanged, unbound keys, Q / E in and out of a text box), `tabs_test` (Delete, Shift+Delete), the bad-input cases `kb-action-*`.
+
+## [0.53.0] - 2026-11-30
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 2 (CAP-2).
+
+### Added
+
+- Installed map mods in Create World's MAP choice (feature `map.mods`; `lua/pkg/map/mods.lua`, `lua/pkg/map/choice.lua`). A mod whose `mod.json` has a `map` block (`level` under its own `/Game/Mods/<Folder>/`, `name`, optional `credits`), is turned on and has its `<Folder>_P.pak` enabled is added to the MAP choice after the game's four maps; creating the session with it selected opens its level (solo included) by replacing the map of the game's own `OpenHostedMap` travel (the pre-hook rewrites its argument; an `OpenLevel` on top of it was undone by the game), and the map service sets it up as for any level. The block is validated (types, sizes, charsets, a level outside the mod's folder, a stock or repeated name each skip that mod with one `MAPMODS skipped` line); with no map mod installed nothing is registered and nothing changes. The option is matched only against the local list (nothing from another player is used). No public API.
+- Tests: `map_mods_test` (every row of the story's I/O matrix), the `mm-*` bad-input cases, the `mapmod` scenario (a fixture map mod from the map kit's `DemoMap_P.pak`; VM) and `deploy.ps1 -Scenario mapmod`.
+
+## [0.52.4] - 2026-12-01
+
+### Fixed
+
+- UI design system story 36 (the create-world enemy cards lost their images under the Nucleus theme): the general restyler (CAP-9) treated each enemy card (EnemySlot_Button_C, BatSlot_Button1_C) as a game window, found its button's resting brush still on the worn strip material (Custom Game Settings only sets that brush's draw type to none) and gave the button core's flat button style, whose filled rounded box draws over the card's icon (a sibling Image): the icons went dark within about a minute of opening and came back when a theme change rebuilt the cards. Both card classes are on the restyler's keep list now, so the cards are never restyled under any theme setting. Unit tests: game_restyle_test (isKept for both cards).
 
 ## [0.52.3] - 2026-11-30
 

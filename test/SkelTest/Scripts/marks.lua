@@ -307,8 +307,8 @@ return function(X)
         step("marks: confirm open", function()
             local els = mod("common").els
             local title, body = els["#reset:title"] and els["#reset:title"].text, els["#reset:body"] and els["#reset:body"].text
-            S.confirmText = tostring(title) .. " / " .. tostring(body)
-            check(resetOpen() and title == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and body == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT."
+            S.confirmText = (tostring(title) .. " / " .. tostring(body)):upper() -- the strings are mixed case since story 18; the check reads them upper-cased
+            check(resetOpen() and title and title:upper() == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and body and body:upper() == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT."
                 and mod("screen").stats().focus == "#reset:ok", "TABCONFIRM %s (RESET TAB focused: %s)", S.confirmText, tostring(mod("screen").stats().focus))
             return msAfter(0.6), 2
         end)
@@ -418,8 +418,8 @@ return function(X)
             local els = mod("common").els
             local body = els["#reset:body"] and els["#reset:body"].text
             local rec = mod("common").windows["#reset"]
-            local n = body and body:match("^(%d+) CUSTOM VALUE") or "?"
-            check(resetOpen() and rec.over == "createServer" and body == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "GAMETABRESET %s (a real Shift+Delete on createServer: the confirm over the screen; %s)",
+            local n = body and body:match("^(%d+) [Cc][Uu][Ss][Tt][Oo][Mm] [Vv][Aa][Ll][Uu][Ee]") or "?"
+            check(resetOpen() and rec.over == "createServer" and body and body:upper() == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "GAMETABRESET %s (a real Shift+Delete on createServer: the confirm over the screen; %s)",
                 n, tostring(body))
             return msAfter(0.4), 2
         end)

@@ -9,7 +9,7 @@
 --   unwatch(token)
 -- Mod Manager v2 story 9 (0.28.0, UI-18): open{ ..., actions = { x = fn, y = fn, lb = fn, rb = fn } } (any subset; nil
 -- clears): the gamepad's X, Y, LB and RB (and the keys Q and E for lb and rb) on the window run fn(window), Handled; while a
--- text box in the window types, the key is the box's (focus.lua). UI design system story 38 (core 0.53.0): the keyboard map
+-- text box in the window types, the key is the box's (focus.lua). UI design system story 38 (core 0.54.0): the keyboard map
 -- adds actions search (Ctrl+F), details (F2) and fulltext (F1); X and Y are the pad's only (no printable key acts but Q and E). Each open sets or replaces them, also on a window
 -- already open. core.ui.focus(handle) -> true | nil, reason (SC.focus): focus to an element (a row: its first focusable)
 -- on this mod's top open window; reasons "not on top window" and "not focusable"; a bad handle raises.

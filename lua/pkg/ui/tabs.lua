@@ -56,7 +56,7 @@
 -- values. With the same drop rules as LB/RB, Y runs onReset(handle, "keys") of the game-screen marker row whose widget
 -- has a focused descendant (none: nothing), X the keyed reset bar's confirm. The loop also runs while this Lua state has
 -- a marker row with onReset on a game screen (no tab bar needed for Y).
--- UI design system story 38 (core 0.53.0): the keyboard's X and Y are no action keys any more: Delete does what Y does (the
+-- UI design system story 38 (core 0.54.0): the keyboard's X and Y are no action keys any more: Delete does what Y does (the
 -- focused marker row's reset) and Shift+Delete what X does (the reset bar's confirm), through the native counts' ninth and
 -- tenth values; Q / E stay LB / RB's twins (and drop while a text box types).
 local BASE = (...):gsub("%.ui%.tabs$", "")
@@ -743,7 +743,7 @@ local function gkTick()
     if not okC then C.warnOnce("tab keys count", "tab bars: %s failed: %s", COUNT_FN, firstLine(p)) return end
     p, n, y, x = tonumber(p) or 0, tonumber(n) or 0, tonumber(y) or 0, tonumber(x) or 0
     -- UI design system story 38: Delete (the keyboard's row reset, as the pad's Y) and Shift+Delete (the tab reset, as X); 0 on
-    -- a DLL older than core 0.53.0 (it has neither, and still counts the X and Y keys as y and x: the pak's NavKeys decide for windows)
+    -- a DLL older than core 0.54.0 (it has neither, and still counts the X and Y keys as y and x: the pak's NavKeys decide for windows)
     kd, ksd = tonumber(kd) or 0, tonumber(ksd) or 0
     bk = tonumber(bk) -- UI design system story 3: nil on a DLL older than the back count (Escape stays the game's)
     S.gameArmed = armed == "true"

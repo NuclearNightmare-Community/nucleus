@@ -328,7 +328,7 @@ namespace core_native::tabkeys
             r.texts = {std::to_string(g_prev.load()), std::to_string(g_next.load()), g_armed.load() ? "true" : "false",
                        std::to_string(g_keys_seen.load()), std::to_string(g_y.load()), std::to_string(g_x.load()), // core story 59: y, x appended
                        std::to_string(g_back.load()), // UI design system story 3: back appended after y and x
-                       std::to_string(g_del.load()), std::to_string(g_shift_del.load()), std::to_string(g_ctrl_f.load()), // story 38 (core 0.53.0): appended
+                       std::to_string(g_del.load()), std::to_string(g_shift_del.load()), std::to_string(g_ctrl_f.load()), // story 38 (core 0.54.0): appended
                        std::to_string(g_f2.load()), std::to_string(g_f1.load())};
             return r;
         });

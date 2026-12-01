@@ -2128,6 +2128,7 @@ local function badInputCases(phase)
     SETS.EV.cases(phase) -- core story 57
     SETS.PG.cases(phase) -- core story 58
     SETS.MS.cases(phase) -- UI design system story 10
+    SETS.MM.cases(phase) -- map mods v1 story 2
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
@@ -6432,6 +6433,10 @@ SETS.PG = dofile(scriptDir .. "\\padglyph.lua")({ case = case, E = E, step = ste
 -- UI design system story 10: the core-internal menu style writer (menustyle.lua): the menustyle-* bad-input cases and their
 -- off-thread pair.
 SETS.MS = dofile(scriptDir .. "\\menustyle.lua")({ case = case, E = E, step = step, CORE = CORE })
+-- Map mods v1 story 2: installed map mods in Create World's MAP choice (mapmod.lua): the mm-* bad-input cases and the
+-- mapmod scenario (gamescreen.lua's helpers).
+SETS.MM = dofile(scriptDir .. "\\mapmod.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName }, SETS.GAME)
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
@@ -6684,6 +6689,8 @@ client.connect{
             core.log.debugEnabled = true
             profile(true)
             SETS.GAME.build()
+        elseif SCENARIO == "mapmod" then
+            SETS.MM.build() -- map mods v1 story 2: a map mod in Create World's MAP choice, hosted through it
         elseif SCENARIO == "gameinsert" then
             -- Core story 32: elements inside the create-server screen's settings list (its insert cases in menu1)
             SETS.INS.build()

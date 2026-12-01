@@ -154,7 +154,7 @@
 -- * A filter line's CLEAR (filterline.lua) is a focus line of its own, as a notice's action. NavKey 5 (R, the right
 --   stick pressed) runs the window's first visible filter line's CLEAR (its onClear) while it shows CLEAR; left to the
 --   box while a text box types. No window action uses NavKey 5.
--- UI design system story 38 (core 0.53.0): one keyboard map. No printable key but Q / E is an action: X, Y and R do nothing
+-- UI design system story 38 (core 0.54.0): one keyboard map. No printable key but Q / E is an action: X, Y and R do nothing
 -- on the keyboard (the pad's X, Y and R3 are as before). The keys are read from the key event with its Shift / Control
 -- state (WBP_<Core>Screen's NavKey), never from text:
 -- * NavKey 6 Delete (Shift up): the focused row's reset (the row's marker dot shows and it has onReset), as the pad's Y.

@@ -116,6 +116,7 @@ local want = {
     "free",
     -- core story 44 (0.22.0): core.input, a module, its entry point hand-named
     "input", "input.control",
+    "map.mods", -- map mods v1 story 2 (0.53.0)
     "map.setup",
     -- core story 22 (0.11.0): core.net, a module, its functions hand-named; core story 23 (0.12.0): presence, netCompat
     "net", "net.compatible",
