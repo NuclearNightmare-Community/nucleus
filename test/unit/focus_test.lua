@@ -5090,6 +5090,19 @@ do
         unhover(b1w)
         ok(rec.lookDropped == nil and FO.stats().unhoverDrops == drops33, "story 33: a closed window's button: ignored")
         rec.open = wasOpen
+        -- review: the pointer goes straight onto another control: focus follows it (no gap), and the tick leaves a pointer on another line's control alone
+        FO.focusOn(b1el); FO._input("mouse"); setHov(true); ticks()
+        b1w.Btn.IsHovered = function() return false end; b2w.Btn.IsHovered = function() return true end
+        unhover(b1w)
+        ok(rec.focusId == "p3b2" and rec.lookDropped == nil, "story 33: unhover onto another control: focus follows it", tostring(rec.focusId))
+        FO.focusOn(b1el); FO._input("mouse"); ticks()
+        ok(rec.lookDropped == nil, "story 33: the tick doesn't drop the look while another line's control is hovered")
+        setHov(true); FO.focusOn(b1el)
+        -- a checkbox is dropped too
+        local kind0 = b1el.kind
+        b1el.kind = "checkbox"; setHov(false); FO._input("mouse"); ticks()
+        ok(rec.lookDropped == "p3b1", "story 33: a checkbox's look is dropped by the tick backstop too")
+        b1el.kind = kind0; setHov(true); ticks()
         -- backstop: no hook event, the tick drops the look when no control of the window is hovered
         setHov(false); FO.focusOn(b1el); FO._input("mouse"); ticks()
         ok(b1el.frameOn == nil and rec.focusId == "p3b1" and rec.lookDropped == "p3b1", "story 33 backstop: the tick drops the look of an unhovered focus")
