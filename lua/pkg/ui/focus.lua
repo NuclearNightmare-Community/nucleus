@@ -1824,6 +1824,30 @@ function F.nav(rec, dir, act, key)
     return true
 end
 
+-- UI design system story 39 (core 0.56.0, feature ui.row.resetFocused): core.ui.row.resetFocused(where) -> boolean. where is
+-- a window handle (the row that last held focus in it) or a game screen's name (the marker row that last held keyboard focus
+-- there, which the key loop remembers). The row's onReset(handle, "keys") runs when its dot shows; false and nothing else
+-- otherwise. A click on a hint bar's RESET ROW calls it (the click moves focus to the hint, the row is remembered).
+function RW.resetFocused(where, ...)
+    C.enter("row.resetFocused")
+    local p = C.UI .. ".row.resetFocused"
+    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a window handle or a game screen name), got %d", p, 1 + select("#", ...)) end
+    local rec = type(where) == "table" and C.windowOf[where] or nil
+    if rec then
+        if not rec.open then return false end
+        local fe = rec.focusId and C.els[rec.focusId] or nil
+        local row = fe and not fe.removed and rowOf(fe) or nil
+        if row and RW._resettable(row) then
+            S.markKeys = S.markKeys + 1
+            RW._fire(row, "keys")
+            return true
+        end
+        return false
+    end
+    if type(where) == "string" and C.gameScreen(where) then return TABS._resetLastRow(where) == true end
+    C.fail("%s: expected a window handle or a game screen name (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(where))
+end
+
 -- The post-hook on <Core>_OnNav. Silent for another mod's window, a stale widget, a closed window and bad values.
 local function navBody(ctx)
     if C.offGameThread() then S.ignored = S.ignored + 1 return end

@@ -653,6 +653,40 @@ local function gameY(host)
     return false
 end
 
+-- UI design system story 39: the marker row of host that held keyboard focus at the last tick that saw one (its id), so a
+-- click on a hint bar's RESET ROW (which moves focus to the hint) can still reset it. Weak by id, never a widget.
+local function trackRow(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and not el.removed and el.marker and C.hostOf(el) == host then
+            local w = X._liveWidget(el)
+            if w then
+                local ok, yes = pcall(C.call0, w, "HasFocusedDescendants")
+                if ok and yes == true then GK.lastRowId = el.id return end
+            end
+        end
+    end
+end
+-- UI design system story 39 (core.ui.row.resetFocused on a game screen): the tracked row, when it is still a live,
+-- resettable marker row of host, resets ("keys"), under the key loop's drop rules (a core window open, a text box typing,
+-- the Settings overlay). Returns whether one ran.
+function T._resetLastRow(host)
+    local id = GK.lastRowId
+    local el = id and C.els[id] or nil
+    if not (el and el.kind == "row" and not el.removed and C.hostOf(el) == host and RW._resettable(el)) then return false end
+    if dropWhy(host, nil) then return false end
+    S.gameY = S.gameY + 1
+    return RW._fire(el, "keys") == true
+end
+-- UI design system story 39 (core.ui.game.tabs.askReset): the reset confirm of a game tab bar with onReset, asked for like
+-- X is: opened on the next UI tick (a click's hook can't open a window). false when no custom value shows or the drop rules apply.
+function T._askReset(bar)
+    if not (bar and not bar.removed and type(bar.onReset) == "function") then return false end
+    local host = C.hostOf(bar)
+    if not host or dropWhy(host, bar) or T.count(bar) == 0 then return false end
+    GK.pendingReset = bar
+    return true
+end
+
 -- UI design system story 3 (CW 1): ESC and B on a game screen run its hint bar's back (hints.lua sets T._gameBack). A
 -- press is judged by the loop tick after it, when Escape may already have taken keyboard focus off a text box or closed
 -- a core window: so a press is dropped when a text box typed or a core window was open on the tick before it as well as
@@ -714,6 +748,7 @@ local function gkTick()
         return
     end
     host = host or mhost or bhost
+    if (el and type(el.onReset) == "function") or mrow then pcall(trackRow, host) end -- story 39
     -- UI design system story 3: what a back press needs to know about the tick before it
     if bhost then
         local s = G._poll(bhost)

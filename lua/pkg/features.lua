@@ -200,6 +200,8 @@ M.UI = {
     { "notice.create", "notice", "create" }, { "notice.set", "notice", "set" }, { "notice.setVisible", "notice", "setVisible" },
     { "notice.remove", "notice", "remove" }, { "notice.isShown", "notice", "isShown" },
     { "row.setMarker", "row", "setMarker" }, { "row.marker", "row", "marker" }, { "tabs.reset", "tabs", "reset" },
+    -- UI design system story 39 (core 0.56.0): a hint bar's RESET ROW and RESET TAB clicks
+    { "row.resetFocused", "row", "resetFocused" }, { "game.tabs.askReset", "game.tabs", "askReset" },
     { "device", "screen", "device" }, { "debug.device", "screen", "debugDevice" },
     { "place", "place", "place" },
     { "elements", "place", "elements" },
