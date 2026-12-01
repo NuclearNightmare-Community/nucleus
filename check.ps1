@@ -760,7 +760,7 @@ $menuChecks = $started + @(
     # Mod Manager v2 story 4 (core 0.25.0): 26 tb-* cases (the text box's bad input) join the 85. Mod Manager v2 story 9
     # (core 0.28.0, UI-18): 36 lr-* cases (35 bad inputs and the lr-ok control) join the 111; CTCASES is logged at the end of
     # "ct: cases", so the 6 lr-off-* cases (off the game thread, in the next step) are not in it.
-    "\[$T\] OK CTCASES ran 147 cases"
+    "\[$T\] OK CTCASES ran 148 cases"
     "\[$T\] OK CTHAS core\.has: ui\.slider\.create, ui\.choice\.range, ui\.checkbox\.create"
     "\[$T\] OK CTHAS core\.has: ui\.textbox, ui\.textbox\.create, ui\.textbox\.set"
     "\[$T\] OK CTHAS core\.has: ui\.focus, ui\.list\.onFocus, ui\.list\.side, ui\.screen\.actions, ui\.button\.selected, ui\.button\.setSelected, ui\.text\.minWidth, ui\.text\.align, ui\.panel\.row"
