@@ -954,6 +954,19 @@ local function typingIn(lines)
 end
 F._typingIn = typingIn
 
+-- UI design system story 38: a slider's number box types too (its keys are the box's): the keyboard map's keys leave it alone.
+local function sliderTyping(lines)
+    for _, l in ipairs(lines) do
+        for _, e in ipairs(l.els) do
+            if e.kind == "slider" then
+                local w = widgetOf(e)
+                if w and TB._typing(e, w) then return e end
+            end
+        end
+    end
+    return nil
+end
+
 -- Core story 59: whether a host has a row with a marker (else Y is exactly as before).
 function F._hostHasMarker(host)
     for _, el in ipairs(C.order) do
@@ -1651,7 +1664,7 @@ function F.nav(rec, dir, act, key)
     end
     -- UI design system story 38: the keyboard's keys, each left to the box while a text box types
     if kbAny and not dOk and not aOk then
-        if typingIn(lines) then S.kbTyping = (S.kbTyping or 0) + 1 return false end
+        if typingIn(lines) or sliderTyping(lines) then S.kbTyping = (S.kbTyping or 0) + 1 return false end
         if kbRow then
             local row = type(el) == "table" and rowOf(el) or nil
             if row and RW._resettable(row) then
