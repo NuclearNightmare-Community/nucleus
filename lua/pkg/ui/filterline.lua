@@ -8,7 +8,7 @@
 -- characters of plain UTF-8 on one line: the first 8 show as plates, the rest as one "+N" plate. It reads "SHOWING {shown} OF
 -- {total}" (core's string, the numbers in the theme's number face), the plates, then CLEAR while at least one filter is
 -- set. CLEAR is a core button ("#clear:<id>", the line's only child; story 8's button in the line's theme) with the
--- device's glyph (the R key; the right stick pressed on a pad): a click on it, or R / the right stick pressed in its
+-- right stick's glyph on a pad (none on the keyboard; story 32): a click on it, or the right stick pressed in its
 -- window (focus.lua NavKey 5: the window's first visible filter line showing CLEAR), runs onClear(handle) through
 -- C.callDependent (a throw logs one WARN per line). In a window CLEAR is a focus line of its own. onClear nil: CLEAR
 -- still shows (while a filter is set) and does nothing but count. Core never clears the line itself: after onClear the
@@ -207,8 +207,9 @@ local function clear(el, how)
     return true
 end
 X._filterClear = clear
--- The glyph of the device now: the R key, or the right stick pressed on a pad.
-local function glyph() return { art = F.device() == "gamepad" and "glyph-rs" or "glyph-r" } end
+-- The glyph of the device now: the right stick pressed on a pad. UI design system story 32: the R key is no action any
+-- more (no printable key but Q / E acts), so the keyboard shows CLEAR without a key glyph (nil).
+local function glyph() return F.device() == "gamepad" and { art = "glyph-rs" } or nil end
 local function syncButton(el)
     local btn = btnOf(el)
     local th = X._themeOf(el)
@@ -230,7 +231,7 @@ F.onDevice(function()
         if el.kind == "filterline" and not el.removed then
             local btn = btnOf(el)
             local g = glyph()
-            if btn and not (btn.icon and btn.icon.art == g.art) then
+            if btn and not ((btn.icon and g and btn.icon.art == g.art) or (btn.icon == nil and g == nil)) then
                 btn.icon = g
                 local w = X._liveWidget(btn)
                 if w then pcall(X.KIND.button.content, btn, w, false) end

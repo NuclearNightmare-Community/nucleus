@@ -3274,7 +3274,7 @@ do
     ok(L0.onFocus == onF0 and L0.sideId == side0, "UI-18 bad: a refused re-create changes nothing")
     local function so(extra) return function() local o = { id = "U18" } for k, v in pairs(extra) do o[k] = v end return SC.open(o) end end
     local acts0 = C.windows["U18"].actions
-    raises(so({ actions = { z = function() end } }), SO .. "unknown action 'z' (valid: lb, rb, x, y)", "UI-18 bad: actions = { z = fn }")
+    raises(so({ actions = { z = function() end } }), SO .. "unknown action 'z' (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)", "UI-18 bad: actions = { z = fn }")
     raises(so({ actions = { x = 1 } }), SO .. "actions.x must be a function, got 1", "UI-18 bad: actions = { x = 1 }")
     raises(so({ actions = 5 }), SO .. "actions must be a table", "UI-18 bad: actions = 5")
     raises(so({ actions = { [1] = function() end } }), SO .. "unknown action 1", "UI-18 bad: actions = { fn }")
@@ -3890,10 +3890,10 @@ do
     raises(function() HI.create{ id = "h55x", items = {} } end, HC .. "hints need a window", "55 hints bad: no place")
     raises(function() HI.create{ id = "h55x", place = { host = "menu", corner = "top-left" }, items = {} } end, HC .. "hints need a window", "55 hints bad: outside a window")
     raises(function() HI.create{ id = "h55x", place = { screen = WT, corner = "top-left" }, items = {} } end, HC .. "hints need a window", "55 hints bad: a corner with the window")
-    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "z", label = "Z" } } } end, HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'", "55 hints bad: key z")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "z", label = "Z" } } } end, HC .. "items[1].key must be one of a, dpad, kb, lb, lbrb, rb, x, y, got 'z'", "55 hints bad: key z")
     raises(function() HI.create{ id = "h55x", place = { screen = WT }, items = {} } end, HC .. "window 'T55' already has hint bar 'h55' (one per window)", "55 hints bad: a second bar")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "" } } } end, HC .. "items[1].label is 0 bytes, 1 to 32 allowed", "55 hints bad: empty label")
-    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: disabled, key, label, onClick)", "55 hints bad: item key")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: disabled, kb, key, label, onClick)", "55 hints bad: item key")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, item = {} } end, HC .. "unknown key 'item' (valid: back, id, items, place)", "55 hints bad: unknown key")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = 1 } } } end, HC .. "items[1].disabled must be a boolean or nil, got 1", "19 hints bad: disabled a number")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = "yes" } } } end, HC .. "items[1].disabled must be a boolean or nil, got 'yes'", "19 hints bad: disabled a string")
@@ -5630,11 +5630,12 @@ do
         and fw.PlateText0.text == "CATEGORY: UI" and fw.Action.vis == C.VIS.SelfHitTestInvisible and C.els["#clear:f9"].visible == true,
         "story 9 FILTERLINE: Showing 2 of 6, one plate, CLEAR")
     local cb = T.tagged("#clear:f9")
-    ok(cb and cb.label == "CLEAR" and cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: CLEAR with the R glyph (keyboard)")
+    local function noIcon(b) return b.icon == nil or b.icon[1] == nil end
+    ok(cb and cb.label == "CLEAR" and noIcon(cb), "story 9 filter line: CLEAR without a key glyph on the keyboard (story 32: R is no key)")
     FO._setDeviceOverride("gamepad")
     ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphRs", "story 9 filter line: on a gamepad CLEAR shows the right-stick glyph (onDevice)")
     FO._setDeviceOverride("keyboard")
-    ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: back on the keyboard, the R glyph again")
+    ok(noIcon(cb), "story 9 filter line: back on the keyboard, no glyph again")
     FO._setDeviceOverride(nil)
     local function akey9(w, k)
         w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
@@ -6346,6 +6347,172 @@ do
     local M1, M2 = SC.open{ id = "TIM1" }, SC.open{ id = "TIM2" }
     SC._loseAll("test")
     ok(not SC.isOpen(M1) and not SC.isOpen(M2) and pcall(SC._enforceTop, "after lost"), "loseAll: both closed, the check is a no-op")
+end
+
+-- ---------------------------------------------------------------- UI design system story 32: one keyboard map
+-- NavKey 6 Delete (row reset), 7 Shift+Delete (tab reset), 8 Ctrl+F (actions.search), 9 F2 (actions.details), 10 F1
+-- (actions.fulltext); X, Y and R (NavKey 1, 2, 5 on a pad only) and Q / E typing; hint chips, clicks and disabled items.
+do
+    local TABS = require("nucleus.ui.tabs")
+    local TBm = require("nucleus.ui.textbox")
+    local HI = require("nucleus.ui.hints")
+    FO._noChip = false
+    local log32 = {}
+    local function rec32(id) return function(h, a) log32[#log32 + 1] = id .. ":" .. tostring(a == nil and h or a) end end
+    local function n32(id) local n = 0 for _, e in ipairs(log32) do if e:sub(1, #id + 1) == id .. ":" then n = n + 1 end end return n end
+    local function key32(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        fireHook(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    local faults0 = FO.stats().faults
+    -- a window with marker rows, a search box and every keyboard action
+    local W = SC.open{ id = "K32", actions = { search = rec32("search"), details = rec32("details"), fulltext = rec32("fulltext"), x = rec32("padx"),
+        y = rec32("pady") } }
+    local kw = T.screenOf("K32")
+    local LK = LS.create{ id = "k32l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
+    local rA = RS.create{ id = "k32a", place = { list = LK }, marker = true, onReset = rec32("rowA") }
+    B.create{ id = "k32ab", label = "A", place = { row = rA }, onClick = function() end }
+    local rB = RS.create{ id = "k32b", place = { list = LK }, marker = true, onReset = rec32("rowB") }
+    B.create{ id = "k32bb", label = "B", place = { row = rB }, onClick = function() end }
+    local rC = RS.create{ id = "k32c", place = { list = LK } }
+    B.create{ id = "k32cb", label = "C", place = { row = rC }, onClick = function() end }
+    local tb = TBm.create{ id = "k32tb", place = { row = rC } }
+    tick()
+    RS.setMarker(rA, true)
+    -- Delete: the focused row's reset, with its dot shown
+    SC.focus(C.els["k32ab"].handle)
+    ok(key32(kw, FO.KEY_ROW_RESET) == true and log32[#log32] == "rowA:keys", "32 DEL: the focused row with its dot resets (onReset 'keys')", table.concat(log32, ","))
+    -- Delete on a row whose dot is hidden, and on a plain row: no-op, not handled
+    SC.focus(C.els["k32bb"].handle)
+    local nl = #log32
+    ok(key32(kw, FO.KEY_ROW_RESET) == false and #log32 == nl, "32 DEL: a row with no custom value does nothing")
+    SC.focus(C.els["k32cb"].handle)
+    ok(key32(kw, FO.KEY_ROW_RESET) == false and #log32 == nl, "32 DEL: a row without a marker does nothing")
+    -- Ctrl+F, F2, F1: the window's actions
+    ok(key32(kw, FO.KEY_SEARCH) == true and log32[#log32] == "search:" .. tostring(W), "32 CTRLF: actions.search runs with the window", log32[#log32])
+    ok(key32(kw, FO.KEY_DETAILS) == true and n32("details") == 1, "32 F2: actions.details runs")
+    ok(key32(kw, FO.KEY_FULLTEXT) == true and n32("fulltext") == 1, "32 F1: actions.fulltext runs")
+    -- the pad's X and Y (NavKey 1 and 2) run actions.x and actions.y exactly as before
+    SC.focus(C.els["k32cb"].handle)
+    ok(key32(kw, 1) == true and n32("padx") == 1 and key32(kw, 2) == true and n32("pady") == 1, "32 PAD: X and Y (NavKey 1, 2) run actions.x and actions.y as before")
+    -- a text box that types takes every keyboard key: nothing acts
+    F.focus = T.tagged("k32tb").Box
+    local before = #log32
+    local handled = false
+    for k = 6, 10 do handled = key32(kw, k) or handled end
+    ok(not handled and #log32 == before, "32 TYPING: Delete, Shift+Delete, Ctrl+F, F2 and F1 are the box's while it types", #log32 - before)
+    -- NavKeys beyond the map never act
+    F.focus = nil
+    SC.focus(C.els["k32cb"].handle)
+    ok(key32(kw, 11) == false and key32(kw, 0) == false and key32(kw, -1) == false and #log32 == before, "32 NONE: unknown NavKeys are ignored")
+    -- core.ui.row.resetFocused(window): the row that last held focus resets (a hint click moved focus away from it)
+    SC.focus(C.els["k32ab"].handle)
+    local nrf = n32("rowA")
+    ok(RS.resetFocused(W) == true and n32("rowA") == nrf + 1 and log32[#log32] == "rowA:keys", "32 resetFocused: the focused row with its dot resets")
+    SC.focus(C.els["k32bb"].handle)
+    ok(RS.resetFocused(W) == false and n32("rowB") == 0, "32 resetFocused: a row without a custom value: false, nothing runs")
+    raises(function() RS.resetFocused(5) end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "32 resetFocused bad: 5")
+    raises(function() RS.resetFocused(nil) end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "32 resetFocused bad: nil")
+    raises(function() RS.resetFocused("menu") end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "32 resetFocused bad: the menu")
+    raises(function() RS.resetFocused({}) end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "32 resetFocused bad: a forged handle")
+    raises(function() RS.resetFocused(W, 1) end, "nucleus.ui.row.resetFocused: expected 1 argument", "32 resetFocused bad: two arguments")
+    ok(RS.resetFocused("createServer") == false, "32 resetFocused: a game screen with no remembered row: false")
+    TBm.remove(tb)
+    SC.close(W)
+    ok(RS.resetFocused(W) == false, "32 resetFocused: a closed window: false")
+
+    -- a window without actions: the keys do nothing and are not handled
+    local W2 = SC.open{ id = "K32B" }
+    local kw2 = T.screenOf("K32B")
+    local ign0 = FO.stats().ignored
+    local any = false
+    for k = 6, 10 do any = key32(kw2, k) or any end
+    ok(not any and FO.stats().ignored == ign0 + 5, "32 UNBOUND: every keyboard key without a target is ignored", FO.stats().ignored - ign0)
+    SC.close(W2)
+
+    -- Shift+Delete: the tab bar's reset confirm (as X on the pad); Q / E step the keyed bar and type in a box
+    local W3 = SC.open{ id = "K32C", actions = { resetRow = rec32("resetRow") } }
+    local kw3 = T.screenOf("K32C")
+    local picked, resets = {}, {}
+    TABS.create{ id = "k32t", place = { screen = W3, corner = "top-left" },
+        tabs = { { id = "one", label = "ONE" }, { id = "two", label = "TWO" } }, selected = "one",
+        onSelect = function(id) picked[#picked + 1] = id end, onReset = function(h, tab) resets[#resets + 1] = tab end }
+    local L3 = LS.create{ id = "k32l3", place = { screen = W3, corner = "top-left" }, size = { 600, 300 } }
+    local rows = {}
+    for i = 1, 2 do
+        rows[i] = RS.create{ id = "k32r" .. i, place = { list = L3 }, marker = true, onReset = function() end }
+        B.create{ id = "k32rb" .. i, label = "V" .. i, place = { row = rows[i] }, onClick = function() end }
+    end
+    local tb3 = TBm.create{ id = "k32tb3", place = { screen = W3, corner = "bottom-left" } }
+    tick()
+    SC.focus(C.els["k32rb1"].handle)
+    ok(key32(kw3, FO.KEY_TAB_RESET) == true and not (C.windows["#reset"] and C.windows["#reset"].open),
+        "32 SHIFTDEL: nothing custom: the confirm does not open")
+    RS.setMarker(rows[1], true)
+    ok(key32(kw3, FO.KEY_TAB_RESET) == true and C.windows["#reset"] and C.windows["#reset"].open, "32 SHIFTDEL: the tab reset confirm opens")
+    SC.close(C.windows["#reset"].handle)
+    -- Q / E: the previous / next tab (wrap) outside a text box ...
+    SC.focus(C.els["k32rb1"].handle)
+    ok(key32(kw3, 4) == true and picked[#picked] == "two" and key32(kw3, 3) == true and picked[#picked] == "one", "32 QE: E and Q step the tabs", table.concat(picked, ","))
+    -- ... and type in a text box that has typing focus
+    F.focus = T.tagged("k32tb3").Box
+    local np = #picked
+    ok(key32(kw3, 4) == false and key32(kw3, 3) == false and #picked == np, "32 QE TYPING: Q and E type into the box, no tab changes")
+    ok(key32(kw3, 0) == false, "32 PRINTABLE: NavKey 0 (X, Y, R on the keyboard) does nothing")
+    F.focus = nil
+    -- a row whose dot is hidden: Delete falls to actions.resetRow
+    SC.focus(C.els["k32rb2"].handle)
+    ok(key32(kw3, FO.KEY_ROW_RESET) == true and n32("resetRow") == 1, "32 DEL: the row has no dot: actions.resetRow runs")
+    TBm.remove(tb3)
+    SC.close(W3)
+
+    -- the hint bar: kb chips, the pad glyphs, clicks and disabled items
+    local W4 = SC.open{ id = "K32D", close = true }
+    local clicked = {}
+    local hb = HI.create{ id = "k32h", place = { screen = W4 }, items = {
+        { key = "a", label = "SELECT" },
+        { key = "y", label = "RESET ROW", kb = "del", onClick = function() clicked[#clicked + 1] = "row" end },
+        { key = "x", label = "RESET TAB", kb = "shiftdel", disabled = true, onClick = function() clicked[#clicked + 1] = "tab" end },
+        { key = "lbrb", label = "TABS" } } }
+    tick()
+    FO._setDeviceOverride("keyboard")
+    tick()
+    local shown, dev = HI._shown("k32h")
+    ok(dev == "keyboard" and table.concat(shown, ",") == "keyboard_enter,chip:Del,chip:Shift+Del,keyboard_q,keyboard_e,keyboard_escape",
+        "32 HINTS keyboard: the chips and the keyboard glyphs", table.concat(shown or {}, ","))
+    local hw = T.tagged("#hint:k32h:2:1")
+    ok(hw and hw.label == "[Del] RESET ROW", "32 HINTS: the chip is in the label", hw and hw.label)
+    local hd = T.tagged("#hint:k32h:3:1")
+    ok(hd and hd.label == "[Shift+Del] RESET TAB" and hd.vis == C.VIS.HitTestInvisible, "32 HINTS: a disabled item stays, greyed and not clickable", hd and hd.vis)
+    FO._setDeviceOverride("gamepad")
+    tick()
+    shown, dev = HI._shown("k32h")
+    ok(dev == "gamepad" and table.concat(shown, ",") == "xbox_button_a,xbox_button_y,xbox_button_x,xbox_lb,xbox_rb,xbox_button_b",
+        "32 HINTS gamepad: the pad glyphs again", table.concat(shown or {}, ","))
+    FO._setDeviceOverride("keyboard")
+    tick()
+    -- a click on an enabled item runs its action; on a disabled one nothing
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k32h:2:1"))
+    ok(clicked[#clicked] == "row" and #clicked == 1, "32 HINTS: a click on an enabled item runs it", table.concat(clicked, ","))
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k32h:3:1"))
+    ok(#clicked == 1, "32 HINTS: a click on a disabled item runs nothing")
+    -- the same item enabled again
+    HI.set(hb, { { key = "x", label = "RESET TAB", kb = "shiftdel", onClick = function() clicked[#clicked + 1] = "tab" end } })
+    tick()
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k32h:1:1"))
+    ok(clicked[#clicked] == "tab", "32 HINTS: enabled again: its click runs")
+    FO._setDeviceOverride(nil)
+    -- bad kb values
+    raises(function() HI.set(hb, { { key = "x", label = "X", kb = "x" } }) end, "nucleus.ui.hints.set: items[1].kb must be one of ctrlf, del, f1, f2, shiftdel or nil, got 'x'", "32 HINTS bad: kb = 'x'")
+    raises(function() HI.set(hb, { { key = "x", label = "X", kb = 5 } }) end, "nucleus.ui.hints.set: items[1].kb must be one of ctrlf, del, f1, f2, shiftdel or nil, got 5", "32 HINTS bad: kb = 5")
+    SC.close(W4)
+    -- actions.* bad shapes
+    for _, nm in ipairs({ "search", "details", "fulltext", "resetRow", "resetTab" }) do
+        raises(function() SC.open{ id = "K32E", actions = { [nm] = 1 } } end, "nucleus.ui.screen.open: actions." .. nm .. " must be a function, got 1", "32 actions." .. nm .. " = 1")
+    end
+    ok(FO.stats().faults == faults0, "32: no fault in the focus path", FO.stats().faults - faults0)
 end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

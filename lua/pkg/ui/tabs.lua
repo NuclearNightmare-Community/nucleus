@@ -56,6 +56,9 @@
 -- values. With the same drop rules as LB/RB, Y runs onReset(handle, "keys") of the game-screen marker row whose widget
 -- has a focused descendant (none: nothing), X the keyed reset bar's confirm. The loop also runs while this Lua state has
 -- a marker row with onReset on a game screen (no tab bar needed for Y).
+-- UI design system story 32 (core 0.53.0): the keyboard's X and Y are no action keys any more: Delete does what Y does (the
+-- focused marker row's reset) and Shift+Delete what X does (the reset bar's confirm), through the native counts' ninth and
+-- tenth values; Q / E stay LB / RB's twins (and drop while a text box types).
 local BASE = (...):gsub("%.ui%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -650,6 +653,40 @@ local function gameY(host)
     return false
 end
 
+-- UI design system story 32: the marker row of host that held keyboard focus at the last tick that saw one (its id), so a
+-- click on a hint bar's RESET ROW (which moves focus to the hint) can still reset it. Weak by id, never a widget.
+local function trackRow(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and not el.removed and el.marker and C.hostOf(el) == host then
+            local w = X._liveWidget(el)
+            if w then
+                local ok, yes = pcall(C.call0, w, "HasFocusedDescendants")
+                if ok and yes == true then GK.lastRowId = el.id return end
+            end
+        end
+    end
+end
+-- UI design system story 32 (core.ui.row.resetFocused on a game screen): the tracked row, when it is still a live,
+-- resettable marker row of host, resets ("keys"), under the key loop's drop rules (a core window open, a text box typing,
+-- the Settings overlay). Returns whether one ran.
+function T._resetLastRow(host)
+    local id = GK.lastRowId
+    local el = id and C.els[id] or nil
+    if not (el and el.kind == "row" and not el.removed and C.hostOf(el) == host and RW._resettable(el)) then return false end
+    if dropWhy(host, nil) then return false end
+    S.gameY = S.gameY + 1
+    return RW._fire(el, "keys") == true
+end
+-- UI design system story 32 (core.ui.game.tabs.askReset): the reset confirm of a game tab bar with onReset, asked for like
+-- X is: opened on the next UI tick (a click's hook can't open a window). false when no custom value shows or the drop rules apply.
+function T._askReset(bar)
+    if not (bar and not bar.removed and type(bar.onReset) == "function") then return false end
+    local host = C.hostOf(bar)
+    if not host or dropWhy(host, bar) or T.count(bar) == 0 then return false end
+    GK.pendingReset = bar
+    return true
+end
+
 -- UI design system story 3 (CW 1): ESC and B on a game screen run its hint bar's back (hints.lua sets T._gameBack). A
 -- press is judged by the loop tick after it, when Escape may already have taken keyboard focus off a text box or closed
 -- a core window: so a press is dropped when a text box typed or a core window was open on the tick before it as well as
@@ -711,6 +748,7 @@ local function gkTick()
         return
     end
     host = host or mhost or bhost
+    if (el and type(el.onReset) == "function") or mrow then pcall(trackRow, host) end -- story 32
     -- UI design system story 3: what a back press needs to know about the tick before it
     if bhost then
         local s = G._poll(bhost)
@@ -736,9 +774,12 @@ local function gkTick()
     end
     local countFn = _G[COUNT_FN]
     if type(countFn) ~= "function" then return end
-    local okC, p, n, armed, _, y, x, bk = pcall(countFn)
+    local okC, p, n, armed, _, y, x, bk, kd, ksd = pcall(countFn)
     if not okC then C.warnOnce("tab keys count", "tab bars: %s failed: %s", COUNT_FN, firstLine(p)) return end
     p, n, y, x = tonumber(p) or 0, tonumber(n) or 0, tonumber(y) or 0, tonumber(x) or 0
+    -- UI design system story 32: Delete (the keyboard's row reset, as the pad's Y) and Shift+Delete (the tab reset, as X); 0 on
+    -- a DLL older than core 0.53.0 (it has neither, and still counts the X and Y keys as y and x: the pak's NavKeys decide for windows)
+    kd, ksd = tonumber(kd) or 0, tonumber(ksd) or 0
     bk = tonumber(bk) -- UI design system story 3: nil on a DLL older than the back count (Escape stays the game's)
     S.gameArmed = armed == "true"
     if not S.gameArmed then
@@ -761,10 +802,11 @@ local function gkTick()
         end
     end
     local last = GK.last
-    GK.last = { p = p, n = n, y = y, x = x, bk = bk }
+    GK.last = { p = p, n = n, y = y, x = x, bk = bk, kd = kd, ksd = ksd }
     if not last then return end
     local dp, dn = p - last.p, n - last.n
     local dy, dx = y - (last.y or y), x - (last.x or x) -- core story 59
+    dy, dx = dy + math.max(kd - (last.kd or kd), 0), dx + math.max(ksd - (last.ksd or ksd), 0) -- story 32: Delete, Shift+Delete
     local db = (bk and last.bk) and (bk - last.bk) or 0 -- UI design system story 3
     if not el then dp, dn = 0, 0 end -- no keyed bar: LB/RB aren't this state's
     if db > 0 and bhost then

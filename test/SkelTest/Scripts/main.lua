@@ -5139,10 +5139,10 @@ local function buildMenu()
                 ccase("lr-side-host", "ui.list.create{ side = <a menu panel> } [another host]", lc({ side = lrMenu }), E.err(LC .. "side panel 'ct.lrmenu' is on host 'menu'"))
                 ccase("lr-side-gone", "ui.list.create{ side = <a removed panel> }", lc({ side = lrGone }), E.err(LC .. "side handle 'ct.lrgone' was removed"))
                 ccase("lr-side-inrow", "ui.list.create{ side = <a panel in a row> }", lc({ side = lrTx }), E.err(LC .. "side panel 'ct.lrtx' sits inside row 'ct.lrrow'"))
-                ccase("lr-actions-z", "ui.screen.open{ actions = { z = fn } }", so({ z = nop }), E.err(SO .. "unknown action 'z' (valid: lb, rb, x, y)"))
+                ccase("lr-actions-z", "ui.screen.open{ actions = { z = fn } }", so({ z = nop }), E.err(SO .. "unknown action 'z' (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)"))
                 ccase("lr-actions-x1", "ui.screen.open{ actions = { x = 1 } }", so({ x = 1 }), E.err(SO .. "actions.x must be a function, got 1"))
                 ccase("lr-actions-5", "ui.screen.open{ actions = 5 }", so(5), E.err(SO .. "actions must be a table"))
-                ccase("lr-actions-list", "ui.screen.open{ actions = { fn } }", so({ nop }), E.err(SO .. "unknown action 1 (valid: lb, rb, x, y)"))
+                ccase("lr-actions-list", "ui.screen.open{ actions = { fn } }", so({ nop }), E.err(SO .. "unknown action 1 (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)"))
                 ccase("lr-side-menu", "ui.list.create{ place = <menu>, side = <a menu panel> } [not a window]", lc({ place = { host = "menu", corner = "top-left" }, side = lrMenu }),
                     E.err(LC .. "side needs the list on a window (a screen host), got 'menu'"))
                 ccase("lr-align-panel", "ui.panel.create{ style = { align = 'left' } }", f(UI.panel.create, { id = "ct.lrbad", place = { screen = CT.W, corner = "top-left" }, style = { align = "left" } }),

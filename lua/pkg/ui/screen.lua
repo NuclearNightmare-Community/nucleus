@@ -8,8 +8,9 @@
 --                                closed); lost: the menu went (a map change)
 --   unwatch(token)
 -- Mod Manager v2 story 9 (0.28.0, UI-18): open{ ..., actions = { x = fn, y = fn, lb = fn, rb = fn } } (any subset; nil
--- clears): the gamepad's X, Y, LB and RB (and the keys X, Y, Q and E) on the window run fn(window), Handled; while a
--- text box in the window types, the key is the box's (focus.lua). Each open sets or replaces them, also on a window
+-- clears): the gamepad's X, Y, LB and RB (and the keys Q and E for lb and rb) on the window run fn(window), Handled; while a
+-- text box in the window types, the key is the box's (focus.lua). UI design system story 32 (core 0.53.0): the keyboard map
+-- adds actions search (Ctrl+F), details (F2) and fulltext (F1); X and Y are the pad's only (no printable key acts but Q and E). Each open sets or replaces them, also on a window
 -- already open. core.ui.focus(handle) -> true | nil, reason (SC.focus): focus to an element (a row: its first focusable)
 -- on this mod's top open window; reasons "not on top window" and "not focusable"; a bad handle raises.
 -- Elements go on a window with place = { screen = <window>, corner | absolute }.
@@ -1257,15 +1258,16 @@ local OPEN_KEYS = { id = true, close = true, actions = true, over = true, return
     theme = true, -- UI design system story 1
     title = true, eyebrow = true } -- UI design system story 3: the standard panel
 local SIZE_W, SIZE_H = { 320, 3840 }, { 240, 2160 } -- core story 55: the card's outer size, canvas units
-local ACTION_KEYS = { x = true, y = true, lb = true, rb = true } -- UI-18
+-- UI-18; UI design system story 32: the keyboard map's search (Ctrl+F), details (F2) and fulltext (F1)
+local ACTION_KEYS = { x = true, y = true, lb = true, rb = true, resetRow = true, resetTab = true, search = true, details = true, fulltext = true }
 
 -- UI-18: actions -> a copy (only the four keys, each a function), or nil. Raises.
 local function validActions(v, pre)
     if v == nil then return nil end
-    if type(v) ~= "table" then C.fail("%s: actions must be a table { x = fn, y = fn, lb = fn, rb = fn } or nil, got %s", pre, C.describe(v)) end
+    if type(v) ~= "table" then C.fail("%s: actions must be a table { x = fn, y = fn, lb = fn, rb = fn, resetRow = fn, resetTab = fn, search = fn, details = fn, fulltext = fn } or nil, got %s", pre, C.describe(v)) end
     local out = {}
     for k, f in pairs(v) do
-        if type(k) ~= "string" or not ACTION_KEYS[k] then C.fail("%s: unknown action %s (valid: lb, rb, x, y)", pre, C.describe(k)) end
+        if type(k) ~= "string" or not ACTION_KEYS[k] then C.fail("%s: unknown action %s (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)", pre, C.describe(k)) end
         if type(f) ~= "function" then C.fail("%s: actions.%s must be a function, got %s", pre, k, C.describe(f)) end
         out[k] = f
     end
