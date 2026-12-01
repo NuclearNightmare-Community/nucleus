@@ -4,6 +4,15 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.56.1] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 35.
+
+### Fixed
+
+- The emotes page (and any other game window reached after the title menu loaded) could stay in the game's look under the Nucleus theme. The restyler's list of noticed widgets held 256 paths and dropped the oldest first, but the title menu loads hundreds of widget templates (a class's WidgetTree archetypes, under `/Game/`, which `FindAllOf` returns too) that filled it and pushed the menu's own pages out, at the first look and again at every live theme change. Archetype paths are no longer kept; the list holds 4096; the tick works a backlog off within a 5 ms budget (at least four paths); a class whose instances turned out three times not to be windows is skipped unseen. Verified in the VM with the EMOTES button's real click: the page takes the theme, follows nucleus to nightmare to nucleus live (before the fix it stayed worn after the switch back), and still does when opened again. Unit-tested.
+- The themes scenario opens the emotes page by the player's path (real clicks on CUSTOMIZE, EMOTES and the back button) on the first and the third title menu.
+
 ## [0.56.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 39 (clickable hints that show the keyboard keys; the user's decision of 2026-11-30). Lua only: the pak and `main.dll` of 0.54.0 stay.
