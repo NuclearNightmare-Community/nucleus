@@ -356,7 +356,7 @@ local function build(bar)
     local h = bar.handle
     for i, item in ipairs(bar.items) do
         local names, chip = HI._itemLook(device, item)
-        if item.kb then bar.hasKb = true end
+        if item.kb or #HI._glyphNames("keyboard", item.key) == 0 then bar.hasKb = true end -- the look differs per device (story 39)
         local clickable = item.onClick ~= nil and not item.disabled
         -- story 39: a keyboard-only item (key "kb") has no pad glyph and no pad key: it shows only while the keyboard is current
         local skip = item.key == "kb" and device ~= "keyboard"
@@ -420,7 +420,7 @@ local function buildGame(bar, w)
     local h = bar.handle
     for i, item in ipairs(bar.items) do
         local names, chip = HI._itemLook(device, item)
-        if item.kb then bar.hasKb = true end
+        if item.kb or #HI._glyphNames("keyboard", item.key) == 0 then bar.hasKb = true end -- the look differs per device (story 39)
         local clickable = item.onClick ~= nil and not item.disabled
         -- story 39: a keyboard-only item (key "kb") has no pad glyph and no pad key: it shows only while the keyboard is current
         local skip = item.key == "kb" and device ~= "keyboard"
