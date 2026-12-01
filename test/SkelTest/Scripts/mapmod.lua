@@ -117,6 +117,27 @@ return function(X, GS)
         end
         local function shownOf(box) return str(try(function() return box.SelectedOption end)) end
         say("MAPMODFIXTURE map '%s' at %s", MAP_NAME, MAP_LEVEL)
+        X.waitWorld("mapmod", "NewMainMenu", 120)
+        -- The press-any-key screen takes keys only once it is up (the menu scenario's way).
+        step("mapmod: startup screen", function()
+            local deadline = os.clock() + 60
+            return function() return liveOf("UI_Startup_C") ~= nil or menuLive() ~= nil or os.clock() > deadline end, 65, "startup screen"
+        end)
+        step("mapmod: startup settle", function() return U.msAfter(2), 4 end)
+        step("mapmod: startup", function()
+            if menuLive() then return end
+            local done = X.request("key ENTER")
+            local deadline, tries = os.clock() + 15, 1
+            return function()
+                if menuLive() then return true end
+                if os.clock() > deadline and done() and tries < 4 then
+                    tries, deadline = tries + 1, os.clock() + 15
+                    say("STARTUP no menu yet; Enter again (%d)", tries)
+                    done = X.request("key ENTER")
+                end
+                return false
+            end, 70, "menu after Enter"
+        end)
         step("mapmod: menu", function() return function() return menuLive() ~= nil end, 90, "the main menu" end)
         step("mapmod: settle", function() return U.msAfter(3), 10 end)
         step("mapmod: click START GAME", function()
@@ -144,7 +165,8 @@ return function(X, GS)
             local box = prop(screen(), "MultipleSelectBox_12")
             local it = box and items(box) or {}
             local stockOk = #it >= 4
-            for i, n in ipairs(STOCK) do if it[i] ~= n then stockOk = false end end
+            local first = {}; for i = 1, 4 do first[it[i] or ""] = true end -- the game lists them in its own order (Low Island first)
+            for _, n in ipairs(STOCK) do if not first[n] then stockOk = false end end
             check(stockOk, "MMSTOCK the game's four maps are first and unchanged (%s)", table.concat(it, " | "))
             check(#it == 5 and it[5] == MAP_NAME, "MMLISTED the fixture map is the fifth option, once (%d options; fifth '%s')", #it, tostring(it[5]))
             S.options = #it
@@ -218,6 +240,17 @@ return function(X, GS)
         step("mapmod: setup check", function()
             if S.abort then return end
             check(type(S.setup) == "string" and S.setup:find("^done ") ~= nil, "MMSETUP the map service's setup reached done (%s)", tostring(S.setup))
+        end)
+        -- The game used to undo a travel made on top of its own (back to the menu within a few seconds, then the stock
+        -- map): the level must still be the world after 15 s.
+        step("mapmod: stay", function()
+            if S.abort then return end
+            return U.msAfter(15), 25
+        end)
+        step("mapmod: stay check", function()
+            if S.abort then return end
+            local w = X.worldName()
+            check(w:find("L_DemoMap", 1, true) ~= nil, "MMSTAY the host is still in the fixture's level 15 s later (%s)", w:match("/Game/[^ ]+") or w)
         end)
     end
 

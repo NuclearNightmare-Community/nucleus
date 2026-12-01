@@ -10,10 +10,11 @@
 --      for a name it doesn't know does nothing (MapType keeps the player's last stock choice), so selecting ours is safe.
 --   3. Each tick also notes the picker's SelectedOption (a plain string) and when it was seen.
 --   4. The game instance's create-session success (BP_GameInstance_C:OnSuccess_5B454E..., hooked at each screen open;
---      V8.3 then calls NNPartyTravelLibrary::OpenHostedMap with the stock map) post-hook: if the noted option is one
---      of our maps' names (an exact match against the local list only: nothing from another player is used) and was
---      seen within the last 30 s, GameplayStatics:OpenLevel(<game instance>, FName(level), true, "listen") replaces that
---      travel. "listen" is the options argument, never part of the FName.
+--      V8.3 then calls NNPartyTravelLibrary::OpenHostedMap with the stock map): the pre-hook of that native call replaces
+--      its map argument with the mod's level when the noted option is one of our maps' names (an exact match against the
+--      local list only: nothing from another player is used) and was seen within the last 30 s, so the game's own
+--      travel (party kept, listen) opens it. Fallback when the rewrite fails: the success post-hook calls
+--      GameplayStatics:OpenLevel(<game instance>, FName(level), true, "listen"); "listen" is the options argument.
 -- Stock choices are never touched: no map selected, no hook effect. Every callback body runs under pcall.
 --
 --   M.pick(maps, selected)  -> entry | nil          the map whose shown name is exactly `selected`; never raises
@@ -27,6 +28,7 @@ local M = {}
 M.SCREEN_CLASS = "/Game/Graphics/MainMenu/CreateServer.CreateServer_C"
 M.PICKER = "MultipleSelectBox_12"
 M.GI_ONSUCCESS = "/Game/FirstPerson/Blueprints/BP_GameInstance.BP_GameInstance_C:OnSuccess_5B454E1C4A792BF1DF20F7BB4293EFD5"
+M.OPEN_HOSTED = "/Script/NuclearNightmare.NNPartyTravelLibrary:OpenHostedMap"
 M.TICK_MS = 250
 M.SEEN_WINDOW_S = 30
 M.MAX_ITEMS = 64
@@ -81,7 +83,7 @@ function M._selectedOf(picker)
     return ok and text(v) or nil
 end
 
-local S = { started = false, maps = nil, cur = nil, loop = nil, selected = nil, seenAt = 0, hookKey = nil, added = 0, travelled = 0 }
+local S = { started = false, maps = nil, cur = nil, loop = nil, selected = nil, seenAt = 0, hookKeys = {}, added = 0, travelled = 0 }
 M._S = S
 local ENV
 
@@ -153,20 +155,46 @@ local function startLoop()
     else ENV.log.warn("MAPCHOICE the screen loop could not start: %s; no map mod listed", tostring(h):match("^[^\n]*")) end
 end
 
--- The create-session success post-hook body (game thread).
-function M._onSuccess(openLevel)
+-- The selected map mod's entry when its name was noted within the window (not consumed), else nil.
+function M._peek()
     local sel, at = S.selected, S.seenAt
-    if sel == nil or now() - at > M.SEEN_WINDOW_S or now() - at < 0 then return false end
-    local entry = M.pick(S.maps, sel)
+    if sel == nil or now() - at > M.SEEN_WINDOW_S or now() - at < 0 then return nil end
+    return M.pick(S.maps, sel)
+end
+
+-- The create-session success post-hook body (game thread): the fallback travel. It runs after the game's own
+-- OpenHostedMap, so it only matters when that call's pre-hook (below) did not rewrite the map.
+function M._onSuccess(openLevel)
+    ENV.log.info("MAPCHOICE create-session success: selected=%s, seen %s s ago", tostring(S.selected), S.selected and tostring(now() - S.seenAt) or "-")
+    local entry = M._peek()
     S.selected = nil -- one use
     if not entry then return false end
-    ENV.log.info("MAPCHOICE the session was created on map mod '%s' (%s): opening its level with listen", entry.name, entry.folder)
+    ENV.log.warn("MAPCHOICE the session was created on map mod '%s' (%s) but the game's travel was not rewritten: opening its level with listen after it (the game may return to the menu first)", entry.name, entry.folder)
     local ok, err = pcall(openLevel, entry)
     if not ok then
         ENV.log.error("MAPCHOICE opening %s failed: %s", entry.level, tostring(err):match("^[^\n]*"))
         return false
     end
     S.travelled = S.travelled + 1
+    return true
+end
+
+-- The OpenHostedMap pre-hook body (game thread): V8.3's create-session success calls the native
+-- NNPartyTravelLibrary::OpenHostedMap(<stock map>), which keeps the party and listens by itself. When a map mod is
+-- selected the map argument is replaced with the mod's level, so the game's own travel opens it (travelling on top of
+-- that call with OpenLevel was undone by the game within seconds: back to the menu, then the stock map; run of
+-- 2026-12-01). Returns true when the argument was rewritten.
+function M._onOpenHosted(levelParam, rewrite)
+    local entry = M._peek()
+    if not entry then return false end
+    local ok, err = pcall(rewrite, levelParam, entry)
+    if not ok then
+        ENV.log.warn("MAPCHOICE could not point the game's hosted-map travel at '%s' (%s): %s", entry.name, entry.level, tostring(err):match("^[^\n]*"))
+        return false
+    end
+    S.selected = nil -- one use; the success hook then has nothing to do
+    S.travelled = S.travelled + 1
+    ENV.log.info("MAPCHOICE the session was created on map mod '%s' (%s): the game's hosted-map travel now opens %s", entry.name, entry.folder, entry.level)
     return true
 end
 
@@ -177,20 +205,42 @@ local function openLevelReal(entry)
     gsl:OpenLevel(g, FName(entry.level), true, "listen")
 end
 
--- Hooks the create-session success once per function object (a class reload makes a new one).
-local function hookSuccess()
-    local fn = StaticFindObject(M.GI_ONSUCCESS)
+-- Replaces OpenHostedMap's Level argument (a TSoftObjectPtr<UWorld>) with a soft reference to entry.level. The path is
+-- built by the engine (KismetSystemLibrary:Conv_SoftObjPathToSoftObjRef, empty sub-path), never from anything a player sent.
+local function rewriteReal(levelParam, entry)
+    local pkg = entry.level
+    local asset = pkg:match("([^/]+)$")
+    if not asset then error("no asset name in the level path", 0) end
+    local ksl = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
+    local ref = ksl:Conv_SoftObjPathToSoftObjRef({ AssetPath = { PackageName = FName(pkg), AssetName = FName(asset) }, SubPathString = "" })
+    levelParam:set(ref)
+    -- read it back: the log line shows what the game will open
+    local okR, back = pcall(function() return levelParam:get():GetObjectID():GetAssetPathName():ToString() end)
+    ENV.log.info("MAPCHOICE OpenHostedMap's map is now %s", okR and tostring(back) or "(not readable)")
+end
+
+-- Hooks one function once per function object (a class reload makes a new one). The create-session success (the
+-- Blueprint event) and the native OpenHostedMap it calls are both hooked: OpenHostedMap's pre-hook rewrites the map,
+-- the event's post-hook is the fallback.
+local function hookOne(path, what, pre, post)
+    local fn = StaticFindObject(path)
     if not alive(fn) then return end
     local okA, key = pcall(function() return tostring(fn:GetAddress()) end)
-    if not okA or S.hookKey == key then return end
-    local ok, err = pcall(RegisterHook, M.GI_ONSUCCESS, function() end, function()
+    if not okA or S.hookKeys[path] == key then return end
+    local ok, err = pcall(RegisterHook, path, pre, post)
+    if ok then S.hookKeys[path] = key; ENV.log.info("MAPCHOICE hooked %s", what)
+    else ENV.log.warn("MAPCHOICE could not hook %s: %s; a map mod may not open", what, tostring(err):match("^[^\n]*")) end
+end
+local function hookSuccess()
+    hookOne(M.GI_ONSUCCESS, "the game instance's create-session success", function() end, function()
         local okH, errH = pcall(M._onSuccess, ENV.openLevel or openLevelReal)
         if not okH then ENV.log.error("MAPCHOICE success hook failed: %s", tostring(errH):match("^[^\n]*")) end
     end)
-    if ok then S.hookKey = key; ENV.log.info("MAPCHOICE hooked the game instance's create-session success")
-    else ENV.log.warn("MAPCHOICE could not hook the create-session success: %s; a map mod can't be opened", tostring(err):match("^[^\n]*")) end
+    hookOne(M.OPEN_HOSTED, "the game's hosted-map travel (OpenHostedMap)", function(self, ctx, level)
+        local okH, errH = pcall(M._onOpenHosted, level, ENV.rewrite or rewriteReal)
+        if not okH then ENV.log.error("MAPCHOICE hosted-map hook failed: %s", tostring(errH):match("^[^\n]*")) end
+    end, function() end)
 end
-
 -- A new Create World screen (from NotifyOnNewObject; game thread).
 function M._onScreen(obj)
     if S.cur then pcall(ENV.free, S.cur.h) S.cur = nil end

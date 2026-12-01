@@ -6417,7 +6417,7 @@ SETS.MS = dofile(scriptDir .. "\\menustyle.lua")({ case = case, E = E, step = st
 -- Map mods v1 story 2: installed map mods in Create World's MAP choice (mapmod.lua): the mm-* bad-input cases and the
 -- mapmod scenario (gamescreen.lua's helpers).
 SETS.MM = dofile(scriptDir .. "\\mapmod.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
-    core = function() return core end, absR = absR, request = request, worldName = worldName }, SETS.GAME)
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName }, SETS.GAME)
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,

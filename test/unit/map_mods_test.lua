@@ -237,7 +237,7 @@ local env = { log = log, maps = MAPS, now = function() return clock end,
               ref = function(o) local h = #widgets + 1 widgets[h] = o return h end,
               deref = function(h) local o = widgets[h] if o and not o._dead then return o end return nil end,
               free = function(h) end,
-              openLevel = function(entry) opened[#opened + 1] = entry.level end }
+              openLevel = function(entry) opened[#opened + 1] = entry.level end, rewritten = {} }
 CH._S.maps = MAPS
 -- start() needs UE4SS's NotifyOnNewObject; here drive the internals the callbacks call.
 -- Install the env the way start() does, without UE4SS:
@@ -245,11 +245,11 @@ do
     local notified
     _G.NotifyOnNewObject = function(class, fn) notified = { class = class, fn = fn } return true end
     _G.LoopInGameThreadWithDelay = function(ms, fn) CH._loopFn = fn return 7 end
-    _G.RegisterHook = function(path, pre, post) CH._hookPath, CH._post = path, post end
+    _G.RegisterHook = function(path, pre, post) if path == CH.GI_ONSUCCESS then CH._hookPath, CH._post = path, post end; CH._hooked = CH._hooked or {}; CH._hooked[path] = true; CH._pre = CH._pre or {}; CH._pre[path] = pre end
     _G.CancelDelayedAction = function() end
     eq(CH.start({ log = log, maps = {} }), false, "start: no maps, nothing registered")
     eq(notified, nil, "start: no maps, no NotifyOnNewObject")
-    eq(CH.start({ log = log, maps = MAPS, ref = env.ref, deref = env.deref, free = env.free, now = env.now, openLevel = env.openLevel }), true, "start with maps")
+    eq(CH.start({ log = log, maps = MAPS, ref = env.ref, deref = env.deref, free = env.free, now = env.now, openLevel = env.openLevel, rewrite = function(param, entry) if env.rewriteFails then error("no soft path") end env.rewritten[#env.rewritten + 1] = entry.level end }), true, "start with maps")
     eq(notified and notified.class, "/Game/Graphics/MainMenu/CreateServer.CreateServer_C", "registered for Create World's class")
     _G.FindFirstOf = function() return nil end
     -- the screen appears: constructed, with the four stock maps
@@ -257,10 +257,11 @@ do
     local screen = { MultipleSelectBox_12 = picker, GetFullName = function() return "CreateServer_C /Engine/Transient.X:CreateServer_C_1" end }
     local fnObj = { GetAddress = function() return 99 end }
     local realSFO = _G.StaticFindObject
-    _G.StaticFindObject = function(path) if path == CH.GI_ONSUCCESS then return fnObj end return realSFO(path) end
+    _G.StaticFindObject = function(path) if path == CH.GI_ONSUCCESS or path == CH.OPEN_HOSTED then return fnObj end return realSFO(path) end
     notified.fn(screen)
     ok(CH._loopFn ~= nil, "a screen starts the tick loop")
-    eq(CH._hookPath, CH.GI_ONSUCCESS, "the create-session success is hooked")
+    ok(CH._hooked and CH._hooked[CH.GI_ONSUCCESS], "the create-session success is hooked")
+    ok(CH._hooked and CH._hooked[CH.OPEN_HOSTED], "the native OpenHostedMap is hooked too")
     eq(CH._loopFn(), false, "tick 1 runs on")
     eq(#picker._items, 6, "tick 1: both maps added after the stock four")
     eq(picker._items[5], "The Bunker", "first map is the 5th option")
@@ -280,18 +281,43 @@ do
     eq(opened[1], "/Game/Mods/Bunker/Maps/L_Bunker", "a map selected: its level opened")
     CH._post()
     eq(#opened, 1, "one use only")
+    -- the native OpenHostedMap's pre-hook rewrites the travel itself; the success hook then has nothing left to do
+    local pre = CH._pre[CH.OPEN_HOSTED]
+    ok(type(pre) == "function", "OpenHostedMap has a pre-hook")
+    pre(nil, nil, {})
+    eq(#env.rewritten, 0, "OpenHostedMap pre-hook: nothing selected (one use already taken), nothing rewritten")
+    picker.SelectedOption = "The Bunker"
+    CH._loopFn()
+    pre(nil, nil, {})
+    eq(env.rewritten[1], "/Game/Mods/Bunker/Maps/L_Bunker", "OpenHostedMap pre-hook: a selected map's level replaces the argument")
+    CH._post()
+    eq(#opened, 1, "...and the success hook doesn't travel on top of it")
+    pre(nil, nil, {})
+    eq(#env.rewritten, 1, "...once only")
+    picker.SelectedOption = "Tower Island"
+    CH._loopFn()
+    pre(nil, nil, {})
+    eq(#env.rewritten, 1, "OpenHostedMap pre-hook: a stock choice is left alone")
+    picker.SelectedOption = "The Bunker"
+    CH._loopFn()
+    env.rewriteFails = true
+    ok(pcall(pre, nil, nil, {}), "OpenHostedMap pre-hook: a failing rewrite doesn't raise")
+    eq(#env.rewritten, 1, "...and rewrites nothing")
+    CH._post()
+    eq(#opened, 2, "...so the success hook falls back to opening the level")
+    env.rewriteFails = false
     -- a selection seen too long ago is stale
     picker.SelectedOption = "Mine"
     CH._loopFn()
     clock = 1003 + CH.SEEN_WINDOW_S + 5
     CH._post()
-    eq(#opened, 1, "a stale selection (screen long gone) is not used")
+    eq(#opened, 2, "a stale selection (screen long gone) is not used")
     -- an unknown string (what a hostile value would be) matches nothing
     picker.SelectedOption = "/Game/Maps/Gameplay"
     clock = clock + 1
     CH._loopFn()
     CH._post()
-    eq(#opened, 1, "an option that isn't a listed map name opens nothing")
+    eq(#opened, 2, "an option that isn't a listed map name opens nothing")
     -- the screen goes away: the loop ends and frees the handle
     screen._dead = true
     eq(CH._loopFn(), true, "the loop stops when the screen is gone")
