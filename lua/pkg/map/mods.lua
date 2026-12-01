@@ -45,6 +45,9 @@ function M.validName(v)
     if not n then return nil, "not UTF-8" end
     if n < 1 or n > M.MAX_NAME then return nil, "not 1-" .. M.MAX_NAME .. " characters" end
     if v:find("[%z\1-\31\127]") or v:find("\194[\128-\159]") then return nil, "has a control character" end
+    -- invisible and look-alike-spacing characters (no-break space, zero-width and direction marks, line/paragraph separators,
+    -- word joiners, the byte order mark) could make two names read alike in the picker
+    if v:find("\194\160") or v:find("\226\128[\139-\143\168-\174]") or v:find("\226\129[\160-\164]") or v:find("\239\187\191") then return nil, "has an invisible character" end
     if v:find("^%s") or v:find("%s$") then return nil, "has a leading or trailing space" end
     if v:find("[<>\"\\|]") then return nil, "has a character none of < > \" \\ | may be" end
     return v

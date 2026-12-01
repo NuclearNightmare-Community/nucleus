@@ -83,7 +83,7 @@ function M._selectedOf(picker)
     return ok and text(v) or nil
 end
 
-local S = { started = false, maps = nil, cur = nil, loop = nil, selected = nil, seenAt = 0, hookKeys = {}, added = 0, travelled = 0 }
+local S = { started = false, maps = nil, cur = nil, loop = nil, selected = nil, seenAt = 0, hookKeys = {}, warnedMissing = {}, locked = nil, added = 0, travelled = 0 }
 M._S = S
 local ENV
 
@@ -135,7 +135,12 @@ function M._tick()
         end
     end
     local sel = M._selectedOf(picker)
-    if sel ~= nil then S.selected, S.seenAt = sel, now() end
+    if sel ~= nil then
+        -- a selection a travel already used is not noted again while the picker still shows it (the screen outlives the call)
+        if S.locked ~= nil and sel == S.locked then return false end
+        S.locked = nil
+        S.selected, S.seenAt = sel, now()
+    end
     return false
 end
 
@@ -167,6 +172,7 @@ end
 function M._onSuccess(openLevel)
     ENV.log.info("MAPCHOICE create-session success: selected=%s, seen %s s ago", tostring(S.selected), S.selected and tostring(now() - S.seenAt) or "-")
     local entry = M._peek()
+    if S.selected ~= nil then S.locked = S.selected end
     S.selected = nil -- one use
     if not entry then return false end
     ENV.log.warn("MAPCHOICE the session was created on map mod '%s' (%s) but the game's travel was not rewritten: opening its level with listen after it (the game may return to the menu first)", entry.name, entry.folder)
@@ -192,7 +198,7 @@ function M._onOpenHosted(levelParam, rewrite)
         ENV.log.warn("MAPCHOICE could not point the game's hosted-map travel at '%s' (%s): %s", entry.name, entry.level, tostring(err):match("^[^\n]*"))
         return false
     end
-    S.selected = nil -- one use; the success hook then has nothing to do
+    S.locked, S.selected = S.selected, nil -- one use; the success hook then has nothing to do
     S.travelled = S.travelled + 1
     ENV.log.info("MAPCHOICE the session was created on map mod '%s' (%s): the game's hosted-map travel now opens %s", entry.name, entry.folder, entry.level)
     return true
@@ -224,7 +230,13 @@ end
 -- the event's post-hook is the fallback.
 local function hookOne(path, what, pre, post)
     local fn = StaticFindObject(path)
-    if not alive(fn) then return end
+    if not alive(fn) then
+        if not S.warnedMissing[path] then
+            S.warnedMissing[path] = true
+            ENV.log.warn("MAPCHOICE %s is not loaded (%s); a map mod may not open", what, path)
+        end
+        return
+    end
     local okA, key = pcall(function() return tostring(fn:GetAddress()) end)
     if not okA or S.hookKeys[path] == key then return end
     local ok, err = pcall(RegisterHook, path, pre, post)
@@ -246,7 +258,7 @@ function M._onScreen(obj)
     if S.cur then pcall(ENV.free, S.cur.h) S.cur = nil end
     local h = ENV.ref(obj)
     S.cur = { h = h }
-    S.selected = nil
+    S.selected, S.locked = nil, nil
     pcall(hookSuccess)
     startLoop()
 end
@@ -280,7 +292,7 @@ function M.stop()
     if S.loop and S.loop ~= true then pcall(CancelDelayedAction, S.loop) end
     S.loop = nil
     if S.cur and ENV then pcall(ENV.free, S.cur.h) end
-    S.cur, S.selected = nil, nil
+    S.cur, S.selected, S.locked = nil, nil, nil
 end
 
 return M

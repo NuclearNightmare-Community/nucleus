@@ -125,6 +125,10 @@ invalid("name missing", '{ "map": { "level": "/Game/Mods/Bad/L" } }')
 invalid("name empty", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "" } }')
 invalid("name too long", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "' .. string.rep("n", 65) .. '" } }')
 invalid("name with a control character", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a\\u0007b" } }')
+invalid("name with a no-break space", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a b" } }')
+invalid("name with a zero-width space", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "Tower​Island" } }')
+invalid("name with a right-to-left override", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a‮b" } }')
+invalid("name with a byte order mark", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a﻿b" } }')
 invalid("name with a leading space", '{ "map": { "level": "/Game/Mods/Bad/L", "name": " lead" } }')
 invalid("name with a backslash", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a\\\\b" } }')
 invalid("name with a quote", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a\\"b" } }')
@@ -286,6 +290,7 @@ do
     ok(type(pre) == "function", "OpenHostedMap has a pre-hook")
     pre(nil, nil, {})
     eq(#env.rewritten, 0, "OpenHostedMap pre-hook: nothing selected (one use already taken), nothing rewritten")
+    picker.SelectedOption = "Tower Island"; CH._loopFn() -- the choice changes, so the used selection is forgotten
     picker.SelectedOption = "The Bunker"
     CH._loopFn()
     pre(nil, nil, {})
@@ -306,7 +311,20 @@ do
     CH._post()
     eq(#opened, 2, "...so the success hook falls back to opening the level")
     env.rewriteFails = false
-    -- a selection seen too long ago is stale
+    -- a selection a travel already used isn't noted again while the picker still shows it
+    picker.SelectedOption = "The Bunker"
+    CH._loopFn()
+    pre(nil, nil, {})
+    local nrw = #env.rewritten
+    CH._loopFn()
+    pre(nil, nil, {})
+    eq(#env.rewritten, nrw, "a used selection isn't re-noted by the next tick")
+    picker.SelectedOption = "Tower Island"
+    CH._loopFn()
+    picker.SelectedOption = "The Bunker"
+    CH._loopFn()
+    pre(nil, nil, {})
+    eq(#env.rewritten, nrw + 1, "...but a changed and reselected choice counts again")    -- a selection seen too long ago is stale
     picker.SelectedOption = "Mine"
     CH._loopFn()
     clock = 1003 + CH.SEEN_WINDOW_S + 5
