@@ -1,7 +1,7 @@
 -- <Core>SkelTest's part for map mods v1 story 2 (installed map mods in Create World's MAP choice and the host and solo
 -- travel; core's lua/pkg/map/mods.lua and choice.lua), loaded by main.lua with dofile (main.lua is at Lua's 200-locals
 -- limit). Takes main.lua's helpers and gamescreen.lua's (GS.util) and returns:
---   cases(phase)   the mm-* and mj-* bad-input cases (bad-input, menu1 and match1): hostile map blocks, a file system that lies,
+--   cases(phase)   the mm-* and mm-join-* bad-input cases (bad-input, menu1 and match1): hostile map blocks, a file system that lies,
 --                  names that aren't ours and the real game adapter, all through core's pure modules (they never raise)
 --   build()        the mapmod scenario, written for the VM at 1280x720 (run.ps1 -Scenario mapmod -Target vm; the
 --                  fixture map mod is installed by deploy.ps1 -Scenario mapmod: Mods/DemoMap/mod.json with a map block
@@ -136,10 +136,10 @@ return function(X, GS)
             case(P .. "join-text-badfolder", "map.join.text('missing', { folder = '../x' })", f(function() return join().text("missing", { folder = "../x" }) end),
                 E.ret("a text that doesn't carry the folder", function(r) return type(r[2]) == "string" and not r[2]:find("../x", 1, true) end))
             case(P .. "join-text-junk", "map.join.text(5, 5)", f(function() return join().text(5, 5) end), isNil())
-            case(P .. "join-note-unstarted", "map.join.note({}) [not started]", f(function() return join().note({}) end), E.ret("false", function(r) return r[1] == false end))
-            case(P .. "join-load-unstarted", "map.join.onLoadMap(5) [not started]", f(function() return join().onLoadMap(5) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "join-note-unstarted", "map.join.note({}) [not started]", f(function() return join().note({}) end), E.ret("a boolean, no raise (core may already have started it)", function(r) return type(r[1]) == "boolean" end))
+            case(P .. "join-load-unstarted", "map.join.onLoadMap(5) [not started]", f(function() return join().onLoadMap(5) end), E.ret("a boolean, no raise (core may already have started it)", function(r) return type(r[1]) == "boolean" end))
             case(P .. "join-start-nonsense", "map.join.start(5)", f(function() return join().start(5) end), E.ret("false", function(r) return r[1] == false end))
-            case(P .. "join-start-nomaps", "map.join.start({ maps = {} })", f(function() return join().start({ maps = {} }) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "join-start-nomaps", "map.join.start({ maps = {} })", f(function() return join().start({ maps = {} }) end), E.ret("a boolean, no raise (core may already have started it)", function(r) return type(r[1]) == "boolean" end))
         end)
     end
 

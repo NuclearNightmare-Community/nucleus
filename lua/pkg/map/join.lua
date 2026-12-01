@@ -1,5 +1,5 @@
 -- nucleus.map.join: the join check for map-mod lobbies (map mods v1 story 3, CAP-3). Core's own Lua state only; started
--- from main.lua only when map.mods found a map mod, so with none installed nothing is registered and nothing changes.
+-- from main.lua at the first LoadMap, also with no map mod installed (a client without the map must still catch its failed join); with none installed nothing is listed.
 --
 -- A map mod has no Lua, so it never appears in the presence list by itself:
 --   host    when the loaded world's package equals an installed map's level, core lists that map mod (id, version, scope
