@@ -66,7 +66,7 @@ namespace core_native::tabkeys
         std::atomic<uint64_t> g_prev{0}, g_next{0}, g_keys_seen{0};
         std::atomic<uint64_t> g_y{0}, g_x{0}; // core story 59: Y / Gamepad_FaceButton_Top, X / Gamepad_FaceButton_Left
         std::atomic<uint64_t> g_back{0};      // UI design system story 3: Escape / Gamepad_FaceButton_Right
-        // UI design system story 32 (one keyboard map): Delete (Shift up), Delete with Shift, F with Control, F2, F1
+        // UI design system story 38 (one keyboard map): Delete (Shift up), Delete with Shift, F with Control, F2, F1
         std::atomic<uint64_t> g_del{0}, g_shift_del{0}, g_ctrl_f{0}, g_f2{0}, g_f1{0};
         // FName (ComparisonIndex | Number << 32) of Q, Gamepad_LeftShoulder, E, Gamepad_RightShoulder, (core story 59) Y,
         // Gamepad_FaceButton_Top, X, Gamepad_FaceButton_Left, and (UI design system story 3) Escape,
@@ -276,13 +276,13 @@ namespace core_native::tabkeys
             g_name[1] = name_key(STR("Gamepad_LeftShoulder"));
             g_name[2] = name_key(STR("E"));
             g_name[3] = name_key(STR("Gamepad_RightShoulder"));
-            g_name[4] = 0; // story 32: the Y key is no action (the pad's Y below)
+            g_name[4] = 0; // story 38: the Y key is no action (the pad's Y below)
             g_name[5] = name_key(STR("Gamepad_FaceButton_Top")); // core story 59
-            g_name[6] = 0; // story 32: the X key is no action (the pad's X below)
+            g_name[6] = 0; // story 38: the X key is no action (the pad's X below)
             g_name[7] = name_key(STR("Gamepad_FaceButton_Left"));
             g_name[8] = name_key(STR("Escape")); // UI design system story 3: a game screen's BACK
             g_name[9] = name_key(STR("Gamepad_FaceButton_Right"));
-            g_name[10] = name_key(STR("Delete")); // UI design system story 32
+            g_name[10] = name_key(STR("Delete")); // UI design system story 38
             g_name[11] = name_key(STR("F"));
             g_name[12] = name_key(STR("F2"));
             g_name[13] = name_key(STR("F1"));
@@ -328,7 +328,7 @@ namespace core_native::tabkeys
             r.texts = {std::to_string(g_prev.load()), std::to_string(g_next.load()), g_armed.load() ? "true" : "false",
                        std::to_string(g_keys_seen.load()), std::to_string(g_y.load()), std::to_string(g_x.load()), // core story 59: y, x appended
                        std::to_string(g_back.load()), // UI design system story 3: back appended after y and x
-                       std::to_string(g_del.load()), std::to_string(g_shift_del.load()), std::to_string(g_ctrl_f.load()), // story 32 (core 0.53.0): appended
+                       std::to_string(g_del.load()), std::to_string(g_shift_del.load()), std::to_string(g_ctrl_f.load()), // story 38 (core 0.53.0): appended
                        std::to_string(g_f2.load()), std::to_string(g_f1.load())};
             return r;
         });

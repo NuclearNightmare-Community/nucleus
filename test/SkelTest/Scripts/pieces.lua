@@ -84,7 +84,7 @@ return function(X)
             case(P .. "pc-size-key", "screen.open{ size = { w, h, d } }", f(UI.screen.open, { id = "pcs", size = { w = 1000, h = 500, d = 1 } }), E.err(SO .. "unknown key 'd' in size (valid: h, w)"))
             case(P .. "pc-dismiss-x", "screen.open{ dismiss = 'x' }", f(UI.screen.open, { id = "pcs", dismiss = "x" }), E.err(SO .. "dismiss must be 'outside' or nil, got 'x'"))
             case(P .. "pc-dismiss-close", "screen.open{ dismiss, close = false }", f(UI.screen.open, { id = "pcs", dismiss = "outside", close = false }), E.err(SO .. "dismiss = 'outside' needs close = true"))
-            -- UI design system story 32 (one keyboard map): the new window actions and the hint item's kb key
+            -- UI design system story 38 (one keyboard map): the new window actions
             for _, nm in ipairs({ "search", "details", "fulltext", "resetRow", "resetTab" }) do
                 case(P .. "kb-action-" .. nm, "screen.open{ actions = { " .. nm .. " = 1 } }", f(UI.screen.open, { id = "pcs", actions = { [nm] = 1 } }), E.err(SO .. "actions." .. nm .. " must be a function, got 1"))
             end
@@ -110,7 +110,7 @@ return function(X)
                 return a, b
             end, E.ret("nil, \"not a CommonInputSubsystem\"", function(r) return r[1] == nil and r[2] == "not a CommonInputSubsystem" end))
             case(P .. "pc-count-arg", nC .. "(1)", f(Cn, 1), E.err(nC .. ": expected 0 arguments, got 1"))
-            case(P .. "pc-count-ok", nC .. "()", f(Cn), E.ret("two counts, armed, seen, y, x, back, delete, shift+delete, ctrl+f, f2, f1", function(r) -- core story 59: y, x appended; UI design system story 3: back; story 32: the five keyboard-map keys
+            case(P .. "pc-count-ok", nC .. "()", f(Cn), E.ret("two counts, armed, seen, y, x, back, delete, shift+delete, ctrl+f, f2, f1", function(r) -- core story 59: y, x appended; UI design system story 3: back; story 38: the five keyboard-map keys
                 return r.n == 12 and tonumber(r[1]) ~= nil and tonumber(r[2]) ~= nil and (r[3] == "true" or r[3] == "false") and tonumber(r[4]) ~= nil
                     and tonumber(r[5]) ~= nil and tonumber(r[6]) ~= nil and tonumber(r[7]) ~= nil and tonumber(r[8]) ~= nil and tonumber(r[9]) ~= nil
                     and tonumber(r[10]) ~= nil and tonumber(r[11]) ~= nil and tonumber(r[12]) ~= nil end))
@@ -154,14 +154,9 @@ return function(X)
             case(P .. "pc-open-rb-keyed", "screen.open{ actions.rb } with a keyed bar", f(UI.screen.open, { id = "pcbad", actions = { rb = fn } }),
                 E.err(SO .. "actions.lb and actions.rb can't be used while window 'pcbad' has a keyed tab bar 'pcbad.t'"))
             case(P .. "pc-hints-key-z", "hints.create{ key = 'z' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "z", label = "Z" } } }),
-                E.err(HC .. "items[1].key must be one of a, dpad, kb, lb, lbrb, rb, x, y, got 'z'"))
+                E.err(HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'"))
             case(P .. "pc-hints-disabled-num", "hints.create{ disabled = 1 }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "a", label = "A", disabled = 1 } } }),
                 E.err(HC .. "items[1].disabled must be a boolean or nil, got 1"))
-            local kbl = "must be one of ctrlf, del, f1, f2, shiftdel or nil"
-            case(P .. "kb-hint-x", "hints.create{ item kb = 'x' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = "x" } } }), E.err(HC .. "items[1].kb " .. kbl .. ", got 'x'"))
-            case(P .. "kb-hint-num", "hints.create{ item kb = 5 }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = 5 } } }), E.err(HC .. "items[1].kb " .. kbl .. ", got 5"))
-            case(P .. "kb-hint-empty", "hints.create{ item kb = '' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = "" } } }), E.err(HC .. "items[1].kb " .. kbl .. ", got ''"))
-            case(P .. "kb-hint-table", "hints.create{ item kb = {} }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = {} } } }), E.err(HC .. "items[1].kb " .. kbl))
             case(P .. "pc-hints-gap", "hints.create{ items = { [1], [3] } }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } } }),
                 E.err(HC .. "items must be a sequence (keys 1 to 2 without gaps), items[2] is missing"))
             case(P .. "pc-hints-corner", "hints.create{ screen + corner }", f(UI.hints.create, { id = "pch", place = { screen = W, corner = "top-left" }, items = {} }), E.err(HC .. "hints need a window"))
@@ -340,7 +335,7 @@ return function(X)
             end
             S.TB = ui.textbox.create{ id = "pct.tb", place = { screen = S.WT, absolute = { anchor = "top-left", x = 620, y = 80 } }, width = 280, hint = "SEARCH" }
             S.H = ui.hints.create{ id = "pct.h", place = { screen = S.WT },
-                items = { { key = "a", label = "SELECT" }, { key = "x", label = "DETAILS", kb = "f2", onClick = function() S.xs = (S.xs or 0) + 1 end }, { key = "lbrb", label = "TABS" } } }
+                items = { { key = "a", label = "SELECT" }, { key = "x", label = "DETAILS", onClick = function() S.xs = (S.xs or 0) + 1 end }, { key = "lbrb", label = "TABS" } } }
             return msAfter(1.5), 4
         end)
         step("pieces: tabs built", function()
@@ -411,9 +406,6 @@ return function(X)
             local names = glyphNames("pct")
             local backEl = mod("common").els["#close:pct"]
             check(names == "T_keyboard_enter,?,T_keyboard_q,T_keyboard_e,T_keyboard_escape", "HINTDEV keyboard (%s)", names)
-            local dl = tagged("#hint:pct.h:2:1")
-            local lbl = dl and try(function() return dl.Label:GetText():ToString() end)
-            check(lbl == "[F2] DETAILS", "HINTKB the keyboard hint shows its F2 chip (%s)", tostring(lbl))
             check(backEl ~= nil and backEl.visible == false, "HINTNOBACK core's own BACK isn't drawn while the bar shows B BACK")
         end)
         shot("pc-hints-kb")

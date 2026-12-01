@@ -1113,7 +1113,7 @@ namespace
 	/**
 	 * The window's key override, UUserWidget::OnPreviewKeyDown (a BlueprintImplementableEvent with a return value, so a
 	 * function graph): NavDir and NavAction from the key event (as ints), Escape and Gamepad_FaceButton_Right always
-	 * Back, NavKey (UI-18: the window's action key: 1-5 for the pad's X, Y, LB (or Q), RB (or E), R3; story 32: 6-10 for Delete, Shift+Delete, Ctrl+F, F2, F1; else 0),
+	 * Back, NavKey (UI-18: the window's action key: 1-5 for the pad's X, Y, LB (or Q), RB (or E), R3; story 38: 6-10 for Delete, Shift+Delete, Ctrl+F, F2, F1; else 0),
 	 * NavHandled = false, then NavFn() (the hookable counter), then Handled iff NavHandled.
 	 * Core story 27, measured in the VM: OnKeyDown never sees the arrow keys. SWidget::OnKeyDown of any focusable widget
 	 * (the focused Button) answers a navigation key with Handled plus Slate's own navigation request, so nothing bubbles
@@ -1166,7 +1166,7 @@ namespace
 		G.Link(Sel, PN_Ret, SetAct, TEXT("NavAction"));
 		// Mod Manager v2 story 9 (UI-18): NavKey, the window's action key: 1 Gamepad_FaceButton_Left, 2
 		// Gamepad_FaceButton_Top, 3 Gamepad_LeftShoulder or Q, 4 Gamepad_RightShoulder or E, 5 Gamepad_RightThumbstick
-		// (UI design system story 9: a filter line's CLEAR), else 0. UI design system story 32 (one keyboard map): no
+		// (UI design system story 9: a filter line's CLEAR), else 0. UI design system story 38 (one keyboard map): no
 		// printable key but Q and E is an action any more (X, Y and R are not); the keyboard's keys are read from the key
 		// event with its modifier state, never from text: 6 Delete (Shift not down: reset the row), 7 Delete with Shift
 		// down (reset the tab), 8 F with Control down (search), 9 F2 (details), 10 F1 (full text). A chain of SelectInt
@@ -2713,7 +2713,7 @@ namespace
 	 *                                       Key_GetNavigationActionFromKey (Accept 0, Back 1, Invalid 3), Escape and
 	 *                                       Gamepad_FaceButton_Right always Back; NavKey (UI-18: 1 FaceButton_Left,
 	 *                                       2 FaceButton_Top, 3 LeftShoulder or Q, 4 RightShoulder or E, 5 right thumb;
-	 *                                       story 32: 6 Delete, 7 Shift+Delete, 8 Ctrl+F, 9 F2, 10 F1; else 0); NavHandled = false; <Core>_OnNav();
+	 *                                       story 38: 6 Delete, 7 Shift+Delete, 8 Ctrl+F, 9 F2, 10 F1; else 0); NavHandled = false; <Core>_OnNav();
 	 *                                       Handled when NavHandled, else Unhandled
 	 *   <Core>_OnNavUp()                    NavUpCount += 1 (core story 38)
 	 *   OnKeyUp (override)                  the same as OnPreviewKeyDown, calling <Core>_OnNavUp: a key's release that

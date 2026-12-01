@@ -154,7 +154,7 @@
 -- * A filter line's CLEAR (filterline.lua) is a focus line of its own, as a notice's action. NavKey 5 (R, the right
 --   stick pressed) runs the window's first visible filter line's CLEAR (its onClear) while it shows CLEAR; left to the
 --   box while a text box types. No window action uses NavKey 5.
--- UI design system story 32 (core 0.53.0): one keyboard map. No printable key but Q / E is an action: X, Y and R do nothing
+-- UI design system story 38 (core 0.53.0): one keyboard map. No printable key but Q / E is an action: X, Y and R do nothing
 -- on the keyboard (the pad's X, Y and R3 are as before). The keys are read from the key event with its Shift / Control
 -- state (WBP_<Core>Screen's NavKey), never from text:
 -- * NavKey 6 Delete (Shift up): the focused row's reset (the row's marker dot shows and it has onReset), as the pad's Y.
@@ -1522,7 +1522,7 @@ local function validKey(k) return math.type(k) == "integer" and k >= 1 and k <= 
 -- UI design system story 9: NavKey 5 (R, the right stick pressed): the first visible filter line of the window (directly
 -- on it or in a panel there, creation order) that shows CLEAR, or nil. X._filterClears(el) is filterline.lua's.
 F.CLEAR_KEY = 5
--- UI design system story 32: the keyboard-only NavKeys.
+-- UI design system story 38: the keyboard-only NavKeys.
 F.KEY_ROW_RESET, F.KEY_TAB_RESET, F.KEY_SEARCH, F.KEY_DETAILS, F.KEY_FULLTEXT = 6, 7, 8, 9, 10
 F.KB_ACTIONS = { [6] = "resetRow", [7] = "resetTab", [8] = "search", [9] = "details", [10] = "fulltext" }
 local function validKb(k) return math.type(k) == "integer" and k >= 6 and k <= 10 end
@@ -1605,7 +1605,7 @@ function F.nav(rec, dir, act, key)
     if resetBar then actFn = nil end
     local markY = key == 2 and F._hostHasMarker(C.windowHost(rec.id))
     local clearLine = key == F.CLEAR_KEY and F._clearLine(C.windowHost(rec.id)) or nil -- UI design system story 9
-    -- UI design system story 32: the keyboard map (Delete, Shift+Delete, Ctrl+F, F2, F1)
+    -- UI design system story 38: the keyboard map (Delete, Shift+Delete, Ctrl+F, F2, F1)
     local kbRow = key == F.KEY_ROW_RESET and F._hostHasMarker(C.windowHost(rec.id)) or false
     local kbTab = key == F.KEY_TAB_RESET and TABS.resetBar(C.windowHost(rec.id)) or nil
     local kbFn = F.KB_ACTIONS[key] and type(rec.actions) == "table" and rec.actions[F.KB_ACTIONS[key]] or nil
@@ -1649,7 +1649,7 @@ function F.nav(rec, dir, act, key)
         end
         return true
     end
-    -- UI design system story 32: the keyboard's keys, each left to the box while a text box types
+    -- UI design system story 38: the keyboard's keys, each left to the box while a text box types
     if kbAny and not dOk and not aOk then
         if typingIn(lines) then S.kbTyping = (S.kbTyping or 0) + 1 return false end
         if kbRow then
@@ -1811,30 +1811,6 @@ function F.nav(rec, dir, act, key)
     return true
 end
 
--- UI design system story 32 (core 0.53.0, feature ui.row.resetFocused): core.ui.row.resetFocused(where) -> boolean. where is
--- a window handle (the row that last held focus in it) or a game screen's name (the marker row that last held keyboard focus
--- there, which the key loop remembers). The row's onReset(handle, "keys") runs when its dot shows; false and nothing else
--- otherwise. A click on a hint bar's RESET ROW calls it (the click moves focus to the hint, the row is remembered).
-function RW.resetFocused(where, ...)
-    C.enter("row.resetFocused")
-    local p = C.UI .. ".row.resetFocused"
-    if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a window handle or a game screen name), got %d", p, 1 + select("#", ...)) end
-    local rec = type(where) == "table" and C.windowOf[where] or nil
-    if rec then
-        if not rec.open then return false end
-        local fe = rec.focusId and C.els[rec.focusId] or nil
-        local row = fe and not fe.removed and rowOf(fe) or nil
-        if row and RW._resettable(row) then
-            S.markKeys = S.markKeys + 1
-            RW._fire(row, "keys")
-            return true
-        end
-        return false
-    end
-    if type(where) == "string" and C.gameScreen(where) then return TABS._resetLastRow(where) == true end
-    C.fail("%s: expected a window handle or a game screen name (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(where))
-end
-
 -- The post-hook on <Core>_OnNav. Silent for another mod's window, a stale widget, a closed window and bad values.
 local function navBody(ctx)
     if C.offGameThread() then S.ignored = S.ignored + 1 return end
@@ -1868,7 +1844,7 @@ local function navBody(ctx)
         local row = fe and rowOf(fe)
         if row and RW._resettable(row) then actKey = true end
     end
-    -- UI design system story 32: the keyboard map's keys count as keys input only when they have something to do
+    -- UI design system story 38: the keyboard map's keys count as keys input only when they have something to do
     if not actKey and validKb(key) then
         local host = C.windowHost(rec.id)
         actKey = type(rec.actions) == "table" and type(rec.actions[F.KB_ACTIONS[key]]) == "function"

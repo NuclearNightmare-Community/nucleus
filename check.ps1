@@ -1006,7 +1006,6 @@ $menuChecks += @(
     "\[$T\] OK TABFOCUS underline=2 selected=1 "
     "\[$T\] OK TABACCEPT "
     "\[$T\] OK HINTDEV keyboard \(T_keyboard_enter,\?,T_keyboard_q,T_keyboard_e,T_keyboard_escape\)"
-    "\[$T\] OK HINTKB the keyboard hint shows its F2 chip"
     "\[$T\] OK HINTNOBACK "
     "\[$T\] OK HINTDEV gamepad \(T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b\)"
     # Core story 58: debug.device("gamepad:xbox") with no pad in the VM: PadGlyph answers "no controller" for every key

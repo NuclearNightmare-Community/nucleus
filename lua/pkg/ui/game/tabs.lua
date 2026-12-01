@@ -1008,18 +1008,6 @@ function GT.setKeys(h, ...)
     T.setKeys(rec.bar.handle, on)
 end
 
--- UI design system story 32 (core 0.53.0, feature ui.game.tabs.askReset): askReset(handle) -> boolean opens the reset confirm
--- of a bar made with onReset, as X on the screen does (on the next UI tick: a click's hook can't open a window). false (and
--- nothing opens) when no custom value shows, or while a window of core is open, a text box types or the Settings overlay is
--- open (the key loop's drop rules). It raises for a bar without onReset. A hint bar's RESET TAB click calls it.
-function GT.askReset(h, ...)
-    C.enter("game.tabs.askReset")
-    local rec = recOf(h, "askReset")
-    argc("askReset", 1, 1 + select("#", ...), "handle")
-    if type(rec.onReset) ~= "function" then C.fail("%s: game tab bar '%s' has no onReset (create it with onReset)", pre("askReset"), rec.id) end
-    return T._askReset(rec.bar) == true
-end
-
 -- Every game child back in the box in the game's order (the open screen s), the stash emptied and removed.
 local function restoreBox(rec, s, box)
     if not rec.orig then return end -- an arrange that stopped before reading the game's order: nothing moved

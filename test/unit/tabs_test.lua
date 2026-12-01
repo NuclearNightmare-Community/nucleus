@@ -111,12 +111,12 @@ local H = "nucleus.ui.hints.create"
 local items = HI._validItems({ { key = "a", label = "SELECT" }, { key = "lbrb", label = "TABS", onClick = function() end } }, H)
 ok(#items == 2 and items[1].onClick == nil and type(items[2].onClick) == "function", "hints: a copy")
 ok(#HI._validItems(nil, H) == 0 and #HI._validItems({}, H) == 0, "hints: none (nil or {})")
-raises(function() HI._validItems({ { key = "z", label = "Z" } }, H) end, H .. ": items[1].key must be one of a, dpad, kb, lb, lbrb, rb, x, y, got 'z'", "hints: key z")
+raises(function() HI._validItems({ { key = "z", label = "Z" } }, H) end, H .. ": items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'", "hints: key z")
 raises(function() HI._validItems({ { key = "b", label = "B" } }, H) end, H .. ": items[1].key must be one of", "hints: b is BACK's own")
 raises(function() HI._validItems({ { key = "a" } }, H) end, H .. ": items[1].label must be a string, got nil", "hints: no label")
 raises(function() HI._validItems({ { key = "a", label = ("L"):rep(33) } }, H) end, H .. ": items[1].label is 33 bytes, 1 to 32 allowed", "hints: a long label")
 raises(function() HI._validItems({ { key = "a", label = "A", onClick = 1 } }, H) end, H .. ": items[1].onClick must be a function or nil, got 1", "hints: onClick not a function")
-raises(function() HI._validItems({ { key = "a", label = "A", x = 1 } }, H) end, H .. ": unknown key 'x' in items[1] (valid: disabled, kb, key, label, onClick)", "hints: an unknown key")
+raises(function() HI._validItems({ { key = "a", label = "A", x = 1 } }, H) end, H .. ": unknown key 'x' in items[1] (valid: disabled, key, label, onClick)", "hints: an unknown key")
 local nine2 = {}
 for i = 1, 9 do nine2[i] = { key = "a", label = "A" } end
 raises(function() HI._validItems({ [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } }, H) end, H .. ": items must be a sequence (keys 1 to 2 without gaps), items[2] is missing", "hints: a gap")
@@ -133,7 +133,7 @@ local set = {}
 for _, d in ipairs({ "gamepad", "keyboard" }) do for _, list in pairs(theme.glyphs[d]) do for _, n in ipairs(list) do set[n] = true end end end
 local n = 0
 for k in pairs(set) do n = n + 1; ok(require("nucleus.ui.assets").SPEC["glyph:" .. k] ~= nil, "glyphs: '" .. k .. "' is an asset key") end
-ok(n == 12 and #theme.glyphNames == 14, "glyphs: 12 in use (no keyboard x / y since story 32), 14 PNGs named", n)
+ok(n == 12 and #theme.glyphNames == 14, "glyphs: 12 in use (no keyboard x / y since story 38), 14 PNGs named", n)
 
 -- ---------------------------------------------------------------- the game-screen keys (native preprocessor counts)
 do
@@ -294,55 +294,24 @@ do
     ok(#confirms == 1, "59 game keys: X dropped while the screen is closed")
     counts.x = 4; T._gkTick(); T._uiDispatch()
     ok(#confirms == 2 and confirms[2].n == 1, "59 game keys: X with one dot: the confirm says 1", confirms[2] and confirms[2].n)
-    -- UI design system story 32: Delete resets the focused marker row (as Y), Shift+Delete asks for the confirm (as X)
+    -- UI design system story 38: Delete resets the focused marker row (as Y), Shift+Delete asks for the confirm (as X)
     rA.markerOn, rB.markerOn = true, true
     wB.focused = true
     local nr = #resets
     counts.del = 1; T._gkTick()
-    ok(#resets == nr + 1 and resets[#resets] == "gb:keys", "32 game keys: Delete resets the focused marker row", resets[#resets])
+    ok(#resets == nr + 1 and resets[#resets] == "gb:keys", "38 game keys: Delete resets the focused marker row", resets[#resets])
     zs = "105"; counts.del = 2; T._gkTick(); zs = nil
-    ok(#resets == nr + 1, "32 game keys: Delete dropped while a core window is open")
+    ok(#resets == nr + 1, "38 game keys: Delete dropped while a core window is open")
     local nc = #confirms
     counts.sdel = 1; T._gkTick(); T._uiDispatch()
-    ok(#confirms == nc + 1 and confirms[#confirms].tabId == "enemies", "32 game keys: Shift+Delete opens the tab reset confirm", #confirms - nc)
+    ok(#confirms == nc + 1 and confirms[#confirms].tabId == "enemies", "38 game keys: Shift+Delete opens the tab reset confirm", #confirms - nc)
     counts.sdel = 2; screenOpen = false; T._gkTick(); screenOpen = true; T._uiDispatch()
-    ok(#confirms == nc + 1, "32 game keys: Shift+Delete dropped while the screen is closed")
-    -- the key loop remembers the focused marker row, so a hint click (focus moved to the hint) still resets it
-    C.els = C.els or {}
-    C.els["ga"], C.els["gb"] = rA, rB
-    rA.markerOn, rB.markerOn = true, true
-    wB.focused = true
-    T._gkTick()
-    wB.focused = false
-    local nl = #resets
-    ok(T._resetLastRow("createServer") == true and resets[#resets] == "gb:keys" and #resets == nl + 1, "32 resetLastRow: the remembered row resets", resets[#resets])
-    ok(T._resetLastRow("menu") == false, "32 resetLastRow: another host: false")
-    rB.markerOn = false
-    ok(T._resetLastRow("createServer") == false and #resets == nl + 1, "32 resetLastRow: its dot hidden: false")
-    rB.markerOn = true
-    zs = "105"
-    ok(T._resetLastRow("createServer") == false and #resets == nl + 1, "32 resetLastRow: dropped while a core window is open")
-    zs = nil
-    rB.removed = true
-    ok(T._resetLastRow("createServer") == false, "32 resetLastRow: a removed row: false")
-    rB.removed = false
-    -- askReset: the confirm asked for, opened on the next UI tick
-    T._GK.pendingReset = nil
-    ok(T._askReset(bar) == true and T._GK.pendingReset == bar, "32 askReset: asks for the confirm")
-    T._GK.pendingReset = nil
-    zs = "105"
-    ok(T._askReset(bar) == false and T._GK.pendingReset == nil, "32 askReset: dropped while a core window is open")
-    zs = nil
-    rA.markerOn, rB.markerOn = false, false
-    ok(T._askReset(bar) == false, "32 askReset: no dot shown: false")
-    rA.markerOn, rB.markerOn = true, true
-    local plain = { kind = "tabs", id = "plain", visible = true, removed = false, place = { host = "createServer" } }
-    ok(T._askReset(plain) == false and T._askReset(nil) == false, "32 askReset: a bar without onReset, nil: false")
+    ok(#confirms == nc + 1, "38 game keys: Shift+Delete dropped while the screen is closed")
     -- an older DLL (seven values): no Delete counts, nothing breaks
     _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x), "0" end
     T._GK.last = nil; T._gkTick()
     local okOld = pcall(T._gkTick)
-    ok(okOld, "32 game keys: a DLL without the Delete counts: no raise")
+    ok(okOld, "38 game keys: a DLL without the Delete counts: no raise")
     _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x), "0",
         tostring(counts.del), tostring(counts.sdel) end
     T._GK.last = nil; T._gkTick()

@@ -4764,7 +4764,7 @@ local function buildMenu()
     -- ---- Mod Manager v2 story 9 (0.28.0, UI-18): round trips on window LR. Four list rows (a letter tile, a vertical panel
     -- with two texts, one button) with onFocus and a side panel (a row of two buttons), a text box, actions x and y.
     -- Real keys: DOWN fires onFocus once (LRFOCUS); RIGHT reaches the side panel and LEFT returns (LRSIDE, LRBACK); key X
-    -- runs nothing any more (UI design system story 32: the printable X and Y are no keyboard actions; LRACTX, LRACTY) while F2,
+    -- runs nothing any more (UI design system story 38: the printable X and Y are no keyboard actions; LRACTX, LRACTY) while F2,
     -- F1, Ctrl+F, Delete and Shift+Delete run actions details, fulltext, search, resetRow and resetTab once each (LRKDET,
     -- LRKFULL, LRKSEARCH, LRKROW, LRKTAB; the two chords need the VM's real Ctrl and Shift); core.ui.focus on the text box,
     -- ENTER, "type x": the letter goes into the box, x doesn't run, and F2 / F1 / Delete pressed there run nothing (LRTYPE,
@@ -4848,7 +4848,7 @@ local function buildMenu()
             check(n("x") == 0 and UI.screen.isOpen(LR.W) and focusOn("lr.b2"), "LRACTX key X: no action (x %d), the window open, focus kept", n("x"))
         end)
         lkey("Y", "y", function() check(n("y") == 0 and n("x") == 0 and focusOn("lr.b2"), "LRACTY key Y: no action (y %d)", n("y")) end)
-        -- UI design system story 32: the keyboard map's keys, each once
+        -- UI design system story 38: the keyboard map's keys, each once
         lkey("F2", "f2", function() check(n("details") == 1 and UI.screen.isOpen(LR.W), "LRKDET key F2: action details once (%d)", n("details")) end)
         lkey("F1", "f1", function() check(n("fulltext") == 1 and n("details") == 1, "LRKFULL key F1: action fulltext once (%d)", n("fulltext")) end)
         lkey("CTRLF", "ctrl+f", function() check(n("search") == 1 and n("fulltext") == 1, "LRKSEARCH key Ctrl+F: action search once (%d)", n("search")) end)

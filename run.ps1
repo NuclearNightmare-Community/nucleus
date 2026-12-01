@@ -309,7 +309,7 @@ function Invoke-Request([string] $cmd) {
     elseif ($cmd -ceq 'key BACK') { $vk, $scan, $label = 0x08, 0x0E, 'BACK' }     # Mod Manager story 4: the slider box
     elseif ($cmd -ceq 'key TAB') { $vk, $scan, $label = 0x09, 0x0F, 'TAB' }
     elseif ($cmd -ceq 'key ESCAPE') { $vk, $scan, $label = 0x1B, 0x01, 'ESCAPE' }
-    # UI design system story 32 (one keyboard map): Delete (an extended key), F1 and F2. Its chords (Ctrl+F, Shift+Delete)
+    # UI design system story 38 (one keyboard map): Delete (an extended key), F1 and F2. Its chords (Ctrl+F, Shift+Delete)
     # need real keyboard state and run only in the VM (vm-sp.ps1 Get-NNBSpChordForRequest).
     elseif ($cmd -ceq 'key DELETE') { $vk, $scan, $label, $ext = 0x2E, 0x53, 'DELETE', 1 }
     elseif ($cmd -ceq 'key F1') { $vk, $scan, $label = 0x70, 0x3B, 'F1' }

@@ -8,7 +8,7 @@
 -- characters of plain UTF-8 on one line: the first 8 show as plates, the rest as one "+N" plate. It reads "SHOWING {shown} OF
 -- {total}" (core's string, the numbers in the theme's number face), the plates, then CLEAR while at least one filter is
 -- set. CLEAR is a core button ("#clear:<id>", the line's only child; story 8's button in the line's theme) with the
--- right stick's glyph on a pad (none on the keyboard; story 32): a click on it, or the right stick pressed in its
+-- right stick's glyph on a pad (none on the keyboard; story 38): a click on it, or the right stick pressed in its
 -- window (focus.lua NavKey 5: the window's first visible filter line showing CLEAR), runs onClear(handle) through
 -- C.callDependent (a throw logs one WARN per line). In a window CLEAR is a focus line of its own. onClear nil: CLEAR
 -- still shows (while a filter is set) and does nothing but count. Core never clears the line itself: after onClear the
@@ -207,7 +207,7 @@ local function clear(el, how)
     return true
 end
 X._filterClear = clear
--- The glyph of the device now: the right stick pressed on a pad. UI design system story 32: the R key is no action any
+-- The glyph of the device now: the right stick pressed on a pad. UI design system story 38: the R key is no action any
 -- more (no printable key but Q / E acts), so the keyboard shows CLEAR without a key glyph (nil).
 local function glyph() return F.device() == "gamepad" and { art = "glyph-rs" } or nil end
 local function syncButton(el)
