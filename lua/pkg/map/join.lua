@@ -33,9 +33,10 @@ local M = {}
 M.WAIT_S = 15            -- how long a client waits for the host's list
 M.TICK_MS = 500
 M.MENU = "NewMainMenu"
-M.FAIL_KEEP_S = 20       -- a failed join's message is dropped if the menu isn't up by then
+M.FAIL_KEEP_S = 120      -- a failed join's message is dropped if the menu isn't up by then
 M.FAIL_QUIET_S = 30      -- failures right after a message are the same failure
 M.MAX_WORLD = 400
+M.DEFAULT_MAP = "/Game/Maps/Startup/GraphicsWarmup" -- the game's default map: where the engine lands when a join's travel fails
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local function q(s) return P.quote(s) end
@@ -144,11 +145,18 @@ function M._showTick()
     local p = S.pending
     if not p then return true end
     if now() - p.at > (p.keep or M.FAIL_KEEP_S) then
-        pcall(ENV.log.info, "JOIN the join message was not shown (the title menu did not come up in time)")
+        pcall(ENV.log.warn, "JOIN the join message was not shown in %d s: world is the menu: %s, menu open: %s, last error: %s", p.keep or M.FAIL_KEEP_S,
+            tostring(S.sawMenuWorld), tostring(S.sawMenuOpen), tostring(S.showErr))
         S.pending = nil
         return true
     end
-    if not (isMenu(ENV.worldName()) and ENV.ui.menuOpen()) then return false end
+    S.sawMenuWorld = isMenu(ENV.worldName())
+    if not S.sawMenuWorld then return false end
+    local okO, isOpen = pcall(ENV.ui.menuOpen)
+    if okO then S.sawMenuOpen = isOpen == true else S.sawMenuOpen = "error: " .. firstLine(isOpen) end
+    -- the menu's presence is only logged: core's confirm raises when the title menu isn't there, and that is the check
+    S.menuTicks = (S.menuTicks or 0) + 1
+    if S.menuTicks < 4 then return false end -- about 2 s on the menu first (its widgets settle)
     local ok, err = pcall(ENV.ui.show, p.title, p.text)
     if not ok then
         -- a confirm may still be open from a moment ago: try again until the message expires
@@ -184,6 +192,7 @@ local function queue(kind, info, keep)
         return false
     end
     S.pending = { title = title, text = text, at = now(), keep = keep }
+    S.menuTicks, S.showErr = 0, nil
     startShow()
     return true
 end
@@ -211,7 +220,7 @@ function M._checkTick(gen, pkg, deadline)
     end
     if v.kind == "mismatch" then
         pcall(ENV.log.warn, "JOIN map mod '%s': the host has version %s, this machine %s; leaving to the main menu", v.name, v.hostVersion, v.ownVersion)
-        if queue("mismatch", v, 60) then
+        if queue("mismatch", v, 120) then
             local ok, err = pcall(ENV.leave)
             if not ok then pcall(ENV.log.error, "JOIN leaving to the main menu failed: %s", firstLine(err)) end
         end
@@ -243,6 +252,8 @@ end
 function M.onLoadMap(fullName)
     if not S.started then return false end
     S.gen = S.gen + 1
+    local cameFromMenu = S.lastMenu == true
+    S.lastMenu = isMenu(fullName)
     cancel(S.check) S.check = nil
     if S.hostId then
         local id = S.hostId
@@ -254,12 +265,24 @@ function M.onLoadMap(fullName)
         if S.pending then startShow() end
         return true
     end
-    S.pending = nil -- a world other than the menu: a join that was failing worked, or a match is on
-    stopShow()
     local pkg = M.worldPackage(fullName)
+    local role = ENV.role()
+    -- a world other than the menu: a join that was failing worked, or a match is on. The default map is not one: a failed
+    -- join passes through it (twice in the measured run) on its way back to the menu, with its message queued.
+    if pkg ~= M.DEFAULT_MAP then
+        S.pending = nil
+        stopShow()
+    end
+    -- A client without the map: its travel from the title menu fails and the engine loads the default map while the
+    -- client connection is still there (measured in the first pair run: GraphicsWarmup with role client, then the menu;
+    -- none of the game's failure events fired). The same world with another role, or after another world, is not a join.
+    if pkg == M.DEFAULT_MAP and role == "client" and cameFromMenu then
+        pcall(ENV.log.info, "JOIN a join from the title menu ended in the default map as a client: the lobby's map could not be loaded")
+        queue("missing", {}, M.FAIL_KEEP_S)
+        return true
+    end
     local e = mapOf(S.maps, pkg)
     if not e then return true end
-    local role = ENV.role()
     if role == "host" then
         local payload, ent = M.hostEntry(S.maps, pkg)
         if not payload then
@@ -291,7 +314,8 @@ end
 
 function M.start(env)
     if S.started then return true end
-    if type(env) ~= "table" or type(env.maps) ~= "table" or #env.maps == 0 or type(env.log) ~= "table" then return false end
+    -- no map mod installed is fine: a client without the map still needs the failed join's message (CAP-3)
+    if type(env) ~= "table" or type(env.maps) ~= "table" or type(env.log) ~= "table" then return false end
     for _, f in ipairs({ "role", "worldName", "getShared", "addHost", "removeHost", "leave", "loop" }) do
         if type(env[f]) ~= "function" then return false end
     end

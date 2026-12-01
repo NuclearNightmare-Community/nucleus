@@ -38,7 +38,7 @@ local lookStarted = false
 -- travels). Scanned once, from the first LoadMap post-hook (game thread); started only when a map mod is installed and on.
 local mapChoiceStarted, mapChoice = false, nil
 -- Map mods v1 story 3 (CAP-3): the join check (lua/pkg/map/join.lua); nil until a map mod is installed and on.
-local mapJoin = nil
+local mapJoin, mapJoinProbed = nil, false
 
 local CLASS_PKG = "/Game/Mods/" .. NAME .. "/ModActor"
 local CLASS = CLASS_PKG .. ".ModActor_C"
@@ -413,7 +413,21 @@ local function start()
             loop = function(ms, fn) return LoopInGameThreadWithDelay(ms, fn) end,
             cancel = function(h) return CancelDelayedAction(h) end,
             ui = {
-                menuOpen = function() bindUi() return require(LOWER .. ".ui.menu").isOpen() end,
+                menuOpen = function()
+                    bindUi()
+                    local open = require(LOWER .. ".ui.menu").isOpen()
+                    if not open and not mapJoinProbed then
+                        mapJoinProbed = true
+                        local n, vp = 0, 0
+                        for _, w in ipairs(FindAllOf("MainMenu_C") or {}) do
+                            n = n + 1
+                            local okV, v = pcall(function() return w:IsInViewport() end)
+                            if okV and v then vp = vp + 1 end
+                        end
+                        log.info("JOIN menu probe: ui.menu.isOpen() false; FindAllOf(MainMenu_C) %d, in the viewport %d", n, vp)
+                    end
+                    return open
+                end,
                 show = function(title, text)
                     bindUi()
                     require(LOWER .. ".ui.confirm").open{ title = title, text = text, confirm = "OK", cancel = "CLOSE", onConfirm = function() end }
@@ -500,12 +514,13 @@ local function start()
                 for _, sk in ipairs(r.skipped) do
                     if not sk.quiet then log.warn("MAPMODS skipped %s: %s", sk.folder, tostring(sk.why)) end
                 end
+                -- Map mods v1 story 3 (CAP-3): the join check also runs with no map mod installed (a client without the
+                -- map is told why its join failed)
+                if netReady and playersReady then startMapJoin(r.maps) end
                 if #r.maps == 0 then return end
                 local CH = require(LOWER .. ".map.choice")
                 local refm = require(LOWER .. ".ref")
                 if CH.start({ log = log, maps = r.maps, ref = refm.ref, deref = refm.deref, free = refm.free }) then mapChoice = CH end
-                -- Map mods v1 story 3 (CAP-3): the join check for map-mod lobbies (lua/pkg/map/join.lua)
-                if netReady and playersReady then startMapJoin(r.maps) end
             end)
             if not okC then log.error("MAPMODS map choice could not start: %s", tostring(errC):match("^[^\n]*")) end
         end

@@ -123,11 +123,11 @@ local function harness(role, world, shared)
         leave = function() h.calls[#h.calls + 1] = "leave" end,
         loop = function(_, fn) h.loops[#h.loops + 1] = { fn = fn, live = true } return #h.loops end,
         cancel = function(id) if h.loops[id] then h.loops[id].live = false end end,
-        ui = { menuOpen = function() return h.menuOpen end, show = function(t, x) h.shown[#h.shown + 1] = { t, x } end },
+        ui = { menuOpen = function() return h.menuOpen end, show = function(t, x) if not h.menuOpen then error("the title menu is not open") end h.shown[#h.shown + 1] = { t, x } end },
     }
-    function h.run() -- one tick of every live loop
-        for _, l in ipairs(h.loops) do
-            if l.live and l.fn() then l.live = false end
+    function h.run() -- five ticks of every live loop (the message waits about 2 s on the menu)
+        for _ = 1, 5 do for _, l in ipairs(h.loops) do
+            if l.live and l.fn() then l.live = false end end
         end
     end
     function h.logHas(pat) for _, l in ipairs(h.logs) do if l:find(pat) then return true end end return false end
@@ -274,10 +274,45 @@ do
     eq(#h.shown, 0, "an expired message isn't shown")
     J.stop()
 end
+-- a failed join without the map: the engine lands in the default map as a client, coming from the menu
+do
+    local WARM = "World /Game/Maps/Startup/GraphicsWarmup.GraphicsWarmup"
+    local h = harness("client", MENU)
+    J.start(h.env)
+    J.onLoadMap(MENU)
+    J.onLoadMap(WARM)
+    h.role = "standalone" -- the engine loads the default map a second time, as a standalone
+    J.onLoadMap(WARM)
+    h.world = MENU
+    J.onLoadMap(MENU)
+    h.menuOpen = true
+    h.run()
+    eq(#h.shown, 1, "default map as a client after the menu: the message is shown on the menu")
+    ok(h.logHas("default map as a client"), "and one log line says why")
+    J.stop()
+    h = harness("client", WORLD)
+    J.start(h.env)
+    J.onLoadMap(WORLD) -- a map before it: not a join from the menu
+    J.onLoadMap(WARM)
+    J.onLoadMap(MENU)
+    h.menuOpen = true
+    h.run()
+    eq(#h.shown, 0, "default map after a match: no message")
+    J.stop()
+    h = harness("none", MENU)
+    J.start(h.env)
+    J.onLoadMap(MENU)
+    J.onLoadMap(WARM)
+    J.onLoadMap(MENU)
+    h.menuOpen = true
+    h.run()
+    eq(#h.shown, 0, "default map as a standalone (the game's start): no message")
+    J.stop()
+end
 -- hostile input to every entry point never raises
 do
     ok(not J.start(nil) and not J.start(5) and not J.start({}), "start refuses nonsense")
-    ok(not J.start({ maps = {}, log = {} }), "start refuses no maps")
+    ok(not J.start({ maps = {}, log = {} }), "start refuses a half-made environment")
     local h = harness("host", WORLD)
     J.start(h.env)
     for _, v in ipairs({ 5, {}, "x", string.rep("y", 9999), false }) do

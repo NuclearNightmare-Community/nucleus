@@ -23,7 +23,7 @@ param(
     [string] $Instance,
     [string] $Log,
     [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
-                 'presence-host', 'presence-client', 'presence-vanilla-host')]
+                 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
 )
@@ -2139,12 +2139,59 @@ $mapMod = $started + @(
     "!\[$T\] ERROR"
     "\[$T\] END result=PASS"
 )
+# Map mods v1 story 3 (core 0.54.0): the join check's pair-run roles (test/pair/nucleus-scenarios.ps1; the fixture map mod
+# DemoMap 1.0.0 on the host, on the matching client, at 0.9.0 on the old client, absent on the missing client).
+$mjId = 'nuclearnightmare-community\.demomap'
+$mjHost = $started + @(
+    "\[$T\] SCENARIO mapjoin-host "
+    "\[$T\] MAPJOINROLE mapjoin-host "
+    "\[$T\] MAPJOIN host OpenHostedMap map rewritten to /Game/Mods/DemoMap/Maps/L_DemoMap"
+    "\[$N\] JOIN the host lists map mod '$mjId' 1\.0\.0 \(ok:registered\)"
+    "\[$N\] NET HostMods written on ${N}Net_C_\d+: .*$mjId=1\.0\.0@both"
+    "\[$T\] OK MAPJOIN hostmods in the level carry the map mod "
+    "!\[$T\] FAIL MAPJOIN"
+    "\[$T\] END result=PASS"
+)
+$mjClientCommon = $started + @(
+    "\[$T\] MAPJOINROLE mapjoin-client"
+    "!\[$T\] FAIL MAPJOIN"
+    "\[$T\] END result=PASS"
+)
+$mjClient = $mjClientCommon + @(
+    "\[$T\] SCENARIO mapjoin-client "
+    "\[$N\] NET world .* role=client"
+    "\[$T\] OK MAPJOIN hostmods in the level carry the map mod "
+    "\[$N\] JOIN map mod 'Demo Map \(test\)' matches the host \(host 1\.0\.0, here 1\.0\.0\)"
+    "\[$T\] OK MAPJOIN client stayed in the fixture's level for 25 s"
+    "!\[$N\] (WARN|ERROR) JOIN"
+    "!\[$N\] JOIN message shown"
+    "!\[$N\] JOIN .*leaving to the main menu"
+)
+$mjClientOld = $mjClientCommon + @(
+    "\[$T\] SCENARIO mapjoin-client-old "
+    "\[$N\] NET world .* role=client"
+    "\[$N\] WARN JOIN map mod 'Demo Map \(test\)': the host has version 1\.0\.0, this machine 0\.9\.0; leaving to the main menu"
+    "\[$N\] JOIN message shown: Different map version"
+    "\[$T\] OK MAPJOIN client is back on the title menu after the map "
+    "!\[$N\] (WARN|ERROR) JOIN (?!map mod)"
+)
+$mjClientMissing = $mjClientCommon + @(
+    "\[$T\] SCENARIO mapjoin-client-missing "
+    "\[$T\] OK MAPJOIN the missing-map client is back on the title menu "
+    "\[$N\] JOIN a join from the title menu ended in the default map as a client"
+    "\[$T\] OK MAPJOIN the missing-map client never loaded the fixture's level"
+    "!\[$N\] (WARN|ERROR) JOIN (?!the join message was not shown)"   # V8.3: the game's own CONNECTION NOTICE (modal) keeps the title menu from opening, so core's message waits; see README
+)
 $expect = @{
     'mapmod' = $mapMod
     'scope-host' = $scopeHost
     'presence-host' = $presenceHost
     'presence-vanilla-host' = $presenceVanillaHost
     'presence-client' = $presenceClient
+    'mapjoin-host' = $mjHost
+    'mapjoin-client' = $mjClient
+    'mapjoin-client-old' = $mjClientOld
+    'mapjoin-client-missing' = $mjClientMissing
     'net-host'  = $netHost
     'net-vanilla-host' = $netHost
     'net-client' = $netClient
