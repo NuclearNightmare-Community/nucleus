@@ -14,7 +14,7 @@
 --   remove(handle)
 --
 -- A hint bar works in a window only (any other place raises "hints need a window"); one per window, its id unique among
--- this mod's hint bars. key is one of a, x, y, lb, rb, lbrb, dpad, kb (story 39: no pad glyph, the kb chip only); a label is 1 to 32 bytes. back (default true) shows
+-- this mod's hint bars. key is one of a, x, y, lb, rb, lbrb, dpad, kb (story 39: no pad glyph, the kb chip only: shown only while the keyboard is current); a label is 1 to 32 bytes. back (default true) shows
 -- B BACK at the bar's right end and needs the window opened with close = true; a click on it closes the window with
 -- reason "close", and the window then shows no BACK button of core's own. An item with onClick is clickable
 -- (onClick(handle), through C.callDependent; a throw logs one WARN per bar); the others are not.
@@ -358,10 +358,13 @@ local function build(bar)
         local names, chip = HI._itemLook(device, item)
         if item.kb then bar.hasKb = true end
         local clickable = item.onClick ~= nil and not item.disabled
-        for slot = 1, math.max(#names, 1) do
+        -- story 39: a keyboard-only item (key "kb") has no pad glyph and no pad key: it shows only while the keyboard is current
+        local skip = item.key == "kb" and device ~= "keyboard"
+        if skip then bar.hasKb = true end
+        for slot = 1, skip and 0 or math.max(#names, 1) do
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
-            local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
+            local pad = (#bar.built > 0 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
             addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i, chip = chip }, last and chipLabel(item.label, chip) or "", clickable, pad, device, th, family, item.disabled)
             if clickable then
                 local fn = item.onClick
@@ -419,10 +422,13 @@ local function buildGame(bar, w)
         local names, chip = HI._itemLook(device, item)
         if item.kb then bar.hasKb = true end
         local clickable = item.onClick ~= nil and not item.disabled
-        for slot = 1, math.max(#names, 1) do
+        -- story 39: a keyboard-only item (key "kb") has no pad glyph and no pad key: it shows only while the keyboard is current
+        local skip = item.key == "kb" and device ~= "keyboard"
+        if skip then bar.hasKb = true end
+        for slot = 1, skip and 0 or math.max(#names, 1) do
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
-            local pad = (i > 1 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
+            local pad = (#bar.built > 0 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
             addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i, chip = chip }, last and chipLabel(item.label, chip) or "", clickable, pad, device, th, family, item.disabled)
             if clickable then
                 local fn = item.onClick

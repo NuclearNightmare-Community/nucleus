@@ -6500,12 +6500,13 @@ do
         { key = "a", label = "SELECT" },
         { key = "y", label = "RESET ROW", kb = "del", onClick = function() clicked[#clicked + 1] = "row" end },
         { key = "x", label = "RESET TAB", kb = "shiftdel", disabled = true, onClick = function() clicked[#clicked + 1] = "tab" end },
-        { key = "lbrb", label = "TABS" } } }
+        { key = "lbrb", label = "TABS" },
+        { key = "kb", kb = "f1", label = "FULL TEXT", onClick = function() clicked[#clicked + 1] = "full" end } } }
     tick()
     FO._setDeviceOverride("keyboard")
     tick()
     local shown, dev = HI._shown("k39h")
-    ok(dev == "keyboard" and table.concat(shown, ",") == "keyboard_enter,chip:Del,chip:Shift+Del,keyboard_q,keyboard_e,keyboard_escape",
+    ok(dev == "keyboard" and table.concat(shown, ",") == "keyboard_enter,chip:Del,chip:Shift+Del,keyboard_q,keyboard_e,chip:F1,keyboard_escape",
         "39 HINTS keyboard: the chips and the keyboard glyphs", table.concat(shown or {}, ","))
     local hw = T.tagged("#hint:k39h:2:1")
     ok(hw and hw.label == "[Del] RESET ROW", "39 HINTS: the chip is in the label", hw and hw.label)
@@ -6515,7 +6516,7 @@ do
     tick()
     shown, dev = HI._shown("k39h")
     ok(dev == "gamepad" and table.concat(shown, ",") == "xbox_button_a,xbox_button_y,xbox_button_x,xbox_lb,xbox_rb,xbox_button_b",
-        "39 HINTS gamepad: the pad glyphs again", table.concat(shown or {}, ","))
+        "39 HINTS gamepad: the pad glyphs again, the keyboard-only item gone", table.concat(shown or {}, ","))
     FO._setDeviceOverride("keyboard")
     tick()
     -- a click on an enabled item runs its action; on a disabled one nothing
@@ -6523,6 +6524,8 @@ do
     ok(clicked[#clicked] == "row" and #clicked == 1, "39 HINTS: a click on an enabled item runs it", table.concat(clicked, ","))
     T.fire("Nucleus_OnClicked", T.tagged("#hint:k39h:3:1"))
     ok(#clicked == 1, "39 HINTS: a click on a disabled item runs nothing")
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k39h:5:1"))
+    ok(clicked[#clicked] == "full" and #clicked == 2, "39 HINTS: the keyboard-only item is a button on the keyboard", table.concat(clicked, ","))
     -- a throwing action is caught, the bar stays
     HI.set(hb, { { key = "x", label = "RESET TAB", kb = "shiftdel", onClick = function() error("boom") end } })
     tick()
