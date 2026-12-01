@@ -170,8 +170,7 @@ M.gameTextureNames = {
 M.glyphs = {
     gamepad = { a = { "xbox_button_a" }, b = { "xbox_button_b" }, x = { "xbox_button_x" }, y = { "xbox_button_y" },
         lb = { "xbox_lb" }, rb = { "xbox_rb" }, lbrb = { "xbox_lb", "xbox_rb" }, dpad = { "xbox_dpad" } },
-    -- UI design system story 38: no X and Y on the keyboard (no printable key but Q / E acts); the hint chips are story 39
-    keyboard = { a = { "keyboard_enter" }, b = { "keyboard_escape" },
+    keyboard = { a = { "keyboard_enter" }, b = { "keyboard_escape" }, x = { "keyboard_x" }, y = { "keyboard_y" },
         lb = { "keyboard_q" }, rb = { "keyboard_e" }, lbrb = { "keyboard_q", "keyboard_e" }, dpad = { "keyboard_arrows" } },
 }
 M.glyphNames = { "keyboard_arrows", "keyboard_e", "keyboard_enter", "keyboard_escape", "keyboard_q", "keyboard_x", "keyboard_y",

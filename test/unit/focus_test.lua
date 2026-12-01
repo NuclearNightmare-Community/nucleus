@@ -5630,12 +5630,11 @@ do
         and fw.PlateText0.text == "CATEGORY: UI" and fw.Action.vis == C.VIS.SelfHitTestInvisible and C.els["#clear:f9"].visible == true,
         "story 9 FILTERLINE: Showing 2 of 6, one plate, CLEAR")
     local cb = T.tagged("#clear:f9")
-    local function noIcon(b) return b.icon == nil or b.icon[1] == nil end
-    ok(cb and cb.label == "CLEAR" and noIcon(cb), "story 9 filter line: CLEAR without a key glyph on the keyboard (story 38: R is no key)")
+    ok(cb and cb.label == "CLEAR" and cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: CLEAR with the R glyph (keyboard)")
     FO._setDeviceOverride("gamepad")
     ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphRs", "story 9 filter line: on a gamepad CLEAR shows the right-stick glyph (onDevice)")
     FO._setDeviceOverride("keyboard")
-    ok(noIcon(cb), "story 9 filter line: back on the keyboard, no glyph again")
+    ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: back on the keyboard, the R glyph again")
     FO._setDeviceOverride(nil)
     local function akey9(w, k)
         w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false

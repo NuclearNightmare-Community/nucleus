@@ -126,14 +126,14 @@ local function names(d, k) return table.concat(HI._glyphNames(d, k), ",") end
 ok(names("gamepad", "a") == "xbox_button_a" and names("gamepad", "b") == "xbox_button_b" and names("gamepad", "x") == "xbox_button_x"
     and names("gamepad", "y") == "xbox_button_y" and names("gamepad", "lbrb") == "xbox_lb,xbox_rb" and names("gamepad", "dpad") == "xbox_dpad",
     "glyphs: the pad's (Kenney Xbox Series)")
-ok(names("keyboard", "a") == "keyboard_enter" and names("keyboard", "b") == "keyboard_escape" and names("keyboard", "x") == ""
-    and names("keyboard", "y") == "" and names("keyboard", "lb") == "keyboard_q" and names("keyboard", "rb") == "keyboard_e"
+ok(names("keyboard", "a") == "keyboard_enter" and names("keyboard", "b") == "keyboard_escape" and names("keyboard", "x") == "keyboard_x"
+    and names("keyboard", "y") == "keyboard_y" and names("keyboard", "lb") == "keyboard_q" and names("keyboard", "rb") == "keyboard_e"
     and names("keyboard", "lbrb") == "keyboard_q,keyboard_e" and names("keyboard", "dpad") == "keyboard_arrows", "glyphs: core's nav keys on the keyboard")
 local set = {}
 for _, d in ipairs({ "gamepad", "keyboard" }) do for _, list in pairs(theme.glyphs[d]) do for _, n in ipairs(list) do set[n] = true end end end
 local n = 0
 for k in pairs(set) do n = n + 1; ok(require("nucleus.ui.assets").SPEC["glyph:" .. k] ~= nil, "glyphs: '" .. k .. "' is an asset key") end
-ok(n == 12 and #theme.glyphNames == 14, "glyphs: 12 in use (no keyboard x / y since story 38), 14 PNGs named", n)
+ok(n == 14 and #theme.glyphNames == 14, "glyphs: the 14 PNGs, each named", n)
 
 -- ---------------------------------------------------------------- the game-screen keys (native preprocessor counts)
 do

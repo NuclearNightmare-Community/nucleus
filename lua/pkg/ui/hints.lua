@@ -219,16 +219,9 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
         C.count(); hw:SetIcon(tex, g, g)
         local ga = disabled and white.a * ht.disabledGlyphA or white.a
         pcall(function() C.count(); hw.Icon:SetColorAndOpacity({ R = white.r, G = white.g, B = white.b, A = ga }) end)
-    elseif HI._glyphNames(device, entry.key)[entry.slot] ~= nil then bar.pendingGlyph = true end
+    else bar.pendingGlyph = true end
     entry.shown = tex and name or nil
     local V = C.VIS
-    -- UI design system story 38: X and Y are no keyboard keys any more, so a hint with no glyph on the keyboard shows its label
-    -- alone (the keyboard chips are story 39)
-    local noGlyph = HI._glyphNames(device, entry.key)[entry.slot] == nil
-    if noGlyph and entry.key ~= "b" then
-        pcall(function() C.count(); hw.Icon:SetVisibility(V.Collapsed) end)
-        pcall(function() C.count(); hw.IconGap:SetVisibility(V.Collapsed) end)
-    end
     if label == "" then
         -- UI design system story 3 (CAP-3, MM note 8): the box holds the glyph and the button's padding (itemPad each
         -- side), so an icon-only glyph (lbrb's Q) draws at the labelled one's size (E)
@@ -237,7 +230,7 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
         C.count(); hw.Box:SetHeightOverride(b)
         C.count(); hw.Label:SetVisibility(V.Collapsed)
         C.count(); hw.IconGap:SetVisibility(V.Collapsed)
-    elseif not noGlyph or entry.key == "b" then
+    else
         C.count(); hw.IconGap:SetVisibility(V.HitTestInvisible)
     end
     if not clickable then C.count(); hw:SetVisibility(V.HitTestInvisible) end
@@ -483,22 +476,6 @@ X.KIND.hintbar = {
 -- Swaps the glyphs of a built bar to device (and, core story 58, the pad family) (no rebuild, no size change); a texture
 -- not cached yet waits for the tick.
 local function swap(bar, device, cachedOnly, family)
-    -- UI design system story 38: an item with a glyph on one device and none on the other (X and Y have none on the keyboard)
-    -- is built again, since the swap only replaces a glyph
-    if bar.device ~= device then
-        for _, e in ipairs(bar.built) do
-            if (HI._glyphNames(device, e.key)[e.slot] == nil) ~= (HI._glyphNames(bar.device, e.key)[e.slot] == nil) then
-                if bar.game then
-                    local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
-                    if w then HI._buildGame(bar, w) end
-                else
-                    local rec = C.windows[bar.recId]
-                    if rec and rec.open then HI._build(bar) end
-                end
-                return -- built again (or pending: the tick tries again, as bar.device still differs)
-            end
-        end
-    end
     bar.device, bar.family = device, family
     bar.pendingGlyph = false
     -- UI design system story 3: the bar's own theme (its window's; a game bar's the default), as build reads it
@@ -512,7 +489,7 @@ local function swap(bar, device, cachedOnly, family)
                     C.count(); hw:SetIcon(tex, g, g)
                     e.shown = name
                 end
-            elseif HI._glyphNames(device, e.key)[e.slot] ~= nil then bar.pendingGlyph = true end
+            else bar.pendingGlyph = true end
         end
     end
     S.swaps = S.swaps + 1

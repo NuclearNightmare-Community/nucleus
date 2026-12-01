@@ -405,7 +405,7 @@ return function(X)
         step("pieces: hints keyboard", function()
             local names = glyphNames("pct")
             local backEl = mod("common").els["#close:pct"]
-            check(names == "T_keyboard_enter,?,T_keyboard_q,T_keyboard_e,T_keyboard_escape", "HINTDEV keyboard (%s)", names)
+            check(names == "T_keyboard_enter,T_keyboard_x,T_keyboard_q,T_keyboard_e,T_keyboard_escape", "HINTDEV keyboard (%s)", names)
             check(backEl ~= nil and backEl.visible == false, "HINTNOBACK core's own BACK isn't drawn while the bar shows B BACK")
         end)
         shot("pc-hints-kb")
