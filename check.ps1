@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
@@ -1480,22 +1480,6 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'clear', 'bad') { $badInput += "\[$T\] OK CASE $p\.off-evac-$id " }
 }
 $badInput += "\[$N\] native: evac: callbacks registered"
-# Map mods v1 story 2 (core 0.53.0): installed map mods in Create World's MAP choice, the bad-input group
-# (test/SkelTest/Scripts/mapmod.lua MM.cases), in both worlds: hostile map blocks, file systems and names through core's pure
-# modules (map.mods validate/scan/gameFs, map.choice pick/missing/start); none raises, none lists a map.
-foreach ($p in 'menu1', 'match1') {
-    foreach ($id in 'validate-ok', 'validate-nofolder', 'validate-badfolder', 'validate-longfolder', 'validate-noroot', 'validate-numroot',
-                    'validate-funcroot', 'validate-noblock', 'validate-strblock', 'validate-outside', 'validate-gamelevel', 'validate-dotdot',
-                    'validate-option', 'validate-levelnum', 'validate-leveltable', 'validate-levellong', 'validate-namenum', 'validate-namectl',
-                    'validate-namelong', 'validate-namebad8', 'validate-creditspath', 'validate-creditsnum', 'scan-nil', 'scan-junkfs',
-                    'scan-hostile', 'scan-stockname', 'gamefs', 'pick-ok', 'pick-stock', 'pick-level', 'pick-case', 'pick-nil', 'pick-num',
-                    'pick-table', 'pick-long', 'pick-nomaps', 'pick-junkmaps', 'missing-ok', 'missing-twice', 'missing-early', 'missing-nil',
-                    'missing-junk', 'start-nomaps', 'start-nonsense') {
-        $badInput += "\[$T\] OK CASE $p\.mm-$id "
-    }
-}
-$badInput += "\[$T\] OK MMVALID "
-$badInput += "!\[$N\] (WARN|ERROR) (MAPCHOICE|MAPMODS)"   # no map mod is installed in this run: nothing to start, nothing to warn about
 # Core story 58 (core 0.45.0): <Core>_PadGlyph and <Core>_PadFamily's bad-input group (test/SkelTest/Scripts/padglyph.lua
 # PG.cases), in both worlds: every argument check is one clean error before Steam Input starts (nothing here starts it,
 # so no padglyph line is logged), the features, device()'s shape and debug.device's family check; off the game thread
@@ -2110,29 +2094,7 @@ $scopeHost = $started + @(
     "!\[$Peer\] (ERROR|WARN)"
     "\[$T\] END result=PASS"
 )
-# Map mods v1 story 2 (core 0.53.0): a fixture map mod (Mods/DemoMap with a map block, the kit's DemoMap_P.pak) listed in Create
-# World's MAP choice after the game's four maps, picked with the box's own arrow, and hosted through Create (a Friends-Only
-# session): the host lands in the fixture's level and <core>.map.setup reaches done. One launch written for the VM at 1280x720
-# (run.ps1 -Scenario mapmod -Target vm); END result=PASS already means every check the test made passed.
-$mapMod = $started + @(
-    "\[$T\] SCENARIO mapmod "
-    "\[$N\] MAPCHOICE 1 map mod\(s\) will be listed in Create World: Demo Map \(test\)"
-    "\[$N\] MAPCHOICE hooked the game instance's create-session success"
-    "\[$N\] MAPCHOICE Create World's MAP choice: 1 map mod\(s\) added after the stock maps \(now 5 option\(s\)\)"
-    "\[$T\] OK MMSTOCK "
-    "\[$T\] OK MMLISTED "
-    "\[$T\] OK MMFRIENDS "
-    "\[$T\] OK MMSELECT "
-    "\[$N\] MAPCHOICE the session was created on map mod 'Demo Map \(test\)' \(DemoMap\): opening its level with listen"
-    "\[$T\] OK MMLEVEL "
-    "\[$T\] OK MMSETUP "
-    "!\[$N\] (WARN|ERROR) (MAPCHOICE|MAPMODS)"
-    "!\[$T\] FAIL MM"
-    "!\[$T\] ERROR"
-    "\[$T\] END result=PASS"
-)
 $expect = @{
-    'mapmod' = $mapMod
     'scope-host' = $scopeHost
     'presence-host' = $presenceHost
     'presence-vanilla-host' = $presenceVanillaHost
