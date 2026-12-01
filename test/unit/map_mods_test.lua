@@ -3,7 +3,7 @@
 -- lua/pkg/map/choice.lua (the pure pick/missing, the screen tick over fake widgets, the create-session success hook).
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  texlua test/unit/map_mods_test.lua
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
-local VERSION = { name = "Nucleus", version = "0.55.0", floor = "0.1.0" }
+local VERSION = { name = "Nucleus", version = "0.57.0", floor = "0.1.0" }
 package.preload["nucleus.version"] = function() return VERSION end
 table.insert(package.searchers, 2, function(name)
     local rest = name:match("^nucleus%.(.+)$")

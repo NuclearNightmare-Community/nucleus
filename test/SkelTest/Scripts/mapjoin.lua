@@ -25,6 +25,16 @@ return function(X)
     local OPEN_HOSTED = "/Script/NuclearNightmare.NNPartyTravelLibrary:OpenHostedMap"
     local GI = "/Game/FirstPerson/Blueprints/BP_GameInstance.BP_GameInstance_C:"
     local R = { checks = 0, failures = 0 }
+    -- Map mods v1 story 6 (the maptitle pair scenario): Scripts/stay.txt, when staged, is how long the host stays in the level (the
+    -- matching client 10 s less), so the lobby countdown ends and the touchdown line is typed; otherwise 45 s and 25 s.
+    local STAY_HOST, STAY_CLIENT = 45, 25
+    do
+        local dir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]")
+        local f = dir and io.open(dir .. "\\stay.txt", "r")
+        local n = f and tonumber(f:read("*l") or "")
+        if f then f:close() end
+        if n and n >= 45 and n <= 600 then STAY_HOST, STAY_CLIENT = n, n - 10 end
+    end
     local function core() return X.core() end
     local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
     local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
@@ -63,7 +73,7 @@ return function(X)
             local missing = 0
             for _, hk in ipairs(list) do
                 if not hooked[hk.path] then
-                    local ok = pcall(function() if not StaticFindObject(hk.path) then error("no") end end)
+                    local ok = hk.nocheck or pcall(function() if not StaticFindObject(hk.path) then error("no") end end)
                     local okR = ok and pcall(RegisterHook, hk.path, hk.pre or function() end, hk.post)
                     if okR then hooked[hk.path] = true; say("MAPJOIN hooked %s", hk.path:match("[^:.]+$")) else missing = missing + 1 end
                 end
@@ -110,6 +120,29 @@ return function(X)
             if R.inMenu and R.mapAt then R.menuAfterMapAt = R.menuAfterMapAt or now end
             say("MAPJOIN world %d %s role=%s server=%s", R.worlds, pkgOf(w), tostring(try(function() return core().net.role() end)), serverTime())
         end
+        -- Map mods v1 story 6 probe (the maptitle scenario): what the arrival screens' code sees, every 5 s in the level
+        if R.inMap and STAY_HOST > 45 and now - (R.probeAt or 0) >= 5 then
+            R.probeAt = now
+            local function cnt(c) return try(function() local a = FindAllOf(c); return a and #a or 0 end) end
+            local ln = try(function()
+                local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetGameState(FindFirstOf("PlayerController"))
+                return gs.LevelName:ToString()
+            end)
+            local title = try(function() local w = FindFirstOf("LobbyCountDown_C"); return w and w.TextBlock_1:GetText():ToString() end)
+            local status = try(function() local w = FindFirstOf("LobbyFade_C"); return w and w.StatusReportString:ToString() end)
+            say("MAPTITLE probe t=%.0f LevelName=%s countdown=%s title=%s fade=%s status=%s", now - (R.mapAt or now), tostring(ln), tostring(cnt("LobbyCountDown_C")), tostring(title), tostring(cnt("LobbyFade_C")), tostring(status))
+            if not R.tdProbed then
+                R.tdProbed = true
+                for _, k in ipairs({ "SmallMap", "CravasseMap", "ForestMap", "L_DemoMap", "" }) do
+                    local t = try(function()
+                        local lib = StaticFindObject("/Script/NuclearNightmare.Default__NNPlayerNoticeLocalizationLibrary")
+                        local r = lib:TouchdownStatus(k)
+                        return type(r) == "userdata" and r:ToString() or tostring(r)
+                    end)
+                    say("MAPTITLE probe TouchdownStatus(%q) = %s", k, tostring(t))
+                end
+            end
+        end
         local okH, l, src, ver = pcall(function() return core().net.hostMods() end)
         if not okH then l = nil end
         local s = hmText(l) .. "|" .. tostring(src) .. "|" .. tostring(ver)
@@ -127,7 +160,7 @@ return function(X)
     local function hostTick()
         local now = os.clock()
         common(now)
-        if R.inMap and now - R.mapAt >= 45 then finish() end
+        if R.inMap and now - R.mapAt >= STAY_HOST then finish() end
         if not R.mapAt and now - (R.t0 or now) > 600 then rcheck(false, "MAPJOIN host never reached the fixture's level") finish("no-map") end
         R.t0 = R.t0 or now
     end
@@ -137,8 +170,8 @@ return function(X)
         R.t0 = R.t0 or now
         common(now)
         if variant == "match" then
-            if R.inMap and now - R.mapAt >= 25 then
-                rcheck(R.inMap, "MAPJOIN client stayed in the fixture's level for 25 s")
+            if R.inMap and now - R.mapAt >= STAY_CLIENT then
+                rcheck(R.inMap, "MAPJOIN client stayed in the fixture's level for %d s", STAY_CLIENT)
                 finish()
             elseif R.menuAfterMapAt then
                 rcheck(false, "MAPJOIN client left the level although the version matches")

@@ -455,6 +455,52 @@ local function start()
         log.info("JOIN the join check for map-mod lobbies is on (%d map mod(s))", #maps)
     end
 
+    -- Map mods v1 story 6 (a map mod's own name on the arrival screens): wires map/title.lua to the game's lobby countdown
+    -- and touchdown widgets. Started with the map scan, only when a map mod is installed. Hooks on those widgets never fire on
+    -- V8.3 (measured), so a new widget of either class (NotifyOnNewObject) arms a 1 s poll that finds them by class.
+    local function startMapTitle(maps)
+        local TITLE = require(LOWER .. ".map.title")
+        local KSL, KSL_ISVALID = "/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary:IsValid"
+        local function alive(o) -- the UFunction check (AGENTS.md): FindAllOf keeps returning an object until the next GC
+            if o == nil then return false end
+            local cdo, fn = StaticFindObject(KSL), StaticFindObject(KSL_ISVALID)
+            if cdo == nil or fn == nil then return false end
+            return fn(cdo, o) == true -- ksl:IsValid(o) would reach UE4SS's own method and test ksl, not o
+        end
+        local ok = TITLE.start({
+            log = log, maps = maps,
+            find = function()
+                local out = {}
+                for _, c in ipairs({ { "LobbyCountDown_C", "countdown" }, { "LobbyFade_C", "fade" } }) do
+                    local l = FindAllOf(c[1])
+                    if type(l) == "table" then
+                        for _, w in ipairs(l) do
+                            if #out >= 16 then break end
+                            if alive(w) then out[#out + 1] = { kind = c[2], widget = w } end
+                        end
+                    end
+                end
+                return out
+            end,
+            levelName = function(w)
+                local gs = StaticFindObject("/Script/Engine.Default__GameplayStatics"):GetGameState(w)
+                if gs == nil or not gs:IsValid() then error("no game state", 0) end
+                return gs.LevelName:ToString()
+            end,
+            getTitle = function(w) return w.TextBlock_1:GetText():ToString() end,
+            setTitle = function(w, name) w.TextBlock_1:SetText(FText(name)) end,
+            getStatus = function(w) return w.StatusReportString:ToString() end,
+            setStatus = function(w, text) w.StatusReportString = text end,
+            onNew = function(classPath, fn) NotifyOnNewObject(classPath, function() fn() end) end,
+        })
+        if not ok then log.warn("MAPTITLE the map name on the arrival screens could not start") return end
+        pcall(LoopInGameThreadWithDelay, 1000, function()
+            local okT, more = pcall(TITLE.tick)
+            return okT and more == false -- stop only when stopped
+        end)
+        log.info("MAPTITLE the map name on the arrival screens is on (%d map mod(s))", #maps)
+    end
+
     RegisterLoadMapPostHook(function(_, world)
         local okW, name = pcall(function() return world:get():GetFullName() end)
         currentWorld = okW and type(name) == "string" and name or nil
@@ -518,6 +564,7 @@ local function start()
                 -- map is told why its join failed)
                 if netReady and playersReady then startMapJoin(r.maps) end
                 if #r.maps == 0 then return end
+                startMapTitle(r.maps) -- map mods v1 story 6
                 local CH = require(LOWER .. ".map.choice")
                 local refm = require(LOWER .. ".ref")
                 if CH.start({ log = log, maps = r.maps, ref = refm.ref, deref = refm.deref, free = refm.free }) then mapChoice = CH end
@@ -545,6 +592,8 @@ local function start()
         if inputReady then pcall(INPUT.unload) end
         if mapChoice then pcall(mapChoice.stop) end
         if mapJoin then pcall(mapJoin.stop) end
+        local TT = package.loaded[LOWER .. ".map.title"]
+        if TT then pcall(TT.stop) end
         -- UI design system story 6: core's state is the game screens' single applier: the open screen's look back, its loop stopped
         if okLook and lookStarted then
             local okS, errS = pcall(LOOK.stopCore)
