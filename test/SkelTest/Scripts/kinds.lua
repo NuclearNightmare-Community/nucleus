@@ -343,7 +343,7 @@ return function(X)
                 local clear = live("#clear:kd9.fl")
                 local noClear = clear == nil or try(function() return clear:GetVisibility() end) == 1
                 local txt = w and (textOf(w, "Pre") or "?") .. (textOf(w, "Shown") or "?") .. (textOf(w, "Mid") or "?") .. (textOf(w, "Total") or "?")
-                check(S.flText == "SHOWING 2 OF 6" and S.flPlates == 1 and S.flClear and S.flClears == 0 and txt == "SHOWING 6 OF 6" and plates == 0 and noClear and S.clears == 0,
+                check(S.flText == "Showing 2 of 6" and S.flPlates == 1 and S.flClear and S.flClears == 0 and txt == "Showing 6 of 6" and plates == 0 and noClear and S.clears == 0,
                     "FILTERLINE %s '%s' %d plate, CLEAR %s, R onClear %d; none: '%s' %d plates, CLEAR %s, R %d", theme, tostring(S.flText), S.flPlates,
                     tostring(S.flClear), S.flClears, tostring(txt), plates, noClear and "hidden" or "shown", S.clears)
             end)

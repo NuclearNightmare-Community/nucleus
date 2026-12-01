@@ -1170,7 +1170,7 @@ foreach ($th in 'nucleus', 'nightmare') {
         "\[$T\] OK DDMOUSE $th opened true under true, option 6 chosen \(6 OPTION 6\), closed shows 'OPTION 6', onChange 1 "
         "\[$T\] OK DDPAD $th Enter opened \(focus #dd:o6\), Down x2, Enter chose 8 \(onChange 2\); Enter, Escape: no change \(8\), focus back on kd9\.dd"
         "\[$T\] OK DDOUTSIDE $th closed, no change \(8\), onChange 2"
-        "\[$T\] OK FILTERLINE $th 'SHOWING 2 OF 6' 1 plate, CLEAR true, R onClear 0; none: 'SHOWING 6 OF 6' 0 plates, CLEAR hidden, R 0"
+        "\[$T\] OK FILTERLINE $th 'Showing 2 of 6' 1 plate, CLEAR true, R onClear 0; none: 'Showing 6 of 6' 0 plates, CLEAR hidden, R 0"
         "\[$T\] OK CONFIRM $th opened in $th, CANCEL focused \(#confirm:cancel\), Enter: onCancel 1 after the close, onConfirm 0"
         "\[$T\] OK TIPLOOK $th "
     )
