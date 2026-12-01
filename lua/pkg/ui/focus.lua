@@ -2243,6 +2243,18 @@ local function unhoverBody(ctx)
     if not rec or not globalTop(rec) or rec.focusId ~= el.id or rec.lookDropped == el.id then return ignore() end
     if isHoveredEl(el) then return ignore() end -- stale: the pointer is on it again
     S.unhovers = S.unhovers + 1
+    -- the pointer went straight onto another control (this unhover came first): focus follows it, no gap without a look
+    local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
+    local to = nil
+    for _, l in ipairs(lines) do
+        to = F._hoveredIn(l.els)
+        if to then break end
+    end
+    if to and to ~= el then
+        focusEl(rec, to, lines, false, true)
+        S.hoverFollows = (S.hoverFollows or 0) + 1
+        return
+    end
     dropHoverLook(rec, el)
 end
 local function onUnhover(ctx)
