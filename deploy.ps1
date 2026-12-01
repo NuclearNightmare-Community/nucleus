@@ -17,6 +17,9 @@
   -Scenario breaks one part on purpose: skeleton (all parts), no-native (no dlls/main.dll), no-pak (no LogicMods pak);
   bad-input, ui, journal, menu, createserver (core story 31), gameinsert (core story 32), nativerow (core story 33), intercept
   (core story 43, with the second test dependent), controls and controls-restart (core story 44), image (core story 50), soak and manual install all parts like skeleton. The scenario goes to the test dependent's Scripts/scenario.txt.
+  mapmod (map mods v1 story 2) also installs the fixture map mod: Mods/DemoMap/mod.json (test/SkelTest/fixture, with a
+  map block), the map kit's build/paks/DemoMap_P.pak in the base Content/Paks and a "DemoMap : 1" line above Keybinds;
+  the next deploy removes them again (only when the mod.json is the fixture's).
   image (core story 50) also generates the PNG fixtures (test/SkelTest/img/make.ps1) into the installed test dependent's
   img\ and the download-cache fixtures into ue4ss\<name>Data\downloads\, and makes the link fixtures
   (test/SkelTest/img/links.ps1: a junction, a file symlink when permitted, a hard link, all pointing into
@@ -38,7 +41,7 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
                  'presence-host', 'presence-client', 'presence-vanilla-host')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
@@ -73,6 +76,17 @@ Remove-Item (Join-Path $modsDir $name), (Join-Path $modsDir $testName), (Join-Pa
 Remove-Item (Join-Path $logicMods "$name.pak") -ErrorAction SilentlyContinue
 $pattern = '^\s*(' + [regex]::Escape($name) + '|' + [regex]::Escape($testName) + '|' + [regex]::Escape($peerName) + '|' + [regex]::Escape($nativeTestName) + ')\s*:'
 $lines = @(Get-Content $modsTxt | Where-Object { $_ -notmatch $pattern })
+# Map mods v1 story 2: the mapmod scenario's fixture map mod (Mods\DemoMap with the fixture's mod.json, and the kit's
+# Content\Paks\DemoMap_P.pak) is removed here only when it is ours (the fixture's mod.json carries "_fixture").
+$fixtureName = 'DemoMap'
+$fixtureDir  = Join-Path $modsDir $fixtureName
+$fixturePak  = Join-Path $inst 'NuclearNightmare\Content\Paks\DemoMap_P.pak'
+$fixtureJson = Join-Path $fixtureDir 'mod.json'
+if ((Test-Path -LiteralPath $fixtureJson) -and ((Get-Content -LiteralPath $fixtureJson -Raw) -match '"_fixture"\s*:\s*"nucleus-skeltest-mapmod"')) {
+    Remove-Item -LiteralPath $fixtureDir -Recurse -Force
+    Remove-Item -LiteralPath $fixturePak -Force -ErrorAction SilentlyContinue
+    $lines = @($lines | Where-Object { $_ -notmatch ('^\s*' + $fixtureName + '\s*:') })
+}
 
 if ($Remove) {
     Set-Content $modsTxt $lines
@@ -115,6 +129,22 @@ if ($Test) {
     # The test takes core's name from its installed folder name (<name>SkelTest), so the source folder is name-free.
     Copy-Item (Join-Path $here 'test\SkelTest') (Join-Path $modsDir $testName) -Recurse -Force
     Set-Content (Join-Path $modsDir "$testName\Scripts\scenario.txt") $Scenario -NoNewline
+    if ($Scenario -eq 'mapmod') {
+        # Map mods v1 story 2: a map mod installed the way the Mod Manager does (its folder with mod.json, its pak in the
+        # base Content\Paks, a mods.txt line). The pak is the map kit's DemoMap_P.pak (NN_MAP_KIT, the workspace's
+        # map-kit.json, C:\nn-maps\kit); never copied into this repo.
+        $kits = @()
+        if ($env:NN_MAP_KIT) { $kits += $env:NN_MAP_KIT }
+        $cfg = Join-Path $root 'map-kit.json'
+        if (Test-Path -LiteralPath $cfg) { try { $k = (Get-Content -LiteralPath $cfg -Raw | ConvertFrom-Json).kit; if ($k) { $kits += [string]$k } } catch { } }
+        $kits += 'C:\nn-maps\kit'
+        $srcPak = $kits | ForEach-Object { Join-Path $_ 'build\paks\DemoMap_P.pak' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        if (-not $srcPak) { throw 'mapmod needs the map kit''s build\paks\DemoMap_P.pak (set NN_MAP_KIT, or map-kit.json, or C:\nn-maps\kit)' }
+        New-Item -ItemType Directory -Force $fixtureDir | Out-Null
+        Copy-Item (Join-Path $here 'test\SkelTest\fixture\DemoMap.mod.json') $fixtureJson -Force
+        New-Item -ItemType Directory -Force (Split-Path $fixturePak) | Out-Null
+        Copy-Item -LiteralPath $srcPak $fixturePak -Force
+    }
     if ($Scenario -eq 'image') {
         # Core story 50: generated PNG fixtures (never committed), the cache fixtures, and (not staged) the links.
         $imgDir = Join-Path $modsDir "$testName\img"
@@ -124,6 +154,10 @@ if ($Test) {
     }
     $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
     $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$testName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$testName : 1" }
+    if ($Scenario -eq 'mapmod') {
+        $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
+        $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$fixtureName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$fixtureName : 1" }
+    }
     if ($Scenario -in 'ui', 'bad-input', 'menu', 'intercept', 'scope-host') {
         Copy-Item (Join-Path $here 'test\SkelPeer') (Join-Path $modsDir $peerName) -Recurse -Force
         Set-Content (Join-Path $modsDir "$peerName\Scripts\scenario.txt") $Scenario -NoNewline

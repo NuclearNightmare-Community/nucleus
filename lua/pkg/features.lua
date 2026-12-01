@@ -19,6 +19,7 @@ local SKIP = { name = true, version = true, log = true, has = true, features = t
 
 -- Hand-named features. Add-only: a name, once shipped, stays (story 18: core only ever adds).
 M.HAND = {
+    "map.mods", -- map mods v1 story 2 (0.53.0): installed map mods (mod.json "map" block) listed in Create World's MAP choice, opened with listen
     "map.setup", -- map service (0.5.0): the nucleus.map.setup shared variable, outside the api table (user 2026-11-08)
     "ui.journal.regions", -- story 19 (0.6.0): named Journal regions in core.ui.place (region, inset, near = <region>) and elements("journal")
     "ui.look", -- story 21 (0.7.0): style.look = "game" | "plain" and a text's style.font; buttons, lists and rows on the menu and screen hosts
