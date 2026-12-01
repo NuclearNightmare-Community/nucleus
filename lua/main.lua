@@ -37,6 +37,8 @@ local lookStarted = false
 -- Map mods v1 story 2 (CAP-2): installed map mods in Create World's MAP choice (lua/pkg/map/mods.lua scans, choice.lua lists and
 -- travels). Scanned once, from the first LoadMap post-hook (game thread); started only when a map mod is installed and on.
 local mapChoiceStarted, mapChoice = false, nil
+-- Map mods v1 story 3 (CAP-3): the join check (lua/pkg/map/join.lua); nil until a map mod is installed and on.
+local mapJoin = nil
 
 local CLASS_PKG = "/Game/Mods/" .. NAME .. "/ModActor"
 local CLASS = CLASS_PKG .. ".ModActor_C"
@@ -383,6 +385,62 @@ local function start()
     -- The LoadMap hook runs on the game thread, so the delayed check is scheduled from there and runs there. Not
     -- ExecuteWithDelay + ExecuteInGameThread: an ExecuteInGameThread from the async thread can lose its callback while
     -- this state's Lua runs on the game thread (the channel hook, for one); lua/pkg/ui/hud.lua explains the race.
+    -- Map mods v1 story 3: wires join.lua to core's own services (once, from the first LoadMap, when a map mod is
+    -- installed and on). Its message is core's confirm on the title menu, with core's UI bound to this state the way the
+    -- game-screen look binds it. The failure hooks only note a failed join on the menu (HandleTravelError and
+    -- HandleNetworkError); they are registered once the game instance's functions exist.
+    local function startMapJoin(maps)
+        local JOIN = require(LOWER .. ".map.join")
+        local function bindUi()
+            local UC = require(LOWER .. ".ui.common")
+            if not UC.bound then
+                local refm = require(LOWER .. ".ref")
+                UC.bind{ mod = UC.NAME, log = log, ref = refm.ref, deref = refm.deref, free = refm.free, micros = require(LOWER .. ".clock").micros }
+            end
+        end
+        local ok = JOIN.start({
+            log = log, maps = maps, key = LOWER .. ".net.hostMods",
+            role = function() return NET.role() end,
+            worldName = function() return currentWorld end,
+            getShared = function(k) return ModRef:GetSharedVariable(k) end,
+            addHost = function(payload) return PLAYERS.op("net-mod", payload) end,
+            removeHost = function(id) return PLAYERS.op("net-mod-off", id) end,
+            leave = function()
+                local g = FindFirstOf("BP_GameInstance_C")
+                if g == nil or not g:IsValid() then error("no game instance", 0) end
+                StaticFindObject("/Script/Engine.Default__GameplayStatics"):OpenLevel(g, FName(JOIN.MENU), true, "")
+            end,
+            loop = function(ms, fn) return LoopInGameThreadWithDelay(ms, fn) end,
+            cancel = function(h) return CancelDelayedAction(h) end,
+            ui = {
+                menuOpen = function() bindUi() return require(LOWER .. ".ui.menu").isOpen() end,
+                show = function(title, text)
+                    bindUi()
+                    require(LOWER .. ".ui.confirm").open{ title = title, text = text, confirm = "OK", cancel = "CLOSE", onConfirm = function() end }
+                end,
+            },
+        })
+        if not ok then log.warn("JOIN the join check could not start (a service is missing)") return end
+        mapJoin = JOIN
+        local GI = "/Game/FirstPerson/Blueprints/BP_GameInstance.BP_GameInstance_C:"
+        local hooked = {}
+        local function hookFailures()
+            local missing = 0
+            for _, fn in ipairs({ "HandleTravelError", "HandleNetworkError" }) do
+                if not hooked[fn] then
+                    local okH = pcall(RegisterHook, GI .. fn, function() end, function()
+                        local okN, errN = pcall(JOIN.note, {})
+                        if not okN then log.warn("JOIN failure hook failed: %s", tostring(errN):match("^[^\n]*")) end
+                    end)
+                    if okH then hooked[fn] = true else missing = missing + 1 end
+                end
+            end
+            return missing == 0
+        end
+        pcall(LoopInGameThreadWithDelay, 1000, function() local okL, done = pcall(hookFailures) return okL and done end)
+        log.info("JOIN the join check for map-mod lobbies is on (%d map mod(s))", #maps)
+    end
+
     RegisterLoadMapPostHook(function(_, world)
         local okW, name = pcall(function() return world:get():GetFullName() end)
         currentWorld = okW and type(name) == "string" and name or nil
@@ -446,8 +504,14 @@ local function start()
                 local CH = require(LOWER .. ".map.choice")
                 local refm = require(LOWER .. ".ref")
                 if CH.start({ log = log, maps = r.maps, ref = refm.ref, deref = refm.deref, free = refm.free }) then mapChoice = CH end
+                -- Map mods v1 story 3 (CAP-3): the join check for map-mod lobbies (lua/pkg/map/join.lua)
+                if netReady and playersReady then startMapJoin(r.maps) end
             end)
             if not okC then log.error("MAPMODS map choice could not start: %s", tostring(errC):match("^[^\n]*")) end
+        end
+        if mapJoin then
+            local okJ, errJ = pcall(mapJoin.onLoadMap, currentWorld)
+            if not okJ then log.error("map join check LoadMap part failed: %s", tostring(errJ):match("^[^\n]*")) end
         end
         local okL, errL = pcall(ExecuteInGameThreadWithDelay, 3000, function()
             local ok, err = pcall(ensureClass)
@@ -465,6 +529,7 @@ local function start()
         if playersReady then pcall(PLAYERS.stop); pcall(PLAYERS.unload) end
         if inputReady then pcall(INPUT.unload) end
         if mapChoice then pcall(mapChoice.stop) end
+        if mapJoin then pcall(mapJoin.stop) end
         -- UI design system story 6: core's state is the game screens' single applier: the open screen's look back, its loop stopped
         if okLook and lookStarted then
             local okS, errS = pcall(LOOK.stopCore)

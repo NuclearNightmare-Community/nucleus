@@ -1481,6 +1481,7 @@ foreach ($p in 'menu1', 'match1') {
 }
 $badInput += "\[$N\] native: evac: callbacks registered"
 # Map mods v1 story 2 (core 0.53.0): installed map mods in Create World's MAP choice, the bad-input group
+# (story 3, core 0.54.0, adds the join check's mm-join-* cases: map.join worldPackage/hostEntry/judge/text/note/onLoadMap/start)
 # (test/SkelTest/Scripts/mapmod.lua MM.cases), in both worlds: hostile map blocks, file systems and names through core's pure
 # modules (map.mods validate/scan/gameFs, map.choice pick/missing/start); none raises, none lists a map.
 foreach ($p in 'menu1', 'match1') {
@@ -1490,7 +1491,11 @@ foreach ($p in 'menu1', 'match1') {
                     'validate-namelong', 'validate-namebad8', 'validate-creditspath', 'validate-creditsnum', 'scan-nil', 'scan-junkfs',
                     'scan-hostile', 'scan-stockname', 'gamefs', 'pick-ok', 'pick-stock', 'pick-level', 'pick-case', 'pick-nil', 'pick-num',
                     'pick-table', 'pick-long', 'pick-nomaps', 'pick-junkmaps', 'missing-ok', 'missing-twice', 'missing-early', 'missing-nil',
-                    'missing-junk', 'start-nomaps', 'start-nonsense') {
+                    'missing-junk', 'start-nomaps', 'start-nonsense',
+                    'join-pkg-ok', 'join-pkg-nil', 'join-pkg-num', 'join-pkg-long', 'join-entry-ok', 'join-entry-stock', 'join-entry-nil',
+                    'join-entry-junk', 'join-judge-ok', 'join-judge-old', 'join-judge-absent', 'join-judge-stock', 'join-judge-junk',
+                    'join-judge-junklist', 'join-text-ok', 'join-text-badver', 'join-text-badfolder', 'join-text-junk', 'join-note-unstarted',
+                    'join-load-unstarted', 'join-start-nonsense', 'join-start-nomaps') {
         $badInput += "\[$T\] OK CASE $p\.mm-$id "
     }
 }
