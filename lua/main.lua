@@ -460,10 +460,12 @@ local function start()
     -- V8.3 (measured), so a new widget of either class (NotifyOnNewObject) arms a 1 s poll that finds them by class.
     local function startMapTitle(maps)
         local TITLE = require(LOWER .. ".map.title")
-        local KSL = "/Script/Engine.Default__KismetSystemLibrary"
-        local function alive(o) -- the UFunction check (AGENTS.md): FindAllOf keeps returning an actor until the next GC
-            local ksl = StaticFindObject(KSL)
-            return o ~= nil and ksl ~= nil and ksl:IsValid(o) == true
+        local KSL, KSL_ISVALID = "/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary:IsValid"
+        local function alive(o) -- the UFunction check (AGENTS.md): FindAllOf keeps returning an object until the next GC
+            if o == nil then return false end
+            local cdo, fn = StaticFindObject(KSL), StaticFindObject(KSL_ISVALID)
+            if cdo == nil or fn == nil then return false end
+            return fn(cdo, o) == true -- ksl:IsValid(o) would reach UE4SS's own method and test ksl, not o
         end
         local ok = TITLE.start({
             log = log, maps = maps,
@@ -573,8 +575,6 @@ local function start()
             local okJ, errJ = pcall(mapJoin.onLoadMap, currentWorld)
             if not okJ then log.error("map join check LoadMap part failed: %s", tostring(errJ):match("^[^\n]*")) end
         end
-        local TT = package.loaded[LOWER .. ".map.title"] -- story 6: hooks whose classes weren't loaded yet
-        if TT then pcall(TT.hook) end
         local okL, errL = pcall(ExecuteInGameThreadWithDelay, 3000, function()
             local ok, err = pcall(ensureClass)
             if not ok then log.error("class check failed: %s", tostring(err)) end

@@ -15,7 +15,7 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 
 ### Verified
 
-- Unit tests pass. The widget hook behaviour and the `TouchdownStatus` texts were measured on V8.3 in the VM; the `maptitle` pair run and `bad-input` re-run after the final rewrite are still to do (README "Map mods: the arrival screens' name").
+- Unit tests pass. The widget hook behaviour and the `TouchdownStatus` texts were measured on V8.3 in the VM; after the final rewrite the VM runs `bad-input` and `mapmod` and the `maptitle` pair run (host A, VM client B, friends-only lobby, both with the fixture DemoMap) passed: both machines log the countdown title and the touchdown line with the map's name (README "Map mods: the arrival screens' name").
 
 ## [0.55.1] - 2026-12-01
 
