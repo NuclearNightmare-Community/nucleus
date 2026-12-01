@@ -7,6 +7,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 ### Fixed
 
 - UI design system story 36 (the create-world enemy cards lost their images under the Nucleus theme): the general restyler (CAP-9) treated each enemy card (EnemySlot_Button_C, BatSlot_Button1_C) as a game window, found its button's resting brush still on the worn strip material (Custom Game Settings only sets that brush's draw type to none) and gave the button core's flat button style, whose filled rounded box draws over the card's icon (a sibling Image): the icons went dark within about a minute of opening and came back when a theme change rebuilt the cards. Both card classes are on the restyler's keep list now, so the cards are never restyled under any theme setting. Unit tests: game_restyle_test (isKept for both cards).
+
 ## [0.53.0] - 2026-11-30
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 38 (the user's decision of 2026-11-30: one keyboard map; the clickable hints are story 39). Needs the new pak (the window's key mapping is Blueprint) and the new `main.dll` (game-screen keys).
