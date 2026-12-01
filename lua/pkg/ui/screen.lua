@@ -1139,6 +1139,8 @@ local function ensureMenu()
         if #order > 0 then -- UI design system story 3: a driver's audit request (<core>.ui.audit) for this state's windows
             local okA, errA = pcall(D.auditPoll, "windows")
             if not okA then C.warnOnce("audit poll", "reading the audit request failed: %s", firstLine(errA)) end
+            local okD, errD = pcall(D.devicePoll, "windows") -- UI design system story 39: a driver's device request
+            if not okD then C.warnOnce("device poll", "reading the device request failed: %s", firstLine(errD)) end
         end
         for i = #order, 1, -1 do
             local rec = C.windows[order[i]]
