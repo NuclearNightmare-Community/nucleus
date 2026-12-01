@@ -4,6 +4,8 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.52.4] - 2026-12-01
+
 ### Fixed
 
 - UI design system story 36 (the create-world enemy cards lost their images under the Nucleus theme): the general restyler (CAP-9) treated each enemy card (EnemySlot_Button_C, BatSlot_Button1_C) as a game window, found its button's resting brush still on the worn strip material (Custom Game Settings only sets that brush's draw type to none) and gave the button core's flat button style, whose filled rounded box draws over the card's icon (a sibling Image): the icons went dark within about a minute of opening and came back when a theme change rebuilt the cards. Both card classes are on the restyler's keep list now, so the cards are never restyled under any theme setting. Unit tests: game_restyle_test (isKept for both cards).
