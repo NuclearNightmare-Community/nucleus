@@ -187,6 +187,7 @@ local INPUT_DO_NOT_LOCK = 0
 local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0, refocus = 0, recovered = 0,
     scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, faces = 0,
     hovers = 0, hoverIgnored = 0, hoverHooked = false, hoverTries = 0, -- story 36
+    unhovers = 0, unhoverIgnored = 0, unhoverHooked = false, unhoverTries = 0, unhoverDrops = 0, -- UI design system story 33
     chips = 0, chipFaults = 0, -- story 39
     sels = 0, -- UI design system story 1: nightmare's selection look on a focused value control
     holds = 0, taps = 0, pickups = 0, carryMoves = 0, carryEdges = 0, drops = 0, carryCancels = 0, carryRefocus = 0,
@@ -1430,6 +1431,35 @@ function F.changed(rec)
     end
 end
 
+-- UI design system story 33: in mouse mode a button or checkbox's hover look goes when the pointer leaves it for a place
+-- with no control (the unhover hook below, and F.tick as a backstop); the model focus stays (rec.focusId). rec.lookDropped
+-- remembers it so the tick doesn't put the look back until the pointer returns.
+local DROPPABLE = { button = true, checkbox = true }
+local function isHoveredEl(el)
+    local t = targetOf(el)
+    if not t then return false end
+    local ok, yes = pcall(C.call0, t, "IsHovered")
+    return ok and yes == true
+end
+local function dropHoverLook(rec, el)
+    setLook(el, false)
+    rec.lookDropped = el.id
+    S.unhoverDrops = S.unhoverDrops + 1
+end
+-- The pointer is back on the focused control: its look shows again.
+local function reshowLook(rec, el)
+    rec.lookDropped = nil
+    setLook(el, true)
+    rec.lookId = el.id
+end
+-- Whether any control of any line is under the pointer.
+function F._hoveredAny(lines)
+    for _, l in ipairs(lines) do
+        if F._hoveredIn(l.els) then return true end
+    end
+    return false
+end
+
 -- The UI tick (500 ms), top window only: keyboard focus left the window (another widget took it): back to the
 -- remembered element; the focus look is put back on (a re-style removes it).
 F.PREFER_TICKS = 4 -- UI design system story 9: UI ticks a popup's open waits for its preferred element to attach
@@ -1466,7 +1496,11 @@ function F.tick(rec, w)
             local old = C.els[rec.lookId]
             if old and not old.removed then setLook(old, false) end
         end
-        setLook(el, true); rec.lookId = el.id
+        -- story 33: a dropped hover look stays off while the pointer is away (mouse mode, same element), back when it returns
+        local dropped = rec.lookDropped
+        if dropped and not (mode == "mouse" and dropped == el.id) then rec.lookDropped, dropped = nil, nil end
+        if dropped and isHoveredEl(el) then rec.lookDropped, dropped = nil, nil end
+        if not dropped then setLook(el, true); rec.lookId = el.id end
         setRow(rec, el) -- story 28: the row's highlight back after a re-style
         -- UI design system story 3 (CAP-3): in mouse mode a pointer resting on another control of the focused line (a
         -- row's OnMouseEnter fires once, for the row): focus follows the control under it on this tick
@@ -1474,7 +1508,10 @@ function F.tick(rec, w)
             local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
             local li = F.find(lines, el)
             local to = li and F._hoveredIn(lines[li].els) or nil
-            if to and to ~= el then focusEl(rec, to, lines, false, true) S.hoverFollows = (S.hoverFollows or 0) + 1 end
+            if to and to ~= el then focusEl(rec, to, lines, false, true) S.hoverFollows = (S.hoverFollows or 0) + 1
+            elseif not to and not rec.lookDropped and DROPPABLE[el.kind] and not F._hoveredAny(lines) then
+                dropHoverLook(rec, el) -- story 33 backstop: no control of the window is under the pointer
+            end
         end
     elseif rec.lookRowId then setRow(rec, nil) end
 end
@@ -1985,6 +2022,7 @@ local function hoverBody(ctx)
     local els = lines[li].els
     local to = F._hoveredIn(els)
     if cur ~= "window" and F.find(lines, cur) == li and (to == nil or to == cur) then -- the row already holds focus: the pointer owns it now
+        if to == cur and rec.lookDropped == cur.id then reshowLook(rec, cur) end -- story 33: the look is back with the pointer
         rememberPointer()
         return ignore()
     end
@@ -2208,10 +2246,70 @@ local function ensureHoverHook()
     return true
 end
 F._ensureHoverHook = ensureHoverHook
+
+-- UI design system story 33: the post-hook on the button's Btn OnUnhovered. Mouse mode only (keys and pad focus keep their
+-- look). Silent (counted) for another mod's button, a stale widget, a closed or covered window, an element that isn't the
+-- window's focus, a pointer still on it, or a hold, carry or drag.
+local function unhoverBody(ctx)
+    local function ignore() S.unhoverIgnored = S.unhoverIgnored + 1 end
+    if C.offGameThread() then return ignore() end
+    if mode ~= "mouse" or hold or carry or RO.dragging() then return ignore() end
+    local w = ctx:get()
+    if not C.valid(w) then return ignore() end
+    local tag = X._readTag(w, "button")
+    local mine = C.LOWER .. ":" .. C.modTag .. ":"
+    if not tag or tag:sub(1, #mine) ~= mine then return ignore() end
+    local el = C.els[tag:sub(#mine + 1)]
+    if not (el and not el.removed and DROPPABLE[el.kind]) then return ignore() end
+    local live = widgetOf(el)
+    if not live or live:GetAddress() ~= w:GetAddress() then return ignore() end
+    local rec = windowOfEl(el)
+    if not rec or not globalTop(rec) or rec.focusId ~= el.id or rec.lookDropped == el.id then return ignore() end
+    if isHoveredEl(el) then return ignore() end -- stale: the pointer is on it again
+    S.unhovers = S.unhovers + 1
+    -- the pointer went straight onto another control (this unhover came first): focus follows it, no gap without a look
+    local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
+    local to = nil
+    for _, l in ipairs(lines) do
+        to = F._hoveredIn(l.els)
+        if to then break end
+    end
+    if to and to ~= el then
+        focusEl(rec, to, lines, false, true)
+        S.hoverFollows = (S.hoverFollows or 0) + 1
+        return
+    end
+    dropHoverLook(rec, el)
+end
+local function onUnhover(ctx)
+    hookDepth = hookDepth + 1
+    C.inDispatch = C.inDispatch + 1
+    local ok, err = pcall(unhoverBody, ctx)
+    C.inDispatch = C.inDispatch - 1
+    hookDepth = hookDepth - 1
+    if not ok then
+        S.faults = S.faults + 1
+        C.warnOnce("unhover dispatch", "button unhover handling failed: %s (further failures not logged)", firstLine(err))
+    end
+end
+F._onUnhover = onUnhover
+-- From the UI poll, once the button class is loaded. Once; a failure is one WARN (the tick backstop still clears the look).
+local function ensureUnhoverHook()
+    if S.unhoverHooked or X._inHook() then return S.unhoverHooked end
+    if not X._classOf("button") then return false end
+    S.unhoverTries = S.unhoverTries + 1
+    local ok, err = pcall(RegisterHook, C.UNHOVER_FN, onUnhover)
+    S.unhoverHooked = true
+    if ok then C.log.debug("ui button unhover hook registered on %s", C.UNHOVER_FN)
+    else C.warnOnce("unhover hook", "button hover: RegisterHook(%s) failed (is %s's pak current?): %s; the hover look clears on the next tick", C.UNHOVER_FN, C.NAME, firstLine(err)) end
+    return true
+end
+F._ensureUnhoverHook = ensureUnhoverHook
 H._host{ poll = function() end, reset = function() end, dispatch = function()
-    if (S.hooked and S.hoverHooked) or not next(C.windows) then return nil end
+    if (S.hooked and S.hoverHooked and S.unhoverHooked) or not next(C.windows) then return nil end
     ensureHook()
     ensureHoverHook()
+    ensureUnhoverHook()
     return nil
 end }
 

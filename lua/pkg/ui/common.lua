@@ -22,6 +22,9 @@ C.BUTTON_PKG = "/Game/Mods/" .. C.NAME .. "/WBP_" .. C.NAME .. "Button"
 C.BUTTON_SHORT = "WBP_" .. C.NAME .. "Button_C"
 C.BUTTON_CLASS = C.BUTTON_PKG .. "." .. C.BUTTON_SHORT
 C.CLICK_FN = C.BUTTON_CLASS .. ":" .. C.NAME .. "_OnClicked"
+-- UI design system story 33: the button's Btn OnUnhovered bound event (event 1 is OnHovered; confirm in a VM object dump);
+-- focus.lua drops the hover look on it in mouse mode.
+C.UNHOVER_FN = C.BUTTON_CLASS .. ":BndEvt__WBP_" .. C.NAME .. "Button_Btn_K2Node_ComponentBoundEvent_2_OnButtonHoverEvent__DelegateSignature"
 C.JOURNAL_PKG = "/Game/Graphics/Journal/Journal"
 C.JOURNAL_SHORT = "Journal_C"
 C.JOURNAL_CLASS = C.JOURNAL_PKG .. "." .. C.JOURNAL_SHORT
