@@ -4,6 +4,14 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 33.
+
+### Fixed
+
+- A button (or checkbox) kept its hover look (the accent frame in nucleus, the hover face in nightmare) after the pointer left it for an area with no control. In mouse mode the button's own Btn OnUnhovered now drops the look at once (a post-hook, registered once from the poll), and the window tick drops it as a backstop when no control of the window is under the pointer (also with an old pak that lacks the event). The model focus stays, so a key press continues from it; the look comes back with the pointer (row enter or tick). Keys and pad focus keep their look. Unit-tested; in-game (VM) check pending.
+
 ## [0.55.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 3 (CAP-3).
