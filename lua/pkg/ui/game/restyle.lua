@@ -42,6 +42,9 @@ for _, n in ipairs({
     "WBP_Nameplate_C", "Waypoint1_C", "Interact_HUD_New_C", "Distance_Hud_Assimilate_C", "Modular_ObjectiveComplete2_C",
     "Computer_OS_Main_Tower1_C", "FolderTemplate_C", "TowerIslandContent1_C",
     "Black_C", "FadeIn_C", "FadeOut_C", "UI_Fade_C", "MimicVisionFlash_C", "W_Hex_Element_C",
+    -- UI design system story 36: the create-world enemy cards (their icon is drawn by a sibling Image the card button's
+    -- filled flat style would cover; Custom Game Settings owns the card look)
+    "EnemySlot_Button_C", "BatSlot_Button1_C",
 }) do KEPT[n] = true end
 
 local S = { known = {}, order = {}, queue = {}, styled = {}, theme = nil, n = 0, started = false, stopped = false,

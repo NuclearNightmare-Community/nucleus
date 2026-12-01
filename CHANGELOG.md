@@ -2,6 +2,14 @@
 
 All notable changes to Nucleus are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). From 0.5.0 a dependent's `need` and `dependsOn` are minimum versions (`>=0.5.0`), so a newer Nucleus never asks dependents to raise them. Up to 0.3.0, below 1.0.0 a dependent connected only to the same minor version (`need = "0.3.0"` accepted 0.3.x).
 
+## [0.52.4] - 2026-11-30
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635.
+
+### Fixed
+
+- UI design system story 36 (the create-world enemy cards lost their images under the Nucleus theme): the general restyler (CAP-9) treated each enemy card (EnemySlot_Button_C, BatSlot_Button1_C) as a game window, found its button's resting brush still on the worn strip material (Custom Game Settings only sets that brush's draw type to none) and gave the button core's flat button style, whose filled rounded box draws over the card's icon (a sibling Image): the icons went dark within about a minute of opening and came back when a theme change rebuilt the cards. Both card classes are on the restyler's keep list now, so the cards are never restyled under any theme setting. Unit tests: game_restyle_test (isKept for both cards).
+
 ## [0.52.3] - 2026-11-30
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Everything below, up to the 0.45.1 section, is new since 0.45.1 and ships with 0.52.3: 0.46.0 to 0.52.2 were not released on their own, and 0.51.1 (tagged locally, never sent) is replaced by 0.52.3.

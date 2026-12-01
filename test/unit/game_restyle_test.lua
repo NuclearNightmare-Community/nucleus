@@ -64,6 +64,7 @@ ok(RS._isKept("/Game/Mods/Waypoints/ModActor.ModActor_C") and RS._isKept("/Game/
 ok(RS._isKept("/Game/Graphics/Interact/SnowcatFuel.SnowcatFuel_C") and RS._isKept("/Game/Graphics/Fade.X", "FadeIn_C") and RS._isKept("/Game/X/Y.Y", "WBP_Nameplate_C"), "isKept: the keep list (by short class too)")
 ok(RS._isKept("/Game/Graphics/MainMenu/CreateServer.CreateServer_C") and RS._isKept(C.HUD_CLASS) and RS._isKept(C.MENU_CLASS), "isKept: host-table screens")
 ok(not RS._isKept("/Game/Graphics/Clothing/UI_Emote_Menu.UI_Emote_Menu_C"), "isKept: the emotes page is not kept")
+ok(RS._isKept("/Game/Graphics/MainMenu/EnemySelect/EnemySlot_Button.EnemySlot_Button_C") and RS._isKept("/Game/Graphics/MainMenu/EnemySelect/BatSlot_Button1.BatSlot_Button1_C"), "isKept: the create-world enemy cards (story 36)")
 ok(RS._isKept(nil) and RS._isKept(5) and RS._isKept("") and RS._isKept({}), "isKept: bad input is kept (the safe answer)")
 ok(RS._roleFor(40, NT.type) == "windowTitle" and RS._roleFor(22, NT.type) == "rowTitle" and RS._roleFor(16, NT.type) == "meta" and RS._roleFor(28, NT.type) == "rowTitle", "roleFor: the nearest size, the first on a tie")
 ok(RS._roleFor("22", NT.type) == nil and RS._roleFor(nil, NT.type) == nil and RS._roleFor(-4, NT.type) == nil and RS._roleFor(0 / 0, NT.type) == nil
