@@ -269,15 +269,15 @@ ok(okF and pf.rule.Brush.ResourceObject == nil, "a fault in one set: the tick do
 RS.stop()
 -- the cap: oldest unstyled dropped first
 RS._reset() ALL = {} setting("auto") RS.start()
-for i = 1, 300 do RS._notice("/Engine/Transient.Cap_" .. i) end
-ok(#RS._S.order == 256 and RS._S.known["/Engine/Transient.Cap_300"] and not RS._S.known["/Engine/Transient.Cap_1"], "cap: 256 paths, the oldest dropped")
+for i = 1, 4200 do RS._notice("/Engine/Transient.Cap_" .. i) end
+ok(#RS._S.order == 4096 and RS._S.known["/Engine/Transient.Cap_4200"] and not RS._S.known["/Engine/Transient.Cap_1"], "cap: 4096 paths, the oldest dropped")
 -- a styled one is restored before it is dropped
 RS._reset() ALL = {} setting("nucleus") RS.start()
 local wk, pk = window()
 notifyCb(wk)
 RS.tick()
 ok(pk.border.res == nil, "cap setup: a styled window")
-for i = 1, 300 do RS._notice("/Engine/Transient.Cap2_" .. i) end
+for i = 1, 4200 do RS._notice("/Engine/Transient.Cap2_" .. i) end
 ok(RS._S.styled[C.pathOf(wk)] ~= nil and pk.border.res == nil, "cap: unstyled paths go first, the styled window stays")
 RS.stop()
 RS._reset()
@@ -329,5 +329,67 @@ ok(fw == 1, "a master button of a foreign style: one WARN", table.concat(warns, 
 RS.stop()
 RS._reset()
 
+-- ---------------------------------------------------------------- story 35: the player's path (a saved theme at launch)
+-- The title menu's classes bring hundreds of template objects (a class's WidgetTree archetypes, under /Game/) the engine
+-- loads with them; none is a window anyone sees. They are refused, so they can't push the menu's live pages out of the list.
+ok(RS._notice("/Game/Graphics/Clothing/UI_Emote_Menu.UI_Emote_Menu_C:WidgetTree.MultipleSelectBox") == false
+    and RS._notice("/Game/Graphics/MainMenu/MainMenu.MainMenu_C:WidgetTree.UI_Emote_Menu") == false, "story 35 notice: a class's archetype object (under /Game/) is refused")
+RS._reset() ALL = {} setting("nucleus") RS.start()
+local nBefore = RS._S.noticed
+RS._notice("/Game/Graphics/MainMenu/ClothingMenuNew.ClothingMenuNew_C:WidgetTree.WB_ColorWheel_Example_3")
+ok(RS._S.noticed == nBefore and #RS._S.order == 0 and #RS._S.queue == 0, "story 35 notice: a refused archetype is not recorded or queued")
+RS.stop() RS._reset()
+-- the menu's page is made first, then a flood of widgets (the colour wheels and the templates) before the theme's first
+-- tick; every flood path is a live-looking one here (the worst case: 800 of them), and the page still takes the theme
+RS._reset() ALL = {} setting("auto") RS.start()
+local wp, pp = window()
+notifyCb(wp)
+for i = 1, 800 do RS._notice("/Engine/Transient.Flood_" .. i) end
+for i = 1, 400 do RS._notice("/Game/Graphics/MainMenu/Tmpl.Tmpl_C:WidgetTree.Flood_" .. i) end
+ok(RS._S.known[C.pathOf(wp)] == true, "story 35 flood: the page made first is still on the list after 1200 more paths")
+setting("nucleus") -- the saved setting arrives after the menu is built
+for _ = 1, 30 do RS.tick() end
+ok(pp.border.res == nil and isFlat(pp.border.BrushColor, NT.gameScreen.panel) and pp.btn.flat ~= nil, "story 35 flood: the page takes the theme within 30 ticks")
+-- the tick works at least four paths and goes on within a time budget (5 ms): with a clock that moves 1 ms per read the
+-- first tick handles a few, and the whole backlog is gone after a few ticks; a real clock (about no time) takes all
+RS.stop() RS._reset() ALL = {} setting("nucleus") RS.start()
+RS.tick()
+for i = 1, 120 do RS._notice("/Engine/Transient.Back_" .. i) end
+local realClock, nowT = os.clock, 0
+os.clock = function() nowT = nowT + 0.001 return nowT end
+RS.tick()
+local left1 = #RS._S.queue
+os.clock = realClock
+ok(left1 < 120 and left1 >= 120 - 12 and 120 - left1 >= 4, "story 35 backlog: a slow tick handles at least four paths and stops at its time budget", 120 - left1)
+RS.tick()
+ok(#RS._S.queue == 0, "story 35 backlog: a fast tick works the whole backlog off", #RS._S.queue)
+RS.stop()
+-- a class whose instances are not windows (no worn piece) three times is skipped unseen: its fourth instance is not even
+-- walked, and the seed doesn't keep its widgets
+RS._reset() ALL = {} setting("nucleus") RS.start()
+local emptyCls = "/Game/Graphics/Notice/W_Notice.W_Notice_C"
+local ws = {}
+for i = 1, 5 do ws[i] = window(emptyCls, { empty = true }) end
+for i = 1, 3 do notifyCb(ws[i]) end
+RS.tick()
+ok(RS._S.skip[emptyCls] == true, "story 35 class skip: the class is skipped after three instances with no worn piece")
+local walked = 0
+local rootEmpty = ws[4].WidgetTree.RootWidget
+local oldCount = rootEmpty.GetChildrenCount
+rootEmpty.GetChildrenCount = function(self) walked = walked + 1 return oldCount(self) end
+notifyCb(ws[4])
+RS.tick()
+ok(walked == 0 and RS._S.known[C.pathOf(ws[4])] == nil, "story 35 class skip: a fourth instance is dropped unwalked", walked)
+ALL = { ws[5] }
+local before = #RS._S.order
+setting("auto") RS.tick() setting("nucleus") RS.tick()
+ok(RS._S.known[C.pathOf(ws[5])] == nil, "story 35 class skip: the seed leaves a skipped class's widget out")
+-- a window of another class is still handled
+local wOk, pOk = window()
+notifyCb(wOk)
+RS.tick()
+ok(pOk.border.res == nil, "story 35 class skip: another class is styled as before")
+RS.stop()
+RS._reset()
 print(string.format("game_restyle_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

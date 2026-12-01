@@ -13,8 +13,11 @@
 --
 -- Noticing: NotifyOnNewObject on /Script/UMG.UserWidget keeps only the object's path (cap CAP, the oldest unstyled one
 -- dropped first; a styled one is restored before it is dropped), plus one FindAllOf seed at start and whenever the theme
--- turns to a frame theme. The tick handles at most PER_TICK new paths; a widget with no worn panel, strip or button is not
--- a window and is dropped. A styled window is walked again about once a second (signature: widgets seen plus child counts)
+-- turns to a frame theme. Paths under /Game/ (a class's WidgetTree archetypes, which FindAllOf returns too) are never kept: the
+-- title menu loads hundreds of them, and with the old cap of 256 they pushed the menu's own pages out of the list, on the
+-- first look and again at every live theme change (story 35). The tick handles at least PER_TICK new paths and goes on for
+-- TICK_BUDGET seconds; a widget with no worn panel, strip or button is not a window and is dropped, and a class whose
+-- instances were dropped that way SKIP_AFTER times (or that is kept) is skipped unseen from then on (S.skip). A styled window is walked again about once a second (signature: widgets seen plus child counts)
 -- to catch children it gained late. Widgets are kept by object path (never weak handles), each found again with
 -- look.lua's find (C.found + C.alive).
 --
@@ -28,10 +31,13 @@ local TH = require(BASE .. ".ui.theme")
 local RS = {}
 local X -- look.lua's helpers (RS.bind): nil until look.lua has loaded; every entry point refuses without them
 local HOST = "restyle" -- the record's host name (log text and WARN keys)
-local CAP, PER_TICK, REWALK_EVERY, REWALKS_PER_TICK = 256, 4, 10, 2
+-- UI design system story 35: the title menu holds about two thousand user widgets (every button of every page, the colour
+-- wheels), so the list holds 4096 paths, the tick works at least PER_TICK paths and goes on while it has used less than
+-- TICK_BUDGET seconds, and a class whose instances turned out not to be windows SKIP_AFTER times is skipped unseen.
+local CAP, PER_TICK, TICK_BUDGET, SKIP_AFTER, REWALK_EVERY, REWALKS_PER_TICK = 4096, 4, 0.005, 3, 10, 2
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local WORN = { "M_NN_WornPanel", "M_NN_WornStrip" }
-local MOD_PREFIX, JOURNAL_PREFIX = "/Game/Mods/", "/Game/Graphics/Journal/"
+local MOD_PREFIX, JOURNAL_PREFIX, GAME_PREFIX = "/Game/Mods/", "/Game/Graphics/Journal/", "/Game/"
 local ROLE_ORDER = { "windowTitle", "rowTitle", "value", "meta", "caption" }
 local RULE_MAX = 6 -- an Image whose smaller brush side is this or less is a rule
 
@@ -47,7 +53,7 @@ for _, n in ipairs({
     "EnemySlot_Button_C", "BatSlot_Button1_C",
 }) do KEPT[n] = true end
 
-local S = { known = {}, order = {}, queue = {}, styled = {}, theme = nil, n = 0, started = false, stopped = false,
+local S = { known = {}, order = {}, queue = {}, styled = {}, empties = {}, skip = {}, theme = nil, n = 0, started = false, stopped = false,
     noticed = 0, styledN = 0, restoredN = 0, dropped = 0, rewalks = 0 }
 RS._S = S
 
@@ -282,9 +288,12 @@ local function dropOne()
 end
 
 -- Remembers a user widget's path for the tick. Refuses (false) anything that is not a non-empty string, a default
--- object and a path already known.
+-- object, an object inside a game asset package (a path under /Game/, such as a class's WidgetTree archetype: a template
+-- the engine loads with the class, never a window anyone sees; a live widget is made at runtime, in /Engine/Transient) and
+-- a path already known. UI design system story 35: those templates (hundreds, all loaded with the title menu) filled the
+-- list before the live pages were handled, and the oldest path went first, which is the menu's own pages.
 function RS._notice(path)
-    if type(path) ~= "string" or path == "" or path:find("Default__", 1, true) or S.known[path] then return false end
+    if type(path) ~= "string" or path == "" or path:find("Default__", 1, true) or path:sub(1, #GAME_PREFIX) == GAME_PREFIX or S.known[path] then return false end
     if #S.order >= CAP then dropOne() end
     S.known[path] = true
     S.order[#S.order + 1] = path
@@ -299,7 +308,10 @@ local function seed()
     for _, w in ipairs(all) do
         -- story 30: FindAllOf also returns widgets the game is destroying; nothing of one is read before it is proved alive
         local okP, p = false, nil
-        if C.alive(w) then okP, p = pcall(C.pathOf, w) end
+        if C.alive(w) then
+            local cp = classPathOf(w)
+            if not (cp and S.skip[cp]) then okP, p = pcall(C.pathOf, w) end
+        end
         if okP then RS._notice(p) end
     end
 end
@@ -311,7 +323,12 @@ local function process(p, th)
     local w = X.find(p)
     if not w then return "drop" end
     local classPath = classPathOf(w)
-    if RS._isKept(classPath, X.classNameOf(w)) or inWidgetComponent(w) then return "drop" end
+    if classPath and S.skip[classPath] then return "drop" end
+    if RS._isKept(classPath, X.classNameOf(w)) then
+        if classPath then S.skip[classPath] = true end
+        return "drop"
+    end
+    if inWidgetComponent(w) then return "drop" end
     local root = X.rootOf(w)
     if not root then return "drop" end
     local rec = X.newRecord(p, HOST)
@@ -319,7 +336,14 @@ local function process(p, th)
     rec.sig, rec.nextN, rec.classPath = sig, S.n + REWALK_EVERY, classPath
     S.styled[p] = rec -- kept before the first set: a fault part-way still restores what was recorded
     local n = applyWalk(rec, found, th, classPath) + styleMaster(rec, th)
-    if n == 0 and #rec.saved == 0 then S.styled[p] = nil return "drop" end
+    if n == 0 and #rec.saved == 0 then
+        S.styled[p] = nil
+        if classPath then -- the same class again and again with no worn piece: not a window; its later instances are skipped unseen
+            S.empties[classPath] = (S.empties[classPath] or 0) + 1
+            if S.empties[classPath] >= SKIP_AFTER then S.skip[classPath] = true end
+        end
+        return "drop"
+    end
     S.styledN = S.styledN + 1
     return "styled"
 end
@@ -379,9 +403,13 @@ function RS.tick()
         for _, q in ipairs(S.order) do S.queue[#S.queue + 1] = q end
         seed()
     end
-    for _ = 1, PER_TICK do
+    -- story 35: a backlog (the title menu makes about two thousand widgets at once) is worked off within a time budget, so its
+    -- pages are styled within seconds of the menu appearing
+    local t0, handled = os.clock(), 0
+    while handled < PER_TICK or os.clock() - t0 < TICK_BUDGET do
         local p = table.remove(S.queue, 1)
         if p == nil then break end
+        handled = handled + 1
         if S.known[p] and not S.styled[p] then
             local ok, r = pcall(process, p, th)
             if not ok then
@@ -436,6 +464,7 @@ function RS.stop()
     S.stopped = true
     local n = X ~= nil and restoreAll() or 0
     S.known, S.order, S.queue, S.styled, S.theme = {}, {}, {}, {}, nil
+    S.empties, S.skip = {}, {}
     return n
 end
 
@@ -445,6 +474,7 @@ function RS.bind(x) X = x end
 -- Unit tests: forget everything (also what a fresh start would).
 function RS._reset()
     S.known, S.order, S.queue, S.styled, S.theme = {}, {}, {}, {}, nil
+    S.empties, S.skip = {}, {}
     S.n, S.started, S.stopped = 0, false, false
 end
 
