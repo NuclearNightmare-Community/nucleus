@@ -314,7 +314,7 @@ function Invoke-Request([string] $cmd) {
     elseif ($cmd -ceq 'key DELETE') { $vk, $scan, $label, $ext = 0x2E, 0x53, 'DELETE', 1 }
     elseif ($cmd -ceq 'key F1') { $vk, $scan, $label = 0x70, 0x3B, 'F1' }
     elseif ($cmd -ceq 'key F2') { $vk, $scan, $label = 0x71, 0x3C, 'F2' }
-    elseif ($cmd -cmatch '^key (CTRL\+F|SHIFT\+DELETE)$') { Write-Host "  $cmd skipped (chords only in the VM)"; return }
+    elseif ($cmd -cmatch '^key (CTRLF|SHIFTDELETE)$') { Write-Host "  $cmd skipped (chords only in the VM)"; return }
     elseif ($cmd -cmatch '^key ([A-Z])$') {
         $letter = $Matches[1]
         # Set-1 scan codes of a US layout; the virtual key of a letter is its ASCII code.

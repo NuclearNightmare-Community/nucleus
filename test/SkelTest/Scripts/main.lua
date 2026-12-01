@@ -4764,8 +4764,11 @@ local function buildMenu()
     -- ---- Mod Manager v2 story 9 (0.28.0, UI-18): round trips on window LR. Four list rows (a letter tile, a vertical panel
     -- with two texts, one button) with onFocus and a side panel (a row of two buttons), a text box, actions x and y.
     -- Real keys: DOWN fires onFocus once (LRFOCUS); RIGHT reaches the side panel and LEFT returns (LRSIDE, LRBACK); key X
-    -- runs x (LRACTX); core.ui.focus on the text box, ENTER, "type x": the letter goes into the box, x doesn't run
-    -- (LRTYPE); core.ui.focus(row 3) fires onFocus (LRAPI); the tile measures at least 56 units wide (LRTILE).
+    -- runs nothing any more (UI design system story 32: the printable X and Y are no keyboard actions; LRACTX, LRACTY) while F2,
+    -- F1, Ctrl+F, Delete and Shift+Delete run actions details, fulltext, search, resetRow and resetTab once each (LRKDET,
+    -- LRKFULL, LRKSEARCH, LRKROW, LRKTAB; the two chords need the VM's real Ctrl and Shift); core.ui.focus on the text box,
+    -- ENTER, "type x": the letter goes into the box, x doesn't run, and F2 / F1 / Delete pressed there run nothing (LRTYPE,
+    -- LRKBOX); core.ui.focus(row 3) fires onFocus (LRAPI); the tile measures at least 56 units wide (LRTILE).
     MM.lrSteps = function()
         local LR = { n = {}, rows = {} }
         local LO = CORE:lower()
@@ -4798,7 +4801,9 @@ local function buildMenu()
         step("lr: window", function()
             LR.f0 = FO.stats()
             LR.W = UI.screen.open{ id = "LR", close = true, actions = { x = function() hit("x") end, y = function() hit("y") end,
-                lb = function() hit("lb") end, rb = function() hit("rb") end } }
+                lb = function() hit("lb") end, rb = function() hit("rb") end,
+                details = function() hit("details") end, fulltext = function() hit("fulltext") end, search = function() hit("search") end,
+                resetRow = function() hit("rrow") end, resetTab = function() hit("rtab") end } }
             UI.text.create{ id = "lr.title", text = "SKEL LAYOUT D", place = { screen = LR.W, corner = "top-left" }, style = { font = "title" } }
             LR.dp = UI.panel.create{ id = "lr.dp", place = { screen = LR.W, corner = "top-right" }, layout = "vertical" }
             UI.text.create{ id = "lr.dpt", text = "DETAILS", place = { panel = LR.dp }, style = { font = "heading", minWidth = 300 } }
@@ -4840,9 +4845,15 @@ local function buildMenu()
             check(focusOn("lr.b2") and n("focus") == 2, "LRBACK LEFT on the panel's first action: back to row 2 (focus %s), no onFocus (%d)", tostring(SCR.stats().focus), n("focus"))
         end)
         lkey("X", "x", function()
-            check(n("x") == 1 and UI.screen.isOpen(LR.W) and focusOn("lr.b2"), "LRACTX key X: action x once (%d), the window open, focus kept", n("x"))
+            check(n("x") == 0 and UI.screen.isOpen(LR.W) and focusOn("lr.b2"), "LRACTX key X: no action (x %d), the window open, focus kept", n("x"))
         end)
-        lkey("Y", "y", function() check(n("y") == 1 and n("x") == 1 and focusOn("lr.b2"), "LRACTY key Y: action y once (%d)", n("y")) end)
+        lkey("Y", "y", function() check(n("y") == 0 and n("x") == 0 and focusOn("lr.b2"), "LRACTY key Y: no action (y %d)", n("y")) end)
+        -- UI design system story 32: the keyboard map's keys, each once
+        lkey("F2", "f2", function() check(n("details") == 1 and UI.screen.isOpen(LR.W), "LRKDET key F2: action details once (%d)", n("details")) end)
+        lkey("F1", "f1", function() check(n("fulltext") == 1 and n("details") == 1, "LRKFULL key F1: action fulltext once (%d)", n("fulltext")) end)
+        lkey("CTRLF", "ctrl+f", function() check(n("search") == 1 and n("fulltext") == 1, "LRKSEARCH key Ctrl+F: action search once (%d)", n("search")) end)
+        lkey("DELETE", "delete", function() check(n("rrow") == 1 and n("rtab") == 0, "LRKROW key Delete: action resetRow once (%d), not resetTab (%d)", n("rrow"), n("rtab")) end)
+        lkey("SHIFTDELETE", "shift+delete", function() check(n("rtab") == 1 and n("rrow") == 1, "LRKTAB key Shift+Delete: action resetTab once (%d), not resetRow again (%d)", n("rtab"), n("rrow")) end)
         lkey("Q", "q", function() check(n("lb") == 1 and n("rb") == 0, "LRACTQ key Q: action lb once (%d)", n("lb")) end)
         lkey("E", "e", function() check(n("rb") == 1 and n("lb") == 1 and UI.screen.isOpen(LR.W), "LRACTE key E: action rb once (%d)", n("rb")) end)
         step("lr: focus the box", function()
@@ -4853,7 +4864,15 @@ local function buildMenu()
         step("lr: type x", function() return request("type x"), 30, "type x" end)
         step("lr: typed", function() return msAfter(0.8), 3 end)
         step("lr: typed x", function()
-            check(UI.textbox.get(LR.q) == "x" and n("x") == 1, "LRTYPE typing x into the box: the letter goes in (%s), action x not run (%d)", tostring(UI.textbox.get(LR.q)), n("x"))
+            check(UI.textbox.get(LR.q) == "x" and n("x") == 0, "LRTYPE typing x into the box: the letter goes in (%s), action x not run (%d)", tostring(UI.textbox.get(LR.q)), n("x"))
+        end)
+        -- the map's keys belong to the text box while it types: nothing runs
+        lkey("F2", "f2 (box)", function() end)
+        lkey("F1", "f1 (box)", function() end)
+        lkey("DELETE", "delete (box)", function() end)
+        step("lr: keys in the box", function()
+            check(n("details") == 1 and n("fulltext") == 1 and n("rrow") == 1 and n("lb") == 1 and n("rb") == 1,
+                "LRKBOX F2, F1 and Delete in the typing box run nothing (details %d, fulltext %d, resetRow %d)", n("details"), n("fulltext"), n("rrow"))
         end)
         lkey("ESCAPE", "escape", function() check(UI.screen.isOpen(LR.W), "LRESC ESCAPE leaves the box, the window stays open") end)
         step("lr: focus row 3", function()
