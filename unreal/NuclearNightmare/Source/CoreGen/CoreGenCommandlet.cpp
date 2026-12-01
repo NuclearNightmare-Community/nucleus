@@ -1113,7 +1113,7 @@ namespace
 	/**
 	 * The window's key override, UUserWidget::OnPreviewKeyDown (a BlueprintImplementableEvent with a return value, so a
 	 * function graph): NavDir and NavAction from the key event (as ints), Escape and Gamepad_FaceButton_Right always
-	 * Back, NavKey (UI-18: the window's action key, 1-4 for X, Y, LB, RB or the keys X, Y, Q, E, else 0),
+	 * Back, NavKey (UI-18: the window's action key: 1-5 for the pad's X, Y, LB (or Q), RB (or E), R3; story 38: 6-10 for Delete, Shift+Delete, Ctrl+F, F2, F1; else 0),
 	 * NavHandled = false, then NavFn() (the hookable counter), then Handled iff NavHandled.
 	 * Core story 27, measured in the VM: OnKeyDown never sees the arrow keys. SWidget::OnKeyDown of any focusable widget
 	 * (the focused Button) answers a navigation key with Handled plus Slate's own navigation request, so nothing bubbles
@@ -1164,26 +1164,54 @@ namespace
 		G.Link(Or, PN_Ret, Sel, TEXT("bPickA"));
 		UK2Node_VariableSet* SetAct = G.Set(TEXT("NavAction"));
 		G.Link(Sel, PN_Ret, SetAct, TEXT("NavAction"));
-		// Mod Manager v2 story 9 (UI-18): NavKey, the window's action key: 1 Gamepad_FaceButton_Left or X, 2
-		// Gamepad_FaceButton_Top or Y, 3 Gamepad_LeftShoulder or Q, 4 Gamepad_RightShoulder or E, else 0. A chain of
-		// SelectInt from the last code inwards (Select(5 if RS/R else 0), then Select(4 if RB/E else that), ...).
-		// UI design system story 9: 5 Gamepad_RightThumbstick (the right stick pressed) or R, a filter line's CLEAR.
-		const FKey PadKeys[5] = {EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_RightShoulder,
-			EKeys::Gamepad_RightThumbstick};
-		const FKey BoardKeys[5] = {EKeys::X, EKeys::Y, EKeys::Q, EKeys::E, EKeys::R};
-		UK2Node_CallFunction* KeySel = nullptr;
-		for (int32 I = 4; I >= 0; --I)
+		// Mod Manager v2 story 9 (UI-18): NavKey, the window's action key: 1 Gamepad_FaceButton_Left, 2
+		// Gamepad_FaceButton_Top, 3 Gamepad_LeftShoulder or Q, 4 Gamepad_RightShoulder or E, 5 Gamepad_RightThumbstick
+		// (UI design system story 9: a filter line's CLEAR), else 0. UI design system story 38 (one keyboard map): no
+		// printable key but Q and E is an action any more (X, Y and R are not); the keyboard's keys are read from the key
+		// event with its modifier state, never from text: 6 Delete (Shift not down: reset the row), 7 Delete with Shift
+		// down (reset the tab), 8 F with Control down (search), 9 F2 (details), 10 F1 (full text). A chain of SelectInt
+		// from the last code inwards (the first listed code wins): Select(code if its test else the chain after it).
+		UK2Node_CallFunction* ShiftDown = G.Call(UKismetInputLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetInputLibrary, InputEvent_IsShiftDown));
+		G.Link(Ev, G.Pin(ShiftDown, TEXT("Input")));
+		UK2Node_CallFunction* CtrlDown = G.Call(UKismetInputLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetInputLibrary, InputEvent_IsControlDown));
+		G.Link(Ev, G.Pin(CtrlDown, TEXT("Input")));
+		auto Either = [&](UK2Node_CallFunction* A, UK2Node_CallFunction* B)
 		{
-			UK2Node_CallFunction* IsPad = KeyIs(G, G.Pin(Key, PN_Ret), PadKeys[I]);
-			UK2Node_CallFunction* IsBoard = KeyIs(G, G.Pin(Key, PN_Ret), BoardKeys[I]);
-			UK2Node_CallFunction* Either = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR));
-			G.Link(IsPad, PN_Ret, Either, TEXT("A"));
-			G.Link(IsBoard, PN_Ret, Either, TEXT("B"));
+			UK2Node_CallFunction* Or2 = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanOR));
+			G.Link(A, PN_Ret, Or2, TEXT("A"));
+			G.Link(B, PN_Ret, Or2, TEXT("B"));
+			return Or2;
+		};
+		auto Both = [&](UK2Node_CallFunction* A, UK2Node_CallFunction* B)
+		{
+			UK2Node_CallFunction* And2 = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, BooleanAND));
+			G.Link(A, PN_Ret, And2, TEXT("A"));
+			G.Link(B, PN_Ret, And2, TEXT("B"));
+			return And2;
+		};
+		UK2Node_CallFunction* NotShift = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, Not_PreBool));
+		G.Link(ShiftDown, PN_Ret, NotShift, TEXT("A"));
+		UK2Node_CallFunction* IsDelete = KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Delete);
+		UK2Node_CallFunction* IsF = KeyIs(G, G.Pin(Key, PN_Ret), EKeys::F);
+		TArray<UK2Node_CallFunction*> Tests;
+		Tests.Add(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Gamepad_FaceButton_Left));                                                             // 1
+		Tests.Add(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Gamepad_FaceButton_Top));                                                              // 2
+		Tests.Add(Either(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Gamepad_LeftShoulder), KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Q)));                 // 3
+		Tests.Add(Either(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Gamepad_RightShoulder), KeyIs(G, G.Pin(Key, PN_Ret), EKeys::E)));                // 4
+		Tests.Add(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Gamepad_RightThumbstick));                                                             // 5
+		Tests.Add(Both(IsDelete, NotShift));                                                                                                 // 6
+		Tests.Add(Both(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::Delete), ShiftDown));                                                             // 7
+		Tests.Add(Both(IsF, CtrlDown));                                                                                                      // 8
+		Tests.Add(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::F2));                                                                                  // 9
+		Tests.Add(KeyIs(G, G.Pin(Key, PN_Ret), EKeys::F1));                                                                                  // 10
+		UK2Node_CallFunction* KeySel = nullptr;
+		for (int32 I = Tests.Num() - 1; I >= 0; --I)
+		{
 			UK2Node_CallFunction* Pick = G.Call(UKismetMathLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetMathLibrary, SelectInt));
 			G.Default(Pick, TEXT("A"), FString::FromInt(I + 1));
 			if (KeySel) G.Link(KeySel, PN_Ret, Pick, TEXT("B"));
 			else G.Default(Pick, TEXT("B"), TEXT("0"));
-			G.Link(Either, PN_Ret, Pick, TEXT("bPickA"));
+			G.Link(Tests[I], PN_Ret, Pick, TEXT("bPickA"));
 			KeySel = Pick;
 		}
 		UK2Node_VariableSet* SetKey = G.Set(TEXT("NavKey"));
@@ -2683,9 +2711,9 @@ namespace
 	 *   OnPreviewKeyDown (override)         NavDir = Key_GetNavigationDirectionFromKey (EUINavigation as an int: Left 0,
 	 *                                       Right 1, Up 2, Down 3, Next 4, Previous 5, Invalid 7), NavAction =
 	 *                                       Key_GetNavigationActionFromKey (Accept 0, Back 1, Invalid 3), Escape and
-	 *                                       Gamepad_FaceButton_Right always Back; NavKey (UI-18: 1 FaceButton_Left or
-	 *                                       X, 2 FaceButton_Top or Y, 3 LeftShoulder or Q, 4 RightShoulder or E, else
-	 *                                       0); NavHandled = false; <Core>_OnNav();
+	 *                                       Gamepad_FaceButton_Right always Back; NavKey (UI-18: 1 FaceButton_Left,
+	 *                                       2 FaceButton_Top, 3 LeftShoulder or Q, 4 RightShoulder or E, 5 right thumb;
+	 *                                       story 38: 6 Delete, 7 Shift+Delete, 8 Ctrl+F, 9 F2, 10 F1; else 0); NavHandled = false; <Core>_OnNav();
 	 *                                       Handled when NavHandled, else Unhandled
 	 *   <Core>_OnNavUp()                    NavUpCount += 1 (core story 38)
 	 *   OnKeyUp (override)                  the same as OnPreviewKeyDown, calling <Core>_OnNavUp: a key's release that

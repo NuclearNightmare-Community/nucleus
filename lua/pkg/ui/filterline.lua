@@ -8,7 +8,7 @@
 -- characters of plain UTF-8 on one line: the first 8 show as plates, the rest as one "+N" plate. It reads "SHOWING {shown} OF
 -- {total}" (core's string, the numbers in the theme's number face), the plates, then CLEAR while at least one filter is
 -- set. CLEAR is a core button ("#clear:<id>", the line's only child; story 8's button in the line's theme) with the
--- device's glyph (the R key; the right stick pressed on a pad): a click on it, or R / the right stick pressed in its
+-- device's glyph (the R key; the right stick pressed on a pad): a click on it, or the right stick pressed (the R key is no action since story 38) in its
 -- window (focus.lua NavKey 5: the window's first visible filter line showing CLEAR), runs onClear(handle) through
 -- C.callDependent (a throw logs one WARN per line). In a window CLEAR is a focus line of its own. onClear nil: CLEAR
 -- still shows (while a filter is set) and does nothing but count. Core never clears the line itself: after onClear the

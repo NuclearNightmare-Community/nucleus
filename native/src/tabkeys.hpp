@@ -16,7 +16,11 @@
 //       dumped offsets: OnInputMethodChanged at 0x68 = 0x30 base + 0x18 event + 0x10 TSharedPtr + 0x10 ticker handle),
 //       its vtable inside the game's image, and its GetDebugName() returning "CommonInput". Any mismatch is nil, reason
 //       and nothing is changed (a game patch that moves the member makes the keys stay in-window only).
-//   <Core>_TabKeysCount() -> prev, next, armed, seen, y, x, back (seven strings: two counts, "true" | "false", four counts)
+//   <Core>_TabKeysCount() -> prev, next, armed, seen, y, x, back, del, shiftdel, ctrlf, f2, f1 (twelve strings: two counts,
+//       "true" | "false", four counts, and (UI design system story 38, core 0.54.0, appended last) the first presses of Delete with
+//       Shift up, Delete with Shift down, F with Control down, F2 and F1; the keyboard's X and Y keys are no longer counted as y and
+//       x: only Gamepad_FaceButton_Top and Gamepad_FaceButton_Left are; the modifiers come from the event's FModifierKeysState at
+//       offset 8, a uint16 of bit flags: 0x3 Shift, 0xC Control)
 //       the total first presses seen since the DLL loaded (prev: Q or LB; next: E or RB), whether it is armed, how
 //       many first presses of any key the preprocessor saw (repeats aren't counted; a diagnostic: it runs), and (core
 //       story 59, appended so the first four stay as they were) the first presses of Y or Gamepad_FaceButton_Top and

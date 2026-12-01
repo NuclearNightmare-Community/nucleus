@@ -154,6 +154,15 @@
 -- * A filter line's CLEAR (filterline.lua) is a focus line of its own, as a notice's action. NavKey 5 (R, the right
 --   stick pressed) runs the window's first visible filter line's CLEAR (its onClear) while it shows CLEAR; left to the
 --   box while a text box types. No window action uses NavKey 5.
+-- UI design system story 38 (core 0.54.0): one keyboard map. No printable key but Q / E is an action: X, Y and R do nothing
+-- on the keyboard (the pad's X, Y and R3 are as before). The keys are read from the key event with its Shift / Control
+-- state (WBP_<Core>Screen's NavKey), never from text:
+-- * NavKey 6 Delete (Shift up): the focused row's reset (the row's marker dot shows and it has onReset), as the pad's Y.
+-- * NavKey 7 Shift+Delete: the window's tab bar reset confirm, as the pad's X.
+-- * NavKey 8 Ctrl+F, 9 F2, 10 F1: the window's actions.search, actions.details and actions.fulltext (screen.open).
+-- (a window without marker rows or a reset bar takes actions.resetRow and actions.resetTab instead.) Each is left to the
+-- widget while a text box types (the keys are the box's), and an unbound key does nothing (a debug line is the log; the key
+-- stays unhandled). Q / E (NavKey 3 / 4) are the tabs' keys and type while a text box types.
 local BASE = (...):gsub("%.ui%.focus$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -945,6 +954,19 @@ local function typingIn(lines)
 end
 F._typingIn = typingIn
 
+-- UI design system story 38: a slider's number box types too (its keys are the box's): the keyboard map's keys leave it alone.
+local function sliderTyping(lines)
+    for _, l in ipairs(lines) do
+        for _, e in ipairs(l.els) do
+            if e.kind == "slider" then
+                local w = widgetOf(e)
+                if w and TB._typing(e, w) then return e end
+            end
+        end
+    end
+    return nil
+end
+
 -- Core story 59: whether a host has a row with a marker (else Y is exactly as before).
 function F._hostHasMarker(host)
     for _, el in ipairs(C.order) do
@@ -1513,6 +1535,10 @@ local function validKey(k) return math.type(k) == "integer" and k >= 1 and k <= 
 -- UI design system story 9: NavKey 5 (R, the right stick pressed): the first visible filter line of the window (directly
 -- on it or in a panel there, creation order) that shows CLEAR, or nil. X._filterClears(el) is filterline.lua's.
 F.CLEAR_KEY = 5
+-- UI design system story 38: the keyboard-only NavKeys.
+F.KEY_ROW_RESET, F.KEY_TAB_RESET, F.KEY_SEARCH, F.KEY_DETAILS, F.KEY_FULLTEXT = 6, 7, 8, 9, 10
+F.KB_ACTIONS = { [6] = "resetRow", [7] = "resetTab", [8] = "search", [9] = "details", [10] = "fulltext" }
+local function validKb(k) return math.type(k) == "integer" and k >= 6 and k <= 10 end
 function F._clearLine(host)
     local function shows(el) return el.kind == "filterline" and el.visible and not el.removed and X._filterClears and X._filterClears(el) end
     for _, el in ipairs(C.order) do
@@ -1592,7 +1618,17 @@ function F.nav(rec, dir, act, key)
     if resetBar then actFn = nil end
     local markY = key == 2 and F._hostHasMarker(C.windowHost(rec.id))
     local clearLine = key == F.CLEAR_KEY and F._clearLine(C.windowHost(rec.id)) or nil -- UI design system story 9
-    if not dOk and not aOk and not actFn and not tabBar and not resetBar and not markY and not clearLine then S.ignored = S.ignored + 1 return false end
+    -- UI design system story 38: the keyboard map (Delete, Shift+Delete, Ctrl+F, F2, F1)
+    local kbRow = key == F.KEY_ROW_RESET and F._hostHasMarker(C.windowHost(rec.id)) or false
+    local kbTab = key == F.KEY_TAB_RESET and TABS.resetBar(C.windowHost(rec.id)) or nil
+    local kbFn = F.KB_ACTIONS[key] and type(rec.actions) == "table" and rec.actions[F.KB_ACTIONS[key]] or nil
+    if type(kbFn) ~= "function" then kbFn = nil end
+    local kbAny = kbRow or kbTab ~= nil or kbFn ~= nil
+    if not dOk and not aOk and not actFn and not tabBar and not resetBar and not markY and not clearLine and not kbAny then
+        if validKb(key) then C.log.debug("window '%s': key %d has nothing to do here", rec.id, key) end
+        S.ignored = S.ignored + 1
+        return false
+    end
     S.navs = S.navs + 1
     if cb.isTop and not cb.isTop(rec) then
         -- A window below the top one holds focus (a stale focus): give it back to the top one.
@@ -1625,6 +1661,40 @@ function F.nav(rec, dir, act, key)
             if to and F.find(lines, to) then focusEl(rec, to, lines, false) end -- focus follows the selection
         end
         return true
+    end
+    -- UI design system story 38: the keyboard's keys, each left to the box while a text box types
+    if kbAny and not dOk and not aOk then
+        if typingIn(lines) or sliderTyping(lines) then S.kbTyping = (S.kbTyping or 0) + 1 return false end
+        if kbRow then
+            local row = type(el) == "table" and rowOf(el) or nil
+            if row and RW._resettable(row) then
+                S.markKeys = S.markKeys + 1
+                S.kbKeys = (S.kbKeys or 0) + 1
+                RW._fire(row, "keys")
+                return true
+            end
+        elseif kbTab then
+            S.resetKeys = S.resetKeys + 1
+            S.kbKeys = (S.kbKeys or 0) + 1
+            local ok, err = C.callDependent(TABS._resetOpen, kbTab)
+            if not ok then
+                S.resetFaults = S.resetFaults + 1
+                C.warnOnce("tab reset key", "tab bar '%s': opening the reset confirm failed: %s", kbTab.id, firstLine(err))
+            end
+            return true
+        end
+        if kbFn then
+            S.kbKeys = (S.kbKeys or 0) + 1
+            local ok, err = C.callDependent(kbFn, rec.handle)
+            if not ok then
+                S.actionThrows = S.actionThrows + 1
+                C.warnOnce("window action " .. rec.id .. " " .. F.KB_ACTIONS[key], "window '%s' action %s: %s", rec.id, F.KB_ACTIONS[key], firstLine(err))
+            end
+            return true
+        end
+        C.log.debug("window '%s': key %d: nothing to reset here", rec.id, key)
+        S.ignored = S.ignored + 1
+        return false
     end
     -- Core story 59: Y on a focused row whose dot shows resets it ("keys"); X opens the reset bar's confirm.
     if markY and not dOk and not aOk and type(el) == "table" and not typingIn(lines) then
@@ -1786,6 +1856,16 @@ local function navBody(ctx)
         local fe = rec.focusId and C.els[rec.focusId] or nil
         local row = fe and rowOf(fe)
         if row and RW._resettable(row) then actKey = true end
+    end
+    -- UI design system story 38: the keyboard map's keys count as keys input only when they have something to do
+    if not actKey and validKb(key) then
+        local host = C.windowHost(rec.id)
+        actKey = type(rec.actions) == "table" and type(rec.actions[F.KB_ACTIONS[key]]) == "function"
+        if not actKey and key == F.KEY_ROW_RESET then
+            local fe = rec.focusId and C.els[rec.focusId] or nil
+            local row = fe and rowOf(fe)
+            actKey = row ~= nil and RW._resettable(row)
+        elseif not actKey and key == F.KEY_TAB_RESET then actKey = TABS.resetBar(host) ~= nil end
     end
     if actKey then
         local okT, tb = pcall(typingIn, F.lines(C.windowHost(rec.id), backIdOf(rec)))

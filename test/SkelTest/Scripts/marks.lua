@@ -6,13 +6,13 @@
 --   steps()        the menu scenario's story 59 steps (1280x720 in the VM), each matrix row a logged check:
 --                  NOTICESIZE (one notice's rectangle equal in every state: warn with an action, the empty slot, error
 --                  with 160 bytes), NOTICEACT 2 (a real click on its button, then Enter on it), MARKCLICK click (a real
---                  click on a shown dot; then on a hidden one: nothing), MARKY keys noaction (Y on a slider of a row
---                  whose dot shows), MARKYELSE action (Y elsewhere: actions.y), MARKTYPE nochange (Y while a text box
---                  types), TABRESET 2 reset (X, then a real click on RESET TAB), TABCANCEL none none none (CANCEL, Escape,
---                  a click outside), TABRESET0 false (no dot: X opens nothing, tabs.reset returns false); shots
+--                  click on a shown dot; then on a hidden one: nothing), MARKY keys noaction (Delete on a slider of a row
+--                  whose dot shows), MARKYELSE noaction (Y and Delete elsewhere), MARKTYPE nochange (Y while a text box
+--                  types), TABRESET 2 reset (Shift+Delete, then a real click on RESET TAB), TABCANCEL none none none (CANCEL, Escape,
+--                  a click outside), TABRESET0 false (no dot: Shift+Delete opens nothing, tabs.reset returns false); shots
 --                  pc-notice, pc-markers, pc-confirm. Then on createServer (a real click on START GAME): a row with a
---                  marker and a reset bar, GAMEMARKY keys (a real Y with keyboard focus in the row),
---                  GAMETABRESET 1 (a real X: the confirm over the screen says 1); shot pc-markers-game.
+--                  marker and a reset bar, GAMEMARKY keys (a real Delete with keyboard focus in the row),
+--                  GAMETABRESET 1 (a real Shift+Delete: the confirm over the screen says 1); shot pc-markers-game.
 --   offThread(P)   the new functions off the game thread
 -- Never keeps a UObject across steps: widgets are found again by their tags each time.
 return function(X)
@@ -275,16 +275,18 @@ return function(X)
             return msAfter(0.6), 2
         end)
         shot("pc-markers")
-        key("Y", "y on a marked row")
+        key("DELETE", "delete on a marked row")
         step("marks: marky", function()
-            check(S.resets[1] == "1:keys" and #S.resets == 1 and S.ys == 0, "MARKY %s %s (Y on a slider of a row whose dot shows; actions.y ran %d times)",
+            check(S.resets[1] == "1:keys" and #S.resets == 1 and S.ys == 0, "MARKY %s %s (Delete on a slider of a row whose dot shows; actions.y ran %d times)",
                 S.resets[1] == "1:keys" and "keys" or tostring(S.resets[1]), S.ys == 0 and "noaction" or "action", S.ys)
             core().ui.focus(S.ctl[3])
             return msAfter(0.4), 2
         end)
         key("Y", "y elsewhere")
+        key("DELETE", "delete elsewhere")
         step("marks: markyelse", function()
-            check(S.ys == 1 and #S.resets == 1, "MARKYELSE %s (Y on a row without marker: actions.y)", S.ys == 1 and "action" or "none")
+            -- UI design system story 38: the printable Y is no keyboard action, and Delete on a row without a marker resets nothing
+            check(S.ys == 0 and #S.resets == 1, "MARKYELSE %s (Y and Delete on a row without marker: no action, no reset)", (S.ys == 0 and #S.resets == 1) and "noaction" or "action")
             core().ui.focus(S.TB)
             return msAfter(0.4), 2
         end)
@@ -292,8 +294,8 @@ return function(X)
         key("Y", "y while typing")
         step("marks: marktype", function()
             local txt = try(function() return core().ui.textbox.get(S.TB) end)
-            check(#S.resets == 1 and S.ys == 1, "MARKTYPE %s (Y while a text box types: no reset, no action; the box holds '%s')",
-                (#S.resets == 1 and S.ys == 1) and "nochange" or "changed", tostring(txt))
+            check(#S.resets == 1 and S.ys == 0, "MARKTYPE %s (Y while a text box types: no reset, no action; the box holds '%s')",
+                (#S.resets == 1 and S.ys == 0) and "nochange" or "changed", tostring(txt))
         end)
         key("ESCAPE", "leave the box")
         step("marks: x ready", function()
@@ -301,12 +303,12 @@ return function(X)
             S.tabResets = {}
             return msAfter(0.4), 2
         end)
-        key("X", "x opens the confirm")
+        key("SHIFTDELETE", "shift+delete opens the confirm")
         step("marks: confirm open", function()
             local els = mod("common").els
             local title, body = els["#reset:title"] and els["#reset:title"].text, els["#reset:body"] and els["#reset:body"].text
-            S.confirmText = tostring(title) .. " / " .. tostring(body)
-            check(resetOpen() and title == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and body == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT."
+            S.confirmText = (tostring(title) .. " / " .. tostring(body)):upper() -- the strings are mixed case since story 18; the check reads them upper-cased
+            check(resetOpen() and title and title:upper() == "RESET EVERY ENEMIES SETTING TO DEFAULT?" and body and body:upper() == "2 CUSTOM VALUES IN THIS TAB GO BACK TO DEFAULT."
                 and mod("screen").stats().focus == "#reset:ok", "TABCONFIRM %s (RESET TAB focused: %s)", S.confirmText, tostring(mod("screen").stats().focus))
             return msAfter(0.6), 2
         end)
@@ -314,19 +316,19 @@ return function(X)
         click("RESET TAB", at("#reset:ok"))
         step("marks: tabreset", function()
             local got = S.tabResets[1]
-            check(got == "enemies:closed" and #S.tabResets == 1 and not resetOpen(), "TABRESET 2 %s (X with two dots, RESET TAB: onReset(h, '%s') after the close)",
+            check(got == "enemies:closed" and #S.tabResets == 1 and not resetOpen(), "TABRESET 2 %s (Shift+Delete with two dots, RESET TAB: onReset(h, '%s') after the close)",
                 got == "enemies:closed" and "reset" or "wrong", tostring(got))
             S.cancel = {}
             core().ui.focus(S.ctl[1])
         end)
         -- cancel paths: CANCEL, Escape, a click outside
-        key("X", "x for cancel")
+        key("SHIFTDELETE", "shift+delete for cancel")
         click("CANCEL", at("#reset:cancel"))
         step("marks: cancel 1", function() S.cancel[1] = (#S.tabResets == 1 and not resetOpen()) and "none" or "called" core().ui.focus(S.ctl[1]) end)
-        key("X", "x for escape")
+        key("SHIFTDELETE", "shift+delete for escape")
         key("ESCAPE", "escape the confirm")
         step("marks: cancel 2", function() S.cancel[2] = (#S.tabResets == 1 and not resetOpen()) and "none" or "called" core().ui.focus(S.ctl[1]) end)
-        key("X", "x for outside")
+        key("SHIFTDELETE", "shift+delete for outside")
         click("outside the confirm", function()
             local w = screenW("#reset")
             local r = w and absR(w)
@@ -340,11 +342,11 @@ return function(X)
             core().ui.focus(S.ctl[1])
             return msAfter(0.4), 2
         end)
-        key("X", "x with nothing custom")
+        key("SHIFTDELETE", "shift+delete with nothing custom")
         step("marks: tabreset0", function()
             local opened = resetOpen()
             local r = UI().tabs.reset(S.bar)
-            check(not opened and r == false and not resetOpen(), "TABRESET0 %s (no dot shows: X opened %s)", tostring(r), opened and "the confirm" or "nothing")
+            check(not opened and r == false and not resetOpen(), "TABRESET0 %s (no dot shows: Shift+Delete opened %s)", tostring(r), opened and "the confirm" or "nothing")
             local st = mod("row").stats()
             check(st.throws == 0, "MKSTATS row resets %d (clicks %d, keys %d), throws %d; tab confirms %d, resets %d", st.resets, st.clicks, st.keys, st.throws,
                 mod("tabs").stats().confirms, mod("tabs").stats().resets)
@@ -405,19 +407,19 @@ return function(X)
                 tostring(has), tostring(desc), tostring(typing))
         end)
         shot("pc-markers-game")
-        key("Y", "game y", 1.0)
+        key("DELETE", "game delete", 1.0)
         step("marks: gamemarky", function()
             local st = mod("tabs").stats()
-            check(S.gres[1] == "keys" and #S.gres == 1, "GAMEMARKY %s (a real Y with focus in the createServer row; Y seen %d, armed %s, dropped because %s)",
+            check(S.gres[1] == "keys" and #S.gres == 1, "GAMEMARKY %s (a real Delete with focus in the createServer row; Y seen %d, armed %s, dropped because %s)",
                 tostring(S.gres[1]), st.gameY, tostring(st.gameArmed), tostring(st.gameDropWhy))
         end)
-        key("X", "game x", 1.5)
+        key("SHIFTDELETE", "game shift+delete", 1.5)
         step("marks: gametabreset", function()
             local els = mod("common").els
             local body = els["#reset:body"] and els["#reset:body"].text
             local rec = mod("common").windows["#reset"]
-            local n = body and body:match("^(%d+) CUSTOM VALUE") or "?"
-            check(resetOpen() and rec.over == "createServer" and body == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "GAMETABRESET %s (a real X on createServer: the confirm over the screen; %s)",
+            local n = body and body:match("^(%d+) [Cc][Uu][Ss][Tt][Oo][Mm] [Vv][Aa][Ll][Uu][Ee]") or "?"
+            check(resetOpen() and rec.over == "createServer" and body and body:upper() == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.", "GAMETABRESET %s (a real Shift+Delete on createServer: the confirm over the screen; %s)",
                 n, tostring(body))
             return msAfter(0.4), 2
         end)

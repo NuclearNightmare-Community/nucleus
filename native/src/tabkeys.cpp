@@ -50,6 +50,8 @@ namespace core_native::tabkeys
         constexpr int k_extra = 20;
         constexpr size_t k_key_name = 40;
         constexpr size_t k_repeat = 10;
+        constexpr size_t k_modifiers = 8; // FModifierKeysState: bit 0 left Shift, 1 right Shift, 2 left Control, 3 right Control
+        constexpr uint16_t k_shift_bits = 0x3, k_ctrl_bits = 0xC;
         const wchar_t* const k_debug_name = L"CommonInput";
 
         using KeyDownFn = bool (*)(void*, void*, const void*);
@@ -64,10 +66,14 @@ namespace core_native::tabkeys
         std::atomic<uint64_t> g_prev{0}, g_next{0}, g_keys_seen{0};
         std::atomic<uint64_t> g_y{0}, g_x{0}; // core story 59: Y / Gamepad_FaceButton_Top, X / Gamepad_FaceButton_Left
         std::atomic<uint64_t> g_back{0};      // UI design system story 3: Escape / Gamepad_FaceButton_Right
+        // UI design system story 38 (one keyboard map): Delete (Shift up), Delete with Shift, F with Control, F2, F1
+        std::atomic<uint64_t> g_del{0}, g_shift_del{0}, g_ctrl_f{0}, g_f2{0}, g_f1{0};
         // FName (ComparisonIndex | Number << 32) of Q, Gamepad_LeftShoulder, E, Gamepad_RightShoulder, (core story 59) Y,
         // Gamepad_FaceButton_Top, X, Gamepad_FaceButton_Left, and (UI design system story 3) Escape,
         // Gamepad_FaceButton_Right; 0 = unknown.
-        constexpr int k_names = 10;
+        // Story 32: [10] Delete, [11] F, [12] F2, [13] F1. The keyboard's X and Y are no action keys any more: slots 4 and 6
+        // stay 0 (never equal to a key's name), so only the pad's Y and X count there.
+        constexpr int k_names = 14;
         std::atomic<uint64_t> g_name[k_names]{};
 
         // ---------------------------------------------------------------- SEH-guarded raw reads (plain values only)
@@ -141,6 +147,16 @@ namespace core_native::tabkeys
                     g_x.fetch_add(1, std::memory_order_relaxed);
                 else if (name == g_name[8].load(std::memory_order_relaxed) || name == g_name[9].load(std::memory_order_relaxed))
                     g_back.fetch_add(1, std::memory_order_relaxed);
+                else if (name == g_name[10].load(std::memory_order_relaxed) || name == g_name[11].load(std::memory_order_relaxed)
+                         || name == g_name[12].load(std::memory_order_relaxed) || name == g_name[13].load(std::memory_order_relaxed))
+                {
+                    const uint16_t mods = *reinterpret_cast<const uint16_t*>(p + k_modifiers);
+                    const bool shift = (mods & k_shift_bits) != 0, ctrl = (mods & k_ctrl_bits) != 0;
+                    if (name == g_name[10].load(std::memory_order_relaxed)) (shift ? g_shift_del : g_del).fetch_add(1, std::memory_order_relaxed);
+                    else if (name == g_name[11].load(std::memory_order_relaxed)) { if (ctrl) g_ctrl_f.fetch_add(1, std::memory_order_relaxed); }
+                    else if (name == g_name[12].load(std::memory_order_relaxed)) g_f2.fetch_add(1, std::memory_order_relaxed);
+                    else g_f1.fetch_add(1, std::memory_order_relaxed);
+                }
             }
             __except (seh_filter(GetExceptionCode()))
             {
@@ -260,12 +276,16 @@ namespace core_native::tabkeys
             g_name[1] = name_key(STR("Gamepad_LeftShoulder"));
             g_name[2] = name_key(STR("E"));
             g_name[3] = name_key(STR("Gamepad_RightShoulder"));
-            g_name[4] = name_key(STR("Y")); // core story 59
-            g_name[5] = name_key(STR("Gamepad_FaceButton_Top"));
-            g_name[6] = name_key(STR("X"));
+            g_name[4] = 0; // story 38: the Y key is no action (the pad's Y below)
+            g_name[5] = name_key(STR("Gamepad_FaceButton_Top")); // core story 59
+            g_name[6] = 0; // story 38: the X key is no action (the pad's X below)
             g_name[7] = name_key(STR("Gamepad_FaceButton_Left"));
             g_name[8] = name_key(STR("Escape")); // UI design system story 3: a game screen's BACK
             g_name[9] = name_key(STR("Gamepad_FaceButton_Right"));
+            g_name[10] = name_key(STR("Delete")); // UI design system story 38
+            g_name[11] = name_key(STR("F"));
+            g_name[12] = name_key(STR("F2"));
+            g_name[13] = name_key(STR("F1"));
             // A previous object (a new subsystem) gets its own vtable back first.
             if (g_obj && g_obj != obj && g_orig_vt) swap_vptr(g_obj, &g_table[1], g_orig_vt, &fault);
             std::memset(g_table, 0, sizeof(g_table));
@@ -288,9 +308,10 @@ namespace core_native::tabkeys
             g_obj = obj;
             g_orig_vt = orig;
             g_armed = true;
-            logf("tab keys: armed on the CommonInput preprocessor (key names Q {} LB {} E {} RB {} Y {} FaceTop {} X {} FaceLeft {} Escape {} FaceRight {})",
-                 g_name[0].load() != 0, g_name[1].load() != 0, g_name[2].load() != 0, g_name[3].load() != 0, g_name[4].load() != 0, g_name[5].load() != 0,
-                 g_name[6].load() != 0, g_name[7].load() != 0, g_name[8].load() != 0, g_name[9].load() != 0);
+            logf("tab keys: armed on the CommonInput preprocessor (key names Q {} LB {} E {} RB {} FaceTop {} FaceLeft {} Escape {} FaceRight {} Delete {} F {} F2 {} F1 {})",
+                 g_name[0].load() != 0, g_name[1].load() != 0, g_name[2].load() != 0, g_name[3].load() != 0, g_name[5].load() != 0,
+                 g_name[7].load() != 0, g_name[8].load() != 0, g_name[9].load() != 0, g_name[10].load() != 0, g_name[11].load() != 0,
+                 g_name[12].load() != 0, g_name[13].load() != 0);
             Result r;
             r.kind = Result::Kind::String;
             r.text = "armed";
@@ -306,7 +327,9 @@ namespace core_native::tabkeys
             r.kind = Result::Kind::Texts;
             r.texts = {std::to_string(g_prev.load()), std::to_string(g_next.load()), g_armed.load() ? "true" : "false",
                        std::to_string(g_keys_seen.load()), std::to_string(g_y.load()), std::to_string(g_x.load()), // core story 59: y, x appended
-                       std::to_string(g_back.load())}; // UI design system story 3: back appended after y and x
+                       std::to_string(g_back.load()), // UI design system story 3: back appended after y and x
+                       std::to_string(g_del.load()), std::to_string(g_shift_del.load()), std::to_string(g_ctrl_f.load()), // story 38 (core 0.54.0): appended
+                       std::to_string(g_f2.load()), std::to_string(g_f1.load())};
             return r;
         });
     }

@@ -3274,7 +3274,7 @@ do
     ok(L0.onFocus == onF0 and L0.sideId == side0, "UI-18 bad: a refused re-create changes nothing")
     local function so(extra) return function() local o = { id = "U18" } for k, v in pairs(extra) do o[k] = v end return SC.open(o) end end
     local acts0 = C.windows["U18"].actions
-    raises(so({ actions = { z = function() end } }), SO .. "unknown action 'z' (valid: lb, rb, x, y)", "UI-18 bad: actions = { z = fn }")
+    raises(so({ actions = { z = function() end } }), SO .. "unknown action 'z' (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)", "UI-18 bad: actions = { z = fn }")
     raises(so({ actions = { x = 1 } }), SO .. "actions.x must be a function, got 1", "UI-18 bad: actions = { x = 1 }")
     raises(so({ actions = 5 }), SO .. "actions must be a table", "UI-18 bad: actions = 5")
     raises(so({ actions = { [1] = function() end } }), SO .. "unknown action 1", "UI-18 bad: actions = { fn }")
@@ -6346,6 +6346,119 @@ do
     local M1, M2 = SC.open{ id = "TIM1" }, SC.open{ id = "TIM2" }
     SC._loseAll("test")
     ok(not SC.isOpen(M1) and not SC.isOpen(M2) and pcall(SC._enforceTop, "after lost"), "loseAll: both closed, the check is a no-op")
+end
+
+-- ---------------------------------------------------------------- UI design system story 38: one keyboard map
+-- NavKey 6 Delete (row reset), 7 Shift+Delete (tab reset), 8 Ctrl+F (actions.search), 9 F2 (actions.details), 10 F1
+-- (actions.fulltext); X, Y and R (NavKey 1, 2, 5 on a pad only) and Q / E typing.
+do
+    local TABS = require("nucleus.ui.tabs")
+    local TBm = require("nucleus.ui.textbox")
+    local HI = require("nucleus.ui.hints")
+    FO._noChip = false
+    local log32 = {}
+    local function rec32(id) return function(h, a) log32[#log32 + 1] = id .. ":" .. tostring(a == nil and h or a) end end
+    local function n32(id) local n = 0 for _, e in ipairs(log32) do if e:sub(1, #id + 1) == id .. ":" then n = n + 1 end end return n end
+    local function key32(w, k)
+        w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
+        fireHook(NAV, w)
+        w.NavKey = 0
+        return w.NavHandled
+    end
+    local faults0 = FO.stats().faults
+    -- a window with marker rows, a search box and every keyboard action
+    local W = SC.open{ id = "K32", actions = { search = rec32("search"), details = rec32("details"), fulltext = rec32("fulltext"), x = rec32("padx"),
+        y = rec32("pady") } }
+    local kw = T.screenOf("K32")
+    local LK = LS.create{ id = "k32l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
+    local rA = RS.create{ id = "k32a", place = { list = LK }, marker = true, onReset = rec32("rowA") }
+    B.create{ id = "k32ab", label = "A", place = { row = rA }, onClick = function() end }
+    local rB = RS.create{ id = "k32b", place = { list = LK }, marker = true, onReset = rec32("rowB") }
+    B.create{ id = "k32bb", label = "B", place = { row = rB }, onClick = function() end }
+    local rC = RS.create{ id = "k32c", place = { list = LK } }
+    B.create{ id = "k32cb", label = "C", place = { row = rC }, onClick = function() end }
+    local tb = TBm.create{ id = "k32tb", place = { row = rC } }
+    tick()
+    RS.setMarker(rA, true)
+    -- Delete: the focused row's reset, with its dot shown
+    SC.focus(C.els["k32ab"].handle)
+    ok(key32(kw, FO.KEY_ROW_RESET) == true and log32[#log32] == "rowA:keys", "38 DEL: the focused row with its dot resets (onReset 'keys')", table.concat(log32, ","))
+    -- Delete on a row whose dot is hidden, and on a plain row: no-op, not handled
+    SC.focus(C.els["k32bb"].handle)
+    local nl = #log32
+    ok(key32(kw, FO.KEY_ROW_RESET) == false and #log32 == nl, "38 DEL: a row with no custom value does nothing")
+    SC.focus(C.els["k32cb"].handle)
+    ok(key32(kw, FO.KEY_ROW_RESET) == false and #log32 == nl, "38 DEL: a row without a marker does nothing")
+    -- Ctrl+F, F2, F1: the window's actions
+    ok(key32(kw, FO.KEY_SEARCH) == true and log32[#log32] == "search:" .. tostring(W), "38 CTRLF: actions.search runs with the window", log32[#log32])
+    ok(key32(kw, FO.KEY_DETAILS) == true and n32("details") == 1, "38 F2: actions.details runs")
+    ok(key32(kw, FO.KEY_FULLTEXT) == true and n32("fulltext") == 1, "38 F1: actions.fulltext runs")
+    -- the pad's X and Y (NavKey 1 and 2) run actions.x and actions.y exactly as before
+    SC.focus(C.els["k32cb"].handle)
+    ok(key32(kw, 1) == true and n32("padx") == 1 and key32(kw, 2) == true and n32("pady") == 1, "38 PAD: X and Y (NavKey 1, 2) run actions.x and actions.y as before")
+    -- a text box that types takes every keyboard key: nothing acts
+    F.focus = T.tagged("k32tb").Box
+    local before = #log32
+    local handled = false
+    for k = 6, 10 do handled = key32(kw, k) or handled end
+    ok(not handled and #log32 == before, "38 TYPING: Delete, Shift+Delete, Ctrl+F, F2 and F1 are the box's while it types", #log32 - before)
+    -- NavKeys beyond the map never act
+    F.focus = nil
+    SC.focus(C.els["k32cb"].handle)
+    ok(key32(kw, 11) == false and key32(kw, 0) == false and key32(kw, -1) == false and #log32 == before, "38 NONE: unknown NavKeys are ignored")
+    TBm.remove(tb)
+    SC.close(W)
+
+    -- a window without actions: the keys do nothing and are not handled
+    local W2 = SC.open{ id = "K32B" }
+    local kw2 = T.screenOf("K32B")
+    local ign0 = FO.stats().ignored
+    local any = false
+    for k = 6, 10 do any = key32(kw2, k) or any end
+    ok(not any and FO.stats().ignored == ign0 + 5, "38 UNBOUND: every keyboard key without a target is ignored", FO.stats().ignored - ign0)
+    SC.close(W2)
+
+    -- Shift+Delete: the tab bar's reset confirm (as X on the pad); Q / E step the keyed bar and type in a box
+    local W3 = SC.open{ id = "K32C", actions = { resetRow = rec32("resetRow") } }
+    local kw3 = T.screenOf("K32C")
+    local picked, resets = {}, {}
+    TABS.create{ id = "k32t", place = { screen = W3, corner = "top-left" },
+        tabs = { { id = "one", label = "ONE" }, { id = "two", label = "TWO" } }, selected = "one",
+        onSelect = function(id) picked[#picked + 1] = id end, onReset = function(h, tab) resets[#resets + 1] = tab end }
+    local L3 = LS.create{ id = "k32l3", place = { screen = W3, corner = "top-left" }, size = { 600, 300 } }
+    local rows = {}
+    for i = 1, 2 do
+        rows[i] = RS.create{ id = "k32r" .. i, place = { list = L3 }, marker = true, onReset = function() end }
+        B.create{ id = "k32rb" .. i, label = "V" .. i, place = { row = rows[i] }, onClick = function() end }
+    end
+    local tb3 = TBm.create{ id = "k32tb3", place = { screen = W3, corner = "bottom-left" } }
+    tick()
+    SC.focus(C.els["k32rb1"].handle)
+    ok(key32(kw3, FO.KEY_TAB_RESET) == true and not (C.windows["#reset"] and C.windows["#reset"].open),
+        "38 SHIFTDEL: nothing custom: the confirm does not open")
+    RS.setMarker(rows[1], true)
+    ok(key32(kw3, FO.KEY_TAB_RESET) == true and C.windows["#reset"] and C.windows["#reset"].open, "38 SHIFTDEL: the tab reset confirm opens")
+    SC.close(C.windows["#reset"].handle)
+    -- Q / E: the previous / next tab (wrap) outside a text box ...
+    SC.focus(C.els["k32rb1"].handle)
+    ok(key32(kw3, 4) == true and picked[#picked] == "two" and key32(kw3, 3) == true and picked[#picked] == "one", "38 QE: E and Q step the tabs", table.concat(picked, ","))
+    -- ... and type in a text box that has typing focus
+    F.focus = T.tagged("k32tb3").Box
+    local np = #picked
+    ok(key32(kw3, 4) == false and key32(kw3, 3) == false and #picked == np, "38 QE TYPING: Q and E type into the box, no tab changes")
+    ok(key32(kw3, 0) == false, "38 PRINTABLE: NavKey 0 (X, Y, R on the keyboard) does nothing")
+    F.focus = nil
+    -- a row whose dot is hidden: Delete falls to actions.resetRow
+    SC.focus(C.els["k32rb2"].handle)
+    ok(key32(kw3, FO.KEY_ROW_RESET) == true and n32("resetRow") == 1, "38 DEL: the row has no dot: actions.resetRow runs")
+    TBm.remove(tb3)
+    SC.close(W3)
+
+    -- actions.* bad shapes
+    for _, nm in ipairs({ "search", "details", "fulltext", "resetRow", "resetTab" }) do
+        raises(function() SC.open{ id = "K32E", actions = { [nm] = 1 } } end, "nucleus.ui.screen.open: actions." .. nm .. " must be a function, got 1", "38 actions." .. nm .. " = 1")
+    end
+    ok(FO.stats().faults == faults0, "32: no fault in the focus path", FO.stats().faults - faults0)
 end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

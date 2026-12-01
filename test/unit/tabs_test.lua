@@ -240,7 +240,9 @@ do
     C.order[#C.order + 1] = rA
     C.order[#C.order + 1] = rB
     local counts = { p = 0, n = 0, y = 0, x = 0 }
-    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x) end
+    counts.del, counts.sdel = 0, 0
+    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x), "0",
+        tostring(counts.del), tostring(counts.sdel) end
     local screenOpen, zs = true, nil
     local poll = G._poll
     G._poll = function(host) if host == "settings" then return nil end return screenOpen and {} or nil end
@@ -292,6 +294,27 @@ do
     ok(#confirms == 1, "59 game keys: X dropped while the screen is closed")
     counts.x = 4; T._gkTick(); T._uiDispatch()
     ok(#confirms == 2 and confirms[2].n == 1, "59 game keys: X with one dot: the confirm says 1", confirms[2] and confirms[2].n)
+    -- UI design system story 38: Delete resets the focused marker row (as Y), Shift+Delete asks for the confirm (as X)
+    rA.markerOn, rB.markerOn = true, true
+    wB.focused = true
+    local nr = #resets
+    counts.del = 1; T._gkTick()
+    ok(#resets == nr + 1 and resets[#resets] == "gb:keys", "38 game keys: Delete resets the focused marker row", resets[#resets])
+    zs = "105"; counts.del = 2; T._gkTick(); zs = nil
+    ok(#resets == nr + 1, "38 game keys: Delete dropped while a core window is open")
+    local nc = #confirms
+    counts.sdel = 1; T._gkTick(); T._uiDispatch()
+    ok(#confirms == nc + 1 and confirms[#confirms].tabId == "enemies", "38 game keys: Shift+Delete opens the tab reset confirm", #confirms - nc)
+    counts.sdel = 2; screenOpen = false; T._gkTick(); screenOpen = true; T._uiDispatch()
+    ok(#confirms == nc + 1, "38 game keys: Shift+Delete dropped while the screen is closed")
+    -- an older DLL (seven values): no Delete counts, nothing breaks
+    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x), "0" end
+    T._GK.last = nil; T._gkTick()
+    local okOld = pcall(T._gkTick)
+    ok(okOld, "38 game keys: a DLL without the Delete counts: no raise")
+    _G.Nucleus_TabKeysCount = function() return tostring(counts.p), tostring(counts.n), "true", "0", tostring(counts.y), tostring(counts.x), "0",
+        tostring(counts.del), tostring(counts.sdel) end
+    T._GK.last = nil; T._gkTick()
     -- LB/RB still step the bar as in story 55
     counts.n = 1; T._gkTick()
     ok(bar.selected == "match", "59 game keys: E still steps the bar (55's behaviour)", bar.selected)

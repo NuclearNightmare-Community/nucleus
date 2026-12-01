@@ -56,6 +56,9 @@
 -- values. With the same drop rules as LB/RB, Y runs onReset(handle, "keys") of the game-screen marker row whose widget
 -- has a focused descendant (none: nothing), X the keyed reset bar's confirm. The loop also runs while this Lua state has
 -- a marker row with onReset on a game screen (no tab bar needed for Y).
+-- UI design system story 38 (core 0.54.0): the keyboard's X and Y are no action keys any more: Delete does what Y does (the
+-- focused marker row's reset) and Shift+Delete what X does (the reset bar's confirm), through the native counts' ninth and
+-- tenth values; Q / E stay LB / RB's twins (and drop while a text box types).
 local BASE = (...):gsub("%.ui%.tabs$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
@@ -736,9 +739,12 @@ local function gkTick()
     end
     local countFn = _G[COUNT_FN]
     if type(countFn) ~= "function" then return end
-    local okC, p, n, armed, _, y, x, bk = pcall(countFn)
+    local okC, p, n, armed, _, y, x, bk, kd, ksd = pcall(countFn)
     if not okC then C.warnOnce("tab keys count", "tab bars: %s failed: %s", COUNT_FN, firstLine(p)) return end
     p, n, y, x = tonumber(p) or 0, tonumber(n) or 0, tonumber(y) or 0, tonumber(x) or 0
+    -- UI design system story 38: Delete (the keyboard's row reset, as the pad's Y) and Shift+Delete (the tab reset, as X); 0 on
+    -- a DLL older than core 0.54.0 (it has neither, and still counts the X and Y keys as y and x: the pak's NavKeys decide for windows)
+    kd, ksd = tonumber(kd) or 0, tonumber(ksd) or 0
     bk = tonumber(bk) -- UI design system story 3: nil on a DLL older than the back count (Escape stays the game's)
     S.gameArmed = armed == "true"
     if not S.gameArmed then
@@ -761,10 +767,11 @@ local function gkTick()
         end
     end
     local last = GK.last
-    GK.last = { p = p, n = n, y = y, x = x, bk = bk }
+    GK.last = { p = p, n = n, y = y, x = x, bk = bk, kd = kd, ksd = ksd }
     if not last then return end
     local dp, dn = p - last.p, n - last.n
     local dy, dx = y - (last.y or y), x - (last.x or x) -- core story 59
+    dy, dx = dy + math.max(kd - (last.kd or kd), 0), dx + math.max(ksd - (last.ksd or ksd), 0) -- story 38: Delete, Shift+Delete
     local db = (bk and last.bk) and (bk - last.bk) or 0 -- UI design system story 3
     if not el then dp, dn = 0, 0 end -- no keyed bar: LB/RB aren't this state's
     if db > 0 and bhost then
