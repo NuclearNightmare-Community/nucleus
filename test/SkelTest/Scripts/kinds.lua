@@ -318,7 +318,7 @@ return function(X)
                 local i = core().ui.dropdown.get(S.D)
                 check(S.outOpen and not ddOpen() and i == 8 and #S.changes == 2, "DDOUTSIDE %s closed, no change (%s), onChange %d", theme, tostring(i), #S.changes)
             end)
-            -- FILTERLINE: the texts, one plate, CLEAR; R runs onClear once; no filter: no plate, no CLEAR, R nothing
+            -- FILTERLINE: the texts, one plate, CLEAR; the R key runs nothing (UI design system story 38: the pad's right stick clears); no filter: no plate, no CLEAR
             step("kinds: filterline " .. theme, function()
                 local w = live("kd9.fl")
                 local txt = w and table.concat({ textOf(w, "Pre") or "?", textOf(w, "Shown") or "?", textOf(w, "Mid") or "?", textOf(w, "Total") or "?", textOf(w, "Post") or "" })
@@ -343,7 +343,7 @@ return function(X)
                 local clear = live("#clear:kd9.fl")
                 local noClear = clear == nil or try(function() return clear:GetVisibility() end) == 1
                 local txt = w and (textOf(w, "Pre") or "?") .. (textOf(w, "Shown") or "?") .. (textOf(w, "Mid") or "?") .. (textOf(w, "Total") or "?")
-                check(S.flText == "SHOWING 2 OF 6" and S.flPlates == 1 and S.flClear and S.flClears == 1 and txt == "SHOWING 6 OF 6" and plates == 0 and noClear and S.clears == 1,
+                check(S.flText == "SHOWING 2 OF 6" and S.flPlates == 1 and S.flClear and S.flClears == 0 and txt == "SHOWING 6 OF 6" and plates == 0 and noClear and S.clears == 0,
                     "FILTERLINE %s '%s' %d plate, CLEAR %s, R onClear %d; none: '%s' %d plates, CLEAR %s, R %d", theme, tostring(S.flText), S.flPlates,
                     tostring(S.flClear), S.flClears, tostring(txt), plates, noClear and "hidden" or "shown", S.clears)
             end)
