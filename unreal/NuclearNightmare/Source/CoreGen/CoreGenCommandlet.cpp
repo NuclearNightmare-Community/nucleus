@@ -5450,14 +5450,14 @@ namespace
 	const TCHAR* TranslucentBoxMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent");
 
 	/**
-	 * The nineteen kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
+	 * The twenty kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
 	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside; core
-	 * story 54 Snowmobile, Snowcat and FuelPump. Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
+	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner. Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
 		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter"), TEXT("Inside"),
-		TEXT("Snowmobile"), TEXT("Snowcat"), TEXT("FuelPump") };
+		TEXT("Snowmobile"), TEXT("Snowcat"), TEXT("FuelPump"), TEXT("Scanner") };
 
 	/** E_MarkerItem's values, in order (the byte value is the index). Only ever appended; the map service maps each to the game's item class. */
 	const TCHAR* const MarkerItems[] = { TEXT("Painkillers"), TEXT("Flashlight"), TEXT("GasCan") };
@@ -5726,6 +5726,8 @@ namespace
 				{ { TEXT("Fuel"), RealT(), true, 0.0, 100.0, false, 100.0 }, { TEXT("InfiniteFuel"), BoolT() } } },
 			// The gas station pump (GasPump_Interactable_C); it refuels through the game's own menu. No settings.
 			{ TEXT("FuelPump"), FVector(80, 60, 180), TEXT("/Engine/EditorResources/S_RadForce.S_RadForce"), {} },
+			// Map service story 21. The game's hand scanner (bp_keypad_C); Door is the Door marker it opens (locked until a scan).
+			{ TEXT("Scanner"), FVector(30, 20, 40), TEXT("/Engine/EditorResources/S_PortalActorIcon2.S_PortalActorIcon2"), { { TEXT("Door"), Actor } } },
 		};
 		check(Kinds.Num() == UE_ARRAY_COUNT(MarkerKinds));
 		for (int32 I = 0; I < Kinds.Num(); ++I)

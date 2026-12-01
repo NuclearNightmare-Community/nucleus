@@ -62,6 +62,12 @@
 -- nothing is made to replicate. An InfiniteFuel vehicle is kept full from the 1 s loop (part FUEL, host only): one core
 -- weak handle per vehicle in W.fuel, never a UObject; below M.FUEL_KEEP it gets the setter with 100 (a perk's 200 is
 -- left alone); a gone vehicle is dropped and its handle freed. The pump spawns at the marker's full transform.
+-- Map service story 21: hand-scanner doors. Scanner (bp_keypad_C, the game's hand scanner) has one setting, Door: an Actor
+-- reference to a Door marker of the same level. After the doors, the host spawns the scanner at the marker, sets its Door to
+-- the spawned door, calls the game's own ToggleEquipment(false) (it locks the unopened door and marks Locked? dirty for
+-- replication) and ToggleEquipment(true) (the scanner is usable), and reads the door's Locked? back (true). The game's own
+-- scan does the rest. A Scanner whose Door is empty, not a live Door marker of this level or without a spawned door is one
+-- FAIL line and skipped (M.checkScannerDoor). The scanner is made to replicate when it doesn't as spawned.
 -- Core story 57: the evac helicopter over its Landing. In every LoadMap post-hook of a world with the Start marker, on
 -- every machine (host and clients: markers are level actors), the computer -> Landing pairs (M.evacPairs: plain numbers,
 -- the computer section's own validation) go to core's native part through <Core>_MapEvac, after the radio and the
@@ -109,11 +115,13 @@ M.GAME = {
     snowcat = { "/Game/Snowmobile/Blueprints/BP_Snowcat", "BP_Snowcat_C" },
     pump = { "/Game/Gameplay/gassation/GasPump_Interactable", "GasPump_Interactable_C" },
     GasCan = { "/Game/Gameplay/Items/Item_GasCanster", "Item_GasCanster_C" },
+    -- map service story 21: the game's hand scanner (native base ANNKeypadScan)
+    scanner = { "/Game/Gameplay/bp_keypad", "bp_keypad_C" },
     -- core story 57: the evac helicopter the radio spawns (loaded for the evac pairs, never spawned here)
     heli = { "/Game/VigilanteContent/Vehicles/West_Heli_UH60A/BP_West_Heli_UH60A_Showcase", "BP_West_Heli_UH60A_Showcase_C" },
 }
 M.GAME_ORDER = { "service", "Painkillers", "Flashlight", "manager", "intel", "radio", "generator", "lever", "spawner", "waypoint", "sky",
-    "classified", "door", "showcase", "inside", "snowmobile", "snowcat", "pump", "GasCan" }
+    "classified", "door", "showcase", "inside", "snowmobile", "snowcat", "pump", "GasCan", "scanner" }
 -- E_MarkerItem (core's golden layout, add-only): value -> GAME key.
 M.ITEM = { [0] = "Painkillers", [1] = "Flashlight", [2] = "GasCan" }
 -- GameStartService_C's ten start arrays; all ten must be filled.
@@ -811,7 +819,7 @@ end
 -- section whose 4th element is "loadmap" runs in the LoadMap phase only: the BeginPlay phase skips it without deferring.
 local SECTIONS = {} -- { name, keys, fn [, "loadmap"] }
 local KIND_SECTION = { Item = "items", Intel = "intel", Computer = "computer", Lever = "lever", EnemySpawner = "spawner", EnemyWaypoint = "waypoints", Generator = "generator",
-    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase", Inside = "inside", FuelPump = "pump", Snowmobile = "vehicle", Snowcat = "vehicle" }
+    ClassifiedLever = "intel", Door = "door", ShowcaseHelicopter = "showcase", Inside = "inside", FuelPump = "pump", Scanner = "scanner", Snowmobile = "vehicle", Snowcat = "vehicle" }
 
 SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     local list, over = {}, false
@@ -1140,6 +1148,65 @@ SECTIONS[#SECTIONS + 1] = { "door", { "door" }, function(world, cls)
             if rep == true and locked == false then ok("WIRE door %s marker=%s at %s bReplicates=true Locked?=%s", M.GAME.door[2], fname(m), vec(at), tostring(locked))
             else fail("WIRE door %s marker=%s at %s: bReplicates=%s Locked?=%s (want true, false)", M.GAME.door[2], fname(m), vec(at), tostring(rep), tostring(locked)) end
             posCheck(d, at, r, M.GAME.door[2], m)
+        end
+    end
+end }
+
+-- Map service story 21: a Scanner marker's Door against the level. entry: { path, kind, world } of the actor the Door
+-- setting names (an empty table when it is empty or not a live actor); spawned: marker path -> actor path. Returns the
+-- spawned door's actor path, or nil and why (pure; unit-tested).
+function M.checkScannerDoor(entry, spawned)
+    if type(entry) ~= "table" or not entry.path then return nil, "Door is not set (empty, or not a live actor)" end
+    local label = quote(tostring(entry.path):match("[%.:]([^%.:]+)$") or entry.path)
+    if not entry.kind then return nil, string.format("Door (%s) is not one of %s's markers", label, NAME) end
+    if entry.kind ~= "Door" then return nil, string.format("Door (%s) is a %s marker, not a Door marker", label, quote(entry.kind)) end
+    if not entry.world then return nil, string.format("Door (%s) is not in this level", label) end
+    local a = spawned[entry.path]
+    if not a then return nil, string.format("Door (%s) has no spawned door", label) end
+    return a
+end
+-- Map service story 21: hand scanners (bp_keypad_C), after the doors (it names their spawned actors). During BeginPlay it
+-- waits (returns "defer") while the door section is deferred, since a scanner can't be wired to a door that isn't there yet.
+SECTIONS[#SECTIONS + 1] = { "scanner", { "scanner" }, function(world, cls, phase)
+    local plans = {}
+    for _, m in ipairs(markersOf("Scanner", W.world)) do
+        local d = try(function() return m.Door end)
+        local entry = {}
+        if alive(d) then
+            local k = kindOf(d)
+            entry = { path = pathOf(d), kind = k, world = worldOf(d) == W.world }
+            if phase == "beginplay" and k == "Door" and W.deferred[KIND_SECTION.Door] then return "defer" end
+        end
+        plans[#plans + 1] = { m = m, entry = entry }
+    end
+    for _, p in ipairs(plans) do
+        local m = p.m
+        local doorPath, why = M.checkScannerDoor(p.entry, W.spawned)
+        local door = doorPath and StaticFindObject(doorPath)
+        if not doorPath then fail("WIRE scanner marker=%s: %s; skipped", fname(m), why)
+        elseif not alive(door) then fail("WIRE scanner marker=%s: the spawned door is gone; skipped", fname(m))
+        else
+            local sc, at, r = spawnAt(world, cls.scanner, m, M.GAME.scanner[2])
+            if sc then
+                W.spawned[pathOf(m)] = pathOf(sc)
+                local rep = try(function() return sc.bReplicates end)
+                if rep ~= true then pcall(function() sc:SetReplicates(true) end) end
+                local rep2 = try(function() return sc.bReplicates end)
+                local okD, errD = pcall(function() sc.Door = door end)
+                local gotDoor = try(function() return sc.Door end)
+                local doorOk = okD and alive(gotDoor) and pathOf(gotDoor) == doorPath
+                local okL, errL = pcall(function() sc:ToggleEquipment(false) end)
+                local okU, errU = pcall(function() sc:ToggleEquipment(true) end)
+                local locked = try(function() return door["Locked?"] end)
+                if rep2 == true and doorOk and okL and okU and locked == true then
+                    ok("WIRE %s marker=%s at %s bReplicates=true (spawned with %s) Door=%s Locked?=true", M.GAME.scanner[2], fname(m), vec(at), tostring(rep), fname(door))
+                else
+                    fail("WIRE %s marker=%s at %s: bReplicates=%s Door=%s%s Locked?=%s (want true, the door, true)%s", M.GAME.scanner[2], fname(m), vec(at), tostring(rep2),
+                        doorOk and fname(door) or "not set", okD and "" or (" (" .. firstLine(errD) .. ")"), tostring(locked),
+                        (okL and okU) and "" or (" ToggleEquipment: " .. firstLine(okL and errU or errL)))
+                end
+                posCheck(sc, at, r, M.GAME.scanner[2], m)
+            end
         end
     end
 end }

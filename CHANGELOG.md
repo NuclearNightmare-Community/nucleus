@@ -4,6 +4,15 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 21 (the map workspace's request of 2026-11-30, hand-scanner doors).
+
+### Added
+
+- A map marker kind, `BP_Marker_Scanner` (add-only; appended after FuelPump: the golden layout gains its block, nothing else changes, and the author template's committed copies go from 20 to 21 files). One setting, `Door`: an Actor reference to a Door marker in the same level. On the host the map service spawns the game's hand scanner (`bp_keypad_C`) at the marker after the doors, made to replicate when it doesn't as spawned, sets its `Door` to the spawned door and locks that door with the game's own `ToggleEquipment(false)` (which marks `Locked?` dirty for replication), then `ToggleEquipment(true)`. The game's own scan then plays its animation and sound, changes the material, hurts an infected player and unlocks the door for everyone. A Scanner whose `Door` is empty, not a live Door marker of the level or without a spawned door is one `FAIL WIRE scanner ...` line and is skipped; the other markers still spawn. The Door marker and every existing marker are unchanged. `bp_keypad_C` is on the watch list.
+- Tests: `map_setup_test` cases for the Scanner (two scanners with two doors, no `Door`, a non-Door marker, a door in another level, a door that did not spawn, a dead door, two scanners on one door, a lock that is not applied, a throwing `ToggleEquipment`, a scanner that does not replicate as spawned, the class not loading, the deferral with the door section, a client and a standalone game).
+
 ## [0.57.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 6 (the map workspace's request of 2026-11-30).
