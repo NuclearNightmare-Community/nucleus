@@ -4,6 +4,22 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 39 (clickable hints that show the keyboard keys; the user's decision of 2026-11-30). Lua only: the pak and `main.dll` of 0.54.0 stay.
+
+### Added
+
+- Hint items take `kb = "del" | "shiftdel" | "ctrlf" | "f1" | "f2"` (a string or nil): while the keyboard is the current device the item shows that key as a text chip (`[Shift+Del] RESET TAB`, our own text, no game art); while the pad is current its pad glyph shows, as before. New hint key `kb` (no pad glyph, the chip only). A bar with such an item is built again when the device changes, so the bar redraws without the window reopening. An item with `onClick` is a button unless `disabled`; a disabled item is greyed, never hidden, and nothing runs on a click (as since 0.50.0). A malformed `kb` raises with the valid names.
+- `core.ui.row.resetFocused(where)` (feature `ui.row.resetFocused`): `where` is a window handle or a game screen's name; runs `onReset(handle, "keys")` of the row that last held focus there (on a game screen the key loop remembers the focused marker row) and returns whether one ran. A hint's RESET ROW click uses it.
+- `core.ui.game.tabs.askReset(handle)` (feature `ui.game.tabs.askReset`): opens a game tab bar's reset confirm as the pad's X and Shift+Delete do (on the next UI tick), false while nothing is custom or a core window is open or a text box types; raises for a bar without `onReset`. A hint's RESET TAB click uses it.
+- A test driver can switch another mod's device from outside (the VM sends no pad input): the shared variable `<core>.ui.devicetest` = `<seq> <device> <mod or *>` (`keyboard`, `gamepad`, `gamepad:<family>` or `none`), read on the same ticks as the audit request (`<core>.ui.audit`): the first read only records the sequence number, a new one for the named mod calls `core.ui.debug.device` in that mod's state; at most 80 bytes, parsed by pattern, a malformed value is ignored with one WARN. No public API.
+- Tests: `focus_test` (chips on both devices, device swap, enabled and greyed clicks, a throwing action, bad `kb`, `resetFocused`), `tabs_test` (`resetLastRow`, `askReset`), the bad-input cases `kb-hint-*`, `rr-*` and `gt-askreset-*`.
+
+### Changed
+
+- The hint glyphs `x` and `y` have no keyboard glyph any more (story 38's keys are not X and Y), and the filter line's CLEAR shows no key glyph on the keyboard (the right stick's on a pad). An item without `kb` shows no key on the keyboard. Pad glyphs are unchanged.
+
 ## [0.55.1] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 33.

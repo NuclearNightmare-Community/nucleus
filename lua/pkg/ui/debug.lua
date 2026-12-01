@@ -341,6 +341,26 @@ D.AUDIT_KEY = C.LOWER .. ".ui.audit"
 D.AUDIT_LABEL = "^[A-Za-z0-9._-]+$"
 D.AUDIT_LABEL_MAX = 40
 
+-- UI design system story 39: a driver's device request, for the VM (no pad input there): core's shared variable
+-- "<core>.ui.devicetest" = "<seq> <device> <mod or *>" (device: keyboard, gamepad, gamepad:<family> or none, which ends the
+-- override; at most 80 bytes). Read on the same ticks as the audit request: the first read only records the sequence number;
+-- a new one for this mod (its connect name or tag, or *) calls core.ui.debug.device in this state. The same checks as the
+-- audit's; malformed values are ignored with one WARN per state. Parsed by pattern only.
+D.DEVICE_KEY = C.LOWER .. ".ui.devicetest"
+function D._deviceRequest(v, mine, myTag)
+    if v == nil or v == "" then return nil, nil end
+    if type(v) ~= "string" then return nil, "not a string" end
+    if #v > D.AUDIT_REQ_MAX then return nil, string.format("%d bytes, at most %d", #v, D.AUDIT_REQ_MAX) end
+    local seq, dev, mod = v:match("^(%d+) ([a-z:]+) ([%w_.%-%*]+)$")
+    if not seq then return nil, "not '<seq> <device> <mod or *>'" end
+    if #seq > 9 then return nil, "seq has more than 9 digits" end
+    if mod:find("*", 1, true) and mod ~= "*" then return nil, "mod is neither a name nor *" end
+    local value = dev
+    if dev == "none" then value = false
+    elseif dev ~= "keyboard" and dev ~= "gamepad" and not dev:match("^gamepad:%l+$") then return nil, "device is not keyboard, gamepad, gamepad:<family> or none" end
+    return { seq = seq, device = value, mod = mod, mine = mod == "*" or mod == mine or mod == myTag }
+end
+
 -- WCAG relative luminance of a linear colour.
 local function lum(c) return 0.2126 * (c.r or 0) + 0.7152 * (c.g or 0) + 0.0722 * (c.b or 0) end
 D._lum = lum
@@ -747,6 +767,30 @@ function D.audit(opts, ...)
     local ok, res = pcall(D._auditGame, host, s, label)
     if not ok then C.fail("%s: auditing the %s screen failed: %s", pre, host, tostring(res):match("^[^\n]*")) end
     return res
+end
+
+-- UI design system story 39: the device request's reader (same ticks as auditPoll). The override is this state's
+-- (core.ui.debug.device); a bad family is refused there and logged once.
+local devSeen = {}
+function D.devicePoll(kind, host)
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(D.DEVICE_KEY) end)
+    if not ok then return end
+    local req, why = D._deviceRequest(v, C.mod, C.modTag)
+    local key = kind == "game" and ("game:" .. tostring(host)) or "windows"
+    if not req then
+        if why then C.warnOnce("device request", "the device request %s is malformed (%s); ignored", C.describe(v), why) end
+        if devSeen[key] == nil then devSeen[key] = "" end
+        return
+    end
+    if devSeen[key] == nil then devSeen[key] = req.seq return end
+    if devSeen[key] == req.seq then return end
+    devSeen[key] = req.seq
+    if not req.mine then return end
+    local F = require(BASE .. ".ui.focus")
+    local arg = req.device or nil
+    local fam = type(arg) == "string" and arg:match("^gamepad:(.+)$")
+    if fam and not F.isFamily(fam) then C.warnOnce("device request family", "the device request names no pad family: %s", fam) return end
+    F._setDeviceOverride(arg)
 end
 
 -- The request reader (screen.lua's UI tick: kind "windows"; text.lua's game screen tick: kind "game" with its host).

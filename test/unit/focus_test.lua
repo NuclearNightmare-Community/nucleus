@@ -3890,10 +3890,10 @@ do
     raises(function() HI.create{ id = "h55x", items = {} } end, HC .. "hints need a window", "55 hints bad: no place")
     raises(function() HI.create{ id = "h55x", place = { host = "menu", corner = "top-left" }, items = {} } end, HC .. "hints need a window", "55 hints bad: outside a window")
     raises(function() HI.create{ id = "h55x", place = { screen = WT, corner = "top-left" }, items = {} } end, HC .. "hints need a window", "55 hints bad: a corner with the window")
-    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "z", label = "Z" } } } end, HC .. "items[1].key must be one of a, dpad, lb, lbrb, rb, x, y, got 'z'", "55 hints bad: key z")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "z", label = "Z" } } } end, HC .. "items[1].key must be one of a, dpad, kb, lb, lbrb, rb, x, y, got 'z'", "55 hints bad: key z")
     raises(function() HI.create{ id = "h55x", place = { screen = WT }, items = {} } end, HC .. "window 'T55' already has hint bar 'h55' (one per window)", "55 hints bad: a second bar")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "" } } } end, HC .. "items[1].label is 0 bytes, 1 to 32 allowed", "55 hints bad: empty label")
-    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: disabled, key, label, onClick)", "55 hints bad: item key")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: disabled, kb, key, label, onClick)", "55 hints bad: item key")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, item = {} } end, HC .. "unknown key 'item' (valid: back, id, items, place)", "55 hints bad: unknown key")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = 1 } } } end, HC .. "items[1].disabled must be a boolean or nil, got 1", "19 hints bad: disabled a number")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = "yes" } } } end, HC .. "items[1].disabled must be a boolean or nil, got 'yes'", "19 hints bad: disabled a string")
@@ -5702,11 +5702,12 @@ do
         and fw.PlateText0.text == "CATEGORY: UI" and fw.Action.vis == C.VIS.SelfHitTestInvisible and C.els["#clear:f9"].visible == true,
         "story 9 FILTERLINE: Showing 2 of 6, one plate, CLEAR")
     local cb = T.tagged("#clear:f9")
-    ok(cb and cb.label == "CLEAR" and cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: CLEAR with the R glyph (keyboard)")
+    local function noIcon(b) return b.icon == nil or b.icon[1] == nil end
+    ok(cb and cb.label == "CLEAR" and noIcon(cb), "story 9 filter line: CLEAR without a key glyph on the keyboard (story 39: R is no key)")
     FO._setDeviceOverride("gamepad")
     ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphRs", "story 9 filter line: on a gamepad CLEAR shows the right-stick glyph (onDevice)")
     FO._setDeviceOverride("keyboard")
-    ok(cb.icon and cb.icon[1] and cb.icon[1].__asset == "T_GlyphR", "story 9 filter line: back on the keyboard, the R glyph again")
+    ok(noIcon(cb), "story 9 filter line: back on the keyboard, no glyph again")
     FO._setDeviceOverride(nil)
     local function akey9(w, k)
         w.NavDir, w.NavAction, w.NavKey, w.NavHandled = INV_DIR, INV_ACT, k, false
@@ -6531,6 +6532,102 @@ do
         raises(function() SC.open{ id = "K32E", actions = { [nm] = 1 } } end, "nucleus.ui.screen.open: actions." .. nm .. " must be a function, got 1", "38 actions." .. nm .. " = 1")
     end
     ok(FO.stats().faults == faults0, "32: no fault in the focus path", FO.stats().faults - faults0)
+end
+
+-- ---------------------------------------------------------------- UI design system story 39: clickable hints with keyboard chips
+-- kb chips on the keyboard, the pad's glyphs on a pad, clicks on enabled items, greyed (never hidden) disabled ones,
+-- core.ui.row.resetFocused and the bad kb values.
+do
+    local HI = require("nucleus.ui.hints")
+    local log39 = {}
+    local function rec39(id) return function(h) log39[#log39 + 1] = id .. ":" .. tostring(h) end end
+    local faults0 = FO.stats().faults
+    -- core.ui.row.resetFocused(window): the row that last held focus resets (a hint click moved focus away from it)
+    local W = SC.open{ id = "K39" }
+    local LK = LS.create{ id = "k39l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
+    local rA = RS.create{ id = "k39a", place = { list = LK }, marker = true, onReset = rec39("rowA") }
+    B.create{ id = "k39ab", label = "A", place = { row = rA }, onClick = function() end }
+    local rB = RS.create{ id = "k39b", place = { list = LK }, marker = true, onReset = rec39("rowB") }
+    B.create{ id = "k39bb", label = "B", place = { row = rB }, onClick = function() end }
+    tick()
+    RS.setMarker(rA, true)
+    SC.focus(C.els["k39ab"].handle)
+    ok(RS.resetFocused(W) == true and log39[#log39]:sub(1, 5) == "rowA:", "39 resetFocused: the focused row with its dot resets", log39[#log39])
+    SC.focus(C.els["k39bb"].handle)
+    local nl = #log39
+    ok(RS.resetFocused(W) == false and #log39 == nl, "39 resetFocused: a row without a custom value: false, nothing runs")
+    raises(function() RS.resetFocused(5) end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "39 resetFocused bad: 5")
+    raises(function() RS.resetFocused(nil) end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "39 resetFocused bad: nil")
+    raises(function() RS.resetFocused("menu") end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "39 resetFocused bad: the menu")
+    raises(function() RS.resetFocused({}) end, "nucleus.ui.row.resetFocused: expected a window handle or a game screen name", "39 resetFocused bad: a forged handle")
+    raises(function() RS.resetFocused(W, 1) end, "nucleus.ui.row.resetFocused: expected 1 argument", "39 resetFocused bad: two arguments")
+    ok(RS.resetFocused("createServer") == false, "39 resetFocused: a game screen with no remembered row: false")
+    SC.close(W)
+    ok(RS.resetFocused(W) == false, "39 resetFocused: a closed window: false")
+
+    -- the hint bar: kb chips, the pad glyphs, clicks and disabled items
+    local W4 = SC.open{ id = "K39D", close = true }
+    local clicked = {}
+    local hb = HI.create{ id = "k39h", place = { screen = W4 }, items = {
+        { key = "a", label = "SELECT" },
+        { key = "y", label = "RESET ROW", kb = "del", onClick = function() clicked[#clicked + 1] = "row" end },
+        { key = "x", label = "RESET TAB", kb = "shiftdel", disabled = true, onClick = function() clicked[#clicked + 1] = "tab" end },
+        { key = "lbrb", label = "TABS" },
+        { key = "kb", kb = "f1", label = "FULL TEXT", onClick = function() clicked[#clicked + 1] = "full" end } } }
+    tick()
+    FO._setDeviceOverride("keyboard")
+    tick()
+    local shown, dev = HI._shown("k39h")
+    ok(dev == "keyboard" and table.concat(shown, ",") == "keyboard_enter,chip:Del,chip:Shift+Del,keyboard_q,keyboard_e,chip:F1,keyboard_escape",
+        "39 HINTS keyboard: the chips and the keyboard glyphs", table.concat(shown or {}, ","))
+    local hw = T.tagged("#hint:k39h:2:1")
+    ok(hw and hw.label == "[Del] RESET ROW", "39 HINTS: the chip is in the label", hw and hw.label)
+    local hd = T.tagged("#hint:k39h:3:1")
+    ok(hd and hd.label == "[Shift+Del] RESET TAB" and hd.vis == C.VIS.HitTestInvisible, "39 HINTS: a disabled item stays, greyed and not clickable", hd and hd.vis)
+    FO._setDeviceOverride("gamepad")
+    tick()
+    shown, dev = HI._shown("k39h")
+    ok(dev == "gamepad" and table.concat(shown, ",") == "xbox_button_a,xbox_button_y,xbox_button_x,xbox_lb,xbox_rb,xbox_button_b",
+        "39 HINTS gamepad: the pad glyphs again, the keyboard-only item gone", table.concat(shown or {}, ","))
+    FO._setDeviceOverride("keyboard")
+    tick()
+    -- a click on an enabled item runs its action; on a disabled one nothing
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k39h:2:1"))
+    ok(clicked[#clicked] == "row" and #clicked == 1, "39 HINTS: a click on an enabled item runs it", table.concat(clicked, ","))
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k39h:3:1"))
+    ok(#clicked == 1, "39 HINTS: a click on a disabled item runs nothing")
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k39h:5:1"))
+    ok(clicked[#clicked] == "full" and #clicked == 2, "39 HINTS: the keyboard-only item is a button on the keyboard", table.concat(clicked, ","))
+    -- a throwing action is caught, the bar stays
+    HI.set(hb, { { key = "x", label = "RESET TAB", kb = "shiftdel", onClick = function() error("boom") end } })
+    tick()
+    ok(pcall(T.fire, "Nucleus_OnClicked", T.tagged("#hint:k39h:1:1")), "39 HINTS: a throwing action does not escape")
+    -- the same item enabled again
+    HI.set(hb, { { key = "x", label = "RESET TAB", kb = "shiftdel", onClick = function() clicked[#clicked + 1] = "tab" end } })
+    tick()
+    T.fire("Nucleus_OnClicked", T.tagged("#hint:k39h:1:1"))
+    ok(clicked[#clicked] == "tab", "39 HINTS: enabled again: its click runs")
+    -- an x item without kb has no keyboard glyph: it is built again on a device change, so the pad X glyph comes and goes
+    HI.set(hb, { { key = "x", label = "NO KB", onClick = function() end } })
+    tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "?,keyboard_escape", "39 HINTS: an x item without kb shows no glyph on the keyboard (icon collapsed)", table.concat(shown or {}, ","))
+    FO._setDeviceOverride("gamepad")
+    tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "xbox_button_x,xbox_button_b", "39 HINTS: ... and the pad X again on the pad", table.concat(shown or {}, ","))
+    FO._setDeviceOverride("keyboard")
+    tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "?,keyboard_escape", "39 HINTS: ... gone again on the keyboard", table.concat(shown or {}, ","))
+    FO._setDeviceOverride(nil)
+    -- bad items are refused with a message, the bar is unchanged
+    raises(function() HI.set(hb, { { key = "x", label = "X", kb = "x" } }) end, "nucleus.ui.hints.set: items[1].kb must be one of ctrlf, del, f1, f2, shiftdel or nil, got 'x'", "39 HINTS bad: kb = 'x'")
+    raises(function() HI.set(hb, { { key = "x", label = "X", kb = 5 } }) end, "nucleus.ui.hints.set: items[1].kb must be one of ctrlf, del, f1, f2, shiftdel or nil, got 5", "39 HINTS bad: kb = 5")
+    raises(function() HI.set(hb, { { key = "x" } }) end, "items[1].label must be a string", "39 HINTS bad: no label")
+    raises(function() HI.set(hb, { { key = "x", label = "X", onClick = "go" } }) end, "items[1].onClick must be a function or nil", "39 HINTS bad: onClick not a function")
+    SC.close(W4)
+    ok(FO.stats().faults == faults0, "39: no fault in the focus path", FO.stats().faults - faults0)
 end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
