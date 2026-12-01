@@ -5053,6 +5053,78 @@ do
     local dragging = RO.dragging
     fid, nf = follow(function() RO.dragging = function() return true end return function() RO.dragging = dragging end end)
     ok(fid == "p3b1" and nf == 0, "story 3 tick: a drag: nothing moves", tostring(fid))
+    -- UI design system story 33: the hover look clears when the pointer leaves (unhover hook, tick backstop)
+    do
+        local b1el, b1w = C.els["p3b1"], T.tagged("p3b1")
+        local UNH = "WBP_NucleusButton_C:BndEvt__WBP_NucleusButton_Btn_K2Node_ComponentBoundEvent_2_OnButtonHoverEvent__DelegateSignature"
+        local function setHov(on) b2w.Btn.IsHovered = function() return false end b1w.Btn.IsHovered = function() return on == true end end
+        local function unhover(w) fireHook(UNH, w) end
+        local function ticks() local hfd = sw.HasFocusedDescendants sw.HasFocusedDescendants = function() return true end FO.tick(rec, sw) sw.HasFocusedDescendants = hfd end
+        ok(hookCount(UNH) == 1 and FO.stats().unhoverHooked == true, "story 33: one hook on the button's Btn OnUnhovered, registered from the poll", hookCount(UNH))
+        FO.focusOn(b1el); FO._input("mouse"); setHov(true); ticks()
+        ok(b1el.frameOn == true and rec.focusId == "p3b1", "story 33: focused by hover, the frame look is on")
+        local ig, faults33 = FO.stats().unhoverIgnored, FO.stats().faults
+        setHov(false); unhover(b1w)
+        ok(b1el.frameOn == nil and rec.focusId == "p3b1" and rec.lookDropped == "p3b1", "story 33: unhover to an empty area: look off at once, focusId kept", tostring(b1el.frameOn))
+        ticks()
+        ok(b1el.frameOn == nil and rec.focusId == "p3b1", "story 33: the tick doesn't put the look back while the pointer is away")
+        setHov(true); ticks()
+        ok(b1el.frameOn == true and rec.lookDropped == nil, "story 33: re-hover (tick): the look is on again")
+        setHov(false); unhover(b1w)
+        T.move(); T.hover(T.tagged("p3lr"))
+        ok(b1el.frameOn == nil, "story 33: a row enter with the pointer on no control keeps it off")
+        setHov(true); T.move(); T.hover(T.tagged("p3lr"))
+        ok(b1el.frameOn == true and rec.lookDropped == nil, "story 33: re-hover (row enter on the same button): the look is on again")
+        -- ignored: a pointer still on it, keys mode, stale widget, another mod's button, a covered window
+        unhover(b1w)
+        ok(b1el.frameOn == true and FO.stats().unhoverIgnored == ig + 1, "story 33: unhover while IsHovered is true: ignored (counted)")
+        setHov(false); FO._input("keys"); unhover(b1w)
+        ok(b1el.frameOn == true and rec.lookDropped == nil, "story 33: keys mode: the look stays")
+        FO._input("mouse")
+        unhover(T.tagged("p3b2"))
+        ok(b1el.frameOn == true and rec.lookDropped == nil, "story 33: unhover of a button that isn't the focus: ignored")
+        unhover({ Btn = b1w.Btn, GetAddress = function() return -1 end, CoreTag = b1w.CoreTag })
+        ok(b1el.frameOn == true, "story 33: a stale widget is ignored")
+        local wasOpen = rec.open; rec.open = false
+        local drops33 = FO.stats().unhoverDrops
+        unhover(b1w)
+        ok(rec.lookDropped == nil and FO.stats().unhoverDrops == drops33, "story 33: a closed window's button: ignored")
+        rec.open = wasOpen
+        -- review: the pointer goes straight onto another control: focus follows it (no gap), and the tick leaves a pointer on another line's control alone
+        FO.focusOn(b1el); FO._input("mouse"); setHov(true); ticks()
+        b1w.Btn.IsHovered = function() return false end; b2w.Btn.IsHovered = function() return true end
+        unhover(b1w)
+        ok(rec.focusId == "p3b2" and rec.lookDropped == nil, "story 33: unhover onto another control: focus follows it", tostring(rec.focusId))
+        FO.focusOn(b1el); FO._input("mouse"); ticks()
+        ok(rec.lookDropped == nil, "story 33: the tick doesn't drop the look while another line's control is hovered")
+        setHov(true); FO.focusOn(b1el)
+        -- a checkbox is dropped too
+        local kind0 = b1el.kind
+        b1el.kind = "checkbox"; setHov(false); FO._input("mouse"); ticks()
+        ok(rec.lookDropped == "p3b1", "story 33: a checkbox's look is dropped by the tick backstop too")
+        b1el.kind = kind0; setHov(true); ticks()
+        -- backstop: no hook event, the tick drops the look when no control of the window is hovered
+        setHov(false); FO.focusOn(b1el); FO._input("mouse"); ticks()
+        ok(b1el.frameOn == nil and rec.focusId == "p3b1" and rec.lookDropped == "p3b1", "story 33 backstop: the tick drops the look of an unhovered focus")
+        setHov(true); ticks()
+        ok(b1el.frameOn == true, "story 33 backstop: back when hovered")
+        -- keys mode: the tick keeps the look with the pointer elsewhere
+        FO._input("keys"); setHov(false); ticks()
+        ok(b1el.frameOn == true and rec.lookDropped == nil, "story 33 keys: the tick keeps the look")
+        -- old pak: hook registration fails: one WARN, the backstop still works
+        local S33, rh33 = FO._S, RegisterHook
+        RegisterHook = function(p, f) if p:find("OnButtonHoverEvent", 1, true) then error("RegisterHook: function not found") end return rh33(p, f) end
+        S33.unhoverHooked = false
+        local nUW = countLogs("button hover: RegisterHook")
+        tick(); tick()
+        RegisterHook = rh33
+        ok(S33.unhoverHooked == true and countLogs("button hover: RegisterHook") == nUW + 1, "story 33 old pak: one WARN, tried once", countLogs("button hover: RegisterHook") - nUW)
+        FO._input("mouse"); FO.focusOn(b1el); FO._input("mouse"); ticks()
+        ok(b1el.frameOn == nil, "story 33 old pak: the backstop clears the look")
+        setHov(false); b1w.Btn.IsHovered = nil; b2w.Btn.IsHovered = nil
+        FO.focusOn(b1el)
+        ok(FO.stats().faults == faults33 and C.inDispatch == 0, "story 33: no fault, dispatch depth back to 0")
+    end
     -- focus moved by keys scrolls the element into the body's view
     local sc0 = sw.scrolled or 0
     local f0 = rec.focusId
