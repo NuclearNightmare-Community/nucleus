@@ -800,6 +800,7 @@ GL._menuFocusTick = menuFocusTick
 -- ESlateBrushDrawType RoundedBox, ESlateBrushRoundingType FixedRadius (0; HalfHeightRadius is 1: a pill, a circle on a square card,
 -- as the first VM shot showed with the two the wrong way round).
 local ROUNDED_BOX, FIXED_RADIUS = 4, 0
+local CARD_RADIUS = 3 -- VM: a RoundedBox with all radii 0 drew a thin grey frame, not the accent
 local CARD_STATES = { "Hovered", "Pressed" }
 local function numOf(v) local n = tonumber(v) if n ~= nil and n == n then return n end return nil end
 local function readRGBA(c)
@@ -844,11 +845,11 @@ local function writeCardBrush(button, state, snap)
     end)
     if first then error(firstLine(first), 0) end
 end
--- The frame's brush: no fill (alpha 0), the accent outline at the theme's frame width, square corners.
+-- The frame's brush: no fill (alpha 0), the accent outline at the theme's frame width, corners of CARD_RADIUS.
 local function cardFrame(gs)
     local a = gs.accent
     return { draw = ROUNDED_BOX, width = gs.frameW, tint = { R = a.r, G = a.g, B = a.b, A = 0 }, outline = { R = a.r, G = a.g, B = a.b, A = a.a },
-        tintRule = 0, outlineRule = 0, rounding = FIXED_RADIUS, radii = { X = 0, Y = 0, Z = 0, W = 0 } }
+        tintRule = 0, outlineRule = 0, rounding = FIXED_RADIUS, radii = { X = CARD_RADIUS, Y = CARD_RADIUS, Z = CARD_RADIUS, W = CARD_RADIUS } }
 end
 -- The cards of the open screen as { name, card } (every user widget of look.cards.classes under the screen's root), and the
 -- tree's signature.

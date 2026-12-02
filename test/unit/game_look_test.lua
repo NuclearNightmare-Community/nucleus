@@ -1634,7 +1634,7 @@ do
     local function frameOk(b, gs)
         local o = b.OutlineSettings
         return b.DrawAs == 4 and b.TintColor.SpecifiedColor.A == 0 and near8(o.Color.SpecifiedColor.R, gs.accent.r) and near8(o.Color.SpecifiedColor.A, gs.accent.a)
-            and o.Width == gs.frameW and o.Width == 2 and o.RoundingType == 0 and o.CornerRadii.X == 0
+            and o.Width == gs.frameW and o.Width == 2 and o.RoundingType == 0 and o.CornerRadii.X == 3 and o.CornerRadii.W == 3
     end
     local function same(b, o)
         return b.DrawAs == o.DrawAs and b.TintColor.SpecifiedColor.A == 1 and b.OutlineSettings.Width == o.OutlineSettings.Width
