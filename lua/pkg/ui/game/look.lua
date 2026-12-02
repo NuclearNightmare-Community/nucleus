@@ -797,8 +797,9 @@ GL._menuFocusTick = menuFocusTick
 
 -- ---------------------------------------------------------------- story 41: the enemy cards' hover frame
 
--- ESlateBrushDrawType RoundedBox, ESlateBrushRoundingType FixedRadius.
-local ROUNDED_BOX, FIXED_RADIUS = 4, 1
+-- ESlateBrushDrawType RoundedBox, ESlateBrushRoundingType FixedRadius (0; HalfHeightRadius is 1: a pill, a circle on a square card,
+-- as the first VM shot showed with the two the wrong way round).
+local ROUNDED_BOX, FIXED_RADIUS = 4, 0
 local CARD_STATES = { "Hovered", "Pressed" }
 local function numOf(v) local n = tonumber(v) if n ~= nil and n == n then return n end return nil end
 local function readRGBA(c)
@@ -902,6 +903,34 @@ local function styleCards(r, host, th, look)
         end
     end
 end
+-- VM (story 41): the game puts a card button's whole style back at a hover change (Hovered turns to its own Border while the
+-- pointer is on the card, then to its stock brush again when it leaves), and once more shortly after the screen opens, which
+-- undid the frame. So each sync looks at every styled card (two reads) and writes the frame again where a brush is no longer
+-- ours: never a new record (the first-open values stay), one guarded write per card.
+local function keepCards(r, host, th)
+    local gs = th.gameScreen
+    if not (gs.accent and gs.frameW) then return end
+    local frame
+    for _, op in ipairs(r.saved) do
+        if op.kind == "cardhover" then
+            local w = find(r.refs[op.name])
+            if w then
+                local lost = false
+                for _, st in ipairs(CARD_STATES) do
+                    local okD, d = pcall(function() return numOf(w.WidgetStyle[st].DrawAs) end)
+                    if okD and d ~= nil and d ~= ROUNDED_BOX then lost = true end
+                end
+                if lost then
+                    frame = frame or cardFrame(gs)
+                    if try(host, "styling the card " .. op.name .. " again", function()
+                        for _, st in ipairs(CARD_STATES) do writeCardBrush(w, st, frame) end
+                    end) then S.cardsKept = (S.cardsKept or 0) + 1 end
+                end
+            end
+        end
+    end
+end
+
 -- Whether the screen gained or lost cards since the styling (the tree's signature), looked at again at most every
 -- GL.scanEvery calls (core's tick is 100 ms).
 local function cardsChanged(r, look)
@@ -1146,7 +1175,10 @@ function GL.sync(host, s, name, noFit)
     -- story 10: an entry the column gained since the styling (Mod Manager inserts MANAGE MODS a tick or two after the
     -- open) makes the record partial: this tick styles it
     if th.gameScreen.frame and r.theme == name and not r.partial and entriesChanged(r, look) then r.partial = true end
-    if th.gameScreen.frame and r.theme == name and not r.partial and cardsChanged(r, look) then r.partial = true end -- story 41
+    if th.gameScreen.frame and r.theme == name and not r.partial and look.cards then -- story 41
+        keepCards(r, host, th)
+        if cardsChanged(r, look) then r.partial = true end
+    end
     if th.gameScreen.frame and (r.theme ~= name or r.partial) then
         r.partial = false
         local ok, err = pcall(applyFrame, r, host, s, th)

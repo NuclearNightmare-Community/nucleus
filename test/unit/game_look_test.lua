@@ -1611,7 +1611,7 @@ do
     local function brush(draw, w)
         return { DrawAs = draw, TintColor = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 0 },
             OutlineSettings = { Color = { SpecifiedColor = { R = 0.2, G = 0.3, B = 0.4, A = 0.5 }, ColorUseRule = 0 }, Width = w,
-                RoundingType = 0, CornerRadii = { X = 4, Y = 4, Z = 4, W = 4 } } }
+                RoundingType = 1, CornerRadii = { X = 4, Y = 4, Z = 4, W = 4 } } }
     end
     -- a card: a user widget of class cls whose own tree holds Button_48 (stock: Normal off, Hovered and Pressed no drawing) and the icon
     local function card(name, cls)
@@ -1634,11 +1634,11 @@ do
     local function frameOk(b, gs)
         local o = b.OutlineSettings
         return b.DrawAs == 4 and b.TintColor.SpecifiedColor.A == 0 and near8(o.Color.SpecifiedColor.R, gs.accent.r) and near8(o.Color.SpecifiedColor.A, gs.accent.a)
-            and o.Width == gs.frameW and o.Width == 2 and o.RoundingType == 1 and o.CornerRadii.X == 0
+            and o.Width == gs.frameW and o.Width == 2 and o.RoundingType == 0 and o.CornerRadii.X == 0
     end
     local function same(b, o)
         return b.DrawAs == o.DrawAs and b.TintColor.SpecifiedColor.A == 1 and b.OutlineSettings.Width == o.OutlineSettings.Width
-            and b.OutlineSettings.Color.SpecifiedColor.R == 0.2 and b.OutlineSettings.RoundingType == 0 and b.OutlineSettings.CornerRadii.X == 4
+            and b.OutlineSettings.Color.SpecifiedColor.R == 0.2 and b.OutlineSettings.RoundingType == 1 and b.OutlineSettings.CornerRadii.X == 4
     end
     local look41 = C.lookOf(HOST)
     ok(look41.cards and look41.cards.button == "Button_48" and look41.cards.classes[1] == "EnemySlot_Button_C" and look41.cards.classes[2] == "BatSlot_Button1_C",
@@ -1717,6 +1717,22 @@ do
     warns = {}
     GL.sync(HOST, sw, "nucleus")
     ok(count("styling the card EnemySlot_Button_1 failed") == 1 and ww.TextBlock_8.Font.Size == NT.type.rowTitle.size, "story 41 failing write: one WARN, the rest of the screen styled", table.concat(warns, " | "))
+    GL._reset()
+    -- the game puts a card's style back at a hover change: the next sync writes the frame again, and the restore still gives the
+    -- first-open values (the record is never made twice)
+    GL._reset()
+    local sk, wk, ck = withCards("/Engine/Transient.CreateServer_C_41h", 2)
+    GL.sync(HOST, sk, "nucleus")
+    ck[1].btn.WidgetStyle.Hovered = brush(2, 0) -- the game's hover: its own Border
+    ck[2].btn.WidgetStyle.Pressed = brush(0, 0)
+    GL.sync(HOST, sk, "nucleus")
+    ok(frameOk(ck[1].btn.WidgetStyle.Hovered, NT.gameScreen) and frameOk(ck[2].btn.WidgetStyle.Pressed, NT.gameScreen) and frameOk(ck[2].btn.WidgetStyle.Hovered, NT.gameScreen),
+        "story 41: a brush the game put back is the frame again at the next sync")
+    local kOps = 0
+    for _, op in ipairs(GL._R[HOST].saved) do if op.kind == "cardhover" then kOps = kOps + 1 end end
+    ok(kOps == 2, "story 41: the frame written again records nothing new")
+    GL.restore(HOST, sk)
+    ok(same(ck[1].btn.WidgetStyle.Hovered, STOCK) and same(ck[2].btn.WidgetStyle.Pressed, STOCK), "story 41: and the restore gives the first-open values")
     GL._reset()
     -- a card that arrives after the first styling is styled at the next scan, and put back with the rest
     local sl, wl = withCards("/Engine/Transient.CreateServer_C_41g", 1)
