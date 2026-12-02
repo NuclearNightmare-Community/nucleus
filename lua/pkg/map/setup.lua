@@ -168,7 +168,7 @@ M.TASK_PREFIX = "Recover the classified material: "
 -- offsets from the Corrective PlayerStart; retried once a second for up to 30 s per world.
 M.TICK_MS = 1000
 M.CABIN_TRIES = 30
-M.LIGHTS_TRIES = 30 -- story 22: a client looks for each generator this many seconds
+M.LIGHTS_TRIES = 30 -- story 22: a client says once, after this many seconds, that it still looks for a generator
 M.CABIN = {
     wave = { "/Game/Sounds/helicopter-loop1", "helicopter-loop1" },
     attenuation = { "/Game/RealFootsteps/ATT_Footstep", "ATT_Footstep" },
@@ -1881,7 +1881,9 @@ end
 -- Map service story 22, client: the generator's Spotlights, Pointlights, RecLights and Actors don't replicate, so each
 -- client fills them from its own level's Generator markers (the same checks as the host; nothing from the host is read) into
 -- the replicated generator standing at the marker (distance 0), then sets the lights' visibility to its PoweredOn?. A
--- generator that hasn't arrived is looked for each second up to M.LIGHTS_TRIES s. Plain lines only: a client isn't judged.
+-- generator that hasn't arrived is looked for each second for as long as the world lasts (it replicates only to a client
+-- near it: the lobby cabin is 450 m up), with one plain line after M.LIGHTS_TRIES s; a generator that comes back as a new
+-- object (the client left its relevance and returned) is filled again. Plain lines only: a client isn't judged.
 local function lightsPlan()
     local plan, raw, listed = {}, {}, {}
     for _, gm in ipairs(markersOf("Generator", W.world)) do
@@ -1904,8 +1906,7 @@ local function lightsPlan()
 end
 local function lightsTick()
     if W.glPlan == nil then W.glPlan = lightsPlan() W.glTries = 0 end
-    local todo = {}
-    for _, p in ipairs(W.glPlan) do if not p.done then todo[#todo + 1] = p end end
+    local todo = W.glPlan
     if #todo == 0 then return end
     W.glTries = W.glTries + 1
     local gens = {}
@@ -1919,8 +1920,9 @@ local function lightsTick()
             local at = try(function() return xyz(g:K2_GetActorLocation()) end)
             if at and dist(at, p.at) <= M.EPS then gen = g break end
         end
-        if gen then
-            p.done = true
+        local genPath = gen and try(function() return pathOf(gen) end)
+        if gen and genPath ~= p.genPath then
+            p.genPath = genPath
             local sorted, gone = {}, 0
             for _, path in ipairs(p.lights) do
                 local o = StaticFindObject(path)
@@ -1948,9 +1950,9 @@ local function lightsTick()
             end
             log.info("OK LIGHTS marker=%s Spotlights=%d Pointlights=%d RecLights=%d Actors=%d light components set visible=%s%s (client)", p.name,
                 c.Spotlights, c.Pointlights, c.RecLights, c.Actors, tostring(powered), gone > 0 and (", " .. gone .. " lights gone") or "")
-        elseif W.glTries >= M.LIGHTS_TRIES then
-            p.done = true
-            log.info("LIGHTS marker=%s: no generator at its position after %d s; its lights stay as the level has them (not judged on a client)", p.name, W.glTries)
+        elseif not gen and not p.genPath and not p.said and W.glTries >= M.LIGHTS_TRIES then
+            p.said = true
+            log.info("LIGHTS marker=%s: no generator at its position after %d s (still looking); its lights stay as the level has them (not judged on a client)", p.name, W.glTries)
         end
     end
 end

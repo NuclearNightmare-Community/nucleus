@@ -2981,10 +2981,15 @@ do
     tick(MS.LIGHTS_TRIES - 1)
     ok(count("LIGHTS") == 0, "generator client: retried each second", table.concat(lines("LIGHTS"), " | "))
     tick()
-    ok(count("^LIGHTS marker=DM_Generator: no generator at its position after 30 s; .* %(not judged on a client%)$") == 1 and count("^FAIL") == 0 and visibles(P3.spot) == 1,
+    ok(count("^LIGHTS marker=DM_Generator: no generator at its position after 30 s %(still looking%); .* %(not judged on a client%)$") == 1 and count("^FAIL") == 0 and visibles(P3.spot) == 1,
         "generator client: one plain line, no FAIL, lights left alone", table.concat(lines("LIGHTS"), " | "))
     tick(3)
     ok(count("LIGHTS") == 1, "generator client: said once")
+    -- the generator replicates late (the client was in the cabin): it is still found and filled, the lights go dark
+    clientGen(w3, { 1000, -1000, 0 }, false)
+    tick()
+    ok(count("^OK LIGHTS marker=DM_Generator ") == 1 and visibles(P3.spot) == 0, "generator client: a generator arriving after the plain line is filled",
+        table.concat(lines("LIGHTS"), " | "))
     -- the same checks as the host: a light on two generators is skipped, plainly
     local w4, s4, P4 = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientTwo.L_GenClientTwo", { extra = function(lw, P)
         local g2m = marker(lw, "Generator", "DM_Generator_2", { 2000, -1000, 0 }, 0, { LocationName = str("Second Generator") })
