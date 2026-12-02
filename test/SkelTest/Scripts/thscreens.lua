@@ -503,6 +503,291 @@ return function(X)
                 return msAfter(1), 3
             end)
         end
+        -- ------------------------------------------------------------ UI design system story 37: the general restyler reaches
+        -- every game window. The Start Game page (CreateServer_C's first page, Overlay_2) in nucleus beside CONFIGURE, live to
+        -- nightmare and Auto and back, real mouse and keyboard on its choices, name box and buttons; OPTIONS on every tab; the
+        -- match end screen created in the menu. P37* lines are the checks, the shots cs-page-*, op-tab*-*, end-* the pictures.
+        local function str37(x) return x ~= nil and try(function() return x:ToString() end) or nil end
+        local function hidden37(w)
+            local vis = try(function() return tonumber(w:GetVisibility()) end)
+            return vis == 1 or vis == 2
+        end
+        -- the worn materials still on the visible widgets under root (Border and Image brushes, Button Normal brushes; nested
+        -- user widgets entered, a MultipleSelectBox_C only when withPickers): count, total, the first names, and a histogram
+        -- of the classes seen (controls: CheckBox, Slider, MultipleSelectBox_C)
+        local function worn37(root, withPickers)
+            local n, tot, names, hist, seen = 0, 0, {}, {}, 0
+            local st = v(root) and { root } or {}
+            while #st > 0 and seen < 6000 do
+                local w = table.remove(st)
+                seen = seen + 1
+                local cls = try(function() return w:GetClass():GetFName():ToString() end) or "?"
+                hist[cls] = (hist[cls] or 0) + 1
+                local res
+                if cls == "Border" then res = try(function() return w.Background.ResourceObject end)
+                elseif cls == "Image" then res = try(function() return w.Brush.ResourceObject end)
+                elseif cls == "Button" then res = try(function() return w.WidgetStyle.Normal.ResourceObject end) end
+                if cls == "Border" or cls == "Image" or cls == "Button" then
+                    tot = tot + 1
+                    local nm = v(res) and try(function() return res:GetFName():ToString() end) or ""
+                    if nm:find("M_NN_Worn", 1, true) then
+                        n = n + 1
+                        if #names < 12 then names[#names + 1] = cls .. ":" .. fname(w) end
+                    end
+                end
+                if withPickers or cls ~= "MultipleSelectBox_C" then
+                    local kids = try(function() return w:GetChildrenCount() end) or 0
+                    for i = kids - 1, 0, -1 do
+                        local ch = try(function() return w:GetChildAt(i) end)
+                        if v(ch) and not hidden37(ch) then st[#st + 1] = ch end
+                    end
+                    if kids == 0 then
+                        local r = rootOf(w)
+                        if r and not hidden37(r) then st[#st + 1] = r end
+                    end
+                end
+            end
+            return n, tot, names, hist
+        end
+        local function clickWidget37(label, getter)
+            step("p37: click " .. label, function()
+                local w = getter()
+                local x, y, r = centerOf(w)
+                if not x then say("P37CLICK %s: no rectangle", label) return nil end
+                say("P37CLICK %s at (%d,%d) in %s", label, x, y, rs(r))
+                return request(string.format("click %d %d", x, y)), 40, "click " .. label
+            end)
+        end
+        local function csRoot37() local s = liveOf("CreateServer_C") return s and rootOf(s) end
+        local function csFind37(name) local r = csRoot37() return r and find(r, name) end
+        local P37 = {}
+        -- the first page as it is drawn now: nucleus (every worn piece off, its panel and strips flat, its titles in rowTitle)
+        -- or the game's (the worn pieces back, Medium 20 titles)
+        local function pageCheck37(what, nucleus)
+            local r = csRoot37()
+            local ov = r and find(r, "Overlay_2")
+            local n, tot, names = worn37(ov, false)
+            local bg = r and find(r, "Image_177")
+            local res = bg and try(function() return bg.Brush.ResourceObject end)
+            local st = r and find(r, "Image_158")
+            local sres = st and try(function() return st.Brush.ResourceObject end)
+            local l = textLook(r and find(r, "TextBlock_3"))
+            local role = TH().themes.nucleus.type.rowTitle
+            say("P37PAGE %s: worn %s of %s (%s); panel %s, first strip %s, title %s", what, tostring(n), tostring(tot), table.concat(names, ","),
+                v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
+            if nucleus then
+                check(ov ~= nil and n == 0 and bg ~= nil and not v(res) and not v(sres) and isRole(l, role, true),
+                    "P37PAGE %s: the first page in the Nucleus look (no worn piece left: %s of %s; panel %s, strip %s; title %s)", what, tostring(n), tostring(tot),
+                    v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
+            else
+                check(ov ~= nil and n and n > 0 and v(res) and v(sres) and l ~= nil and l.size == 20,
+                    "P37PAGE %s: the first page in the game's look (worn %s of %s; panel %s, strip %s; title %s)", what, tostring(n), tostring(tot),
+                    v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
+            end
+        end
+        local function labelRule37(name) local t = csFind37(name) return t and try(function() return tonumber(t.ColorAndOpacity.ColorUseRule) end) end
+        -- the title menu's own page (WidgetSwitcher_0 page 0: START GAME, OPTIONS), as after a click on its BACK from CUSTOMIZE
+        local function mainPage37(tag)
+            step("p37 " .. tag .. ": main page", function()
+                local mm = liveOf("MainMenu_C")
+                local sw = mm and try(function() return mm.WidgetSwitcher_0 end)
+                local was = v(sw) and try(function() return sw:GetActiveWidgetIndex() end)
+                if v(sw) then pcall(function() sw:SetActiveWidgetIndex(0) end) end
+                say("P37MAIN %s: the menu's sub-page switcher was on %s, now 0", tag, tostring(was))
+                return msAfter(1.5), 4
+            end)
+        end
+        local function startPageFlow(tag)
+            mainPage37(tag)
+            step("p37 " .. tag .. ": theme nucleus", function() setTheme("nucleus") return msAfter(1.5), 4 end)
+            step("p37 " .. tag .. ": START GAME", function() return clickButton(tag, "Start Game page", "UI_Button_Master") end)
+            step("p37 " .. tag .. ": opened", function() return function() return liveOf("CreateServer_C") ~= nil end, 20, "CreateServer_C open" end)
+            step("p37 " .. tag .. ": settle", function() return msAfter(3), 6 end)
+            step("p37 " .. tag .. ": nucleus check", function() pageCheck37(tag .. " nucleus", true) P37.rule0 = labelRule37("TextBlock_1") end)
+            shot("cs-page-nucleus")
+            -- beside CONFIGURE (the panel of the rows below the fold), then CONFIRM WORLD SETTINGS back to the first page
+            clickWidget37("CONFIGURE", function() return csFind37("Button_216") end)
+            step("p37 " .. tag .. ": configure settle", function() return msAfter(1.5), 4 end)
+            shot("cs-configure-nucleus")
+            clickWidget37("CONFIRM WORLD SETTINGS", function() return csFind37("Create_3") end)
+            step("p37 " .. tag .. ": configure closed", function() return msAfter(1.5), 4 end)
+            step("p37 " .. tag .. ": back on the page", function() pageCheck37(tag .. " nucleus after CONFIGURE", true) end)
+            step("p37 " .. tag .. ": live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": live nightmare check", function() pageCheck37(tag .. " live nightmare", false) end)
+            shot("cs-page-nightmare")
+            step("p37 " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": live nucleus check", function() pageCheck37(tag .. " live nucleus", true) end)
+            step("p37 " .. tag .. ": live auto", function() setTheme("auto") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": live auto check", function() pageCheck37(tag .. " live auto", false) end)
+            shot("cs-page-auto")
+            step("p37 " .. tag .. ": nucleus again", function() setTheme("nucleus") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": nucleus again check", function() pageCheck37(tag .. " nucleus again", true) end)
+            -- real mouse on a choice: the session type's arrows (the next arrow is the box's "Button", the previous Button_60)
+            local function box() return csFind37("MultipleSelectBox_4") end
+            local function arrow(name) local b = box() local r = b and rootOf(b) return r and find(r, name) end
+            local function shown() return str37(try(function() return box().SelectedOption end)) end
+            clickWidget37("the session type's next arrow", function() P37.sel0 = shown() return arrow("Button") end)
+            step("p37 " .. tag .. ": next arrow settle", function() return msAfter(0.8), 3 end)
+            step("p37 " .. tag .. ": next arrow check", function()
+                local sel = shown()
+                local col = try(function() local c = arrow("Button").BackgroundColor return { r = c.R, g = c.G, b = c.B, a = c.A } end)
+                local hot = TH().themes.nucleus.gameScreen.arrowHot
+                check(P37.sel0 ~= nil and sel ~= nil and sel ~= P37.sel0, "P37CHOICE a real click on the next arrow changed the session type (%s to %s)", tostring(P37.sel0), tostring(sel))
+                check(sameCol(col, hot), "P37ARROW the arrow under the pointer is in the accent (%s; token %s)", colStr(col and { r = col.r, g = col.g, b = col.b, a = col.a }), colStr(hot))
+            end)
+            clickWidget37("the session type's previous arrow", function() return arrow("Button_60") end)
+            step("p37 " .. tag .. ": previous arrow check", function()
+                check(shown() == P37.sel0, "P37CHOICE a real click on the previous arrow put the session type back (%s, was %s)", tostring(shown()), tostring(P37.sel0))
+                return msAfter(0.3), 2
+            end)
+            -- real mouse and keyboard in the session name box: a click, three letters typed, the same three erased
+            clickWidget37("the session name box", function() return csFind37("EditableText_0") end)
+            step("p37 " .. tag .. ": name focus", function() return msAfter(0.6), 3 end)
+            step("p37 " .. tag .. ": type", function() P37.name0 = str37(try(function() return csFind37("EditableText_0"):GetText() end)) or "" return request("type abc"), 30, "type abc" end)
+            step("p37 " .. tag .. ": typed", function()
+                local t = str37(try(function() return csFind37("EditableText_0"):GetText() end))
+                check(t == P37.name0 .. "abc", "P37NAME typing in the session name box: '%s' (was '%s')", tostring(t), tostring(P37.name0))
+                return msAfter(0.5), 3
+            end)
+            shot("cs-page-name")
+            for i = 1, 3 do step("p37 " .. tag .. ": erase " .. i, function() return request("key BACK"), 30, "key BACK" end) end
+            step("p37 " .. tag .. ": erased", function()
+                local t = str37(try(function() return csFind37("EditableText_0"):GetText() end))
+                check(t == P37.name0, "P37NAME the three letters erased with the keyboard ('%s', was '%s')", tostring(t), tostring(P37.name0))
+            end)
+            -- the pointer on CONFIRM and BACK: the game's hover handlers recolour their labels; core draws the focused state
+            -- and keeps the label's foreground rule (the rule at rest is the same)
+            for _, p in ipairs({ { "CONFIRM", "Create", "TextBlock" }, { "BACK", "Back", "TextBlock_1" } }) do
+                step("p37 " .. tag .. ": hover " .. p[1], function()
+                    local x, y = centerOf(csFind37(p[2]))
+                    if not check(x ~= nil, "P37HOVER %s has a point", p[1]) then return end
+                    return request(string.format("move %d %d", x, y)), 30, "move onto " .. p[1]
+                end)
+                step("p37 " .. tag .. ": hover " .. p[1] .. " settle", function() return msAfter(0.8), 3 end)
+                step("p37 " .. tag .. ": hover " .. p[1] .. " check", function()
+                    local rule, rest = labelRule37(p[3]), P37.rule0
+                    local b = csFind37(p[2])
+                    check(try(function() return b:IsHovered() end) == true and rule ~= nil, "P37HOVER the pointer is on %s (label rule %s; at rest on BACK it was %s)", p[1], tostring(rule), tostring(rest))
+                end)
+                shot("cs-page-hover-" .. p[1]:lower())
+            end
+            step("p37 " .. tag .. ": hover off", function() return request(string.format("move %d %d", 40, 40)), 30, "move away" end)
+            step("p37 " .. tag .. ": hover off settle", function() return msAfter(0.8), 3 end)
+            step("p37 " .. tag .. ": hover off check", function()
+                check(labelRule37("TextBlock_1") == P37.rule0, "P37HOVER BACK's label rule is the one at rest again (%s, was %s)", tostring(labelRule37("TextBlock_1")), tostring(P37.rule0))
+            end)
+            -- BACK with a real click closes the screen as stock does
+            clickWidget37("BACK", function() return csFind37("Back") end)
+            step("p37 " .. tag .. ": closed", function() return function() return liveOf("CreateServer_C") == nil end, 10, "CreateServer_C closed" end)
+            step("p37 " .. tag .. ": closed check", function()
+                check(liveOf("CreateServer_C") == nil, "P37BACK a real click on BACK closed the Start Game page")
+                return msAfter(1), 3
+            end)
+        end
+        -- OPTIONS: the title menu's OPTIONS (UI_Button_Master_2, a real click) opens SettingsMenu_draggable_C; each of its six
+        -- tab buttons (UI_Button_Master .. _5 in its SettingsMenu) clicked for real; per tab the worn pieces left, the
+        -- controls seen and a shot. P37OPT lines are the report; the nucleus check is on the worn pieces.
+        local function settingsRoot37() local s = liveOf("SettingsMenu_draggable_C") return s and s, s and rootOf(s) end
+        local function optionsFlow(tag, nTabs)
+            mainPage37(tag .. " options")
+            step("p37 " .. tag .. ": options theme", function() setTheme("nucleus") return msAfter(1.5), 4 end)
+            step("p37 " .. tag .. ": OPTIONS", function() return clickButton(tag, "OPTIONS", "UI_Button_Master_2") end)
+            step("p37 " .. tag .. ": options opened", function() return function() return liveOf("SettingsMenu_draggable_C") ~= nil end, 20, "SettingsMenu_draggable_C open" end)
+            step("p37 " .. tag .. ": options settle", function() return msAfter(3), 6 end)
+            -- the six UI_Button_Master_C of SettingsMenu are five tabs in a row and BACK: the tabs are the buttons on the top row,
+            -- left to right (by their screen rectangles; the names say nothing about the order)
+            local function innerRoot()
+                local s = liveOf("SettingsMenu_draggable_C")
+                local inner = s and try(function() return s.SettingsMenu end)
+                return v(inner) and rootOf(inner) or nil
+            end
+            local function tabButton(i)
+                local r = innerRoot()
+                local nm = P37.tabs and P37.tabs[i + 1]
+                return r and nm and find(r, nm)
+            end
+            step("p37 " .. tag .. ": tabs", function()
+                local r, list, top = innerRoot(), {}, nil
+                for _, n in ipairs({ "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master_4", "UI_Button_Master_5" }) do
+                    local rc = r and find(r, n) and X.absR(find(r, n))
+                    if rc and rc.r > rc.l then list[#list + 1] = { n = n, l = rc.l, t = rc.t } top = math.min(top or rc.t, rc.t) end
+                end
+                local tabs = {}
+                for _, e in ipairs(list) do if e.t <= (top or 0) + 6 then tabs[#tabs + 1] = e end end
+                table.sort(tabs, function(a, b) return a.l < b.l end)
+                P37.tabs = {}
+                for _, e in ipairs(tabs) do P37.tabs[#P37.tabs + 1] = e.n end
+                say("P37OPT the tab buttons left to right: %s (of %d with a rectangle)", table.concat(P37.tabs, " "), #list)
+                check(#P37.tabs == 5, "P37OPT OPTIONS has five tab buttons on its top row (%d)", #P37.tabs)
+            end)
+            local function report(label, wantNucleus)
+                local s = liveOf("SettingsMenu_draggable_C")
+                local n, tot, names, hist = worn37(s and rootOf(s), true)
+                local parts = {}
+                for _, k in ipairs({ "CheckBox", "Slider", "MultipleSelectBox_C", "ScrollBox", "UI_Button_Master_C", "TextBlock" }) do parts[#parts + 1] = k .. "=" .. tostring(hist[k] or 0) end
+                say("P37OPT %s: worn %s of %s (%s); %s", label, tostring(n), tostring(tot), table.concat(names, ","), table.concat(parts, " "))
+                -- the two microphone test buttons (NNMicrophoneTestWidget, a native widget that builds them in code: no archetype to
+                -- restore from, so the general restyler leaves them; the survey names it) are the only worn pieces allowed
+                local others = n
+                for _, nm in ipairs(names) do if nm:find("MicrophoneTest", 1, true) then others = others - 1 end end
+                if wantNucleus ~= nil then
+                    check(s ~= nil and (wantNucleus and others == 0 or (not wantNucleus) and n > 0), "P37OPT %s: %s worn piece(s) on the visible tab (%s of %s; %s besides the microphone test buttons)", label,
+                        wantNucleus and "no" or "the game's", tostring(n), tostring(tot), tostring(others))
+                end
+            end
+            for i = 0, (nTabs or 5) - 1 do
+                if i > 0 then clickWidget37("OPTIONS tab " .. i, function() return tabButton(i) end) end
+                step("p37 " .. tag .. ": tab " .. i .. " settle", function() return msAfter(2), 5 end)
+                step("p37 " .. tag .. ": tab " .. i .. " report", function() report(tag .. " tab " .. i .. " nucleus", true) end)
+                shot("op-tab" .. i .. "-nucleus")
+            end
+            step("p37 " .. tag .. ": options live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": options live nightmare check", function() report(tag .. " live nightmare", false) end)
+            shot("op-tab-nightmare")
+            step("p37 " .. tag .. ": options live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": options live nucleus check", function() report(tag .. " live nucleus", nil) end)
+            step("p37 " .. tag .. ": options closed", function()
+                local s = liveOf("SettingsMenu_draggable_C")
+                if s then pcall(function() s:ExitSelf() end) end
+                return msAfter(1), 3
+            end)
+        end
+        -- the match end screen (EndGameUI_C) made in the menu, nucleus and then the game's look: only the worn pieces and a shot
+        local function endFlow(tag)
+            step("p37 " .. tag .. ": end screen", function()
+                local ok, err = pcall(function()
+                    local helpers = StaticFindObject("/Script/AssetRegistry.Default__AssetRegistryHelpers")
+                    local cls = helpers:GetAsset({ PackageName = FName("/Game/Graphics/EndGame/EndGameUI"), AssetName = FName("EndGameUI_C") })
+                    assert(v(cls), "the class could not be loaded")
+                    local lib = StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary")
+                    local w = lib:Create(liveOf("MainMenu_C"), cls, nil)
+                    assert(v(w), "Create returned nothing")
+                    w:AddToViewport(60)
+                end)
+                say("P37END the end screen %s", ok and "added to the viewport" or ("not made: " .. tostring(err):match("^[^\n]*")))
+                S.endOk = ok
+                return msAfter(3), 6
+            end)
+            step("p37 " .. tag .. ": end report", function()
+                local w = liveOf("EndGameUI_C")
+                local n, tot, names = worn37(w and rootOf(w), true)
+                say("P37END nucleus: worn %s of %s (%s)", tostring(n), tostring(tot), table.concat(names, ","))
+                check(S.endOk ~= true or (w ~= nil and n == 0), "P37END the end screen in the Nucleus look (%s worn of %s)", tostring(n), tostring(tot))
+            end)
+            shot("end-nucleus")
+            step("p37 " .. tag .. ": end nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": end nightmare check", function()
+                local w = liveOf("EndGameUI_C")
+                local n, tot = worn37(w and rootOf(w), true)
+                check(S.endOk ~= true or (w ~= nil and n > 0), "P37END live nightmare: the game's worn pieces back (%s of %s)", tostring(n), tostring(tot))
+            end)
+            step("p37 " .. tag .. ": end removed", function()
+                local w = liveOf("EndGameUI_C")
+                if w then pcall(function() w:RemoveFromParent() end) end
+                setTheme("nucleus")
+                return msAfter(1), 3
+            end)
+        end
         X.waitWorld("menu1", "NewMainMenu", 120)
         reachMenu("menu1")
         step("menu1: theme nucleus", function()
@@ -531,6 +816,9 @@ return function(X)
             S.jPlain = T.create{ id = "thjplain", text = CORE .. " plain", place = { host = "journal", corner = "top-left" } }
         end)
         emotesFlow("menu1")
+        startPageFlow("menu1") -- story 37
+        optionsFlow("menu1", 5)
+        endFlow("menu1")
         -- 1. the title menu, at its next open (a return to the title builds a new MainMenu_C)
         X.travel("menu2", X.MENU_MAP, "")
         X.waitWorld("menu2", "NewMainMenu", 150)

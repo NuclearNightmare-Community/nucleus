@@ -195,7 +195,10 @@ local function screenNames(look)
         for _, n in ipairs(look.panels or {}) do out[n] = true end
         for _, n in ipairs(look.rules or {}) do out[n] = true end
     end
-    for _, row in ipairs(look.rows or {}) do
+    if look.page then -- story 37: the first page's panel background and its rows' container
+        for _, k in ipairs({ "panel", "background", "body" }) do if look.page[k] then out[look.page[k]] = true end end
+    end
+    for _, row in ipairs(C.lookRows(look)) do
         out[row.row] = true
         if row.label then out[row.label] = true end
         if row.strip then out[row.strip] = true end
@@ -471,12 +474,16 @@ local function styleControls(r, host, th, look)
             if arch then
                 GL._record(r, { key = name .. "#style", kind = "bstyle", name = name, archetype = path })
                 local variant = b.variant or "standard"
-                if flatOn(host, "styling " .. name, bcdo, btn, TH.flatArgs(th.buttonStyle[variant], false)) then
-                    r.controls[#r.controls + 1] = { kind = "button", name = name, variant = variant, focused = false }
+                -- story 37: frame = true draws the button as a text box's frame (no fill) for a button that sits over its own
+                -- label (CONFIGURE: the label is below the button in its Overlay, a filled face would hide it); the label then
+                -- keeps the button role's own colour
+                local args = b.frame and TH.frameArgs(th.textboxStyle, false) or TH.flatArgs(th.buttonStyle[variant], false)
+                if flatOn(host, "styling " .. name, bcdo, btn, args) then
+                    r.controls[#r.controls + 1] = { kind = "button", name = name, variant = variant, focused = false, label = b.relabel and labelName or nil, frame = b.frame }
                 end
                 local lb = labelName and widget(r, labelName) or nil
                 if lb then
-                    if styleText(r, host, labelName, lb, th.type.button) then -- recorded: its restore undoes the rule too
+                    if styleText(r, host, labelName, lb, th.type.button) and not b.frame then -- recorded: its restore undoes the rule too
                         try(host, "the label " .. labelName, function() C.count(); bcdo:LabelUsesForeground(lb) end)
                     end
                 end
@@ -522,8 +529,12 @@ local function controlsTick(r, host, th)
             local f = b ~= nil and (hasFocus(b) or isHovered(b))
             if b and f ~= c.focused then
                 bcdo = bcdo or cdoOf("button")
-                if bcdo and flatOn(host, "the focus of " .. c.name, bcdo, b, TH.flatArgs(th.buttonStyle[c.variant], f)) then
+                local args = c.frame and TH.frameArgs(th.textboxStyle, f) or TH.flatArgs(th.buttonStyle[c.variant], f)
+                if bcdo and flatOn(host, "the focus of " .. c.name, bcdo, b, args) then
                     c.focused = f
+                    -- story 37: BACK and CONFIRM's own hover handlers recolour their label at each change; the foreground rule again
+                    local lb = c.label and widget(r, c.label)
+                    if lb then try(host, "the label " .. c.label, function() C.count(); bcdo:LabelUsesForeground(lb) end) end
                     if f then S.focusFrames = S.focusFrames + 1 end
                 end
             end
@@ -791,6 +802,9 @@ local function applyFrame(r, host, s, th)
     local gs, ty = th.gameScreen, th.type
     local bg = widget(r, look.background)
     if bg then flatImage(r, host, look.background, bg, "panel", gs.panel) end
+    -- story 37: the first page's worn panel flat in the same colour
+    local pbg = look.page and widget(r, look.page.background)
+    if pbg then flatImage(r, host, look.page.background, pbg, "panel", gs.panel) end
     for _, t in ipairs(look.texts or {}) do
         local tb = named(r, host, look, t[1])
         if tb and ty[t[2]] then styleText(r, host, keyOf(look, t[1]), tb, ty[t[2]]) end
@@ -826,12 +840,12 @@ local function applyFrame(r, host, s, th)
     end
     -- the rest is Create World's rows and pickers, then (story 8) its buttons and boxes
     local pk = look.picker or {}
-    for _, row in ipairs(look.rows or {}) do
+    for _, row in ipairs(C.lookRows(look)) do -- story 37: the first page's rows too
         local lb = widget(r, row.label)
         if lb then styleText(r, host, row.label, lb, ty.rowTitle) end
         local st = widget(r, row.strip)
         if st then flatImage(r, host, row.strip, st, "strip", gs.strip) end
-        local ctl = widget(r, row.control)
+        local ctl = row.control and widget(r, row.control)
         if ctl and classNameOf(ctl) == pk.class then
             local v = part(r, host, row.control, pk.value)
             if v then styleText(r, host, row.control .. "/" .. pk.value, v, ty.value) end
@@ -1113,7 +1127,7 @@ function GL.focusTick(host, s, rowLook)
     local was = r.band
     if focusedName ~= was then
         local byRow = {}
-        for _, row in ipairs(look.rows or {}) do byRow[row.row] = row end
+        for _, row in ipairs(look.rows or {}) do byRow[row.row] = row end -- (the body's rows only: the first page has no row band)
         if was then
             local old = byRow[was] and widget(r, byRow[was].strip)
             if old then pcall(function() C.count(); old:SetColorAndOpacity(lin(gs.strip)) end) end
@@ -1133,19 +1147,23 @@ function GL.focusTick(host, s, rowLook)
     local byRowName = r.byRowName
     if not byRowName then
         byRowName = {}
-        for _, row in ipairs(look.rows or {}) do byRowName[row.row] = row end
+        for _, row in ipairs(C.lookRows(look)) do byRowName[row.row] = row end
         r.byRowName = byRowName
     end
-    for i = 0, childCountOf(body) - 1 do
-        local c = childAt(body, i)
-        local row = c and byRowName[nameOf(c) or ""]
-        local ctl = row and row.control
-        if ctl and r.refs[ctl .. "/" .. ((pk.arrows or {})[1] or "")] ~= nil then
-            for _, an in ipairs(pk.arrows or {}) do
-                local b = find(r.refs[ctl .. "/" .. an])
-                if b then
-                    local okH, h = pcall(function() return b:IsHovered() or b:HasKeyboardFocus() end)
-                    if okH and h then hot[ctl .. "/" .. an] = b end
+    -- (story 37: the first page's rows sit in look.page.body)
+    local pageBody = look.page and widget(r, look.page.body) or nil
+    for _, box in ipairs({ body, pageBody or false }) do
+        for i = 0, (box and childCountOf(box) or 0) - 1 do
+            local c = childAt(box, i)
+            local row = c and byRowName[nameOf(c) or ""]
+            local ctl = row and row.control
+            if ctl and r.refs[ctl .. "/" .. ((pk.arrows or {})[1] or "")] ~= nil then
+                for _, an in ipairs(pk.arrows or {}) do
+                    local b = find(r.refs[ctl .. "/" .. an])
+                    if b then
+                        local okH, h = pcall(function() return b:IsHovered() or b:HasKeyboardFocus() end)
+                        if okH and h then hot[ctl .. "/" .. an] = b end
+                    end
                 end
             end
         end
@@ -1274,7 +1292,7 @@ function GL.auditTexts(host, s, drawn)
         end
     end
     local pk = look.picker or {}
-    for _, row in ipairs(look.rows or {}) do
+    for _, row in ipairs(C.lookRows(look)) do
         local lb = widget(r, row.label)
         if lb and drawn(lb) then
             out[#out + 1] = { w = lb, id = row.label, role = "rowTitle", row = row.row }
