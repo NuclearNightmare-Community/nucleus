@@ -866,7 +866,7 @@ end
 -- from it; nightmare and no frame change nothing; a missing archetype or name one WARN each, the rest styled; the focus
 -- tick's focused state and hint swap.
 do
-    ok(look.buttons and #look.buttons >= 4 and look.buttons[4][1] == "Create_3" and look.buttons[4].variant == "primary"
+    ok(look.buttons and #look.buttons == 7 and look.buttons[4][1] == "Create_3" and look.buttons[4].variant == "primary"
         and look.boxes and look.boxes[1].frame == "Button" and look.boxes[1].text == "EditableText", "story 8 host table: four buttons (CONFIRM primary) and the preset box (story 37 adds the first page's after them)")
     local hasName = false
     for _, t in ipairs(look.texts) do if t[1] == "TextBlock_34" and t[2] == "value" then hasName = true end end
@@ -1138,7 +1138,7 @@ do
     w37.Button_216.IsHovered = function() return false end
     GL.focusTick(HOST, s37)
     ok(w37.TextBlock_219.fg == nil and w37.TextBlock_1.fg and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK's label in the button role, the style's foreground")
-    ok(w37.TextBlock.fg and w37.TextBlock_1.fg and w37.TextBlock.fg and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK and CONFIRM labels in the button role, the style's foreground")
+    ok(w37.TextBlock.fg and w37.TextBlock_1.fg and w37.TextBlock.Font.Size == NT8.type.button.size and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK and CONFIRM labels in the button role, the style's foreground")
     ok(w37.Button_136.flat ~= nil and w37.EditableText_0.boxText ~= nil and near8(w37.EditableText_0.boxText[1], TS.hintInk.r), "story 37 nucleus: the session name box (frame and text)")
     ok(count("game look") == 0, "story 37 nucleus: no game look WARN", table.concat(warns, " | "))
     -- the pointer on BACK: the game's hover handler recoloured its label; the tick draws the focused state and puts the foreground rule back
