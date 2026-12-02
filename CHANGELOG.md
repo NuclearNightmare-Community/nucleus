@@ -4,6 +4,10 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- UI design system story 37: Create World's first page (the START GAME page, `Overlay_2` of `CreateServer_C`) takes the Theme setting. Cause: the general restyler skips every class with a host table, and Create World's table styled only the CONFIGURE panel (`Overlay_0`). The table (`CREATESERVER_LOOK`) gains `page` and `pageRows` (the panel, the session type, gamemode, map and preset rows with their pickers, the arrows' hover accent), the session name box, and CONFIGURE (drawn as a text box frame: its label lies under the button), BACK and CONFIRM (`relabel`: the game's hover handlers recolour their labels, so the focus tick puts the foreground rule back). All of it is recorded, put back live on a theme change and at unload; `C.lookRows` returns the rows of both. Left as the game draws them, named in `docs/game-ui-survey.md` 4b: the Audio tab's Record and Play buttons (a native widget builds them in code: no archetype to restore from). OPTIONS (five tabs) and the match end screen were found already themed by the general restyler in the VM; the `themes` scenario now checks both, and the Start Game page in nucleus, nightmare and Auto, live, with real mouse and keyboard (`P37*` lines, shots `cs-page-*`, `op-tab*-nucleus`, `end-nucleus`). Tests: `game_look_test` (the page's table, styling, hover, restore, nightmare, a missing name, a freed widget).
+
 ## [0.59.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 22 (the map workspace's request of 2026-11-30, generator-powered lights and doors).

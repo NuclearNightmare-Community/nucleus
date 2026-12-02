@@ -170,14 +170,30 @@ C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
 --   boxes       { frame, text }: a text box: its frame Button (drawn as the text box's frame; no hover look) and its
 --               EditableText (the text box's text, caret and selection colours; hintInk while empty)
 -- texts also holds the preset name (TextBlock_34, on page 1) in the value role.
+-- UI design system story 37: the screen's first page (Overlay_2, the START GAME page: session type, game mode, map, preset,
+-- the CONFIGURE button, the session name box, BACK and CONFIRM) the same way:
+--   page      { panel, background, body }: the page's Overlay, its worn panel Image (flat in gameScreen.panel) and the
+--             VerticalBox holding its rows (the arrows' accent tick looks at its children, as at the CONFIGURE body's)
+--   pageRows  rows as in rows (control nil for the CONFIGURE row, which holds a button, styled below)
+-- and, in buttons and boxes, CONFIGURE (Button_216), BACK and CONFIRM (Back, Create) and the session name (Button_136 /
+-- EditableText_0). BACK and CONFIRM have hover handlers that recolour their label, so the focus tick puts the label's
+-- foreground rule back on each change of their hover state (relabel). CONFIGURE's label lies under its button in the row's
+-- Overlay (VM, story 37: a filled face hid it), so that button is drawn as a text box's frame (frame = true).
 local function csRow(row, label, strip, control) return { row = row, label = label, strip = strip, control = control } end
 C.CREATESERVER_LOOK = {
     panel = "Overlay_0", background = "Image_264", scroll = "ScrollBox_54", body = "VerticalBox_202", footer = "VerticalBox_1",
     save = "Create_1", titleMove = true,
     texts = { { "NN_ScreenEyebrow", "eyebrow" }, { "TextBlock_74", "windowTitle" }, { "TextBlock_34", "value" } },
     buttons = { { "Create_1", "TextBlock_32" }, { "Create_2", "TextBlock_35" }, { "Create_4", "TextBlock_36" },
-        { "Create_3", "TextBlock_12", variant = "primary" }, byClass = true },
-    boxes = { { frame = "Button", text = "EditableText" } },
+        { "Create_3", "TextBlock_12", variant = "primary" }, { "Button_216", "TextBlock_219", frame = true }, { "Back", "TextBlock_1", relabel = true },
+        { "Create", "TextBlock", variant = "primary", relabel = true }, byClass = true },
+    boxes = { { frame = "Button", text = "EditableText" }, { frame = "Button_136", text = "EditableText_0" } },
+    page = { panel = "Overlay_2", background = "Image_177", body = "VerticalBox_0" },
+    pageRows = {
+        csRow("Overlay_3", "TextBlock_3", "Image_158", "MultipleSelectBox_4"), csRow("Overlay_4", "TextBlock_72", "Image_1", "MultipleSelectBox_13"),
+        csRow("Overlay_5", "TextBlock_37", "Image_2", "MultipleSelectBox_12"), csRow("Overlay_6", "TextBlock_31", "Image_3", "MultipleSelectBox_11"),
+        csRow("Overlay_7", "TextBlock_6", "Image_4", nil),
+    },
     rows = {
         csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
         csRow("Overlay_29", "TextBlock_14", "Image_24", "MultipleSelectBox"), csRow("Overlay_30", "TextBlock_9", "Image_25", "MultipleSelectBox_1"),
@@ -288,6 +304,19 @@ C.LOOK_SCREEN_NAMES = "createServer, hud, journal, menu" -- the hosts debug.audi
 function C.lookOf(host)
     local s = type(host) == "string" and rawget(C.LOOK_SCREENS, host) or nil
     return s and s.look or nil
+end
+-- Story 37: every option row of a look (its rows, then its first page's pageRows), cached per look table.
+local ROWS_OF = setmetatable({}, { __mode = "k" })
+function C.lookRows(look)
+    if type(look) ~= "table" then return {} end
+    local all = ROWS_OF[look]
+    if not all then
+        all = {}
+        for _, r in ipairs(look.rows or {}) do all[#all + 1] = r end
+        for _, r in ipairs(look.pageRows or {}) do all[#all + 1] = r end
+        ROWS_OF[look] = all
+    end
+    return all
 end
 -- Hosts with a cursor: buttons, lists and rows go there. createServer has one too (X.checkHost refuses only hud); this
 -- text is kept as it was, since it appears in error texts that stay unchanged (story 31: add-only).

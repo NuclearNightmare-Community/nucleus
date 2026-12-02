@@ -866,8 +866,8 @@ end
 -- from it; nightmare and no frame change nothing; a missing archetype or name one WARN each, the rest styled; the focus
 -- tick's focused state and hint swap.
 do
-    ok(look.buttons and #look.buttons == 4 and look.buttons[4][1] == "Create_3" and look.buttons[4].variant == "primary"
-        and look.boxes and look.boxes[1].frame == "Button" and look.boxes[1].text == "EditableText", "story 8 host table: four buttons (CONFIRM primary) and the preset box")
+    ok(look.buttons and #look.buttons == 7 and look.buttons[4][1] == "Create_3" and look.buttons[4].variant == "primary"
+        and look.boxes and look.boxes[1].frame == "Button" and look.boxes[1].text == "EditableText", "story 8 host table: four buttons (CONFIRM primary) and the preset box (story 37 adds the first page's after them)")
     local hasName = false
     for _, t in ipairs(look.texts) do if t[1] == "TextBlock_34" and t[2] == "value" then hasName = true end end
     ok(hasName, "story 8 host table: the preset name in the value role")
@@ -1050,6 +1050,151 @@ do
     for _, t in ipairs(out or {}) do roles8[t.id] = t.role end
     ok(roles8.TextBlock_32 == "button" and roles8.TextBlock_12 == "button" and roles8.TextBlock_34 == "value", "story 8 audit: the buttons' labels (button) and the preset name (value)")
     GL.restore(HOST, s14)
+    GL._reset()
+
+    -- ------------------------------------------------------------ story 37: the first page (Overlay_2) in the same table
+    ok(look.page and look.page.background == "Image_177" and look.page.body == "VerticalBox_0" and #look.pageRows == 5 and look.pageRows[5].control == nil,
+        "story 37 host table: the first page's panel, rows container and five rows (CONFIGURE's has no picker)")
+    ok(#C.lookRows(look) == #look.rows + 5 and C.lookRows(look)[#look.rows + 1].row == "Overlay_3" and #C.lookRows(C.MENU_LOOK) == 0 and #C.lookRows(nil) == 0,
+        "story 37 lookRows: the body's rows, then the page's; a table without rows has none")
+    local bnames = {}
+    for _, b in ipairs(look.buttons) do if type(b) == "table" then bnames[b[1]] = b end end
+    ok(bnames.Button_216 and bnames.Back and bnames.Back.relabel and bnames.Create and bnames.Create.variant == "primary" and bnames.Create.relabel,
+        "story 37 host table: CONFIGURE, BACK and CONFIRM (the last two relabelled, CONFIRM primary)")
+    local sn37 = GL._screenNames(look)
+    ok(sn37.Image_177 and sn37.VerticalBox_0 and sn37.Overlay_7 and sn37.TextBlock_219 and sn37.Button_136 and sn37.EditableText_0 and sn37.MultipleSelectBox_11,
+        "story 37 screenNames: the page's panel, rows, buttons and the session name box are looked for")
+    for _, n in ipairs({ "Button_216", "Back", "Create", "Button_136", "EditableText_0" }) do
+        ARCH[n] = { ok = true, name = "arch_" .. n }
+        OBJ[C.CREATESERVER_CLASS .. ":WidgetTree." .. n] = ARCH[n]
+    end
+    local function picker(name)
+        local value = TB("TextBlock_55", "Medium", 22, 0.82)
+        local sb = W("ScaleBox_0", "ScaleBox", { W("HorizontalBox_0", "HorizontalBox", { BTN("Button_60"), value, BTN("Button") }) })
+        sb.StretchDirection = 0
+        sb.SetStretchDirection = function(self, n) self.StretchDirection = n end
+        return W(name, "MultipleSelectBox_C", {}, { WidgetTree = { RootWidget = sb } }), sb, value
+    end
+    local function page37(path)
+        local s, by = screen8(path)
+        local rows, picks = {}, {}
+        local defs = { { "Overlay_3", "TextBlock_3", "Image_158", "MultipleSelectBox_4" }, { "Overlay_4", "TextBlock_72", "Image_1", "MultipleSelectBox_13" },
+            { "Overlay_5", "TextBlock_37", "Image_2", "MultipleSelectBox_12" }, { "Overlay_6", "TextBlock_31", "Image_3", "MultipleSelectBox_11" },
+            { "Overlay_7", "TextBlock_6", "Image_4", nil } }
+        for _, d in ipairs(defs) do
+            local lb, st = TB(d[2], "Medium", 20, 0.82), IMG(d[3], 0.72)
+            by[d[2]], by[d[3]] = lb, st
+            local kids = { lb }
+            if d[4] then
+                local p, sb, v = picker(d[4])
+                kids[#kids + 1] = p
+                by[d[4]] = p
+                picks[d[4]] = { box = sb, value = v, up = sb.kids[1].kids[1], down = sb.kids[1].kids[3] }
+            else
+                local cl = TB("TextBlock_219", "ExtraBold", 22, 0.82)
+                local cb = FBTN("Button_216", cl)
+                kids[#kids + 1] = W("Overlay_1", "Overlay", { cl, cb })
+                by.TextBlock_219, by.Button_216 = cl, cb
+            end
+            rows[#rows + 1] = W(d[1], "Overlay", { st, W("HorizontalBox_x", "HorizontalBox", kids) })
+            by[d[1]] = rows[#rows]
+        end
+        local et2 = ET("EditableText_0")
+        local nm = BTN("Button_136")
+        nm.kids = { et2 }
+        local bl, cl2 = TB("TextBlock_1", "ExtraBold", 22, 0.82), TB("TextBlock", "ExtraBold", 22, 0.82)
+        local back, create = FBTN("Back", bl), FBTN("Create", cl2)
+        local vb = W("VerticalBox_0", "VerticalBox", { nm, table.unpack(rows) })
+        local pg = W("Overlay_2", "Overlay", { IMG("Image_177", 0.9), vb, W("HorizontalBox_1", "HorizontalBox", { back, create }) })
+        by.Image_177, by.VerticalBox_0, by.Overlay_2 = pg.kids[1], vb, pg
+        for _, w in ipairs({ nm, et2, bl, cl2, back, create }) do by[w.name] = w end
+        local root = s.WidgetTree.RootWidget
+        root.kids[#root.kids + 1] = pg
+        return s, by, picks
+    end
+    GL._reset()
+    local s37, w37, p37 = page37("/Engine/Transient.CreateServer_C_90")
+    warns, calls = {}, {}
+    local r37 = GL.sync(HOST, s37, "nucleus")
+    ok(w37.Image_177.res == nil and near8(w37.Image_177.ColorAndOpacity.R, NT8.color.panel.r), "story 37 nucleus: the first page's worn panel off, the flat panel colour on")
+    for _, n in ipairs({ "TextBlock_3", "TextBlock_72", "TextBlock_37", "TextBlock_31", "TextBlock_6" }) do
+        ok(w37[n].Font.Size == NT8.type.rowTitle.size and fontName(w37[n]) == "AlumniSans-" .. NT8.type.rowTitle.font .. "_Font", "story 37 nucleus: " .. n .. " in rowTitle")
+    end
+    for _, n in ipairs({ "Image_158", "Image_1", "Image_2", "Image_3", "Image_4" }) do
+        ok(w37[n].res == nil and near8(w37[n].ColorAndOpacity.A, NT8.gameScreen.strip.a), "story 37 nucleus: " .. n .. " the worn strip off")
+    end
+    for k, p in pairs(p37) do
+        ok(p.value.Font.Size == NT8.type.value.size and p.box.StretchDirection == 1 and near8(p.up.BackgroundColor.R, NT8.gameScreen.arrow.r) and near8(p.down.BackgroundColor.R, NT8.gameScreen.arrow.r),
+            "story 37 nucleus: picker " .. k .. " value, scale and arrows")
+    end
+    ok(w37.Back.flat and w37.Create.flat and near8(w37.Create.flat[1], P8.normal.face.r) and near8(w37.Back.flat[1], S8.normal.face.r),
+        "story 37 nucleus: BACK standard, CONFIRM primary")
+    ok(w37.Button_216.flat and near8(w37.Button_216.flat[4], 0) and near8(w37.Button_216.flat[5], TS.frame.outline.r) and w37.Button_216.flat[53] == 0
+        and w37.TextBlock_219.fg == nil and w37.TextBlock_219.Font.Size == NT8.type.button.size,
+        "story 37 nucleus: CONFIGURE drawn as a frame (no fill, so its label below it shows), its label in the button role with its own colour")
+    w37.Button_216.IsHovered = function() return true end
+    GL.focusTick(HOST, s37)
+    ok(near8(w37.Button_216.flat[5], TS.frameFocused.outline.r), "story 37 hover: CONFIGURE's frame takes the accent under the pointer")
+    w37.Button_216.IsHovered = function() return false end
+    GL.focusTick(HOST, s37)
+    ok(w37.TextBlock_219.fg == nil and w37.TextBlock_1.fg and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK's label in the button role, the style's foreground")
+    ok(w37.TextBlock.fg and w37.TextBlock_1.fg and w37.TextBlock.Font.Size == NT8.type.button.size and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK and CONFIRM labels in the button role, the style's foreground")
+    ok(w37.Button_136.flat ~= nil and w37.EditableText_0.boxText ~= nil and near8(w37.EditableText_0.boxText[1], TS.hintInk.r), "story 37 nucleus: the session name box (frame and text)")
+    ok(count("game look") == 0, "story 37 nucleus: no game look WARN", table.concat(warns, " | "))
+    -- the pointer on BACK: the game's hover handler recoloured its label; the tick draws the focused state and puts the foreground rule back
+    w37.TextBlock_1.fg = false
+    w37.Back.IsHovered = function() return true end
+    GL.focusTick(HOST, s37)
+    ok(near8(w37.Back.flat[1], S8.focused.face.r) and w37.TextBlock_1.fg == true, "story 37 hover: BACK in its focused state and its label's foreground rule again")
+    w37.TextBlock_1.fg = false
+    w37.Back.IsHovered = function() return false end
+    GL.focusTick(HOST, s37)
+    ok(near8(w37.Back.flat[1], S8.normal.face.r) and w37.TextBlock_1.fg == true, "story 37 hover: the pointer leaves, normal and the foreground rule again")
+    -- a first-page arrow under the pointer gets the accent, then the idle colour
+    local pk4 = p37.MultipleSelectBox_4
+    pk4.up.IsHovered = function() return true end
+    GL.focusTick(HOST, s37)
+    ok(near8(pk4.up.BackgroundColor.R, NT8.gameScreen.arrowHot.r), "story 37 arrows: a hovered first-page arrow takes the accent")
+    pk4.up.IsHovered = function() return false end
+    GL.focusTick(HOST, s37)
+    ok(near8(pk4.up.BackgroundColor.R, NT8.gameScreen.arrow.r), "story 37 arrows: the idle colour back when the pointer leaves")
+    -- the audit sees the page's titles and values
+    local out37 = GL.auditTexts(HOST, s37, function() return true end)
+    local seen37 = {}
+    for _, t in ipairs(out37 or {}) do seen37[t.id] = t.role end
+    ok(seen37.TextBlock_3 == "rowTitle" and seen37["MultipleSelectBox_4.TextBlock_55"] == "value" and seen37.TextBlock_1 == "button", "story 37 audit: a page title, a picker value and BACK's label")
+    -- the restore: every part back (the theme changed to nightmare, live)
+    local nrec = #r37.saved
+    ok(GL.restore(HOST, s37) == nrec, "story 37 restore: every recorded property tried")
+    ok(w37.Image_177.res == w37.Image_177.origRes and near8(w37.Image_177.ColorAndOpacity.A, 0.9), "story 37 restore: the panel's own material and colour back")
+    ok(w37.Image_158.res == w37.Image_158.origRes and fontName(w37.TextBlock_3) == "AlumniSans-Medium_Font" and w37.TextBlock_3.Font.Size == 20, "story 37 restore: a strip and a title back")
+    ok(pk4.box.StretchDirection == 0 and near8(pk4.down.BackgroundColor.R, 1), "story 37 restore: a picker's scale and arrows back")
+    ok(w37.Back.copiedFrom == ARCH.Back and w37.Create.copiedFrom == ARCH.Create and w37.Button_216.copiedFrom == ARCH.Button_216 and w37.Button_136.copiedFrom == ARCH.Button_136
+        and w37.EditableText_0.boxFrom == ARCH.EditableText_0, "story 37 restore: each button and the session name box from its archetype")
+    ok(w37.TextBlock_1.ColorAndOpacity.ColorUseRule == 0 and fontName(w37.TextBlock_1) == "AlumniSans-ExtraBold_Font", "story 37 restore: BACK's label colour and font back")
+    -- nightmare: nothing of the page changes
+    GL._reset()
+    local s38, w38 = page37("/Engine/Transient.CreateServer_C_91")
+    calls = {}
+    GL.sync(HOST, s38, "nightmare")
+    ok(#calls == 0 and w38.Back.flat == nil and w38.Image_177.res == w38.Image_177.origRes and w38.TextBlock_3.Font.Size == 20, "story 37 nightmare: the first page keeps the game's look")
+    -- a name missing on the page: one WARN, the rest styled
+    GL._reset()
+    local s39, w39 = page37("/Engine/Transient.CreateServer_C_92")
+    w39.Image_177.name = "Renamed_177"
+    C.forgetWarning("game look missing " .. HOST .. "|Image_177")
+    warns = {}
+    GL.sync(HOST, s39, "nucleus")
+    ok(count("'Image_177' is not on the open screen") == 1 and w39.Back.flat ~= nil and w39.Image_158.res == nil, "story 37 missing name: one WARN, the rest styled", table.concat(warns, " | "))
+    GL.restore(HOST, s39)
+    -- a page widget freed mid-pass: skipped, no error
+    GL._reset()
+    local s40, w40 = page37("/Engine/Transient.CreateServer_C_93")
+    GL.sync(HOST, s40, "nucleus")
+    w40.Back.ok = false
+    w40.Overlay_3.ok = false
+    local okT = pcall(GL.focusTick, HOST, s40)
+    ok(okT and GL.restore(HOST, s40) > 0, "story 37 freed widget: the tick and the restore skip it without an error")
     GL._reset()
 end
 
