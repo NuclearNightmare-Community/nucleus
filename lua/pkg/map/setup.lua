@@ -376,7 +376,10 @@ function M.listedBy(lists)
     for _, entries in ipairs(lists) do
         local mine = {}
         for _, e in ipairs(type(entries) == "table" and entries or {}) do
-            if type(e) == "table" and type(e.path) == "string" and not mine[e.path] then mine[e.path] = true n[e.path] = (n[e.path] or 0) + 1 end
+            if type(e) == "table" and type(e.path) == "string" and not mine[e.path] then
+                mine[e.path] = true
+                n[e.path] = (n[e.path] or 0) + 1
+            end
         end
     end
     return n

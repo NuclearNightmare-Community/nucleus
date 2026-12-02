@@ -2940,6 +2940,20 @@ do
     ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator .*: no light components$") == 1, "generator lights: lights without any light component are one FAIL line", table.concat(lines("Generator"), " | "))
 end
 
+-- a Door marker's section deferred at BeginPlay (its class dropped) defers the generator too; both are wired after the map load
+do
+    GL.toggles = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_GenDefer.L_GenDefer"
+    local w, s = glLevel(wp)
+    dropClass("DoorOffice_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("^OK WIRE BP_GeneratorGameplayNew_C") + count("^OK WIRE door ") end })
+    ok(before == 0 and count("deferred until the map has loaded %(classes not in memory%): .*door") == 1, "generator lights: a deferred door section defers the generator at BeginPlay", table.concat(lines("MAPSETUP"), " | "))
+    ok(count("^FAIL") == 0 and count("^OK WIRE BP_GeneratorGameplayNew_C marker=DM_Generator Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=1 locked=1 light components hidden=5$") == 1
+        and count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1') == 1 and #GL.toggles == 1, "generator lights: wired once after the retry", table.concat(lines("Generator"), " | "))
+    ok(MS.signal() == "done " .. wp, "generator lights: the deferred level ends done", MS.signal())
+end
+
 -- the client: arrays filled from the local markers into the generator standing at the marker; visibility follows PoweredOn?
 NET.server, NET.standalone = false, false
 local function clientGen(w, at, powered)
@@ -2973,6 +2987,20 @@ do
     clientGen(w2, { 1000, -1000, 0 }, true)
     tick()
     ok(visibles(P2.spot) == 1 and visibles(P2.other) == 2, "generator client: a generator already powered shows the lights")
+    -- OnRep_PoweredOn? throws: the direct-set fallback leaves each light as PoweredOn? says (hidden when off, shown when on)
+    for _, powered in ipairs({ false, true }) do
+        local wf, sf, PF = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientThrow" .. tostring(powered) .. ".L_GenClientThrow" .. tostring(powered))
+        load(wf, sf)
+        MS.start(wf)
+        for _, l in ipairs({ PF.spot, PF.point, PF.rect, PF.other }) do for _, c in ipairs(l.__meta.comps) do c.vis = not powered end end
+        GL.throwToggle = true
+        clientGen(wf, { 1000, -1000, 0 }, powered)
+        tick()
+        GL.throwToggle = false
+        local want = powered and 5 or 0
+        ok(visibles(PF.spot) + visibles(PF.point) + visibles(PF.rect) + visibles(PF.other) == want and count("^OK LIGHTS marker=DM_Generator .*visible=" .. tostring(powered) .. " %(client%)$") == 1 and count("^FAIL") == 0,
+            "generator client: OnRep_PoweredOn? throws, powered=" .. tostring(powered) .. ": the fallback sets the lights", table.concat(lines("LIGHTS"), " | "))
+    end
     -- a generator that never arrives, or stands elsewhere: one plain line after M.LIGHTS_TRIES s
     local w3, s3, P3 = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientLate.L_GenClientLate")
     load(w3, s3)
