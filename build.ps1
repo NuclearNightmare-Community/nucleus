@@ -23,7 +23,7 @@
                -DisableRemediation; exit 2, a threat, refuses the build; build/logs/defender.txt records each result).
     blueprint  UE 5.6 (-Engine): compile the editor-only generator, run -run=CoreGen -CoreName=<name>, cook,
                repak pack --version V11 (uncompressed) /Game/Mods/<name>/ as <name>.pak.
-               Map markers (map service story 4): CoreGen also writes /Game/Mods/<name>/Map/ (the nineteen
+               Map markers (map service story 4): CoreGen also writes /Game/Mods/<name>/Map/ (the twenty
                BP_Marker_<Kind> and E_MarkerItem) and their layout (-Layout=build/logs/layout-generated.txt): per
                marker its components, its properties in order with their types, its functions, and the enum's
                entries. That layout must equal the committed golden file unreal/map-markers.layout line for line: the
@@ -31,7 +31,7 @@
                Author template (-Template; default the map kit's unreal/NuclearNightmare: $env:NN_MAP_KIT, else the
                workspace's git-ignored map-kit.json ({"kit": "<kit folder>"}), else C:\nn-maps\kit, else the old
                mods/map-spike/unreal/NuclearNightmare; the kit moved to C:\nn-maps on 2026-11-29): it carries
-               committed copies of the 20 uncooked files at Content/Mods/<name>/Map/. -RefreshTemplate rewrites them
+               committed copies of the 21 uncooked files at Content/Mods/<name>/Map/. -RefreshTemplate rewrites them
                from this build; without it they are left alone. Either way their layout is read back (CoreGen
                -LayoutOnly on the copies, swapped in for the generated files and swapped back) and must equal the
                golden file too; uncooked packages aren't byte-identical across runs, so layout, not bytes.
@@ -44,7 +44,7 @@
                UI design system story 10).
                Glyphs (core story 55): CoreGen imports art/glyphs/*.png (-GlyphDir; Kenney's Input Prompts 1.5A subset, CC0,
                art/glyphs/README.md) as /Game/Mods/<name>/Glyphs/T_<file>; the pak must hold every glyph ($glyphAssets).
-               Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 20; no staged file may name a
+               Pack guard: the pak may hold only Content/Mods/<name>/ and must hold all 21; no staged file may name a
                /Game path outside /Game/Mods/<name>/, and no cooked marker may name BasicShapes, EngineDebugMaterials
                (Inside's translucent box, core story 52), _Preview, EditorResources or a component template <Name>_GEN_VARIABLE other than DefaultSceneRoot's (the one
                component that isn't editor-only): its editor-only preview slots and icon must be stripped.
@@ -73,7 +73,7 @@ param(
     [string] $Engine = 'C:\Program Files\Epic Games\UE_5.6',
     # The author template project (an Unreal project folder) whose committed Content/Mods/<name>/Map/ copies are checked.
     [string] $Template,
-    # Rewrite the template's 20 map files (19 markers and E_MarkerItem) from this build.
+    # Rewrite the template's 21 map files (20 markers and E_MarkerItem) from this build.
     [switch] $RefreshTemplate,
     # Mod Manager v2 story 6: build only the test flavour of main.dll (CoreNativeCatalogTest, CORE_CATALOG_TEST: it reads
     # <name>Data/catalog-test.json for test keys, a proxy and a pinned certificate) into native/build-test/main.dll, with
@@ -134,9 +134,9 @@ if ($RefreshTemplate -and -not $PSBoundParameters.ContainsKey('Template')) {
 if (-not $Template) { $Template = Resolve-MapKitTemplate $root }
 # The map markers' kinds (CoreGenCommandlet.cpp BuildMarkers) and the Item enum: the assets under /Game/Mods/<name>/Map/.
 # Core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter, core story 52 Inside, core story 54 Snowmobile, Snowcat
-# and FuelPump (add-only, CoreGenCommandlet.cpp MarkerKinds' order).
+# FuelPump and (map service story 21) Scanner (add-only, CoreGenCommandlet.cpp MarkerKinds' order).
 $markerKinds = 'Start', 'Item', 'Intel', 'Computer', 'Generator', 'Lever', 'EnemySpawner', 'EnemyWaypoint', 'Landing', 'Map', 'Location', 'Sky',
-               'ClassifiedLever', 'Door', 'ShowcaseHelicopter', 'Inside', 'Snowmobile', 'Snowcat', 'FuelPump'
+               'ClassifiedLever', 'Door', 'ShowcaseHelicopter', 'Inside', 'Snowmobile', 'Snowcat', 'FuelPump', 'Scanner'
 $mapAssets   = @($markerKinds | ForEach-Object { "BP_Marker_$_" }) + 'E_MarkerItem'
 $golden      = Join-Path $here 'unreal\map-markers.layout'
 # Core story 24: core's icons (art/icons/<file>.png -> Icons/T_<Asset>) and the widgets the pak must hold.

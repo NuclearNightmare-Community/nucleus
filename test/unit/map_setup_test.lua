@@ -111,6 +111,7 @@ local GAMECLASSES = {
     { "/Game/Snowmobile/Blueprints/BP_Snowcat", "BP_Snowcat_C" },
     { "/Game/Gameplay/gassation/GasPump_Interactable", "GasPump_Interactable_C" },
     { "/Game/Gameplay/Items/Item_GasCanster", "Item_GasCanster_C" },
+    { "/Game/Gameplay/bp_keypad", "bp_keypad_C" },
 }
 local unloadable = {}  -- class name -> true: GetAsset fails
 local getAssets = 0
@@ -129,7 +130,7 @@ local function dropClass(name) local full = SHORT[name] if full and objects[full
 newObj("/Game/Mods/Nucleus/Map/BP_Marker_Start.BP_Marker_Start_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 newObj("/Game/FirstPerson/Blueprints/BP_FirstPersonGameState.BP_FirstPersonGameState_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 for _, k in ipairs({ "Start", "Item", "Intel", "Computer", "Generator", "Lever", "EnemySpawner", "EnemyWaypoint", "Landing", "Map", "Location", "Sky",
-    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside", "Snowmobile", "Snowcat", "FuelPump" }) do
+    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside", "Snowmobile", "Snowcat", "FuelPump", "Scanner" }) do
     defClass("/Game/Mods/Nucleus/Map/BP_Marker_" .. k, "BP_Marker_" .. k .. "_C")
 end
 defClass("/Script/Engine.PlayerStart", "PlayerStart")
@@ -163,6 +164,10 @@ local INSIDE = { events = {}, setReplicates = 0, throwExtent = false }
 -- by readOffset; calls counts every setter call (keeper ones included); setReplicates counts SetReplicates on any of
 -- the four classes.
 local VEH = { roll = { BP_Snowmobile_C = 37.5, BP_Snowcat_C = 63.25 }, noSetter = false, throwSetter = false, readOffset = 0, calls = {}, setReplicates = 0 }
+-- map service story 21: the hand scanner's fakes. ToggleEquipment(false) locks the door the scanner names (the game's own
+-- code, when the door isn't open); noLock leaves it unlocked, throwToggle makes the call throw, noReplicate spawns it
+-- not replicating (SetReplicates then turns it on), calls lists every ToggleEquipment argument in order
+local SCN = { noLock = false, throwToggle = false, noReplicate = false, calls = {}, setReplicates = 0 }
 local VEH_SETTER = { BP_Snowmobile_C = "SetFuelLevelMulti", BP_Snowcat_C = "SetFuel" }
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
@@ -215,6 +220,19 @@ local function newWorld(path)
             a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
         end
         if name == "Item_GasCanster_C" then a.Fuel = 100 end
+        if name == "bp_keypad_C" then
+            a.bReplicates = not SCN.noReplicate
+            a.__meta.SetReplicates = function(o, v) SCN.setReplicates = SCN.setReplicates + 1 if not SCN.stuckReplicates then o.bReplicates = v end end
+            if SCN.refuseDoor then -- a Door assignment the game ignores
+                local mt = getmetatable(a) local oldNew = mt.__newindex
+                mt.__newindex = function(t, k, v) if k == "Door" then return end oldNew(t, k, v) end
+            end
+            a.ToggleEquipment = function(self, power)
+                SCN.calls[#SCN.calls + 1] = tostring(power)
+                if SCN.throwToggle then error("ToggleEquipment refused (test)", 0) end
+                if power == false and not SCN.noLock and isAlive(self.Door) then self.Door["Locked?"] = true end
+            end
+        end
         -- core story 52: BP_Inside_C doesn't replicate (level actors); its Box (default extent 32) and the order of the
         -- writes the setup makes (INSIDE.events: "noheater|nearby|extent <actor>")
         if name == "BP_Inside_C" then
@@ -591,7 +609,7 @@ local intelBefore
 load(w2, s2, { beforeLoadMap = function() intelBefore = count('^OK WIRE intel ') end })
 ok(intelBefore == 0, "deferred: no intel at BeginPlay")
 ok(count("deferred until the map has loaded %(classes not in memory%): intel") == 1, "deferred: logged")
-ok(count("^ORDER .*present=true spawned before it: computer,door,generator,inside,items,lever,pump,service,showcase,spawner,vehicle,waypoints") == 1, "deferred: ORDER names what was there first")
+ok(count("^ORDER .*present=true spawned before it: computer,door,generator,inside,items,lever,pump,scanner,service,showcase,spawner,vehicle,waypoints") == 1, "deferred: ORDER names what was there first")
 ok(count('^OK WIRE intel BP_CM_V4_C ') == 2 and count("^FAIL") == 0, "deferred: intel spawned in the LoadMap post-hook")
 
 -- the generator waits for a deferred kind it lists
@@ -1221,7 +1239,7 @@ do
     unloadable.Ultra_Dynamic_Sky_C = nil
     ok(okL and count("^FAIL WIRE sky: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky%.Ultra_Dynamic_Sky_C did not load") == 1 and count("^FAIL") == 1, "sky class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1, "sky class missing: no sky, the rest wired")
-    ok(count("MAPSETUP preload: 18 of 19 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
+    ok(count("MAPSETUP preload: 19 of 20 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
 end
 
 -- a client and a standalone game: no sky
@@ -1808,7 +1826,7 @@ do
     ok(#INSIDE.events == 12 and lastOther < firstExtent and INSIDE.events[1]:find("^noheater") and INSIDE.events[5]:find("^nearby"), "inside: NoHeater, NearbyInside, then SetBoxExtent", table.concat(INSIDE.events, " | "))
     ok(INSIDE.setReplicates == 0 and heated and heated.bReplicates == false, "inside: not made to replicate")
     ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "inside: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
-    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,service,showcase,spawner,vehicle,waypoints") == 1, "inside: ORDER lists the inside section", table.concat(lines("^ORDER"), " | "))
+    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,scanner,service,showcase,spawner,vehicle,waypoints") == 1, "inside: ORDER lists the inside section", table.concat(lines("^ORDER"), " | "))
     ok(MS.signal() == "done " .. wp, "inside: signal done", MS.signal())
 end
 
@@ -1949,7 +1967,7 @@ do
     ok(VEH.setReplicates == 0, "vehicles: nothing made to replicate")
     ok(#MS.state().fuel == 1 and refs == refs0 + 1, "vehicles: one keeper handle (the snowcat)", #MS.state().fuel)
     ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "vehicles: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
-    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,service,showcase,spawner,vehicle,waypoints") == 1, "vehicles: ORDER lists pump and vehicle", table.concat(lines("^ORDER"), " | "))
+    ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,scanner,service,showcase,spawner,vehicle,waypoints") == 1, "vehicles: ORDER lists pump and vehicle", table.concat(lines("^ORDER"), " | "))
     ok(MS.signal() == "done " .. wp, "vehicles: signal done", MS.signal())
     ok(MS.start(w), "vehicles: the loop starts")
 
@@ -2126,6 +2144,179 @@ do
     ok(ofClass(w, "BP_Snowmobile_C") == 0 and ofClass(w, "BP_Snowcat_C") == 0 and ofClass(w, "GasPump_Interactable_C") == 0 and count("WIRE snow") == 0, "vehicle client: nothing spawned")
     ok(#VEH.calls == 0 and #MS.state().fuel == 0 and count("FUEL") == 0, "vehicle client: no keeper")
     MS.stop()
+    NET.server, NET.standalone = true, false
+end
+
+-- ================================================================ map service story 21: hand-scanner doors (Scanner marker)
+NET.server, NET.standalone = true, false
+-- The demo level plus two Door markers, each with its own Scanner (opts.extra(w, doors) adds more markers).
+local function scannerLevel(path, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    local d1 = marker(w, "Door", "DM_Door_A", { -1000, -1500, 0 }, 45)
+    local d2 = marker(w, "Door", "DM_Door_B", { -1000, -2500, 0 }, 90)
+    marker(w, "Scanner", "DM_Scanner_A", { -900, -1500, 100 }, 45, { Door = d1 })
+    marker(w, "Scanner", "DM_Scanner_B", { -900, -2500, 100 }, 90, { Door = d2 })
+    if opts.extra then opts.extra(w, { d1, d2 }) end
+    return w, s
+end
+do
+    SCN.calls = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_Scanner.L_Scanner"
+    local w, s = scannerLevel(wp)
+    spawnedCount = 0
+    local okL, errL = pcall(load, w, s)
+    ok(okL and count("^FAIL") == 0, "scanner: no Lua error, no FAIL line", errL or table.concat(lines("^FAIL"), " | "))
+    for _, c in ipairs({ { "A", -900, -1500 }, { "B", -900, -2500 } }) do
+        ok(count("^OK WIRE bp_keypad_C marker=DM_Scanner_" .. c[1] .. " at %(%" .. c[2] .. ",%" .. c[3] .. ",100%) bReplicates=true %(spawned with true%) Door=DoorOffice_C_%d+ Locked%?=true$") == 1,
+            "scanner " .. c[1] .. ": wired, its door locked", table.concat(lines("bp_keypad"), " | "))
+        ok(count("^OK POS bp_keypad_C marker=DM_Scanner_" .. c[1] .. " distance=0%.000 yaw=0%.000$") == 1, "scanner " .. c[1] .. ": at its marker, 0 distance")
+    end
+    local da, db = spawnedOf(w, "DM_Door_A"), spawnedOf(w, "DM_Door_B")
+    local sa, sb = spawnedOf(w, "DM_Scanner_A"), spawnedOf(w, "DM_Scanner_B")
+    ok(sa and sb and sa.Door == da and sb.Door == db, "scanner: each names its own door")
+    ok(da and db and da["Locked?"] == true and db["Locked?"] == true, "scanner: both doors locked")
+    ok(table.concat(SCN.calls, ",") == "false,true,false,true", "scanner: ToggleEquipment(false) then (true), per scanner", table.concat(SCN.calls, ","))
+    ok(count("^OK WIRE door DoorOffice_C marker=DM_Door_A at .* Locked%?=false$") == 1, "scanner: the door's own WIRE line still reads Locked?=false")
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "scanner: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(MS.signal() == "done " .. wp and count("everything spawned") == 1, "scanner: everything at BeginPlay, signal done", MS.signal())
+end
+-- pure: the Door check
+do
+    local sp = { ["/L:DM_Door"] = "/L:Door_1" }
+    local function chk(e) return MS.checkScannerDoor(e, sp) end
+    ok(chk({ path = "/L:DM_Door", kind = "Door", world = true }) == "/L:Door_1", "checkScannerDoor: a spawned Door marker")
+    local a, why = chk({})
+    ok(a == nil and why:find("^Door is not set"), "checkScannerDoor: empty", why)
+    a, why = chk(nil)
+    ok(a == nil and why:find("^Door is not set"), "checkScannerDoor: nil", why)
+    a, why = chk({ path = "/L:DM_Lever" })
+    ok(a == nil and why:find("is not one of Nucleus's markers"), "checkScannerDoor: not a marker at all", why)
+    a, why = chk({ path = "/L:DM_Lever", kind = "Lever", world = true })
+    ok(a == nil and why:find("is a Lever marker, not a Door marker"), "checkScannerDoor: another kind", why)
+    a, why = chk({ path = "/O:DM_Door", kind = "Door", world = false })
+    ok(a == nil and why:find("is not in this level"), "checkScannerDoor: another level", why)
+    a, why = chk({ path = "/L:DM_Door2", kind = "Door", world = true })
+    ok(a == nil and why:find("has no spawned door"), "checkScannerDoor: no spawned door", why)
+    a, why = chk({ path = string.rep("x", 300), kind = "Door", world = true })
+    ok(a == nil and #why < 160, "checkScannerDoor: a long path is capped in the message", why and #why)
+end
+-- bad markers: no Door, a non-Door marker, a Door in another level, a Door marker whose spawn failed: one FAIL each, skipped,
+-- the rest (the two good scanners) still wired
+do
+    local other = newWorld("/Game/Maps/OtherScn.OtherScn")
+    local otherDoor = marker(other, "Door", "DM_Door_Other", { 0, 0, 0 })
+    local wp = "/Game/Mods/DemoMap/Maps/L_ScannerBad.L_ScannerBad"
+    local w, s = scannerLevel(wp, { extra = function(lw)
+        marker(lw, "Scanner", "DM_Scanner_C_NoDoor", { 0, 0, 0 })
+        marker(lw, "Scanner", "DM_Scanner_D_Lever", { 0, 0, 0 }, 0, { Door = objects[lw.__meta.__path .. ":PersistentLevel.DM_Lever"] })
+        marker(lw, "Scanner", "DM_Scanner_E_Other", { 0, 0, 0 }, 0, { Door = otherDoor })
+        local nospawn = marker(lw, "Door", "DM_Door_Z_Refused", { 0, 0, 0 })
+        marker(lw, "Scanner", "DM_Scanner_F_NoSpawn", { 0, 0, 0 }, 0, { Door = nospawn })
+    end })
+    spawnRefuse = { class = "DoorOffice_C", nth = 3 } -- the third door (DM_Door_Z_Refused sorts last) fails to spawn
+    local okL, errL = pcall(load, w, s)
+    spawnRefuse = nil
+    ok(okL, "scanner bad: no Lua error escapes", errL)
+    ok(count("^FAIL WIRE scanner marker=DM_Scanner_C_NoDoor: Door is not set") == 1, "scanner bad: no Door is one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count("^FAIL WIRE scanner marker=DM_Scanner_D_Lever: Door %(DM_Lever%) is a Lever marker, not a Door marker; skipped$") == 1, "scanner bad: a non-Door marker", table.concat(lines("^FAIL"), " | "))
+    ok(count("^FAIL WIRE scanner marker=DM_Scanner_E_Other: Door %(DM_Door_Other%) is not in this level; skipped$") == 1, "scanner bad: a Door of another level")
+    ok(count("^FAIL WIRE scanner marker=DM_Scanner_F_NoSpawn: Door %(DM_Door_Z_Refused%) has no spawned door; skipped$") == 1, "scanner bad: a door whose spawn failed", table.concat(lines("^FAIL"), " | "))
+    ok(count("^FAIL") == 5, "scanner bad: those four plus the door's own spawn FAIL, nothing else", table.concat(lines("^FAIL"), " | "))
+    ok(count("^OK WIRE bp_keypad_C ") == 2 and ofClass(w, "bp_keypad_C") == 2, "scanner bad: the two good scanners still wired, the bad ones not spawned")
+    restWired("scanner bad")
+    ok(MS.signal() == "failed 5 " .. wp, "scanner bad: signal failed 5", MS.signal())
+end
+-- a dead Door actor
+do
+    local wp = "/Game/Mods/DemoMap/Maps/L_ScannerDead.L_ScannerDead"
+    local w, s = scannerLevel(wp)
+    local dead = marker(w, "Door", "DM_Door_Dead", { 0, 0, 0 })
+    marker(w, "Scanner", "DM_Scanner_Dead", { 0, 0, 0 }, 0, { Door = dead })
+    kill(dead)
+    load(w, s)
+    ok(count("^FAIL WIRE scanner marker=DM_Scanner_Dead: Door is not set") == 1 and count("^FAIL") == 1 and count("^OK WIRE bp_keypad_C ") == 2, "scanner dead door: one FAIL line, the rest wired", table.concat(lines("^FAIL"), " | "))
+end
+-- two scanners naming one door are allowed
+do
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerTwo.L_ScannerTwo", { extra = function(lw, doors) marker(lw, "Scanner", "DM_Scanner_C_Same", { 0, 0, 0 }, 0, { Door = doors[1] }) end })
+    load(w, s)
+    ok(count("^FAIL") == 0 and count("^OK WIRE bp_keypad_C ") == 3 and ofClass(w, "bp_keypad_C") == 3, "scanner: two scanners naming one door are allowed", table.concat(lines("^FAIL"), " | "))
+end
+-- the lock isn't applied: FAIL, the scanner stays (visible), one line each
+do
+    SCN.noLock = true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerNoLock.L_ScannerNoLock")
+    load(w, s)
+    SCN.noLock = false
+    ok(count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_A .* Locked%?=false %(want true, the door, true%)$") == 1 and count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_B ") == 1 and count("^FAIL") == 2,
+        "scanner lock not applied: one FAIL per scanner", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "bp_keypad_C") == 2 and count("^OK POS bp_keypad_C ") == 2, "scanner lock not applied: the scanners are kept and placed")
+end
+-- ToggleEquipment throws: FAIL naming it, the scanner kept
+do
+    SCN.throwToggle = true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerThrow.L_ScannerThrow")
+    local okL, errL = pcall(load, w, s)
+    SCN.throwToggle = false
+    ok(okL and count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_A .* ToggleEquipment: ToggleEquipment refused %(test%)$") == 1 and count("^FAIL") == 2 and ofClass(w, "bp_keypad_C") == 2,
+        "scanner ToggleEquipment throws: one FAIL per scanner, kept", errL or table.concat(lines("^FAIL"), " | "))
+end
+-- a scanner that doesn't replicate as spawned is made to (the log says which)
+do
+    SCN.noReplicate, SCN.setReplicates = true, 0
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerRep.L_ScannerRep")
+    load(w, s)
+    SCN.noReplicate = false
+    ok(count("^FAIL") == 0 and SCN.setReplicates == 2 and count("bReplicates=true %(spawned with false%) Door=") == 2, "scanner: not replicating as spawned: made to, one OK line each", table.concat(lines("scanner"), " | "))
+end
+-- a scanner that stays non-replicating, and a Door the game doesn't take: one FAIL each, the scanner kept
+do
+    SCN.noReplicate, SCN.stuckReplicates = true, true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerStuck.L_ScannerStuck")
+    load(w, s)
+    SCN.noReplicate, SCN.stuckReplicates = false, false
+    ok(count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_A .* bReplicates=false ") == 1 and count("^FAIL") == 2 and ofClass(w, "bp_keypad_C") == 2,
+        "scanner that stays non-replicating: one FAIL per scanner, kept", table.concat(lines("^FAIL"), " | "))
+end
+do
+    SCN.refuseDoor = true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerRefuse.L_ScannerRefuse")
+    load(w, s)
+    SCN.refuseDoor = false
+    ok(count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_A .* Door=not set") == 1 and count("^FAIL") == 2 and ofClass(w, "bp_keypad_C") == 2,
+        "scanner whose Door the game ignores: one FAIL per scanner, kept", table.concat(lines("^FAIL"), " | "))
+end
+-- the class doesn't load: only the scanner kind fails
+do
+    dropClass("bp_keypad_C") unloadable.bp_keypad_C = true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerClass.L_ScannerClass")
+    local okL, errL = pcall(load, w, s)
+    unloadable.bp_keypad_C = nil
+    ok(okL and count("^FAIL WIRE scanner: class /Game/Gameplay/bp_keypad%.bp_keypad_C did not load %(not found%); nothing of it spawned$") == 1 and count("^FAIL") == 1,
+        "scanner class missing: one FAIL line", errL or table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "bp_keypad_C") == 0 and count("^OK WIRE door ") == 2, "scanner class missing: the doors wired")
+    MS.preload()
+end
+-- the door's class isn't in memory at BeginPlay: the scanner defers with it, both wired after the map load
+do
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerDefer.L_ScannerDefer")
+    MS.preload()
+    dropClass("DoorOffice_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("^OK WIRE door") + count("^OK WIRE bp_keypad_C") end })
+    ok(before == 0 and count("deferred until the map has loaded %(classes not in memory%): door, scanner") == 1, "scanner deferred with its door: waits at BeginPlay", table.concat(lines("MAPSETUP"), " | "))
+    ok(count("^FAIL") == 0 and count("^OK WIRE door ") == 2 and count("^OK WIRE bp_keypad_C ") == 2, "scanner deferred: wired after the map load", table.concat(lines("^FAIL"), " | "))
+    local sa, da = spawnedOf(w, "DM_Scanner_A"), spawnedOf(w, "DM_Door_A")
+    ok(sa and da and sa.Door == da and da["Locked?"] == true, "scanner deferred: Door set, door locked")
+    MS.preload()
+end
+-- a client (and a standalone game) spawns nothing
+for _, net in ipairs({ { false, false, "client" }, { true, true, "standalone" } }) do
+    NET.server, NET.standalone = net[1], net[2]
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerNet" .. net[3] .. ".L_ScannerNet" .. net[3])
+    load(w, s)
+    ok(ofClass(w, "bp_keypad_C") == 0 and ofClass(w, "DoorOffice_C") == 0 and count("WIRE scanner") == 0 and count("bp_keypad_C") == 0, "scanner " .. net[3] .. ": nothing spawned")
     NET.server, NET.standalone = true, false
 end
 

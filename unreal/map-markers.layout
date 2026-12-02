@@ -510,6 +510,32 @@ BP_Marker_FuelPump member 8 Preview_S2 ObjectProperty</Script/Engine.StaticMeshC
 BP_Marker_FuelPump member 9 Preview_S1 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_FuelPump member 10 Preview_S0 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_FuelPump member 11 DefaultSceneRoot ObjectProperty</Script/Engine.SceneComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner parent /Script/Engine.Actor
+BP_Marker_Scanner component 0 DefaultSceneRoot SceneComponent parent=None editoronly=0
+BP_Marker_Scanner component 1 Preview_S0 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=/Engine/BasicShapes/Cube.Cube
+BP_Marker_Scanner component 2 Preview_S1 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 3 Preview_S2 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 4 Preview_S3 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 5 Preview_S4 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 6 Preview_S5 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 7 Preview_S6 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 8 Preview_S7 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None
+BP_Marker_Scanner component 9 Preview_K0 SkeletalMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0
+BP_Marker_Scanner component 10 Preview_K1 SkeletalMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0
+BP_Marker_Scanner component 11 Icon BillboardComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 sprite=/Engine/EditorResources/S_PortalActorIcon2.S_PortalActorIcon2
+BP_Marker_Scanner member 0 Icon ObjectProperty</Script/Engine.BillboardComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 1 Preview_K1 ObjectProperty</Script/Engine.SkeletalMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 2 Preview_K0 ObjectProperty</Script/Engine.SkeletalMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 3 Preview_S7 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 4 Preview_S6 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 5 Preview_S5 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 6 Preview_S4 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 7 Preview_S3 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 8 Preview_S2 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 9 Preview_S1 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 10 Preview_S0 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 11 DefaultSceneRoot ObjectProperty</Script/Engine.SceneComponent> edit=0 transient=0 default="None"
+BP_Marker_Scanner member 12 Door ObjectProperty</Script/Engine.Actor> edit=1 transient=0 default="None"
 E_MarkerItem entry 0 NewEnumerator0 0 "Painkillers"
 E_MarkerItem entry 1 NewEnumerator1 1 "Flashlight"
 E_MarkerItem entry 2 NewEnumerator2 2 "GasCan"
