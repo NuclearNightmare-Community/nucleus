@@ -210,6 +210,9 @@ C.CREATESERVER_LOOK = {
         csRow("Overlay_34", "TextBlock_25", "Image_29", "MultipleSelectBox_8"), csRow("Overlay_35", "TextBlock_26", "Image_30", "MultipleSelectBox_9"),
         csRow("Overlay_36", "TextBlock_27", "Image_31", "MultipleSelectBox_10"),
     },
+    -- UI design system story 41: the ENEMIES tab's cards (user widgets of these classes anywhere under the screen), each with
+    -- its button part: under a frame theme the button's Hovered and Pressed brushes become an outline-only accent frame
+    cards = { classes = { "EnemySlot_Button_C", "BatSlot_Button1_C" }, button = "Button_48" },
     picker = { class = "MultipleSelectBox_C", value = "TextBlock_55", scale = "ScaleBox_0", arrows = { "Button_60", "Button" } },
 }
 C.GAME_SCREENS = { createServer = { pkg = C.CREATESERVER_PKG, short = C.CREATESERVER_SHORT, class = C.CREATESERVER_CLASS,
