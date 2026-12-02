@@ -168,8 +168,21 @@ local VEH = { roll = { BP_Snowmobile_C = 37.5, BP_Snowcat_C = 63.25 }, noSetter 
 -- code, when the door isn't open); noLock leaves it unlocked, throwToggle makes the call throw, noReplicate spawns it
 -- not replicating (SetReplicates then turns it on), calls lists every ToggleEquipment argument in order
 local SCN = { noLock = false, throwToggle = false, noReplicate = false, calls = {}, setReplicates = 0 }
--- map service story 22: the doors' ToggleEquipment calls, noLock leaves the door unlocked, throwToggle makes it throw
+-- map service story 22: the generator's own OnRep_PoweredOn? (the game's code: each listed light's components visible =
+-- PoweredOn?, each listed door's Locked? = not PoweredOn?; BP_Door_Base_C has NO ToggleEquipment, the VM run proved it).
+-- toggles lists every call, noLock leaves the doors alone, throwToggle makes the call throw.
 local GL = { toggles = {}, noLock = false, throwToggle = false }
+local function fakeOnRep(self)
+    GL.toggles[#GL.toggles + 1] = "onrep"
+    if GL.throwToggle then error("OnRep_PoweredOn? refused (test)", 0) end
+    local on = self["PoweredOn?"] == true
+    for _, prop in ipairs({ "Spotlights", "Pointlights", "RecLights", "Actors" }) do
+        for _, l in ipairs(self[prop] or {}) do
+            for _, c in ipairs(l.__meta.comps or {}) do c:SetVisibility(on, false) end
+        end
+    end
+    if not GL.noLock then for _, d in ipairs(self.Doors or {}) do d["Locked?"] = not on end end
+end
 local VEH_SETTER = { BP_Snowmobile_C = "SetFuelLevelMulti", BP_Snowcat_C = "SetFuel" }
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
@@ -199,14 +212,10 @@ local function newWorld(path)
         a.__meta.K2_DestroyActor = function(o) kill(o) end
         -- the lever, the classified lever and the showcase helicopter don't replicate as spawned (V8.2.3 class defaults)
         a.bReplicates = name ~= "Lever_Actor_C" and name ~= "Lever_Classified_C" and name ~= "Helicopter_BP_Showcase_Landing_C"
-        if name == "DoorOffice_C" then
-            a["Locked?"] = false
-            -- map service story 22: BP_Door_Base_C's ToggleEquipment(false) locks the door (the game's own code)
-            a.ToggleEquipment = function(self, power)
-                GL.toggles[#GL.toggles + 1] = tostring(power)
-                if GL.throwToggle then error("ToggleEquipment refused (test)", 0) end
-                if power == false and not GL.noLock then self["Locked?"] = true end
-            end
+        if name == "DoorOffice_C" then a["Locked?"] = false end
+        if name == "BP_GeneratorGameplayNew_C" then
+            a["PoweredOn?"] = false
+            a["OnRep_PoweredOn?"] = fakeOnRep
         end
         -- core story 54: vehicles replicate by their class and roll their fuel at BeginPlay; the pump and the gas can
         -- keep their class default Fuel 100, and the pump has its native NN_GasPump component
@@ -2800,7 +2809,11 @@ local function light(w, name, classPath, nComps)
         comps[i] = c
     end
     a.__meta.IsA = function(_, c) return c.__meta.__path == classPath end
-    a.__meta.K2_GetComponentsByClass = function() return arr(comps) end
+    -- the real UE4SS: an ALight's components come through its typed LightComponent (K2_GetComponentsByClass found none on
+    -- the VM); another actor's through K2_GetComponentsByClass, as a TArray
+    local typed = classPath:find("^/Script/Engine%.") ~= nil
+    if typed and comps[1] then a.LightComponent = comps[1] end
+    a.__meta.K2_GetComponentsByClass = function() return arr(typed and {} or comps) end
     a.__meta.comps = comps
     return a
 end
@@ -2835,7 +2848,7 @@ do
     ok(g and g.RecLights:GetArrayNum() == 1 and g.RecLights[1] == P.rect, "generator lights: the RectLight is in RecLights")
     ok(g and g.Actors:GetArrayNum() == 1 and g.Actors[1] == P.other, "generator lights: any other actor is in Actors")
     ok(g and g.Doors:GetArrayNum() == 1 and g.Doors[1] == d, "generator lights: Doors holds the spawned door, not the marker")
-    ok(d and d["Locked?"] == true and table.concat(GL.toggles, ",") == "false", "generator lights: the door locked by ToggleEquipment(false)", table.concat(GL.toggles, ","))
+    ok(d and d["Locked?"] == true and table.concat(GL.toggles, ",") == "onrep", "generator lights: the door locked by one OnRep_PoweredOn? call", table.concat(GL.toggles, ","))
     ok(visibles(P.spot) + visibles(P.point) + visibles(P.rect) + visibles(P.other) == 0, "generator lights: every light component hidden")
     ok(count("^OK WIRE BP_GeneratorGameplayNew_C marker=DM_Generator Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=1 locked=1 light components hidden=5$") == 1,
         "generator lights: one OK line", table.concat(lines("Generator"), " | "))
@@ -2856,7 +2869,7 @@ do
     GL.toggles = {}
     local w, s, P = glLevel("/Game/Mods/DemoMap/Maps/L_GenOnlyLights.L_GenOnlyLights", { extra = function(_, P) P.gen.Doors = arr({}) end })
     load(w, s)
-    ok(count("^FAIL") == 0 and count("Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=0 locked=0 light components hidden=5$") == 1 and #GL.toggles == 0, "generator lights: lights without doors", table.concat(lines("Generator"), " | "))
+    ok(count("^FAIL") == 0 and count("Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=0 locked=0 light components hidden=5$") == 1 and #GL.toggles == 1, "generator lights: lights without doors", table.concat(lines("Generator"), " | "))
     w, s, P = glLevel("/Game/Mods/DemoMap/Maps/L_GenOnlyDoors.L_GenOnlyDoors", { extra = function(_, P) P.gen.Lights = arr({}) end })
     load(w, s)
     ok(count("^FAIL") == 0 and count("Spotlights=0 Pointlights=0 RecLights=0 Actors=0 Doors=1 locked=1 light components hidden=0$") == 1, "generator lights: doors without lights", table.concat(lines("Generator"), " | "))
@@ -2920,7 +2933,7 @@ do
     w, s = glLevel("/Game/Mods/DemoMap/Maps/L_GenThrow.L_GenThrow")
     load(w, s)
     GL.throwToggle = false
-    ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator .*: door DoorOffice_C_%d+ ToggleEquipment: ToggleEquipment refused %(test%)$") == 1, "generator lights: a throwing ToggleEquipment is one FAIL line", table.concat(lines("Generator"), " | "))
+    ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator .*: OnRep_PoweredOn%?: OnRep_PoweredOn%? refused %(test%)") == 1 and count("^FAIL") == 1, "generator lights: a throwing OnRep_PoweredOn? is one FAIL line", table.concat(lines("Generator"), " | "))
     w, s = glLevel("/Game/Mods/DemoMap/Maps/L_GenNoComp.L_GenNoComp", { extra = function(lw, P)
         P.gen.Lights = arr({ light(lw, "DM_NoComp", "/Game/Props/Empty.Empty_C", 0) }) P.gen.Doors = arr({}) end })
     load(w, s)
@@ -2932,6 +2945,7 @@ NET.server, NET.standalone = false, false
 local function clientGen(w, at, powered)
     local g = place(w, "ReplGen_" .. tostring(math.floor(at[1])), "/Game/Gameplay/Generators/BP_GeneratorGameplayNew.BP_GeneratorGameplayNew_C", at, 180)
     g["PoweredOn?"] = powered
+    g["OnRep_PoweredOn?"] = fakeOnRep
     return g
 end
 do

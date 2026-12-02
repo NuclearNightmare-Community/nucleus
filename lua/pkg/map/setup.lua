@@ -86,10 +86,12 @@
 -- SpotLight, PointLight and RectLight actors, or any actor with light components) and Doors (Door markers) lists. On the
 -- host the generator section sorts each light by class into the generator's Spotlights (ASpotLight), Pointlights
 -- (APointLight), RecLights (ARectLight) and Actors (anything else), sets its Doors to the spawned doors, then starts the
--- unpowered state: ToggleEquipment(false) on every door (locks it, marks Locked? dirty) and SetVisibility(false) on every
--- light component; the game's own OnRep_PoweredOn? does the rest. The arrays don't replicate, so each client fills the same
--- light arrays from its own level's markers (part LIGHTS, 1 s loop): it finds the generator by position (distance 0 from
--- its Generator marker), never from replicated values, then sets the lights' visibility to the generator's PoweredOn?.
+-- unpowered state with ONE call of the generator's own OnRep_PoweredOn? (PoweredOn? is false at spawn): it locks every listed
+-- door (Locked? true, dirty + flushed, so it replicates) and hides every listed light; it also calls ToggleEquipment(false)
+-- on Equipment (the unpowered start; nothing changes for a generator with empty Lights and Doors). The door has no
+-- ToggleEquipment of its own (VM run). The arrays don't replicate, so each client fills the same light arrays from its own
+-- level's markers (part LIGHTS, 1 s loop): it finds the generator by position (distance 0 from its Generator marker), never
+-- from replicated values, then calls the same OnRep_PoweredOn? locally (it loops the client's empty Doors and Equipment).
 -- A bad Lights or Doors list (M.checkLights, M.checkDoors) is one FAIL line and skips that generator's lights and doors
 -- only; the generator and its Equipment still spawn.
 local BASE = (...):gsub("%.map%.setup$", "")
@@ -1484,23 +1486,40 @@ local function lightClassOf(a)
     end
     return "other"
 end
--- Sets every light component of the actor visible or not (the game's own SetVisibility, as its OnRep_PoweredOn? does).
--- Returns the number of components and how many read back differently.
-local function setLightsVisible(a, visible)
+-- The light components of an actor: its typed LightComponent (ALight: the spot, point and rect light actors; V8.3 VM run:
+-- K2_GetComponentsByClass alone found none) plus K2_GetComponentsByClass(LocalLightComponent) read as a TArray (any other
+-- actor with light components), without repeats.
+local function lightComponents(a)
+    local out, seen = {}, {}
+    local function add(c)
+        if not alive(c) then return end
+        local path = try(function() return pathOf(c) end)
+        if path and not seen[path] then seen[path] = true out[#out + 1] = c end
+    end
+    add(try(function() return a.LightComponent end))
     local lc = StaticFindObject(LIGHT_COMPONENT)
     local comps = alive(lc) and try(function() return a:K2_GetComponentsByClass(lc) end)
     local n = comps and try(function() return comps:GetArrayNum() end)
-    if type(n) ~= "number" then return 0, 0 end
-    local bad = 0
-    for i = 1, n do
-        local c = try(function() return comps[i] end)
-        if alive(c) then
-            pcall(function() c:SetVisibility(visible, false) end)
-            if try(function() return c:IsVisible() end) ~= visible then bad = bad + 1 end
-        end
+    if type(n) == "number" then
+        for i = 1, math.min(n, 64) do add(try(function() return comps[i] end)) end
     end
-    return n, bad
+    return out
 end
+-- Sets every light component of the actor visible or not (the game's own SetVisibility). Returns the number of components.
+local function setLightsVisible(a, visible)
+    local comps = lightComponents(a)
+    for _, c in ipairs(comps) do pcall(function() c:SetVisibility(visible, false) end) end
+    return #comps
+end
+-- Reads the actor's light components back: how many, and how many are not as wanted.
+local function lightsReadback(a, want)
+    local comps, wrong = lightComponents(a), 0
+    for _, c in ipairs(comps) do if try(function() return c:IsVisible() end) ~= want then wrong = wrong + 1 end end
+    return #comps, wrong
+end
+-- The game's own OnRep_PoweredOn? on the generator (it sets every listed light's visibility to PoweredOn?, each listed door's
+-- Locked? to not PoweredOn? with FlushNetDormancy and MarkPropertyDirty, and calls ToggleEquipment on Equipment).
+local function callOnRep(gen) return pcall(function() gen["OnRep_PoweredOn?"](gen) end) end
 -- Host, right after a generator spawned: its lights sorted into its arrays, its doors set and locked, its lights hidden.
 local function wireLights(gen, gm, p, listedBy)
     local lp, why = M.checkLights(p.lights, listedBy, p.lightsN)
@@ -1528,16 +1547,19 @@ local function wireLights(gen, gm, p, listedBy)
         if #objs > 0 and setArray(gen, prop, objs) ~= #objs then bad[#bad + 1] = prop end
     end
     if #doors > 0 and setArray(gen, "Doors", doors) ~= #doors then bad[#bad + 1] = "Doors" end
-    -- the unpowered start: each door locked by the game's own ToggleEquipment(false), each light component hidden
+    -- the unpowered start: ONE call of the game's own OnRep_PoweredOn? (PoweredOn? is false at spawn) locks every listed door
+    -- (Locked? true, marked dirty and flushed so it replicates) and hides every listed light; it also calls ToggleEquipment(false)
+    -- on Equipment, which is the unpowered start of a generator that has lights or doors
+    local okR, errR = callOnRep(gen)
+    if not okR then bad[#bad + 1] = "OnRep_PoweredOn?: " .. firstLine(errR) end
     local locked = 0
-    for _, d in ipairs(doors) do
-        local okT, errT = pcall(function() d:ToggleEquipment(false) end)
-        if okT and try(function() return d["Locked?"] end) == true then locked = locked + 1
-        else bad[#bad + 1] = "door " .. fname(d) .. (okT and " Locked?" or (" ToggleEquipment: " .. firstLine(errT))) end
+    for _, dr in ipairs(doors) do
+        if try(function() return dr["Locked?"] end) == true then locked = locked + 1
+        else bad[#bad + 1] = "door " .. fname(dr) .. " Locked?" end
     end
     local comps, notHidden = 0, 0
     for _, e in ipairs(sorted) do
-        local n, b = setLightsVisible(e.obj, false)
+        local n, b = lightsReadback(e.obj, false)
         comps, notHidden = comps + n, notHidden + b
     end
     if #sorted > 0 and comps == 0 then bad[#bad + 1] = "no light components" end
@@ -1914,8 +1936,15 @@ local function lightsTick()
                 if #objs > 0 then setArray(gen, prop, objs) end
             end
             local powered = try(function() return gen["PoweredOn?"] end) == true
+            -- the game's own OnRep_PoweredOn? now sees the filled light arrays (it loops this client's empty Doors and
+            -- Equipment); a light that still isn't as PoweredOn? says is set directly
+            callOnRep(gen)
             local comps = 0
-            for _, e in ipairs(sorted) do comps = comps + (setLightsVisible(e.obj, powered)) end
+            for _, e in ipairs(sorted) do
+                local n, wrong = lightsReadback(e.obj, powered)
+                if wrong > 0 then setLightsVisible(e.obj, powered) end
+                comps = comps + n
+            end
             log.info("OK LIGHTS marker=%s Spotlights=%d Pointlights=%d RecLights=%d Actors=%d light components set visible=%s%s (client)", p.name,
                 c.Spotlights, c.Pointlights, c.RecLights, c.Actors, tostring(powered), gone > 0 and (", " .. gone .. " lights gone") or "")
         elseif W.glTries >= M.LIGHTS_TRIES then
