@@ -168,6 +168,21 @@ local VEH = { roll = { BP_Snowmobile_C = 37.5, BP_Snowcat_C = 63.25 }, noSetter 
 -- code, when the door isn't open); noLock leaves it unlocked, throwToggle makes the call throw, noReplicate spawns it
 -- not replicating (SetReplicates then turns it on), calls lists every ToggleEquipment argument in order
 local SCN = { noLock = false, throwToggle = false, noReplicate = false, calls = {}, setReplicates = 0 }
+-- map service story 22: the generator's own OnRep_PoweredOn? (the game's code: each listed light's components visible =
+-- PoweredOn?, each listed door's Locked? = not PoweredOn?; BP_Door_Base_C has NO ToggleEquipment, the VM run proved it).
+-- toggles lists every call, noLock leaves the doors alone, throwToggle makes the call throw.
+local GL = { toggles = {}, noLock = false, throwToggle = false }
+local function fakeOnRep(self)
+    GL.toggles[#GL.toggles + 1] = "onrep"
+    if GL.throwToggle then error("OnRep_PoweredOn? refused (test)", 0) end
+    local on = self["PoweredOn?"] == true
+    for _, prop in ipairs({ "Spotlights", "Pointlights", "RecLights", "Actors" }) do
+        for _, l in ipairs(self[prop] or {}) do
+            for _, c in ipairs(l.__meta.comps or {}) do c:SetVisibility(on, false) end
+        end
+    end
+    if not GL.noLock then for _, d in ipairs(self.Doors or {}) do d["Locked?"] = not on end end
+end
 local VEH_SETTER = { BP_Snowmobile_C = "SetFuelLevelMulti", BP_Snowcat_C = "SetFuel" }
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
@@ -198,6 +213,10 @@ local function newWorld(path)
         -- the lever, the classified lever and the showcase helicopter don't replicate as spawned (V8.2.3 class defaults)
         a.bReplicates = name ~= "Lever_Actor_C" and name ~= "Lever_Classified_C" and name ~= "Helicopter_BP_Showcase_Landing_C"
         if name == "DoorOffice_C" then a["Locked?"] = false end
+        if name == "BP_GeneratorGameplayNew_C" then
+            a["PoweredOn?"] = false
+            a["OnRep_PoweredOn?"] = fakeOnRep
+        end
         -- core story 54: vehicles replicate by their class and roll their fuel at BeginPlay; the pump and the gas can
         -- keep their class default Fuel 100, and the pump has its native NN_GasPump component
         if VEH_SETTER[name] then
@@ -2699,6 +2718,326 @@ do
     ok(count("PICK") == 0 and ofClass(w, "Lever_Actor_C") == 0 and count("^FAIL") == 0, "pick NO_MARKERS: no lever, no PICK line")
     MS.pick = savedPick
 end
+
+-- ================================================================ map service story 22: generator-powered lights and doors
+-- pure checks
+do
+    local function L(p, world) return { path = p, world = world ~= false } end
+    local lp = MS.checkLights({ L("/L:A"), L("/L:B") }, { ["/L:A"] = 1, ["/L:B"] = 1 })
+    ok(lp and #lp == 2 and lp[1] == "/L:A" and lp[2] == "/L:B", "checkLights: two live lights of this level")
+    lp = MS.checkLights({})
+    ok(lp and #lp == 0, "checkLights: an empty list is fine")
+    local a, why = MS.checkLights({ L("/L:A"), {} })
+    ok(a == nil and why == "Lights[2] is empty or not a live actor", "checkLights: an empty or dead slot names its index", why)
+    a, why = MS.checkLights({ L("/O:A", false) })
+    ok(a == nil and why:find("^Lights%[1%] %(A%) is not in this level$"), "checkLights: an actor of another level", why)
+    a, why = MS.checkLights({ L("/L:A"), L("/L:A") })
+    ok(a == nil and why:find("^Lights%[2%] %(A%) is listed twice$"), "checkLights: a duplicate", why)
+    a, why = MS.checkLights({ L("/L:A") }, { ["/L:A"] = 2 })
+    ok(a == nil and why:find("is also listed by another Generator marker$"), "checkLights: listed by two generators", why)
+    local many = {}
+    for i = 1, 64 do many[i] = L("/L:A" .. i) end
+    ok(MS.checkLights(many) ~= nil, "checkLights: 64 entries are fine")
+    many[65] = L("/L:A65")
+    a, why = MS.checkLights(many)
+    ok(a == nil and why == "Lights has 65 entries, cap 64", "checkLights: over the cap", why)
+    a, why = MS.checkLights({ L("/L:A") }, nil, 500)
+    ok(a == nil and why == "Lights has 500 entries, cap 64", "checkLights: the real length counts when only part was read", why)
+    a, why = MS.checkLights({ L(string.rep("x", 300), false) })
+    ok(a == nil and #why < 160, "checkLights: a long path is capped in the message", why and #why)
+    a, why = MS.checkLights({ { path = "/L:A" } })
+    ok(a == nil and why:find("is not in this level"), "checkLights: an entry without a world flag is not in this level", why)
+
+    local sp = { ["/L:DoorM"] = "/L:Door_1", ["/L:DoorN"] = "/L:Door_2" }
+    local function D(p, kind, world) return { path = p, kind = kind or "Door", world = world ~= false } end
+    local dp = MS.checkDoors({ D("/L:DoorM"), D("/L:DoorN") }, sp)
+    ok(dp and dp[1] == "/L:Door_1" and dp[2] == "/L:Door_2", "checkDoors: Door markers map to their spawned doors")
+    dp = MS.checkDoors({ D("/L:DoorM") }, nil)
+    ok(dp and dp[1] == "/L:DoorM", "checkDoors: without a spawned map (a client) the marker paths come back")
+    dp = MS.checkDoors({}, sp)
+    ok(dp and #dp == 0, "checkDoors: an empty list is fine")
+    a, why = MS.checkDoors({ {} }, sp)
+    ok(a == nil and why == "Doors[1] is empty or not a live actor", "checkDoors: empty slot", why)
+    a, why = MS.checkDoors({ { path = "/L:Rock" } }, sp)
+    ok(a == nil and why:find("is not one of Nucleus's markers"), "checkDoors: not a marker", why)
+    a, why = MS.checkDoors({ D("/L:Lever", "Lever") }, sp)
+    ok(a == nil and why:find("^Doors%[1%] %(Lever%) is a Lever marker, not a Door marker$"), "checkDoors: another kind", why)
+    a, why = MS.checkDoors({ D("/O:DoorM", "Door", false) }, sp)
+    ok(a == nil and why:find("is not in this level"), "checkDoors: another level", why)
+    a, why = MS.checkDoors({ D("/L:DoorM"), D("/L:DoorM") }, sp)
+    ok(a == nil and why:find("^Doors%[2%] %(DoorM%) is listed twice$"), "checkDoors: a duplicate", why)
+    a, why = MS.checkDoors({ D("/L:DoorZ") }, sp)
+    ok(a == nil and why:find("has no spawned door$"), "checkDoors: no spawned door", why)
+    many = {}
+    for i = 1, 65 do many[i] = D("/L:D" .. i) end
+    a, why = MS.checkDoors(many, nil)
+    ok(a == nil and why == "Doors has 65 entries, cap 64", "checkDoors: over the cap", why)
+
+    local by = MS.listedBy({ { L("/L:A"), L("/L:B"), L("/L:A") }, { L("/L:B"), {}, L("/L:C") } })
+    ok(by["/L:A"] == 1 and by["/L:B"] == 2 and by["/L:C"] == 1, "listedBy: counts generators, a repeat in one list once")
+    local so = MS.sortLights({ { path = "s1", class = "spot" }, { path = "p1", class = "point" }, { path = "r1", class = "rect" },
+        { path = "o1", class = "other" }, { path = "s2", class = "spot" }, { path = "x", class = nil }, { path = "y", class = "bogus" } })
+    ok(#so.Spotlights == 2 and so.Spotlights[1] == "s1" and so.Spotlights[2] == "s2" and #so.Pointlights == 1 and #so.RecLights == 1
+        and #so.Actors == 3 and so.Actors[1] == "o1", "sortLights: by class, anything else into Actors")
+    local none = MS.sortLights({})
+    ok(#none.Spotlights == 0 and #none.Pointlights == 0 and #none.RecLights == 0 and #none.Actors == 0, "sortLights: nothing in, four empty lists")
+    -- hostile shapes: every pure check answers with a refusal, never an error
+    for _, bad in ipairs({ 1, "x", true }) do
+        ok(select(2, MS.checkLights(bad)) == "Lights is not a list" and select(2, MS.checkDoors(bad)) == "Doors is not a list", "bad shape " .. tostring(bad) .. ": checks refuse a non-list")
+    end
+    ok(select(2, MS.checkLights(nil)) == "Lights is not a list" and select(2, MS.checkDoors(nil)) == "Doors is not a list", "bad shape nil: checks refuse")
+    ok(select(2, MS.checkLights({ 5 })) == "Lights[1] is empty or not a live actor" and select(2, MS.checkLights({ { path = 7, world = true } })) == "Lights[1] is empty or not a live actor", "bad shape: a non-table entry or a non-string path")
+    ok(select(2, MS.checkDoors({ "x" })) == "Doors[1] is empty or not a live actor" and select(2, MS.checkDoors({ { path = "/L:D", kind = 5, world = true } })):find("is not one of"), "bad shape: door entries")
+    ok(next(MS.listedBy(nil)) == nil and next(MS.listedBy({ 5, { 6, { path = 1 } } })) == nil, "bad shape: listedBy")
+    local ss = MS.sortLights(nil)
+    ok(#ss.Actors == 0, "bad shape: sortLights(nil)")
+    ss = MS.sortLights({ 5, { path = 3 }, { path = "ok", class = {} } })
+    ok(#ss.Actors == 1 and ss.Actors[1] == "ok", "bad shape: sortLights keeps only string paths, an odd class is 'other'")
+end
+
+NET.server, NET.standalone = true, false
+for _, c in ipairs({ "SpotLight", "PointLight", "RectLight", "LocalLightComponent" }) do newObj("/Script/Engine." .. c, "/Script/CoreUObject.Class") end
+-- A light actor of the given class path with nComps light components (visible), IsA by class path only.
+local function light(w, name, classPath, nComps)
+    local a = place(w, name, classPath, { 0, 0, 0 })
+    local comps = {}
+    for i = 1, nComps do
+        local c = newObj(a.__meta.__path .. ".Light" .. i, "/Script/Engine.PointLightComponent")
+        c.vis = true
+        c.__meta.SetVisibility = function(self, v) self.vis = v end
+        c.__meta.IsVisible = function(self) return self.vis end
+        comps[i] = c
+    end
+    a.__meta.IsA = function(_, c) return c.__meta.__path == classPath end
+    -- the real UE4SS: an ALight's components come through its typed LightComponent (K2_GetComponentsByClass found none on
+    -- the VM); another actor's through K2_GetComponentsByClass, as a TArray
+    local typed = classPath:find("^/Script/Engine%.") ~= nil
+    if typed and comps[1] then a.LightComponent = comps[1] end
+    a.__meta.K2_GetComponentsByClass = function() return arr(typed and {} or comps) end
+    a.__meta.comps = comps
+    return a
+end
+local function visibles(a) local n = 0 for _, c in ipairs(a.__meta.comps) do if c.vis then n = n + 1 end end return n end
+-- The demo level with its generator listing lights and doors (opts.extra(w, parts) may add more).
+local function glLevel(path, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    local P = {}
+    P.spot = light(w, "DM_L_Spot", "/Script/Engine.SpotLight", 1)
+    P.point = light(w, "DM_L_Point", "/Script/Engine.PointLight", 1)
+    P.rect = light(w, "DM_L_Rect", "/Script/Engine.RectLight", 1)
+    P.other = light(w, "DM_L_Mesh", "/Game/Props/Lamp.Lamp_C", 2)
+    P.door = marker(w, "Door", "DM_Door_G", { -1000, -1500, 0 }, 45)
+    local gen = objects[path .. ":PersistentLevel.DM_Generator"]
+    P.gen = gen
+    gen.Lights = arr({ P.spot, P.point, P.rect, P.other })
+    gen.Doors = arr({ P.door })
+    if opts.extra then opts.extra(w, P) end
+    return w, s, P
+end
+do
+    GL.toggles = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_GenLights.L_GenLights"
+    local w, s, P = glLevel(wp)
+    local okL, errL = pcall(load, w, s)
+    ok(okL and count("^FAIL") == 0, "generator lights: no Lua error, no FAIL line", errL or table.concat(lines("^FAIL"), " | "))
+    local g = spawnedOf(w, "DM_Generator")
+    local d = spawnedOf(w, "DM_Door_G")
+    ok(g and d and g.Spotlights:GetArrayNum() == 1 and g.Spotlights[1] == P.spot, "generator lights: the SpotLight is in Spotlights")
+    ok(g and g.Pointlights:GetArrayNum() == 1 and g.Pointlights[1] == P.point, "generator lights: the PointLight is in Pointlights")
+    ok(g and g.RecLights:GetArrayNum() == 1 and g.RecLights[1] == P.rect, "generator lights: the RectLight is in RecLights")
+    ok(g and g.Actors:GetArrayNum() == 1 and g.Actors[1] == P.other, "generator lights: any other actor is in Actors")
+    ok(g and g.Doors:GetArrayNum() == 1 and g.Doors[1] == d, "generator lights: Doors holds the spawned door, not the marker")
+    ok(d and d["Locked?"] == true and table.concat(GL.toggles, ",") == "onrep", "generator lights: the door locked by one OnRep_PoweredOn? call", table.concat(GL.toggles, ","))
+    ok(visibles(P.spot) + visibles(P.point) + visibles(P.rect) + visibles(P.other) == 0, "generator lights: every light component hidden")
+    ok(count("^OK WIRE BP_GeneratorGameplayNew_C marker=DM_Generator Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=1 locked=1 light components hidden=5$") == 1,
+        "generator lights: one OK line", table.concat(lines("Generator"), " | "))
+    ok(count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1') == 1, "generator lights: the Equipment line is the same as before")
+    ok(MS.signal() == "done " .. wp, "generator lights: signal done", MS.signal())
+end
+-- a level without Lights or Doors: no extra line, nothing touched
+do
+    GL.toggles = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_GenNone.L_GenNone"
+    local w, s = demoLevel(wp)
+    load(w, s)
+    ok(count("Lights") == 0 and count("^FAIL") == 0 and #GL.toggles == 0 and count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1 %(BP_Radio_C%) PoweredOn%?=') == 1,
+        "generator lights: a level without Lights or Doors logs as before", table.concat(lines("Generator"), " | "))
+end
+-- lights only, doors only
+do
+    GL.toggles = {}
+    local w, s, P = glLevel("/Game/Mods/DemoMap/Maps/L_GenOnlyLights.L_GenOnlyLights", { extra = function(_, P) P.gen.Doors = arr({}) end })
+    load(w, s)
+    ok(count("^FAIL") == 0 and count("Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=0 locked=0 light components hidden=5$") == 1 and #GL.toggles == 1, "generator lights: lights without doors", table.concat(lines("Generator"), " | "))
+    w, s, P = glLevel("/Game/Mods/DemoMap/Maps/L_GenOnlyDoors.L_GenOnlyDoors", { extra = function(_, P) P.gen.Lights = arr({}) end })
+    load(w, s)
+    ok(count("^FAIL") == 0 and count("Spotlights=0 Pointlights=0 RecLights=0 Actors=0 Doors=1 locked=1 light components hidden=0$") == 1, "generator lights: doors without lights", table.concat(lines("Generator"), " | "))
+    ok(visibles(P.spot) == 1, "generator lights: lights not listed are left alone")
+end
+-- a light listed on two generators: both lists skipped, both generators and their Equipment spawn
+do
+    GL.toggles = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_GenTwo.L_GenTwo"
+    local w, s, P = glLevel(wp, { extra = function(lw, P)
+        local g2 = marker(lw, "Generator", "DM_Generator_2", { 2000, -1000, 0 }, 0, { LocationName = str("Second Generator") })
+        g2.Equipment = arr({ objects[wp .. ":PersistentLevel.DM_Computer"] })
+        g2.Lights = arr({ P.spot })
+    end })
+    load(w, s)
+    ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator: Lights%[1%] %(DM_L_Spot%) is also listed by another Generator marker; skipped$") == 1
+        and count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator_2: Lights%[1%] %(DM_L_Spot%) is also listed by another Generator marker; skipped$") == 1
+        and count("^FAIL") == 2, "two generators: one FAIL line each", table.concat(lines("^FAIL"), " | "))
+    ok(ofClass(w, "BP_GeneratorGameplayNew_C") == 2 and count("Equipment=1") == 2, "two generators: both spawn with their Equipment")
+    ok(#GL.toggles == 0 and visibles(P.spot) == 1 and visibles(P.other) == 2, "two generators: nothing locked or hidden")
+    local g1 = spawnedOf(w, "DM_Generator")
+    ok(g1.Spotlights == nil or g1.Spotlights:GetArrayNum() == 0, "two generators: no light array filled")
+    ok(MS.signal() == "failed 2 " .. wp, "two generators: signal failed 2", MS.signal())
+end
+-- bad entries: dead actor, actor of another level, duplicate, over the cap, a non-Door marker, a Door marker without a spawned door
+do
+    local other = newWorld("/Game/Maps/OtherGen.OtherGen")
+    local foreign = light(other, "Foreign_Light", "/Script/Engine.PointLight", 1)
+    local cases = {
+        { "Dead", function(lw, P) local x = light(lw, "DM_Dead", "/Script/Engine.PointLight", 1) kill(x) P.gen.Lights = arr({ P.spot, x }) end, "Lights%[2%] is empty or not a live actor" },
+        { "Foreign", function(_, P) P.gen.Lights = arr({ P.spot, foreign }) end, "Lights%[2%] %(Foreign_Light%) is not in this level" },
+        { "Dup", function(_, P) P.gen.Lights = arr({ P.spot, P.spot }) end, "Lights%[2%] %(DM_L_Spot%) is listed twice" },
+        { "Cap", function(lw, P) local l = {} for i = 1, 65 do l[i] = light(lw, "DM_Cap_" .. i, "/Script/Engine.PointLight", 1) end P.gen.Lights = arr(l) end, "Lights has 65 entries, cap 64" },
+        { "Lever", function(lw, P) P.gen.Doors = arr({ objects[lw.__meta.__path .. ":PersistentLevel.DM_Lever"] }) end, "Doors%[1%] %(DM_Lever%) is a Lever marker, not a Door marker" },
+        { "OtherDoor", function(_, P) P.gen.Doors = arr({ marker(other, "Door", "DM_Door_Foreign", { 0, 0, 0 }) }) end, "Doors%[1%] %(DM_Door_Foreign%) is not in this level" },
+        { "NoDoor", function(lw, P) P.gen.Doors = arr({ P.door, marker(lw, "Door", "DM_Door_Z_Refused", { 0, 0, 0 }) }) end, "Doors%[2%] %(DM_Door_Z_Refused%) has no spawned door" },
+    }
+    for _, c in ipairs(cases) do
+        GL.toggles = {}
+        local wp = "/Game/Mods/DemoMap/Maps/L_GenBad" .. c[1] .. ".L_GenBad" .. c[1]
+        local w, s, P = glLevel(wp, { extra = c[2] })
+        if c[1] == "NoDoor" then spawnRefuse = { class = "DoorOffice_C", nth = 2 } end
+        local okL, errL = pcall(load, w, s)
+        spawnRefuse = nil
+        ok(okL, "generator bad " .. c[1] .. ": no Lua error escapes", errL)
+        local nf = count("^FAIL")
+        ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator: " .. c[3] .. "; skipped$") == 1, "generator bad " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
+        ok(count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1 ') == 1 and ofClass(w, "BP_GeneratorGameplayNew_C") == 1, "generator bad " .. c[1] .. ": the generator and its Equipment still spawn")
+        ok(#GL.toggles == 0 and visibles(P.spot) == 1 and visibles(P.other) == 2, "generator bad " .. c[1] .. ": nothing locked or hidden")
+        ok(MS.signal() == string.format("failed %d %s", nf, wp), "generator bad " .. c[1] .. ": signal failed " .. nf, MS.signal())
+    end
+end
+-- a refused or ineffective lock, a light actor without light components
+do
+    GL.toggles, GL.noLock = {}, true
+    local w, s = glLevel("/Game/Mods/DemoMap/Maps/L_GenNoLock.L_GenNoLock")
+    load(w, s)
+    GL.noLock = false
+    ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator Spotlights=1 .* locked=0 light components hidden=5: door DoorOffice_C_%d+ Locked%?$") == 1 and count("^FAIL") == 1, "generator lights: a door that stays unlocked is one FAIL line", table.concat(lines("Generator"), " | "))
+    GL.throwToggle = true
+    w, s = glLevel("/Game/Mods/DemoMap/Maps/L_GenThrow.L_GenThrow")
+    load(w, s)
+    GL.throwToggle = false
+    ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator .*: OnRep_PoweredOn%?: OnRep_PoweredOn%? refused %(test%)") == 1 and count("^FAIL") == 1, "generator lights: a throwing OnRep_PoweredOn? is one FAIL line", table.concat(lines("Generator"), " | "))
+    w, s = glLevel("/Game/Mods/DemoMap/Maps/L_GenNoComp.L_GenNoComp", { extra = function(lw, P)
+        P.gen.Lights = arr({ light(lw, "DM_NoComp", "/Game/Props/Empty.Empty_C", 0) }) P.gen.Doors = arr({}) end })
+    load(w, s)
+    ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator .*: no light components$") == 1, "generator lights: lights without any light component are one FAIL line", table.concat(lines("Generator"), " | "))
+end
+
+-- a Door marker's section deferred at BeginPlay (its class dropped) defers the generator too; both are wired after the map load
+do
+    GL.toggles = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_GenDefer.L_GenDefer"
+    local w, s = glLevel(wp)
+    dropClass("DoorOffice_C")
+    local before
+    load(w, s, { beforeLoadMap = function() before = count("^OK WIRE BP_GeneratorGameplayNew_C") + count("^OK WIRE door ") end })
+    ok(before == 0 and count("deferred until the map has loaded %(classes not in memory%): .*door") == 1, "generator lights: a deferred door section defers the generator at BeginPlay", table.concat(lines("MAPSETUP"), " | "))
+    ok(count("^FAIL") == 0 and count("^OK WIRE BP_GeneratorGameplayNew_C marker=DM_Generator Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=1 locked=1 light components hidden=5$") == 1
+        and count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1') == 1 and #GL.toggles == 1, "generator lights: wired once after the retry", table.concat(lines("Generator"), " | "))
+    ok(MS.signal() == "done " .. wp, "generator lights: the deferred level ends done", MS.signal())
+end
+
+-- the client: arrays filled from the local markers into the generator standing at the marker; visibility follows PoweredOn?
+NET.server, NET.standalone = false, false
+local function clientGen(w, at, powered)
+    local g = place(w, "ReplGen_" .. tostring(math.floor(at[1])), "/Game/Gameplay/Generators/BP_GeneratorGameplayNew.BP_GeneratorGameplayNew_C", at, 180)
+    g["PoweredOn?"] = powered
+    g["OnRep_PoweredOn?"] = fakeOnRep
+    return g
+end
+do
+    local wp = "/Game/Mods/DemoMap/Maps/L_GenClient.L_GenClient"
+    local w, s, P = glLevel(wp)
+    load(w, s)
+    ok(MS.state().host == false and MS.start(w) == true, "generator client: the loop runs")
+    logs = {}
+    tick(2)
+    ok(count("LIGHTS") == 0 and visibles(P.spot) == 1, "generator client: nothing happens before the generator arrives")
+    local g = clientGen(w, { 1000, -1000, 0 }, false)
+    tick()
+    ok(g.Spotlights:GetArrayNum() == 1 and g.Spotlights[1] == P.spot and g.Pointlights[1] == P.point and g.RecLights[1] == P.rect and g.Actors[1] == P.other,
+        "generator client: the four arrays filled by class from the local markers")
+    ok(visibles(P.spot) + visibles(P.point) + visibles(P.rect) + visibles(P.other) == 0, "generator client: unpowered, every light component hidden")
+    ok(count("^OK LIGHTS marker=DM_Generator Spotlights=1 Pointlights=1 RecLights=1 Actors=1 light components set visible=false %(client%)$") == 1 and count("^FAIL") == 0, "generator client: one plain OK line", table.concat(lines("LIGHTS"), " | "))
+    ok(g.Doors == nil or g.Doors:GetArrayNum() == 0, "generator client: the doors replicate themselves, Doors is not touched")
+    logs = {}
+    tick(3)
+    ok(count("LIGHTS") == 0, "generator client: filled once")
+    -- a client that arrives after the generator is already powered: lights on
+    local w2, s2, P2 = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientOn.L_GenClientOn")
+    load(w2, s2)
+    MS.start(w2)
+    clientGen(w2, { 1000, -1000, 0 }, true)
+    tick()
+    ok(visibles(P2.spot) == 1 and visibles(P2.other) == 2, "generator client: a generator already powered shows the lights")
+    -- OnRep_PoweredOn? throws: the direct-set fallback leaves each light as PoweredOn? says (hidden when off, shown when on)
+    for _, powered in ipairs({ false, true }) do
+        local wf, sf, PF = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientThrow" .. tostring(powered) .. ".L_GenClientThrow" .. tostring(powered))
+        load(wf, sf)
+        MS.start(wf)
+        for _, l in ipairs({ PF.spot, PF.point, PF.rect, PF.other }) do for _, c in ipairs(l.__meta.comps) do c.vis = not powered end end
+        GL.throwToggle = true
+        clientGen(wf, { 1000, -1000, 0 }, powered)
+        tick()
+        GL.throwToggle = false
+        local want = powered and 5 or 0
+        ok(visibles(PF.spot) + visibles(PF.point) + visibles(PF.rect) + visibles(PF.other) == want and count("^OK LIGHTS marker=DM_Generator .*visible=" .. tostring(powered) .. " %(client%)$") == 1 and count("^FAIL") == 0,
+            "generator client: OnRep_PoweredOn? throws, powered=" .. tostring(powered) .. ": the fallback sets the lights", table.concat(lines("LIGHTS"), " | "))
+    end
+    -- a generator that never arrives, or stands elsewhere: one plain line after M.LIGHTS_TRIES s
+    local w3, s3, P3 = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientLate.L_GenClientLate")
+    load(w3, s3)
+    MS.start(w3)
+    clientGen(w3, { 1000.5, -1000, 0 }, false)
+    tick(MS.LIGHTS_TRIES - 1)
+    ok(count("LIGHTS") == 0, "generator client: retried each second", table.concat(lines("LIGHTS"), " | "))
+    tick()
+    ok(count("^LIGHTS marker=DM_Generator: no generator at its position after 30 s %(still looking%); .* %(not judged on a client%)$") == 1 and count("^FAIL") == 0 and visibles(P3.spot) == 1,
+        "generator client: one plain line, no FAIL, lights left alone", table.concat(lines("LIGHTS"), " | "))
+    tick(3)
+    ok(count("LIGHTS") == 1, "generator client: said once")
+    -- the generator replicates late (the client was in the cabin): it is still found and filled, the lights go dark
+    clientGen(w3, { 1000, -1000, 0 }, false)
+    tick()
+    ok(count("^OK LIGHTS marker=DM_Generator ") == 1 and visibles(P3.spot) == 0, "generator client: a generator arriving after the plain line is filled",
+        table.concat(lines("LIGHTS"), " | "))
+    -- the same checks as the host: a light on two generators is skipped, plainly
+    local w4, s4, P4 = glLevel("/Game/Mods/DemoMap/Maps/L_GenClientTwo.L_GenClientTwo", { extra = function(lw, P)
+        local g2m = marker(lw, "Generator", "DM_Generator_2", { 2000, -1000, 0 }, 0, { LocationName = str("Second Generator") })
+        g2m.Lights = arr({ P.spot })
+    end })
+    load(w4, s4)
+    MS.start(w4)
+    clientGen(w4, { 1000, -1000, 0 }, false)
+    tick()
+    ok(count("^LIGHTS marker=DM_Generator%S*: Lights%[1%] %(DM_L_Spot%) is also listed by another Generator marker; skipped %(not judged on a client%)$") == 2 and count("^FAIL") == 0
+        and visibles(P4.spot) == 1, "generator client: a light on two generators is skipped on the client too", table.concat(lines("LIGHTS"), " | "))
+    -- a level with no lists: the loop part does nothing
+    local w5, s5 = demoLevel("/Game/Mods/DemoMap/Maps/L_GenClientNone.L_GenClientNone")
+    load(w5, s5)
+    MS.start(w5)
+    clientGen(w5, { 1000, -1000, 0 }, false)
+    tick(2)
+    ok(count("LIGHTS") == 0 and count("^FAIL") == 0, "generator client: no Lights or Doors, nothing logged")
+end
+NET.server, NET.standalone = true, false
 
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

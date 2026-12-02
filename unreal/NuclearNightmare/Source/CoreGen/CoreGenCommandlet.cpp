@@ -5452,7 +5452,7 @@ namespace
 	/**
 	 * The twenty kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
 	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside; core
-	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner. Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
+	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner; map service story 22 Lights and Doors on Generator. Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
@@ -5691,7 +5691,7 @@ namespace
 			// The nuke computer: Landing is the Landing marker the evac flies to; ReinforcementStart a PlayerStart.
 			{ TEXT("Computer"), FVector(40, 40, 30), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("LocationName"), Str }, { TEXT("Landing"), Actor }, { TEXT("ReinforcementStart"), ObjT(APlayerStart::StaticClass()) } } },
 			// A generator; Equipment lists the markers it powers.
-			{ TEXT("Generator"), FVector(150, 100, 120), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("LocationName"), Str }, { TEXT("Equipment"), ArrayOf(Actor) } } },
+			{ TEXT("Generator"), FVector(150, 100, 120), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("LocationName"), Str }, { TEXT("Equipment"), ArrayOf(Actor) }, { TEXT("Lights"), ArrayOf(Actor) }, { TEXT("Doors"), ArrayOf(Actor) } } },
 			// A satellite lever (Lever_Actor_C). Core story 56: Group names its group for the Start marker's pick rule (empty: no
 			// group, no minimum).
 			{ TEXT("Lever"), FVector(20, 20, 120), TEXT("/Engine/EditorResources/S_Trigger.S_Trigger"), { { TEXT("Group"), Str } } },
