@@ -189,6 +189,11 @@ local VEH_SETTER = { BP_Snowmobile_C = "SetFuelLevelMulti", BP_Snowcat_C = "SetF
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
     IsStandalone = function() return NET.standalone end,
+    -- map service story 20: a component's world bounds (out tables Origin, BoxExtent, radius); a fake component's Bounds.Origin
+    GetComponentBounds = function(_, comp, o)
+        local b = comp and comp.Bounds and comp.Bounds.Origin
+        if type(b) == "table" then o.X, o.Y, o.Z = b.X, b.Y, b.Z end
+    end,
 })
 local WORLDS = {}
 local function newWorld(path)

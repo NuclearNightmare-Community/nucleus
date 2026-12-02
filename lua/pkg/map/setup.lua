@@ -1286,7 +1286,13 @@ local function doorGeometry(d)
     if not alive(leaf) then return nil, "no leaf component SM_Door_1_L" end
     local inverse = try(function() return d.Inverse end)
     local pivot = try(function() return xyz(leaf:K2_GetComponentLocation()) end)
-    local centre = try(function() return xyz(leaf.Bounds.Origin) end)
+    -- the leaf's world bounds centre through KismetSystemLibrary:GetComponentBounds (reading leaf.Bounds.Origin gives
+    -- TrivialObject fields from Lua: VM run, map service story 20)
+    local centre = try(function()
+        local o, e, r = {}, {}, {}
+        StaticFindObject(KSL_CDO):GetComponentBounds(leaf, o, e, r)
+        return xyz(o)
+    end)
     local g, why = M.checkDoorGeometry(pivot, centre, inverse)
     if not g then return nil, why end
     return { pivot = { X = pivot.X, Y = pivot.Y }, centre = { X = centre.X, Y = centre.Y }, inverse = inverse }
