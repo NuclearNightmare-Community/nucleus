@@ -222,7 +222,11 @@ local function newWorld(path)
         if name == "Item_GasCanster_C" then a.Fuel = 100 end
         if name == "bp_keypad_C" then
             a.bReplicates = not SCN.noReplicate
-            a.__meta.SetReplicates = function(o, v) SCN.setReplicates = SCN.setReplicates + 1 o.bReplicates = v end
+            a.__meta.SetReplicates = function(o, v) SCN.setReplicates = SCN.setReplicates + 1 if not SCN.stuckReplicates then o.bReplicates = v end end
+            if SCN.refuseDoor then -- a Door assignment the game ignores
+                local mt = getmetatable(a) local oldNew = mt.__newindex
+                mt.__newindex = function(t, k, v) if k == "Door" then return end oldNew(t, k, v) end
+            end
             a.ToggleEquipment = function(self, power)
                 SCN.calls[#SCN.calls + 1] = tostring(power)
                 if SCN.throwToggle then error("ToggleEquipment refused (test)", 0) end
@@ -2265,6 +2269,23 @@ do
     load(w, s)
     SCN.noReplicate = false
     ok(count("^FAIL") == 0 and SCN.setReplicates == 2 and count("bReplicates=true %(spawned with false%) Door=") == 2, "scanner: not replicating as spawned: made to, one OK line each", table.concat(lines("scanner"), " | "))
+end
+-- a scanner that stays non-replicating, and a Door the game doesn't take: one FAIL each, the scanner kept
+do
+    SCN.noReplicate, SCN.stuckReplicates = true, true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerStuck.L_ScannerStuck")
+    load(w, s)
+    SCN.noReplicate, SCN.stuckReplicates = false, false
+    ok(count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_A .* bReplicates=false ") == 1 and count("^FAIL") == 2 and ofClass(w, "bp_keypad_C") == 2,
+        "scanner that stays non-replicating: one FAIL per scanner, kept", table.concat(lines("^FAIL"), " | "))
+end
+do
+    SCN.refuseDoor = true
+    local w, s = scannerLevel("/Game/Mods/DemoMap/Maps/L_ScannerRefuse.L_ScannerRefuse")
+    load(w, s)
+    SCN.refuseDoor = false
+    ok(count("^FAIL WIRE bp_keypad_C marker=DM_Scanner_A .* Door=not set") == 1 and count("^FAIL") == 2 and ofClass(w, "bp_keypad_C") == 2,
+        "scanner whose Door the game ignores: one FAIL per scanner, kept", table.concat(lines("^FAIL"), " | "))
 end
 -- the class doesn't load: only the scanner kind fails
 do
