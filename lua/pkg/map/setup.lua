@@ -1566,7 +1566,8 @@ local function wireLights(gen, gm, p, listedBy)
     if notHidden > 0 then bad[#bad + 1] = notHidden .. " light components still visible" end
     local line = string.format("marker=%s Spotlights=%d Pointlights=%d RecLights=%d Actors=%d Doors=%d locked=%d light components hidden=%d",
         fname(gm), counts.Spotlights, counts.Pointlights, counts.RecLights, counts.Actors, #doors, locked, comps - notHidden)
-    if #bad == 0 then ok("WIRE BP_GeneratorGameplayNew_C %s", line)
+    -- not an object (the generator was counted by its own WIRE line): a plain OK line, so objects equal position checks
+    if #bad == 0 then log.info("OK WIRE BP_GeneratorGameplayNew_C %s", line)
     else fail("WIRE BP_GeneratorGameplayNew_C %s: %s", line, table.concat(bad, ", ")) end
 end
 
