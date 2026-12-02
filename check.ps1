@@ -137,6 +137,16 @@ foreach ($p in 'menu1', 'match1') {
         $badInput += "\[$T\] OK CASE $p\.$id "
     }
 }
+# Map service story 22: the Generator marker's Lights and Doors pure checks (M.checkLights, M.checkDoors), the light sorter
+# and the listing count, with hostile values, in both worlds.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'gl-lights-nil', 'gl-lights-num', 'gl-lights-func', 'gl-lights-junk', 'gl-lights-pathnum', 'gl-lights-pathfn', 'gl-lights-world',
+                    'gl-lights-cap', 'gl-lights-total', 'gl-lights-twice', 'gl-lights-two-gens', 'gl-lights-ok', 'gl-doors-nil', 'gl-doors-str',
+                    'gl-doors-junk', 'gl-doors-kindnum', 'gl-doors-lever', 'gl-doors-nospawn', 'gl-doors-cap', 'gl-doors-ok', 'gl-sort-nil',
+                    'gl-sort-junk', 'gl-listed-nil', 'gl-listed-junk') {
+        $badInput += "\[$T\] OK CASE $p\.alive-$id "
+    }
+}
 # The UI helpers' cases (stories 7-10), in both worlds, and the calls made before connect.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'ui-watch-nil', 'ui-watch-str', 'ui-watch-two', 'ui-unwatch-str', 'ui-unwatch-float', 'ui-unwatch-unknown', 'ui-find-arg',

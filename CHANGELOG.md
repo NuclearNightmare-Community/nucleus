@@ -4,6 +4,18 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 22 (the map workspace's request of 2026-11-30, generator-powered lights and doors).
+
+### Added
+
+- Two settings on the Generator marker (add-only: appended after `Equipment`, so the golden layout gains `member 14 Lights` and `member 15 Doors` on `BP_Marker_Generator`, and nothing else changes; the template asset and the Blueprint pak follow): `Lights` (array of Actor: the map's SpotLight, PointLight and RectLight actors, or any actor with light components) and `Doors` (array of Actor: Door markers). On the host the generator section sorts each light by class into the spawned generator's `Spotlights` (ASpotLight), `Pointlights` (APointLight), `RecLights` (ARectLight) and `Actors` (anything else), sets its `Doors` to the spawned doors, then starts the unpowered state: `ToggleEquipment(false)` on every door (the game's own lock, read back `Locked?=true`) and `SetVisibility(false)` on every light component. The game's own `OnRep_PoweredOn?` then switches them when the generator runs or loses power. The generator's arrays don't replicate, so each client fills the same light arrays from its own level's markers in the 1 s loop (part `LIGHTS`, nothing read from the host): it finds the generator standing at the marker (distance 0) and sets the lights' visibility to its `PoweredOn?`. One `OK WIRE BP_GeneratorGameplayNew_C marker=<m> Spotlights=<n> Pointlights=<n> RecLights=<n> Actors=<n> Doors=<n> locked=<n> light components hidden=<n>` line per generator with lights or doors; a level without them logs exactly as 0.58.0.
+- A bad list (`M.checkLights`, `M.checkDoors`: an empty or dead slot, an actor of another level, a duplicate, a light listed by two generators, a Door entry that isn't a Door marker or has no spawned door, more than 64 entries) is one `FAIL WIRE BP_GeneratorGameplayNew_C marker=<m>: <why>; skipped` and skips that generator's lights and doors only; the generator and its Equipment still spawn. A Door entry whose door section is deferred at BeginPlay defers the generator too. On a client the same checks give a plain `LIGHTS` line (a client isn't judged), and a generator that doesn't arrive within 30 s gives one plain line.
+- The watch list gains the generator's `Spotlights`, `Pointlights`, `RecLights`, `Actors`, `Doors` and `OnRep_PoweredOn?`, the door's `ToggleEquipment`, and the `SpotLight`, `PointLight`, `RectLight` and `LocalLightComponent` classes.
+- Tests: `map_setup_test` cases (the pure checks and the sorter, a valid generator, lights only, doors only, a light on two generators, every bad-entry row, a lock that does not apply, a throwing `ToggleEquipment`, a light without components, the client fill, a powered generator, a generator that never arrives) and the `gl-*` bad-input cases (both worlds).
+- Not done: the optional per-light "emergency" flag (it needs more than the copy).
+
 ## [0.58.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 21 (the map workspace's request of 2026-11-30, hand-scanner doors).

@@ -82,6 +82,16 @@
 -- RPC is added. Off while LeversMax is 0 (every lever spawns, the log unchanged). A rule that can't be met is one FAIL
 -- PICK line and every lever spawns. A generator's Equipment entry naming an unpicked lever is left out (OK line); a
 -- generator whose Equipment only names unpicked levers is skipped with an OK SKIP line.
+-- Map service story 22: generator-powered lights and doors. The Generator marker's Lights (level actors: the map's
+-- SpotLight, PointLight and RectLight actors, or any actor with light components) and Doors (Door markers) lists. On the
+-- host the generator section sorts each light by class into the generator's Spotlights (ASpotLight), Pointlights
+-- (APointLight), RecLights (ARectLight) and Actors (anything else), sets its Doors to the spawned doors, then starts the
+-- unpowered state: ToggleEquipment(false) on every door (locks it, marks Locked? dirty) and SetVisibility(false) on every
+-- light component; the game's own OnRep_PoweredOn? does the rest. The arrays don't replicate, so each client fills the same
+-- light arrays from its own level's markers (part LIGHTS, 1 s loop): it finds the generator by position (distance 0 from
+-- its Generator marker), never from replicated values, then sets the lights' visibility to the generator's PoweredOn?.
+-- A bad Lights or Doors list (M.checkLights, M.checkDoors) is one FAIL line and skips that generator's lights and doors
+-- only; the generator and its Equipment still spawn.
 local BASE = (...):gsub("%.map%.setup$", "")
 local V = require(BASE .. ".version")
 local REF = require(BASE .. ".ref")
@@ -130,7 +140,7 @@ M.STARTS = { "BaseCampStarts", "ResearchCenterStarts", "AirportStarts", "Slaught
 M.CORRECTIVE = "Corrective"
 M.MIN_STARTS = 20
 -- Caps on what a level may hold (every marker value is checked before use; map-setup.md "bad-input cases").
-M.LIMIT = { markers = 256, starts = 1024, equipment = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
+M.LIMIT = { markers = 256, starts = 1024, equipment = 64, lights = 64, doors = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
     insideExtent = 25000, -- core story 52: an Inside box's half extent per axis, uu (the stock maximum is about 14,261)
     leverRule = 64, group = 128 } -- core story 56: the Start marker's lever rule values (0..64 each), a Lever marker's Group
 -- Core story 52: Inside boxes this close (uu) or closer are linked through NearbyInside (overlapping, touching, or a
@@ -156,6 +166,7 @@ M.TASK_PREFIX = "Recover the classified material: "
 -- offsets from the Corrective PlayerStart; retried once a second for up to 30 s per world.
 M.TICK_MS = 1000
 M.CABIN_TRIES = 30
+M.LIGHTS_TRIES = 30 -- story 22: a client looks for each generator this many seconds
 M.CABIN = {
     wave = { "/Game/Sounds/helicopter-loop1", "helicopter-loop1" },
     attenuation = { "/Game/RealFootsteps/ATT_Footstep", "ATT_Footstep" },
@@ -311,6 +322,76 @@ function M.checkEquipment(entries, selfPath, spawned, unpicked)
     end
     if #out == 0 then return nil, "Equipment only names unpicked levers", dropped, true end
     return out, nil, dropped
+end
+-- Map service story 22: a Generator marker's Lights and Doors lists (pure; unit-tested). Entries are { path, world } for a
+-- light and { path, kind, world } for a door (an empty table when the slot is empty or not a live actor); total is the
+-- list's real length when only the first cap + 1 entries were read. listedBy: light actor path -> how many generators list
+-- it (M.listedBy). Both return the checked actor paths (a light's, or a Door marker's spawned door when spawned is given,
+-- else the marker's own), or nil and why (the first bad entry). An empty list is fine (an empty result).
+local function entryLabel(path) return quote(tostring(path):match("[%.:]([^%.:]+)$") or path) end
+function M.checkLights(entries, listedBy, total)
+    if type(entries) ~= "table" then return nil, "Lights is not a list" end
+    if type(total) ~= "number" then total = #entries end
+    if total > M.LIMIT.lights then return nil, string.format("Lights has %d entries, cap %d", total, M.LIMIT.lights) end
+    local out, seen = {}, {}
+    for i, e in ipairs(entries) do
+        if type(e) ~= "table" or type(e.path) ~= "string" then return nil, string.format("Lights[%d] is empty or not a live actor", i) end
+        local label = entryLabel(e.path)
+        if not e.world then return nil, string.format("Lights[%d] (%s) is not in this level", i, label) end
+        if seen[e.path] then return nil, string.format("Lights[%d] (%s) is listed twice", i, label) end
+        seen[e.path] = true
+        if listedBy and (listedBy[e.path] or 0) > 1 then return nil, string.format("Lights[%d] (%s) is also listed by another Generator marker", i, label) end
+        out[#out + 1] = e.path
+    end
+    return out
+end
+function M.checkDoors(entries, spawned, total)
+    if type(entries) ~= "table" then return nil, "Doors is not a list" end
+    if type(total) ~= "number" then total = #entries end
+    if total > M.LIMIT.doors then return nil, string.format("Doors has %d entries, cap %d", total, M.LIMIT.doors) end
+    local out, seen = {}, {}
+    for i, e in ipairs(entries) do
+        if type(e) ~= "table" or type(e.path) ~= "string" then return nil, string.format("Doors[%d] is empty or not a live actor", i) end
+        local label = entryLabel(e.path)
+        if type(e.kind) ~= "string" then return nil, string.format("Doors[%d] (%s) is not one of %s's markers", i, label, NAME) end
+        if e.kind ~= "Door" then return nil, string.format("Doors[%d] (%s) is a %s marker, not a Door marker", i, label, quote(e.kind)) end
+        if not e.world then return nil, string.format("Doors[%d] (%s) is not in this level", i, label) end
+        if seen[e.path] then return nil, string.format("Doors[%d] (%s) is listed twice", i, label) end
+        seen[e.path] = true
+        if type(spawned) == "table" then
+            local a = spawned[e.path]
+            if not a then return nil, string.format("Doors[%d] (%s) has no spawned door", i, label) end
+            out[#out + 1] = a
+        else out[#out + 1] = e.path end
+    end
+    return out
+end
+-- lists: { { entries... } per generator } -> light path -> number of generators listing it (a repeat inside one list is
+-- counted once; checkLights refuses it on its own).
+function M.listedBy(lists)
+    local n = {}
+    if type(lists) ~= "table" then return n end
+    for _, entries in ipairs(lists) do
+        local mine = {}
+        for _, e in ipairs(type(entries) == "table" and entries or {}) do
+            if type(e) == "table" and type(e.path) == "string" and not mine[e.path] then mine[e.path] = true n[e.path] = (n[e.path] or 0) + 1 end
+        end
+    end
+    return n
+end
+-- The light sorter: entries { { path, class } } (class "spot", "point" or "rect"; anything else is "other") -> the
+-- generator's four arrays by name (lists of paths, in order).
+M.LIGHT_ARRAY = { spot = "Spotlights", point = "Pointlights", rect = "RecLights" }
+function M.sortLights(entries)
+    local out = { Spotlights = {}, Pointlights = {}, RecLights = {}, Actors = {} }
+    if type(entries) ~= "table" then return out end
+    for _, e in ipairs(entries) do
+        if type(e) == "table" and type(e.path) == "string" then
+            local list = out[M.LIGHT_ARRAY[e.class] or "Actors"]
+            list[#list + 1] = e.path
+        end
+    end
+    return out
 end
 -- An intel task's text: the marker's TaskText, or when empty "Recover the classified material: " + the id split at
 -- lower->upper case ("DemoIntelNorth" -> "... Demo Intel North"), as the demo loader derives it.
@@ -1376,6 +1457,97 @@ SECTIONS[#SECTIONS + 1] = { "vehicle", {}, function(world, _, phase)
     end
 end }
 
+-- Map service story 22: the generator's lights and doors (engine side).
+-- A Generator marker's actor list (prop "Lights" or "Doors"): the first cap + 1 entries as { path, world [, kind] } (an
+-- empty table for an empty or dead slot) and the list's real length. No object is kept, only paths.
+local function readActorList(gm, prop, cap, withKind)
+    local n = try(function() return gm[prop]:GetArrayNum() end)
+    if type(n) ~= "number" then n = 0 end
+    local out = {}
+    for i = 1, math.min(n, cap + 1) do
+        local e = try(function() return gm[prop][i] end)
+        if alive(e) then
+            local ent = { path = pathOf(e), world = worldOf(e) == W.world }
+            if withKind then ent.kind = kindOf(e) end
+            out[#out + 1] = ent
+        else out[#out + 1] = {} end
+    end
+    return out, n
+end
+local LIGHT_CLASS = { spot = "/Script/Engine.SpotLight", point = "/Script/Engine.PointLight", rect = "/Script/Engine.RectLight" }
+local LIGHT_COMPONENT = "/Script/Engine.LocalLightComponent" -- the base of the point, spot and rect light components
+-- The sorter's class of a light actor: "spot", "point", "rect" or "other".
+local function lightClassOf(a)
+    for _, k in ipairs({ "spot", "point", "rect" }) do
+        local c = StaticFindObject(LIGHT_CLASS[k])
+        if alive(c) and try(function() return a:IsA(c) end) == true then return k end
+    end
+    return "other"
+end
+-- Sets every light component of the actor visible or not (the game's own SetVisibility, as its OnRep_PoweredOn? does).
+-- Returns the number of components and how many read back differently.
+local function setLightsVisible(a, visible)
+    local lc = StaticFindObject(LIGHT_COMPONENT)
+    local comps = alive(lc) and try(function() return a:K2_GetComponentsByClass(lc) end)
+    local n = comps and try(function() return comps:GetArrayNum() end)
+    if type(n) ~= "number" then return 0, 0 end
+    local bad = 0
+    for i = 1, n do
+        local c = try(function() return comps[i] end)
+        if alive(c) then
+            pcall(function() c:SetVisibility(visible, false) end)
+            if try(function() return c:IsVisible() end) ~= visible then bad = bad + 1 end
+        end
+    end
+    return n, bad
+end
+-- Host, right after a generator spawned: its lights sorted into its arrays, its doors set and locked, its lights hidden.
+local function wireLights(gen, gm, p, listedBy)
+    local lp, why = M.checkLights(p.lights, listedBy, p.lightsN)
+    local dp
+    if lp then dp, why = M.checkDoors(p.doors, W.spawned, p.doorsN) end
+    if not (lp and dp) then return fail("WIRE BP_GeneratorGameplayNew_C marker=%s: %s; skipped", fname(gm), why) end
+    local sorted, doors, gone = {}, {}, 0
+    for _, path in ipairs(lp) do
+        local o = StaticFindObject(path)
+        if alive(o) then sorted[#sorted + 1] = { path = path, class = lightClassOf(o), obj = o } else gone = gone + 1 end
+    end
+    for _, path in ipairs(dp) do
+        local o = StaticFindObject(path)
+        if alive(o) then doors[#doors + 1] = o else gone = gone + 1 end
+    end
+    if gone > 0 then return fail("WIRE BP_GeneratorGameplayNew_C marker=%s: %d of %d lights and doors are gone; skipped", fname(gm), gone, #lp + #dp) end
+    local byPath = {}
+    for _, e in ipairs(sorted) do byPath[e.path] = e.obj end
+    local buckets = M.sortLights(sorted)
+    local counts, bad = {}, {}
+    for _, prop in ipairs({ "Spotlights", "Pointlights", "RecLights", "Actors" }) do
+        local objs = {}
+        for _, path in ipairs(buckets[prop]) do objs[#objs + 1] = byPath[path] end
+        counts[prop] = #objs
+        if #objs > 0 and setArray(gen, prop, objs) ~= #objs then bad[#bad + 1] = prop end
+    end
+    if #doors > 0 and setArray(gen, "Doors", doors) ~= #doors then bad[#bad + 1] = "Doors" end
+    -- the unpowered start: each door locked by the game's own ToggleEquipment(false), each light component hidden
+    local locked = 0
+    for _, d in ipairs(doors) do
+        local okT, errT = pcall(function() d:ToggleEquipment(false) end)
+        if okT and try(function() return d["Locked?"] end) == true then locked = locked + 1
+        else bad[#bad + 1] = "door " .. fname(d) .. (okT and " Locked?" or (" ToggleEquipment: " .. firstLine(errT))) end
+    end
+    local comps, notHidden = 0, 0
+    for _, e in ipairs(sorted) do
+        local n, b = setLightsVisible(e.obj, false)
+        comps, notHidden = comps + n, notHidden + b
+    end
+    if #sorted > 0 and comps == 0 then bad[#bad + 1] = "no light components" end
+    if notHidden > 0 then bad[#bad + 1] = notHidden .. " light components still visible" end
+    local line = string.format("marker=%s Spotlights=%d Pointlights=%d RecLights=%d Actors=%d Doors=%d locked=%d light components hidden=%d",
+        fname(gm), counts.Spotlights, counts.Pointlights, counts.RecLights, counts.Actors, #doors, locked, comps - notHidden)
+    if #bad == 0 then ok("WIRE BP_GeneratorGameplayNew_C %s", line)
+    else fail("WIRE BP_GeneratorGameplayNew_C %s: %s", line, table.concat(bad, ", ")) end
+end
+
 -- Last: its Equipment names the actors spawned from other markers. During BeginPlay it waits (returns "defer") while
 -- a section it depends on is deferred.
 SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, phase)
@@ -1398,8 +1570,17 @@ SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, p
                 else entries[#entries + 1] = {} end
             end
         end
-        plans[#plans + 1] = { m = gm, entries = entries }
+        -- Story 22: Lights and Doors. A Door entry whose door section is still deferred defers the generator too.
+        local lights, lightsN = readActorList(gm, "Lights", M.LIMIT.lights)
+        local doors, doorsN = readActorList(gm, "Doors", M.LIMIT.doors, true)
+        if phase == "beginplay" and W.deferred[KIND_SECTION.Door] then
+            for _, d in ipairs(doors) do if d.kind == "Door" then return "defer" end end
+        end
+        plans[#plans + 1] = { m = gm, entries = entries, lights = lights, lightsN = lightsN, doors = doors, doorsN = doorsN }
     end
+    local listed = {}
+    for _, p in ipairs(plans) do listed[#listed + 1] = p.lights end
+    local listedBy = M.listedBy(listed)
     for _, p in ipairs(plans) do
         local gm = p.m
         if p.entries then
@@ -1432,6 +1613,7 @@ SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, p
                             ok("WIRE BP_GeneratorGameplayNew_C %q Equipment=%d (%s) PoweredOn?=%s", name, got, table.concat(names, ", "), tostring(try(function() return gen["PoweredOn?"] end)))
                         else fail("WIRE BP_GeneratorGameplayNew_C %q: Equipment=%s of %d, Location Name=%q", name, tostring(got), #objs, tostring(gotName)) end
                         posCheck(gen, at, r, "BP_GeneratorGameplayNew_C", gm)
+                        if p.lightsN > 0 or p.doorsN > 0 then wireLights(gen, gm, p, listedBy) end
                     end
                 end
             end
@@ -1673,6 +1855,76 @@ local function cabinTick()
     end
 end
 
+-- Map service story 22, client: the generator's Spotlights, Pointlights, RecLights and Actors don't replicate, so each
+-- client fills them from its own level's Generator markers (the same checks as the host; nothing from the host is read) into
+-- the replicated generator standing at the marker (distance 0), then sets the lights' visibility to its PoweredOn?. A
+-- generator that hasn't arrived is looked for each second up to M.LIGHTS_TRIES s. Plain lines only: a client isn't judged.
+local function lightsPlan()
+    local plan, raw, listed = {}, {}, {}
+    for _, gm in ipairs(markersOf("Generator", W.world)) do
+        local l, ln = readActorList(gm, "Lights", M.LIMIT.lights)
+        local d, dn = readActorList(gm, "Doors", M.LIMIT.doors, true)
+        if ln > 0 or dn > 0 then
+            raw[#raw + 1] = { name = fname(gm), at = xyz(gm:K2_GetActorLocation()), lights = l, ln = ln, doors = d, dn = dn }
+            listed[#listed + 1] = l
+        end
+    end
+    local listedBy = M.listedBy(listed)
+    for _, r in ipairs(raw) do
+        local lp, why = M.checkLights(r.lights, listedBy, r.ln)
+        local dp
+        if lp then dp, why = M.checkDoors(r.doors, nil, r.dn) end
+        if not (lp and dp) then log.info("LIGHTS marker=%s: %s; skipped (not judged on a client)", r.name, why)
+        elseif #lp > 0 then plan[#plan + 1] = { name = r.name, at = r.at, lights = lp } end
+    end
+    return plan
+end
+local function lightsTick()
+    if W.glPlan == nil then W.glPlan = lightsPlan() W.glTries = 0 end
+    local todo = {}
+    for _, p in ipairs(W.glPlan) do if not p.done then todo[#todo + 1] = p end end
+    if #todo == 0 then return end
+    W.glTries = W.glTries + 1
+    local gens = {}
+    for _, g in ipairs(FindAllOf(M.GAME.generator[2]) or {}) do
+        if #gens >= M.LIMIT.markers then break end
+        if alive(g) and worldOf(g) == W.world then gens[#gens + 1] = g end
+    end
+    for _, p in ipairs(todo) do
+        local gen
+        for _, g in ipairs(gens) do
+            local at = try(function() return xyz(g:K2_GetActorLocation()) end)
+            if at and dist(at, p.at) <= M.EPS then gen = g break end
+        end
+        if gen then
+            p.done = true
+            local sorted, gone = {}, 0
+            for _, path in ipairs(p.lights) do
+                local o = StaticFindObject(path)
+                if alive(o) then sorted[#sorted + 1] = { path = path, class = lightClassOf(o), obj = o } else gone = gone + 1 end
+            end
+            local byPath = {}
+            for _, e in ipairs(sorted) do byPath[e.path] = e.obj end
+            local buckets = M.sortLights(sorted)
+            local c = {}
+            for _, prop in ipairs({ "Spotlights", "Pointlights", "RecLights", "Actors" }) do
+                local objs = {}
+                for _, path in ipairs(buckets[prop]) do objs[#objs + 1] = byPath[path] end
+                c[prop] = #objs
+                if #objs > 0 then setArray(gen, prop, objs) end
+            end
+            local powered = try(function() return gen["PoweredOn?"] end) == true
+            local comps = 0
+            for _, e in ipairs(sorted) do comps = comps + (setLightsVisible(e.obj, powered)) end
+            log.info("OK LIGHTS marker=%s Spotlights=%d Pointlights=%d RecLights=%d Actors=%d light components set visible=%s%s (client)", p.name,
+                c.Spotlights, c.Pointlights, c.RecLights, c.Actors, tostring(powered), gone > 0 and (", " .. gone .. " lights gone") or "")
+        elseif W.glTries >= M.LIGHTS_TRIES then
+            p.done = true
+            log.info("LIGHTS marker=%s: no generator at its position after %d s; its lights stay as the level has them (not judged on a client)", p.name, W.glTries)
+        end
+    end
+end
+
 -- Core story 54, host: the InfiniteFuel keeper. Each vehicle is a weak handle; a gone one is dropped (handle freed, one
 -- WARN line). Below M.FUEL_KEEP it gets its setter with M.FUEL_MAX; above M.FUEL_MAX (a perk's 200) it is left alone.
 -- The first refill of each vehicle is one OK FUEL line, the rest are counted.
@@ -1706,6 +1958,7 @@ local PARTS = {
     { "TRAITOR", function() return W.host end, traitorTick },
     { "FUEL", function() return W.host end, fuelTick },
     { "AREANAME", function() return not W.host end, areaNameTick },
+    { "LIGHTS", function() return not W.host end, lightsTick },
     { "CABIN", function() return true end, cabinTick },
 }
 function M.tick()
