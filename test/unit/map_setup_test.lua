@@ -65,7 +65,7 @@ function StaticFindObject(path) return objects[path] or INVALID end
 function FName(s) return s end
 function FText(s) return { ToString = function() return s end } end
 local hooks = {}
-function RegisterHook(path, fn) hooks[#hooks + 1] = { path = path, fn = fn } return #hooks end
+function RegisterHook(path, fn, post) hooks[#hooks + 1] = { path = path, fn = fn, post = post } return #hooks end
 local initHooks = {}
 function RegisterInitGameStatePostHook(fn) initHooks[#initHooks + 1] = fn end
 -- core's weak handles (lua/pkg/ref.lua wants userdata; here the handle is the object's path and deref gives the
@@ -183,6 +183,8 @@ local function fakeOnRep(self)
     end
     if not GL.noLock then for _, d in ipairs(self.Doors or {}) do d["Locked?"] = not on end end
 end
+-- map service story 20: the door's leaf (length along the door's yaw), Inverse, no leaf component, unreadable bounds
+local DOOR = { leaf = 100, inverse = false, noLeaf = false, badBounds = false }
 local VEH_SETTER = { BP_Snowmobile_C = "SetFuelLevelMulti", BP_Snowcat_C = "SetFuel" }
 newObj("/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary", {
     IsServer = function() return NET.server end,
@@ -212,7 +214,19 @@ local function newWorld(path)
         a.__meta.K2_DestroyActor = function(o) kill(o) end
         -- the lever, the classified lever and the showcase helicopter don't replicate as spawned (V8.2.3 class defaults)
         a.bReplicates = name ~= "Lever_Actor_C" and name ~= "Lever_Classified_C" and name ~= "Helicopter_BP_Showcase_Landing_C"
-        if name == "DoorOffice_C" then a["Locked?"] = false end
+        if name == "DoorOffice_C" then
+            a["Locked?"] = false
+            -- map service story 20: the leaf SM_Door_1_L's pivot is the door's location, its bounds centre DOOR.leaf along the
+            -- door's yaw (UE yaw turns X toward Y); DoorOpen, Inverse and HasBeenOpened as the game's door
+            a.DoorOpen, a.HasBeenOpened, a.Inverse = false, false, DOOR.inverse
+            local yaw = math.rad(r.Yaw)
+            local leafAt = { X = loc.X, Y = loc.Y, Z = loc.Z }
+            local c = { X = loc.X + DOOR.leaf * math.cos(yaw), Y = loc.Y + DOOR.leaf * math.sin(yaw), Z = loc.Z + 100 }
+            if not DOOR.noLeaf then
+                a.SM_Door_1_L = newObj(a.__meta.__path .. ".SM_Door_1_L", "/Script/Engine.StaticMeshComponent", {
+                    K2_GetComponentLocation = function() return leafAt end, Bounds = { Origin = DOOR.badBounds and "x" or c } })
+            end
+        end
         if name == "BP_GeneratorGameplayNew_C" then
             a["PoweredOn?"] = false
             a["OnRep_PoweredOn?"] = fakeOnRep
@@ -301,7 +315,10 @@ local function place(world, name, classPath, at, yaw, fields)
     a.__meta.GetWorld = function() return world end
     return a
 end
-local function marker(world, kind, name, at, yaw, fields) return place(world, name, "/Game/Mods/Nucleus/Map/BP_Marker_" .. kind .. ".BP_Marker_" .. kind .. "_C", at, yaw, fields) end
+local function marker(world, kind, name, at, yaw, fields)
+    -- map service story 20: a Door marker reads its OneWay (the class default false in the game)
+    if kind == "Door" then fields = fields or {} if fields.OneWay == nil then fields.OneWay = false end end
+    return place(world, name, "/Game/Mods/Nucleus/Map/BP_Marker_" .. kind .. ".BP_Marker_" .. kind .. "_C", at, yaw, fields) end
 local function str(s) return { ToString = function() return s end } end
 
 -- The demo level: 24 ground starts + 1 Corrective, one of each kind, two items, two intel areas, eight waypoints.
@@ -3039,5 +3056,315 @@ do
 end
 NET.server, NET.standalone = true, false
 
+-- ================================================================ map service story 20: one-way emergency exit doors
+do
+    -- pure
+    ok(MS.checkOneWay(true) == true and MS.checkOneWay(false) == false, "checkOneWay: booleans")
+    for _, bad in ipairs({ "true", 1, 0, {}, 0 / 0 }) do
+        local v, why = MS.checkOneWay(bad)
+        ok(v == nil and why:find("is not a boolean"), "checkOneWay: refused " .. tostring(bad), why)
+    end
+    local v0, why0 = MS.checkOneWay(nil)
+    ok(v0 == nil and why0 == "is unreadable", "checkOneWay: nil is unreadable", why0)
+    local P0, C0 = { X = 0, Y = 0 }, { X = 100, Y = 0 }
+    -- a leaf along +X swings to +Y (yaw +90): outside is +Y; Inverse swings to -Y
+    ok(MS.doorSide(P0, C0, false, { X = 10, Y = 50 }) == "outside", "doorSide: +Y is outside")
+    ok(MS.doorSide(P0, C0, false, { X = 10, Y = -50 }) == "inside", "doorSide: -Y is inside")
+    ok(MS.doorSide(P0, C0, true, { X = 10, Y = -50 }) == "outside" and MS.doorSide(P0, C0, true, { X = 10, Y = 50 }) == "inside", "doorSide: Inverse flips it")
+    ok(MS.doorSide(P0, { X = 0, Y = 100 }, false, { X = -50, Y = 10 }) == "outside", "doorSide: a leaf along +Y swings to -X")
+    ok(MS.doorSide(P0, C0, false, { X = 5000, Y = 0 }) == "inside", "doorSide: on the plane counts as inside")
+    local _, sd = MS.doorSide(P0, C0, false, { X = 0, Y = 75, Z = 99999 })
+    ok(sd == 75, "doorSide: signed distance in uu, Z ignored", sd)
+    for i, c in ipairs({
+        { nil, C0, false, P0, "pivot is not a point" }, { P0, "x", false, P0, "bounds centre is not a point" }, { P0, C0, nil, P0, "Inverse is not a boolean" },
+        { P0, C0, "no", P0, "Inverse is not a boolean" }, { P0, P0, false, P0, "centre is on its pivot" }, { P0, { X = 0.5, Y = 0.5 }, false, P0, "centre is on its pivot" },
+        { P0, { X = 0 / 0, Y = 0 }, false, P0, "bounds centre is not a point" }, { P0, { X = math.huge, Y = 0 }, false, P0, "bounds centre is not a point" },
+        { { X = 1 }, C0, false, P0, "pivot is not a point" }, { P0, C0, false, nil, "position is not a point" }, { P0, C0, false, { X = 0 / 0, Y = 0 }, "position is not a point" },
+        { P0, C0, false, "p", "position is not a point" },
+    }) do
+        local side, why = MS.doorSide(c[1], c[2], c[3], c[4])
+        ok(side == nil and why:find(c[5], 1, true), "doorSide: bad input " .. i, why)
+    end
+    local entry = { pivot = P0, centre = C0, inverse = false }
+    ok(MS.oneWayBlocks(entry, false, { X = 0, Y = 50 }) == true, "oneWayBlocks: closed, outside")
+    ok(MS.oneWayBlocks(entry, false, { X = 0, Y = -50 }) == false, "oneWayBlocks: closed, inside")
+    ok(MS.oneWayBlocks(entry, true, { X = 0, Y = 50 }) == false, "oneWayBlocks: open, outside closes as stock")
+    ok(MS.oneWayBlocks(entry, nil, { X = 0, Y = 50 }) == false, "oneWayBlocks: DoorOpen unreadable, not gated")
+    ok(MS.oneWayBlocks(entry, false, nil) == false and MS.oneWayBlocks(nil, false, { X = 0, Y = 50 }) == false and MS.oneWayBlocks("x", false, { X = 0, Y = 50 }) == false, "oneWayBlocks: no position or no entry, not gated")
+    ok(MS.oneWayBlocks({ pivot = P0, centre = P0, inverse = false }, false, { X = 0, Y = 50 }) == false, "oneWayBlocks: broken geometry, not gated")
+end
+
+local CHAR_CLASS = "/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"
+local charN = 0
+local function character(at, opts)
+    opts = opts or {}
+    charN = charN + 1
+    local c = newObj("/Game/Maps/X.X:PersistentLevel.Char_" .. charN, opts.class or CHAR_CLASS)
+    c.__meta.K2_GetActorLocation = function()
+        if opts.throwLoc then error("location refused (test)", 0) end
+        return { X = at[1], Y = at[2], Z = at[3] or 0 }
+    end
+    return c
+end
+for _, fp in ipairs(MS.DOOR_FNS) do newObj(fp, "/Script/CoreUObject.Function") end
+-- one game call through the hooks: pre, the game's own decision on what the door says, post. Returns what the game saw.
+local function hookPairFor(fnPath) for i = #hooks, 1, -1 do if hooks[i].path == fnPath then return hooks[i] end end end
+local function interact(fnIdx, door, ch, opts)
+    opts = opts or {}
+    local h = hookPairFor(MS.DOOR_FNS[fnIdx])
+    local a = ch ~= nil and { get = function() return ch end } or nil
+    local ctx = { get = function() return door end }
+    h.fn(ctx, a)
+    local saw = { locked = door["Locked?"], opened = door.HasBeenOpened }
+    local result
+    if saw.locked and not door.DoorOpen and not saw.opened then result = "refused"
+    else door.DoorOpen = not door.DoorOpen door.HasBeenOpened = true result = door.DoorOpen and "opened" or "closed" end
+    if opts.skipPost then return result, saw end
+    h.post(ctx)
+    return result, saw
+end
+local function owLevel(path, opts)
+    opts = opts or {}
+    local w, s = demoLevel(path)
+    local P = {}
+    P.a = marker(w, "Door", "DM_Door_A", { 0, 0, 0 }, 0, { OneWay = true })
+    if not opts.onlyA then
+        P.b = marker(w, "Door", "DM_Door_B", { 1000, 0, 0 }, 90, { OneWay = true })
+        P.c = marker(w, "Door", "DM_Door_C", { 2000, 0, 0 }, 0, { OneWay = false })
+    end
+    if opts.extra then opts.extra(w, P) end
+    return w, s, P
+end
+local W0 = "/Game/Mods/DemoMap/Maps/"
+do
+    NET.server, NET.standalone = true, false
+    local before = #hooks
+    local w, s = demoLevel(W0 .. "L_OwNone.L_OwNone")
+    marker(w, "Door", "DM_Door_X", { 0, 0, 0 }, 0)
+    load(w, s)
+    ok(count("^FAIL") == 0 and count("ONEWAY") == 0 and #hooks == before and next(MS.state().oneWay) == nil, "one-way: a Door marker without OneWay: no hook, no line, no entry",
+        table.concat(lines("ONEWAY"), " | "))
+end
+do
+    NET.server, NET.standalone = true, false
+    local before = #hooks
+    local wp = W0 .. "L_Ow.L_Ow"
+    local w, s = owLevel(wp)
+    local okL, errL = pcall(load, w, s)
+    ok(okL and count("^FAIL") == 0, "one-way host: no Lua error, no FAIL line", errL or table.concat(lines("^FAIL"), " | "))
+    ok(count("^ONEWAY door marker=DM_Door_A at %(0,0,0%): opens from the inside only") == 1 and count("^ONEWAY door marker=DM_Door_B ") == 1 and count("^ONEWAY door marker=DM_Door_C") == 0,
+        "one-way host: one line per one-way door", table.concat(lines("ONEWAY"), " | "))
+    ok(#hooks == before + 2 and hookPairFor(MS.DOOR_FNS[1]).post and hookPairFor(MS.DOOR_FNS[2]).post, "one-way host: both interaction functions hooked with a pre and a post", #hooks - before)
+    ok(count("^OK WIRE door DoorOffice_C marker=DM_Door_A at %(0,0,0%) bReplicates=true Locked%?=false$") == 1, "one-way host: the door's WIRE line is the stock one")
+    local da, db, dc = spawnedOf(w, "DM_Door_A"), spawnedOf(w, "DM_Door_B"), spawnedOf(w, "DM_Door_C")
+    -- A: leaf along +X, outside +Y. B: yaw 90, leaf along +Y, outside -X
+    for _, fnIdx in ipairs({ 1, 2 }) do
+        local fn = fnIdx == 1 and "Server" or "Client"
+        da.HasBeenOpened = false
+        local inA, outA = character({ 10, -60 }), character({ 10, 60 })
+        local r, saw = interact(fnIdx, da, outA)
+        ok(r == "refused" and saw.locked == true and saw.opened == false and da.DoorOpen == false, fn .. ": outside, closed: the game saw a locked door, nothing opened", r)
+        ok(da["Locked?"] == false and da.HasBeenOpened == false and MS.gateStack() == 0, fn .. ": the door's own state is restored")
+        r, saw = interact(fnIdx, da, inA)
+        ok(r == "opened" and saw.locked == false and da.DoorOpen == true, fn .. ": inside, closed: opens", r)
+        r = interact(fnIdx, da, outA)
+        ok(r == "closed" and da.DoorOpen == false, fn .. ": outside, open: closes as stock", r)
+        interact(fnIdx, da, inA)
+        r = interact(fnIdx, da, inA)
+        ok(r == "closed" and da.DoorOpen == false, fn .. ": inside, open: closes as stock", r)
+        r = interact(fnIdx, db, character({ 940, 50 }))
+        ok(r == "refused", fn .. ": door B (yaw 90): -X is outside", r)
+        r = interact(fnIdx, db, character({ 1060, 50 }))
+        ok(r == "opened", fn .. ": door B: +X is inside", r)
+        db.DoorOpen = false
+        r = interact(fnIdx, dc, character({ 2010, 60 }))
+        ok(r == "opened", fn .. ": a door that isn't one-way opens from anywhere", r)
+        dc.DoorOpen = false
+    end
+    -- a locked door stays as it was after a refused call (and a door that has been opened keeps HasBeenOpened)
+    da["Locked?"], da.HasBeenOpened = true, true
+    local r, saw = interact(1, da, character({ 10, 60 }))
+    ok(saw.locked == true and saw.opened == false and da["Locked?"] == true and da.HasBeenOpened == true, "restore: a door that was locked and opened is exactly so afterwards", tostring(r))
+    da["Locked?"], da.HasBeenOpened = false, false
+    -- calls that are left alone: no character (the AI), a non-character, a character without a location, a nil door
+    local h = hookPairFor(MS.DOOR_FNS[1])
+    h.fn({ get = function() return da end }, nil)
+    ok(da["Locked?"] == false and MS.gateStack() == 0, "gate: PrimaryInteractionServer(nullptr) is untouched")
+    r, saw = interact(1, da, nil)
+    ok(r == "opened" and saw.locked == false, "gate: no character argument: opens", r)
+    da.DoorOpen = false
+    r = interact(1, da, character({ 10, 60 }, { class = "/Game/Other/Thing.Thing_C" }))
+    ok(r == "opened", "gate: a non-character object is untouched", r)
+    da.DoorOpen = false
+    r = interact(1, da, character({ 10, 60 }, { throwLoc = true }))
+    ok(r == "opened" and MS.gateStack() == 0, "gate: a character whose location is unreadable is untouched", r)
+    da.DoorOpen = false
+    local dead = character({ 10, 60 })
+    kill(dead)
+    r = interact(1, da, dead)
+    ok(r == "opened", "gate: a dead character is untouched", r)
+    da.DoorOpen = false
+    r = interact(1, da, { not_an_object = true })
+    ok(r == "opened", "gate: a table that is no object is untouched", r)
+    da.DoorOpen = false
+    r = interact(1, da, character({ 0 / 0, 60 }))
+    ok(r == "opened", "gate: a NaN position is untouched", r)
+    da.DoorOpen = false
+    logs = {}
+    h.fn({ get = function() return nil end }, { get = function() return character({ 10, 60 }) end })
+    h.fn({ get = function() error("no object", 0) end }, nil)
+    h.post({ get = function() return nil end })
+    h.post({ get = function() error("no object", 0) end })
+    ok(count("^ERROR") == 2 and MS.gateStack() == 0, "gate: a nil or throwing context raises nothing out of the hook (two ERROR lines)", table.concat(lines("^ERROR"), " | "))
+    -- a throwing write: HasBeenOpened refuses after Locked? was written; the door ends as it was
+    do
+        local mt = getmetatable(da) local oldNew = mt.__newindex
+        local refuse = true
+        mt.__newindex = function(t, k, v) if refuse and k == "HasBeenOpened" and v == false then error("write refused (test)", 0) end oldNew(t, k, v) end
+        r = interact(1, da, character({ 10, 60 }))
+        refuse = false
+        ok(r == "opened" and da["Locked?"] == false and MS.gateStack() == 0, "gate: a write that throws leaves the door as it was, the game's call proceeds", r)
+        da.DoorOpen = false
+        mt.__newindex = oldNew
+    end
+    -- a stale override (a pre without its post) is undone by the loop's net, with a WARN line
+    do
+        r = interact(1, da, character({ 10, 60 }), { skipPost = true })
+        ok(MS.gateStack() == 1 and da["Locked?"] == true and da.HasBeenOpened == false, "guard: a pre without a post leaves the override standing")
+        logs = {}
+        ok(MS.start(w) == true, "guard: the loop runs on the host")
+        MS.tick()
+        ok(MS.gateStack() == 0 and da["Locked?"] == false and count("^WARN ONEWAY door DM_Door_A: an override outlived its call; restored$") == 1, "guard: the loop restores it, one WARN line",
+            table.concat(lines("ONEWAY"), " | "))
+    end
+    -- the door is gone when the post runs: nothing to restore, no error
+    do
+        local doomed = character({ 10, 60 })
+        local hh = hookPairFor(MS.DOOR_FNS[1])
+        local ctx = { get = function() return da end }
+        hh.fn(ctx, { get = function() return doomed end })
+        local pending = MS.gateStack()
+        local saveAlive = da.__meta.__alive
+        da.__meta.__alive = false
+        hh.post(ctx)
+        da.__meta.__alive = saveAlive
+        ok(pending == 1 and MS.gateStack() == 0, "gate: a door gone before the post leaves no override behind")
+        da["Locked?"], da.HasBeenOpened = false, false
+    end
+    -- a new world starts with no one-way doors (the entries are per world)
+    local w2, s2 = demoLevel(W0 .. "L_OwAfter.L_OwAfter")
+    load(w2, s2)
+    ok(next(MS.state().oneWay) == nil, "one-way: a later world has no entries")
+    r = interact(1, da, character({ 10, 60 }))
+    ok(r == "opened", "one-way: the previous world's door is no longer gated", r)
+end
+do
+    -- Inverse: the leaf swings to -90, outside flips
+    NET.server, NET.standalone = true, false
+    DOOR.inverse = true
+    local w, s = owLevel(W0 .. "L_OwInv.L_OwInv", { onlyA = true })
+    load(w, s)
+    DOOR.inverse = false
+    local da = spawnedOf(w, "DM_Door_A")
+    ok(interact(1, da, character({ 10, 60 })) == "opened", "inverse: +Y is inside")
+    da.DoorOpen = false
+    ok(interact(1, da, character({ 10, -60 })) == "refused", "inverse: -Y is outside")
+end
+do
+    -- bad values: one plain FAIL line each, the door still spawns and is not one-way
+    NET.server, NET.standalone = true, false
+    local cases = {
+        { "string", function(m) m.OneWay = "yes" end, "OneWay is not a boolean %(string%)" },
+        { "number", function(m) m.OneWay = 1 end, "OneWay is not a boolean %(number%)" },
+        { "table", function(m) m.OneWay = {} end, "OneWay is not a boolean %(table%)" },
+        { "unreadable", function(m) m.OneWay = nil end, "OneWay is unreadable" },
+    }
+    for i, c in ipairs(cases) do
+        local w, s = owLevel(W0 .. "L_OwBad" .. i .. ".L_OwBad" .. i, { onlyA = true })
+        c[2](objects[w.__meta.__path .. ":PersistentLevel.DM_Door_A"])
+        local okL, errL = pcall(load, w, s)
+        ok(okL and count("^FAIL WIRE door DoorOffice_C marker=DM_Door_A " .. c[3] .. "; skipped$") == 1 and count("^FAIL") == 1 and ofClass(w, "DoorOffice_C") == 1 and next(MS.state().oneWay) == nil,
+            "bad OneWay (" .. c[1] .. "): one FAIL line, the door spawns, not one-way", errL or table.concat(lines("^FAIL"), " | "))
+    end
+    -- geometry unreadable: no leaf, unreadable bounds, a leaf on its pivot
+    for i, c in ipairs({
+        { "no leaf", function() DOOR.noLeaf = true end, "no leaf component SM_Door_1_L" },
+        { "bad bounds", function() DOOR.badBounds = true end, "the leaf's bounds centre is not a point" },
+        { "zero leaf", function() DOOR.leaf = 0 end, "the leaf's centre is on its pivot" },
+        { "bad Inverse", function() DOOR.inverse = "x" end, "Inverse is not a boolean" },
+    }) do
+        c[2]()
+        local w, s = owLevel(W0 .. "L_OwGeo" .. i .. ".L_OwGeo" .. i, { onlyA = true })
+        local okL, errL = pcall(load, w, s)
+        DOOR.noLeaf, DOOR.badBounds, DOOR.leaf, DOOR.inverse = false, false, 100, false
+        ok(okL and count("^FAIL WIRE door DoorOffice_C marker=DM_Door_A OneWay: " .. c[3] .. "; the door is not one%-way$") == 1 and count("^FAIL") == 1 and ofClass(w, "DoorOffice_C") == 1
+            and next(MS.state().oneWay) == nil, "geometry (" .. c[1] .. "): one FAIL line, the door spawns, not one-way", errL or table.concat(lines("^FAIL"), " | "))
+    end
+    -- the hooks can't be installed: one FAIL line, not one-way
+    local saved = {}
+    for _, fp in ipairs(MS.DOOR_FNS) do saved[fp] = objects[fp] objects[fp] = nil end
+    local w, s = owLevel(W0 .. "L_OwNoHook.L_OwNoHook", { onlyA = true })
+    load(w, s)
+    for fp, o in pairs(saved) do objects[fp] = o end
+    ok(count("^FAIL WIRE door DoorOffice_C marker=DM_Door_A OneWay: the hooks could not be installed %(PrimaryInteraction%a+ not found%); the door is not one%-way$") == 1 and count("^FAIL") == 1
+        and ofClass(w, "DoorOffice_C") == 1 and next(MS.state().oneWay) == nil, "no hooks: one FAIL line, the door spawns", table.concat(lines("^FAIL"), " | "))
+end
+-- a client: finds the replicated door by position, retries, says one plain line
+do
+    NET.server, NET.standalone = false, false
+    local function replDoor(w, name, at, yaw)
+        local d = place(w, name, SHORT.DoorOffice_C, at, yaw)
+        d.DoorOpen, d.HasBeenOpened, d["Locked?"], d.Inverse = false, false, false, false
+        local y = math.rad(yaw or 0)
+        d.SM_Door_1_L = newObj(d.__meta.__path .. ".SM_Door_1_L", "/Script/Engine.StaticMeshComponent", {
+            K2_GetComponentLocation = function() return { X = at[1], Y = at[2], Z = at[3] } end,
+            Bounds = { Origin = { X = at[1] + 100 * math.cos(y), Y = at[2] + 100 * math.sin(y), Z = at[3] + 100 } } })
+        return d
+    end
+    local w, s = owLevel(W0 .. "L_OwClient.L_OwClient")
+    load(w, s)
+    ok(MS.state().host == false and MS.start(w) == true and ofClass(w, "DoorOffice_C") == 0, "client: no door spawned, the loop runs")
+    logs = {}
+    tick(3)
+    ok(count("ONEWAY") == 0 and next(MS.state().oneWay) == nil, "client: no door yet: nothing said")
+    tick(MS.CABIN_TRIES)
+    ok(count("^ONEWAY marker=DM_Door_A: no door at its position after %d+ s %(still looking%); it stays as the level has it %(not judged on a client%)$") == 1
+        and count("^ONEWAY marker=DM_Door_B: no door") == 1 and count("DM_Door_C") == 0 and count("^FAIL") == 0, "client: one plain line per one-way marker, none for others", table.concat(lines("ONEWAY"), " | "))
+    local da = replDoor(w, "ReplDoor_A", { 0, 0, 0 }, 0)
+    da.DoorOpen = true -- it arrives open: not measured until it closes
+    tick()
+    ok(next(MS.state().oneWay) == nil, "client: an open door is not registered yet")
+    da.DoorOpen = false
+    tick()
+    ok(count("^ONEWAY door marker=DM_Door_A: opens from the inside only %(client%)$") == 1 and next(MS.state().oneWay) ~= nil, "client: registered once it is closed", table.concat(lines("ONEWAY"), " | "))
+    tick(2)
+    ok(count("^ONEWAY door marker=DM_Door_A") == 1, "client: not registered again while it is the same object")
+    ok(interact(2, da, character({ 10, 60 })) == "refused" and da["Locked?"] == false, "client: outside, closed: predicts nothing (the game sees a locked door)")
+    ok(interact(2, da, character({ 10, -60 })) == "opened", "client: inside, closed: opens")
+    da.DoorOpen = false
+    -- the door comes back as a new object (left relevance and returned): registered again
+    kill(da)
+    local da2 = replDoor(w, "ReplDoor_A2", { 0, 0, 0 }, 0)
+    tick()
+    ok(count("^ONEWAY door marker=DM_Door_A") == 2 and interact(2, da2, character({ 10, 60 })) == "refused", "client: a new door object at the marker is registered again")
+    ok(count("^FAIL") == 0, "client: nothing is judged (no FAIL line)")
+    -- a bad OneWay on a client is one plain line, the same checks as the host
+    local w2, s2 = owLevel(W0 .. "L_OwClientBad.L_OwClientBad", { onlyA = true })
+    objects[w2.__meta.__path .. ":PersistentLevel.DM_Door_A"].OneWay = "yes"
+    load(w2, s2)
+    MS.start(w2)
+    logs = {}
+    tick(2)
+    ok(count("^ONEWAY marker=DM_Door_A: OneWay is not a boolean %(string%); not one%-way %(not judged on a client%)$") == 1 and count("^FAIL") == 0, "client bad OneWay: one plain line", table.concat(lines("ONEWAY"), " | "))
+    -- no one-way marker: the loop part does nothing
+    local w3, s3 = demoLevel(W0 .. "L_OwClientNone.L_OwClientNone")
+    marker(w3, "Door", "DM_Door_Q", { 0, 0, 0 }, 0)
+    load(w3, s3)
+    MS.start(w3)
+    logs = {}
+    tick(3)
+    ok(count("ONEWAY") == 0 and count("^FAIL") == 0, "client: no OneWay markers: nothing logged")
+    NET.server, NET.standalone = true, false
+end
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

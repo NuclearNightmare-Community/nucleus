@@ -5452,7 +5452,7 @@ namespace
 	/**
 	 * The twenty kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
 	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside; core
-	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner; map service story 22 Lights and Doors on Generator. Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
+	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner; map service story 22 Lights and Doors on Generator; map service story 20 OneWay on Door (default false: it opens only from the side its leaf doesn't swing into). Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
@@ -5709,7 +5709,7 @@ namespace
 			// group and one task of their AreaName's objective (the task text is derived from the id).
 			{ TEXT("ClassifiedLever"), FVector(20, 30, 60), TEXT("/Engine/EditorResources/S_TriggerBox.S_TriggerBox"), { { TEXT("AreaName"), Str }, { TEXT("UniqueIdentifier"), Str } } },
 			// An unlocked office door (DoorOffice_C).
-			{ TEXT("Door"), FVector(100, 10, 210), TEXT("/Engine/EditorResources/S_KHinge.S_KHinge"), {} },
+			{ TEXT("Door"), FVector(100, 10, 210), TEXT("/Engine/EditorResources/S_KHinge.S_KHinge"), { { TEXT("OneWay"), BoolT() } } },
 			// The parked helicopter the game pans the camera to at the match start (Helicopter_BP_Showcase_Landing_C); invisible
 			// until then, so an icon kind.
 			{ TEXT("ShowcaseHelicopter"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_SceneCaptureIcon.S_SceneCaptureIcon"), {} },

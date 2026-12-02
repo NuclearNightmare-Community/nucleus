@@ -4,6 +4,15 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-12-01
+
+Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
+
+### Added
+
+- one setting appended to the Door marker (add-only: the golden layout gains `member 12 OneWay` on `BP_Marker_Door`, nothing else changes; the template asset and the Blueprint pak follow): `OneWay` (bool, default false). A Door marker without it behaves exactly as in 0.59.0. A one-way door is an emergency exit: it opens only from the side its leaf does not swing into (the game's door swings its leaf `SM_Door_1_L` to relative yaw +90, -90 with `Inverse`, so "outside" is the side the open leaf swings into, measured from the leaf's own location and bounds centre, never set by the author) and closes from both sides. The host's and each client's pre and post hooks on `BP_Door_Base_C:PrimaryInteractionServer` and `:PrimaryInteractionClient` treat an interaction by a character on the outside of a closed one-way door as the game's own locked-door case for that one synchronous call (`Locked?` true, `HasBeenOpened` false, restored in the post hook; a throwing body restores too; nothing is marked dirty, so nothing replicates): the host opens nothing, and a client predicts nothing and plays the game's locked-handle animation. An open door closes from both sides as stock; a call without a live character (the AI) is left alone. Each machine finds its one-way doors from its own level's Door markers (the host by the spawned door, a client by position, loop part `ONEWAY`, one plain line after 30 s without a door); a stale override is undone by the loop (`ONEWAYGUARD`). A bad `OneWay` (not a boolean, unreadable) is one `FAIL WIRE door DoorOffice_C marker=<m> OneWay ...; skipped`, unreadable leaf geometry or hooks that cannot be installed one `FAIL WIRE door ... OneWay: ...; the door is not one-way`; the door still spawns in each case. New public Lua: `M.checkOneWay`, `M.checkDoorGeometry`, `M.doorSide`, `M.oneWayBlocks` (pure), `M.gatePre`, `M.gatePost`. Tests: `map_setup_test` cases and the `ow-*` bad-input cases. The watch list gains the door's `Inverse` and `SM_Door_1_L`.
+- The in-game proof (VM demo-solo, the pair run) is recorded in the story result; the side maths comes from the decompile and is confirmed or corrected there.
+
 ## [0.59.0] - 2026-12-01
 
 Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 22 (the map workspace's request of 2026-11-30, generator-powered lights and doors).

@@ -147,6 +147,16 @@ foreach ($p in 'menu1', 'match1') {
         $badInput += "\[$T\] OK CASE $p\.alive-$id "
     }
 }
+# Map service story 20: the one-way door's pure checks (M.checkOneWay, M.checkDoorGeometry, M.doorSide, M.oneWayBlocks) and the hook
+# gate (M.gatePre, M.gatePost) with hostile values, in both worlds.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'ow-check-nil', 'ow-check-str', 'ow-check-num', 'ow-check-func', 'ow-check-ok', 'ow-geo-nil', 'ow-geo-nan', 'ow-geo-inf',
+                    'ow-geo-inverse', 'ow-geo-zero', 'ow-geo-func', 'ow-side-pos', 'ow-side-nan', 'ow-side-str', 'ow-side-out', 'ow-side-in',
+                    'ow-blocks-nil', 'ow-blocks-junk', 'ow-blocks-badgeo', 'ow-blocks-open', 'ow-blocks-yes', 'ow-gate-pre-nil', 'ow-gate-pre-junk',
+                    'ow-gate-pre-obj', 'ow-gate-post-nil', 'ow-gate-post-junk') {
+        $badInput += "\[$T\] OK CASE $p\.alive-$id "
+    }
+}
 # The UI helpers' cases (stories 7-10), in both worlds, and the calls made before connect.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'ui-watch-nil', 'ui-watch-str', 'ui-watch-two', 'ui-unwatch-str', 'ui-unwatch-float', 'ui-unwatch-unknown', 'ui-find-arg',
