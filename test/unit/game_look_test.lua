@@ -1690,6 +1690,15 @@ do
     cg[2].btn.ok = false
     GL.restore(HOST, sg)
     ok(same(cg[1].btn.WidgetStyle.Hovered, STOCK) and same(cg[3].btn.WidgetStyle.Pressed, STOCK), "story 41 restore: a freed card is skipped, the others restored")
+    -- a card freed while the screen stays open: the next syncs skip it (no write, no error), the others are kept
+    GL._reset()
+    local sf, wf, cf = withCards("/Engine/Transient.CreateServer_C_41i", 2)
+    GL.sync(HOST, sf, "nucleus")
+    cf[1].btn.ok = false
+    cf[2].btn.WidgetStyle.Hovered = brush(2, 0)
+    local okF = pcall(GL.sync, HOST, sf, "nucleus")
+    okF = okF and pcall(GL.sync, HOST, sf, "nucleus")
+    ok(okF and frameOk(cf[2].btn.WidgetStyle.Hovered, NT.gameScreen), "story 41: a card freed mid-open is skipped by the keeper, the other is kept")
     -- a card without its button: one WARN, the others styled
     GL._reset()
     local sm, wm, cm = withCards("/Engine/Transient.CreateServer_C_41d", 3)

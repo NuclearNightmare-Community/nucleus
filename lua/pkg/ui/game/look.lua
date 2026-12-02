@@ -913,8 +913,10 @@ local function keepCards(r, host, th)
     if not (gs.accent and gs.frameW) then return end
     local frame
     for _, op in ipairs(r.saved) do
-        if op.kind == "cardhover" then
+        if op.kind == "cardhover" and not op.gone then
+            -- a card the game freed is dropped from the watch (a StaticFindObject miss scans every object, never per tick)
             local w = find(r.refs[op.name])
+            if not w then op.gone = true end
             if w then
                 local lost = false
                 for _, st in ipairs(CARD_STATES) do
