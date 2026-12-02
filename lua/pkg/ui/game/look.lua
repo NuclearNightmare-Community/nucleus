@@ -795,6 +795,123 @@ local function menuFocusTick(r, host, th)
 end
 GL._menuFocusTick = menuFocusTick
 
+-- ---------------------------------------------------------------- story 41: the enemy cards' hover frame
+
+-- ESlateBrushDrawType RoundedBox, ESlateBrushRoundingType FixedRadius.
+local ROUNDED_BOX, FIXED_RADIUS = 4, 1
+local CARD_STATES = { "Hovered", "Pressed" }
+local function numOf(v) local n = tonumber(v) if n ~= nil and n == n then return n end return nil end
+local function readRGBA(c)
+    local r, g, b, a = numOf(c.R), numOf(c.G), numOf(c.B), numOf(c.A)
+    if r == nil or g == nil or b == nil or a == nil then error("a colour is unreadable", 0) end
+    return { R = r, G = g, B = b, A = a }
+end
+-- One state's brush as it is now (DrawAs, tint, outline colour and width are required; the rounding is kept when it reads), or
+-- nil with the reason.
+local function readCardBrush(button, state)
+    local ok, snap = pcall(function()
+        local br = button.WidgetStyle[state]
+        local o = br.OutlineSettings
+        local d, w = numOf(br.DrawAs), numOf(o.Width)
+        if d == nil or w == nil then error("the draw type or the outline width is unreadable", 0) end
+        local out = { draw = d, width = w, tint = readRGBA(br.TintColor.SpecifiedColor), outline = readRGBA(o.Color.SpecifiedColor),
+            tintRule = numOf(br.TintColor.ColorUseRule), outlineRule = numOf(o.Color.ColorUseRule) }
+        local okR, rt, cr = pcall(function()
+            local c = o.CornerRadii
+            return numOf(o.RoundingType), { X = numOf(c.X), Y = numOf(c.Y), Z = numOf(c.Z), W = numOf(c.W) }
+        end)
+        if okR and rt ~= nil and cr.X and cr.Y and cr.Z and cr.W then out.rounding, out.radii = rt, cr end
+        return out
+    end)
+    if ok then return snap end
+    return nil, firstLine(snap)
+end
+-- Writes snap's values onto button's state brush, each field on its own (one that fails does not stop the others); the
+-- first failure is raised after all were tried.
+local function writeCardBrush(button, state, snap)
+    local first
+    local function put(fn) local ok, err = pcall(fn) if not ok and not first then first = err end end
+    local br = button.WidgetStyle[state]
+    put(function() C.count(); br.DrawAs = snap.draw end)
+    put(function() local t = br.TintColor C.count(); t.SpecifiedColor = snap.tint if snap.tintRule then t.ColorUseRule = snap.tintRule end end)
+    put(function()
+        local o = br.OutlineSettings
+        C.count(); o.Color.SpecifiedColor = snap.outline
+        if snap.outlineRule then o.Color.ColorUseRule = snap.outlineRule end
+        o.Width = snap.width
+        if snap.rounding then o.RoundingType = snap.rounding o.CornerRadii = snap.radii end
+    end)
+    if first then error(firstLine(first), 0) end
+end
+-- The frame's brush: no fill (alpha 0), the accent outline at the theme's frame width, square corners.
+local function cardFrame(gs)
+    local a = gs.accent
+    return { draw = ROUNDED_BOX, width = gs.frameW, tint = { R = a.r, G = a.g, B = a.b, A = 0 }, outline = { R = a.r, G = a.g, B = a.b, A = a.a },
+        tintRule = 0, outlineRule = 0, rounding = FIXED_RADIUS, radii = { X = 0, Y = 0, Z = 0, W = 0 } }
+end
+-- The cards of the open screen as { name, card } (every user widget of look.cards.classes under the screen's root), and the
+-- tree's signature.
+local function cardsOf(r, look)
+    local scr = find(r.path)
+    local root = scr and rootOf(scr) or nil
+    local out, sig = {}, 0
+    if not root then return out, sig end
+    for _, short in ipairs(look.cards.classes) do
+        local all, sg = findByClass(root, short)
+        sig = sig + sg
+        for _, c in ipairs(all) do
+            local nm = nameOf(c)
+            if nm then out[#out + 1] = { nm, c } end
+        end
+    end
+    return out, sig
+end
+-- Each card button's Hovered and Pressed brushes as the accent frame, the old brushes recorded first (one op per card).
+-- A card without its button or with an unreadable brush is skipped with one WARN per name; the others are styled.
+local function styleCards(r, host, th, look)
+    local cl = look.cards
+    if not cl then return end
+    local gs = th.gameScreen
+    if not (gs.accent and gs.frameW) then return end
+    local cards, sig = cardsOf(r, look)
+    r.cardSig = sig
+    for _, e in ipairs(cards) do
+        local key = e[1] .. "/" .. cl.button
+        if not r.savedKey[key .. "#cardhover"] then
+            local root = rootOf(e[2])
+            local btn = root and findNamed(root, { [cl.button] = true })[cl.button] or nil
+            if not btn then
+                C.warnOnce("game look " .. host .. "|card " .. e[1], "game look %s: the card '%s' has no '%s' (after a game patch?); its hover is not styled", host, e[1], cl.button)
+            else
+                local old, why = {}, nil
+                for _, st in ipairs(CARD_STATES) do
+                    old[st], why = readCardBrush(btn, st)
+                    if not old[st] then why = st .. ": " .. tostring(why) break end
+                end
+                if why then
+                    C.warnOnce("game look " .. host .. "|card " .. e[1], "game look %s: the card '%s' brush could not be read (%s); its hover is not styled", host, e[1], why)
+                else
+                    r.refs[key] = pathKey(btn)
+                    GL._record(r, { key = key .. "#cardhover", kind = "cardhover", name = key, old = old })
+                    try(host, "styling the card " .. e[1], function()
+                        local frame = cardFrame(gs)
+                        for _, st in ipairs(CARD_STATES) do writeCardBrush(btn, st, frame) end
+                    end)
+                end
+            end
+        end
+    end
+end
+-- Whether the screen gained or lost cards since the styling (the tree's signature), looked at again at most every
+-- GL.scanEvery calls (core's tick is 100 ms).
+local function cardsChanged(r, look)
+    if not (look.cards and r.cardSig ~= nil) then return false end
+    r.cardScanN = (r.cardScanN or 0) + 1
+    if r.cardScanN % GL.scanEvery ~= 0 then return false end
+    local _, sig = cardsOf(r, look)
+    return sig ~= r.cardSig
+end
+
 -- ---------------------------------------------------------------- apply / restore
 
 local function applyFrame(r, host, s, th)
@@ -871,6 +988,7 @@ local function applyFrame(r, host, s, th)
     end
     styleControls(r, host, th, look)
     styleMenuButtons(r, host, th, look) -- story 10
+    styleCards(r, host, th, look) -- story 41
 end
 
 -- Story 14: the game tab bar pinned above the scrolling body (game/tabs.lua puts it in the panel's Overlay, the body's
@@ -965,6 +1083,14 @@ local function restoreOp(r, host, op)
             if not cls then error("its style class " .. op.orig .. " could not be loaded; it keeps " .. C.NAME .. "'s", 0) end
             C.count(); w:SetStyle(cls)
             C.count(); w:BP_OnUnhovered()
+        elseif op.kind == "cardhover" then
+            -- story 41: the card button's Hovered and Pressed brushes as they were (each field on its own)
+            local first
+            for _, st in ipairs(CARD_STATES) do
+                local okS, errS = pcall(writeCardBrush, w, st, op.old[st])
+                if not okS and not first then first = errS end
+            end
+            if first then error(firstLine(first), 0) end
         elseif op.kind == "bstyle" or op.kind == "tstyle" then
             -- story 8: the style back from the widget's archetype (the screen class's untouched template)
             local from = op.archetype and C.found(op.archetype) or nil
@@ -1020,6 +1146,7 @@ function GL.sync(host, s, name, noFit)
     -- story 10: an entry the column gained since the styling (Mod Manager inserts MANAGE MODS a tick or two after the
     -- open) makes the record partial: this tick styles it
     if th.gameScreen.frame and r.theme == name and not r.partial and entriesChanged(r, look) then r.partial = true end
+    if th.gameScreen.frame and r.theme == name and not r.partial and cardsChanged(r, look) then r.partial = true end -- story 41
     if th.gameScreen.frame and (r.theme ~= name or r.partial) then
         r.partial = false
         local ok, err = pcall(applyFrame, r, host, s, th)

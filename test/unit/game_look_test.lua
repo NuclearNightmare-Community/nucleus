@@ -1604,5 +1604,134 @@ do
     RegisterHook = prevHook
 end
 
+-- ---------------------------------------------------------------- story 41: the enemy cards' hover frame
+do
+    local function near8(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
+    local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
+    local function brush(draw, w)
+        return { DrawAs = draw, TintColor = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 0 },
+            OutlineSettings = { Color = { SpecifiedColor = { R = 0.2, G = 0.3, B = 0.4, A = 0.5 }, ColorUseRule = 0 }, Width = w,
+                RoundingType = 0, CornerRadii = { X = 4, Y = 4, Z = 4, W = 4 } } }
+    end
+    -- a card: a user widget of class cls whose own tree holds Button_48 (stock: Normal off, Hovered and Pressed no drawing) and the icon
+    local function card(name, cls)
+        local btn = W("Button_48", "Button", {}, { WidgetStyle = { Normal = brush(0, 0), Hovered = brush(0, 0), Pressed = brush(0, 0) } })
+        local icon = IMG("Image_168", 1)
+        local root = W("Overlay", "Overlay", { btn, icon })
+        return W(name, cls, {}, { WidgetTree = { RootWidget = root } }), btn, icon
+    end
+    local function withCards(path, n)
+        local sc, ws = screen(path)
+        OBJ[path] = sc -- the cards are found by class from the screen's tree (found again by its path)
+        local cs = {}
+        for i = 1, n do
+            local c, b, ic = card("EnemySlot_Button_" .. i, i == n and "BatSlot_Button1_C" or "EnemySlot_Button_C")
+            ws.VerticalBox_202.kids[#ws.VerticalBox_202.kids + 1] = c
+            cs[i] = { card = c, btn = b, icon = ic }
+        end
+        return sc, ws, cs
+    end
+    local function frameOk(b, gs)
+        local o = b.OutlineSettings
+        return b.DrawAs == 4 and b.TintColor.SpecifiedColor.A == 0 and near8(o.Color.SpecifiedColor.R, gs.accent.r) and near8(o.Color.SpecifiedColor.A, gs.accent.a)
+            and o.Width == gs.frameW and o.Width == 2 and o.RoundingType == 1 and o.CornerRadii.X == 0
+    end
+    local function same(b, o)
+        return b.DrawAs == o.DrawAs and b.TintColor.SpecifiedColor.A == 1 and b.OutlineSettings.Width == o.OutlineSettings.Width
+            and b.OutlineSettings.Color.SpecifiedColor.R == 0.2 and b.OutlineSettings.RoundingType == 0 and b.OutlineSettings.CornerRadii.X == 4
+    end
+    local look41 = C.lookOf(HOST)
+    ok(look41.cards and look41.cards.button == "Button_48" and look41.cards.classes[1] == "EnemySlot_Button_C" and look41.cards.classes[2] == "BatSlot_Button1_C",
+        "story 41 host table: the cards' classes and their button part")
+    ok(NT.gameScreen.accent and near8(NT.gameScreen.accent.r, NT.color.accent.r) and NT.gameScreen.frameW == NT.buttonStyle.standard.hover.outlineW and NT.gameScreen.frameW == 2,
+        "story 41 theme: the card frame is the accent at the 2-unit hover frame width")
+    local STOCK = brush(0, 0)
+    -- nucleus: Hovered and Pressed become an outline-only accent frame; Normal, the icon and the fill are untouched
+    GL._reset()
+    local sc, ws, cs = withCards("/Engine/Transient.CreateServer_C_41a", 3)
+    warns = {}
+    local rc = GL.sync(HOST, sc, "nucleus")
+    local allFrame, normalKept, iconKept = true, true, true
+    for _, c in ipairs(cs) do
+        allFrame = allFrame and frameOk(c.btn.WidgetStyle.Hovered, NT.gameScreen) and frameOk(c.btn.WidgetStyle.Pressed, NT.gameScreen)
+        normalKept = normalKept and same(c.btn.WidgetStyle.Normal, STOCK)
+        iconKept = iconKept and c.icon.ColorAndOpacity.A == 1 and c.icon.res == c.icon.origRes
+    end
+    ok(allFrame, "story 41 nucleus: every card's Hovered and Pressed brush is the accent outline (rounded box, fill alpha 0, 2 units)")
+    ok(normalKept and iconKept, "story 41 nucleus: the Normal brush and the icon are as the game has them (never filled)")
+    ok(count("game look") == 0, "story 41 nucleus: no WARN", table.concat(warns, " | "))
+    local nOps = 0
+    for _, op in ipairs(rc.saved) do if op.kind == "cardhover" then nOps = nOps + 1 end end
+    ok(nOps == 3, "story 41 nucleus: one recorded op per card", nOps)
+    GL.sync(HOST, sc, "nucleus")
+    local nOps2 = 0
+    for _, op in ipairs(GL._R[HOST].saved) do if op.kind == "cardhover" then nOps2 = nOps2 + 1 end end
+    ok(nOps2 == 3, "story 41: syncing again records nothing twice")
+    -- live change nucleus -> nightmare: the first-open values back
+    GL.sync(HOST, sc, "nightmare")
+    local back = true
+    for _, c in ipairs(cs) do back = back and same(c.btn.WidgetStyle.Hovered, STOCK) and same(c.btn.WidgetStyle.Pressed, STOCK) end
+    ok(back, "story 41 live change to nightmare: the brushes equal their first-open values")
+    GL.sync(HOST, sc, "nucleus")
+    ok(frameOk(cs[1].btn.WidgetStyle.Hovered, NT.gameScreen), "story 41 live change back to nucleus: the frame again")
+    local nBack = GL.restore(HOST, sc)
+    ok(same(cs[2].btn.WidgetStyle.Hovered, STOCK) and same(cs[2].btn.WidgetStyle.Pressed, STOCK) and nBack > 0, "story 41 restore: the brushes equal the first-open values")
+    -- nightmare: nothing recorded or set
+    GL._reset()
+    local sn, wn, cn = withCards("/Engine/Transient.CreateServer_C_41b", 2)
+    local rn = GL.sync(HOST, sn, "nightmare")
+    local anyOp = false
+    for _, op in ipairs(rn.saved) do if op.kind == "cardhover" then anyOp = true end end
+    ok(not anyOp and same(cn[1].btn.WidgetStyle.Hovered, STOCK) and same(cn[2].btn.WidgetStyle.Pressed, STOCK), "story 41 nightmare: the game's brushes, nothing recorded or set")
+    -- a card freed before the restore is skipped, the others restored
+    GL._reset()
+    local sg, wg, cg = withCards("/Engine/Transient.CreateServer_C_41c", 3)
+    GL.sync(HOST, sg, "nucleus")
+    cg[2].btn.ok = false
+    GL.restore(HOST, sg)
+    ok(same(cg[1].btn.WidgetStyle.Hovered, STOCK) and same(cg[3].btn.WidgetStyle.Pressed, STOCK), "story 41 restore: a freed card is skipped, the others restored")
+    -- a card without its button: one WARN, the others styled
+    GL._reset()
+    local sm, wm, cm = withCards("/Engine/Transient.CreateServer_C_41d", 3)
+    cm[1].btn.name = "Renamed_48"
+    warns = {}
+    GL.sync(HOST, sm, "nucleus")
+    GL.sync(HOST, sm, "nucleus")
+    ok(count("EnemySlot_Button_1' has no 'Button_48'") == 1 and same(cm[1].btn.WidgetStyle.Hovered, STOCK) and frameOk(cm[2].btn.WidgetStyle.Hovered, NT.gameScreen)
+        and frameOk(cm[3].btn.WidgetStyle.Pressed, NT.gameScreen), "story 41 missing button: one WARN, the other cards styled", table.concat(warns, " | "))
+    GL.restore(HOST, sm)
+    -- an unreadable brush: that card untouched with one WARN, the other styled
+    GL._reset()
+    local sb, wb, cb = withCards("/Engine/Transient.CreateServer_C_41e", 2)
+    cb[1].btn.WidgetStyle.Hovered.OutlineSettings = nil
+    C.forgetWarning("game look " .. HOST .. "|card EnemySlot_Button_1")
+    warns = {}
+    GL.sync(HOST, sb, "nucleus")
+    ok(count("brush could not be read") == 1 and cb[1].btn.WidgetStyle.Pressed.DrawAs == 0 and frameOk(cb[2].btn.WidgetStyle.Hovered, NT.gameScreen),
+        "story 41 bad brush: that card untouched with one WARN, the other styled", table.concat(warns, " | "))
+    GL.restore(HOST, sb)
+    -- a write that fails: one WARN, the rest of the screen still styled
+    GL._reset()
+    local sw, ww, cw = withCards("/Engine/Transient.CreateServer_C_41f", 1)
+    cw[1].btn.WidgetStyle.Hovered = setmetatable({}, { __index = brush(0, 0), __newindex = function() error("read-only") end })
+    warns = {}
+    GL.sync(HOST, sw, "nucleus")
+    ok(count("styling the card EnemySlot_Button_1 failed") == 1 and ww.TextBlock_8.Font.Size == NT.type.rowTitle.size, "story 41 failing write: one WARN, the rest of the screen styled", table.concat(warns, " | "))
+    GL._reset()
+    -- a card that arrives after the first styling is styled at the next scan, and put back with the rest
+    local sl, wl = withCards("/Engine/Transient.CreateServer_C_41g", 1)
+    GL.sync(HOST, sl, "nucleus")
+    local c2, b2 = card("EnemySlot_Button_Late", "EnemySlot_Button_C")
+    wl.VerticalBox_202.kids[#wl.VerticalBox_202.kids + 1] = c2
+    local prevScan = GL.scanEvery
+    GL.scanEvery = 1
+    GL.sync(HOST, sl, "nucleus")
+    GL.scanEvery = prevScan
+    ok(frameOk(b2.WidgetStyle.Hovered, NT.gameScreen), "story 41: a card that arrives late is styled at the next scan")
+    GL.restore(HOST, sl)
+    ok(same(b2.WidgetStyle.Hovered, STOCK), "story 41: and put back with the rest")
+    GL._reset()
+end
+
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)
