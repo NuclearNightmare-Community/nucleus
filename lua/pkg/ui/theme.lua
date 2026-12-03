@@ -756,9 +756,12 @@ local function build(d)
     --             holding keyboard or pad focus (solid, as Mod Manager's rows show it)
     --   arrow, arrowHot  a game picker's arrows (MultipleSelectBox_C) idle and hovered or focused (the accent)
     --   footerGap the space between the scrolling body's visible bottom and the footer's top
+    --   accent, frameW  story 41: the hover frame of a game card (outline only): the accent colour and the 2-unit frame width
     t.gameScreen = { frame = d.flat == true, panel = copy(col.panel), rule = copy(col.divider), ruleH = PANEL.rule,
         tabBar = PANEL.tabBar, strip = rgba(1, 1, 1, d.stripAlpha), rowFocus = alpha(col.rowFocus, d.flat and 1 or col.rowFocus.a),
-        arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s }
+        arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s,
+        -- story 41: a game card's hover frame (outline only): the accent and the width of buttonStyle.standard's hover frame
+        accent = copy(col.accent), frameW = t.buttonStyle.standard.hover.outlineW }
     -- UI design system story 9 (CAP-1): the new kinds' tables, every value a token of d.kinds resolved here (colours by
     -- name through named(), so an accent swap recolours the drop-down's frame and the option's focus bar). Each ink drawn
     -- on a fill is checked for 4.5:1 (M.problems names a miss; core.ui logs one WARN each).
