@@ -1823,6 +1823,51 @@ local function aliveCases(phase)
         E.ret("p in Actors, s in Spotlights", function(r) local t = r[1] return type(t) == "table" and #t.Actors == 1 and t.Actors[1] == "p" and #t.Spotlights == 1 and t.Spotlights[1] == "s" end))
     case(P .. "gl-listed-nil", "listedBy(nil)", function() return SETUP.listedBy(nil) end, E.ret("an empty table", function(r) return type(r[1]) == "table" and next(r[1]) == nil end))
     case(P .. "gl-listed-junk", "listedBy(junk)", function() return SETUP.listedBy({ 5, { 6, { path = print } } }) end, E.ret("an empty table", function(r) return type(r[1]) == "table" and next(r[1]) == nil end))
+    -- Map service story 20: the one-way door's pure checks (M.checkOneWay, M.checkDoorGeometry, M.doorSide, M.oneWayBlocks) and
+    -- the hook gate (M.gateCan, M.gateEnd) with hostile values: junk, NaN, infinity, userdata/function values, no door.
+    local P0, C0 = { X = 0, Y = 0 }, { X = 100, Y = 0 }
+    local function noSide(text)
+        return E.ret("nil, '" .. text .. "...'", function(r) return r.n == 2 and r[1] == nil and type(r[2]) == "string" and r[2]:find(text, 1, true) ~= nil end)
+    end
+    case(P .. "ow-check-nil", "checkOneWay(nil)", function() return SETUP.checkOneWay(nil) end, noSide("is unreadable"))
+    case(P .. "ow-check-str", "checkOneWay('true')", function() return SETUP.checkOneWay("true") end, noSide("is not a boolean (string)"))
+    case(P .. "ow-check-num", "checkOneWay(1)", function() return SETUP.checkOneWay(1) end, noSide("is not a boolean (number)"))
+    case(P .. "ow-check-func", "checkOneWay(print)", function() return SETUP.checkOneWay(print) end, noSide("is not a boolean (function)"))
+    case(P .. "ow-check-ok", "checkOneWay(false)", function() return SETUP.checkOneWay(false) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-geo-nil", "checkDoorGeometry(nil, nil, nil)", function() return SETUP.checkDoorGeometry(nil, nil, nil) end, noSide("pivot is not a point"))
+    case(P .. "ow-geo-nan", "checkDoorGeometry(NaN centre)", function() return SETUP.checkDoorGeometry(P0, { X = 0 / 0, Y = 0 }, false) end, noSide("bounds centre is not a point"))
+    case(P .. "ow-geo-inf", "checkDoorGeometry(inf pivot)", function() return SETUP.checkDoorGeometry({ X = math.huge, Y = 0 }, C0, false) end, noSide("pivot is not a point"))
+    case(P .. "ow-geo-inverse", "checkDoorGeometry(Inverse = 'x')", function() return SETUP.checkDoorGeometry(P0, C0, "x") end, noSide("Inverse is not a boolean"))
+    case(P .. "ow-geo-zero", "checkDoorGeometry(leaf on pivot)", function() return SETUP.checkDoorGeometry(P0, P0, false) end, noSide("on its pivot"))
+    case(P .. "ow-geo-func", "checkDoorGeometry(print, print, false)", function() return SETUP.checkDoorGeometry(print, print, false) end, noSide("pivot is not a point"))
+    case(P .. "ow-side-pos", "doorSide(.., nil)", function() return SETUP.doorSide(P0, C0, false, nil) end, noSide("position is not a point"))
+    case(P .. "ow-side-nan", "doorSide(.., NaN)", function() return SETUP.doorSide(P0, C0, false, { X = 0 / 0, Y = 1 }) end, noSide("position is not a point"))
+    case(P .. "ow-side-str", "doorSide(.., 'x')", function() return SETUP.doorSide(P0, C0, false, "x") end, noSide("position is not a point"))
+    case(P .. "ow-side-out", "doorSide(.., +Y)", function() return SETUP.doorSide(P0, C0, false, { X = 0, Y = 50 }) end, E.ret("'outside', 50", function(r) return r[1] == "outside" and r[2] == 50 end))
+    case(P .. "ow-side-in", "doorSide(.., -Y)", function() return SETUP.doorSide(P0, C0, false, { X = 0, Y = -50 }) end, E.ret("'inside'", function(r) return r[1] == "inside" end))
+    case(P .. "ow-blocks-nil", "oneWayBlocks(nil, false, nil)", function() return SETUP.oneWayBlocks(nil, false, nil) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-blocks-junk", "oneWayBlocks('x', false, junk)", function() return SETUP.oneWayBlocks("x", false, print) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-blocks-badgeo", "oneWayBlocks(bad geometry)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = P0, inverse = false }, false, { X = 0, Y = 50 }) end,
+        E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-blocks-open", "oneWayBlocks(open door)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, true, { X = 0, Y = 50 }) end,
+        E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-blocks-yes", "oneWayBlocks(closed, outside)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }) end,
+        E.ret("true", function(r) return r[1] == true end))
+    -- the host's call count: only the second CanInteractDoor call of a sequence is judged
+    case(P .. "ow-blocks-call1", "oneWayBlocks(closed, outside, call 1)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }, 1) end,
+        E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-blocks-call2", "oneWayBlocks(closed, outside, call 2)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }, 2) end,
+        E.ret("true", function(r) return r[1] == true end))
+    case(P .. "ow-blocks-callx", "oneWayBlocks(.., call 'x')", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }, "x") end,
+        E.ret("false", function(r) return r[1] == false end))
+    -- the gate with no registered one-way door (the stock case: one table lookup), a nil, a number and a function for the door:
+    -- nothing raised, the call never refused
+    case(P .. "ow-gate-can-nil", "gateCan(nil)", function() return SETUP.gateCan(nil) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-can-junk", "gateCan(5)", function() return SETUP.gateCan(5) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-can-func", "gateCan(print)", function() return SETUP.gateCan(print) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-can-obj", "gateCan(KSL CDO)", function() return SETUP.gateCan(StaticFindObject(KSL_CDO_PATH)) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-end-nil", "gateEnd(nil)", function() SETUP.gateEnd(nil) return "ok" end, E.ret("ok", function(r) return r[1] == "ok" end))
+    case(P .. "ow-gate-end-junk", "gateEnd(print)", function() SETUP.gateEnd(print) return "ok" end, E.ret("ok", function(r) return r[1] == "ok" end))
 end
 
 -- ---------------------------------------------------------------- versioning (story 18)

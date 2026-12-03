@@ -738,7 +738,7 @@ end
 local function newWorld(wp)
     -- Core story 54: the previous world's fuel keeper handles are freed (the vehicles are gone with it).
     for _, e in ipairs(W.fuel or {}) do pcall(REF.free, e.h) end
-    W = { fuel = {}, world = wp, done = {}, deferred = {}, spawned = {}, filled = {}, objects = 0, fails = 0, poss = 0 }
+    W = { fuel = {}, world = wp, done = {}, deferred = {}, spawned = {}, filled = {}, oneWay = {}, objects = 0, fails = 0, poss = 0 }
     publish(wp and ("pending " .. wp) or "none")
 end
 local function ok(fmt, ...) W.objects = (W.objects or 0) + 1 log.info("OK " .. fmt, ...) end
@@ -1223,6 +1223,197 @@ SECTIONS[#SECTIONS + 1] = { "waypoints", { "waypoint" }, function(world, cls)
     else fail("WIRE 0 EnemyWaypointActor_C (%d EnemyWaypoint markers; the enemy needs at least one)", #list) end
 end }
 
+-- Map service story 20: one-way emergency exit doors. The Door marker's OneWay setting (bool, default false). The game's
+-- door (BP_Door_Base_C) swings its leaf SM_Door_1_L about the leaf's own origin to relative yaw +90 (-90 with Inverse), so
+-- "outside" is the side the open leaf swings into and "inside" the other. The leaf's horizontal centre-minus-pivot vector d
+-- (closed) rotated by +-90 degrees is the outside direction (M.doorSide, pure). The host's and each client's hooks on
+-- the game's native UNNBrokenDoorPhysicsLibrary:CanInteractDoor(door), which every interaction function of the door asks first
+-- ("may I?", and the host once more right before the toggle), are a pre-hook on it that answers false for a character on the
+-- outside of a CLOSED one-way door: the game's own early return then runs, so the host opens nothing and a client predicts
+-- nothing. Nothing is written to the door (no override, nothing to restore, nothing replicates). Measured in the VM (V8.3):
+-- a Lua hook on a Blueprint function runs only after its body, so the spec's Locked? override in a hook on
+-- PrimaryInteractionServer came too late; the native's pre-hook runs before the body and its returned false takes effect.
+-- On the host the gate is the second CanInteractDoor call of PrimaryInteractionServer (the game has set the door's
+-- Character to the interacting character by then; the AI sets none and is left alone); the first call of each sequence is
+-- counted from the end of the door's interaction functions (late hooks on the four Blueprint functions that call it). On a
+-- client every call is judged against the local pawn. An open door closes from both sides as stock. Each machine finds its
+-- one-way doors from its own level's Door markers (the host by the spawned door, a client by position, part ONEWAY): nothing
+-- another player sends is read.
+M.DOOR_BASE = "/Game/ArcticResearchCenter/Blueprints/Doors/BP_Door_Base.BP_Door_Base_C"
+M.DOOR_FNS = { M.DOOR_BASE .. ":PrimaryInteractionServer", M.DOOR_BASE .. ":PrimaryInteractionClient", M.DOOR_BASE .. ":SetPlayerAnimState", M.DOOR_BASE .. ":DoorClose" }
+M.CHAR_CLASS = "/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"
+M.MIN_LEAF = 1 -- uu: a leaf whose centre is closer than this to its pivot has no direction
+
+-- The OneWay value read from a marker: true or false, or nil and why (pure; unit-tested).
+function M.checkOneWay(v)
+    if v == nil then return nil, "is unreadable" end
+    if type(v) ~= "boolean" then return nil, "is not a boolean (" .. type(v) .. ")" end
+    return v
+end
+local function finite(n) return type(n) == "number" and n == n and n > -1e9 and n < 1e9 end
+local function point2(p) return type(p) == "table" and finite(p.X) and finite(p.Y) end
+-- A door's geometry (closed): pivot and leaf centre points, Inverse a boolean, the leaf not on its pivot (pure).
+function M.checkDoorGeometry(pivot, centre, inverse)
+    if not point2(pivot) then return nil, "the leaf's pivot is not a point" end
+    if not point2(centre) then return nil, "the leaf's bounds centre is not a point" end
+    if type(inverse) ~= "boolean" then return nil, "Inverse is not a boolean" end
+    if math.sqrt((centre.X - pivot.X) ^ 2 + (centre.Y - pivot.Y) ^ 2) < M.MIN_LEAF then return nil, "the leaf's centre is on its pivot" end
+    return true
+end
+-- Which side of a closed door a point is on: "outside" (the side the open leaf swings into) or "inside" (also on the door's
+-- plane), and the signed distance in uu; or nil and why (pure; unit-tested). The leaf's closed direction d = centre - pivot
+-- rotated by Inverse ? -90 : 90 degrees (UE yaw turns X toward Y) is the outside normal.
+function M.doorSide(pivot, centre, inverse, p)
+    local g, why = M.checkDoorGeometry(pivot, centre, inverse)
+    if not g then return nil, why end
+    if not point2(p) then return nil, "the position is not a point" end
+    local dx, dy = centre.X - pivot.X, centre.Y - pivot.Y
+    local len = math.sqrt(dx * dx + dy * dy)
+    local ux, uy
+    if inverse then ux, uy = dy, -dx else ux, uy = -dy, dx end
+    local s = ((p.X - pivot.X) * ux + (p.Y - pivot.Y) * uy) / len
+    return s > 0 and "outside" or "inside", s
+end
+-- The gate's decision (pure; unit-tested): true when the call must be refused, and the signed distance. entry: a registered
+-- one-way door { pivot, centre, inverse } or nil; doorOpen: the door's DoorOpen (only a closed door, false, is gated);
+-- loc: the interacting character's location, or nil; call: the host's count of CanInteractDoor calls in this sequence (only
+-- the second is judged), nil on a client (every call).
+function M.oneWayBlocks(entry, doorOpen, loc, call)
+    if type(entry) ~= "table" or doorOpen ~= false or loc == nil then return false end
+    if call ~= nil and call ~= 2 then return false end
+    local side, s = M.doorSide(entry.pivot, entry.centre, entry.inverse, loc)
+    return side == "outside", s
+end
+
+-- Reads a spawned or replicated door's closed geometry from the game: the leaf's own location (the pivot), its bounds
+-- origin and Inverse. nil and why when it can't be read or the door isn't closed.
+local function doorGeometry(d)
+    if try(function() return d.DoorOpen end) ~= false then return nil, "the door is not closed" end
+    local leaf = try(function() return d.SM_Door_1_L end)
+    if not alive(leaf) then return nil, "no leaf component SM_Door_1_L" end
+    local inverse = try(function() return d.Inverse end)
+    local pivot = try(function() return xyz(leaf:K2_GetComponentLocation()) end)
+    -- the leaf's world bounds centre through KismetSystemLibrary:GetComponentBounds (reading leaf.Bounds.Origin gives
+    -- TrivialObject fields from Lua: VM run, map service story 20)
+    local centre = try(function()
+        local o, e, r = {}, {}, {}
+        StaticFindObject(KSL_CDO):GetComponentBounds(leaf, o, e, r)
+        return xyz(o)
+    end)
+    local g, why = M.checkDoorGeometry(pivot, centre, inverse)
+    if not g then return nil, why end
+    return { pivot = { X = pivot.X, Y = pivot.Y }, centre = { X = centre.X, Y = centre.Y }, inverse = inverse }
+end
+
+-- The gate. G.calls counts, per one-way door path, the CanInteractDoor calls since the door's last interaction function ended.
+local G = { calls = {}, said = {}, errored = {} }
+-- The local player's pawn on this machine (a client's interacting character is always this one), or nil.
+local function localPawn()
+    for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
+        if alive(pc) and try(function() return pc:IsLocalController() end) == true then
+            local p = try(function() return pc.Pawn end)
+            if alive(p) then return p end
+        end
+    end
+end
+-- The CanInteractDoor pre-hook's decision: true when this call must answer false. Counts the call first. On the host the
+-- gate is the second call of PrimaryInteractionServer (the one right before the toggle; by then the game has set the door's
+-- Character to the interacting character); on a client every call is judged against the local pawn (the first one of
+-- PrimaryInteractionClient also guards the prediction). Anything unreadable leaves the call alone.
+function M.gateCan(door)
+    if next(W.oneWay or {}) == nil then return false end
+    if not alive(door) then return false end
+    local dp = try(function() return pathOf(door) end)
+    local entry = dp and W.oneWay[dp]
+    if not entry then return false end
+    G.calls[dp] = (G.calls[dp] or 0) + 1
+    local call = G.calls[dp]
+    if W.host and call ~= 2 then return false end -- cheap exit before any reads
+    local ch
+    if W.host then ch = try(function() return door.Character end) else ch = localPawn() end
+    -- the character: a live object of the game's character class (the AI's calls set none)
+    if not alive(ch) then return false end
+    local cp = try(function() return ch:GetClass():GetFullName() end)
+    if type(cp) ~= "string" or not cp:find(M.CHAR_CLASS, 1, true) then return false end
+    local loc = try(function() return xyz(ch:K2_GetActorLocation()) end)
+    local blocks, s = M.oneWayBlocks(entry, try(function() return door.DoorOpen end), loc, W.host and call or nil)
+    if not blocks then return false end
+    if not G.said[dp] then
+        G.said[dp] = true
+        log.info("ONEWAY door %s: a player on the outside (%.0f uu from its plane) was refused (logged once per door)", entry.name, s)
+    end
+    return true
+end
+-- The end of one of the door's interaction functions (the game's own, called after its body): a new call sequence starts.
+function M.gateEnd(door)
+    if not alive(door) then return end
+    local dp = try(function() return pathOf(door) end)
+    if dp and G.calls[dp] then G.calls[dp] = 0 end
+end
+
+-- Hooks, once per function address, on every machine: the native CanInteractDoor (its pre-hook runs before the game's body
+-- and a returned false makes the game's door code stop where it asks "may I?"; a Lua hook on a Blueprint function runs only
+-- after its body, so the interaction functions are hooked only to end a call sequence).
+M.CAN_FN = "/Script/NuclearNightmare.NNBrokenDoorPhysicsLibrary:CanInteractDoor"
+local doorHooked = {}
+local function argOf(a)
+    if a == nil then return nil end
+    local okA, v = pcall(function() return a:get() end)
+    return okA and v or nil
+end
+local function hookFn(fnPath, cb)
+    local fn = StaticFindObject(fnPath)
+    if not alive(fn) then return false, "not found" end
+    local key = tostring(try(function() return fn:GetAddress() end))
+    if doorHooked[fnPath] == key then return true end
+    local okH, e = pcall(RegisterHook, fnPath, cb)
+    if okH then doorHooked[fnPath] = key return true end
+    return false, firstLine(e)
+end
+local function logGateFault(what, err)
+    if G.errored[what] then return end
+    G.errored[what] = true
+    log.error("ONEWAY %s failed (logged once): %s", what, firstLine(err))
+end
+function M.installDoorHooks()
+    local okC, why = hookFn(M.CAN_FN, function(ctx, door)
+        local veto = false
+        local okG, err = pcall(function() veto = M.gateCan(argOf(door)) end)
+        if not okG then logGateFault("CanInteractDoor gate", err) return end
+        if veto then return false end
+    end)
+    if not okC then return false, "CanInteractDoor " .. tostring(why) end
+    for _, fp in ipairs(M.DOOR_FNS) do
+        local okH, whyH = hookFn(fp, function(ctx)
+            local okG, err = pcall(function() M.gateEnd(ctx:get()) end)
+            if not okG then logGateFault(fp:match(":(%w+)$") .. " end hook", err) end
+        end)
+        if not okH then return false, fp:match(":(%w+)$") .. " " .. tostring(whyH) end
+    end
+    return true
+end
+-- Registers a door as one-way on this machine (the gate reads it by path); false and why when the hooks can't be installed.
+local function registerOneWay(d, name, geom)
+    local okH, why = M.installDoorHooks()
+    if not okH then return false, why end
+    W.oneWay[pathOf(d)] = { name = name, pivot = geom.pivot, centre = geom.centre, inverse = geom.inverse }
+    return true
+end
+-- Host: a spawned Door marker's OneWay. Only a marker that says true does any work; a bad value is one FAIL line.
+local function wireOneWay(m, d, at)
+    local okR, raw = pcall(function() return m.OneWay end)
+    if not okR then raw = nil end
+    local v, why = M.checkOneWay(raw)
+    if v == nil then return fail("WIRE door %s marker=%s OneWay %s; skipped", M.GAME.door[2], fname(m), why) end
+    if v ~= true then return end
+    local geom, gwhy = doorGeometry(d)
+    if not geom then return fail("WIRE door %s marker=%s OneWay: %s; the door is not one-way", M.GAME.door[2], fname(m), gwhy) end
+    local okG, hwhy = registerOneWay(d, fname(m), geom)
+    if not okG then return fail("WIRE door %s marker=%s OneWay: the hooks could not be installed (%s); the door is not one-way", M.GAME.door[2], fname(m), tostring(hwhy)) end
+    log.info("ONEWAY door marker=%s at %s: opens from the inside only (Inverse=%s, leaf %.0f uu from its pivot)", fname(m), vec(at), tostring(geom.inverse),
+        math.sqrt((geom.centre.X - geom.pivot.X) ^ 2 + (geom.centre.Y - geom.pivot.Y) ^ 2))
+end
+
 -- Core story 51: doors (DoorOffice_C, unlocked by its class defaults; it replicates as spawned).
 SECTIONS[#SECTIONS + 1] = { "door", { "door" }, function(world, cls)
     for _, m in ipairs(markersOf("Door", W.world)) do
@@ -1234,6 +1425,7 @@ SECTIONS[#SECTIONS + 1] = { "door", { "door" }, function(world, cls)
             if rep == true and locked == false then ok("WIRE door %s marker=%s at %s bReplicates=true Locked?=%s", M.GAME.door[2], fname(m), vec(at), tostring(locked))
             else fail("WIRE door %s marker=%s at %s: bReplicates=%s Locked?=%s (want true, false)", M.GAME.door[2], fname(m), vec(at), tostring(rep), tostring(locked)) end
             posCheck(d, at, r, M.GAME.door[2], m)
+            wireOneWay(m, d, at) -- map service story 20 (a marker without OneWay: one property read)
         end
     end
 end }
@@ -1960,6 +2152,57 @@ local function lightsTick()
     end
 end
 
+-- Map service story 20, client: the one-way doors. Each client reads its own level's Door markers (OneWay true), finds the
+-- replicated DoorOffice_C standing at each (distance 0; it replicates only to a client near it) and registers it for the hooks
+-- once it is closed (its leaf geometry is measured closed). Retried each second; one plain line after M.CABIN_TRIES s without
+-- a door; a door that comes back as a new object is registered again. Plain lines only: a client isn't judged.
+local function oneWayPlan()
+    local plan = {}
+    for _, m in ipairs(markersOf("Door", W.world)) do
+        local okR, raw = pcall(function() return m.OneWay end)
+        if not okR then raw = nil end
+        local v, why = M.checkOneWay(raw)
+        if v == nil then log.info("ONEWAY marker=%s: OneWay %s; not one-way (not judged on a client)", fname(m), why)
+        elseif v then plan[#plan + 1] = { name = fname(m), at = xyz(m:K2_GetActorLocation()) } end
+    end
+    return plan
+end
+local function oneWayTick()
+    if W.owPlan == nil then W.owPlan = oneWayPlan() W.owTries = 0 end
+    local todo = W.owPlan
+    if #todo == 0 then return end
+    W.owTries = W.owTries + 1
+    local doors = {}
+    for _, d in ipairs(FindAllOf(M.GAME.door[2]) or {}) do
+        if #doors >= M.LIMIT.markers then break end
+        if alive(d) and worldOf(d) == W.world then doors[#doors + 1] = d end
+    end
+    for _, p in ipairs(todo) do
+        local door
+        for _, d in ipairs(doors) do
+            local at = try(function() return xyz(d:K2_GetActorLocation()) end)
+            if at and dist(at, p.at) <= M.EPS then door = d break end
+        end
+        local dp = door and try(function() return pathOf(door) end)
+        if door and dp ~= p.doorPath then
+            local geom, why = doorGeometry(door)
+            if geom then
+                local okG, hwhy = registerOneWay(door, p.name, geom)
+                if okG then
+                    p.doorPath = dp
+                    log.info("ONEWAY door marker=%s: opens from the inside only (client)", p.name)
+                elseif not p.said then p.said = true log.info("ONEWAY marker=%s: the hooks could not be installed (%s); not one-way here (not judged on a client)", p.name, tostring(hwhy)) end
+            elseif not p.said and why ~= "the door is not closed" then
+                p.said = true
+                log.info("ONEWAY marker=%s: %s; not one-way here (not judged on a client)", p.name, why)
+            end
+        elseif not door and not p.doorPath and not p.said and W.owTries >= M.CABIN_TRIES then
+            p.said = true
+            log.info("ONEWAY marker=%s: no door at its position after %d s (still looking); it stays as the level has it (not judged on a client)", p.name, W.owTries)
+        end
+    end
+end
+
 -- Core story 54, host: the InfiniteFuel keeper. Each vehicle is a weak handle; a gone one is dropped (handle freed, one
 -- WARN line). Below M.FUEL_KEEP it gets its setter with M.FUEL_MAX; above M.FUEL_MAX (a perk's 200) it is left alone.
 -- The first refill of each vehicle is one OK FUEL line, the rest are counted.
@@ -1994,6 +2237,7 @@ local PARTS = {
     { "FUEL", function() return W.host end, fuelTick },
     { "AREANAME", function() return not W.host end, areaNameTick },
     { "LIGHTS", function() return not W.host end, lightsTick },
+    { "ONEWAY", function() return not W.host end, oneWayTick },
     { "CABIN", function() return true end, cabinTick },
 }
 function M.tick()
