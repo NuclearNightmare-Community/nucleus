@@ -1824,7 +1824,7 @@ local function aliveCases(phase)
     case(P .. "gl-listed-nil", "listedBy(nil)", function() return SETUP.listedBy(nil) end, E.ret("an empty table", function(r) return type(r[1]) == "table" and next(r[1]) == nil end))
     case(P .. "gl-listed-junk", "listedBy(junk)", function() return SETUP.listedBy({ 5, { 6, { path = print } } }) end, E.ret("an empty table", function(r) return type(r[1]) == "table" and next(r[1]) == nil end))
     -- Map service story 20: the one-way door's pure checks (M.checkOneWay, M.checkDoorGeometry, M.doorSide, M.oneWayBlocks) and
-    -- the hook gate (M.gatePre, M.gatePost) with hostile values: junk, NaN, infinity, userdata/function values, no door.
+    -- the hook gate (M.gateCan, M.gateEnd) with hostile values: junk, NaN, infinity, userdata/function values, no door.
     local P0, C0 = { X = 0, Y = 0 }, { X = 100, Y = 0 }
     local function noSide(text)
         return E.ret("nil, '" .. text .. "...'", function(r) return r.n == 2 and r[1] == nil and type(r[2]) == "string" and r[2]:find(text, 1, true) ~= nil end)
@@ -1853,13 +1853,21 @@ local function aliveCases(phase)
         E.ret("false", function(r) return r[1] == false end))
     case(P .. "ow-blocks-yes", "oneWayBlocks(closed, outside)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }) end,
         E.ret("true", function(r) return r[1] == true end))
-    -- the gate with no registered one-way door (the stock case: one table lookup), a nil, a number and a function for the door
-    -- and the character: nothing raised, nothing left standing
-    case(P .. "ow-gate-pre-nil", "gatePre(nil, nil)", function() SETUP.gatePre(nil, nil) return SETUP.gateStack() end, E.ret("stack 0", function(r) return r[1] == 0 end))
-    case(P .. "ow-gate-pre-junk", "gatePre(5, print)", function() SETUP.gatePre(5, print) return SETUP.gateStack() end, E.ret("stack 0", function(r) return r[1] == 0 end))
-    case(P .. "ow-gate-pre-obj", "gatePre(KSL CDO, KSL CDO)", function() local k = StaticFindObject(KSL_CDO_PATH) SETUP.gatePre(k, k) return SETUP.gateStack() end, E.ret("stack 0", function(r) return r[1] == 0 end))
-    case(P .. "ow-gate-post-nil", "gatePost(nil)", function() SETUP.gatePost(nil) return SETUP.gateStack() end, E.ret("stack 0", function(r) return r[1] == 0 end))
-    case(P .. "ow-gate-post-junk", "gatePost(print)", function() SETUP.gatePost(print) return SETUP.gateStack() end, E.ret("stack 0", function(r) return r[1] == 0 end))
+    -- the host's call count: only the second CanInteractDoor call of a sequence is judged
+    case(P .. "ow-blocks-call1", "oneWayBlocks(closed, outside, call 1)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }, 1) end,
+        E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-blocks-call2", "oneWayBlocks(closed, outside, call 2)", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }, 2) end,
+        E.ret("true", function(r) return r[1] == true end))
+    case(P .. "ow-blocks-callx", "oneWayBlocks(.., call 'x')", function() return SETUP.oneWayBlocks({ pivot = P0, centre = C0, inverse = false }, false, { X = 0, Y = 50 }, "x") end,
+        E.ret("false", function(r) return r[1] == false end))
+    -- the gate with no registered one-way door (the stock case: one table lookup), a nil, a number and a function for the door:
+    -- nothing raised, the call never refused
+    case(P .. "ow-gate-can-nil", "gateCan(nil)", function() return SETUP.gateCan(nil) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-can-junk", "gateCan(5)", function() return SETUP.gateCan(5) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-can-func", "gateCan(print)", function() return SETUP.gateCan(print) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-can-obj", "gateCan(KSL CDO)", function() return SETUP.gateCan(StaticFindObject(KSL_CDO_PATH)) end, E.ret("false", function(r) return r[1] == false end))
+    case(P .. "ow-gate-end-nil", "gateEnd(nil)", function() SETUP.gateEnd(nil) return "ok" end, E.ret("ok", function(r) return r[1] == "ok" end))
+    case(P .. "ow-gate-end-junk", "gateEnd(print)", function() SETUP.gateEnd(print) return "ok" end, E.ret("ok", function(r) return r[1] == "ok" end))
 end
 
 -- ---------------------------------------------------------------- versioning (story 18)

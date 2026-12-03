@@ -1227,15 +1227,20 @@ end }
 -- door (BP_Door_Base_C) swings its leaf SM_Door_1_L about the leaf's own origin to relative yaw +90 (-90 with Inverse), so
 -- "outside" is the side the open leaf swings into and "inside" the other. The leaf's horizontal centre-minus-pivot vector d
 -- (closed) rotated by +-90 degrees is the outside direction (M.doorSide, pure). The host's and each client's hooks on
--- BP_Door_Base_C:PrimaryInteractionServer and :PrimaryInteractionClient (pre and post) treat an interaction by a character
--- on the outside of a CLOSED one-way door as the game's own locked-door case for that one synchronous call (Locked? true,
--- HasBeenOpened false, restored in the post hook; a throwing body restores too; nothing is marked dirty, so nothing
--- replicates): the host opens nothing and a client predicts nothing (it plays the locked-handle animation). An open door
--- closes from both sides as stock; a call without a live character (the AI) is left alone. Each machine finds its one-way
--- doors from its own level's Door markers (the host by the spawned door, a client by position, part ONEWAY): nothing another
--- player sends is read. A stale override (a pre without its post) is undone by the 1 s loop (part ONEWAYGUARD).
+-- the game's native UNNBrokenDoorPhysicsLibrary:CanInteractDoor(door), which every interaction function of the door asks first
+-- ("may I?", and the host once more right before the toggle), are a pre-hook on it that answers false for a character on the
+-- outside of a CLOSED one-way door: the game's own early return then runs, so the host opens nothing and a client predicts
+-- nothing. Nothing is written to the door (no override, nothing to restore, nothing replicates). Measured in the VM (V8.3):
+-- a Lua hook on a Blueprint function runs only after its body, so the spec's Locked? override in a hook on
+-- PrimaryInteractionServer came too late; the native's pre-hook runs before the body and its returned false takes effect.
+-- On the host the gate is the second CanInteractDoor call of PrimaryInteractionServer (the game has set the door's
+-- Character to the interacting character by then; the AI sets none and is left alone); the first call of each sequence is
+-- counted from the end of the door's interaction functions (late hooks on the four Blueprint functions that call it). On a
+-- client every call is judged against the local pawn. An open door closes from both sides as stock. Each machine finds its
+-- one-way doors from its own level's Door markers (the host by the spawned door, a client by position, part ONEWAY): nothing
+-- another player sends is read.
 M.DOOR_BASE = "/Game/ArcticResearchCenter/Blueprints/Doors/BP_Door_Base.BP_Door_Base_C"
-M.DOOR_FNS = { M.DOOR_BASE .. ":PrimaryInteractionServer", M.DOOR_BASE .. ":PrimaryInteractionClient" }
+M.DOOR_FNS = { M.DOOR_BASE .. ":PrimaryInteractionServer", M.DOOR_BASE .. ":PrimaryInteractionClient", M.DOOR_BASE .. ":SetPlayerAnimState", M.DOOR_BASE .. ":DoorClose" }
 M.CHAR_CLASS = "/Game/FirstPerson/Blueprints/BP_FirstPersonCharacter.BP_FirstPersonCharacter_C"
 M.MIN_LEAF = 1 -- uu: a leaf whose centre is closer than this to its pivot has no direction
 
@@ -1269,11 +1274,13 @@ function M.doorSide(pivot, centre, inverse, p)
     local s = ((p.X - pivot.X) * ux + (p.Y - pivot.Y) * uy) / len
     return s > 0 and "outside" or "inside", s
 end
--- The gate's decision (pure; unit-tested): true when the call must be treated as locked, and the side. entry: a registered
+-- The gate's decision (pure; unit-tested): true when the call must be refused, and the signed distance. entry: a registered
 -- one-way door { pivot, centre, inverse } or nil; doorOpen: the door's DoorOpen (only a closed door, false, is gated);
--- loc: the interacting character's location, or nil.
-function M.oneWayBlocks(entry, doorOpen, loc)
+-- loc: the interacting character's location, or nil; call: the host's count of CanInteractDoor calls in this sequence (only
+-- the second is judged), nil on a client (every call).
+function M.oneWayBlocks(entry, doorOpen, loc, call)
     if type(entry) ~= "table" or doorOpen ~= false or loc == nil then return false end
+    if call ~= nil and call ~= 2 then return false end
     local side, s = M.doorSide(entry.pivot, entry.centre, entry.inverse, loc)
     return side == "outside", s
 end
@@ -1298,101 +1305,90 @@ local function doorGeometry(d)
     return { pivot = { X = pivot.X, Y = pivot.Y }, centre = { X = centre.X, Y = centre.Y }, inverse = inverse }
 end
 
--- The gate. G.stack holds the overrides in flight (paths and plain values only); the pre pushes, the post pops.
-local G = { stack = {}, said = {} }
-local function writeDoor(d, locked, opened)
-    local okL = pcall(function() d["Locked?"] = locked end)
-    local okH = pcall(function() d.HasBeenOpened = opened end)
-    return okL and okH and try(function() return d["Locked?"] end) == locked and try(function() return d.HasBeenOpened end) == opened
-end
-local restoreWarned = false
-local function restoreEntry(e, d)
-    if not alive(d) then return true end -- gone with its world: nothing to restore
-    local good = writeDoor(d, e.locked, e.opened)
-    if not good and not restoreWarned then
-        restoreWarned = true
-        log.error("ONEWAY door %s: restoring Locked?=%s HasBeenOpened=%s failed; it may stay locked (logged once)", e.name, tostring(e.locked), tostring(e.opened))
-    end
-    return good
-end
--- The pre hook (door: the hooked door; ch: the character argument, whatever the game passed).
-function M.gatePre(door, ch)
-    if next(W.oneWay or {}) == nil then return end
-    if not alive(door) then return end
-    local dp = try(function() return pathOf(door) end)
-    local entry = dp and W.oneWay[dp]
-    if not entry then return end
-    -- the character: a live object of the game's character class (the AI calls without one)
-    if not alive(ch) then return end
-    local cp = try(function() return ch:GetClass():GetFullName() end)
-    if type(cp) ~= "string" or not cp:find(M.CHAR_CLASS, 1, true) then return end
-    local loc = try(function() return xyz(ch:K2_GetActorLocation()) end)
-    local blocks, s = M.oneWayBlocks(entry, try(function() return door.DoorOpen end), loc)
-    if not blocks then return end
-    local locked, opened = try(function() return door["Locked?"] end), try(function() return door.HasBeenOpened end)
-    if type(locked) ~= "boolean" or type(opened) ~= "boolean" then return end
-    local e = { path = dp, name = entry.name, locked = locked, opened = opened }
-    G.stack[#G.stack + 1] = e
-    if not writeDoor(door, true, false) then
-        restoreEntry(e, door)
-        G.stack[#G.stack] = nil
-        return
-    end
-    if not G.said[dp] then
-        G.said[dp] = true
-        log.info("ONEWAY door %s: a player on the outside (%.0f uu from its plane) was refused; the door counts as locked for that call (logged once per door)", entry.name, s)
-    end
-end
--- The post hook: restores the door's own Locked? and HasBeenOpened.
-function M.gatePost(door)
-    local n = #G.stack
-    if n == 0 then return end
-    local dp = alive(door) and try(function() return pathOf(door) end) or nil
-    for i = n, 1, -1 do
-        local e = G.stack[i]
-        if dp == nil or e.path == dp then
-            table.remove(G.stack, i)
-            restoreEntry(e, door)
-            return
+-- The gate. G.calls counts, per one-way door path, the CanInteractDoor calls since the door's last interaction function ended.
+local G = { calls = {}, said = {}, errored = {} }
+-- The local player's pawn on this machine (a client's interacting character is always this one), or nil.
+local function localPawn()
+    for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
+        if alive(pc) and try(function() return pc:IsLocalController() end) == true then
+            local p = try(function() return pc.Pawn end)
+            if alive(p) then return p end
         end
     end
 end
--- The loop's net: an override still standing at a tick is stale (the pair is synchronous on the game thread), so it is undone.
-local function guardTick()
-    while #G.stack > 0 do
-        local e = table.remove(G.stack)
-        restoreEntry(e, StaticFindObject(e.path))
-        log.warn("ONEWAY door %s: an override outlived its call; restored", e.name)
+-- The CanInteractDoor pre-hook's decision: true when this call must answer false. Counts the call first. On the host the
+-- gate is the second call of PrimaryInteractionServer (the one right before the toggle; by then the game has set the door's
+-- Character to the interacting character); on a client every call is judged against the local pawn (the first one of
+-- PrimaryInteractionClient also guards the prediction). Anything unreadable leaves the call alone.
+function M.gateCan(door)
+    if next(W.oneWay or {}) == nil then return false end
+    if not alive(door) then return false end
+    local dp = try(function() return pathOf(door) end)
+    local entry = dp and W.oneWay[dp]
+    if not entry then return false end
+    G.calls[dp] = (G.calls[dp] or 0) + 1
+    local call = G.calls[dp]
+    if W.host and call ~= 2 then return false end -- cheap exit before any reads
+    local ch
+    if W.host then ch = try(function() return door.Character end) else ch = localPawn() end
+    -- the character: a live object of the game's character class (the AI's calls set none)
+    if not alive(ch) then return false end
+    local cp = try(function() return ch:GetClass():GetFullName() end)
+    if type(cp) ~= "string" or not cp:find(M.CHAR_CLASS, 1, true) then return false end
+    local loc = try(function() return xyz(ch:K2_GetActorLocation()) end)
+    local blocks, s = M.oneWayBlocks(entry, try(function() return door.DoorOpen end), loc, W.host and call or nil)
+    if not blocks then return false end
+    if not G.said[dp] then
+        G.said[dp] = true
+        log.info("ONEWAY door %s: a player on the outside (%.0f uu from its plane) was refused (logged once per door)", entry.name, s)
     end
+    return true
 end
-function M.gateStack() return #G.stack end
+-- The end of one of the door's interaction functions (the game's own, called after its body): a new call sequence starts.
+function M.gateEnd(door)
+    if not alive(door) then return end
+    local dp = try(function() return pathOf(door) end)
+    if dp and G.calls[dp] then G.calls[dp] = 0 end
+end
 
--- Hooks on the door's two interaction functions (pre and post), once per function address, on every machine.
+-- Hooks, once per function address, on every machine: the native CanInteractDoor (its pre-hook runs before the game's body
+-- and a returned false makes the game's door code stop where it asks "may I?"; a Lua hook on a Blueprint function runs only
+-- after its body, so the interaction functions are hooked only to end a call sequence).
+M.CAN_FN = "/Script/NuclearNightmare.NNBrokenDoorPhysicsLibrary:CanInteractDoor"
 local doorHooked = {}
-local function hookPair(fnPath)
+local function argOf(a)
+    if a == nil then return nil end
+    local okA, v = pcall(function() return a:get() end)
+    return okA and v or nil
+end
+local function hookFn(fnPath, cb)
     local fn = StaticFindObject(fnPath)
     if not alive(fn) then return false, "not found" end
     local key = tostring(try(function() return fn:GetAddress() end))
     if doorHooked[fnPath] == key then return true end
-    local function arg(a)
-        if a == nil then return nil end
-        local okA, v = pcall(function() return a:get() end)
-        return okA and v or nil
-    end
-    local okH, e = pcall(RegisterHook, fnPath, function(ctx, a)
-        local okC, err = pcall(function() M.gatePre(ctx:get(), arg(a)) end)
-        if not okC then log.error("ONEWAY %s pre hook failed: %s", fnPath, firstLine(err)) end
-    end, function(ctx)
-        local okC, err = pcall(function() M.gatePost(ctx:get()) end)
-        if not okC then log.error("ONEWAY %s post hook failed: %s", fnPath, firstLine(err)) end
-    end)
+    local okH, e = pcall(RegisterHook, fnPath, cb)
     if okH then doorHooked[fnPath] = key return true end
     return false, firstLine(e)
 end
+local function logGateFault(what, err)
+    if G.errored[what] then return end
+    G.errored[what] = true
+    log.error("ONEWAY %s failed (logged once): %s", what, firstLine(err))
+end
 function M.installDoorHooks()
+    local okC, why = hookFn(M.CAN_FN, function(ctx, door)
+        local veto = false
+        local okG, err = pcall(function() veto = M.gateCan(argOf(door)) end)
+        if not okG then logGateFault("CanInteractDoor gate", err) return end
+        if veto then return false end
+    end)
+    if not okC then return false, "CanInteractDoor " .. tostring(why) end
     for _, fp in ipairs(M.DOOR_FNS) do
-        local okH, why = hookPair(fp)
-        if not okH then return false, fp:match(":(%w+)$") .. " " .. tostring(why) end
+        local okH, whyH = hookFn(fp, function(ctx)
+            local okG, err = pcall(function() M.gateEnd(ctx:get()) end)
+            if not okG then logGateFault(fp:match(":(%w+)$") .. " end hook", err) end
+        end)
+        if not okH then return false, fp:match(":(%w+)$") .. " " .. tostring(whyH) end
     end
     return true
 end
@@ -2242,7 +2238,6 @@ local PARTS = {
     { "AREANAME", function() return not W.host end, areaNameTick },
     { "LIGHTS", function() return not W.host end, lightsTick },
     { "ONEWAY", function() return not W.host end, oneWayTick },
-    { "ONEWAYGUARD", function() return #G.stack > 0 end, guardTick },
     { "CABIN", function() return true end, cabinTick },
 }
 function M.tick()

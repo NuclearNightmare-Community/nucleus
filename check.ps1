@@ -148,12 +148,12 @@ foreach ($p in 'menu1', 'match1') {
     }
 }
 # Map service story 20: the one-way door's pure checks (M.checkOneWay, M.checkDoorGeometry, M.doorSide, M.oneWayBlocks) and the hook
-# gate (M.gatePre, M.gatePost) with hostile values, in both worlds.
+# gate (M.gateCan, M.gateEnd) with hostile values, in both worlds.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'ow-check-nil', 'ow-check-str', 'ow-check-num', 'ow-check-func', 'ow-check-ok', 'ow-geo-nil', 'ow-geo-nan', 'ow-geo-inf',
                     'ow-geo-inverse', 'ow-geo-zero', 'ow-geo-func', 'ow-side-pos', 'ow-side-nan', 'ow-side-str', 'ow-side-out', 'ow-side-in',
-                    'ow-blocks-nil', 'ow-blocks-junk', 'ow-blocks-badgeo', 'ow-blocks-open', 'ow-blocks-yes', 'ow-gate-pre-nil', 'ow-gate-pre-junk',
-                    'ow-gate-pre-obj', 'ow-gate-post-nil', 'ow-gate-post-junk') {
+                    'ow-blocks-nil', 'ow-blocks-junk', 'ow-blocks-badgeo', 'ow-blocks-open', 'ow-blocks-yes', 'ow-blocks-call1', 'ow-blocks-call2',
+                    'ow-blocks-callx', 'ow-gate-can-nil', 'ow-gate-can-junk', 'ow-gate-can-func', 'ow-gate-can-obj', 'ow-gate-end-nil', 'ow-gate-end-junk') {
         $badInput += "\[$T\] OK CASE $p\.alive-$id "
     }
 }
