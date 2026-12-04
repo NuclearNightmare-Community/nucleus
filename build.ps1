@@ -94,6 +94,18 @@ $floor    = "$($manifest.compat.floor)"
 if ($floor -notmatch '^\d+\.\d+\.\d+$') { throw "mod.json compat.floor '$floor' is not plain semver (story 18: the oldest need this core serves)" }
 if ([version]$floor -gt [version]$version) { throw "mod.json compat.floor $floor is above version $version" }
 
+# Release scripts story 2: the workspace's tools/release/<tool>, found from this repo's git common dir
+# (<ws>/mods/Nucleus/.git, also from a worktree): the main checkout sits in a folder named mods and the workspace is
+# the folder above it. $null in CI or release.ps1's clone, which then build unstamped.
+function Find-WorkspaceTool([string] $repo, [string] $tool) {
+    $c = & git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $c) { return $null }
+    $mods = Split-Path (Split-Path ([IO.Path]::GetFullPath("$c".Trim())))
+    if (-not $mods -or (Split-Path $mods -Leaf) -cne 'mods') { return $null }
+    $p = Join-Path (Split-Path $mods) "tools/release/$tool"
+    if (Test-Path -LiteralPath $p -PathType Leaf) { $p } else { $null }
+}
+
 $pinned   = '8333063595fa3c49ad307f3b0f732accbb760d25'   # v3.0.1-1181-g83330635
 $vcvars   = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
 $out      = Join-Path $here 'build'
@@ -501,6 +513,26 @@ Step 'package' {
     # Mod Manager v2 story 5: main.dll contains miniz (inflate and CRC-32); its licence notice ships with it.
     Copy-Item $parts['miniz'] (Join-Path $modDir 'LICENSES\miniz.txt')
     Copy-Item $parts['Scripts'] $modDir -Recurse
+    # Release scripts story 2 (dev stamp): when the workspace's tools/release/dev-stamp.ps1 is found, the package's copy of
+    # mod.json (never the repo's) and its generated version.lua carry the version the next release will get, plain
+    # (a "-dev" suffix would sort below a dependent's ">=" need), plus "devBuild": "<commit>". release.ps1 and verify.ps1
+    # refuse a package with devBuild, and CI or a release clone (no workspace) builds unstamped.
+    $stamp = Find-WorkspaceTool $here 'dev-stamp.ps1'
+    if ($stamp) {
+        $stagedJson = Join-Path $modDir 'mod.json'
+        $o = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $stamp -Repo $here -ModJson $stagedJson 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "dev-stamp.ps1 failed: $($o -join ' | ')" }
+        $o | ForEach-Object { Write-Host "   $_" }
+        $staged = Get-Content $stagedJson -Raw | ConvertFrom-Json
+        if ($staged.PSObject.Properties.Name -contains 'devBuild') {
+            foreach ($vl in Get-ChildItem $modDir -Recurse -Filter 'version.lua') {
+                $vt = [IO.File]::ReadAllText($vl.FullName)
+                $vn = [regex]::Replace($vt, 'version = "[^"]*"', 'version = "' + $staged.version + '"')
+                if ($vn -ceq $vt) { throw "dev stamp: $($vl.FullName) has no version to stamp" }
+                [IO.File]::WriteAllText($vl.FullName, $vn)
+            }
+        }
+    }
     Copy-Item $parts["$name.pak"] (Join-Path $pkgRoot 'LogicMods')
     # UI design system story 30: symbols stay beside the build output, never in the package or a release zip.
     $pdbs = @(Get-ChildItem $pkgRoot -Recurse -File -Filter '*.pdb')
