@@ -5942,7 +5942,9 @@ local function buildMenu()
             local _, c = screenWith("kbm.h")
             return childTagged(prop(childTagged(c, "kbm.list"), "VBox"), "kbm.r" .. i)
         end
-        KB.mmLook = function(sel, other)
+        -- pointer: the focus came from a real pointer move onto the row, so the pointer rests on the row and not on the gear:
+        -- story 33 drops the gear's hover look then (no face), the row's band stays (story 45: the g4 check expected a face)
+        KB.mmLook = function(sel, other, pointer)
             local rs = KB.mmRow(sel)
             local ro = KB.mmRow(other)
             local bs = try(function() return oname(rs.Background.Background.ResourceObject) end) or "?"
@@ -5974,8 +5976,15 @@ local function buildMenu()
             local go = childTagged(prop(ro, "HBox"), "kbm.g" .. other)
             local fs = try(function() return oname(gs.Btn.WidgetStyle.Normal.ResourceObject) end) or "?"
             local fo = try(function() return oname(go.Btn.WidgetStyle.Normal.ResourceObject) end) or "?"
-            check(try(function() return gs.FocusLook end) == true and fs:find("M_NN_CinematicSelection", 1, true) ~= nil,
-                "KLOOK face: the focused gear kbm.g%d shows a focus face (%s)", sel, fs)
+            local gel = require(LO .. ".ui.common").els["kbm.g" .. sel] -- story 45: what the element and the widget say, for the g4 miss
+            local fl = try(function() return gs.FocusLook end)
+            if pointer then
+                check(fl == false and fs:find("M_NN_CinematicSelection", 1, true) == nil,
+                    "KLOOK face: the pointer rests on row kbm.r%d, not on the gear, so kbm.g%d shows no hover look (%s; FocusLook %s, faceOn %s)", sel, sel, fs, tostring(fl), tostring(gel and gel.faceOn))
+            else
+                check(fl == true and fs:find("M_NN_CinematicSelection", 1, true) ~= nil,
+                    "KLOOK face: the focused gear kbm.g%d shows a focus face (%s; FocusLook %s, faceOn %s)", sel, fs, tostring(fl), tostring(gel and gel.faceOn))
+            end
             check(try(function() return go.FocusLook end) == false and fo:find("M_NN_CinematicSelection", 1, true) == nil,
                 "KLOOK face off: the unfocused gear kbm.g%d has no face (%s)", other, fo)
         end
@@ -5991,7 +6000,7 @@ local function buildMenu()
         moveTo("kb mm row 4", widgetPoint(function() return KB.mmRow(4) end))
         step("kb: mod manager hover", function()
             kfocus("KBM", "kbm.g4")
-            KB.mmLook(4, 2)
+            KB.mmLook(4, 2, true)
         end)
         shot("kb-mm-hover")
         kkey("DOWN", "mm hover down", function()
