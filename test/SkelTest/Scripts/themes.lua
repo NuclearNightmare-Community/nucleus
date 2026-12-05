@@ -114,7 +114,8 @@ return function(X)
         return w and try(function() return w.HintLeft:GetChildAt(0) end) or nil
     end
     local function col(c) return c and { r = c.R or c.r, g = c.G or c.g, b = c.B or c.b, a = c.A or c.a } or nil end
-    local function fmt(c) return c and string.format("%.3f,%.3f,%.3f,%.2f", c.r or -1, c.g or -1, c.b or -1, c.a or -1) or "?" end
+    local function num(x) return type(x) == "number" and x or -1 end -- a struct that isn't a colour reads as TrivialObject members (story 45)
+    local function fmt(c) return c and string.format("%.3f,%.3f,%.3f,%.2f", num(c.r), num(c.g), num(c.b), num(c.a)) or "?" end
     -- reads a value through the first path that answers: { fn, ... } -> value, source index
     local function first(list)
         for i, fn in ipairs(list) do

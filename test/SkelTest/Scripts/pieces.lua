@@ -262,7 +262,8 @@ return function(X)
             local n = box and try(function() return box:GetChildrenCount() end) or 0
             for i = 0, n - 1 do
                 local c = try(function() return box:GetChildAt(i) end)
-                local nm = c and try(function() return c.Icon.Brush.ResourceObject:GetFName():ToString() end)
+                -- a keyboard chip's icon is collapsed with no texture: GetFName() on that null ResourceObject crashes the game (story 45), so prove it first
+                local nm = c and try(function() local o = c.Icon.Brush.ResourceObject if v(o) then return o:GetFName():ToString() end end)
                 out[#out + 1] = nm or "?"
             end
         end
