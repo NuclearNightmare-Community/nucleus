@@ -8,7 +8,7 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 
 ### Fixed
 
-- UI design system story 45 (test driver only, no player-visible change): the menu scenario ended the game after `TABACCEPT` (every run since story 39). `pieces.lua`'s `glyphNames` read `Icon.Brush.ResourceObject:GetFName()` on the keyboard hint chip, whose icon is collapsed with no texture: `GetFName()` on that null object is a native crash no `pcall` catches. It proves the object (`IsValid()`) first. `themes.lua` no longer throws on a non-colour struct (`fmt`), the `KLOOK` check for a gear focused by a real pointer move onto its row expects no hover look (story 33 drops it while the pointer is off the control; the old check expected a face), and `run.ps1`'s `menu` timeout is 1800 s (the scenario needs about 23 minutes in the VM once it gets past the tabs step).
+- UI design system story 45 (test driver only, no player-visible change): the menu scenario ended the game after `TABACCEPT` (every run since story 39). `pieces.lua`'s `glyphNames` read `Icon.Brush.ResourceObject:GetFName()` on the keyboard hint chip, whose icon is collapsed with no texture: `GetFName()` on that null object is a native crash no `pcall` catches. It proves the object (`IsValid()`) first. `themes.lua` no longer throws on a non-colour struct (`fmt`), the `KLOOK` check for a gear focused by a real pointer move onto its row expects no hover look (story 33 drops it while the pointer is off the control; the old check expected a face), and `run.ps1`'s `menu` timeout is 1800 s (the scenario needs about 23 minutes in the VM once it gets past the tabs step). `check.ps1` also expects the pointer wording of the KLOOK `kbm.g4` line now.
 
 ### Added
 

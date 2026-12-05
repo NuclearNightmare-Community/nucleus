@@ -951,7 +951,7 @@ $menuChecks = $started + @(
     "\[$T\] OK KFOCUS KBM kbm\.g4 "
     "\[$T\] OK KLOOK row: the focused row kbm\.r4 shows no band, its own worn strip "
     "#2|\[$T\] OK KLOOK row: the unfocused row kbm\.r2 shows its worn strip "
-    "\[$T\] OK KLOOK face: the focused gear kbm\.g4 shows a focus face "
+    "\[$T\] OK KLOOK face: the pointer rests on row kbm\.r4, not on the gear, so kbm\.g4 shows no hover look "
     "#2|\[$T\] OK KLOOK face off: the unfocused gear kbm\.g2 has no face "
     "\[$T\] OK KFOCUS KBM kbm\.g5 "
     "\[$T\] OK KLOOK row: the focused row kbm\.r5 shows no band, its own worn strip "
