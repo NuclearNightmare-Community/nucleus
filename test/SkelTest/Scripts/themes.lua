@@ -124,6 +124,9 @@ return function(X)
         end
         return nil, 0
     end
+    -- Game-update V8.3.3 story 19: a choice is drawn as a drop-down (WBP_<Core>Dropdown: Value, Btn) in a nucleus window
+    -- (UI design system story 15) and as the real choice (Background, Prev, Next, Value) in a nightmare one: read what is drawn.
+    local function isDropdown(w) return w ~= nil and try(function() return w:GetFullName():find("Dropdown", 1, true) ~= nil end) == true end
     -- What one kind shows now: font size, text colour, background (each read from the widget; "lua" when only core's
     -- own record could tell), and what its theme's tokens say it should be.
     local function readKind(kind, th)
@@ -176,8 +179,17 @@ return function(X)
             end
         elseif kind == "choice" then
             local w = widget("th.choice")
-            r.size, r.color, r.bg = try(function() return fontOf(w.Value) end), try(function() return textCol(w.Value) end), try(function() return col(w.Background.BrushColor) end)
-            r.want = { size = T.controlFont.size, color = T.controlFont.color, bg = T.flat and T.plainControl or nil }
+            r.size, r.color = try(function() return fontOf(w.Value) end), try(function() return textCol(w.Value) end)
+            if isDropdown(w) then
+                -- the drop-down's value role and its face, as the dropdown kind reads them
+                r.drawn = "dropdown"
+                r.bg = try(function() return col(w.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end)
+                r.want = { size = T.dropdown.value.size, color = T.dropdown.value.color, bg = T.buttonStyle.standard.normal.face }
+            else
+                r.drawn = "choice"
+                r.bg = try(function() return col(w.Background.BrushColor) end)
+                r.want = { size = T.controlFont.size, color = T.controlFont.color, bg = T.flat and T.plainControl or nil }
+            end
         elseif kind == "checkbox" then
             local w = widget("th.checkbox")
             r.size = try(function() return w.Box.WidthOverride end)
@@ -287,13 +299,15 @@ return function(X)
             btnMargin = try(function() return bw.Btn.WidgetStyle.Normal.Margin.Left end),
             rowDraw = DRAW[try(function() return rw.Background.Background.DrawAs end) or -1] or "?",
             rowMargin = try(function() return rw.Background.Background.Margin.Left end),
+            dd = isDropdown(cw),
             left = nameOf(try(function() return cw.Prev.WidgetStyle.Normal.ResourceObject end)),
             right = nameOf(try(function() return cw.Next.WidgetStyle.Normal.ResourceObject end)),
             leftVis = VIS[try(function() return cw.Prev:GetVisibility() end) or -1] or "?",
             sndButton = nameOf(try(function() return bw.Btn.WidgetStyle.PressedSlateSound.ResourceObject end)),
-            sndArrow = nameOf(try(function() return cw.Next.WidgetStyle.PressedSlateSound.ResourceObject end)),
+            sndArrow = nameOf(try(function() return (isDropdown(cw) and cw.Btn or cw.Next).WidgetStyle.PressedSlateSound.ResourceObject end)),
             sndTab = nameOf(try(function() return tw.Btn.WidgetStyle.PressedSlateSound.ResourceObject end)),
         }
+        if f.dd then f.left, f.right, f.leftVis = "dropdown", "dropdown", "n/a" end -- a drop-down has no arrows
         say("FIDELITY %s thickness=%s thumb=%s card=%s/%s button=%s/%s row=%s/%s arrows=%s,%s left=%s sound=%s,%s,%s", label,
             tostring(f.thick), fmt(f.thumb), f.card, f.cardDraw, f.btnDraw, tostring(f.btnMargin), f.rowDraw, tostring(f.rowMargin),
             f.left, f.right, f.leftVis, f.sndButton, f.sndArrow, f.sndTab)
@@ -314,12 +328,11 @@ return function(X)
         else
             want(f.card == "none", "flat card")
             want(f.btnDraw ~= "Box" and f.rowDraw ~= "Box", "flat faces")
-            want(f.left == "none" and f.right == "none", "glyph arrows")
-            want(f.leftVis == "Visible", "left arrow dimmed, shown")
+            want(f.dd, "the choice drawn as a drop-down") -- UI design system story 15: a nucleus window's choice
         end
         check(#bad == 0, "FIDELITY %s %s%s", game and "nightmare" or "nucleus",
             game and "Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound"
-                or "the flat card and faces, glyph arrows dimmed at the ends, its own scrollbar, the pressed sound",
+                or "the flat card and faces, the choice as a drop-down, its own scrollbar, the pressed sound",
             #bad > 0 and (": not " .. table.concat(bad, ", ")) or "")
     end
 
