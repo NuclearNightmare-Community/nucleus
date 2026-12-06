@@ -503,6 +503,61 @@ do
     for _, r in ipairs(rows) do for i = #C.order, 1, -1 do if C.order[i] == r then table.remove(C.order, i) end end end
 end
 
+-- ---------------------------------------------------------------- story 40: Select() only when the bar's groups and tabs are alive
+do
+    local rec = WT._recs.wt
+    present = true
+    buildScreen("openguard")
+    WT._poll(rec) -- the open's first poll: the selection follows the game
+    ok(WT._barReady(bar) == true, "guard: a complete bar is ready")
+    local function skipsWith(what, mutate)
+        buildScreen("openguard-" .. what)
+        WT._poll(rec)
+        local keep = {}
+        mutate(keep)
+        selectCalls, warns = {}, {}
+        WT.select(h, "enemies")
+        local nWarn = 0
+        for _, w in ipairs(warns) do if w:find("is not alive yet", 1, true) then nWarn = nWarn + 1 end end
+        ok(#selectCalls == 0, "guard: " .. what .. ": the game's Select() is not called", #selectCalls)
+        ok(rec.retry == "enemies", "guard: " .. what .. ": the id is kept for the next poll", tostring(rec.retry))
+        WT.select(h, "enemies")
+        nWarn = 0
+        for _, w in ipairs(warns) do if w:find("is not alive yet", 1, true) then nWarn = nWarn + 1 end end
+        ok(nWarn == 1, "guard: " .. what .. ": logged once", nWarn)
+        return keep
+    end
+    -- a null group (element 4 of Groups, the crash), a dead group, a missing tab, a dead tab, a dead bar
+    skipsWith("null group", function() bar.Groups[4] = nil end)
+    skipsWith("dead group", function() groups[2].dead = true end)
+    skipsWith("missing tab", function() bar.Tabs[3] = nil end)
+    skipsWith("dead tab", function() tabs[3].dead = true end)
+    skipsWith("dead bar", function() bar.dead = true end)
+    -- the bar becomes complete: the next poll asks the game, once
+    buildScreen("openguard-retry")
+    WT._poll(rec)
+    local g4 = bar.Groups[4]
+    bar.Groups[4] = nil
+    selectCalls = {}
+    WT.select(h, "supplies")
+    WT._poll(rec)
+    ok(#selectCalls == 0, "guard: a poll while the bar is incomplete asks nothing", #selectCalls)
+    bar.Groups[4] = g4
+    WT._poll(rec)
+    ok(selectCalls[1] == 4 and #selectCalls == 1 and rec.retry == nil and WT.selected(h) == "supplies", "guard: the next poll with a complete bar asks the game once", table.concat(selectCalls, ","))
+    WT._poll(rec)
+    ok(#selectCalls == 1, "guard: no second ask")
+    -- a new open drops a pending retry
+    buildScreen("openguard-new")
+    WT._poll(rec)
+    bar.Groups[1] = nil
+    WT.select(h, "crew")
+    ok(rec.retry == "crew", "guard: pending")
+    buildScreen("openguard-new2")
+    WT._poll(rec)
+    ok(rec.retry == nil, "guard: a new open drops the pending retry")
+end
+
 -- ---------------------------------------------------------------- an absent bar: quiet no-ops, one WARN per open
 do
     local rec = WT._recs.wt
