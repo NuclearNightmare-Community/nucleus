@@ -25,7 +25,15 @@
 -- is not a tab here (one WARN per element), joins othersTab when create names one, else stays after the groups in the container
 -- (shown on every tab) as before. Another mod's element (its own Lua state) is moved the same way by the tab it publishes
 -- (ui/game/tabs.lua GT._otherTab). The group boxes are the game's: core only adds and removes its own widgets in them; a game
--- row is never moved, hidden or written.
+-- row is never moved or hidden, and written only as the next paragraph says.
+--
+-- One left edge (game update V8.3.3 story 15): a marker row (row.create{ marker }) reserves the theme's marker column before its
+-- label, which put its label right of the game's own labels in the same tab (the 43 stagger). While a group holds a marker
+-- row, the left padding of each game row's label in that group (its slot's Padding.Left; the rows and labels are the host
+-- table's, ui/common.lua CREATESERVER_LOOK) grows by that column, so the dots live in a left gutter and the labels of a
+-- tab share one edge. Each label's padding is recorded first (once per label, however often the group is polled) and written
+-- back when the group holds no marker row, on remove, on a closed or lost screen and at unload; a group with no marker row
+-- is never written. Audit rule R11 (ui/debug.lua) checks the result.
 --
 -- Badge: setBadge puts "<the game's label> <text>" on the game's tab label (its first TextBlock), the label's own text recorded
 -- first and written back by setBadge(h, id, nil), remove, a closed or lost screen and the mod's unload.
@@ -67,7 +75,7 @@ local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
 
 local recs = {}   -- id -> rec
 WT.handleOf = setmetatable({}, { __mode = "k" })
-local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0 }
+local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, edges = 0, edgeRestores = 0 }
 local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
 local loopHandle = nil
 
@@ -191,6 +199,8 @@ local function newOpen(rec, sp)
     end
     for _, a in pairs(rec.applied) do if a.ref then pcall(C.free, a.ref) end end
     rec.applied = {}
+    for _, a in pairs(rec.edge or {}) do if a.ref then pcall(C.free, a.ref) end end -- the old screen's labels went with it
+    rec.edge, rec.edgeSt = {}, {}
 end
 
 -- The game's tab bar on the open screen s (valid only in this call), or nil. Found by its name once per open, then by its weak
@@ -351,6 +361,189 @@ local function applyBadges(rec, bar, verify)
             if not ok then C.warnOnce("worldtabs badge " .. rec.id, "game world tab bar '%s': drawing a badge failed: %s", rec.id, firstLine(err)) end
         end
     end
+end
+
+-- ---------------------------------------------------------------- one left edge (story 15)
+
+local EDGE_WALK = 16     -- widgets looked at for a game row's label
+local MARKER_FALLBACK = 16 -- theme.marker.column when no theme can be read
+
+-- The widget named name under root (a bounded walk), or nil.
+local function namedUnder(root, name)
+    local queue, head = { root }, 1
+    while queue[head] and head <= EDGE_WALK do
+        local w = queue[head]
+        head = head + 1
+        if nameOf(w) == name then return w end
+        for _, c in ipairs(childrenOf(w)) do queue[#queue + 1] = c end
+    end
+    return nil
+end
+
+-- A slot's padding as plain numbers { Left, Top, Right, Bottom }, or nil.
+local function padOf(slot)
+    local ok, p = pcall(function()
+        local v = slot.Padding
+        return { Left = tonumber(v.Left), Top = tonumber(v.Top), Right = tonumber(v.Right), Bottom = tonumber(v.Bottom) }
+    end)
+    if ok and p and p.Left and p.Top and p.Right and p.Bottom then return p end
+    return nil
+end
+
+-- The marker column in units of a theme, from the host's theme when the row's own can't be read.
+local function columnOf(el)
+    local col
+    if el then
+        local ok, mt = pcall(X._themeOf, el)
+        col = ok and type(mt) == "table" and type(mt.marker) == "table" and tonumber(mt.marker.column) or nil
+    end
+    if not col then
+        local ok, th = pcall(function() return C.TH.themes[C.themeNameOfHost(HOST)] end)
+        col = ok and type(th) == "table" and type(th.marker) == "table" and tonumber(th.marker.column) or nil
+    end
+    return (col and col > 0 and col < 200) and col or MARKER_FALLBACK
+end
+
+-- The marker column (units) of group child c when c is a core row that reserves one (this state's own row made with marker = true,
+-- or another mod's row whose marker button is drawn), else nil.
+local function markerColumnOf(c)
+    local tag = X._coreTagOf(c)
+    if not tag then return nil end
+    local el = X._elOfTag(tag)
+    if el then
+        if el.removed or el.kind ~= "row" or el.marker ~= true then return nil end
+        return columnOf(el)
+    end
+    local ok, v = pcall(function() return tonumber(c.MarkBtn:GetVisibility()) end)
+    if ok and v and C.drawn(v) then return columnOf(nil) end
+    return nil
+end
+
+-- The game rows of the host table: overlay name -> { label = <TextBlock name>, check = <the row's control is a check box> }.
+local function gameRows()
+    local out = {}
+    local ok, look = pcall(C.lookOf, HOST)
+    if not (ok and type(look) == "table") then return out end
+    for _, r in ipairs(C.lookRows(look)) do
+        if type(r.row) == "string" and type(r.label) == "string" then
+            out[r.row] = { label = r.label, check = type(r.control) == "string" and r.control:find("^CheckBox") ~= nil }
+        end
+    end
+    return out
+end
+
+-- A label's padding goes back (when the label is still alive) and the record is dropped.
+local function restoreEdge(rec, key)
+    local a = rec.edge[key]
+    if not a then return end
+    rec.edge[key] = nil
+    local okD, w = pcall(C.deref, a.ref)
+    if okD and w and C.alive(w) then
+        local ok, err = pcall(function() C.count(); w.Slot:SetPadding(a.orig) end)
+        if ok then S.edgeRestores = S.edgeRestores + 1
+        else C.warnOnce("worldtabs edge restore " .. rec.id, "game world tab bar '%s': putting a game label's padding back failed: %s", rec.id, firstLine(err)) end
+    end
+    if a.ref then pcall(C.free, a.ref) end
+end
+local function restoreEdgesOf(rec, group)
+    for key, a in pairs(rec.edge) do
+        if group == nil or a.group == group then restoreEdge(rec, key) end
+    end
+    if group == nil then rec.edgeSt = {} else rec.edgeSt[group] = nil end
+end
+local function restoreEdges(rec) restoreEdgesOf(rec, nil) end
+WT._restoreEdges = restoreEdges
+
+-- Pads the game labels of group g (tab i) by col (recorded first, once per label). A label not found yet is retried on the next pass.
+local function padGroup(rec, g, i, col, rows)
+    local kids = childrenOf(g)
+    local addrs = {}
+    for k, c in ipairs(kids) do addrs[k] = tostring(addrOf(c)) end
+    local sig = table.concat(addrs, ",") -- the group's children: a rebuilt row is looked at again
+    local st = rec.edgeSt[i]
+    if st and st.col == col and st.sig == sig and st.done then return end
+    local done = true
+    for _, c in ipairs(kids) do
+        local row = rows[nameOf(c) or ""]
+        if row then
+            local label = namedUnder(c, row.label)
+            local okK, key = pcall(function() return label and C.pathOf(label) end)
+            if not (label and okK and key) then
+                done = false
+            else
+                local a = rec.edge[key]
+                if not (a and a.col == col) then
+                    local orig = a and a.orig or padOf(label.Slot)
+                    if not orig then
+                        C.warnOnce("worldtabs edge pad " .. rec.id .. "|" .. i .. "|" .. tostring(rec.openPath), "game world tab bar '%s': tab '%s' has a game label whose padding can't be read; it keeps its place", rec.id, WT.TABS[i].id)
+                    else
+                        local okW, err = pcall(function()
+                            C.count(); label.Slot:SetPadding({ Left = orig.Left + col, Top = orig.Top, Right = orig.Right, Bottom = orig.Bottom })
+                        end)
+                        if okW then
+                            if a and a.ref then pcall(C.free, a.ref) end
+                            local okRef, ref = pcall(C.ref, label)
+                            if okRef and ref then
+                                rec.edge[key] = { ref = ref, orig = orig, col = col, group = i, path = rec.openPath }
+                                if not a then S.edges = S.edges + 1 end
+                            end
+                        else
+                            C.warnOnce("worldtabs edge write " .. rec.id .. "|" .. i .. "|" .. tostring(rec.openPath), "game world tab bar '%s': padding tab '%s's game labels failed: %s", rec.id, WT.TABS[i].id, firstLine(err))
+                        end
+                    end
+                end
+            end
+        end
+    end
+    rec.edgeSt[i] = { col = col, sig = sig, done = done }
+end
+
+-- One pass over the bar's groups: a group that holds a marker row has its game labels padded, one that doesn't has them put back.
+local function edgePass(rec, bar)
+    if rec.removed then return end
+    rec.edge, rec.edgeSt = rec.edge or {}, rec.edgeSt or {}
+    local groups = groupsOf(bar)
+    local rows
+    for i = 1, TAB_N do
+        local g = groups[i]
+        local col
+        if g then
+            for _, c in ipairs(childrenOf(g)) do
+                col = markerColumnOf(c)
+                if col then break end
+            end
+        end
+        if col then
+            rows = rows or gameRows()
+            local ok, err = pcall(padGroup, rec, g, i, col, rows)
+            if not ok then C.warnOnce("worldtabs edge " .. rec.id .. "|" .. i .. "|" .. tostring(rec.openPath), "game world tab bar '%s': padding tab '%s's game labels failed: %s", rec.id, WT.TABS[i].id, firstLine(err)) end
+        elseif next(rec.edge) ~= nil or rec.edgeSt[i] then
+            restoreEdgesOf(rec, i)
+        end
+    end
+end
+WT._edgePass = edgePass
+
+-- For the audit (ui/debug.lua R11): the tab group (a tab id) each game row (by its overlay's name) and each element of this
+-- state sits in on the open screen, and whether a game row starts with a check box (its label can't share the edge of a row that
+-- starts with its label). { rows = { [name] = { tab, check } }, els = { [id] = tab } }, or nil with no bar.
+function WT._edgeGroups()
+    local rec
+    for _, r in pairs(recs) do if not r.removed then rec = r break end end
+    local s = rec and G._poll(HOST)
+    local bar = s and barOf(rec, s)
+    if not bar then return nil end
+    local rows, out = gameRows(), { rows = {}, els = {} }
+    for i, g in pairs(groupsOf(bar)) do
+        for _, c in ipairs(childrenOf(g)) do
+            local row = rows[nameOf(c) or ""]
+            if row then out.rows[nameOf(c)] = { tab = WT.TABS[i].id, check = row.check } end
+            local tag = X._coreTagOf(c)
+            local el = tag and X._elOfTag(tag)
+            if el then out.els[el.id] = WT.TABS[i].id end
+        end
+    end
+    return out
 end
 
 -- ---------------------------------------------------------------- the selection poll
@@ -515,6 +708,7 @@ local function arrange(rec, s, box)
     end
     local okN, n = pcall(function() return box:GetChildrenCount() end)
     rec.lastCount = okN and tonumber(n) or nil
+    pcall(edgePass, rec, bar) -- the marker rows just placed: the game labels' gutter at once
     return true
 end
 WT._arrange = arrange
@@ -552,6 +746,8 @@ local function boxTick(rec, s)
         if rec.dirty or (okN and tonumber(n) ~= rec.lastCount) then arrange(rec, s, box) end
     end
     applyBadges(rec, bar, true)
+    local okE, errE = pcall(edgePass, rec, bar)
+    if not okE then C.warnOnce("worldtabs edgetick " .. rec.id, "game world tab bar '%s': the left edge pass failed: %s", rec.id, firstLine(errE)) end
 end
 WT._boxTick = boxTick
 
@@ -591,6 +787,7 @@ local function ensureStarted()
             for _, rec in pairs(recs) do
                 if not rec.removed then
                     pcall(restoreBadges, rec)
+                    pcall(restoreEdges, rec)
                     rec.openPath, rec.synced = nil, nil
                 end
             end
@@ -732,7 +929,7 @@ function WT.create(opts, ...)
     end
     local el = C.els[id]
     if el and not el.removed then C.fail("%s: id '%s' is already %s of this mod", p, id, C.ARTICLE[el.kind] or el.kind) end
-    local rec = existing or { id = id, badges = {}, applied = {}, miss = 0 }
+    local rec = existing or { id = id, badges = {}, applied = {}, miss = 0, edge = {}, edgeSt = {} }
     rec.onSelect, rec.onReset, rec.keys, rec.othersTab, rec.theme = v.onSelect, v.onReset, v.keys, v.othersTab, v.theme
     if not rec.handle then
         rec.handle = newHandle(id)
@@ -831,6 +1028,7 @@ local function teardown(rec)
         if not ok then C.warnOnce("worldtabs restore groups " .. rec.id, "game world tab bar '%s': putting the elements back failed: %s", rec.id, firstLine(err)) end
     end
     pcall(restoreBadges, rec)
+    pcall(restoreEdges, rec)
     rec.removed = true
     rec.vbar.removed = true
     recs[rec.id] = nil

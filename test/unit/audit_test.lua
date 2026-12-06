@@ -101,6 +101,19 @@ ok(rules(D._auditRules({ { id = "q", kind = "glyph", hint = "h:1", box = box(0, 
 ok(rules(D._auditRules({ { id = "q", kind = "glyph", hint = "h:1", box = box(0, 0, 24, 24) }, { id = "e", kind = "glyph", hint = "h:2", box = box(30, 0, 58, 28) } })) == "",
     "R7: glyphs of two hints aren't compared")
 
+-- R11 (game update V8.3.3 story 15): the labels of one tab group share a left edge
+local function lbl(id, tab, kind, l) return { id = id, kind = "text", role = "rowTitle", edge = tab, edgeKind = kind, box = box(l, 0, l + 100, 20) } end
+ok(rules(D._auditRules({ lbl("Difficulty", "expedition", "label", 100), lbl("cold", "expedition", "label", 100), lbl("Lobby", "expedition", "label", 101.5) })) == "",
+    "R11 passes: three labels of Expedition at 100, 100 and 101.5 (within 2)")
+local r11 = D._auditRules({ lbl("Difficulty", "expedition", "label", 100), lbl("cold", "expedition", "label", 116) })
+ok(#r11 == 1 and r11[1].rule == "R11" and r11[1].id == "expedition" and r11[1].detail:find("100.0", 1, true) and r11[1].detail:find("116.0", 1, true)
+    and r11[1].detail:find("Difficulty", 1, true) and r11[1].detail:find("cold", 1, true), "R11 fails: the stagger of 16 names the group and both edges", r11[1] and r11[1].detail)
+ok(rules(D._auditRules({ lbl("Difficulty", "expedition", "label", 100), lbl("Friendly", "crew", "label", 116) })) == "", "R11: two tab groups aren't compared with each other")
+ok(rules(D._auditRules({ lbl("Friendly", "crew", "check", 116), lbl("wt-r", "crew", "label", 100) })) == "", "R11: a row that starts with a check box is judged against check-box rows only")
+ok(rules(D._auditRules({ lbl("Friendly", "crew", "check", 116), lbl("Radios", "crew", "check", 100) })) == "R11", "R11 fails: two check-box rows 16 apart")
+ok(rules(D._auditRules({ { id = "x", kind = "text", role = "rowTitle", box = box(0, 0, 10, 10) }, { id = "y", kind = "text", role = "rowTitle", box = box(50, 0, 60, 10) } })) == "",
+    "R11: items with no edge are not judged")
+
 -- all seven at once, in rule order
 local all = D._auditRules({
     text("t", "rowTitle", "r1"), text("v", "value", "r1", 24), text("m", "meta", "r1", 22),

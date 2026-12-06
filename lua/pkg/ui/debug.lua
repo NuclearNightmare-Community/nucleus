@@ -326,6 +326,9 @@ function D._state() return { pending = pending, warnedPairs = warnedPairs, tick 
 --      the focused control
 --   R6 a banner-area notice or row is narrower than the card's inner width
 --   R7 the glyphs of one hint differ in drawn height
+--   R11 (game update V8.3.3 story 15) the left edges of the row labels in one tab group of the game's World Settings differ
+--       (items with an edge = <tab id> and edgeKind "label" or "check": a row that starts with a check box is judged
+--       against the check-box rows only, its label can't share the edge of a row that starts with its label)
 -- Errors (C.fail, "<core>.ui.debug.audit: "): not a table, an unknown key, not exactly one of screen and host, a bad
 -- label, a screen that isn't a window handle or isn't open, a host that isn't a game screen or isn't open.
 --
@@ -459,6 +462,26 @@ function D._auditRules(items, ctx)
         local lo, hi = math.huge, -math.huge
         for _, g in ipairs(hints[h]) do lo, hi = math.min(lo, boxH(g.box)), math.max(hi, boxH(g.box)) end
         if hi - lo > tol then fault("R7", h, "glyph heights %.1f and %.1f", lo, hi) end
+    end
+    -- R11 (story 15): one tab group's labels share a left edge
+    local edgeSets, edgeOrder = {}, {}
+    for _, it in ipairs(items) do
+        if it.kind == "text" and it.edge and it.box then
+            local k = tostring(it.edge) .. "|" .. tostring(it.edgeKind or "label")
+            if not edgeSets[k] then edgeSets[k] = { tab = it.edge, kind = it.edgeKind or "label" } edgeOrder[#edgeOrder + 1] = k end
+            table.insert(edgeSets[k], it)
+        end
+    end
+    for _, k in ipairs(edgeOrder) do
+        local set = edgeSets[k]
+        local lo, hi = set[1], set[1]
+        for _, it in ipairs(set) do
+            if it.box.l < lo.box.l then lo = it end
+            if it.box.l > hi.box.l then hi = it end
+        end
+        if hi.box.l - lo.box.l > tol then
+            fault("R11", tostring(set.tab), "%s labels start at %.1f ('%s') and %.1f ('%s') (within %g)", set.kind, lo.box.l, tostring(lo.id), hi.box.l, tostring(hi.id), tol)
+        end
     end
     return faults
 end
@@ -721,6 +744,30 @@ function D._auditGame(host, s, label)
             ctx.card = panel and boxIn(cdo, fr, panel) or nil
             if ctx.card then ctx.inner = (ctx.card.r - ctx.card.l) - 2 * th.window.padding end
             ctx.minGap = th.panel.titleGap
+        end
+    end
+    -- Game update V8.3.3 story 15 (R11): on Create World's tab groups, each row label's tab (a game row's by its overlay, a marker
+    -- row of this state by its id) for the left-edge rule
+    if host == "createServer" then
+        local okW, WTm = pcall(require, BASE .. ".ui.game.worldtabs")
+        local okG, eg = false, nil
+        if okW and type(WTm._edgeGroups) == "function" then okG, eg = pcall(WTm._edgeGroups) end
+        if okG and eg then
+            for _, it in ipairs(items) do
+                if it.kind == "text" and it.role == "rowTitle" and it.game and it.row and eg.rows[it.row] then
+                    it.edge, it.edgeKind = eg.rows[it.row].tab, eg.rows[it.row].check and "check" or "label"
+                end
+            end
+            for _, el in ipairs(C.order) do
+                if not el.removed and not el.panel and el.kind == "row" and el.marker == true and eg.els[el.id] then
+                    for _, it in ipairs(items) do
+                        if it.kind == "text" and it.row == el.id then
+                            it.edge, it.edgeKind = eg.els[el.id], "label"
+                            break
+                        end
+                    end
+                end
+            end
         end
     end
     local faults = D._auditRules(items, ctx)
