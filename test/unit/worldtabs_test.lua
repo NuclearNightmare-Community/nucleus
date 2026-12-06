@@ -509,7 +509,7 @@ do
     present = true
     buildScreen("openguard")
     WT._poll(rec) -- the open's first poll: the selection follows the game
-    for i = 1, 4 do ok(select(1, WT._barReady(bar)), "guard: a complete bar is ready") break end
+    ok(WT._barReady(bar) == true, "guard: a complete bar is ready")
     local function skipsWith(what, mutate)
         buildScreen("openguard-" .. what)
         WT._poll(rec)
