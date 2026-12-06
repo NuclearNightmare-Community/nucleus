@@ -1208,7 +1208,7 @@ attachOneBody = function(el, hostObj, container, byId, reason, report, steps)
         local tc = steps and C.micros()
         -- A choice kept across its window's close and reopen in another theme (or option count) is made in the kind that
         -- theme draws, as a live retheme does (X._rethemeEl); no widget exists yet, so the swap only converts the element.
-        if X._fitChoice and (el.kind == "choice" or el.fromChoice) then pcall(X._fitChoice, el) end
+        if X._fitChoice and (el.kind == "choice" or el.fromChoice) and not liveWidget(el) then pcall(X._fitChoice, el) end
         t = C.pt()
         local cls = classOf(el.kind)
         C.pa("attach.class", t)
