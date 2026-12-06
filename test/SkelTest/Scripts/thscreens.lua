@@ -526,8 +526,11 @@ return function(X)
                 local res
                 if cls == "Border" then res = try(function() return w.Background.ResourceObject end)
                 elseif cls == "Image" then res = try(function() return w.Brush.ResourceObject end)
-                elseif cls == "Button" then res = try(function() return w.WidgetStyle.Normal.ResourceObject end) end
-                if cls == "Border" or cls == "Image" or cls == "Button" then
+                elseif cls == "Button" then res = try(function() return w.WidgetStyle.Normal.ResourceObject end)
+                elseif cls == "NNStartGameChoice" then -- story 14: V8.3.3's choice button; its strip is off when the brush draws nothing (DrawAs 0)
+                    res = try(function() local br = w.WidgetStyle.Normal if tonumber(br.DrawAs) == 0 then return nil end return br.ResourceObject end)
+                end
+                if cls == "Border" or cls == "Image" or cls == "Button" or cls == "NNStartGameChoice" then
                     tot = tot + 1
                     local nm = v(res) and try(function() return res:GetFName():ToString() end) or ""
                     if nm:find("M_NN_Worn", 1, true) then
@@ -560,6 +563,41 @@ return function(X)
         end
         local function csRoot37() local s = liveOf("CreateServer_C") return s and rootOf(s) end
         local function csFind37(name) local r = csRoot37() return r and find(r, name) end
+        -- story 14: the Start Game page's widget tree on the build under test (class, name, visibility, worn brush, font), one
+        -- P37TREE line per widget, so the restyle tables are re-mapped from what the game draws, not from the last build's names
+        local function tree37(tag)
+            local r = csRoot37()
+            local ov = r and find(r, "Overlay_2")
+            if not v(ov) then say("P37TREE %s: no page", tag) return end
+            local seen = 0
+            local function walk(w, depth)
+                seen = seen + 1
+                if seen > 700 or depth > 30 then return end
+                local cls = try(function() return w:GetClass():GetFName():ToString() end) or "?"
+                local extra = ""
+                local res
+                if cls == "Border" then res = try(function() return w.Background.ResourceObject end)
+                elseif cls == "Image" then res = try(function() return w.Brush.ResourceObject end)
+                elseif cls == "Button" or cls == "NNStartGameChoice" then res = try(function() return w.WidgetStyle.Normal.ResourceObject end) end
+                if v(res) then extra = extra .. " brush=" .. (try(function() return res:GetFName():ToString() end) or "?") end
+                if cls == "TextBlock" then extra = extra .. " " .. tostring(lookStr(textLook(w))) end
+                if cls == "Button" or cls == "NNStartGameChoice" then
+                    local bc = try(function() local c = w.BackgroundColor return string.format("bg=%.2f,%.2f,%.2f,%.2f", c.R, c.G, c.B, c.A) end)
+                    if bc then extra = extra .. " " .. bc end
+                end
+                say("P37TREE %s %s%s %s vis=%s%s", tag, string.rep(" ", depth), cls, fname(w), tostring(try(function() return tonumber(w:GetVisibility()) end)), extra)
+                local kids = try(function() return w:GetChildrenCount() end) or 0
+                for i = 0, kids - 1 do
+                    local ch = try(function() return w:GetChildAt(i) end)
+                    if v(ch) then walk(ch, depth + 1) end
+                end
+                if kids == 0 then
+                    local rr = rootOf(w)
+                    if rr then walk(rr, depth + 1) end
+                end
+            end
+            walk(ov, 0)
+        end
         local P37 = {}
         -- the first page as it is drawn now: nucleus (every worn piece off, its panel and strips flat, its titles in rowTitle)
         -- or the game's (the worn pieces back, Medium 20 titles)
@@ -567,20 +605,23 @@ return function(X)
             local r = csRoot37()
             local ov = r and find(r, "Overlay_2")
             local n, tot, names = worn37(ov, false)
-            local bg = r and find(r, "Image_177")
-            local res = bg and try(function() return bg.Brush.ResourceObject end)
-            local st = r and find(r, "Image_158")
-            local sres = st and try(function() return st.Brush.ResourceObject end)
+            -- story 14 (V8.3.3): the panel is the Border in the NNStartSurface frame, the first strip the session type choice's Normal
+            -- brush (drawn when its DrawAs is not 0)
+            local surf = r and find(r, "NNStartSurface")
+            local bg = surf and try(function() return surf:GetContent() end)
+            local res = v(bg) and try(function() return bg.Background.ResourceObject end)
+            local st = r and find(r, "NNStartSessionType")
+            local sres = st and try(function() local br = st.WidgetStyle.Normal if tonumber(br.DrawAs) == 0 then return nil end return br.ResourceObject end)
             local l = textLook(r and find(r, "TextBlock_3"))
             local role = TH().themes.nucleus.type.rowTitle
             say("P37PAGE %s: worn %s of %s (%s); panel %s, first strip %s, title %s", what, tostring(n), tostring(tot), table.concat(names, ","),
                 v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
             if nucleus then
-                check(ov ~= nil and n == 0 and bg ~= nil and not v(res) and not v(sres) and isRole(l, role, true),
+                check(ov ~= nil and n == 0 and v(bg) and not v(res) and not v(sres) and isRole(l, role, true),
                     "P37PAGE %s: the first page in the Nucleus look (no worn piece left: %s of %s; panel %s, strip %s; title %s)", what, tostring(n), tostring(tot),
                     v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
             else
-                check(ov ~= nil and n and n > 0 and v(res) and v(sres) and l ~= nil and l.size == 20,
+                check(ov ~= nil and n and n > 0 and v(res) and v(sres) and l ~= nil and l.size == 21, -- 21 (SemiBold) since V8.3.3 (the tree dump of story 14), 20 before
                     "P37PAGE %s: the first page in the game's look (worn %s of %s; panel %s, strip %s; title %s)", what, tostring(n), tostring(tot),
                     v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
             end
@@ -604,6 +645,7 @@ return function(X)
             step("p37 " .. tag .. ": opened", function() return function() return liveOf("CreateServer_C") ~= nil end, 20, "CreateServer_C open" end)
             step("p37 " .. tag .. ": settle", function() return msAfter(3), 6 end)
             step("p37 " .. tag .. ": nucleus check", function() pageCheck37(tag .. " nucleus", true) P37.rule0 = labelRule37("TextBlock_1") end)
+            step("p37 " .. tag .. ": tree", function() tree37(tag .. " nucleus") end)
             shot("cs-page-nucleus")
             -- beside CONFIGURE (the panel of the rows below the fold), then CONFIRM WORLD SETTINGS back to the first page
             clickWidget37("CONFIGURE", function() return csFind37("Button_216") end)
@@ -614,6 +656,7 @@ return function(X)
             step("p37 " .. tag .. ": back on the page", function() pageCheck37(tag .. " nucleus after CONFIGURE", true) end)
             step("p37 " .. tag .. ": live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": live nightmare check", function() pageCheck37(tag .. " live nightmare", false) end)
+            step("p37 " .. tag .. ": tree nightmare", function() tree37(tag .. " nightmare") end)
             shot("cs-page-nightmare")
             step("p37 " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": live nucleus check", function() pageCheck37(tag .. " live nucleus", true) end)

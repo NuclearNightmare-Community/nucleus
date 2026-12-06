@@ -196,10 +196,11 @@ local function screenNames(look)
         for _, n in ipairs(look.rules or {}) do out[n] = true end
     end
     if look.page then -- story 37: the first page's panel background and its rows' container
-        for _, k in ipairs({ "panel", "background", "body" }) do if look.page[k] then out[look.page[k]] = true end end
+        for _, k in ipairs({ "panel", "background", "body", "surface" }) do if look.page[k] then out[look.page[k]] = true end end
     end
     for _, row in ipairs(C.lookRows(look)) do
         out[row.row] = true
+        if row.choice then out[row.choice] = true end
         if row.label then out[row.label] = true end
         if row.strip then out[row.strip] = true end
         if row.control then out[row.control] = true end
@@ -389,6 +390,47 @@ local function flatImage(r, host, key, img, matKey, col)
     try(host, "flattening " .. key, function()
         C.count(); img:SetBrushResourceObject(nil)
         C.count(); img:SetColorAndOpacity(lin(col))
+    end)
+end
+
+-- Game-update V8.3.3 story 14: a Border drawn as a flat colour (its material off), the old colour and material path recorded
+-- (restoreOp's "border"). A Border already without a material is left alone.
+local function flatBorder(r, host, key, border, col)
+    local okC, old = pcall(function() return readLinear(border.BrushColor) end)
+    local okR, res = pcall(function() return border.Background.ResourceObject end)
+    local resPath = (okR and C.valid(res)) and pathKey(res) or nil
+    if not (okC and old and resPath) then return end
+    r.refs[key] = pathKey(border)
+    GL._record(r, { key = key, kind = "border", name = key, color = old, res = resPath })
+    try(host, "flattening " .. key, function()
+        C.count(); border:SetBrushFromMaterial(nil)
+        C.count(); border:SetBrushColor(lin(col))
+    end)
+end
+
+-- Story 14: a UNNStartGameChoice (a UButton) draws its worn strip as the Normal, Hovered and Pressed brushes of its style:
+-- each brush whose material is a worn one is switched to NoDrawType (0), its old draw type recorded (op "choice").
+local CHOICE_STATES = { "Normal", "Hovered", "Pressed" }
+local function flatChoice(r, host, key, btn)
+    local old = {}
+    for _, st in ipairs(CHOICE_STATES) do
+        local ok, snap = pcall(function()
+            local br = btn.WidgetStyle[st]
+            local res = br.ResourceObject
+            local p = C.valid(res) and pathKey(res) or nil
+            local d = tonumber(br.DrawAs)
+            return { worn = p ~= nil and p:find("M_NN_Worn", 1, true) ~= nil, draw = d }
+        end)
+        if ok and snap.worn and snap.draw and snap.draw ~= 0 then old[st] = snap.draw end
+    end
+    if next(old) == nil then return end
+    r.refs[key] = pathKey(btn)
+    GL._record(r, { key = key .. "#choice", kind = "choice", name = key, old = old })
+    try(host, "flattening " .. key, function()
+        for st in pairs(old) do
+            local br = btn.WidgetStyle[st]
+            C.count(); br.DrawAs = 0
+        end
     end)
 end
 
@@ -954,6 +996,13 @@ local function applyFrame(r, host, s, th)
     -- story 37: the first page's worn panel flat in the same colour
     local pbg = look.page and widget(r, look.page.background)
     if pbg then flatImage(r, host, look.page.background, pbg, "panel", gs.panel) end
+    -- story 14 (V8.3.3): the page's panel is the Border in the NNStartSurface frame (a SizeBox)
+    local surf = look.page and look.page.surface and widget(r, look.page.surface)
+    if surf then
+        local okB, bd = pcall(function() return surf:GetContent() end)
+        if okB and C.valid(bd) and classNameOf(bd) == "Border" then flatBorder(r, host, look.page.surface .. "/panel", bd, gs.panel)
+        else C.warnOnce("game look panel " .. host, "game look %s: the content of '%s' is not a Border (after a game patch?); the page's panel is not styled", host, look.page.surface) end
+    end
     for _, t in ipairs(look.texts or {}) do
         local tb = named(r, host, look, t[1])
         if tb and ty[t[2]] then styleText(r, host, keyOf(look, t[1]), tb, ty[t[2]]) end
@@ -994,6 +1043,8 @@ local function applyFrame(r, host, s, th)
         if lb then styleText(r, host, row.label, lb, ty.rowTitle) end
         local st = widget(r, row.strip)
         if st then flatImage(r, host, row.strip, st, "strip", gs.strip) end
+        local ch = row.choice and widget(r, row.choice)
+        if ch then flatChoice(r, host, row.choice, ch) end
         local ctl = row.control and widget(r, row.control)
         if ctl and classNameOf(ctl) == pk.class then
             local v = part(r, host, row.control, pk.value)
@@ -1100,6 +1151,12 @@ local function restoreOp(r, host, op)
             if not mat then error("its material could not be found; it stays flat", 0) end
             C.count(); w:SetBrushFromMaterial(mat)
             C.count(); w:SetBrushColor(lin(op.color))
+        elseif op.kind == "choice" then
+            -- story 14: the choice button's worn brushes drawn again
+            for st, d in pairs(op.old) do
+                local br = w.WidgetStyle[st]
+                C.count(); br.DrawAs = d
+            end
         elseif op.kind == "stretch" then
             C.count(); w:SetStretchDirection(op.value)
         elseif op.kind == "button" then
@@ -1312,24 +1369,25 @@ function GL.focusTick(host, s, rowLook)
         for _, row in ipairs(C.lookRows(look)) do byRowName[row.row] = row end
         r.byRowName = byRowName
     end
-    -- (story 37: the first page's rows sit in look.page.body)
-    local pageBody = look.page and widget(r, look.page.body) or nil
-    for _, box in ipairs({ body, pageBody or false }) do
-        for i = 0, (box and childCountOf(box) or 0) - 1 do
-            local c = childAt(box, i)
-            local row = c and byRowName[nameOf(c) or ""]
-            local ctl = row and row.control
-            if ctl and r.refs[ctl .. "/" .. ((pk.arrows or {})[1] or "")] ~= nil then
-                for _, an in ipairs(pk.arrows or {}) do
-                    local b = find(r.refs[ctl .. "/" .. an])
-                    if b then
-                        local okH, h = pcall(function() return b:IsHovered() or b:HasKeyboardFocus() end)
-                        if okH and h then hot[ctl .. "/" .. an] = b end
-                    end
+    local function arrowsOf(ctl)
+        if ctl and r.refs[ctl .. "/" .. ((pk.arrows or {})[1] or "")] ~= nil then
+            for _, an in ipairs(pk.arrows or {}) do
+                local b = find(r.refs[ctl .. "/" .. an])
+                if b then
+                    local okH, h = pcall(function() return b:IsHovered() or b:HasKeyboardFocus() end)
+                    if okH and h then hot[ctl .. "/" .. an] = b end
                 end
             end
         end
     end
+    for i = 0, childCountOf(body) - 1 do
+        local c = childAt(body, i)
+        local row = c and byRowName[nameOf(c) or ""]
+        arrowsOf(row and row.control)
+    end
+    -- (story 14, V8.3.3: the first page's choices sit in grids below look.page's frame, not in one body, so its rows are read
+    -- directly)
+    for _, row in ipairs(look.pageRows or {}) do arrowsOf(row.control) end
     r.hot = r.hot or {}
     for k in pairs(r.hot) do
         if not hot[k] then
