@@ -45,6 +45,7 @@ local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
 local GL = require(BASE .. ".ui.game.look")
 local GT = require(BASE .. ".ui.game.tabs")
+local A = require(BASE .. ".ui.assets")
 
 local WT = {}
 WT.HOST, WT.CONTAINER, WT.BAR = "createServer", "VerticalBox_202", "NNWorldSettingsTabs"
@@ -66,7 +67,7 @@ local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
 
 local recs = {}   -- id -> rec
 WT.handleOf = setmetatable({}, { __mode = "k" })
-local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0 }
+local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0 }
 local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
 local loopHandle = nil
 
@@ -354,6 +355,38 @@ end
 
 -- ---------------------------------------------------------------- the selection poll
 
+-- The game's tab faces under a frame theme (nucleus). V8.3.3's tabs draw their unselected face as a Box brush of the worn strip
+-- (M_NN_WornStrip); under the Nucleus look the screen's flat strips left those brushes without an image, and a Box with no
+-- image is drawn as a white box (VM, game update story 28: Expedition and Crew light, Enemies and Supplies dark). The strip is
+-- put back on each state's brush that is drawn (DrawAs Box) and has no image, so the tabs read as in the game's own look; a
+-- brush the game rewrites later is put back by the next poll. Never written under nightmare (it changes none of the game's looks).
+local BOX = 1
+local TAB_STATES = { "Normal", "Hovered", "Pressed" }
+local function keepFaces(rec, bar)
+    local th = C.TH.themes[C.themeNameOfHost(HOST)]
+    if not (th and th.gameScreen and th.gameScreen.frame) then return end
+    local mat = A.get("mat:strip", true) or A.get("mat:strip")
+    if not (mat and C.valid(mat)) then return end
+    for i = 1, TAB_N do
+        local tab = tabWidget(bar, i)
+        local style = tab and select(2, pcall(function() return tab.WidgetStyle end))
+        if style ~= nil and type(style) ~= "string" then
+            for _, state in ipairs(TAB_STATES) do
+                local ok, err = pcall(function()
+                    local br = style[state]
+                    if tonumber(br.DrawAs) == BOX and not C.valid(br.ResourceObject) then
+                        C.count()
+                        br.ResourceObject = mat
+                        S.faces = S.faces + 1
+                    end
+                end)
+                if not ok then C.warnOnce("worldtabs face " .. rec.id .. state, "game world tab bar '%s': putting the %s face of the game's tab back failed: %s", rec.id, state, firstLine(err)) end
+            end
+        end
+    end
+end
+WT._keepFaces = keepFaces
+
 local function poll(rec)
     if rec.removed then return end
     local s = G._poll(HOST)
@@ -361,6 +394,7 @@ local function poll(rec)
     local bar = barOf(rec, s)
     if not bar then return end
     S.polls = S.polls + 1
+    keepFaces(rec, bar)
     local idx = WT._shownIndex(groupsOf(bar))
     if not idx then return end
     local id = WT.TABS[idx].id

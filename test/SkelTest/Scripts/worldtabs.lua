@@ -259,6 +259,23 @@ return function(X)
             local l = t and firstLabel(t)
             return l and try(function() return l:GetText():ToString() end) or nil
         end
+        -- how the game's tab i draws now: per state the brush's draw type, tint and image, and the label's colour
+        local function tabLook(i)
+            local function col(c) return c and string.format("%.2f,%.2f,%.2f,%.2f", c.R or 0, c.G or 0, c.B or 0, c.A or 0) or "?" end
+            local b = bar()
+            local t = b and try(function() return b.Tabs[i] end)
+            local l = t and firstLabel(t)
+            local st = t and try(function() return t.WidgetStyle end)
+            local parts = {}
+            for _, state in ipairs({ "Normal", "Hovered", "Pressed" }) do
+                local br = st and try(function() return st[state] end)
+                local res = br and try(function() return br.ResourceObject end)
+                parts[#parts + 1] = string.format("%s draw %s tint %s image %s", state, tostring(br and try(function() return br.DrawAs end)),
+                    col(br and try(function() return br.TintColor.SpecifiedColor end)), v(res) and fname(res) or "none")
+            end
+            parts[#parts + 1] = "label " .. col(l and try(function() return l.ColorAndOpacity.SpecifiedColor end))
+            return table.concat(parts, " | ")
+        end
         local function tabClick(i)
             return function() local b = bar() return b and try(function() return b.Tabs[i] end) or nil end
         end
@@ -287,6 +304,8 @@ return function(X)
         H.clickOn("wt CONFIGURE", function() return prop(H.screen(), "Button_216") end)
         step("wt: configure settle", function() return msAfter(2.0), 6 end)
         step("wt: placed", function()
+            W.look = { nucleus = {} }
+            for i = 2, 4 do W.look.nucleus[i] = tabLook(i) print(string.format("WTLOOK nucleus tab %d: %s", i, W.look.nucleus[i])) end
             local bad = {}
             if not bar() then bad[#bad + 1] = "no bar" end
             for i, id in ipairs(W.tabs) do
@@ -410,10 +429,38 @@ return function(X)
             pcall(core().ui.row.remove, W.row)
         end)
         step("wt: closed count", function() W.closed0 = H.count("closed") end)
+        -- the World Settings panel is still open (Back belongs to the outer page behind it): CONFIRM closes the panel first
+        H.clickOn("wt CONFIRM WORLD SETTINGS", function() return prop(H.screen(), "Create_3") end)
+        step("wt: panel closed", function() return msAfter(1.0), 3 end)
         H.clickOn("wt Back", function() return prop(H.screen(), "Back") end)
         step("wt: closed", function()
             return function() return H.count("closed") > W.closed0 end, 10, "wt closed"
         end)
+        -- the same tabs on an open drawn in the game's own look (the Theme setting nightmare): the unselected ones read alike
+        step("wt: stock theme", function()
+            W.themeWas = ModRef:GetSharedVariable(LOW .. ".ui.theme")
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", "nightmare")
+        end)
+        H.openOnce("wtl", H.n + 1)
+        H.clickOn("wtl CONFIGURE", function() return prop(H.screen(), "Button_216") end)
+        step("wt: stock settle", function() return msAfter(2.0), 6 end)
+        step("wt: stock look", function()
+            local bad = {}
+            for i = 2, 4 do
+                local stock = tabLook(i)
+                print(string.format("WTLOOK stock tab %d: %s", i, stock))
+                if stock ~= W.look.nucleus[i] then bad[#bad + 1] = string.format("tab %d nucleus [%s] stock [%s]", i, W.look.nucleus[i], stock) end
+            end
+            check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
+        H.shot("wt-stock")
+        H.clickOn("wtl CONFIRM WORLD SETTINGS", function() return prop(H.screen(), "Create_3") end)
+        step("wtl: panel closed", function() return msAfter(1.0), 3 end)
+        H.clickOn("wtl Back", function() return prop(H.screen(), "Back") end)
+        step("wtl: closed", function()
+            return function() return H.count("closed") > W.closed0 + 1 end, 10, "wtl closed"
+        end)
+        step("wtl: restore theme", function() ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeWas == nil and "auto" or W.themeWas) end)
     end
     return WT
 end
