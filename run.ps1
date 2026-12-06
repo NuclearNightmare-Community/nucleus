@@ -63,6 +63,8 @@ $here     = $PSScriptRoot
 $name     = (Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json).name
 $testName = "${name}SkelTest"
 $inst     = (Resolve-Path $Instance).Path
+# Game update V8.3.3 story 44: deploy.ps1 (also the staged one, whose folder has another name) takes this game's version from here.
+$env:NN_GAME_COPY = Split-Path $inst -Leaf
 $root     = Split-Path (Split-Path $inst)
 . (Join-Path $root 'tools\run-guard\run-guard.ps1')
 $log      = Join-Path $inst 'NuclearNightmare\Binaries\Win64\ue4ss\UE4SS.log'

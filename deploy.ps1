@@ -191,7 +191,8 @@ if ($Test) {
             $rx = [regex] '"scope"\s*:\s*"client",'
             if ($rx.Matches($text).Count -ne 1) { throw "test/SkelPeer/mod.json has no single `"scope`": `"client`", to add a game block after" }
             [IO.File]::WriteAllText($peerJson, $rx.Replace($text, '"scope": "client", "game": { "version": "V0.0.1", "build": "1" },', 1))
-            if ((Split-Path $inst -Leaf) -notmatch '^v(?<v>[\d\.]+)-build(?<b>\d+)') { throw "unverified needs a copy folder named v<version>-build<id> to know this game's version" }
+            $copyName = if ($env:NN_GAME_COPY) { $env:NN_GAME_COPY } else { Split-Path $inst -Leaf }
+            if ($copyName -notmatch '^v(?<v>[\d\.]+)-build(?<b>\d+)') { throw "unverified needs a copy folder named v<version>-build<id> to know this game's version (run.ps1 sets NN_GAME_COPY; got '$copyName')" }
             $thisGame = '"game": { "version": "V' + $Matches.v + '", "build": "' + $Matches.b + '" }'
             $fixtures = @{
                 UvOld = '"game": { "version": "V0.0.1", "build": "1" }'
