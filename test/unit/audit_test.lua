@@ -114,6 +114,22 @@ ok(rules(D._auditRules({ lbl("Friendly", "crew", "check", 116), lbl("Radios", "c
 ok(rules(D._auditRules({ { id = "x", kind = "text", role = "rowTitle", box = box(0, 0, 10, 10) }, { id = "y", kind = "text", role = "rowTitle", box = box(50, 0, 60, 10) } })) == "",
     "R11: items with no edge are not judged")
 
+-- story 15: the tagging of D._auditGame (D._tagEdges) feeding R11
+do
+    local function ti(id, role, row, l, game) return { id = id, kind = "text", role = role, row = row, game = game, box = box(l, 0, l + 100, 20) } end
+    local eg = { rows = { Overlay_28 = { tab = "expedition", check = false }, Overlay_9 = { tab = "crew", check = true } }, els = { mk = "expedition" }, shown = "expedition" }
+    local items = { ti("TextBlock_8", "rowTitle", "Overlay_28", 100, true), ti("TextBlock_5", "rowTitle", "Overlay_9", 114, true),
+        ti("mk.other", "body", "mk", 50), ti("mk.title", "rowTitle", "mk", 100) }
+    local n = D._tagEdges(items, eg, { { id = "mk", kind = "row", like = "Overlay_28", marker = true } })
+    ok(n == 2 and items[1].edge == "expedition" and items[1].edgeKind == "label" and items[4].edge == "expedition" and items[4].edgeKind == "label"
+        and items[2].edge == nil and items[3].edge == nil, "tag: the shown tab's game label and the marker row's rowTitle (not its first text) are tagged; another tab's is not", n)
+    ok(rules(D._auditRules(items)) == "", "tag: labels at 100 and 100 pass R11")
+    items[4].box = box(116, 0, 216, 20)
+    ok(rules(D._auditRules(items)) == "R11", "tag: a 16-unit offset raises R11")
+    items[4].box = { l = "x" }
+    ok(rules(D._auditRules(items)) == "", "R11: an item whose box.l is not a number is skipped")
+end
+
 -- all seven at once, in rule order
 local all = D._auditRules({
     text("t", "rowTitle", "r1"), text("v", "value", "r1", 24), text("m", "meta", "r1", 22),

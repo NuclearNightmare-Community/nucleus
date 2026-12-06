@@ -553,7 +553,6 @@ do
         hb:AddChild(l) o:AddChild(hb) g:AddChild(o)
         return l
     end
-    local function g1() return groups[1] end
     local function pad(l) return l.Slot.Padding end
     local diff, crewL = gameRow(groups[1], "Overlay_28", "TextBlock_8"), gameRow(groups[2], "Overlay_9", "TextBlock_5")
     local lobby = gameRow(groups[1], "Overlay_27", "TextBlock_7")
@@ -562,7 +561,6 @@ do
     local mk = W("MarkedRow", "WBP_NucleusRow_C", { tag = "nucleus:Test:mk", MarkBtn = { GetVisibility = function() return 0 end } })
     local oldElOf = X._elOfTag
     X._elOfTag = function(tag) if tag == "nucleus:Test:mk" then return mkEl end return oldElOf(tag) end
-    local base0 = { diff.Slot.sets, supL.Slot.sets }
     WT._edgePass(rec, bar)
     ok(pad(diff).Left == 5 and pad(crewL).Left == 5 and diff.Slot.sets == 0, "edge: no marker row, no game label written")
     groups[1]:AddChild(mk)

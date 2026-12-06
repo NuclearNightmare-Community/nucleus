@@ -447,6 +447,7 @@ return function(X)
                 if not okA then bad[#bad + 1] = "audit raised: " .. tostring(res):match("^[^\n]*") end
                 local r11 = 0
                 for _, f in ipairs(okA and res and res.faults or {}) do if f.rule == "R11" then r11 = r11 + 1 print("WTEDGEFAULT " .. id .. " " .. tostring(f.detail)) end end
+                if W.markers[id] and id ~= "crew" and not (okA and res and (res.edgeLabels or 0) > 0) then bad[#bad + 1] = "the audit tagged no row label for R11" end
                 check(#bad == 0 and r11 == 0 and #labels > 0, "WTEDGE %s: %d game labels (%d start with their label, %d with a check box) and the marker label share the edge within %g units, %d R11 fault(s)%s",
                     id, #labels, #first, #checks, tol, r11, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             end)

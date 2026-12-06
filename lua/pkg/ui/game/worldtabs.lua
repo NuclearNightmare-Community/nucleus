@@ -438,13 +438,16 @@ end
 local function restoreEdge(rec, key)
     local a = rec.edge[key]
     if not a then return end
-    rec.edge[key] = nil
     local okD, w = pcall(C.deref, a.ref)
     if okD and w and C.alive(w) then
         local ok, err = pcall(function() C.count(); w.Slot:SetPadding(a.orig) end)
-        if ok then S.edgeRestores = S.edgeRestores + 1
-        else C.warnOnce("worldtabs edge restore " .. rec.id, "game world tab bar '%s': putting a game label's padding back failed: %s", rec.id, firstLine(err)) end
+        if not ok then -- the record stays: the next pass tries again
+            C.warnOnce("worldtabs edge restore " .. rec.id, "game world tab bar '%s': putting a game label's padding back failed: %s", rec.id, firstLine(err))
+            return
+        end
+        S.edgeRestores = S.edgeRestores + 1
     end
+    rec.edge[key] = nil
     if a.ref then pcall(C.free, a.ref) end
 end
 local function restoreEdgesOf(rec, group)
@@ -479,17 +482,19 @@ local function padGroup(rec, g, i, col, rows)
                     if not orig then
                         C.warnOnce("worldtabs edge pad " .. rec.id .. "|" .. i .. "|" .. tostring(rec.openPath), "game world tab bar '%s': tab '%s' has a game label whose padding can't be read; it keeps its place", rec.id, WT.TABS[i].id)
                     else
-                        local okW, err = pcall(function()
-                            C.count(); label.Slot:SetPadding({ Left = orig.Left + col, Top = orig.Top, Right = orig.Right, Bottom = orig.Bottom })
-                        end)
+                        local okRef, ref = pcall(C.ref, label) -- the record first: a write is never made that can't be undone
+                        local okW, err = false, "no weak handle for the label"
+                        if okRef and ref then
+                            okW, err = pcall(function()
+                                C.count(); label.Slot:SetPadding({ Left = orig.Left + col, Top = orig.Top, Right = orig.Right, Bottom = orig.Bottom })
+                            end)
+                        end
                         if okW then
                             if a and a.ref then pcall(C.free, a.ref) end
-                            local okRef, ref = pcall(C.ref, label)
-                            if okRef and ref then
-                                rec.edge[key] = { ref = ref, orig = orig, col = col, group = i, path = rec.openPath }
-                                if not a then S.edges = S.edges + 1 end
-                            end
+                            rec.edge[key] = { ref = ref, orig = orig, col = col, group = i }
+                            if not a then S.edges = S.edges + 1 end
                         else
+                            if okRef and ref then pcall(C.free, ref) end
                             C.warnOnce("worldtabs edge write " .. rec.id .. "|" .. i .. "|" .. tostring(rec.openPath), "game world tab bar '%s': padding tab '%s's game labels failed: %s", rec.id, WT.TABS[i].id, firstLine(err))
                         end
                     end
@@ -745,7 +750,10 @@ WT._manager = manager
 local function boxTick(rec, s)
     if rec.removed then return end
     local bar = barOf(rec, s)
-    if not bar then return end
+    if not bar then
+        if rec.edge and next(rec.edge) ~= nil then pcall(restoreEdges, rec) end -- a lost bar: the game labels go back
+        return
+    end
     local box = X._gameBox(HOST, s, CONTAINER)
     if box then
         local okN, n = pcall(function() return box:GetChildrenCount() end)

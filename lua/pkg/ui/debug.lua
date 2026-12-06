@@ -466,7 +466,7 @@ function D._auditRules(items, ctx)
     -- R11 (story 15): one tab group's labels share a left edge
     local edgeSets, edgeOrder = {}, {}
     for _, it in ipairs(items) do
-        if it.kind == "text" and it.edge and it.box then
+        if it.kind == "text" and it.edge and it.box and type(it.box.l) == "number" then
             local k = tostring(it.edge) .. "|" .. tostring(it.edgeKind or "label")
             if not edgeSets[k] then edgeSets[k] = { tab = it.edge, kind = it.edgeKind or "label" } edgeOrder[#edgeOrder + 1] = k end
             table.insert(edgeSets[k], it)
@@ -699,6 +699,33 @@ function D._auditWindow(rec, label)
     return { elements = #items, faults = faults }
 end
 
+-- Game update V8.3.3 story 15 (R11): tags the row labels of the shown tab in items with edge (the tab id) and edgeKind ("label" or
+-- "check") from eg (worldtabs' _edgeGroups: rows, els, shown); the label of a game-style marker row is its rowTitle item. Returns how
+-- many were tagged. Pure.
+function D._tagEdges(items, eg, els)
+    local n = 0
+    for _, it in ipairs(items) do
+        local r = it.kind == "text" and it.role == "rowTitle" and it.game and it.row and eg.rows[it.row]
+        if r and r.tab == eg.shown then
+            it.edge, it.edgeKind = r.tab, r.check and "check" or "label"
+            n = n + 1
+        end
+    end
+    for _, el in ipairs(els) do
+        local tab = not el.removed and not el.panel and el.kind == "row" and el.like and el.marker == true and eg.els[el.id]
+        if tab and tab == eg.shown then
+            for _, it in ipairs(items) do
+                if it.kind == "text" and it.role == "rowTitle" and it.row == el.id then
+                    it.edge, it.edgeKind = tab, "label"
+                    n = n + 1
+                    break
+                end
+            end
+        end
+    end
+    return n
+end
+
 -- Audits this mod's elements on the open game screen host (s: the live screen) under label.
 function D._auditGame(host, s, label)
     local X = require(BASE .. ".ui.text")
@@ -748,31 +775,16 @@ function D._auditGame(host, s, label)
     end
     -- Game update V8.3.3 story 15 (R11): on Create World's tab groups, each row label's tab (a game row's by its overlay, a game-style
     -- marker row of this state by its id), for the tab shown now, for the left-edge rule
+    local edgeLabels = 0
     if host == "createServer" then
         local okW, WTm = pcall(require, BASE .. ".ui.game.worldtabs")
         local okG, eg = false, nil
         if okW and type(WTm._edgeGroups) == "function" then okG, eg = pcall(WTm._edgeGroups) end
-        if okG and eg then
-            for _, it in ipairs(items) do
-                if it.kind == "text" and it.role == "rowTitle" and it.game and it.row and eg.rows[it.row] and eg.rows[it.row].tab == eg.shown then
-                    it.edge, it.edgeKind = eg.rows[it.row].tab, eg.rows[it.row].check and "check" or "label"
-                end
-            end
-            for _, el in ipairs(C.order) do
-                if not el.removed and not el.panel and el.kind == "row" and el.like and el.marker == true and eg.els[el.id] and eg.els[el.id] == eg.shown then
-                    for _, it in ipairs(items) do
-                        if it.kind == "text" and it.row == el.id then
-                            it.edge, it.edgeKind = eg.els[el.id], "label"
-                            break
-                        end
-                    end
-                end
-            end
-        end
+        if okG and eg then edgeLabels = D._tagEdges(items, eg, C.order) end
     end
     local faults = D._auditRules(items, ctx)
     logItems(label, items, faults)
-    return { elements = #items, faults = faults }
+    return { elements = #items, faults = faults, edgeLabels = edgeLabels }
 end
 
 -- Story 7: the live screen of a host with a host table (valid only in this call): a game screen's (game.lua), the
