@@ -645,11 +645,14 @@ return function(X)
             fidelity("reopened", "nucleus") -- UI design system story 2: nightmare's looks are gone on a nucleus reopen
             -- changed while open: the window keeps its look
             if S.setOk then pcall(core().settings.setFor, CORE, "theme", "auto") else ModRef:SetSharedVariable(KEY, "auto") end
-            return msAfter(0.5), 3
+            return msAfter(1.0), 3
         end)
         step("themes: setting back", function()
+            -- UI design system story 11 (CAP-8): an open window follows the setting live, so on auto it draws in its own
+            -- theme (asked nightmare); the setting and the window's text element are both printed (game-update story 18)
             local name = mod("text")._themeOf(el("th.text")).name
-            check(name == "nucleus" and ModRef:GetSharedVariable(KEY) == "auto", "THEMEKEEP the open window keeps nucleus; the setting is auto again (%s)", tostring(ModRef:GetSharedVariable(KEY)))
+            local setting = ModRef:GetSharedVariable(KEY)
+            check(name == "nightmare" and setting == "auto", "THEMEKEEP the open window follows auto to its own theme nightmare (setting %s, window %s)", tostring(setting), tostring(name))
             closeAll()
             -- the switch: every kind changed between the runs and matches its theme's tokens
             local bad = {}
