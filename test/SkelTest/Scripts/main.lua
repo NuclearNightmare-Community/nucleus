@@ -2070,9 +2070,9 @@ function SETS.cases(phase)
     case(P .. "set-describe-unknown", "settings.describe('NoSuchModXyz')", f(ST.describe)("NoSuchModXyz"),
         E.ret("nil, 'unknown-mod ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^unknown%-mod ") ~= nil end))
     -- UI design system story 1: core declares one setting of its own, theme (auto, nightmare, nucleus)
-    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme setting]", f(ST.describe)(CORE),
-        E.ret("one setting, theme, default auto", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 1
-            and d.settings[1].key == "theme" and d.settings[1].default == "auto" end))
+    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme and Unverified settings]", f(ST.describe)(CORE),
+        E.ret("two settings: theme (default auto), unverified (default ask)", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 2
+            and d.settings[1].key == "theme" and d.settings[1].default == "auto" and d.settings[2].key == "unverified" and d.settings[2].default == "ask" end))
     case(P .. "set-describe-own", "settings.describe('" .. ME .. "')", f(ST.describe)(ME), E.ret("7 settings, test.preset read-only", function(r)
         local d = r[1]
         return type(d) == "table" and d.folder == ME and #d.settings == 7 and d.settings[7].key == "test.preset" and d.settings[7].readOnly == true
