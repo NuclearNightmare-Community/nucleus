@@ -180,6 +180,7 @@ C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
 -- foreground rule back on each change of their hover state (relabel). CONFIGURE's label lies under its button in the row's
 -- Overlay (VM, story 37: a filled face hid it), so that button is drawn as a text box's frame (frame = true).
 local function csRow(row, label, strip, control) return { row = row, label = label, strip = strip, control = control } end
+local function csChoice(btn, label, control) return { row = btn, label = label, control = control, choice = btn } end
 C.CREATESERVER_LOOK = {
     panel = "Overlay_0", background = "Image_264", scroll = "ScrollBox_54", body = "VerticalBox_202", footer = "VerticalBox_1",
     save = "Create_1", titleMove = true,
@@ -188,11 +189,14 @@ C.CREATESERVER_LOOK = {
         { "Create_3", "TextBlock_12", variant = "primary" }, { "Button_216", "TextBlock_219", frame = true }, { "Back", "TextBlock_1", relabel = true },
         { "Create", "TextBlock", variant = "primary", relabel = true }, byClass = true },
     boxes = { { frame = "Button", text = "EditableText" }, { frame = "Button_136", text = "EditableText_0" } },
-    page = { panel = "Overlay_2", background = "Image_177", body = "VerticalBox_0" },
+    -- game-update V8.3.3 story 14: the page is rebuilt (UNNStartGameFrame NNStartSurface holds the panel Border; each choice is
+    -- a UNNStartGameChoice button, its own worn strip the button's brush), so a row is the choice button (choice), its title
+    -- and its picker; the panel Border has no stable name (Border_2147476556 was ...557 a build before), it is NNStartSurface's content
+    page = { panel = "Overlay_2", surface = "NNStartSurface" },
     pageRows = {
-        csRow("Overlay_3", "TextBlock_3", "Image_158", "MultipleSelectBox_4"), csRow("Overlay_4", "TextBlock_72", "Image_1", "MultipleSelectBox_13"),
-        csRow("Overlay_5", "TextBlock_37", "Image_2", "MultipleSelectBox_12"), csRow("Overlay_6", "TextBlock_31", "Image_3", "MultipleSelectBox_11"),
-        csRow("Overlay_7", "TextBlock_6", "Image_4", nil),
+        csChoice("NNStartSessionType", "TextBlock_3", "MultipleSelectBox_4"), csChoice("NNStartMode", "TextBlock_72", "MultipleSelectBox_13"),
+        csChoice("NNStartMap", "TextBlock_37", "MultipleSelectBox_12"), csChoice("NNStartPreset", "TextBlock_31", "MultipleSelectBox_11"),
+        csRow("Button_216", "TextBlock_6", nil, nil),
     },
     rows = {
         csRow("Overlay_28", "TextBlock_8", "Image_23", "MultipleSelectBox_6"), csRow("Overlay_27", "TextBlock_7", "Image_22", "MultipleSelectBox_5"),
