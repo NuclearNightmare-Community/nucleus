@@ -281,7 +281,16 @@ return function(X)
         return pt and pt[1], pt and pt[2], found
     end
     local function perkPoint() local x, y = menuButton("PERKS") return x, y end
-    local function perkWindows() return inViewport("W_MainFrame_C") end
+    -- W_MainFrame_C is created at the character's BeginPlay and kept (Collapsed while the tree is closed, V8.3.3 BP_HexTree_AC), so
+    -- "open" is a visible one in the viewport, never merely one in the viewport. 0 Visible, 1 Collapsed, 2 Hidden, 3 HitTestInvisible, 4 SelfHitTestInvisible
+    local function isShown(vis) return vis == 0 or vis == 3 or vis == 4 end
+    local function perkWindows(all)
+        local out = {}
+        for _, w in ipairs(inViewport("W_MainFrame_C")) do
+            if all or isShown(try(function() return w:GetVisibility() end)) then out[#out + 1] = w end
+        end
+        return out
+    end
 
     function KD.perkMenu()
         local KEY = LOW .. ".ui.theme"
@@ -299,7 +308,7 @@ return function(X)
                 P.viaCustomize = false
                 if x then return end
                 local cx, cy = menuButton("CUSTOMIZE")
-                if not check(cx ~= nil, "PERKPAGE %s PERKS has no rect and CUSTOMIZE has no point to click", theme) then return end
+                if cx == nil then check(false, "PERKPAGE %s PERKS has no rect and CUSTOMIZE has no point to click", theme) return end
                 P.viaCustomize = true
                 return request(string.format("click %d %d", cx, cy)), 40, "click customize"
             end)
@@ -307,8 +316,8 @@ return function(X)
             step("perkmenu: click " .. theme, function()
                 local x, y = perkPoint()
                 local _, _, n = menuButton("PERKS")
-                P.found, P.before = n, #perkWindows()
-                if not check(x ~= nil, "PERKMENU %s no click: PERKS buttons found %d, with a rect %s, perk windows %d", theme, n, tostring(x ~= nil), P.before) then P.noClick = true return end
+                P.found, P.before, P.beforeAll = n, #perkWindows(), #perkWindows(true)
+                if x == nil then check(false, "PERKMENU %s no click: PERKS buttons found %d, none with a rect, perk windows shown %d of %d", theme, n, P.before, P.beforeAll) P.noClick = true return end
                 P.noClick = false
                 return request(string.format("click %d %d", x, y)), 40, "click perks"
             end)
@@ -322,19 +331,27 @@ return function(X)
                 P.open = #ws
                 local drawn = r and r.r > r.l and r.b > r.t
                 -- ESlateVisibility: 0 Visible, 1 Collapsed, 2 Hidden, 3 HitTestInvisible, 4 SelfHitTestInvisible
-                local visible = vis == 0 or vis == 3 or vis == 4
+                local visible = isShown(vis)
                 if P.noClick then say("PERKMENU %s skipped: the click had no point", theme) return end
                 check(#ws == 1 and parent == "NNPerkMenuWidget" and visible and drawn,
-                    "PERKMENU %s opened by the PERKS click: %d in the viewport (before %d), parent %s, visibility %s, rect %s (buttons found %d)", theme,
-                    #ws, P.before or -1, parent, tostring(vis), rs(r), P.found or -1)
+                    "PERKMENU %s opened by the PERKS click: %d shown in the viewport (before %d shown of %d), parent %s, visibility %s, rect %s (buttons found %d)", theme,
+                    #ws, P.before or -1, P.beforeAll or -1, parent, tostring(vis), rs(r), P.found or -1)
             end)
             shot("th-perkmenu-" .. theme)
             key("ESCAPE", "perk menu " .. theme)
             step("perkmenu: closed " .. theme, function()
                 local n, menuUp = #perkWindows(), #inViewport("MainMenu_C")
                 if P.noClick then return end
-                check(n == 0 and menuUp >= 1, "PERKCLOSE %s ESC closed the perk menu: %d perk windows left, title menu %s", theme, n, menuUp >= 1 and "back" or "gone")
+                check(n == 0 and menuUp >= 1, "PERKCLOSE %s ESC closed the perk menu: %d shown perk windows left (of %d), title menu %s", theme, n, #perkWindows(true), menuUp >= 1 and "back" or "gone")
+                -- test hygiene, not a fix: a menu ESC left open is closed through the game's own toggle so the next theme starts closed
+                if n > 0 then
+                    for _, ac in ipairs(FindAllOf("BP_HexTree_AC_C") or {}) do
+                        pcall(function() if ac:IsValid() then ac["FOpen Close Hex Tree"](ac, true, 0) end end)
+                    end
+                    say("PERKCLEAN %s the perk menu was closed through BP_HexTree_AC:FOpen Close Hex Tree (ESC had not)", theme)
+                end
             end)
+            step("perkmenu: settle close " .. theme, function() return msAfter(1.0), 3 end)
         end
         step("perkmenu: setting back", function()
             local prev = P.prev or "auto"
