@@ -612,6 +612,9 @@ return function(X)
         step("cs: menu2 closed 2", function()
             return function() return count("closed") > S.closed3 end, 10, "menu2 closed 2"
         end)
+        -- Game update V8.3.3 story 13: the game's own World Settings tab bar adopted (worldtabs.lua WT.steps: WTPLACED ... WTREMOVE)
+        local wtb = X.worldTabs and X.worldTabs()
+        if wtb then wtb.steps(S, { openOnce = openOnce, clickOn = clickOn, shot = shot, screen = screen, count = count, n = OPENS + 5 }) end
         step("cs: menu2 unwatch", function() pcall(core().ui.game.unwatch, S.tok) end)
     end
 

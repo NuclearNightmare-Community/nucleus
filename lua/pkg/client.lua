@@ -52,6 +52,8 @@ local uiOk, uiErr = pcall(function()
              notice = require(BASE .. ".ui.notice"),
              -- core story 60 (core 0.38.0): a tab bar over a game screen's own rows (core.ui.game.tabs)
              ["game.tabs"] = require(BASE .. ".ui.game.tabs"),
+             -- game update V8.3.3 story 13: the game's own World Settings tab bar adopted (core.ui.game.worldTabs)
+             ["game.worldtabs"] = require(BASE .. ".ui.game.worldtabs"),
              -- CGS story 22 (core 0.39.0): a game screen's HorizontalBox laid out as rows (core.ui.game.grid)
              ["game.grid"] = require(BASE .. ".ui.game.grid"),
              -- UI design system story 5: a game screen restyled in place (internal; its owner's unload restores it)
@@ -337,6 +339,7 @@ function C.connect(opts)
                 ModRef.OnUnload = function(...)
                     pcall(U.hud._summary)
                     pcall(U.entry._unload) -- story 21: the entry leaves the live menu with its mod
+                    pcall(U["game.worldtabs"]._unload) -- game update V8.3.3 story 13: the game's tab labels go back
                     pcall(U["game.look"]._unload) -- UI design system story 5: an owned game screen's theme is cleared (story 6: core restores)
                     if type(prev) == "function" then return prev(...) end
                 end
