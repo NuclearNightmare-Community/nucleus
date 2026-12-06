@@ -2136,6 +2136,7 @@ $themes = $started + @(
 foreach ($th in 'nightmare', 'nucleus') {
     $themes += @(
         "\[$T\] LOBBYMM $th the live change "
+        "\[$T\] OK LOBBYMM $th no Mod Manager window is open before the lobby-button click"
         "\[$T\] OK LOBBYMM $th a real click on CREATE LOBBY: party has=true"
         "\[$T\] LOBBYMM $th Escape for Steam's invite dialog"
         "\[$T\] OK LOBBYMM $th a real click on CLOSE LOBBY: party has=false"

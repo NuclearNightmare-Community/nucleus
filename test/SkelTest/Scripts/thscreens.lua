@@ -1206,6 +1206,10 @@ return function(X)
                 return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis ~= 1 and #lv.stand == 0 end, 10, "lobbymm game host")
             end)
             step("lobbymm " .. th .. ": settle", function() return msAfter(2), 4 end)
+            -- story 30: a Mod Manager window left open covers the lobby buttons; fail with that cause, not a party result
+            step("lobbymm " .. th .. ": no window", function()
+                check(screensOpen() == 0, "LOBBYMM %s no Mod Manager window is open before the lobby-button click (%d open; one left open covers the buttons)", th, screensOpen())
+            end)
             lobbyRealClick(th, "CREATE LOBBY")
             partyAfter(th, "CREATE LOBBY", true, "CreateMenuParty")
             shot("th-lobbymm-party-" .. th)
@@ -1256,6 +1260,18 @@ return function(X)
             step("lobbymm " .. th .. ": mm open", function()
                 if S.noMM then return end
                 return lobbyWait(function() return screensOpen() > 0 end, 15, "lobbymm Mod Manager window")
+            end)
+            -- story 30: Mod Manager's nucleus-build alert opens a second window on a version mismatch (story 12); the keys
+            -- land on it, so dismiss it with Escape (its BACK) before the checks, and say so
+            step("lobbymm " .. th .. ": mm alert settle", function() if S.noMM then return end return msAfter(2), 4 end)
+            step("lobbymm " .. th .. ": mm alert", function()
+                if S.noMM or screensOpen() < 2 then return end
+                say("LOBBYMM %s version alert: %d windows open at MANAGE MODS, dismissing the top one with Escape", th, screensOpen())
+                return request("key ESCAPE"), 30, "escape the alert"
+            end)
+            step("lobbymm " .. th .. ": mm alert closed", function()
+                if S.noMM then return end
+                return lobbyWait(function() return screensOpen() <= 1 end, 6, "lobbymm alert closed")
             end)
             step("lobbymm " .. th .. ": LOBBYMM mm", function()
                 if S.noMM then return end
