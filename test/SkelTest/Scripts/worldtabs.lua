@@ -449,7 +449,9 @@ return function(X)
             for i = 2, 4 do
                 local stock = tabLook(i)
                 print(string.format("WTLOOK stock tab %d: %s", i, stock))
-                if stock ~= W.look.nucleus[i] then bad[#bad + 1] = string.format("tab %d nucleus [%s] stock [%s]", i, W.look.nucleus[i], stock) end
+                local ref = W.look and W.look.nucleus[i]
+                if ref == nil then bad[#bad + 1] = "no Nucleus read of tab " .. i
+                elseif stock ~= ref then bad[#bad + 1] = string.format("tab %d nucleus [%s] stock [%s]", i, ref, stock) end
             end
             check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)

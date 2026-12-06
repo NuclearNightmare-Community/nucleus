@@ -365,7 +365,11 @@ local TAB_STATES = { "Normal", "Hovered", "Pressed" }
 local function keepFaces(rec, bar)
     local th = C.TH.themes[C.themeNameOfHost(HOST)]
     if not (th and th.gameScreen and th.gameScreen.frame) then return end
-    local mat = A.get("mat:strip", true) or A.get("mat:strip")
+    local mat = A.get("mat:strip", true)
+    if not mat and not rec.stripTried then -- one load attempt per bar (A.get warns once when it can't)
+        rec.stripTried = true
+        mat = A.get("mat:strip")
+    end
     if not (mat and C.valid(mat)) then return end
     for i = 1, TAB_N do
         local tab = tabWidget(bar, i)
@@ -377,10 +381,10 @@ local function keepFaces(rec, bar)
                     if tonumber(br.DrawAs) == BOX and not C.valid(br.ResourceObject) then
                         C.count()
                         br.ResourceObject = mat
-                        S.faces = S.faces + 1
+                        if C.valid(br.ResourceObject) then S.faces = S.faces + 1 end -- counted only when the write stuck
                     end
                 end)
-                if not ok then C.warnOnce("worldtabs face " .. rec.id .. state, "game world tab bar '%s': putting the %s face of the game's tab back failed: %s", rec.id, state, firstLine(err)) end
+                if not ok then C.warnOnce("worldtabs face " .. rec.id .. i .. state, "game world tab bar '%s': putting the %s face of the game's tab back failed: %s", rec.id, state, firstLine(err)) end
             end
         end
     end
