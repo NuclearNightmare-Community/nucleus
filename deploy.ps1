@@ -85,7 +85,7 @@ if (Test-Path -LiteralPath $oldImg) {
 }
 Remove-Item (Join-Path $modsDir $name), (Join-Path $modsDir $testName), (Join-Path $modsDir $peerName), (Join-Path $modsDir $nativeTestName) -Recurse -Force -ErrorAction SilentlyContinue
 # Game update V8.3.3 story 44: the unverified scenario's fixture mods (folders only, never in mods.txt).
-foreach ($uv in 'UvOld', 'UvOpt', 'UvOk') { Remove-Item (Join-Path $modsDir "$name$uv") -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($uv in 'UvOld', 'UvOpt', 'UvOk', 'UvAsk') { Remove-Item (Join-Path $modsDir "$name$uv") -Recurse -Force -ErrorAction SilentlyContinue }
 Remove-Item (Join-Path $logicMods "$name.pak") -ErrorAction SilentlyContinue
 $pattern = '^\s*(' + [regex]::Escape($name) + '|' + [regex]::Escape($testName) + '|' + [regex]::Escape($peerName) + '|' + [regex]::Escape($nativeTestName) + ')\s*:'
 $lines = @(Get-Content $modsTxt | Where-Object { $_ -notmatch $pattern })
@@ -198,6 +198,7 @@ if ($Test) {
                 UvOld = '"game": { "version": "V0.0.1", "build": "1" }'
                 UvOpt = '"game": { "version": "V0.0.1", "build": "1", "unverified": "allow" }'
                 UvOk  = $thisGame
+                UvAsk = '"game": { "version": "V0.0.1", "build": "1" }'
             }
             foreach ($k in $fixtures.Keys) {
                 $dir = Join-Path $modsDir "$name$k"

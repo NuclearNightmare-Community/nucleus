@@ -2273,6 +2273,9 @@ $unverified = $started + @(
     "\[$T\] OK UV peer under ask, not answered: "
     "\[$T\] OK UV the shown prompt is still unanswered: "
     "\[$T\] OK UV held: "
+    "\[$T\] OK UV theme=nucleus ok=true"
+    "\[$T\] OK UV a second mod waits for its own prompt: "
+    "\[$T\] OK UV theme=auto ok=true"
 )
 foreach ($setting in 'allow', 'block', 'ask') {
     foreach ($k in 'old', 'opt', 'ok') { $unverified += "\[$T\] OK UV $setting $k`: " }

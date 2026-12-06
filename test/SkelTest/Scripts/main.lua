@@ -6602,7 +6602,7 @@ end
 -- (screenshot), presses Enter (focus starts on KEEP IT OFF), and the peer must be held back and say so. Then every
 -- setting x fixture through the read-only op unverified-state, and the bad-input cases of both ops.
 SETS.UV = function()
-    local PEER, UV = SETS.PEER, { old = CORE .. "UvOld", opt = CORE .. "UvOpt", ok = CORE .. "UvOk" }
+    local PEER, UV = SETS.PEER, { old = CORE .. "UvOld", opt = CORE .. "UvOpt", ok = CORE .. "UvOk", ask = CORE .. "UvAsk" }
     local function state(folder)
         local ok, r = core.call("unverified-state", folder)
         return ok and r or ("err " .. tostring(r))
@@ -6646,6 +6646,24 @@ SETS.UV = function()
         check(state(PEER):find("you chose to keep it off", 1, true) ~= nil, "UV held: %s", state(PEER))
         return after(3), 6, "the peer's connect to notice"
     end)
+    -- the same prompt under the other theme (the confirm follows the Theme setting): <Core>UvAsk is asked about once
+    -- the theme is nucleus; Enter keeps it off
+    step("uv: nucleus theme prompt", function()
+        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"theme","value":"nucleus"}')
+        check(ok, "UV theme=nucleus ok=%s %s", tostring(ok), ok and "" or tostring(r))
+        local okC, reply = core.call("unverified-check", UV.ask)
+        check(okC and reply:sub(1, 5) == "wait ", "UV a second mod waits for its own prompt: %s", tostring(reply))
+        return after(4), 8, "the second prompt to show"
+    end)
+    step("uv: nucleus prompt shot", function() return request("shot uv-ask-nucleus"), 30, "screenshot uv-ask-nucleus" end)
+    step("uv: nucleus prompt answer", function() return request("key ENTER"), 20, "Enter served" end)
+    step("uv: nucleus prompt held", function()
+        return function() return state(UV.ask):sub(1, 22) == "unverified hold ask yo" end, 15, "the second mod held back"
+    end)
+    step("uv: theme back", function()
+        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"theme","value":"auto"}')
+        check(ok, "UV theme=auto ok=%s %s", tostring(ok), ok and "" or tostring(r))
+    end)
     -- every setting x fixture
     local WANT = {
         ask   = { old = "unverified ask",  opt = "opted-in run", ok = "verified run" },
@@ -6657,7 +6675,7 @@ SETS.UV = function()
             setSetting(setting)
             for _, k in ipairs({ "old", "opt", "ok" }) do
                 local want = WANT[setting][k]
-                check(state(UV[k]):find("^" .. want .. " " .. setting .. " ") ~= nil, "UV %s %s: %s (want %s)", setting, k, state(UV[k]), want)
+                check(state(UV[k]):sub(1, #want + #setting + 2) == want .. " " .. setting .. " ", "UV %s %s: %s (want %s)", setting, k, state(UV[k]), want)
             end
             check(state(CORE):find("^verified run ") ~= nil, "UV %s core is never held: %s", setting, state(CORE))
         end)
