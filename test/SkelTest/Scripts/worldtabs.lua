@@ -36,7 +36,7 @@ return function(X)
                     return tostring(res)
                 end
             end
-            local function raisesWith(call, text)
+            local function raisesWith(text)
                 return E.ret("an error with '" .. text .. "'", function(r) return tostring(r[1]):find(text, 1, true) ~= nil end)
             end
 
@@ -62,21 +62,21 @@ return function(X)
                 W.remove(h)
                 if ok2 then return "no error" end
                 return tostring(err)
-            end, raisesWith(nil, WC .. "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer"))
+            end, raisesWith(WC .. "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer"))
             case(P .. "wt-second", "game.worldTabs.create twice with two ids [one bar per Lua state; the first removed]", function()
                 local h = W.create({ id = "wtx", onSelect = fn })
                 local ok2, err = pcall(W.create, { id = "wty", onSelect = fn })
                 W.remove(h)
                 if ok2 then return "no error" end
                 return tostring(err)
-            end, raisesWith(nil, WC .. "this mod already has game world tab bar 'wtx' (one per Lua state)"))
+            end, raisesWith(WC .. "this mod already has game world tab bar 'wtx' (one per Lua state)"))
             case(P .. "wt-id-clash", "game.worldTabs.create{ id = <a text's id> }", function()
                 local t = UI.text.create({ id = "wtx", text = "x" })
                 local ok2, err = pcall(W.create, { id = "wtx", onSelect = fn })
                 UI.text.remove(t)
                 if ok2 then return "no error" end
                 return tostring(err)
-            end, raisesWith(nil, WC .. "id 'wtx' is already a text element of this mod"))
+            end, raisesWith(WC .. "id 'wtx' is already a text element of this mod"))
             case(P .. "wt-none-made", "text.create{ id = 'wtx' } after the refused creates [the id is free, no bar is left]", function()
                 local h = UI.text.create({ id = "wtx", text = "x" })
                 UI.text.remove(h)
@@ -95,34 +95,75 @@ return function(X)
             case(P .. "wt-remove-two", "game.worldTabs.remove({}, 1)", f(W.remove, {}, 1), E.err(pre("remove") .. "expected 1 argument (handle), got 2"))
             -- a live bar
             case(P .. "wt-select-unknown", "game.worldTabs.select(h, 'moon')", withBar(function(h) return select(2, pcall(W.select, h, "moon")) end),
-                raisesWith(nil, pre("select") .. "'moon' is not a tab of game world tab bar 'wtx' (valid: expedition, crew, enemies, supplies)"))
+                raisesWith(pre("select") .. "'moon' is not a tab of game world tab bar 'wtx' (valid: expedition, crew, enemies, supplies)"))
             case(P .. "wt-select-num", "game.worldTabs.select(h, 5)", withBar(function(h) return select(2, pcall(W.select, h, 5)) end),
-                raisesWith(nil, pre("select") .. "id must be a tab id (expedition, crew, enemies, supplies), got 5"))
+                raisesWith(pre("select") .. "id must be a tab id (expedition, crew, enemies, supplies), got 5"))
             case(P .. "wt-select-argc", "game.worldTabs.select(h)", withBar(function(h) return select(2, pcall(W.select, h)) end),
-                raisesWith(nil, pre("select") .. "expected 2 arguments (handle, id), got 1"))
+                raisesWith(pre("select") .. "expected 2 arguments (handle, id), got 1"))
             case(P .. "wt-selected-two", "game.worldTabs.selected(h, 1)", withBar(function(h) return select(2, pcall(W.selected, h, 1)) end),
-                raisesWith(nil, pre("selected") .. "expected 1 argument (handle), got 2"))
+                raisesWith(pre("selected") .. "expected 1 argument (handle), got 2"))
             case(P .. "wt-selected-first", "game.worldTabs.selected(h) before any screen", withBar(function(h) return W.selected(h) end),
                 E.ret("expedition", function(r) return r[1] == "expedition" end))
             case(P .. "wt-setbadge-unknown", "game.worldTabs.setBadge(h, 'moon', '1')", withBar(function(h) return select(2, pcall(W.setBadge, h, "moon", "1")) end),
-                raisesWith(nil, pre("setBadge") .. "'moon' is not a tab of game world tab bar 'wtx'"))
+                raisesWith(pre("setBadge") .. "'moon' is not a tab of game world tab bar 'wtx'"))
             case(P .. "wt-setbadge-long", "game.worldTabs.setBadge(h, 'crew', 9 bytes)", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", "123456789")) end),
-                raisesWith(nil, pre("setBadge") .. "text is 9 bytes, 0 to 8 allowed"))
+                raisesWith(pre("setBadge") .. "text is 9 bytes, 0 to 8 allowed"))
             case(P .. "wt-setbadge-num", "game.worldTabs.setBadge(h, 'crew', 5)", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", 5)) end),
-                raisesWith(nil, pre("setBadge") .. "text must be a string or nil, got 5"))
+                raisesWith(pre("setBadge") .. "text must be a string or nil, got 5"))
             case(P .. "wt-setbadge-utf8", "game.worldTabs.setBadge(h, 'crew', <bad UTF-8>)", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", "\xff")) end),
-                raisesWith(nil, pre("setBadge") .. "text is not valid UTF-8"))
+                raisesWith(pre("setBadge") .. "text is not valid UTF-8"))
             case(P .. "wt-setbadge-argc", "game.worldTabs.setBadge(h)", withBar(function(h) return select(2, pcall(W.setBadge, h)) end),
-                raisesWith(nil, pre("setBadge") .. "expected 2 or 3 arguments"))
+                raisesWith(pre("setBadge") .. "expected 2 or 3 arguments"))
             case(P .. "wt-setbadge-ok", "game.worldTabs.setBadge(h, 'crew', '3') then nil, no screen open", withBar(function(h)
                 W.setBadge(h, "crew", "3")
                 W.setBadge(h, "crew", nil)
                 return true
             end), E.ret("true", function(r) return r[1] == true end))
+            case(P .. "wt-setbadge-ctl", "game.worldTabs.setBadge(h, 'crew', 'a\nb')", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", "a\nb")) end),
+                raisesWith(pre("setBadge") .. "text must not hold control characters"))
+            case(P .. "wt-setkeys-argc", "game.worldTabs.setKeys(h)", withBar(function(h) return select(2, pcall(W.setKeys, h)) end),
+                raisesWith(pre("setKeys") .. "expected 2 arguments (handle, on), got 1"))
+            case(P .. "wt-askreset-keysoff", "game.worldTabs.askReset(<a bar with onReset, keys off>)", function()
+                local h = W.create({ id = "wtx", onSelect = fn, onReset = fn, keys = false })
+                local ok, res = pcall(W.askReset, h)
+                W.remove(h)
+                if not ok then return tostring(res) end
+                return res
+            end, E.ret("false", function(r) return r[1] == false end))
+            case(P .. "wt-stats", "game.worldTabs.stats()", function() return type(W.stats()) end, E.ret("table", function(r) return r[1] == "table" end))
+            case(P .. "wt-stats-arg", "game.worldTabs.stats(1)", f(W.stats, 1), E.err(pre("stats") .. "expected 0 arguments, got 1"))
+            case(P .. "wt-removed-select", "game.worldTabs.select(<a removed bar>, 'crew')", function()
+                local h = W.create({ id = "wtx", onSelect = fn })
+                W.remove(h)
+                local ok, err = pcall(W.select, h, "crew")
+                if ok then return "no error" end
+                return tostring(err)
+            end, raisesWith(pre("select") .. "game world tab bar 'wtx' was removed"))
+            case(P .. "wt-removed-setbadge", "game.worldTabs.setBadge(<a removed bar>, 'crew', '1')", function()
+                local h = W.create({ id = "wtx", onSelect = fn })
+                W.remove(h)
+                local ok, err = pcall(W.setBadge, h, "crew", "1")
+                if ok then return "no error" end
+                return tostring(err)
+            end, raisesWith(pre("setBadge") .. "game world tab bar 'wtx' was removed"))
+            case(P .. "wt-removed-askreset", "game.worldTabs.askReset(<a removed bar>)", function()
+                local h = W.create({ id = "wtx", onSelect = fn, onReset = fn })
+                W.remove(h)
+                local ok, err = pcall(W.askReset, h)
+                if ok then return "no error" end
+                return tostring(err)
+            end, raisesWith(pre("askReset") .. "game world tab bar 'wtx' was removed"))
+            case(P .. "wt-removed-setkeys", "game.worldTabs.setKeys(<a removed bar>, true)", function()
+                local h = W.create({ id = "wtx", onSelect = fn })
+                W.remove(h)
+                local ok, err = pcall(W.setKeys, h, true)
+                if ok then return "no error" end
+                return tostring(err)
+            end, raisesWith(pre("setKeys") .. "game world tab bar 'wtx' was removed"))
             case(P .. "wt-setkeys-str", "game.worldTabs.setKeys(h, 'on')", withBar(function(h) return select(2, pcall(W.setKeys, h, "on")) end),
-                raisesWith(nil, pre("setKeys") .. "on must be a boolean, got 'on'"))
+                raisesWith(pre("setKeys") .. "on must be a boolean, got 'on'"))
             case(P .. "wt-askreset-noreset", "game.worldTabs.askReset(<a bar without onReset>)", withBar(function(h) return select(2, pcall(W.askReset, h)) end),
-                raisesWith(nil, pre("askReset") .. "game world tab bar 'wtx' has no onReset"))
+                raisesWith(pre("askReset") .. "game world tab bar 'wtx' has no onReset"))
             case(P .. "wt-askreset-closed", "game.worldTabs.askReset(<a bar with onReset>) with no screen open", function()
                 local h = W.create({ id = "wtx", onSelect = fn, onReset = fn })
                 local ok, res = pcall(W.askReset, h)
@@ -137,7 +178,7 @@ return function(X)
                 local ok, err = pcall(W.selected, h)
                 if ok then return "no error" end
                 return tostring(err)
-            end, raisesWith(nil, pre("selected") .. "game world tab bar 'wtx' was removed"))
+            end, raisesWith(pre("selected") .. "game world tab bar 'wtx' was removed"))
             case(P .. "wt-has", "core.has(ui.game.worldTabs and its four parts)", function()
                 local c = core()
                 return c.has("ui.game.worldTabs") and c.has("ui.game.worldTabs.badge") and c.has("ui.game.worldTabs.reset")
@@ -368,9 +409,10 @@ return function(X)
             pcall(core().ui.text.remove, W.none)
             pcall(core().ui.row.remove, W.row)
         end)
+        step("wt: closed count", function() W.closed0 = H.count("closed") end)
         H.clickOn("wt Back", function() return prop(H.screen(), "Back") end)
         step("wt: closed", function()
-            return function() return H.count("closed") >= H.n end, 10, "wt closed"
+            return function() return H.count("closed") > W.closed0 end, 10, "wt closed"
         end)
     end
     return WT

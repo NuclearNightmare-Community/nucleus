@@ -1635,7 +1635,8 @@ foreach ($p in 'menu1', 'match1') {
                     'selected-nil', 'selected-forged', 'setbadge-forged', 'setkeys-forged', 'askreset-forged', 'askreset-nil', 'remove-forged',
                     'remove-two', 'select-unknown', 'select-num', 'select-argc', 'selected-two', 'selected-first', 'setbadge-unknown',
                     'setbadge-long', 'setbadge-num', 'setbadge-utf8', 'setbadge-argc', 'setbadge-ok', 'setkeys-str', 'askreset-noreset',
-                    'askreset-closed', 'removed', 'has') {
+                    'askreset-closed', 'removed', 'has', 'setbadge-ctl', 'setkeys-argc', 'askreset-keysoff', 'stats', 'stats-arg',
+                    'removed-select', 'removed-setbadge', 'removed-askreset', 'removed-setkeys') {
         $badInput += "\[$T\] OK CASE $p\.wt-$id "
     }
 }

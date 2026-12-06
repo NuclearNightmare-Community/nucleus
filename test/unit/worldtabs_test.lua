@@ -81,6 +81,13 @@ ok(WT._validBadge(nil, P .. "setBadge") == nil and WT._validBadge("", P .. "setB
 raises(function() WT._validBadge("123456789", P .. "setBadge") end, P .. "setBadge: text is 9 bytes, 0 to 8 allowed", "badge: 9 bytes")
 raises(function() WT._validBadge(5, P .. "setBadge") end, P .. "setBadge: text must be a string or nil, got 5", "badge: a number")
 raises(function() WT._validBadge("\xff", P .. "setBadge") end, P .. "setBadge: text is not valid UTF-8", "badge: bad UTF-8")
+raises(function() WT._validBadge("a\nb", P .. "setBadge") end, P .. "setBadge: text must not hold control characters", "badge: a control character")
+do
+    local s = WT._safeLog("a\n\27b" .. string.rep("x", 40))
+    ok(#s == 32 and not s:find("%c") and s:sub(1, 4) == "a??b", "safeLog: bounded to 32 bytes, control characters replaced", s)
+    ok(WT._safeLog("Waypoints") == "Waypoints" and WT._safeLog(5) == "5", "safeLog: plain values pass")
+end
+raises(function() WT.stats(1) end, P .. "stats: expected 0 arguments, got 1", "stats: an argument")
 
 -- ---------------------------------------------------------------- create's validation
 local fn = function() end
@@ -271,6 +278,15 @@ do
     for _, m in ipairs(warns) do if m:find("did not switch to 'expedition'", 1, true) then w = w + 1 end end
     ok(#sel == 1 and vb.selected == "supplies" and w == 1, "keys: a game that did not switch is followed again: no second onSelect, one WARN", tostring(vb.selected) .. " " .. #sel .. " " .. w)
     tabs[1].Select = inert
+    -- a click on another tab while a step is still awaited is the player's: onSelect('crew', 'click') runs, nothing is swallowed
+    tabs[1].Select = function() end
+    sel = {}
+    T.stepKeys(vb, 1)
+    tabs[2]:Select()
+    WT._poll(WT._recs.wt)
+    ok(sel[1] == "expedition:keys" and sel[2] == "crew:click" and vb.selected == "crew" and WT._recs.wt.expect == nil,
+        "keys: a click on another tab during the wait runs onSelect('crew', 'click') and clears the wait", table.concat(sel, ","))
+    tabs[1].Select = inert
 end
 -- the key loop: a press counted by the native part steps the game's tab (drop rules apply)
 do
@@ -399,9 +415,13 @@ do
     WT.setBadge(h, "crew", nil)
     ok(labels[2].text == "Crew", "badge: removed")
     WT.setBadge(h, "crew", "3")
-    -- the mod's unload puts them back
+    -- create again with the same id: the badges stay on the bar record
+    WT.create(base({ onSelect = fn, theme = "nucleus" }))
+    ok(T._virtual.wt.tabs[2].badge == "3" and WT._recs.wt.badges.crew == "3", "create again: the new virtual bar keeps the badges", T._virtual.wt.tabs[2].badge)
+    -- the mod's unload does what remove does
     WT._unload()
-    ok(labels[2].text == "Crew" and next(T._virtual) == nil, "unload: the labels are back and the virtual bar is gone", labels[2].text)
+    ok(labels[2].text == "Crew" and next(T._virtual) == nil and X._boxManagers[HOST .. "|" .. BOX] == nil and C.ownTheme[HOST] == nil and vars[C.hostThemeKey(HOST)] == "",
+        "unload: the labels are back, the virtual bar, the box manager and the theme are gone", labels[2].text)
     -- recreate for the rest
     WT._reset()
     h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
@@ -412,6 +432,10 @@ do
     local rec = WT._recs.wt
     buildScreen("open3")
     present = true
+    -- the selection stored from an earlier open is not trusted: select asks the game at a new open
+    selectCalls = {}
+    WT.select(h, "expedition")
+    ok(selectCalls[1] == 1, "select: at a new open the game is asked even for the tab the stored selection names", #selectCalls)
     WT._poll(rec)
     -- marker rows on the screen: two in Crew's group, one in Expedition's (a dot each), one without a dot
     local savedDot, savedLive = RW._dotShown, X._liveWidget
@@ -453,10 +477,22 @@ do
     vars[C.LOWER .. ".ui.screenOpenZ"] = "1"
     ok(WT.askReset(h) == false, "askReset: dropped while a window of core is open")
     vars[C.LOWER .. ".ui.screenOpenZ"] = nil
-    -- the bar's group hidden by the game (its panel closed): not drawn, dropped
-    groups[2].vis = 1
-    tabs[2].Select = tabs[2].Select
-    ok(WT.askReset(h) == true or true, "askReset: (group state read by the count)")
+    -- the game's bar not drawn (its panel closed): no confirm
+    local nConf = #confirms
+    bar.vis = 2
+    ok(WT.askReset(h) == false, "askReset: the bar is Hidden: false")
+    T._uiDispatch()
+    ok(#confirms == nConf, "askReset: the bar is Hidden: no confirm opened", #confirms)
+    bar.vis = 4
+    -- keys off: the confirm opens from the key loop only, so askReset is false
+    WT.setKeys(h, false)
+    ok(WT.askReset(h) == false, "askReset: keys off: false")
+    T._uiDispatch()
+    ok(#confirms == nConf, "askReset: keys off: no confirm opened", #confirms)
+    WT.setKeys(h, true)
+    ok(WT.askReset(h) == true, "askReset: keys on again: true")
+    T._uiDispatch()
+    ok(#confirms == nConf + 1, "askReset: keys on again: the confirm opens", #confirms)
     raises(function() WT.askReset(h, 1) end, P .. "askReset: expected 1 argument (handle), got 2", "askReset: two arguments")
     -- a bar without onReset
     local savedOn = rec.onReset
@@ -478,16 +514,30 @@ do
     local n = 0
     for _, w in ipairs(warns) do if w:find("has no NNWorldSettingsTabs", 1, true) then n = n + 1 end end
     ok(n == 1, "absent bar: one WARN per open", n)
-    ok(WT.selected(h) ~= nil, "absent bar: selected still answers")
+    local sel0, texts0 = WT.selected(h), {}
+    for i = 1, 4 do texts0[i] = labels[i].text end
+    local n0, w0 = #selectCalls, #warns
     WT.select(h, "enemies")
     WT.setBadge(h, "enemies", "1")
-    ok(true, "absent bar: select and setBadge are quiet no-ops")
+    local same = WT.selected(h) == sel0 and #selectCalls == n0 and #warns == w0
+    for i = 1, 4 do same = same and labels[i].text == texts0[i] end
+    ok(same, "absent bar: select and setBadge change nothing (selected, the game's tab, the labels) and warn nothing more")
     ok(WT.askReset(h) == false, "absent bar: askReset is false")
     -- the bar appears (made after the open): found again without a new open
     present = true
     for _ = 1, 12 do WT._poll(rec) end
     ok(rec.miss == 0, "absent bar: found again by a later poll")
+    ok(labels[3].text == "Enemies 1", "absent bar: the badge asked for meanwhile shows once the bar is found", labels[3].text)
     WT.setBadge(h, "enemies", nil)
+    -- a layout with a fifth group: one WARN per open
+    buildScreen("open5")
+    bar.Groups[5] = groups[1]
+    warns = {}
+    WT._poll(rec)
+    WT._poll(rec)
+    local lw = 0
+    for _, w in ipairs(warns) do if w:find("the layout changed", 1, true) then lw = lw + 1 end end
+    ok(lw == 1, "layout: a bar with five groups warns once per open", lw)
 end
 
 -- ---------------------------------------------------------------- remove
@@ -503,8 +553,8 @@ do
     ok(labels[2].text == "Crew", "remove: the label is back", labels[2].text)
     ok(next(WT._recs) == nil and next(T._virtual) == nil and X._boxManagers[HOST .. "|" .. BOX] == nil, "remove: unregistered everywhere")
     ok(C.ownTheme[HOST] == nil and vars[C.hostThemeKey(HOST)] == "", "remove: the screen's theme is given up and cleared")
-    WT.remove(h)
-    ok(true, "remove: again is quiet")
+    local okAgain = pcall(WT.remove, h)
+    ok(okAgain, "remove: again is quiet")
     raises(function() WT.selected(h) end, P .. "selected: game world tab bar 'wt' was removed", "selected: a removed bar")
     ok(#cancelled >= 1, "remove: the poll loop is cancelled")
     C.els.x1 = nil
