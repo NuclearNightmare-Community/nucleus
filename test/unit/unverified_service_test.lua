@@ -123,6 +123,57 @@ for _, bad in ipairs({ 1, true, {}, false }) do
 end
 eq("nil payload", head(S.op(nil)), "err:bad-request")
 
+-- a prompt the game removed without an answer is shown again; a full queue holds instead of waiting; core in any case
+do
+    local open = false
+    local shownN = 0
+    S.init{ log = { info = function() end, warn = function() end }, modsDir = "M", core = "Nucleus",
+        setting = function() return "ask" end, running = function() return running end,
+        readFile = function(p) return files[p] end, writeFile = function(p, t) files[p] = t return true end,
+        ask = function(rec) open = true; shownN = shownN + 1; return true end,
+        isOpen = function() return open end }
+    mod("Old", OLD); mod("Nucleus", OLD)
+    S.op("Old")
+    S.tick(); eq("prompt shown", shownN, 1)
+    S.tick(); eq("still open: not shown again", shownN, 1)
+    open = false
+    S.tick(); eq("vanished without an answer: shown again", shownN, 2)
+    eq("core in any case", head(S.op("NUCLEUS")), "ok:run")
+    eq("core, state, any case", S.state("nucleus"):match("^ok:(%S+ %S+)"), "verified run")
+    fresh()
+    for i = 1, 33 do mod("Q" .. i, OLD) end
+    for i = 1, 32 do eq("queue slot " .. i, head(S.op("Q" .. i)), "ok:wait") end
+    eq("the 33rd is held, not left waiting", head(S.op("Q33")), "ok:hold")
+    eq("one already queued still waits", head(S.op("Q1")), "ok:wait")
+    -- a vanished prompt that cannot be shown (menu gone): logged once, retried
+    local logs = {}
+    S.init{ log = { info = function(fmt, ...) logs[#logs + 1] = string.format(fmt, ...) end, warn = function() end }, modsDir = "M", core = "Nucleus",
+        setting = function() return "ask" end, running = function() return running end,
+        readFile = function(p) return files[p] end, writeFile = function() return true end,
+        ask = function() return false end }
+    mod("Old", OLD)
+    S.op("Old"); S.tick(); S.tick(); S.tick()
+    local waits = 0
+    for _, l in ipairs(logs) do if l:find("waits for the title menu", 1, true) then waits = waits + 1 end end
+    eq("waiting for the menu is logged once", waits, 1)
+    -- a mod.json that makes the decoder raise is judged unknown
+    local P = require("nucleus.unverified.prompt")
+    fresh(); files["M\\Deep\\mod.json"] = string.rep("[", 100)
+    eq("a deep mod.json does not raise", head(S.op("Deep")), "ok:run")
+    -- the prompt's content
+    local got, runCb, offCb = nil, function() end, function() end
+    got = P.options({ name = "Waypoints", game = { version = "V8.3", build = "26967657" }, running = { version = "V8.3.3", build = "27145386" } }, "Nucleus", runCb, offCb)
+    eq("prompt title", got.title, "UNVERIFIED MOD")
+    ok(got.text:find("Waypoints was made for V8.3 (build 26967657). You are running V8.3.3 (build 27145386).", 1, true) ~= nil, "prompt text names both games", got.text)
+    eq("RUN IT is the confirm", got.confirm, "RUN IT")
+    eq("KEEP IT OFF is the cancel", got.cancel, "KEEP IT OFF")
+    ok(got.onConfirm == runCb and got.onCancel == offCb, "confirm runs the mod, cancel keeps it off")
+    ok(#got.text <= 400 and #got.title <= 64, "within the confirm's caps")
+    local odd = P.options({ name = string.rep("x\n", 100), game = {}, running = {} }, "Nucleus", runCb, offCb)
+    ok(not odd.text:sub(1, 80):find("[%c]"), "odd characters in a name are not echoed", odd.text:sub(1, 60))
+    ok(#odd.text <= 400, "a long name stays within the confirm's cap", #odd.text)
+end
+
 -- unverified-state: no side effects
 fresh(); mod("Old", OLD); mod("Good", OK); mod("Nucleus", OLD)
 eq("state, unverified under ask", S.state("Old"):match("^ok:(%S+ %S+ %S+)"), "unverified ask ask")

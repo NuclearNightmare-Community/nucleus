@@ -189,8 +189,9 @@ client.connect{
 }
 end
 if SCENARIO == "unverified" then
-    local handle
+    local handle, started = nil, false
     local okL, res = pcall(LoopInGameThreadWithDelay, 500, function()
+        if started then return true end
         local up = false
         pcall(function()
             for _, w in ipairs(FindAllOf("MainMenu_C") or {}) do
@@ -198,9 +199,11 @@ if SCENARIO == "unverified" then
             end
         end)
         if not up then return end
+        started = true
         if handle then pcall(CancelDelayedAction, handle) end
         say("PEERUV the title menu is up; connecting")
         connectNow()
+        return true
     end)
     if okL then handle = res else say("PEERUV could not start its loop: %s", tostring(res)) end
 else

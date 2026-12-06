@@ -117,6 +117,16 @@ function C.call(op, payload)
     return false, out
 end
 
+-- Game update V8.3.3 story 44: core's answer to the unverified-version check (C.call's two results) as
+-- "run" | "hold" | "wait", why. Anything but a clear hold or wait is "run": a fault in the check never keeps a mod off
+-- (the game always starts; core's own faults are logged on its side). Internal (the unit tests check every answer).
+function C._policy(okCall, reply)
+    if okCall ~= true or type(reply) ~= "string" then return "run", "no answer" end
+    local verdict, why = reply:match("^(%a+)%s*(.*)$")
+    if verdict == "hold" or verdict == "wait" then return verdict, why:sub(1, 160) end
+    return "run", why or ""
+end
+
 -- The refusal for a version mismatch or a bad need (story 18), without the " <mod> will not run." tail; nil when
 -- compatible. Internal (the unit tests check the exact messages).
 function C._compatMessage(have, need, mod, floor)
@@ -309,11 +319,9 @@ function C.connect(opts)
         -- Game update V8.3.3 story 44: the player's policy for mods not verified on this game. Core answers for this mod's
         -- own folder: run, hold (stand down: this connect fails) or wait (the Ask prompt has not been answered yet).
         if netFolder then
-            local okP, reply = C.call("unverified-check", netFolder)
-            local verdict, why = nil, nil
-            if okP and type(reply) == "string" then verdict, why = reply:match("^(%a+)%s*(.*)$") end
+            local verdict, why = C._policy(C.call("unverified-check", netFolder))
             if verdict == "hold" then
-                fail(string.format("%s is held back: %s.", mod, tostring(why):sub(1, 160)))
+                fail(string.format("%s is held back: %s.", mod, why))
                 return
             elseif verdict == "wait" then
                 if not askLogged then

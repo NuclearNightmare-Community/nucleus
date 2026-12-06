@@ -8,7 +8,8 @@
 -- the same game build, and the answer is kept in Mods/<core>/unverified.txt (atomic write; a bad file is ignored).
 --
 -- init{ log, modsDir, core, setting = fn() -> "ask"|"allow"|"block"|nil, running = fn() -> { version, build },
---       ask = fn(info, onRun, onOff) -> true | false (false: cannot show yet, retry), loop = fn(fn) (optional),
+--       ask = fn(info, onRun, onOff) -> true | false (false: cannot show yet, retry), isOpen = fn() -> true while that
+--       prompt is on screen (optional: a prompt that vanished without an answer is then shown again), loop = fn(fn) (optional),
 --       readFile = fn(path, cap) -> text | nil, writeFile = fn(path, text) -> true | nil, why }
 -- op(payload) -> reply; tick() -> true when nothing is left to ask; status() -> list for Mod Manager (story 45).
 local BASE = (...):gsub("%.unverified%.service$", "")
@@ -25,13 +26,13 @@ M.ANSWERS = "unverified.txt"
 local E
 local answers = {}
 local pending, order = {}, {}   -- key -> info; the keys in the order asked
-local shown = {}                -- key -> true once the prompt for it was shown
+local shown = {}                -- key -> true while the prompt for it is on screen
+local waitLogged = {}           -- key -> true once "waiting for the title menu" was logged
 local logged = {}               -- folder -> last "<class> <decision>" logged
 local looping = false
 
 local function warn(fmt, ...) if E and E.log then pcall(E.log.warn, fmt, ...) end end
 local function info(fmt, ...) if E and E.log then pcall(E.log.info, fmt, ...) end end
-local function firstLine(s) return (tostring(s):match("^[^\n]*"):sub(1, 160)) end
 local function quote(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
 
 local function answersPath() return E.modsDir .. "\\" .. E.core .. "\\" .. M.ANSWERS end
@@ -43,7 +44,7 @@ function M.init(env)
         error("unverified service: init needs modsDir, core, readFile, writeFile, running and setting", 0)
     end
     E = env
-    answers, pending, order, shown, logged, looping = {}, {}, {}, {}, {}, false
+    answers, pending, order, shown, logged, looping, waitLogged = {}, {}, {}, {}, {}, false, {}
     local text = E.readFile(answersPath(), policy.MAX_FILE)
     if text then
         local map, note = policy.parseAnswers(text)
@@ -55,8 +56,8 @@ end
 local function gameOf(folder)
     local text = E.readFile(E.modsDir .. "\\" .. folder .. "\\mod.json", M.MAX_MANIFEST)
     if not text then return nil, "no mod.json" end
-    local root = json.decode(text, { maxBytes = M.MAX_MANIFEST })
-    if type(root) ~= "table" then return nil, "mod.json does not parse" end
+    local okD, root = pcall(json.decode, text, { maxBytes = M.MAX_MANIFEST })
+    if not okD or type(root) ~= "table" then return nil, "mod.json does not parse" end
     local g = type(root.game) == "table" and root.game or {}
     local function s(v) return type(v) == "string" and #v <= 32 and v or nil end
     return { version = s(g.version), build = s(g.build), unverified = g.unverified == "allow" and "allow" or nil,
@@ -76,9 +77,10 @@ local function answer(key, value, folder)
     save()
 end
 
+-- -> true when the key is queued (now or before), false when the queue is full.
 local function enqueue(key, rec)
-    if pending[key] then return end
-    if #order >= M.MAX_PENDING then return end
+    if pending[key] then return true end
+    if #order >= M.MAX_PENDING then return false end
     pending[key] = rec
     order[#order + 1] = key
     if E.loop and not looping then
@@ -90,6 +92,7 @@ local function enqueue(key, rec)
         end)
         if not ok then looping = false end
     end
+    return true
 end
 
 -- Shows the next prompt when none is open and the title menu can show it. -> true when nothing is left to ask.
@@ -97,9 +100,19 @@ function M.tick()
     if not E then return true end
     for _, key in ipairs(order) do
         local rec = pending[key]
+        -- A prompt the game removed without an answer (a map change, RemoveAllWidgets) is shown again.
+        if rec and shown[key] and type(E.isOpen) == "function" then
+            local okO, open = pcall(E.isOpen)
+            if okO and open ~= true then shown[key] = nil end
+        end
         if rec and not shown[key] then
             local ok, res = pcall(E.ask, rec, function() answer(key, "run", rec.folder) end, function() answer(key, "off", rec.folder) end)
-            if ok and res == true then shown[key] = true end
+            if ok and res == true then
+                shown[key] = true
+            elseif not waitLogged[key] then
+                waitLogged[key] = true
+                info("UNVERIFIED %s: the question waits for the title menu%s", rec.folder, ok and "" or (" (the prompt failed: " .. quote(res) .. ")"))
+            end
             return false -- one at a time; the next one after this is answered
         elseif rec and shown[key] then
             return false
@@ -131,7 +144,7 @@ function M.state(payload)
     if not E then return "err:internal unverified service not running" end
     local bad = checkFolder("unverified-state", payload)
     if bad then return bad end
-    if payload == E.core then return "ok:verified run core-exempt core is never held back" end
+    if payload:lower() == E.core:lower() then return "ok:verified run core-exempt core is never held back" end
     local j, why = M.judge(payload)
     if not j then return "ok:unknown run " .. (E.setting() or policy.DEFAULT) .. " " .. why end
     local setting = E.setting() or policy.DEFAULT
@@ -143,9 +156,15 @@ function M.op(payload)
     if not E then return "err:internal unverified service not running" end
     local bad = checkFolder("unverified-check", payload)
     if bad then return bad end
-    if payload == E.core then return "ok:run core is never held back" end
+    if payload:lower() == E.core:lower() then return "ok:run core is never held back" end
     local j, why = M.judge(payload)
-    if not j then return "ok:run " .. why .. " (cannot be judged)" end
+    if not j then
+        if logged[payload] ~= why then
+            logged[payload] = why
+            info("UNVERIFIED %s cannot be judged (%s): it runs", payload, why)
+        end
+        return "ok:run " .. why .. " (cannot be judged)"
+    end
     local setting = E.setting()
     local decision, reason = policy.decide(setting, j.class, answers[j.key])
     local note = j.class .. " " .. decision
@@ -156,7 +175,9 @@ function M.op(payload)
             decision == "ask" and "asking the player" or (decision .. ", " .. reason))
     end
     if decision == "ask" then
-        enqueue(j.key, { folder = payload, name = j.name, key = j.key, game = j.game, running = j.running })
+        if not enqueue(j.key, { folder = payload, name = j.name, key = j.key, game = j.game, running = j.running }) then
+            return "ok:hold too many mods are waiting to be asked; answer those first"
+        end
         return "ok:wait " .. reason
     end
     return "ok:" .. decision .. " " .. reason

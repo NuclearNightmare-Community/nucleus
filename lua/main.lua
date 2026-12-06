@@ -371,15 +371,12 @@ local function start()
                     end
                     local CF = require(LOWER .. ".ui.confirm")
                     if CF.isOpen() then return false end
-                    local function s(v) return (tostring(v or "unknown"):gsub("[^%w%.%-_ ]", "?")) end
-                    local made = s(rec.game.version) .. (rec.game.build and (" (build " .. s(rec.game.build) .. ")") or "")
-                    local now = s(rec.running.version) .. (rec.running.build and (" (build " .. s(rec.running.build) .. ")") or "")
-                    CF.open{
-                        title = "UNVERIFIED MOD",
-                        text = s(rec.name) .. " was made for " .. made .. ". You are running " .. now .. ". Nobody has verified it on this game, so it may not work.\n\nRun it anyway? Your answer is kept for this game version. Change the default in " .. NAME .. "'s settings (Run mods on unverified game versions).",
-                        confirm = "RUN IT", cancel = "KEEP IT OFF", onConfirm = onRun, onCancel = onOff,
-                    }
+                    CF.open(require(LOWER .. ".unverified.prompt").options(rec, NAME, onRun, onOff))
                     return true
+                end,
+                isOpen = function()
+                    local okC, CF = pcall(require, LOWER .. ".ui.confirm")
+                    return okC and CF.isOpen() == true
                 end,
             }
         end)
