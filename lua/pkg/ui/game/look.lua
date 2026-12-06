@@ -1000,7 +1000,8 @@ local function applyFrame(r, host, s, th)
     local surf = look.page and look.page.surface and widget(r, look.page.surface)
     if surf then
         local okB, bd = pcall(function() return surf:GetContent() end)
-        if okB and C.valid(bd) and classNameOf(bd) == "Border" then flatBorder(r, host, look.page.surface .. "/panel", bd, gs.panel) end
+        if okB and C.valid(bd) and classNameOf(bd) == "Border" then flatBorder(r, host, look.page.surface .. "/panel", bd, gs.panel)
+        else C.warnOnce("game look panel " .. host, "game look %s: the content of '%s' is not a Border (after a game patch?); the page's panel is not styled", host, look.page.surface) end
     end
     for _, t in ipairs(look.texts or {}) do
         local tb = named(r, host, look, t[1])

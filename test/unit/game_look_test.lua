@@ -299,7 +299,7 @@ end
 local function CHOICE(name)
     local b = W(name, "NNStartGameChoice")
     local mat = W("M_NN_WornStrip_" .. name, "MaterialInstanceConstant")
-    b.WidgetStyle = { Normal = { ResourceObject = mat, DrawAs = 4 }, Hovered = { DrawAs = 0 }, Pressed = { DrawAs = 0 } }
+    b.WidgetStyle = { Normal = { ResourceObject = mat, DrawAs = 4 }, Hovered = { ResourceObject = mat, DrawAs = 4 }, Pressed = { DrawAs = 0 } }
     b.BackgroundColor = { R = 1, G = 1, B = 1, A = 1 }
     return b
 end
@@ -1148,7 +1148,7 @@ do
         ok(w37[n].Font.Size == NT8.type.rowTitle.size and fontName(w37[n]) == "AlumniSans-" .. NT8.type.rowTitle.font .. "_Font", "story 37 nucleus: " .. n .. " in rowTitle")
     end
     for _, n in ipairs({ "NNStartSessionType", "NNStartMode", "NNStartMap", "NNStartPreset" }) do
-        ok(w37[n].WidgetStyle.Normal.DrawAs == 0, "story 37 nucleus: " .. n .. " the worn strip off (NoDrawType)")
+        ok(w37[n].WidgetStyle.Normal.DrawAs == 0 and w37[n].WidgetStyle.Hovered.DrawAs == 0 and w37[n].WidgetStyle.Pressed.DrawAs == 0, "story 37 nucleus: " .. n .. " the worn strip off (NoDrawType; Normal and the worn Hovered, Pressed already nothing)")
     end
     for k, p in pairs(p37) do
         ok(p.value.Font.Size == NT8.type.value.size and p.box.StretchDirection == 1 and near8(p.up.BackgroundColor.R, NT8.gameScreen.arrow.r) and near8(p.down.BackgroundColor.R, NT8.gameScreen.arrow.r),
@@ -1194,7 +1194,7 @@ do
     local nrec = #r37.saved
     ok(GL.restore(HOST, s37) == nrec, "story 37 restore: every recorded property tried")
     ok(w37.Border_2147476556.res == w37.Border_2147476556.origRes and near8(w37.Border_2147476556.BrushColor.A, 0.9), "story 37 restore: the panel's own material and colour back")
-    ok(w37.NNStartSessionType.WidgetStyle.Normal.DrawAs == 4 and w37.NNStartSessionType.WidgetStyle.Hovered.DrawAs == 0 and fontName(w37.TextBlock_3) == "AlumniSans-Medium_Font" and w37.TextBlock_3.Font.Size == 21, "story 37 restore: a strip and a title back")
+    ok(w37.NNStartSessionType.WidgetStyle.Normal.DrawAs == 4 and w37.NNStartSessionType.WidgetStyle.Hovered.DrawAs == 4 and w37.NNStartSessionType.WidgetStyle.Pressed.DrawAs == 0 and fontName(w37.TextBlock_3) == "AlumniSans-Medium_Font" and w37.TextBlock_3.Font.Size == 21, "story 37 restore: a strip and a title back")
     ok(pk4.box.StretchDirection == 0 and near8(pk4.down.BackgroundColor.R, 1), "story 37 restore: a picker's scale and arrows back")
     ok(w37.Back.copiedFrom == ARCH.Back and w37.Create.copiedFrom == ARCH.Create and w37.Button_216.copiedFrom == ARCH.Button_216 and w37.Button_136.copiedFrom == ARCH.Button_136
         and w37.EditableText_0.boxFrom == ARCH.EditableText_0, "story 37 restore: each button and the session name box from its archetype")
