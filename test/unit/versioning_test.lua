@@ -167,6 +167,8 @@ local want = {
     "ui.game.tabs.reset", -- CGS story 23 (0.41.0)
     "ui.game.tabs.theme", -- UI design system story 5: game.tabs.create{ theme }
     "ui.game.unwatch", "ui.game.watch",
+    "ui.game.worldTabs", -- game update V8.3.3 story 13: a module, by the rule
+    "ui.game.worldTabs.badge", "ui.game.worldTabs.keys", "ui.game.worldTabs.reset", "ui.game.worldTabs.theme", -- by hand
     "ui.gap.compact",
     "ui.hints", -- core story 55: a module, by the rule
     "ui.hints.game", -- core story 60
