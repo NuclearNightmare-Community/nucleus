@@ -1,0 +1,794 @@
+-- Game update V8.3.3 story 13 (features ui.game.worldTabs, .badge, .reset, .keys, .theme): core.ui.game.worldTabs adopts the
+-- game's own tab bar on Create World instead of drawing one. V8.3.3's screen has its own bar (UNNWorldSettingsBar
+-- "NNWorldSettingsTabs": the tabs Expedition, Crew, Enemies and Supplies; Groups[i] is the VerticalBox shown for tab i, new
+-- widgets with new names at every open), so core.ui.game.tabs, which draws a second bar and cannot name the groups, stays for
+-- older screens and this module serves this one. Exposed as core.ui.game.worldTabs:
+--   create{ id, onSelect, onReset, keys, theme, othersTab } -> handle
+--   select(handle, id)          the game's own tab, without onSelect
+--   selected(handle) -> id
+--   setBadge(handle, id, text|nil)   a short text after the game's tab label (0 to 8 bytes)
+--   setKeys(handle, bool)       LB/RB and Q/E on or off
+--   askReset(handle) -> boolean core's reset confirm for the shown tab (X does the same)
+--   remove(handle)
+--   stats()
+--
+-- Tab ids are expedition, crew, enemies and supplies: the tab's index in the bar's Tabs and Groups. onSelect(id, how) runs
+-- through C.callDependent after the player changed tab ("click": the game's own button, seen on a 100 ms poll of which
+-- Groups[i] is drawn; "keys": LB/RB, Q/E); never for the game's own first tab at an open, nor for select. The bar is found by its
+-- name NNWorldSettingsTabs once per open (a weak handle after that; never a group by name), and an absent bar makes every call
+-- a quiet no-op plus one WARN per open.
+--
+-- Placing (feature ui.place.tab): an element placed { host = "createServer", container = "VerticalBox_202", at = "end", tab = <id> }
+-- is put into that tab's group box, after the game's rows there, in creation order (after, before and index name children of the
+-- container, so inside a group they are ignored), shown only on that tab, on every open. An element naming no tab, or one that
+-- is not a tab here (one WARN per element), joins othersTab when create names one, else stays after the groups in the container
+-- (shown on every tab) as before. Another mod's element (its own Lua state) is moved the same way by the tab it publishes
+-- (ui/game/tabs.lua GT._otherTab). The group boxes are the game's: core only adds and removes its own widgets in them; a game
+-- row is never moved, hidden or written.
+--
+-- Badge: setBadge puts "<the game's label> <text>" on the game's tab label (its first TextBlock), the label's own text recorded
+-- first and written back by setBadge(h, id, nil), remove, a closed or lost screen and the mod's unload.
+--
+-- Keys and reset (ui/tabs.lua, the native preprocessor): the bar registers there as a bar with no widgets of its own (T._virtual),
+-- so LB/RB and Q/E step the game's tab with wrap (the game's bar takes neither: V8.3.3) and X or Shift+Delete asks the
+-- confirm of core 59 for the shown tab, with the same drop rules (a core window open, a text box typing, the Settings
+-- overlay). create's onReset(handle, tabId) runs after RESET TAB; with no custom value shown on the tab, nothing opens. The count is
+-- the marker rows (row.create{ marker }) and game grid items whose dot shows and whose widget chain is drawn.
+--
+-- Theme (feature ui.game.worldTabs.theme): theme = <theme name> | nil names the screen's theme once, as game.tabs.create's
+-- does (ui/game/look.lua: GL.own); core's own state restyles the game's widgets. No tab bar of core is drawn.
+local BASE = (...):gsub("%.ui%.game%.worldtabs$", "")
+local C = require(BASE .. ".ui.common")
+local X = require(BASE .. ".ui.text")
+local T = require(BASE .. ".ui.tabs")
+local G = require(BASE .. ".ui.game")
+local GL = require(BASE .. ".ui.game.look")
+local GT = require(BASE .. ".ui.game.tabs")
+
+local WT = {}
+WT.HOST, WT.CONTAINER, WT.BAR = "createServer", "VerticalBox_202", "NNWorldSettingsTabs"
+WT.TABS = { { id = "expedition", label = "EXPEDITION" }, { id = "crew", label = "CREW" },
+    { id = "enemies", label = "ENEMIES" }, { id = "supplies", label = "SUPPLIES" } }
+local HOST, CONTAINER, BAR = WT.HOST, WT.CONTAINER, WT.BAR
+local TAB_N = #WT.TABS
+local INDEX = {}
+for i, t in ipairs(WT.TABS) do INDEX[t.id] = i end
+local TAB_LIST = "expedition, crew, enemies, supplies"
+local BADGE_MAX = 8
+local POLL_MS = 100
+local MISS_FAST, MISS_EVERY, MISS_WARN = 5, 10, 20 -- bar not found: tried every call at first, then every 10th; one WARN at the 20th
+local EXPECT_POLLS = 8 -- a tab we asked the game for: polls to wait before following the game instead
+local LABEL_WALK = 24  -- widgets looked at for a tab's label
+
+local CREATE_KEYS = { id = true, onSelect = true, onReset = true, keys = true, theme = true, othersTab = true }
+local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
+
+local recs = {}   -- id -> rec
+WT.handleOf = setmetatable({}, { __mode = "k" })
+local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0 }
+local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
+local loopHandle = nil
+
+local function pre(fn) return C.UI .. ".game.worldTabs." .. fn end
+local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local function nameOf(w)
+    local ok, n = pcall(function() return w:GetFName():ToString() end)
+    return ok and type(n) == "string" and n or nil
+end
+local function classNameOf(w)
+    local ok, n = pcall(function() return w:GetClass():GetFName():ToString() end)
+    return ok and type(n) == "string" and n or nil
+end
+local function childrenOf(w)
+    local out = {}
+    if not w then return out end
+    local okN, n = pcall(function() return w:GetChildrenCount() end)
+    for i = 0, (okN and tonumber(n) or 0) - 1 do
+        local okC, c = pcall(function() return w:GetChildAt(i) end)
+        if okC and C.valid(c) then out[#out + 1] = c end
+    end
+    return out
+end
+local function addrOf(w)
+    local ok, a = pcall(function() return w:GetAddress() end)
+    return ok and a or nil
+end
+
+-- ---------------------------------------------------------------- pure
+
+-- Whether a bar search that missed `miss` times is tried again on this call (every call at first, then every 10th).
+function WT._due(miss)
+    return miss <= MISS_FAST or (miss - MISS_FAST) % MISS_EVERY == 0
+end
+
+-- The first group (1 to 4) that is drawn (not Collapsed, not Hidden), or nil. groups: index -> widget.
+function WT._shownIndex(groups)
+    for i = 1, TAB_N do
+        local g = groups[i]
+        if g ~= nil then
+            local ok, v = pcall(function() return g:GetVisibility() end)
+            if ok and C.drawn(tonumber(v) or 1) then return i end
+        end
+    end
+    return nil
+end
+
+-- The text a tab label shows with a badge.
+function WT._badgeText(orig, badge) return tostring(orig) .. " " .. tostring(badge) end
+
+-- Where an element placed with place.tab (nil: none) goes: the group index (1 to 4), 0 for the container itself, and a flag
+-- when the tab named is not one of ours (the element then follows othersTab). Pure.
+function WT._targetOf(tab, othersTab)
+    if tab ~= nil then
+        local i = INDEX[tab]
+        if i then return i, false end
+        if othersTab then return INDEX[othersTab], true end
+        return 0, true
+    end
+    if othersTab then return INDEX[othersTab], false end
+    return 0, false
+end
+
+-- create's validation (pure; raises "<p>: ..."). Returns a table { id, onSelect, onReset, keys, theme, othersTab }.
+function WT._validCreate(opts, extra, p)
+    if type(opts) ~= "table" then C.fail("%s: expected a table { %s }, got %s", p, KEY_LIST, C.describe(opts)) end
+    if extra > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + extra) end
+    for k in pairs(opts) do
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: %s)", p, C.describe(k), KEY_LIST) end
+    end
+    local id = X._validId(opts.id, "game.worldTabs.create")
+    if opts.onSelect ~= nil and type(opts.onSelect) ~= "function" then C.fail("%s: onSelect must be a function or nil, got %s", p, C.describe(opts.onSelect)) end
+    if opts.onReset ~= nil and type(opts.onReset) ~= "function" then C.fail("%s: onReset must be a function or nil, got %s", p, C.describe(opts.onReset)) end
+    if opts.keys ~= nil and type(opts.keys) ~= "boolean" then C.fail("%s: keys must be a boolean or nil, got %s", p, C.describe(opts.keys)) end
+    local theme = GT._validTheme(opts.theme, p)
+    local others = opts.othersTab
+    if others ~= nil and (type(others) ~= "string" or not INDEX[others]) then
+        C.fail("%s: othersTab must be one of %s or nil, got %s", p, TAB_LIST, C.describe(others))
+    end
+    return { id = id, onSelect = opts.onSelect, onReset = opts.onReset, keys = opts.keys ~= false, theme = theme, othersTab = others }
+end
+
+-- setBadge's text: nil or "" (none) or a string of up to 8 bytes of valid UTF-8 (pure; raises).
+function WT._validBadge(v, p)
+    if v == nil then return nil end
+    if type(v) ~= "string" then C.fail("%s: text must be a string or nil, got %s", p, C.describe(v)) end
+    if #v > BADGE_MAX then C.fail("%s: text is %d bytes, 0 to %d allowed", p, #v, BADGE_MAX) end
+    if not utf8.len(v) then C.fail("%s: text is not valid UTF-8", p) end
+    if v == "" then return nil end
+    return v
+end
+
+-- ---------------------------------------------------------------- the game's bar (game thread)
+
+-- The open's state is dropped when the screen is a new one (its widgets went with the old one).
+local function newOpen(rec, sp)
+    rec.openPath, rec.miss, rec.lastCount, rec.dirty = sp, 0, nil, true
+    rec.expect = nil
+    if rec.items then
+        for k, it in pairs(rec.items) do if k ~= "path" and it.ref then pcall(C.free, it.ref) end end
+        rec.items = nil
+    end
+    for _, a in pairs(rec.applied) do if a.ref then pcall(C.free, a.ref) end end
+    rec.applied = {}
+end
+
+-- The game's tab bar on the open screen s (valid only in this call), or nil. Found by its name once per open, then by its weak
+-- handle; a miss is tried again later (throttled) and warned once per open.
+local function barOf(rec, s)
+    local sp = C.pathOf(s)
+    if rec.openPath ~= sp then newOpen(rec, sp) end
+    rec.miss = rec.miss or 0
+    local walk = rec.miss == 0 or WT._due(rec.miss)
+    if walk then
+        local ok, w = pcall(X._namedOf, HOST, s, BAR, true)
+        if ok and w and C.valid(w) then rec.miss = 0 return w end
+        S.misses = S.misses + 1
+    end
+    rec.miss = rec.miss + 1
+    if rec.miss >= MISS_WARN then
+        C.warnOnce("worldtabs bar " .. rec.id .. "|" .. sp, "game world tab bar '%s': the %s screen has no %s; its calls do nothing on this open", rec.id, HOST, BAR)
+    end
+    return nil
+end
+WT._barOf = barOf
+
+-- The bar's four group boxes: index -> widget (a missing one is nil).
+local function groupsOf(bar)
+    local out = {}
+    local ok, gs = pcall(function() return bar.Groups end)
+    if not (ok and gs ~= nil) then return out end
+    for i = 1, TAB_N do
+        local okG, g = pcall(function() return gs[i] end)
+        if okG and C.valid(g) then out[i] = g end
+    end
+    return out
+end
+WT._groupsOf = groupsOf
+
+local function tabWidget(bar, i)
+    local ok, t = pcall(function() return bar.Tabs[i] end)
+    if ok and C.valid(t) then return t end
+    return nil
+end
+
+-- Asks the game for tab id (its own Select()). Returns true when the call went through.
+local function selectGame(rec, id)
+    local s = G._poll(HOST)
+    if not s then return false end
+    local bar = barOf(rec, s)
+    if not bar then return false end
+    local tab = tabWidget(bar, INDEX[id])
+    if not tab then
+        C.warnOnce("worldtabs notab " .. rec.id, "game world tab bar '%s': the bar has no tab widget %d; the game's tab was not changed", rec.id, INDEX[id])
+        return false
+    end
+    local ok, err = pcall(function() C.count(); tab:Select() end)
+    if not ok then
+        C.warnOnce("worldtabs select " .. rec.id, "game world tab bar '%s': the game's Select() failed: %s", rec.id, firstLine(err))
+        return false
+    end
+    return true
+end
+
+local function fireSelect(rec, id, how)
+    if type(rec.onSelect) ~= "function" then return end
+    local ok, err = C.callDependent(rec.onSelect, id, how)
+    if not ok and not rec.warnedSelect then
+        rec.warnedSelect = true
+        C.log.warn("game world tab bar '%s' onSelect: %s", rec.id, firstLine(err))
+    end
+end
+
+-- ---------------------------------------------------------------- badges on the game's tab labels
+
+-- The first TextBlock inside a tab button (a bounded walk), or nil.
+local function labelOf(tabW)
+    local queue, head = { tabW }, 1
+    while queue[head] and head <= LABEL_WALK do
+        local w = queue[head]
+        head = head + 1
+        if classNameOf(w) == "TextBlock" then return w end
+        for _, c in ipairs(childrenOf(w)) do queue[#queue + 1] = c end
+    end
+    return nil
+end
+
+local function textOf(label)
+    local ok, t = pcall(function() return label:GetText():ToString() end)
+    return ok and type(t) == "string" and t or nil
+end
+
+-- Puts a label's original text back (when the label is still alive) and forgets the record.
+local function restoreBadge(rec, id)
+    local a = rec.applied[id]
+    if not a then return end
+    rec.applied[id] = nil
+    local okD, w = pcall(C.deref, a.ref)
+    if okD and w and C.alive(w) then
+        local ok, err = pcall(function() C.count(); w:SetText(FText(a.orig)) end)
+        if ok then S.restores = S.restores + 1
+        else C.warnOnce("worldtabs restore " .. rec.id, "game world tab bar '%s': putting a tab's label back failed: %s", rec.id, firstLine(err)) end
+    end
+    if a.ref then pcall(C.free, a.ref) end
+end
+local function restoreBadges(rec)
+    for _, t in ipairs(WT.TABS) do restoreBadge(rec, t.id) end
+end
+WT._restoreBadges = restoreBadges
+
+-- Draws rec's badges on the open screen's tab labels (bar: the game's bar now); verify: also read each label back (a game that
+-- wrote its label again is followed, not overwritten with a stale original).
+local function applyBadges(rec, bar, verify)
+    for i, t in ipairs(WT.TABS) do
+        local want = rec.badges[t.id]
+        local a = rec.applied[t.id]
+        if a and a.path ~= rec.openPath then
+            if a.ref then pcall(C.free, a.ref) end
+            rec.applied[t.id], a = nil, nil
+        end
+        if want == nil then
+            if a then restoreBadge(rec, t.id) end
+        else
+            local ok, err = pcall(function()
+                local label = nil
+                if not a or a.badge ~= want then
+                    local tab = tabWidget(bar, i)
+                    label = tab and labelOf(tab)
+                    if not label then
+                        C.warnOnce("worldtabs label " .. rec.id .. "|" .. t.id .. "|" .. tostring(rec.openPath), "game world tab bar '%s': tab '%s' has no label to put a badge on", rec.id, t.id)
+                        return
+                    end
+                    local orig = a and a.orig or textOf(label)
+                    if not orig then return end
+                    local shown = WT._badgeText(orig, want)
+                    C.count(); label:SetText(FText(shown))
+                    if a and a.ref then pcall(C.free, a.ref) end
+                    rec.applied[t.id] = { ref = C.ref(label), orig = orig, shown = shown, badge = want, path = rec.openPath }
+                    S.badges = S.badges + 1
+                elseif verify then
+                    local w = C.deref(a.ref)
+                    if w and C.alive(w) then
+                        local cur = textOf(w)
+                        if cur and cur ~= a.shown then -- the game wrote its label again: follow it
+                            a.orig = cur
+                            a.shown = WT._badgeText(cur, want)
+                            C.count(); w:SetText(FText(a.shown))
+                        end
+                    end
+                end
+            end)
+            if not ok then C.warnOnce("worldtabs badge " .. rec.id, "game world tab bar '%s': drawing a badge failed: %s", rec.id, firstLine(err)) end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- the selection poll
+
+local function poll(rec)
+    if rec.removed then return end
+    local s = G._poll(HOST)
+    if not s then return end
+    local bar = barOf(rec, s)
+    if not bar then return end
+    S.polls = S.polls + 1
+    local idx = WT._shownIndex(groupsOf(bar))
+    if not idx then return end
+    local id = WT.TABS[idx].id
+    local vb = rec.vbar
+    if rec.synced ~= rec.openPath then
+        -- a new open: the game starts on its first tab; the selection follows it without onSelect
+        rec.synced = rec.openPath
+        rec.expect = nil
+        vb.selected = id
+        S.syncs = S.syncs + 1
+        pcall(applyBadges, rec, bar, false)
+        return
+    end
+    if rec.expect then
+        if rec.expect.id == id then
+            rec.expect = nil
+        else
+            rec.expect.polls = rec.expect.polls + 1
+            if rec.expect.polls <= EXPECT_POLLS then return end
+            C.warnOnce("worldtabs expect " .. rec.id, "game world tab bar '%s': the game did not switch to '%s' when asked; following the game's tab", rec.id, rec.expect.id)
+            rec.expect = nil
+            vb.selected = id
+            return
+        end
+    end
+    if id ~= vb.selected then
+        vb.selected = id
+        S.clicks = S.clicks + 1
+        fireSelect(rec, id, "click")
+    end
+end
+WT._poll = poll
+
+-- ---------------------------------------------------------------- the group boxes (the insert pass of the container)
+
+local function moveInto(target, w)
+    local okP, par = pcall(function() return w:GetParent() end)
+    if okP and C.valid(par) and addrOf(par) == addrOf(target) then return false end
+    if okP and C.valid(par) then pcall(function() C.count(); w:RemoveFromParent() end) end
+    C.count(); target:AddChild(w)
+    return true
+end
+
+-- One core widget of another mod moved into target: an older widget of the same tag already there is a duplicate its owner's insert
+-- pass made (it scans the container only) and goes.
+local function dedupe(target, w, tag)
+    local a = addrOf(w)
+    for _, c in ipairs(childrenOf(target)) do
+        if addrOf(c) ~= a and X._coreTagOf(c) == tag then pcall(function() C.count(); c:RemoveFromParent() end) end
+    end
+end
+
+local function warnBadTab(rec, who, tab)
+    C.warnOnce("worldtabs badtab " .. who, "game world tab bar '%s': %s names tab '%s', which is not one of %s; it %s", rec.id, who, tostring(tab), TAB_LIST,
+        rec.othersTab and ("shows on tab '" .. rec.othersTab .. "'") or "shows on every tab")
+end
+
+-- Puts every element of the container where its tab says (s: the open screen, box: the container; valid only in this call).
+-- Returns whether the bar was found.
+local function arrange(rec, s, box)
+    if rec.removed then return false end
+    local bar = barOf(rec, s)
+    if not bar then rec.dirty = true return false end
+    rec.dirty = false
+    local groups = groupsOf(bar)
+    S.arranges = S.arranges + 1
+    -- this mod's elements
+    for _, el in ipairs(C.order) do
+        if not el.removed and not el.panel and el.place.host == HOST and el.place.container == CONTAINER then
+            local w = X._liveWidget(el)
+            if w then
+                local gi, bad = WT._targetOf(el.place.tab, rec.othersTab)
+                if bad then warnBadTab(rec, "element '" .. el.id .. "'", el.place.tab) end
+                local target = gi == 0 and box or groups[gi]
+                if target then
+                    local ok, res = pcall(moveInto, target, w)
+                    if ok then
+                        if res then S.moved = S.moved + 1 end
+                        pcall(X._afterInsert, el, w, s)
+                    else
+                        C.warnOnce("worldtabs add " .. rec.id, "game world tab bar '%s': putting element '%s' into its tab failed: %s", rec.id, el.id, firstLine(res))
+                    end
+                end
+            end
+        end
+    end
+    -- other mods' widgets left in the container by their own insert passes
+    for _, c in ipairs(childrenOf(box)) do
+        local tag = X._coreTagOf(c)
+        if tag and not X._elOfTag(tag) then
+            local mod, oid, tab = GT._otherTab(tag)
+            local gi, bad = WT._targetOf(tab, rec.othersTab)
+            if bad then warnBadTab(rec, tostring(mod) .. "'s element '" .. tostring(oid) .. "'", tab) end
+            local target = groups[gi]
+            if gi ~= 0 and target then
+                local ok, res = pcall(function() dedupe(target, c, tag) return moveInto(target, c) end)
+                if ok then
+                    if res then S.moved = S.moved + 1 end
+                else
+                    C.warnOnce("worldtabs other " .. rec.id, "game world tab bar '%s': moving another mod's element into its tab failed: %s", rec.id, firstLine(res))
+                end
+            end
+        end
+    end
+    local okN, n = pcall(function() return box:GetChildrenCount() end)
+    rec.lastCount = okN and tonumber(n) or nil
+    return true
+end
+WT._arrange = arrange
+
+-- text.lua's insert pass for the container: the group boxes are scanned for this mod's widgets (so none is made twice), then the
+-- elements are put in their tabs instead of the anchors.
+local function manager(rec)
+    return {
+        stash = function(s)
+            local bar = barOf(rec, s)
+            if not bar then return nil end
+            local groups, list = groupsOf(bar), {}
+            for i = 1, TAB_N do if groups[i] then list[#list + 1] = groups[i] end end
+            return #list > 0 and list or nil
+        end,
+        arrange = function(s, box)
+            local ok, res = pcall(arrange, rec, s, box)
+            if not ok then C.warnOnce("worldtabs arrange " .. rec.id, "game world tab bar '%s': arranging '%s' failed: %s", rec.id, CONTAINER, firstLine(res)) end
+        end,
+    }
+end
+WT._manager = manager
+
+-- ---------------------------------------------------------------- ticks
+
+-- The screen's 500 ms tick: a container that changed (another mod's row joined, a bar found late) is arranged again, the badges
+-- are read back.
+local function boxTick(rec, s)
+    if rec.removed then return end
+    local bar = barOf(rec, s)
+    if not bar then return end
+    local box = X._gameBox(HOST, s, CONTAINER)
+    if box then
+        local okN, n = pcall(function() return box:GetChildrenCount() end)
+        if rec.dirty or (okN and tonumber(n) ~= rec.lastCount) then arrange(rec, s, box) end
+    end
+    applyBadges(rec, bar, true)
+end
+WT._boxTick = boxTick
+
+-- The focused row's band for this mod's own game-style rows (the owner's mode of look.lua), every second key tick.
+local function focusLook(rec)
+    rec.lookTick = ((rec.lookTick or 0) + 1) % 2
+    if rec.lookTick ~= 0 then return end
+    local s = G._poll(HOST)
+    if not s or rec.openPath ~= C.pathOf(s) then return end
+    GL.focusTick(HOST, s, X._gameRowBand)
+end
+
+-- ui/tabs.lua's key loop (33 ms, only while the bar's keys are on): the selection first (so a press steps from what the game
+-- shows), then the focus look.
+local function keyTick(rec)
+    if rec.removed then return end
+    local okP, errP = pcall(poll, rec)
+    if not okP then C.warnOnce("worldtabs keypoll " .. rec.id, "game world tab bar '%s': reading the game's tab failed: %s", rec.id, firstLine(errP)) end
+    local okF, errF = pcall(focusLook, rec)
+    if not okF then C.warnOnce("worldtabs look " .. rec.id, "game world tab bar '%s': its focus look failed: %s", rec.id, firstLine(errF)) end
+end
+
+local function ensureStarted()
+    if started then return end
+    started = true
+    pcall(G._ticker, HOST, function(s)
+        C.pollThemeSetting()
+        for _, rec in pairs(recs) do
+            if not rec.removed then
+                local ok, err = pcall(boxTick, rec, s)
+                if not ok then C.warnOnce("worldtabs tick " .. rec.id, "game world tab bar '%s': its tick failed: %s", rec.id, firstLine(err)) end
+            end
+        end
+    end)
+    -- a closed or lost screen: the tab labels go back (the screen may still exist, closed)
+    pcall(G._watch, HOST, function(_, info)
+        if info and info.event ~= "opened" then
+            for _, rec in pairs(recs) do
+                if not rec.removed then
+                    pcall(restoreBadges, rec)
+                    rec.openPath, rec.synced = nil, nil
+                end
+            end
+        end
+    end)
+end
+
+local function startLoop()
+    if loopHandle or type(LoopInGameThreadWithDelay) ~= "function" then return end
+    local ok, h = pcall(LoopInGameThreadWithDelay, POLL_MS, function()
+        for _, rec in pairs(recs) do
+            if not rec.removed then
+                local okP, errP = pcall(poll, rec)
+                if not okP then C.warnOnce("worldtabs poll " .. rec.id, "game world tab bar '%s': reading the game's tab failed: %s", rec.id, firstLine(errP)) end
+            end
+        end
+    end)
+    if ok then loopHandle = h else C.warnOnce("worldtabs loop", "game world tab bars: the poll loop could not start: %s", firstLine(h)) end
+end
+local function stopLoop()
+    for _, rec in pairs(recs) do if not rec.removed then return end end
+    local h = loopHandle
+    loopHandle = nil
+    if h and type(CancelDelayedAction) == "function" then pcall(CancelDelayedAction, h) end
+end
+
+-- The Theme setting changed while the screen is open: its themes are read again (core's state restyles the game's widgets).
+C.onThemeSetting(function()
+    for _, rec in pairs(recs) do
+        if not rec.removed and G._openNow(HOST) then pcall(C.refreshHostTheme, HOST) break end
+    end
+end)
+
+-- ---------------------------------------------------------------- public
+
+local function newHandle(id)
+    return setmetatable({}, {
+        __index = { id = id },
+        __newindex = function() error(C.UI .. ".game.worldTabs: handles are read-only", 2) end,
+        __metatable = "game world tab bar handle",
+        __tostring = function() return "game world tab bar '" .. id .. "'" end,
+    })
+end
+
+local function recOf(h, fn)
+    if type(h) ~= "table" then C.fail("%s: expected a game world tab bar handle, got %s", pre(fn), C.describe(h)) end
+    local rec = WT.handleOf[h]
+    if not rec then C.fail("%s: not a game world tab bar handle (use the handle that game.worldTabs.create returned)", pre(fn)) end
+    if rec.removed then C.fail("%s: game world tab bar '%s' was removed", pre(fn), rec.id) end
+    return rec
+end
+
+local function argc(fn, want, n, what)
+    if n ~= want then C.fail("%s: expected %d argument%s (%s), got %d", pre(fn), want, want == 1 and "" or "s", what, n) end
+end
+
+local function tabIdArg(id, fn, rec)
+    if type(id) ~= "string" then C.fail("%s: id must be a tab id (%s), got %s", pre(fn), TAB_LIST, C.describe(id)) end
+    if not INDEX[id] then C.fail("%s: '%s' is not a tab of game world tab bar '%s' (valid: %s)", pre(fn), (id:sub(1, 32):gsub("[^%w%p ]", "?")), rec.id, TAB_LIST) end
+    return id
+end
+
+local function freeItems(rec)
+    if not rec.items then return end
+    for k, it in pairs(rec.items) do if k ~= "path" and it.ref then pcall(C.free, it.ref) end end
+    rec.items = nil
+end
+
+-- The bar record ui/tabs.lua's key loop and reset confirm work on (see T._virtual).
+local function virtualBar(rec)
+    local tabs = {}
+    for i, t in ipairs(WT.TABS) do tabs[i] = { id = t.id, label = t.label, badge = "", disabled = false } end
+    return {
+        id = rec.id, kind = "tabs", virtual = true, place = { host = HOST }, tabs = tabs, selected = tabs[1].id, keys = rec.keys,
+        visible = true, removed = false, handle = rec.handle,
+        gameTabs = { onTick = function() keyTick(rec) end },
+        drawnFn = function()
+            local s = G._poll(HOST)
+            if not s then return false end
+            local bar = barOf(rec, s)
+            return bar ~= nil and T._drawnWidget(bar) == true
+        end,
+        itemFn = function(tabId)
+            local s = G._poll(HOST)
+            if not s then return nil end
+            local sp = C.pathOf(s)
+            if rec.items and rec.items.path ~= sp then freeItems(rec) end
+            rec.items = rec.items or { path = sp }
+            if rec.items[tabId] then return rec.items[tabId] end
+            local bar = barOf(rec, s)
+            local tab = bar and INDEX[tabId] and tabWidget(bar, INDEX[tabId])
+            if not tab then return nil end
+            local okR, h = pcall(C.ref, tab)
+            if not okR or not h then return nil end
+            rec.items[tabId] = { ref = h }
+            return rec.items[tabId]
+        end,
+        -- LB/RB, Q/E: the game's own tab is asked for first; the dependent hears "keys" only when that went through
+        onSelect = function(id, how)
+            local ok = selectGame(rec, id)
+            if ok then
+                rec.expect = { id = id, polls = 0 }
+                S.keySelects = S.keySelects + 1
+                fireSelect(rec, id, how)
+            else
+                rec.synced = nil -- the selection follows the game again at the next poll
+            end
+        end,
+        onReset = type(rec.onReset) == "function" and function(_, tabId)
+            if rec.removed or type(rec.onReset) ~= "function" then return end
+            return rec.onReset(rec.handle, tabId)
+        end or nil,
+    }
+end
+WT._virtualBar = virtualBar
+
+function WT.create(opts, ...)
+    C.enter("game.worldTabs.create")
+    local p = pre("create")
+    local v = WT._validCreate(opts, select("#", ...), p)
+    local id = v.id
+    local existing = recs[id]
+    if existing and existing.removed then existing = nil end
+    for _, r in pairs(recs) do
+        if not r.removed and r.id ~= id then C.fail("%s: this mod already has game world tab bar '%s' (one per Lua state)", p, r.id) end
+    end
+    if not existing and X._boxManagers[HOST .. "|" .. CONTAINER] then
+        C.fail("%s: %s's '%s' is already managed by a game tab bar of this mod (core.ui.game.tabs); remove it first", p, HOST, CONTAINER)
+    end
+    do
+        local ownBars = existing and 1 or 0
+        for _, r in pairs(GT._recs) do if r.host == HOST and not r.removed then ownBars = ownBars + 1 end end
+        local okP, pv = pcall(function() return ModRef:GetSharedVariable(C.hostThemeKey(HOST)) end)
+        local pubTheme, pubTag = C.parseHostTheme(okP and pv or nil)
+        local why = GT._themeConflict(HOST, v.theme, ownBars, pubTheme, pubTag, C.modTag)
+        if why then C.fail("%s: %s", p, why) end
+    end
+    local el = C.els[id]
+    if el and not el.removed then C.fail("%s: id '%s' is already %s of this mod", p, id, C.ARTICLE[el.kind] or el.kind) end
+    local rec = existing or { id = id, badges = {}, applied = {}, miss = 0 }
+    rec.onSelect, rec.onReset, rec.keys, rec.othersTab, rec.theme = v.onSelect, v.onReset, v.keys, v.othersTab, v.theme
+    if not rec.handle then
+        rec.handle = newHandle(id)
+        WT.handleOf[rec.handle] = rec
+    end
+    local old = rec.vbar
+    rec.vbar = virtualBar(rec)
+    if old then rec.vbar.selected = old.selected end
+    recs[id] = rec
+    T._virtual[id] = rec.vbar
+    X._setBoxManager(HOST, CONTAINER, manager(rec))
+    -- this mod owns the screen's theme from now on (published for the other mods' states and core's)
+    GL.own(HOST, rec.theme or false)
+    if G._openNow(HOST) then pcall(C.refreshHostTheme, HOST) end
+    pcall(X._ensureGame, HOST) -- the screen's open event and tick (the insert pass of the container) run without an element of this mod
+    ensureStarted()
+    startLoop()
+    X._queueInsert(HOST, CONTAINER) -- elements already placed move into their tabs now (an open screen)
+    return rec.handle
+end
+
+function WT.select(h, ...)
+    C.enter("game.worldTabs.select")
+    local rec = recOf(h, "select")
+    argc("select", 2, 1 + select("#", ...), "handle, id")
+    local id = tabIdArg((...), "select", rec)
+    if rec.vbar.selected == id then return end
+    if selectGame(rec, id) then
+        rec.vbar.selected = id
+        rec.expect = { id = id, polls = 0 }
+    end
+end
+
+function WT.selected(h, ...)
+    C.enter("game.worldTabs.selected")
+    local rec = recOf(h, "selected")
+    argc("selected", 1, 1 + select("#", ...), "handle")
+    return rec.vbar.selected
+end
+
+function WT.setBadge(h, ...)
+    C.enter("game.worldTabs.setBadge")
+    local rec = recOf(h, "setBadge")
+    local n = 1 + select("#", ...)
+    if n ~= 3 and n ~= 2 then C.fail("%s: expected 2 or 3 arguments (handle, id, text or nil), got %d", pre("setBadge"), n) end
+    local id, text = ...
+    tabIdArg(id, "setBadge", rec)
+    local b = WT._validBadge(text, pre("setBadge"))
+    if rec.badges[id] == b then return end
+    rec.badges[id] = b
+    rec.vbar.tabs[INDEX[id]].badge = b or ""
+    local s = G._poll(HOST)
+    local bar = s and barOf(rec, s) or nil
+    if bar then pcall(applyBadges, rec, bar, false) end
+end
+
+function WT.setKeys(h, ...)
+    C.enter("game.worldTabs.setKeys")
+    local rec = recOf(h, "setKeys")
+    argc("setKeys", 2, 1 + select("#", ...), "handle, on")
+    local on = (...)
+    if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
+    rec.keys, rec.vbar.keys = on, on
+end
+
+function WT.askReset(h, ...)
+    C.enter("game.worldTabs.askReset")
+    local rec = recOf(h, "askReset")
+    argc("askReset", 1, 1 + select("#", ...), "handle")
+    if type(rec.onReset) ~= "function" then C.fail("%s: game world tab bar '%s' has no onReset (create it with onReset)", pre("askReset"), rec.id) end
+    pcall(poll, rec) -- the confirm is for the tab shown now
+    return T._askReset(rec.vbar) == true
+end
+
+-- Every widget of this mod (and other mods') in the group boxes goes back into the container, so the container's insert pass
+-- finds it there and none is made twice.
+local function restoreGroups(rec, s)
+    local bar = barOf(rec, s)
+    local box = bar and X._gameBox(HOST, s, CONTAINER)
+    if not (bar and box) then return end
+    for _, g in pairs(groupsOf(bar)) do
+        for _, c in ipairs(childrenOf(g)) do
+            if X._coreTagOf(c) then pcall(function() moveInto(box, c) end) end
+        end
+    end
+end
+
+function WT.remove(h, ...)
+    C.enter("game.worldTabs.remove")
+    argc("remove", 1, 1 + select("#", ...), "handle")
+    if type(h) == "table" and WT.handleOf[h] and WT.handleOf[h].removed then return end -- idempotent
+    local rec = recOf(h, "remove")
+    local s = G._poll(HOST)
+    if s then
+        local ok, err = pcall(restoreGroups, rec, s)
+        if not ok then C.warnOnce("worldtabs restore groups " .. rec.id, "game world tab bar '%s': putting the elements back failed: %s", rec.id, firstLine(err)) end
+    end
+    pcall(restoreBadges, rec)
+    rec.removed = true
+    rec.vbar.removed = true
+    recs[rec.id] = nil
+    T._virtual[rec.id] = nil
+    freeItems(rec)
+    for _, a in pairs(rec.applied) do if a.ref then pcall(C.free, a.ref) end end
+    rec.applied = {}
+    local okD, errD = pcall(GL.disown, HOST)
+    if not okD then C.warnOnce("worldtabs disown " .. rec.id, "game world tab bar '%s': giving up the screen's theme failed: %s", rec.id, firstLine(errD)) end
+    X._setBoxManager(HOST, CONTAINER, nil)
+    stopLoop()
+    X._queueInsert(HOST, CONTAINER) -- the elements back in their own places
+end
+
+-- client.lua's OnUnload chain: the tab labels go back, the theme is given up.
+function WT._unload()
+    for _, rec in pairs(recs) do
+        if not rec.removed then
+            pcall(restoreBadges, rec)
+            rec.removed, rec.vbar.removed = true, true
+            T._virtual[rec.id] = nil
+        end
+    end
+    stopLoop()
+end
+
+function WT.stats()
+    local out = {}
+    for k, v in pairs(S) do out[k] = v end
+    return out
+end
+WT._S, WT._recs = S, recs
+function WT._reset()
+    for k in pairs(recs) do recs[k] = nil end
+    for k in pairs(T._virtual) do T._virtual[k] = nil end
+    X._setBoxManager(HOST, CONTAINER, nil)
+    for k in pairs(C.ownTheme) do C.ownTheme[k] = nil end
+    started, loopHandle = false, nil
+end
+return WT

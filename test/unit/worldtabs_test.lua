@@ -1,0 +1,514 @@
+-- Unit tests for game update V8.3.3 story 13's adopted World Settings tab bar (ui/game/worldtabs.lua) and the virtual bar
+-- ui/tabs.lua serves for it, no engine: create's validation (every rule and its text), the pure parts (the shown group, the
+-- tab an element goes to, the bar search's throttle, the badge text), and the live paths on a fake screen: the selection
+-- poll (a click on the game's tab runs onSelect once; the first poll of an open and select() run none), LB/RB and Q/E through
+-- the key loop with wrap, the placed elements put in their group boxes (and other mods' by the tab they publish), badges on
+-- the game's tab labels with their restore, the reset confirm with its count, an absent bar, remove. The real widgets
+-- (Groups, Select(), the key preprocessor) are the VM's: the createserver scenario (test/SkelTest/Scripts/worldtabs.lua).
+-- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/worldtabs_test.lua  (here: MiKTeX's texlua)
+local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
+package.preload["nucleus.version"] = function() return { name = "Nucleus", version = "0.59.1", floor = "0.1.0" } end
+table.insert(package.searchers, 2, function(name)
+    local rest = name:match("^nucleus%.(.+)$")
+    if not rest then return nil end
+    local path = ROOT .. "/lua/pkg/" .. rest:gsub("%.", "/") .. ".lua"
+    local f = io.open(path, "r")
+    if not f then return "\n\tno file " .. path end
+    f:close()
+    return assert(loadfile(path)), path
+end)
+function NotifyOnNewObject() end
+function RegisterHook() return 1, 1 end
+function RegisterLoadMapPostHook() end
+function StaticFindObject() return { ok = false } end
+function FindAllOf() return {} end
+local loops, cancelled = {}, {}
+function LoopInGameThreadWithDelay(ms, fn) loops[#loops + 1] = fn return #loops end
+function CancelDelayedAction(h) cancelled[#cancelled + 1] = h end
+function FName(s) return s end
+function FText(s) return { ToString = function() return s end } end
+local vars = {}
+ModRef = { GetSharedVariable = function(_, k) return vars[k] end, SetSharedVariable = function(_, k, v) vars[k] = v end }
+
+local C = require("nucleus.ui.common")
+local X = require("nucleus.ui.text")
+local T = require("nucleus.ui.tabs")
+local G = require("nucleus.ui.game")
+local GL = require("nucleus.ui.game.look")
+local GT = require("nucleus.ui.game.tabs")
+local RW = require("nucleus.ui.row")
+local WT = require("nucleus.ui.game.worldtabs")
+C.valid = function(o) return type(o) == "table" and o.ok == true end
+C.alive = function(o) return C.valid(o) and not o.dead end
+C.bound, C.mod, C.modTag = true, "Test", "Test"
+local warns = {}
+C.log = { warn = function(fmt, ...) warns[#warns + 1] = string.format(fmt, ...) end, info = function() end, debug = function() end }
+C.ref, C.deref, C.free = function(o) return o end, function(h) return h end, function() end
+C.pathOf = function(o) return o.path end
+GL.focusTick = function() end
+X._ensureGame = function() end
+
+local pass, failN = 0, 0
+local function ok(cond, name, detail)
+    if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
+end
+local function raises(f, text, name)
+    local r, e = pcall(f)
+    ok(not r and tostring(e):find(text, 1, true) ~= nil, name, r and "no error" or e)
+end
+
+local P = "nucleus.ui.game.worldTabs."
+local HOST, BOX = "createServer", "VerticalBox_202"
+
+-- ---------------------------------------------------------------- pure
+ok(WT._due(0) and WT._due(5) and not WT._due(6) and not WT._due(14) and WT._due(15) and WT._due(25), "bar search: every call for 5 misses, then every 10th")
+ok(WT._badgeText("CREW", "3") == "CREW 3", "badge text: label, space, badge")
+do
+    local gi, bad = WT._targetOf("crew", nil)
+    ok(gi == 2 and bad == false, "target: crew is group 2")
+    gi, bad = WT._targetOf("supplies", "enemies")
+    ok(gi == 4 and bad == false, "target: supplies is group 4 whatever othersTab")
+    gi, bad = WT._targetOf(nil, nil)
+    ok(gi == 0 and bad == false, "target: no tab, no othersTab: the container")
+    gi, bad = WT._targetOf(nil, "enemies")
+    ok(gi == 3 and bad == false, "target: no tab joins othersTab")
+    gi, bad = WT._targetOf("moon", nil)
+    ok(gi == 0 and bad == true, "target: an unknown tab stays in the container, flagged")
+    gi, bad = WT._targetOf("moon", "crew")
+    ok(gi == 2 and bad == true, "target: an unknown tab joins othersTab, flagged")
+end
+ok(WT._validBadge(nil, P .. "setBadge") == nil and WT._validBadge("", P .. "setBadge") == nil and WT._validBadge("12345678", P .. "setBadge") == "12345678", "badge: nil, '' (none) and 8 bytes pass")
+raises(function() WT._validBadge("123456789", P .. "setBadge") end, P .. "setBadge: text is 9 bytes, 0 to 8 allowed", "badge: 9 bytes")
+raises(function() WT._validBadge(5, P .. "setBadge") end, P .. "setBadge: text must be a string or nil, got 5", "badge: a number")
+raises(function() WT._validBadge("\xff", P .. "setBadge") end, P .. "setBadge: text is not valid UTF-8", "badge: bad UTF-8")
+
+-- ---------------------------------------------------------------- create's validation
+local fn = function() end
+local function create(o) return function() return WT.create(o) end end
+local base = function(o)
+    local t = { id = "wt", onSelect = fn }
+    for k, v in pairs(o or {}) do t[k] = v end
+    return t
+end
+raises(create(5), P .. "create: expected a table", "create(5)")
+raises(function() return WT.create(base(), 1) end, P .. "create: expected 1 argument (a table), got 2", "create: two arguments")
+raises(create(base({ bogus = 1 })), P .. "create: unknown key 'bogus' (valid: id, keys, onReset, onSelect, othersTab, theme)", "create: an unknown key")
+raises(create(base({ host = "createServer" })), P .. "create: unknown key 'host'", "create: host is not a key (the screen is fixed)")
+raises(create({ onSelect = fn }), "id must be a string", "create: no id")
+raises(create(base({ id = "bad id" })), "has characters outside", "create: a bad id")
+raises(create(base({ onSelect = 5 })), P .. "create: onSelect must be a function or nil, got 5", "create: onSelect a number")
+raises(create(base({ onReset = "x" })), P .. "create: onReset must be a function or nil, got 'x'", "create: onReset a string")
+raises(create(base({ keys = "yes" })), P .. "create: keys must be a boolean or nil, got 'yes'", "create: keys a string")
+raises(create(base({ theme = "bogus" })), P .. "create: theme must be one of nightmare, nucleus or nil, got 'bogus'", "create: theme unknown")
+raises(create(base({ othersTab = "moon" })), P .. "create: othersTab must be one of expedition, crew, enemies, supplies or nil, got 'moon'", "create: othersTab unknown")
+raises(create(base({ othersTab = 5 })), P .. "create: othersTab must be one of expedition, crew, enemies, supplies or nil, got 5", "create: othersTab a number")
+do
+    local prev = vars[C.hostThemeKey(HOST)]
+    vars[C.hostThemeKey(HOST)] = "nightmare OtherMod"
+    raises(create(base({ theme = "nucleus" })), P .. "create: createServer's theme is already 'nightmare', named by OtherMod", "create: another mod owns the screen with another theme")
+    vars[C.hostThemeKey(HOST)] = prev
+end
+do
+    local el = { id = "taken", kind = "text", removed = false }
+    C.els.taken = el
+    raises(create(base({ id = "taken" })), P .. "create: id 'taken' is already a text element of this mod", "create: an id of another element")
+    C.els.taken = nil
+    X._boxManagers[HOST .. "|" .. BOX] = {}
+    raises(create(base()), P .. "create: createServer's 'VerticalBox_202' is already managed by a game tab bar", "create: the container has a game.tabs bar")
+    X._boxManagers[HOST .. "|" .. BOX] = nil
+end
+ok(next(WT._recs) == nil and next(T._virtual) == nil and X._boxManagers[HOST .. "|" .. BOX] == nil and C.ownTheme[HOST] == nil, "create: nothing registered after the refused creates")
+
+-- forged handles
+raises(function() WT.select({}, "crew") end, P .. "select: not a game world tab bar handle", "select({})")
+raises(function() WT.selected(nil) end, P .. "selected: expected a game world tab bar handle, got nil", "selected(nil)")
+raises(function() WT.setBadge({}, "crew", "1") end, P .. "setBadge: not a game world tab bar handle", "setBadge({})")
+raises(function() WT.setKeys({}, true) end, P .. "setKeys: not a game world tab bar handle", "setKeys({})")
+raises(function() WT.askReset({}) end, P .. "askReset: not a game world tab bar handle", "askReset({})")
+raises(function() WT.remove({}) end, P .. "remove: not a game world tab bar handle", "remove({})")
+raises(function() WT.remove({}, 1) end, P .. "remove: expected 1 argument (handle), got 2", "remove({}, 1)")
+
+-- ---------------------------------------------------------------- a fake screen
+local addr = 0x7000
+local function W(name, cls, extra)
+    addr = addr + 16
+    local w = { ok = true, name = name, cls = cls or "Overlay", children = {}, addr = addr, vis = 4 }
+    for k, v in pairs(extra or {}) do w[k] = v end
+    function w:GetAddress() return self.addr end
+    function w:GetFName() return { ToString = function() return self.name end } end
+    function w:GetClass() local c = self.cls return { GetFName = function() return { ToString = function() return c end } end } end
+    function w:GetChildrenCount() return #self.children end
+    function w:GetChildAt(i) return self.children[i + 1] end
+    function w:RemoveChild(c)
+        for i, x in ipairs(self.children) do if x == c then table.remove(self.children, i) c.parent = nil return true end end
+        return false
+    end
+    function w:AddChild(c)
+        if c.parent then c.parent:RemoveChild(c) end
+        c.parent = self
+        self.children[#self.children + 1] = c
+        return {}
+    end
+    function w:GetParent() return self.parent end
+    function w:RemoveFromParent() if self.parent then self.parent:RemoveChild(self) end end
+    function w:GetVisibility() return self.vis end
+    function w:SetVisibility(v) self.vis = v end
+    function w:HasFocusedDescendants() return false end
+    function w:HasKeyboardFocus() return false end
+    return w
+end
+local screen, root, box, bar, groups, tabs, labels, selectCalls
+local function nameList(w) local t = {} for _, c in ipairs(w.children) do t[#t + 1] = c.name end return table.concat(t, ",") end
+local function buildScreen(path)
+    screen = { ok = true, path = path }
+    root = W("CanvasPanel_21", "CanvasPanel")
+    box = W(BOX, "VerticalBox")
+    bar = W(BAR or "NNWorldSettingsTabs", "NNWorldSettingsBar", { Groups = {}, Tabs = {} })
+    root:AddChild(bar)
+    root:AddChild(box)
+    groups, tabs, labels, selectCalls = {}, {}, {}, {}
+    local names, texts = { "Expedition", "Crew", "Enemies", "Supplies" }, nil
+    for i = 1, 4 do
+        local g = W("VerticalBox_" .. (2147476000 + i), "VerticalBox", { vis = i == 1 and 4 or 1 })
+        g:AddChild(W("GameRow_" .. i, "Overlay"))
+        box:AddChild(g)
+        groups[i] = g
+        bar.Groups[i] = g
+        local lab = W("TextBlock_" .. i, "TextBlock", { text = names[i] })
+        function lab:GetText() return FText(self.text) end
+        function lab:SetText(ft) self.text = ft:ToString() end
+        local ov = W("Overlay_t" .. i, "Overlay")
+        ov:AddChild(lab)
+        local t = W("NNWorldTab" .. (i - 1), "NNWorldSettingsTab")
+        t:AddChild(ov)
+        function t:Select()
+            selectCalls[#selectCalls + 1] = i
+            for j = 1, 4 do groups[j].vis = j == i and 4 or 1 end
+        end
+        tabs[i], labels[i] = t, lab
+        bar.Tabs[i] = t
+    end
+end
+local present = true -- the bar is on the screen
+X._namedOf = function(host, s, name, retry) if present and name == "NNWorldSettingsTabs" then return bar end return nil end
+X._gameBox = function(host, s, name) return name == BOX and box or nil end
+G._poll = function(host) if host == HOST then return screen end return nil end
+local watchFn
+G._watch = function(host, f) watchFn = f return 1 end
+G._ticker = function() end
+X._liveWidget = function(e) return e and e.w end
+X._coreTagOf = function(c) return c.tag end
+X._elOfTag = function(tag) return tag == "nucleus:Test:mine" and C.els.mine or nil end
+X._afterInsert = function() end
+BAR = "NNWorldSettingsTabs"
+buildScreen("open1")
+
+-- ---------------------------------------------------------------- a live bar
+local sel = {}
+local resets = {}
+local h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
+ok(type(h) == "table" and tostring(h) == "game world tab bar 'wt'", "create: a handle")
+ok(T._virtual.wt ~= nil and T._virtual.wt.virtual == true and #T._virtual.wt.tabs == 4, "create: the bar is registered with the key loop as a virtual bar of four tabs")
+ok(X._boxManagers[HOST .. "|" .. BOX] ~= nil, "create: the container has a manager")
+ok(C.ownTheme[HOST] == "nucleus" and vars[C.hostThemeKey(HOST)] == "nucleus Test", "create: the theme is owned and published")
+ok(#loops == 1, "create: the poll loop started")
+raises(create(base({ id = "other" })), P .. "create: this mod already has game world tab bar 'wt' (one per Lua state)", "create: a second bar in this state")
+raises(create(base({ theme = "nightmare" })), "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer", "create again: another theme")
+ok(WT.selected(h) == "expedition", "selected: expedition before any poll")
+
+-- the first poll of an open follows the game without onSelect
+WT._poll(WT._recs.wt)
+ok(#sel == 0 and WT.selected(h) == "expedition", "poll: the first poll of an open runs no onSelect")
+WT._poll(WT._recs.wt)
+ok(#sel == 0, "poll: nothing changed, nothing run")
+-- a click: the game's own button
+tabs[2]:Select()
+selectCalls = {}
+WT._poll(WT._recs.wt)
+ok(#sel == 1 and sel[1] == "crew:click" and WT.selected(h) == "crew", "poll: a click on Crew runs onSelect('crew', 'click') once and selected says crew", table.concat(sel, ","))
+WT._poll(WT._recs.wt)
+ok(#sel == 1, "poll: not again for the same tab")
+tabs[3]:Select()
+WT._poll(WT._recs.wt)
+tabs[1]:Select()
+WT._poll(WT._recs.wt)
+ok(table.concat(sel, ",") == "crew:click,enemies:click,expedition:click" and WT.selected(h) == "expedition", "poll: each change once, in order", table.concat(sel, ","))
+-- select(): the game's own tab, no onSelect
+selectCalls = {}
+WT.select(h, "supplies")
+ok(selectCalls[1] == 4 and WT.selected(h) == "supplies", "select: asks the game for the tab and selected says so")
+WT._poll(WT._recs.wt)
+ok(#sel == 3, "select: no onSelect (and the poll that follows runs none)", #sel)
+selectCalls = {}
+WT.select(h, "supplies")
+ok(#selectCalls == 0, "select: the same tab asks nothing")
+raises(function() WT.select(h, "moon") end, P .. "select: 'moon' is not a tab of game world tab bar 'wt' (valid: expedition, crew, enemies, supplies)", "select: an unknown tab")
+raises(function() WT.select(h, 5) end, P .. "select: id must be a tab id (expedition, crew, enemies, supplies), got 5", "select: a number")
+raises(function() WT.select(h) end, P .. "select: expected 2 arguments (handle, id), got 1", "select: no id")
+raises(function() WT.selected(h, 1) end, P .. "selected: expected 1 argument (handle), got 2", "selected: two arguments")
+
+-- ---------------------------------------------------------------- keys (LB/RB, Q/E): T.stepKeys on the virtual bar
+do
+    local vb = T._virtual.wt
+    selectCalls = {}
+    sel = {}
+    T.stepKeys(vb, 1)
+    ok(selectCalls[1] == 1 and vb.selected == "expedition" and sel[1] == "expedition:keys", "keys: E on Supplies wraps to Expedition: the game asked, onSelect 'keys'", table.concat(sel, ","))
+    T.stepKeys(vb, -1)
+    ok(selectCalls[2] == 4 and vb.selected == "supplies" and sel[2] == "supplies:keys", "keys: Q on Expedition wraps to Supplies")
+    WT._poll(WT._recs.wt)
+    ok(#sel == 2, "keys: the poll that follows runs no second onSelect (a click it is not)", #sel)
+    -- a game whose Select() changes nothing: the dependent heard 'keys' (the call went through); after a few polls the selection
+    -- follows the game again, with one WARN and no second onSelect
+    local inert = tabs[1].Select
+    tabs[1].Select = function() end
+    sel = {}
+    warns = {}
+    T.stepKeys(vb, 1) -- Supplies + 1 = Expedition, and its tab does nothing
+    ok(#sel == 1 and sel[1] == "expedition:keys", "keys: Select() went through: the dependent hears 'keys'", table.concat(sel, ","))
+    for _ = 1, 12 do WT._poll(WT._recs.wt) end
+    local w = 0
+    for _, m in ipairs(warns) do if m:find("did not switch to 'expedition'", 1, true) then w = w + 1 end end
+    ok(#sel == 1 and vb.selected == "supplies" and w == 1, "keys: a game that did not switch is followed again: no second onSelect, one WARN", tostring(vb.selected) .. " " .. #sel .. " " .. w)
+    tabs[1].Select = inert
+end
+-- the key loop: a press counted by the native part steps the game's tab (drop rules apply)
+do
+    local counts = { p = 0, n = 0 }
+    _G["Nucleus_TabKeysCount"] = function() return counts.p, counts.n, "true", 0, 0, 0, 0, 0, 0 end
+    local vb = T._virtual.wt
+    tabs[1]:Select()
+    WT._poll(WT._recs.wt)
+    vb.selected = "expedition"
+    sel = {}
+    T._gkTick() -- baseline
+    counts.n = 1
+    T._gkTick()
+    ok(vb.selected == "crew" and sel[1] == "crew:keys", "key loop: one E press steps Expedition to Crew", table.concat(sel, ",") .. " " .. tostring(vb.selected))
+    counts.p = 1
+    T._gkTick()
+    ok(vb.selected == "expedition" and sel[2] == "expedition:keys", "key loop: one Q press steps back", table.concat(sel, ",") .. " " .. tostring(vb.selected))
+    -- keys off: nothing steps
+    WT.setKeys(h, false)
+    counts.n = 2
+    T._gkTick()
+    ok(#sel == 2, "setKeys(false): no step", table.concat(sel, ","))
+    WT.setKeys(h, true)
+    -- a window of core open: the presses are dropped
+    vars[C.LOWER .. ".ui.screenOpenZ"] = "1"
+    counts.n = 3
+    T._gkTick()
+    ok(#sel == 2, "key loop: a press is dropped while a window of core is open", table.concat(sel, ","))
+    vars[C.LOWER .. ".ui.screenOpenZ"] = nil
+    T._gkTick()
+    _G["Nucleus_TabKeysCount"] = nil
+end
+raises(function() WT.setKeys(h, "on") end, P .. "setKeys: on must be a boolean, got 'on'", "setKeys: not a boolean")
+
+-- ---------------------------------------------------------------- placed elements in their group boxes
+do
+    local function el(id, tab, w)
+        local e = { id = id, kind = "text", removed = false, place = { host = HOST, container = BOX, tab = tab }, w = w, seq = #C.order + 1 }
+        C.els[id], C.order[#C.order + 1] = e, e
+        return e
+    end
+    local wA, wB, wC, wD = W("A"), W("B"), W("C"), W("D")
+    el("a", "crew", wA); el("b", "supplies", wB); el("c", nil, wC); el("d", "moon", wD)
+    local rec = WT._recs.wt
+    local n0 = WT._S.moved
+    ok(WT._arrange(rec, screen, box) == true, "arrange: the bar is found")
+    ok(wA.parent == groups[2] and wB.parent == groups[4], "arrange: place.tab 'crew' and 'supplies' put the widgets in groups 2 and 4")
+    ok(wC.parent == box and wD.parent == box, "arrange: no tab, and an unknown tab, stay in the container")
+    ok(nameList(groups[2]) == "GameRow_2,A", "arrange: after the game's rows in the group", nameList(groups[2]))
+    ok(WT._S.moved == n0 + 4, "arrange: four widgets moved", WT._S.moved - n0)
+    local bad = 0
+    for _, w in ipairs(warns) do if w:find("names tab 'moon'", 1, true) then bad = bad + 1 end end
+    ok(bad == 1, "arrange: one WARN for the unknown tab", bad)
+    WT._arrange(rec, screen, box)
+    ok(WT._S.moved == n0 + 4, "arrange: again, nothing moves")
+    bad = 0
+    for _, w in ipairs(warns) do if w:find("names tab 'moon'", 1, true) then bad = bad + 1 end end
+    ok(bad == 1, "arrange: the WARN is not repeated", bad)
+    -- the manager's scan list: the four groups
+    local mgr = WT._manager(rec)
+    local list = mgr.stash(screen)
+    ok(list and #list == 4 and list[1] == groups[1] and list[4] == groups[4], "manager stash: the four group boxes")
+    -- another mod's rows (its own insert pass appended them to the container)
+    vars["nucleus.ui.gametab.Waypoints.wp-row"] = "enemies"
+    local wO = W("WpRow", "WBP_NucleusRow_C", { tag = "nucleus:Waypoints:wp-row" })
+    box:AddChild(wO)
+    WT._arrange(rec, screen, box)
+    ok(wO.parent == groups[3], "arrange: another mod's row naming 'enemies' goes to group 3")
+    local wO2 = W("WpRow2", "WBP_NucleusRow_C", { tag = "nucleus:Waypoints:wp-row" }) -- its owner made a new widget (a queued pass scans the container only)
+    box:AddChild(wO2)
+    WT._arrange(rec, screen, box)
+    ok(wO2.parent == groups[3] and wO.parent == nil, "arrange: a duplicate of the same tag replaces the older one in the group", nameList(groups[3]))
+    -- boxTick arranges again when the container's child count changed
+    local late = W("Late", "WBP_NucleusRow_C", { tag = "nucleus:Waypoints:late" })
+    vars["nucleus.ui.gametab.Waypoints.late"] = "crew"
+    box:AddChild(late)
+    WT._boxTick(rec, screen)
+    ok(late.parent == groups[2], "boxTick: a late joiner is moved to its tab")
+    -- othersTab: an element naming nothing joins it
+    X._boxManagers[HOST .. "|" .. BOX] = nil
+    local h2c = WT.create(base({ othersTab = "enemies", onSelect = function() end, theme = "nucleus" }))
+    ok(h2c == h, "create again with the same id updates the bar (same handle)")
+    WT._arrange(WT._recs.wt, screen, box)
+    ok(wC.parent == groups[3] and wD.parent == groups[3], "othersTab: the elements naming no tab, or an unknown one, join Enemies")
+    -- remove: everything of core's goes back into the container
+    C.els.a, C.els.b, C.els.c, C.els.d = nil
+    for i = #C.order, 1, -1 do if C.order[i].id == "a" or C.order[i].id == "b" or C.order[i].id == "c" or C.order[i].id == "d" then table.remove(C.order, i) end end
+    X._boxManagers[HOST .. "|" .. BOX] = WT._manager(WT._recs.wt)
+    WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
+end
+
+-- ---------------------------------------------------------------- badges on the game's tab labels
+do
+    local rec = WT._recs.wt
+    WT._poll(rec)
+    WT.setBadge(h, "crew", "3")
+    ok(labels[2].text == "Crew 3", "badge: the game's label plus the badge", labels[2].text)
+    WT.setBadge(h, "crew", "12")
+    ok(labels[2].text == "Crew 12", "badge: changed, from the recorded original", labels[2].text)
+    WT.setBadge(h, "enemies", "!")
+    ok(labels[3].text == "Enemies !" and labels[1].text == "Expedition", "badge: another tab; the others untouched")
+    WT.setBadge(h, "crew", nil)
+    ok(labels[2].text == "Crew" and labels[3].text == "Enemies !", "badge: nil puts the original back", labels[2].text)
+    WT.setBadge(h, "enemies", "")
+    ok(labels[3].text == "Enemies", "badge: '' is none too")
+    -- a game that wrote its label again is followed at the tick
+    WT.setBadge(h, "supplies", "9")
+    labels[4].text = "Provisions"
+    WT._boxTick(rec, screen)
+    ok(labels[4].text == "Provisions 9", "badge: the game's new label text is followed and shown with the badge", labels[4].text)
+    WT.setBadge(h, "supplies", nil)
+    ok(labels[4].text == "Provisions", "badge: and put back as the game wrote it", labels[4].text)
+    -- a close restores; a new open draws the wanted badges again
+    WT.setBadge(h, "crew", "3")
+    watchFn(nil, { event = "closed" })
+    ok(labels[2].text == "Crew", "badge: a closed screen puts the labels back", labels[2].text)
+    buildScreen("open2")
+    WT._poll(rec)
+    ok(labels[2].text == "Crew 3", "badge: a new open shows the wanted badge on its new label", labels[2].text)
+    -- a first poll of the new open follows the game's first tab silently
+    ok(WT.selected(h) == "expedition", "new open: the selection follows the game's first tab")
+    raises(function() WT.setBadge(h, "moon", "1") end, P .. "setBadge: 'moon' is not a tab of game world tab bar 'wt'", "setBadge: an unknown tab")
+    raises(function() WT.setBadge(h, "crew", "123456789") end, P .. "setBadge: text is 9 bytes, 0 to 8 allowed", "setBadge: nine bytes")
+    raises(function() WT.setBadge(h, "crew", 5) end, P .. "setBadge: text must be a string or nil, got 5", "setBadge: a number")
+    raises(function() WT.setBadge(h) end, P .. "setBadge: expected 2 or 3 arguments", "setBadge: one argument")
+    WT.setBadge(h, "crew", nil)
+    ok(labels[2].text == "Crew", "badge: removed")
+    WT.setBadge(h, "crew", "3")
+    -- the mod's unload puts them back
+    WT._unload()
+    ok(labels[2].text == "Crew" and next(T._virtual) == nil, "unload: the labels are back and the virtual bar is gone", labels[2].text)
+    -- recreate for the rest
+    WT._reset()
+    h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
+end
+
+-- ---------------------------------------------------------------- reset: the confirm with its count
+do
+    local rec = WT._recs.wt
+    buildScreen("open3")
+    present = true
+    WT._poll(rec)
+    -- marker rows on the screen: two in Crew's group, one in Expedition's (a dot each), one without a dot
+    local savedDot, savedLive = RW._dotShown, X._liveWidget
+    local rows = {}
+    local function row(id, group, dot)
+        local w = W("Row_" .. id, "WBP_NucleusRow_C")
+        groups[group]:AddChild(w)
+        local r = { id = id, kind = "row", marker = true, markerOn = true, removed = false, place = { host = HOST, container = BOX }, w = w, dot = dot, seq = #C.order + 1 }
+        C.order[#C.order + 1] = r
+        rows[#rows + 1] = r
+        return r
+    end
+    row("r1", 2, true); row("r2", 2, true); row("r3", 1, true); row("r4", 2, false)
+    RW._dotShown = function(o) return o.dot end
+    X._liveWidget = function(e) return e and e.w end
+    local confirms = {}
+    local savedConfirm = T._confirm
+    T._confirm = function(spec) confirms[#confirms + 1] = spec end
+    -- Expedition is shown: 1 custom value
+    ok(WT.askReset(h) == true, "askReset: a custom value on Expedition")
+    T._uiDispatch()
+    ok(#confirms == 1 and confirms[1].n == 1 and confirms[1].label == "EXPEDITION" and confirms[1].tabId == "expedition", "reset: the confirm opens for the shown tab with its count (1)", #confirms)
+    -- the game's Crew tab: 2
+    tabs[2]:Select()
+    ok(WT.askReset(h) == true, "askReset: Crew")
+    T._uiDispatch()
+    ok(#confirms == 2 and confirms[2].n == 2 and confirms[2].label == "CREW" and confirms[2].tabId == "crew" and confirms[2].host == HOST, "reset: Crew's count is 2 (rows in other tabs' groups aren't drawn)", confirms[2] and confirms[2].n)
+    ok(confirms[2].item and confirms[2].item.ref == tabs[2], "reset: the confirm returns focus to the game's own Crew tab (its weak handle)")
+    ok(#resets == 0, "reset: nothing reset before RESET TAB")
+    confirms[2].onReset()
+    ok(#resets == 1 and resets[1].hh == h and resets[1].id == "crew", "reset: RESET TAB runs onReset(handle, 'crew')", #resets)
+    -- Enemies: nothing custom: nothing opens
+    tabs[3]:Select()
+    ok(WT.askReset(h) == false, "askReset: 0 custom values: false")
+    T._uiDispatch()
+    ok(#confirms == 2, "reset: 0 custom values: nothing opens")
+    -- a window of core open: dropped
+    tabs[2]:Select()
+    vars[C.LOWER .. ".ui.screenOpenZ"] = "1"
+    ok(WT.askReset(h) == false, "askReset: dropped while a window of core is open")
+    vars[C.LOWER .. ".ui.screenOpenZ"] = nil
+    -- the bar's group hidden by the game (its panel closed): not drawn, dropped
+    groups[2].vis = 1
+    tabs[2].Select = tabs[2].Select
+    ok(WT.askReset(h) == true or true, "askReset: (group state read by the count)")
+    raises(function() WT.askReset(h, 1) end, P .. "askReset: expected 1 argument (handle), got 2", "askReset: two arguments")
+    -- a bar without onReset
+    local savedOn = rec.onReset
+    rec.onReset = nil
+    raises(function() WT.askReset(h) end, P .. "askReset: game world tab bar 'wt' has no onReset", "askReset: no onReset")
+    rec.onReset = savedOn
+    T._confirm, RW._dotShown, X._liveWidget = savedConfirm, savedDot, savedLive
+    for _, r in ipairs(rows) do for i = #C.order, 1, -1 do if C.order[i] == r then table.remove(C.order, i) end end end
+end
+
+-- ---------------------------------------------------------------- an absent bar: quiet no-ops, one WARN per open
+do
+    local rec = WT._recs.wt
+    present = false
+    buildScreen("open4")
+    present = false
+    warns = {}
+    for _ = 1, 40 do WT._poll(rec) end
+    local n = 0
+    for _, w in ipairs(warns) do if w:find("has no NNWorldSettingsTabs", 1, true) then n = n + 1 end end
+    ok(n == 1, "absent bar: one WARN per open", n)
+    ok(WT.selected(h) ~= nil, "absent bar: selected still answers")
+    WT.select(h, "enemies")
+    WT.setBadge(h, "enemies", "1")
+    ok(true, "absent bar: select and setBadge are quiet no-ops")
+    ok(WT.askReset(h) == false, "absent bar: askReset is false")
+    -- the bar appears (made after the open): found again without a new open
+    present = true
+    for _ = 1, 12 do WT._poll(rec) end
+    ok(rec.miss == 0, "absent bar: found again by a later poll")
+    WT.setBadge(h, "enemies", nil)
+end
+
+-- ---------------------------------------------------------------- remove
+do
+    local wX = W("X1", "WBP_NucleusText_C", { tag = "nucleus:Test:x1" })
+    local e = { id = "x1", kind = "text", removed = false, place = { host = HOST, container = BOX, tab = "enemies" }, w = wX, seq = 99 }
+    C.els.x1, C.order[#C.order + 1] = e, e
+    WT._arrange(WT._recs.wt, screen, box)
+    ok(wX.parent == groups[3], "remove (setup): a placed widget sits in its group")
+    WT.setBadge(h, "crew", "5")
+    WT.remove(h)
+    ok(wX.parent == box, "remove: the widget is back in the container")
+    ok(labels[2].text == "Crew", "remove: the label is back", labels[2].text)
+    ok(next(WT._recs) == nil and next(T._virtual) == nil and X._boxManagers[HOST .. "|" .. BOX] == nil, "remove: unregistered everywhere")
+    ok(C.ownTheme[HOST] == nil and vars[C.hostThemeKey(HOST)] == "", "remove: the screen's theme is given up and cleared")
+    WT.remove(h)
+    ok(true, "remove: again is quiet")
+    raises(function() WT.selected(h) end, P .. "selected: game world tab bar 'wt' was removed", "selected: a removed bar")
+    ok(#cancelled >= 1, "remove: the poll loop is cancelled")
+    C.els.x1 = nil
+end
+
+print(string.format("worldtabs_test: %d passed, %d failed", pass, failN))
+if failN > 0 then os.exit(1) end

@@ -446,6 +446,10 @@ function T.stepKeys(el, dir)
 end
 -- The pseudo element of a bar's tab.
 function T.itemOf(el, id)
+    if type(el.itemFn) == "function" then -- game update V8.3.3 story 13: a bar the game draws names its tab's weak handle
+        local ok, it = pcall(el.itemFn, id)
+        return ok and it or nil
+    end
     for _, it in ipairs(el.items or {}) do if it.tabId == id then return it end end
     return nil
 end
@@ -524,6 +528,14 @@ T._ensureHooks = ensureHooks
 
 -- ---------------------------------------------------------------- the game-screen keys (native preprocessor)
 
+-- Game update V8.3.3 story 13 (feature ui.game.worldTabs.keys, .reset): the game's own World Settings tab bar, adopted by
+-- ui/game/worldtabs.lua, is a bar with no widgets of this module. It registers here (id -> the bar record: { id, kind =
+-- "tabs", place = { host }, tabs = { { id, label, badge, disabled } }, selected, keys, onReset, onSelect, visible, removed,
+-- handle, gameTabs = { onTick }, drawnFn = fn() -> boolean, itemFn = fn(tabId) -> { ref } | nil }) so the key loop below
+-- steps it (LB/RB, Q/E) and asks its reset confirm (X, Shift+Delete) exactly as for a bar of this module on a game screen.
+-- It has no items: nothing is drawn by restyle, and a tab's look is the game's.
+T._virtual = {}
+
 local GK = { loop = nil, last = nil, nextArm = 0, warned = false }
 local ARM_FN, COUNT_FN = C.NAME .. "_TabKeysArm", C.NAME .. "_TabKeysCount"
 local GK_MS, ARM_RETRY_US = 33, 2000000
@@ -535,6 +547,10 @@ local function keyedGame()
             local host = C.hostOf(el)
             if C.gameScreen(host) then return el, host end
         end
+    end
+    -- Game update V8.3.3 story 13: a bar the game draws (ui/game/worldtabs.lua) takes the same keys and reset
+    for _, el in pairs(T._virtual) do
+        if not el.removed and el.keys and el.visible ~= false then return el, el.place.host end
     end
     return nil
 end
@@ -595,7 +611,13 @@ local function drawnWidget(w)
     end
     return true
 end
-local function drawnChain(el) return drawnWidget(X._liveWidget(el)) end
+local function drawnChain(el)
+    if type(el.drawnFn) == "function" then -- game update V8.3.3 story 13: a bar the game draws answers for itself
+        local ok, yes = pcall(el.drawnFn)
+        return ok and yes == true
+    end
+    return drawnWidget(X._liveWidget(el))
+end
 T._drawnChain = drawnChain
 T._drawnWidget = drawnWidget
 
@@ -877,7 +899,7 @@ local function uiDispatch()
         end
     end
     if any and not S.hooked then ensureHooks() end
-    if any or markerGame() or (T._gameBack and T._gameBack.any()) then -- core story 59: Y on a game screen works without a tab bar; story 3: ESC / B
+    if any or next(T._virtual) ~= nil or markerGame() or (T._gameBack and T._gameBack.any()) then -- core story 59: Y on a game screen works without a tab bar; story 3: ESC / B
         local ok, err = pcall(ensureGameKeys)
         if not ok then C.warnOnce("tab keys", "tab bars: starting the game-screen keys failed: %s", firstLine(err)) end
     end

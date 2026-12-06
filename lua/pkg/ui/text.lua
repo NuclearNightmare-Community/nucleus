@@ -2213,7 +2213,7 @@ end
 
 -- Core story 33: the widget named name on the open screen s (any class; valid only in this callback), or nil. Found
 -- once per open (the bounded walk) and kept as a weak handle; a name not found is not looked for again in that open.
-local function namedOf(host, s, name)
+local function namedOf(host, s, name, retry)
     local bc = cacheOf(host, s)
     local r = bc.like[name]
     if r then
@@ -2221,11 +2221,15 @@ local function namedOf(host, s, name)
         if okD and w then return w end
         pcall(C.free, r); bc.like[name] = nil
     end
-    if bc.likeMissing[name] then return nil end
+    if bc.likeMissing[name] and not retry then return nil end
     local root = G._rootOf(host, s)
     if not root then return nil end -- no root now (G warned): looked for again later, not remembered as missing
     local w = findNamed(root, { [name] = true }, 1)[name]
-    if not w then bc.likeMissing[name] = true return nil end
+    if not w then
+        -- game update V8.3.3 story 13: retry = the caller walks again later (a bar made after the open); a miss isn't remembered
+        if not retry then bc.likeMissing[name] = true end
+        return nil
+    end
     local okR, h = pcall(C.ref, w)
     if okR then bc.like[name] = h end
     return w
@@ -2904,6 +2908,9 @@ function X._gameBox(host, s, name)
     local boxes = boxesOf(host, s, { name })
     return boxes[name]
 end
+-- Game update V8.3.3 story 13 (ui/game/worldtabs.lua): the widget named name on the open screen s (any class; valid only in
+-- this call), found by a bounded walk and then by its weak handle; retry: a miss is not remembered (the caller throttles).
+function X._namedOf(host, s, name, retry) return namedOf(host, s, name, retry == true) end
 -- An element just put into its game box: the like row's slot values and its visibility (as the insert pass does).
 function X._afterInsert(el, w, s)
     if el.like then likeRowSlot(el, w, s) end

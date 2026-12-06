@@ -2213,6 +2213,7 @@ local function badInputCases(phase)
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.GG.cases(phase) -- CGS story 22
+    SETS.WTB.cases(phase) -- game update V8.3.3 story 13
     SETS.TH.cases(phase) -- UI design system story 1: themes
     SETS.PN.cases(phase) -- UI design system story 3: the panel, areas, named tabs, the audit
     SETS.KD.cases(phase) -- UI design system story 9: the new kinds
@@ -6488,7 +6489,7 @@ end
 -- Core story 31: core.ui.game's bad-input cases and the createserver scenario (gamescreen.lua next to this file).
 SETS.GAME = dofile(scriptDir .. "\\gamescreen.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, travel = travel,
-    worldName = worldName, taggedIn = taggedIn, PRE_CONNECT = PRE_CONNECT, MENU_MAP = MENU_MAP })
+    worldName = worldName, taggedIn = taggedIn, PRE_CONNECT = PRE_CONNECT, MENU_MAP = MENU_MAP, worldTabs = function() return SETS.WTB end })
 -- Core story 32: the game-container bad-input cases and the gameinsert scenario (gameinsert.lua; gamescreen.lua's helpers).
 SETS.INS = dofile(scriptDir .. "\\gameinsert.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName, taggedIn = taggedIn, tagOfWidget = tagOfWidget }, SETS.GAME)
@@ -6537,6 +6538,9 @@ SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, 
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- CGS story 22: a game screen's HorizontalBox laid out as rows (gamegrid.lua): the gg-* bad-input cases.
 SETS.GG = dofile(scriptDir .. "\\gamegrid.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- Game update V8.3.3 story 13: the game's own World Settings tab bar adopted (worldtabs.lua): the wt-* bad-input cases and the
+-- createserver scenario's WTPLACED ... WTREMOVE steps.
+SETS.WTB = dofile(scriptDir .. "\\worldtabs.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE, core = function() return core end, request = request })
 -- UI design system story 1: themes and tokens (themes.lua): the th-* bad-input cases and the menu scenario's THEMESWITCH.
 SETS.TH = dofile(scriptDir .. "\\themes.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request })

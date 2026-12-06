@@ -1628,6 +1628,17 @@ foreach ($p in 'menu1', 'match1') {
 }
 $badInput += "#1|\[$T\] WARN game grid 'ggnb': createServer's first game child in 'SkelNoCardBox' has no card frame "
 $badInput += "\[$T\] OK CASE menu1\.gg-container "
+# Game update V8.3.3 story 13: the adopted World Settings tab bar (test/SkelTest/Scripts/worldtabs.lua WT.cases), in both worlds.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'notable', 'two', 'unknown', 'host', 'id-nil', 'id-chars', 'onselect-num', 'onreset-str', 'keys-str', 'theme-bad', 'theme-num',
+                    'theme-table', 'others-bad', 'others-num', 'theme-twice', 'second', 'id-clash', 'none-made', 'select-forged', 'select-nil',
+                    'selected-nil', 'selected-forged', 'setbadge-forged', 'setkeys-forged', 'askreset-forged', 'askreset-nil', 'remove-forged',
+                    'remove-two', 'select-unknown', 'select-num', 'select-argc', 'selected-two', 'selected-first', 'setbadge-unknown',
+                    'setbadge-long', 'setbadge-num', 'setbadge-utf8', 'setbadge-argc', 'setbadge-ok', 'setkeys-str', 'askreset-noreset',
+                    'askreset-closed', 'removed', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.wt-$id "
+    }
+}
 # The cases that need a window run in the menu scenario (bad-input never shows the title-screen menu): $menuChecks.
 # Core story 50 (core 0.33.0): the image group (test/SkelTest/Scripts/image.lua IMG.cases), in both worlds, and the
 # native and image.status off the game thread. The image scenario runs the same group at menu1.
@@ -1825,6 +1836,26 @@ $createServer = $started + @(
     "\[$T\] OK CSOPENED 14 menu2: "
     "\[$T\] OK CSBTNOWNER Auto with an owner on nucleus: the buttons and the box drawn as core's$"
     "\[$T\] OK CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype \(the worn strip, the labels' own colours\)$"
+    # Game update V8.3.3 story 13: the game's own World Settings tab bar adopted (worldtabs.lua WT.steps)
+    "\[$T\] OK WTSETUP "
+    "\[$T\] OK CSOPENED 15 wt: "
+    "\[$T\] OK WTPLACED "
+    "\[$T\] OK WTOPEN "
+    "\[$T\] OK WTCLICK crew: "
+    "\[$T\] OK WTCLICK enemies: "
+    "\[$T\] OK WTCLICK supplies: "
+    "\[$T\] OK WTCLICK expedition: "
+    "\[$T\] OK WTBADGE "
+    "\[$T\] OK WTRESET askReset "
+    "\[$T\] OK WTCANCEL "
+    "\[$T\] OK WTRESET2 "
+    "\[$T\] OK WTRESETRUN "
+    "\[$T\] OK WTRESET0 "
+    "\[$T\] OK WTKEYS E "
+    "\[$T\] OK WTKEYSWRAP "
+    "\[$T\] OK WTKEYSQ "
+    "\[$T\] OK WTTHEME "
+    "\[$T\] OK WTREMOVE "
     # AC 4: the bad-input group (before connect, on the game thread, off it).
     "\[$T\] OK CASES game before-connect recorded=3"
     "\[$T\] DEBUG hud tick n=\d+ "

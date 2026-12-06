@@ -1,0 +1,377 @@
+-- <Core>SkelTest's part for game update V8.3.3 story 13 (core.ui.game.worldTabs: the game's own World Settings tab bar
+-- adopted), loaded by main.lua with dofile (main.lua is at Lua's 200-locals limit). Takes main.lua's helpers and returns:
+--   cases(phase)   the wt-* bad-input cases of every new entry point (create, select, selected, setBadge, setKeys, askReset,
+--                  remove, and core.has for the five new names): shapes that raise and leave nothing made, forged handles, a
+--                  second bar in one Lua state, an id that is another element's, a theme set twice with different values.
+-- The live paths (the game's tabs clicked, the placed elements in their group boxes, a badge on the game's label, the reset
+-- confirm with its count, LB/RB and Q/E, the Nucleus look on Create World) are the createserver scenario's WORLDTABS step
+-- (steps(), below), run on the VM where the real bar exists.
+return function(X)
+    local WT = {}
+    local case, E, step, check, say, CORE = X.case, X.E, X.step, X.check, X.say, X.CORE
+    local function core() return X.core() end
+    local LOW = CORE:lower()
+    local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
+
+    function WT.cases(phase)
+        local P = phase .. "."
+        step(phase .. ": world tabs cases", function()
+            local UI = core().ui
+            local W = UI.game.worldTabs
+            local WC = LOW .. ".ui.game.worldTabs.create: "
+            local function pre(fn) return LOW .. ".ui.game.worldTabs." .. fn .. ": " end
+            local fn = function() end
+            local function wt(o)
+                local t = { id = "wtx", onSelect = fn }
+                for k, v in pairs(o) do t[k] = v end
+                return function() return W.create(t) end
+            end
+            -- a live bar for the handle cases; always removed again
+            local function withBar(body)
+                return function()
+                    local h = W.create({ id = "wtx", onSelect = fn })
+                    local ok, res = pcall(body, h)
+                    W.remove(h)
+                    if ok then return res end
+                    return tostring(res)
+                end
+            end
+            local function raisesWith(call, text)
+                return E.ret("an error with '" .. text .. "'", function(r) return tostring(r[1]):find(text, 1, true) ~= nil end)
+            end
+
+            case(P .. "wt-notable", "game.worldTabs.create(5)", f(W.create, 5), E.err(WC .. "expected a table"))
+            case(P .. "wt-two", "game.worldTabs.create({}, 1)", f(W.create, {}, 1), E.err(WC .. "expected 1 argument (a table), got 2"))
+            case(P .. "wt-unknown", "game.worldTabs.create{ bogus = 1 }", wt({ bogus = 1 }), E.err(WC .. "unknown key 'bogus' (valid: id, keys, onReset, onSelect, othersTab, theme)"))
+            case(P .. "wt-host", "game.worldTabs.create{ host = 'createServer' } (the screen is fixed)", wt({ host = "createServer" }), E.err(WC .. "unknown key 'host'"))
+            case(P .. "wt-id-nil", "game.worldTabs.create{ no id }", f(W.create, { onSelect = fn }), E.err(WC .. "id must be a string, got nil"))
+            case(P .. "wt-id-chars", "game.worldTabs.create{ id = 'a b' }", wt({ id = "a b" }), E.err(WC .. "id 'a b' has characters outside"))
+            case(P .. "wt-onselect-num", "game.worldTabs.create{ onSelect = 5 }", wt({ onSelect = 5 }), E.err(WC .. "onSelect must be a function or nil, got 5"))
+            case(P .. "wt-onreset-str", "game.worldTabs.create{ onReset = 'x' }", wt({ onReset = "x" }), E.err(WC .. "onReset must be a function or nil, got 'x'"))
+            case(P .. "wt-keys-str", "game.worldTabs.create{ keys = 'yes' }", wt({ keys = "yes" }), E.err(WC .. "keys must be a boolean or nil, got 'yes'"))
+            case(P .. "wt-theme-bad", "game.worldTabs.create{ theme = 'bogus' }", wt({ theme = "bogus" }), E.err(WC .. "theme must be one of nightmare, nucleus or nil, got 'bogus'"))
+            case(P .. "wt-theme-num", "game.worldTabs.create{ theme = 5 }", wt({ theme = 5 }), E.err(WC .. "theme must be one of nightmare, nucleus or nil, got 5"))
+            case(P .. "wt-theme-table", "game.worldTabs.create{ theme = {} }", wt({ theme = {} }), E.err(WC .. "theme must be one of nightmare, nucleus or nil, got table"))
+            case(P .. "wt-others-bad", "game.worldTabs.create{ othersTab = 'moon' }", wt({ othersTab = "moon" }),
+                E.err(WC .. "othersTab must be one of expedition, crew, enemies, supplies or nil, got 'moon'"))
+            case(P .. "wt-others-num", "game.worldTabs.create{ othersTab = 5 }", wt({ othersTab = 5 }),
+                E.err(WC .. "othersTab must be one of expedition, crew, enemies, supplies or nil, got 5"))
+            case(P .. "wt-theme-twice", "game.worldTabs.create{ theme = 'nucleus' } then { theme = 'nightmare' } [the second raises; the first removed]", function()
+                local h = W.create({ id = "wtx", onSelect = fn, theme = "nucleus" })
+                local ok2, err = pcall(W.create, { id = "wtx", onSelect = fn, theme = "nightmare" })
+                W.remove(h)
+                if ok2 then return "no error" end
+                return tostring(err)
+            end, raisesWith(nil, WC .. "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer"))
+            case(P .. "wt-second", "game.worldTabs.create twice with two ids [one bar per Lua state; the first removed]", function()
+                local h = W.create({ id = "wtx", onSelect = fn })
+                local ok2, err = pcall(W.create, { id = "wty", onSelect = fn })
+                W.remove(h)
+                if ok2 then return "no error" end
+                return tostring(err)
+            end, raisesWith(nil, WC .. "this mod already has game world tab bar 'wtx' (one per Lua state)"))
+            case(P .. "wt-id-clash", "game.worldTabs.create{ id = <a text's id> }", function()
+                local t = UI.text.create({ id = "wtx", text = "x" })
+                local ok2, err = pcall(W.create, { id = "wtx", onSelect = fn })
+                UI.text.remove(t)
+                if ok2 then return "no error" end
+                return tostring(err)
+            end, raisesWith(nil, WC .. "id 'wtx' is already a text element of this mod"))
+            case(P .. "wt-none-made", "text.create{ id = 'wtx' } after the refused creates [the id is free, no bar is left]", function()
+                local h = UI.text.create({ id = "wtx", text = "x" })
+                UI.text.remove(h)
+                return true
+            end, E.ret("true", function(r) return r[1] == true end))
+            -- handles
+            case(P .. "wt-select-forged", "game.worldTabs.select({}, 'crew')", f(W.select, {}, "crew"), E.err(pre("select") .. "not a game world tab bar handle"))
+            case(P .. "wt-select-nil", "game.worldTabs.select(nil, 'crew')", f(W.select, nil, "crew"), E.err(pre("select") .. "expected a game world tab bar handle, got nil"))
+            case(P .. "wt-selected-nil", "game.worldTabs.selected(nil)", f(W.selected, nil), E.err(pre("selected") .. "expected a game world tab bar handle, got nil"))
+            case(P .. "wt-selected-forged", "game.worldTabs.selected({})", f(W.selected, {}), E.err(pre("selected") .. "not a game world tab bar handle"))
+            case(P .. "wt-setbadge-forged", "game.worldTabs.setBadge({}, 'crew', '1')", f(W.setBadge, {}, "crew", "1"), E.err(pre("setBadge") .. "not a game world tab bar handle"))
+            case(P .. "wt-setkeys-forged", "game.worldTabs.setKeys({}, true)", f(W.setKeys, {}, true), E.err(pre("setKeys") .. "not a game world tab bar handle"))
+            case(P .. "wt-askreset-forged", "game.worldTabs.askReset({})", f(W.askReset, {}), E.err(pre("askReset") .. "not a game world tab bar handle"))
+            case(P .. "wt-askreset-nil", "game.worldTabs.askReset(nil)", f(W.askReset, nil), E.err(pre("askReset") .. "expected a game world tab bar handle, got nil"))
+            case(P .. "wt-remove-forged", "game.worldTabs.remove({})", f(W.remove, {}), E.err(pre("remove") .. "not a game world tab bar handle"))
+            case(P .. "wt-remove-two", "game.worldTabs.remove({}, 1)", f(W.remove, {}, 1), E.err(pre("remove") .. "expected 1 argument (handle), got 2"))
+            -- a live bar
+            case(P .. "wt-select-unknown", "game.worldTabs.select(h, 'moon')", withBar(function(h) return select(2, pcall(W.select, h, "moon")) end),
+                raisesWith(nil, pre("select") .. "'moon' is not a tab of game world tab bar 'wtx' (valid: expedition, crew, enemies, supplies)"))
+            case(P .. "wt-select-num", "game.worldTabs.select(h, 5)", withBar(function(h) return select(2, pcall(W.select, h, 5)) end),
+                raisesWith(nil, pre("select") .. "id must be a tab id (expedition, crew, enemies, supplies), got 5"))
+            case(P .. "wt-select-argc", "game.worldTabs.select(h)", withBar(function(h) return select(2, pcall(W.select, h)) end),
+                raisesWith(nil, pre("select") .. "expected 2 arguments (handle, id), got 1"))
+            case(P .. "wt-selected-two", "game.worldTabs.selected(h, 1)", withBar(function(h) return select(2, pcall(W.selected, h, 1)) end),
+                raisesWith(nil, pre("selected") .. "expected 1 argument (handle), got 2"))
+            case(P .. "wt-selected-first", "game.worldTabs.selected(h) before any screen", withBar(function(h) return W.selected(h) end),
+                E.ret("expedition", function(r) return r[1] == "expedition" end))
+            case(P .. "wt-setbadge-unknown", "game.worldTabs.setBadge(h, 'moon', '1')", withBar(function(h) return select(2, pcall(W.setBadge, h, "moon", "1")) end),
+                raisesWith(nil, pre("setBadge") .. "'moon' is not a tab of game world tab bar 'wtx'"))
+            case(P .. "wt-setbadge-long", "game.worldTabs.setBadge(h, 'crew', 9 bytes)", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", "123456789")) end),
+                raisesWith(nil, pre("setBadge") .. "text is 9 bytes, 0 to 8 allowed"))
+            case(P .. "wt-setbadge-num", "game.worldTabs.setBadge(h, 'crew', 5)", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", 5)) end),
+                raisesWith(nil, pre("setBadge") .. "text must be a string or nil, got 5"))
+            case(P .. "wt-setbadge-utf8", "game.worldTabs.setBadge(h, 'crew', <bad UTF-8>)", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", "\xff")) end),
+                raisesWith(nil, pre("setBadge") .. "text is not valid UTF-8"))
+            case(P .. "wt-setbadge-argc", "game.worldTabs.setBadge(h)", withBar(function(h) return select(2, pcall(W.setBadge, h)) end),
+                raisesWith(nil, pre("setBadge") .. "expected 2 or 3 arguments"))
+            case(P .. "wt-setbadge-ok", "game.worldTabs.setBadge(h, 'crew', '3') then nil, no screen open", withBar(function(h)
+                W.setBadge(h, "crew", "3")
+                W.setBadge(h, "crew", nil)
+                return true
+            end), E.ret("true", function(r) return r[1] == true end))
+            case(P .. "wt-setkeys-str", "game.worldTabs.setKeys(h, 'on')", withBar(function(h) return select(2, pcall(W.setKeys, h, "on")) end),
+                raisesWith(nil, pre("setKeys") .. "on must be a boolean, got 'on'"))
+            case(P .. "wt-askreset-noreset", "game.worldTabs.askReset(<a bar without onReset>)", withBar(function(h) return select(2, pcall(W.askReset, h)) end),
+                raisesWith(nil, pre("askReset") .. "game world tab bar 'wtx' has no onReset"))
+            case(P .. "wt-askreset-closed", "game.worldTabs.askReset(<a bar with onReset>) with no screen open", function()
+                local h = W.create({ id = "wtx", onSelect = fn, onReset = fn })
+                local ok, res = pcall(W.askReset, h)
+                W.remove(h)
+                if not ok then return tostring(res) end
+                return res
+            end, E.ret("false", function(r) return r[1] == false end))
+            case(P .. "wt-removed", "game.worldTabs.selected(<a removed bar>)", function()
+                local h = W.create({ id = "wtx", onSelect = fn })
+                W.remove(h)
+                W.remove(h) -- again: quiet
+                local ok, err = pcall(W.selected, h)
+                if ok then return "no error" end
+                return tostring(err)
+            end, raisesWith(nil, pre("selected") .. "game world tab bar 'wtx' was removed"))
+            case(P .. "wt-has", "core.has(ui.game.worldTabs and its four parts)", function()
+                local c = core()
+                return c.has("ui.game.worldTabs") and c.has("ui.game.worldTabs.badge") and c.has("ui.game.worldTabs.reset")
+                    and c.has("ui.game.worldTabs.keys") and c.has("ui.game.worldTabs.theme")
+            end, E.ret("true", function(r) return r[1] == true end))
+        end)
+    end
+
+    -- ---------------------------------------------------------------- the createserver scenario's WORLDTABS block
+    -- On the VM at 1280x720, appended to gamescreen.lua's build after its last open (H.n, the next open's number): one bar
+    -- (theme nucleus, onSelect, onReset) with a text placed in each of the four tabs, one with no tab and a marker row on Crew,
+    -- a badge on Enemies, made before the screen opens. Open Create World, CONFIGURE, then:
+    --   WTPLACED   each text's widget is a child of its own Groups[i] (and of no other), the one with no tab a child of
+    --              VerticalBox_202, only Expedition's group drawn
+    --   WTCLICK    a real click on each game tab (Crew, Enemies, Supplies, Expedition): that group alone drawn, selected(h) the id,
+    --              onSelect('<id>', 'click') once
+    --   WTBADGE    Enemies' label shows its own text plus " 3"; setBadge(nil) puts the original back
+    --   WTRESET    one custom value on Crew: askReset opens core's confirm over the screen saying 1 CUSTOM VALUE; Escape closes it
+    --              with no callback; the confirm again and a real click on RESET TAB runs onReset(h, 'crew') once; Enemies: false
+    --   WTKEYS     real E and Q presses: the game's tab steps with wrap and onSelect('<id>', 'keys')
+    --   WTTHEME    the Theme setting on Auto with the bar's owner named nucleus: Create World drawn in the Nucleus look, no core
+    --              tab widget on the screen; shot wt-nucleus
+    --   WTREMOVE   remove puts a badge's label back and the elements back in VerticalBox_202; the owner is cleared
+    function WT.steps(S, H)
+        local W = { ev = {}, resets = {}, rowResets = 0, els = {}, tabs = { "expedition", "crew", "enemies", "supplies" } }
+        local HOST, VB = "createServer", "VerticalBox_202"
+        local function try(fn) local ok, r = pcall(fn) if ok then return r end return nil end
+        local function v(o) return o ~= nil and try(function() return o:IsValid() end) == true end
+        local function prop(o, k) if not v(o) then return nil end local p = try(function() return o[k] end) return v(p) and p or nil end
+        local function fname(o) return v(o) and try(function() return o:GetFName():ToString() end) or "?" end
+        local function mod(name) return require(LOW .. ".ui." .. name) end
+        local function msAfter(sec) local t = os.clock() + sec return function() return os.clock() >= t end end
+        local function findIn(r, name)
+            local st, n = { r }, 0
+            while #st > 0 and n < 4096 do
+                local w = table.remove(st)
+                n = n + 1
+                if fname(w) == name then return w end
+                local okC, c = pcall(function() return w:GetChildrenCount() end)
+                for i = (okC and c or 0) - 1, 0, -1 do
+                    local okW, ch = pcall(function() return w:GetChildAt(i) end)
+                    if okW and ch then st[#st + 1] = ch end
+                end
+            end
+            return nil
+        end
+        local function rootOf(s) local t = try(function() return s.WidgetTree end) return t and prop(t, "RootWidget") or nil end
+        local function bar() local s = H.screen() local r = s and rootOf(s) return r and findIn(r, "NNWorldSettingsTabs") or nil end
+        local function grp(i) local b = bar() local g = b and try(function() return b.Groups end) return g and try(function() return g[i] end) or nil end
+        local function drawn(g) local vis = g and try(function() return g:GetVisibility() end) return vis ~= nil and vis ~= 1 and vis ~= 2 end
+        local function shownList()
+            local out = {}
+            for i = 1, 4 do if drawn(grp(i)) then out[#out + 1] = W.tabs[i] end end
+            return table.concat(out, ",")
+        end
+        local function widgetOf(id)
+            local el = mod("common").els[id]
+            return el and el.ref and try(function() return core().deref(el.ref) end) or nil
+        end
+        local function parentIs(w, p) return w ~= nil and p ~= nil and try(function() return w:GetParent():GetAddress() == p:GetAddress() end) == true end
+        local function firstLabel(w)
+            local queue, head = { w }, 1
+            while queue[head] and head <= 24 do
+                local c = queue[head]
+                head = head + 1
+                if try(function() return c:GetClass():GetFName():ToString() end) == "TextBlock" then return c end
+                local okC, n = pcall(function() return c:GetChildrenCount() end)
+                for i = 0, (okC and n or 0) - 1 do
+                    local okW, ch = pcall(function() return c:GetChildAt(i) end)
+                    if okW and ch then queue[#queue + 1] = ch end
+                end
+            end
+            return nil
+        end
+        local function labelText(i)
+            local b = bar()
+            local t = b and try(function() return b.Tabs[i] end)
+            local l = t and firstLabel(t)
+            return l and try(function() return l:GetText():ToString() end) or nil
+        end
+        local function tabClick(i)
+            return function() local b = bar() return b and try(function() return b.Tabs[i] end) or nil end
+        end
+        local function keyPress(k, label)
+            step("wt: key " .. label, function() return X.request("key " .. k), 20, "key " .. label end)
+            step("wt: key settle " .. label, function() return msAfter(0.8), 3 end)
+        end
+        local function confirmOpen() local r = mod("common").windows["#reset"] return r ~= nil and r.open == true end
+
+        step("wt: setup", function()
+            local U = core().ui
+            W.h = U.game.worldTabs.create{ id = "wtb", theme = "nucleus",
+                onSelect = function(id, how) W.ev[#W.ev + 1] = id .. ":" .. how say("WTSELECT %s %s", id, how) end,
+                onReset = function(_, id) W.resets[#W.resets + 1] = id say("WTONRESET %s", id) end }
+            for _, id in ipairs(W.tabs) do
+                W.els[id] = U.text.create{ id = "wt-t-" .. id, text = "WT " .. id:upper(), place = { host = HOST, container = VB, at = "end", tab = id } }
+            end
+            W.none = U.text.create{ id = "wt-t-none", text = "WT NONE", place = { host = HOST, container = VB, at = "end" } }
+            W.row = U.row.create{ id = "wt-r", marker = true, onReset = function(_, how) W.rowResets = W.rowResets + 1 say("WTROWRESET %s", tostring(how)) end,
+                place = { host = HOST, container = VB, at = "end", tab = "crew" } }
+            U.text.create{ id = "wt-r-t", text = "WT MARKED ROW", place = { row = W.row, fill = 1 } }
+            U.game.worldTabs.setBadge(W.h, "enemies", "3")
+            check(W.h ~= nil and U.game.worldTabs.selected(W.h) == "expedition", "WTSETUP a bar with four placed texts, a marker row and a badge before the screen opens")
+        end)
+        H.openOnce("wt", H.n)
+        H.clickOn("wt CONFIGURE", function() return prop(H.screen(), "Button_216") end)
+        step("wt: configure settle", function() return msAfter(2.0), 6 end)
+        step("wt: placed", function()
+            local bad = {}
+            if not bar() then bad[#bad + 1] = "no bar" end
+            for i, id in ipairs(W.tabs) do
+                if not parentIs(widgetOf("wt-t-" .. id), grp(i)) then bad[#bad + 1] = id .. " not in group " .. i end
+            end
+            if not parentIs(widgetOf("wt-r"), grp(2)) then bad[#bad + 1] = "the marker row not in Crew's group" end
+            local nb = H.screen() and findIn(rootOf(H.screen()), VB)
+            if not parentIs(widgetOf("wt-t-none"), nb) then bad[#bad + 1] = "the text with no tab is not a child of " .. VB end
+            check(#bad == 0 and shownList() == "expedition", "WTPLACED each text in its own group box, the one with no tab in %s, only Expedition drawn (%s)%s", VB, shownList(),
+                #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
+        step("wt: selected at open", function()
+            check(core().ui.game.worldTabs.selected(W.h) == "expedition" and #W.ev == 0, "WTOPEN selected is expedition and no onSelect ran for the open (%d)", #W.ev)
+        end)
+        for _, k in ipairs({ 2, 3, 4, 1 }) do
+            local id = W.tabs[k]
+            step("wt: click " .. id .. " before", function() W.n0 = #W.ev end)
+            H.clickOn("wt tab " .. id, tabClick(k))
+            step("wt: click " .. id .. " settle", function() return msAfter(0.8), 3 end)
+            step("wt: click " .. id .. " check", function()
+                local n = #W.ev - W.n0
+                check(shownList() == id and core().ui.game.worldTabs.selected(W.h) == id and n == 1 and W.ev[#W.ev] == id .. ":click",
+                    "WTCLICK %s: shown %s, selected %s, %d onSelect (%s)", id, shownList(), tostring(core().ui.game.worldTabs.selected(W.h)), n, tostring(W.ev[#W.ev]))
+            end)
+        end
+        -- badge: on the game's own label
+        step("wt: badge", function()
+            W.withBadge = labelText(3)
+            core().ui.game.worldTabs.setBadge(W.h, "enemies", nil)
+            return msAfter(0.5), 3
+        end)
+        step("wt: badge check", function()
+            local plain = labelText(3)
+            check(plain ~= nil and plain ~= "" and W.withBadge == plain .. " 3", "WTBADGE Enemies' label '%s' with the badge, '%s' after setBadge(nil)", tostring(W.withBadge), tostring(plain))
+            W.crewLabel = labelText(2)
+            core().ui.game.worldTabs.setBadge(W.h, "crew", "7")
+            return msAfter(0.4), 3
+        end)
+        -- reset: one custom value on Crew
+        step("wt: reset setup", function()
+            core().ui.row.setMarker(W.row, true)
+            return msAfter(0.5), 3
+        end)
+        H.clickOn("wt tab crew again", tabClick(2))
+        step("wt: reset ask", function()
+            W.asked = core().ui.game.worldTabs.askReset(W.h)
+            return msAfter(1.5), 5
+        end)
+        step("wt: reset confirm", function()
+            local els = mod("common").els
+            local body = els["#reset:body"] and els["#reset:body"].text
+            local rec = mod("common").windows["#reset"]
+            check(W.asked == true and confirmOpen() and rec and rec.over == HOST and body and body:upper() == "1 CUSTOM VALUE IN THIS TAB GOES BACK TO DEFAULT.",
+                "WTRESET askReset opened core's confirm over the screen for Crew: '%s'", tostring(body))
+        end)
+        H.shot("wt-confirm")
+        keyPress("ESCAPE", "escape the confirm")
+        step("wt: reset cancelled", function()
+            check(not confirmOpen() and #W.resets == 0, "WTCANCEL Escape closed the confirm, no onReset (%d)", #W.resets)
+            W.asked2 = core().ui.game.worldTabs.askReset(W.h)
+            return msAfter(1.5), 5
+        end)
+        step("wt: reset confirm 2", function()
+            check(W.asked2 == true and confirmOpen(), "WTRESET2 the confirm again")
+        end)
+        H.clickOn("wt RESET TAB", function()
+            local el = mod("common").els["#reset:ok"]
+            return el and el.ref and try(function() return core().deref(el.ref) end) or nil
+        end)
+        step("wt: reset done", function()
+            check(not confirmOpen() and #W.resets == 1 and W.resets[1] == "crew", "WTRESETRUN RESET TAB ran onReset(h, 'crew') once (%s)", table.concat(W.resets, ","))
+            core().ui.row.setMarker(W.row, false)
+            return msAfter(0.5), 3
+        end)
+        H.clickOn("wt tab enemies", tabClick(3))
+        step("wt: reset none", function()
+            check(core().ui.game.worldTabs.askReset(W.h) == false, "WTRESET0 Enemies holds no custom value: askReset is false")
+            return msAfter(0.8), 3
+        end)
+        -- keys: the native preprocessor counts real E and Q presses
+        keyPress("E", "E")
+        step("wt: keys E", function()
+            local st = mod("tabs").stats()
+            check(shownList() == "supplies" and core().ui.game.worldTabs.selected(W.h) == "supplies" and W.ev[#W.ev] == "supplies:keys",
+                "WTKEYS E on Enemies: shown %s, selected %s, last onSelect %s (armed %s, game keys %d, dropped because %s)", shownList(),
+                tostring(core().ui.game.worldTabs.selected(W.h)), tostring(W.ev[#W.ev]), tostring(st.gameArmed), st.gameKeys, tostring(st.gameDropWhy))
+        end)
+        keyPress("E", "E again")
+        step("wt: keys wrap", function()
+            check(shownList() == "expedition" and W.ev[#W.ev] == "expedition:keys", "WTKEYSWRAP E on Supplies wraps to Expedition (shown %s, last %s)", shownList(), tostring(W.ev[#W.ev]))
+        end)
+        keyPress("Q", "Q")
+        step("wt: keys Q", function()
+            check(shownList() == "supplies" and W.ev[#W.ev] == "supplies:keys", "WTKEYSQ Q on Expedition wraps to Supplies (shown %s, last %s)", shownList(), tostring(W.ev[#W.ev]))
+        end)
+        -- the theme: Auto, the bar's owner names nucleus: Create World in the Nucleus look, no core tab widget drawn
+        step("wt: theme", function()
+            local r = rootOf(H.screen())
+            local bg, title = r and findIn(r, "Image_264"), r and findIn(r, "TextBlock_8")
+            local res = bg and try(function() return bg.Brush.ResourceObject end)
+            local face = title and try(function() return title.Font.FontObject:GetFName():ToString() end)
+            local coreTabs = 0
+            for _, w in ipairs(FindAllOf("WBP_" .. CORE .. "Tab_C") or {}) do if v(w) and try(function() return w:IsInViewport() end) ~= false then coreTabs = coreTabs + 1 end end
+            check(bg ~= nil and not (res and try(function() return res:IsValid() end)) and face == "AlumniSans-SemiBold_Font" and coreTabs == 0,
+                "WTTHEME Theme setting on Auto, the bar's owner nucleus: Create World restyled (panel %s, Difficulty's title %s), %d core tab widget(s) on the screen",
+                (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
+        end)
+        H.shot("wt-nucleus")
+        -- remove: the label, the elements and the owner
+        step("wt: remove", function()
+            core().ui.game.worldTabs.remove(W.h)
+            return msAfter(1.0), 4
+        end)
+        step("wt: remove check", function()
+            local nb = H.screen() and findIn(rootOf(H.screen()), VB)
+            local back = parentIs(widgetOf("wt-t-crew"), nb) and parentIs(widgetOf("wt-t-supplies"), nb)
+            check(labelText(2) == W.crewLabel and back and ModRef:GetSharedVariable(LOW .. ".ui.hosttheme." .. HOST) == "",
+                "WTREMOVE remove put Crew's label back ('%s'), the elements back in %s (%s) and cleared the owner", tostring(labelText(2)), VB, tostring(back))
+            for _, id in ipairs(W.tabs) do pcall(core().ui.text.remove, W.els[id]) end
+            pcall(core().ui.text.remove, W.none)
+            pcall(core().ui.row.remove, W.row)
+        end)
+        H.clickOn("wt Back", function() return prop(H.screen(), "Back") end)
+        step("wt: closed", function()
+            return function() return H.count("closed") >= H.n end, 10, "wt closed"
+        end)
+    end
+    return WT
+end
