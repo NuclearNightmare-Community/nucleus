@@ -1263,6 +1263,7 @@ return function(X)
             end)
             -- story 30: Mod Manager's nucleus-build alert opens a second window on a version mismatch (story 12); the keys
             -- land on it, so dismiss it with Escape (its BACK) before the checks, and say so
+            step("lobbymm " .. th .. ": mm alert settle", function() if S.noMM then return end return msAfter(2), 4 end)
             step("lobbymm " .. th .. ": mm alert", function()
                 if S.noMM or screensOpen() < 2 then return end
                 say("LOBBYMM %s version alert: %d windows open at MANAGE MODS, dismissing the top one with Escape", th, screensOpen())
