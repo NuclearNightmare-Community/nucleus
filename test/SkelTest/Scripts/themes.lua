@@ -643,13 +643,22 @@ return function(X)
                 "THEMEFORCED %s (asked nightmare; setting %s, via %s)", tostring(name), tostring(ModRef:GetSharedVariable(KEY)), S.setOk and "settings" or "shared variable")
             logRun("forced", "nucleus")
             fidelity("reopened", "nucleus") -- UI design system story 2: nightmare's looks are gone on a nucleus reopen
-            -- changed while open: the window keeps its look
+            -- changed while open: the window follows the setting live (story 11); on auto it returns to its own theme.
+            -- Waits for that (the ticker) up to 8 s instead of a fixed pause.
             if S.setOk then pcall(core().settings.setFor, CORE, "theme", "auto") else ModRef:SetSharedVariable(KEY, "auto") end
-            return msAfter(0.5), 3
+            local deadline = os.clock() + 8
+            return function()
+                local ok, t = pcall(function() return mod("text")._themeOf(el("th.text")).name end)
+                return (ok and t == "nightmare") or os.clock() >= deadline
+            end, 3
         end)
         step("themes: setting back", function()
-            local name = mod("text")._themeOf(el("th.text")).name
-            check(name == "nucleus" and ModRef:GetSharedVariable(KEY) == "auto", "THEMEKEEP the open window keeps nucleus; the setting is auto again (%s)", tostring(ModRef:GetSharedVariable(KEY)))
+            -- UI design system story 11 (CAP-8): an open window follows the setting live, so on auto it draws in its own
+            -- theme (asked nightmare); the setting and the window's text element are both printed (game-update story 18)
+            local okN, name = pcall(function() return mod("text")._themeOf(el("th.text")).name end)
+            if not okN then name = "error" end
+            local setting = ModRef:GetSharedVariable(KEY)
+            check(name == "nightmare" and setting == "auto", "THEMEKEEP the open window follows auto to its own theme nightmare (setting %s, window %s)", tostring(setting), tostring(name))
             closeAll()
             -- the switch: every kind changed between the runs and matches its theme's tokens
             local bad = {}
