@@ -102,6 +102,11 @@ return function(X)
                 raisesWith(pre("select") .. "expected 2 arguments (handle, id), got 1"))
             case(P .. "wt-selected-two", "game.worldTabs.selected(h, 1)", withBar(function(h) return select(2, pcall(W.selected, h, 1)) end),
                 raisesWith(pre("selected") .. "expected 1 argument (handle), got 2"))
+            case(P .. "wt-select-noscreen", "game.worldTabs.select(h, 'crew') with no screen open [nothing to select on: no error, the selection stays]", withBar(function(h)
+                local ok, err = pcall(W.select, h, "crew")
+                if not ok then return tostring(err) end
+                return W.selected(h)
+            end), E.ret("expedition", function(r) return r[1] == "expedition" end))
             case(P .. "wt-selected-first", "game.worldTabs.selected(h) before any screen", withBar(function(h) return W.selected(h) end),
                 E.ret("expedition", function(r) return r[1] == "expedition" end))
             case(P .. "wt-setbadge-unknown", "game.worldTabs.setBadge(h, 'moon', '1')", withBar(function(h) return select(2, pcall(W.setBadge, h, "moon", "1")) end),
@@ -388,6 +393,16 @@ return function(X)
         end)
         H.openOnce("wt", H.n)
         H.clickOn("wt CONFIGURE", function() return prop(H.screen(), "Button_216") end)
+        -- story 40 (F27-2): selects asked while the bar is being opened and built: the guard skips the game's Select() until the bar's
+        -- groups and tabs are alive, so nothing is called on a null element (the V8.3.3 crash) and the game stays on its first tab
+        for n = 1, 3 do
+            step("wt: select while opening " .. n, function()
+                local ok, err = pcall(core().ui.game.worldTabs.select, W.h, "expedition")
+                local st = core().ui.game.worldTabs.stats()
+                check(ok, "WTGUARD select(expedition) during the open #%d raised nothing (skips so far %s)%s", n, tostring(st.skips), ok and "" or (": " .. tostring(err)))
+                return msAfter(0.05), 1
+            end)
+        end
         step("wt: configure settle", function() return msAfter(2.0), 6 end)
         step("wt: placed", function()
             W.look = { nucleus = {} }

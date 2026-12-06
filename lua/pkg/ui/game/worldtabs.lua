@@ -77,7 +77,7 @@ local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
 
 local recs = {}   -- id -> rec
 WT.handleOf = setmetatable({}, { __mode = "k" })
-local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, edges = 0, edgeRestores = 0 }
+local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, edges = 0, edgeRestores = 0, skips = 0 }
 local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
 local loopHandle = nil
 
@@ -194,6 +194,7 @@ end
 -- The open's state is dropped when the screen is a new one (its widgets went with the old one).
 local function newOpen(rec, sp)
     rec.openPath, rec.miss, rec.lastCount, rec.dirty = sp, 0, nil, true
+    rec.retry = nil
     rec.expect = nil
     if rec.items then
         for k, it in pairs(rec.items) do if k ~= "path" and it.ref then pcall(C.free, it.ref) end end
@@ -254,12 +255,39 @@ local function tabWidget(bar, i)
     return nil
 end
 
--- Asks the game for tab id (its own Select()). Returns true when the call went through.
+-- Game update V8.3.3 story 40 (story 27's F27-2): the game's Select() runs a loop over the bar's Groups and Tabs that reads
+-- through each element, and a null one crashed the game (access violation, V8.3.3). The bar is ready when it and every one
+-- of its TAB_N groups and tabs is alive (KismetSystemLibrary:IsValid as a UFunction, via C.alive; a null entry reads as
+-- nil). Returns true, or false and which part is not.
+local function barReady(bar)
+    if not C.alive(bar) then return false, "the bar" end
+    local okG, gs = pcall(function() return bar.Groups end)
+    local okT, ts = pcall(function() return bar.Tabs end)
+    if not (okG and gs ~= nil and okT and ts ~= nil) then return false, "its Groups or Tabs" end
+    for i = 1, TAB_N do
+        local okE, g, t = pcall(function() return gs[i], ts[i] end)
+        if not (okE and C.alive(g)) then return false, "Groups[" .. i .. "]" end
+        if not C.alive(t) then return false, "Tabs[" .. i .. "]" end
+    end
+    return true
+end
+WT._barReady = barReady
+
+-- Asks the game for tab id (its own Select()). Returns true when the call went through; a bar that is not ready (being
+-- opened or rebuilt) is skipped, logged once, and the id is kept in rec.retry for the next poll.
 local function selectGame(rec, id)
     local s = G._poll(HOST)
     if not s then return false end
     local bar = barOf(rec, s)
     if not bar then return false end
+    local ready, what = barReady(bar)
+    if not ready then
+        rec.retry = id
+        S.skips = S.skips + 1
+        C.warnOnce("worldtabs notready " .. rec.id .. "|" .. tostring(rec.openPath), "game world tab bar '%s': %s is not alive yet (the bar is being opened or rebuilt); the game's Select() is skipped and retried at the next poll", rec.id, what)
+        return false
+    end
+    rec.retry = nil
     local tab = tabWidget(bar, INDEX[id])
     if not tab then
         C.warnOnce("worldtabs notab " .. rec.id, "game world tab bar '%s': the bar has no tab widget %d; the game's tab was not changed", rec.id, INDEX[id])
@@ -602,6 +630,10 @@ local function poll(rec)
     local bar = barOf(rec, s)
     if not bar then return end
     S.polls = S.polls + 1
+    if rec.retry then -- a Select() the guard skipped (story 40): asked again once the bar is ready
+        local id0 = rec.retry
+        if selectGame(rec, id0) then rec.vbar.selected = id0 rec.expect = { id = id0, from = rec.lastShown, polls = 0 } end
+    end
     keepFaces(rec, bar)
     local idx = WT._shownIndex(groupsOf(bar))
     if not idx then return end
