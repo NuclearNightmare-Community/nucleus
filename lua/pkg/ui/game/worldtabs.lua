@@ -31,7 +31,9 @@
 -- label, which put its label right of the game's own labels in the same tab (the 43 stagger). While a group holds a marker
 -- row, the left padding of each game row's label in that group (its slot's Padding.Left; the rows and labels are the host
 -- table's, ui/common.lua CREATESERVER_LOOK) grows by that column, so the dots live in a left gutter and the labels of a
--- tab share one edge. Each label's padding is recorded first (once per label, however often the group is polled) and written
+-- tab share one edge. A row that starts with a check box (Crew's, and some in the other tabs) is left alone: its label sits in the
+-- check box's content slot (VM, story 15: no readable padding there) and its edge is the box's, so audit rule R11 judges such rows
+-- among themselves. Each label's padding is recorded first (once per label, however often the group is polled) and written
 -- back when the group holds no marker row, on remove, on a closed or lost screen and at unload; a group with no marker row
 -- is never written. Audit rule R11 (ui/debug.lua) checks the result.
 --
@@ -465,7 +467,7 @@ local function padGroup(rec, g, i, col, rows)
     local done = true
     for _, c in ipairs(kids) do
         local row = rows[nameOf(c) or ""]
-        if row then
+        if row and not row.check then
             local label = namedUnder(c, row.label)
             local okK, key = pcall(function() return label and C.pathOf(label) end)
             if not (label and okK and key) then

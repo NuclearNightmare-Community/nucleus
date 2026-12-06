@@ -573,22 +573,25 @@ do
     WT._edgePass(rec, bar)
     WT._edgePass(rec, bar)
     ok(pad(diff).Left == 21 and diff.Slot.sets == 1, "edge: padded once however often the group is polled", tostring(diff.Slot.sets))
-    -- a second marker row in Crew pads its (check-box) row's label too
+    -- a second marker row in Crew: its game rows all start with a check box, which is left alone
     local mk2 = W("MarkedRow2", "WBP_NucleusRow_C", { tag = "nucleus:Test:mk", MarkBtn = { GetVisibility = function() return 0 end } })
     groups[2]:AddChild(mk2)
     WT._edgePass(rec, bar)
-    ok(pad(crewL).Left == 21, "edge: Crew with a marker row has its game label padded too")
+    ok(pad(crewL).Left == 5 and crewL.Slot.sets == 0, "edge: a game row that starts with a check box is never written")
     -- another mod's row (no element of ours): its drawn marker button counts, a collapsed one doesn't
-    mk2.tag = "nucleus:Other:x"
-    mk2.MarkBtn = { GetVisibility = function() return 1 end }
+    local other = gameRow(groups[3], "Overlay_12", "TextBlock_13")
+    local oh = gameRow(groups[3], "Overlay_33", "TextBlock_24")
+    local mk3 = W("ForeignRow", "WBP_OtherRow_C", { tag = "nucleus:Other:x", MarkBtn = { GetVisibility = function() return 1 end } })
+    groups[3]:AddChild(mk3)
     WT._edgePass(rec, bar)
-    ok(pad(crewL).Left == 5, "edge: a foreign row whose marker button is collapsed doesn't count: Crew's label is put back", pad(crewL).Left)
-    mk2.MarkBtn = { GetVisibility = function() return 0 end }
+    ok(pad(oh).Left == 5, "edge: a foreign row whose marker button is collapsed doesn't count", pad(oh).Left)
+    mk3.MarkBtn = { GetVisibility = function() return 0 end }
     WT._edgePass(rec, bar)
-    ok(pad(crewL).Left == 21, "edge: a foreign row whose marker button is drawn counts")
+    ok(pad(oh).Left == 21 and pad(other).Left == 5, "edge: a foreign row whose marker button is drawn counts; the check-box row of that group stays", pad(oh).Left)
+    groups[3]:RemoveChild(mk3)
+    WT._edgePass(rec, bar)
+    ok(pad(oh).Left == 5 and pad(oh).Top == 1, "edge: the marker row removed: the label has its recorded padding again")
     groups[2]:RemoveChild(mk2)
-    WT._edgePass(rec, bar)
-    ok(pad(crewL).Left == 5 and pad(crewL).Top == 1, "edge: the marker row removed: Crew's label has its recorded padding again")
     -- the element drops its marker: restored
     mkEl.marker = false
     WT._edgePass(rec, bar)

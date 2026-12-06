@@ -338,9 +338,15 @@ return function(X)
             local C = mod("common")
             return try(function() return tonumber(C.TH.themes[C.themeNameOfHost(HOST)].marker.column) end) or 16
         end
-        local function markerLabel(id) -- the marker row's text element's TextBlock
+        local function markerLabel(id) -- a game-style marker row's label TextBlock
             local w = widgetOf(id)
-            return w and prop(w, "Text") or nil
+            local parts = w and try(function() return mod("text")._likeParts(w) end)
+            return parts and parts.label or nil
+        end
+        local function scrollBody(toEnd) -- Enemies' rows lie below the fold at 720p: scroll them into view (a widget never painted has no box)
+            local r = H.screen() and rootOf(H.screen())
+            local sb = r and findIn(r, "ScrollBox_54")
+            if sb then try(function() if toEnd then sb:ScrollToEnd() else sb:ScrollToStart() end end) end
         end
         -- the pads read now against the ones read while padded: tabs in `back` are the marker column lower, the others equal
         local function padDiffs(padded, now, col, back)
@@ -349,7 +355,8 @@ return function(X)
                 n = n + 1
                 local want = p.pad
                 if want and back[p.tab] then want = want - col end
-                if not (now[name] and now[name].pad and want and math.abs(now[name].pad - want) < 0.01) then
+                local same = now[name] and ((want == nil and now[name].pad == nil) or (want ~= nil and now[name].pad ~= nil and math.abs(now[name].pad - want) < 0.01))
+                if not same then
                     bad[#bad + 1] = string.format("%s tab %d was %s now %s want %s", name, p.tab, tostring(p.pad), tostring(now[name] and now[name].pad), tostring(want))
                 end
             end
@@ -368,12 +375,14 @@ return function(X)
             W.row = U.row.create{ id = "wt-r", marker = true, onReset = function(_, how) W.rowResets = W.rowResets + 1 say("WTROWRESET %s", tostring(how)) end,
                 place = { host = HOST, container = VB, at = "end", tab = "crew" } }
             U.text.create{ id = "wt-r-t", text = "WT MARKED ROW", place = { row = W.row, fill = 1 } }
-            -- story 15: marker rows on Expedition and Enemies too (the dot stays off)
-            W.rowE = U.row.create{ id = "wt-re", marker = true, place = { host = HOST, container = VB, at = "end", tab = "expedition" } }
-            U.text.create{ id = "wt-re-t", text = "WT MARKED ROW", place = { row = W.rowE, fill = 1 } }
-            W.rowN = U.row.create{ id = "wt-rn", marker = true, place = { host = HOST, container = VB, at = "end", tab = "enemies" } }
-            U.text.create{ id = "wt-rn-t", text = "WT MARKED ROW", place = { row = W.rowN, fill = 1 } }
-            W.markers = { expedition = "wt-re-t", crew = "wt-r-t", enemies = "wt-rn-t" }
+            -- story 15: game-style marker rows (like Custom Game Settings' knob rows: like = "Overlay_28", labelAlign left, marker) on
+            -- Expedition, Crew and Enemies (the dot stays off); their labels are what the game's labels must line up with
+            local function likeRow(id, tab)
+                return U.row.create{ id = id, like = "Overlay_28", label = "WT EDGE ROW", labelAlign = "left", marker = true,
+                    place = { host = HOST, container = VB, at = "end", tab = tab } }
+            end
+            W.rowE, W.rowC, W.rowN = likeRow("wt-re", "expedition"), likeRow("wt-rc", "crew"), likeRow("wt-rn", "enemies")
+            W.markers = { expedition = "wt-re", crew = "wt-rc", enemies = "wt-rn" }
             U.game.worldTabs.setBadge(W.h, "enemies", "3")
             check(W.h ~= nil and U.game.worldTabs.selected(W.h) == "expedition", "WTSETUP a bar with four placed texts, a marker row and a badge before the screen opens")
         end)
@@ -410,7 +419,7 @@ return function(X)
                     "WTCLICK %s: shown %s, selected %s, %d onSelect (%s)", id, shownList(), tostring(core().ui.game.worldTabs.selected(W.h)), n, tostring(W.ev[#W.ev]))
             end)
             -- story 15: this tab's labels share one left edge (a settle after the tab's rows show)
-            step("wt: edge " .. id .. " settle", function() return msAfter(0.6), 3 end)
+            step("wt: edge " .. id .. " settle", function() if k == 3 then scrollBody(true) end return msAfter(0.8), 3 end)
             step("wt: edge " .. id, function()
                 local sc = vscale()
                 local tol = mod("debug").AUDIT_TOL
@@ -442,6 +451,7 @@ return function(X)
                     id, #labels, #first, #checks, tol, r11, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             end)
             H.shot("wt-tab" .. (k - 1))
+            if k == 3 then step("wt: edge enemies scroll back", function() scrollBody(false) return msAfter(0.5), 2 end) end
         end
         -- badge: on the game's own label
         step("wt: badge", function()
@@ -551,7 +561,7 @@ return function(X)
             pcall(core().ui.row.remove, W.row)
             pcall(core().ui.row.remove, W.rowE)
             pcall(core().ui.row.remove, W.rowN)
-            for _, tid in pairs(W.markers) do pcall(core().ui.text.remove, tid) end
+            pcall(core().ui.row.remove, W.rowC)
             -- story 15: after remove each label has the padding it had before: the marker column less than while padded in the
             -- three tabs that held a marker row (Expedition's went back with its row), none changed in Supplies
             local n, bad = padDiffs(W.padded, allPads(), markerColumn(), { [1] = true, [2] = true, [3] = true })
