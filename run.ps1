@@ -111,6 +111,7 @@ if ($Target -eq 'vm') {
     $vmMods = @($name, $testName, "${name}SkelPeer", "${name}SkelNative")
     # Map mods v1 story 2: the fixture map mod (deploy.ps1 stages Mods\DemoMap and Content\Paks\DemoMap_P.pak)
     $vmBase = @()
+    if ($Scenario -eq 'unverified') { $vmMods += "${name}UvOld", "${name}UvOpt", "${name}UvOk" }
     if ($Scenario -eq 'mapmod') { $vmMods += 'DemoMap'; $vmBase = @('DemoMap_P.pak') }
     $mmDir = $null
     if ($Scenario -eq 'themes') {

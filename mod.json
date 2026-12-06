@@ -15,7 +15,7 @@
                "help": "How mod windows and the game screens Nucleus styles look. Auto: each window's own choice, and the game's own look on the game screens. Nightmare: the game's own look. Nucleus: the clean flat look. A change applies at once.",
                "changeable": "anytime", "scope": "client" },
     "unverified": { "type": "enum", "values": [ "ask", "allow", "block" ], "default": "ask", "label": "Run mods on unverified game versions",
-                    "help": "What happens to a mod nobody has verified on this game version (its mod.json names another game build). Ask: mods whose author says they keep working across game versions run, and you are asked once for each other mod and game version. Allow: every mod runs. Block: only mods verified for this game version run. A mod held back stays off until the next start; Nucleus itself always runs.",
+                    "help": "Mods nobody has verified on this game version. Ask: mods whose author says they keep working run, and you are asked once per other mod and game version. Allow: every mod runs. Block: only verified mods run.",
                     "changeable": "anytime", "scope": "client" }
   },
   "license": "MIT"
