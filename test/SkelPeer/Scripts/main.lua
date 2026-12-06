@@ -116,9 +116,14 @@ local function interceptPeer(core)
 end
 
 local clicks = 0
+-- Game update V8.3.3 story 44 (unverified): this peer's installed mod.json names another game, and the running game's
+-- version is known to core only once the title menu is up, so the peer connects then (a connect at start-up is judged
+-- "unknown" and runs). Every other scenario connects at once.
+local function connectNow()
 client.connect{
     mod = ME, need = NEED,
     onReady = function(core)
+        if SCENARIO == "unverified" then say("PEERUV ready") return end
         if SCENARIO == "scope-host" then
             local key = CORE:lower() .. ".test.scope.ready"
             local n = (tonumber(ModRef:GetSharedVariable(key)) or 0) + 1
@@ -182,3 +187,22 @@ client.connect{
     end,
     onFail = function(msg) say("PEER could not connect: %s", tostring(msg)) end,
 }
+end
+if SCENARIO == "unverified" then
+    local handle
+    local okL, res = pcall(LoopInGameThreadWithDelay, 500, function()
+        local up = false
+        pcall(function()
+            for _, w in ipairs(FindAllOf("MainMenu_C") or {}) do
+                if w:IsValid() and w:IsInViewport() then up = true end
+            end
+        end)
+        if not up then return end
+        if handle then pcall(CancelDelayedAction, handle) end
+        say("PEERUV the title menu is up; connecting")
+        connectNow()
+    end)
+    if okL then handle = res else say("PEERUV could not start its loop: %s", tostring(res)) end
+else
+    connectNow()
+end

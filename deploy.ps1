@@ -41,7 +41,7 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
@@ -84,6 +84,8 @@ if (Test-Path -LiteralPath $oldImg) {
     Get-ChildItem -LiteralPath $oldImg -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint } | ForEach-Object { $_.Delete() }
 }
 Remove-Item (Join-Path $modsDir $name), (Join-Path $modsDir $testName), (Join-Path $modsDir $peerName), (Join-Path $modsDir $nativeTestName) -Recurse -Force -ErrorAction SilentlyContinue
+# Game update V8.3.3 story 44: the unverified scenario's fixture mods (folders only, never in mods.txt).
+foreach ($uv in 'UvOld', 'UvOpt', 'UvOk') { Remove-Item (Join-Path $modsDir "$name$uv") -Recurse -Force -ErrorAction SilentlyContinue }
 Remove-Item (Join-Path $logicMods "$name.pak") -ErrorAction SilentlyContinue
 $pattern = '^\s*(' + [regex]::Escape($name) + '|' + [regex]::Escape($testName) + '|' + [regex]::Escape($peerName) + '|' + [regex]::Escape($nativeTestName) + ')\s*:'
 $lines = @(Get-Content $modsTxt | Where-Object { $_ -notmatch $pattern })
@@ -169,7 +171,7 @@ if ($Test) {
         $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
         $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$fixtureName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$fixtureName : 1" }
     }
-    if ($Scenario -in 'ui', 'bad-input', 'menu', 'intercept', 'scope-host') {
+    if ($Scenario -in 'ui', 'bad-input', 'menu', 'intercept', 'scope-host', 'unverified') {
         Copy-Item (Join-Path $here 'test\SkelPeer') (Join-Path $modsDir $peerName) -Recurse -Force
         Set-Content (Join-Path $modsDir "$peerName\Scripts\scenario.txt") $Scenario -NoNewline
         # Distribution story 14: the installed peer is a host-scoped mod (one "scope" line rewritten, the rest kept).
@@ -179,6 +181,28 @@ if ($Test) {
             $rx = [regex] '"scope"\s*:\s*"client"'
             if ($rx.Matches($text).Count -ne 1) { throw "test/SkelPeer/mod.json has no single `"scope`": `"client`" to set to host" }
             [IO.File]::WriteAllText($peerJson, $rx.Replace($text, '"scope": "host"', 1))
+        }
+        # Game update V8.3.3 story 44: the unverified scenario. The peer's installed mod.json names another game (it
+        # connects once the title menu is up); three fixture folders carry only a mod.json: UvOld (another game), UvOpt (another
+        # game, game.unverified = "allow") and UvOk (this game, taken from the copy's folder name v<ver>-build<id>).
+        if ($Scenario -eq 'unverified') {
+            $peerJson = Join-Path $modsDir "$peerName\mod.json"
+            $text = [IO.File]::ReadAllText($peerJson)
+            $rx = [regex] '"scope"\s*:\s*"client",'
+            if ($rx.Matches($text).Count -ne 1) { throw "test/SkelPeer/mod.json has no single `"scope`": `"client`", to add a game block after" }
+            [IO.File]::WriteAllText($peerJson, $rx.Replace($text, '"scope": "client", "game": { "version": "V0.0.1", "build": "1" },', 1))
+            if ((Split-Path $inst -Leaf) -notmatch '^v(?<v>[\d\.]+)-build(?<b>\d+)') { throw "unverified needs a copy folder named v<version>-build<id> to know this game's version" }
+            $thisGame = '"game": { "version": "V' + $Matches.v + '", "build": "' + $Matches.b + '" }'
+            $fixtures = @{
+                UvOld = '"game": { "version": "V0.0.1", "build": "1" }'
+                UvOpt = '"game": { "version": "V0.0.1", "build": "1", "unverified": "allow" }'
+                UvOk  = $thisGame
+            }
+            foreach ($k in $fixtures.Keys) {
+                $dir = Join-Path $modsDir "$name$k"
+                New-Item -ItemType Directory -Force $dir | Out-Null
+                [IO.File]::WriteAllText((Join-Path $dir 'mod.json'), "{ `"id`": `"nucleus-skel-$($k.ToLowerInvariant())`", `"name`": `"$name$k`", `"version`": `"0.0.0`", `"scope`": `"client`", $($fixtures[$k]), `"_fixture`": `"nucleus-skeltest-unverified`" }")
+            }
         }
         # Mod Manager story 5: bad-input starts the peer with a corrupt settings.json (core must use the defaults and log
         # exactly one WARN for it). The test dependent starts with none (its folder was just replaced).

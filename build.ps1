@@ -466,7 +466,11 @@ Step 'lua' {
     # dependent's API and the shared checks, comes with lua/pkg/*.lua above).
     New-Item -ItemType Directory -Force (Join-Path $pkg 'input') | Out-Null
     Copy-Item (Join-Path $here 'lua\pkg\input\*.lua') (Join-Path $pkg 'input')
-    foreach ($f in 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
+    # Game update V8.3.3 story 44: Scripts/<lowercase name>/unverified/*.lua (the policy's service and the running game; the
+    # pure decision table, unverified.lua, comes with lua/pkg/*.lua above).
+    New-Item -ItemType Directory -Force (Join-Path $pkg 'unverified') | Out-Null
+    Copy-Item (Join-Path $here 'lua\pkg\unverified\*.lua') (Join-Path $pkg 'unverified')
+    foreach ($f in 'unverified\service.lua', 'unverified\game.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
                 'net\presence.lua', 'net\players.lua', 'net\hostmods.lua') {
         if (-not (Test-Path (Join-Path $pkg $f))) { throw "lua step: $f was not staged" }
     }

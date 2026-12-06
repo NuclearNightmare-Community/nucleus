@@ -267,7 +267,7 @@ function C.connect(opts)
         end
         return man, manWhy
     end
-    local dormantLogged = false
+    local dormantLogged, askLogged = false, false
 
     local deadline -- set on the first game-thread attempt; covers a wrong mods.txt order and slow first worlds
     local function hostGate()
@@ -305,6 +305,24 @@ function C.connect(opts)
         if not ok then
             if expired then fail(NAME .. " is not answering its channel (" .. tostring(reply) .. ").") end
             return
+        end
+        -- Game update V8.3.3 story 44: the player's policy for mods not verified on this game. Core answers for this mod's
+        -- own folder: run, hold (stand down: this connect fails) or wait (the Ask prompt has not been answered yet).
+        if netFolder then
+            local okP, reply = C.call("unverified-check", netFolder)
+            local verdict, why = nil, nil
+            if okP and type(reply) == "string" then verdict, why = reply:match("^(%a+)%s*(.*)$") end
+            if verdict == "hold" then
+                fail(string.format("%s is held back: %s.", mod, tostring(why):sub(1, 160)))
+                return
+            elseif verdict == "wait" then
+                if not askLogged then
+                    askLogged = true
+                    log.info("CONNECT waiting %s: its game version is not verified; %s is asking the player", mod, NAME)
+                end
+                deadline = os.time() + timeout -- no timeout while the player has not answered
+                return
+            end
         end
         if hostGate() then
             if not dormantLogged then

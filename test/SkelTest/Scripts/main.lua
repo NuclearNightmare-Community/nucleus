@@ -2088,6 +2088,18 @@ function SETS.cases(phase)
     -- The ops through core.call (dependents' path) and straight on the class default object.
     case(P .. "ch-set-get-num", "call('settings-get', 42)", function() return core.call("settings-get", 42) end, E.callErr("err:unknown-mod 42"))
     case(P .. "ch-set-get-table", "call('settings-get', {})", function() return core.call("settings-get", {}) end, E.callErr("err:bad-request payload must be"))
+    -- Game update V8.3.3 story 44: the unverified-version ops, every malformed payload (through core.call, both worlds).
+    for _, op in ipairs({ "unverified-check", "unverified-state" }) do
+        local tag = op:gsub("unverified%-", "")
+        local want = "err:bad-request " .. op .. " folder '"
+        case(P .. "ch-uv-" .. tag .. "-none", "call('" .. op .. "')", function() return core.call(op) end, E.callErr("err:bad-request " .. op .. " needs a folder name"))
+        case(P .. "ch-uv-" .. tag .. "-table", "call('" .. op .. "', {})", function() return core.call(op, {}) end, E.callErr("err:bad-request payload must be"))
+        case(P .. "ch-uv-" .. tag .. "-dots", "call('" .. op .. "', '..')", function() return core.call(op, "..") end, E.callErr(want))
+        case(P .. "ch-uv-" .. tag .. "-colon", "call('" .. op .. "', 'a:b')", function() return core.call(op, "a:b") end, E.callErr(want))
+        case(P .. "ch-uv-" .. tag .. "-slash", "call('" .. op .. "', 'a/b')", function() return core.call(op, "a/b") end, E.callErr(want))
+        case(P .. "ch-uv-" .. tag .. "-space", "call('" .. op .. "', 'a b')", function() return core.call(op, "a b") end, E.callErr(want))
+        case(P .. "ch-uv-" .. tag .. "-65", "call('" .. op .. "', <65 chars>)", function() return core.call(op, string.rep("a", 65)) end, E.callErr(want))
+    end
     local cdo = found(ACTOR_CDO)
     if not cdo then check(false, "CASE %s channel class default object not found", P .. "chd-set") return end
     local CALL = CORE .. "_Call"
@@ -6583,6 +6595,104 @@ SETS.SCOPE = function()
     end)
 end
 
+-- Game update V8.3.3 story 44 (unverified): the unverified-version policy in game. deploy.ps1 installs <Core>SkelPeer with
+-- a mod.json game block for another game (V0.0.1, build 1; it connects once the title menu is up) and three fixture
+-- folders (<Core>UvOld: another game, <Core>UvOpt: another game with game.unverified = "allow", <Core>UvOk: this
+-- game). Under Ask core queues a themed prompt for the peer once the title menu is up; this test looks at it
+-- (screenshot), presses Enter (focus starts on KEEP IT OFF), and the peer must be held back and say so. Then every
+-- setting x fixture through the read-only op unverified-state, and the bad-input cases of both ops.
+SETS.UV = function()
+    local PEER, UV = SETS.PEER, { old = CORE .. "UvOld", opt = CORE .. "UvOpt", ok = CORE .. "UvOk" }
+    local function state(folder)
+        local ok, r = core.call("unverified-state", folder)
+        return ok and r or ("err " .. tostring(r))
+    end
+    local function setSetting(v)
+        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"unverified","value":"' .. v .. '"}')
+        check(ok, "UV settings-set unverified=%s ok=%s %s", v, tostring(ok), ok and "" or tostring(r))
+    end
+    local function menuUp()
+        for _, w in ipairs(FindAllOf("MainMenu_C") or {}) do
+            if valid(w) and w:IsInViewport() then return true end
+        end
+        return false
+    end
+    waitWorld("menu1", "NewMainMenu", 120)
+    step("uv: startup screen", function()
+        local deadline, nextKey, done = os.clock() + 90, 0, nil
+        return function()
+            if menuUp() then return true end
+            if os.clock() >= nextKey and (done == nil or done()) then
+                nextKey = os.clock() + 15
+                done = request("key ENTER")
+            end
+            return os.clock() > deadline
+        end, 95, "title menu"
+    end)
+    step("uv: menu up", function() check(menuUp(), "UV the title menu is up") end)
+    step("uv: before the prompt", function()
+        check(state(PEER):find("^unverified ask ask ") ~= nil, "UV peer under ask, not answered: %s", state(PEER))
+        return after(4), 8, "the prompt to show"
+    end)
+    step("uv: prompt shot", function() return request("shot uv-ask"), 30, "screenshot uv-ask" end)
+    step("uv: answer with Enter", function()
+        check(state(PEER):find("^unverified ask ask ") ~= nil, "UV the shown prompt is still unanswered: %s", state(PEER))
+        return request("key ENTER"), 20, "Enter served"
+    end)
+    step("uv: held back", function()
+        return function() return state(PEER):find("^unverified hold ask ") ~= nil end, 15, "the peer held back after KEEP IT OFF"
+    end)
+    step("uv: held back says so", function()
+        check(state(PEER):find("you chose to keep it off", 1, true) ~= nil, "UV held: %s", state(PEER))
+        return after(3), 6, "the peer's connect to notice"
+    end)
+    -- every setting x fixture
+    local WANT = {
+        ask   = { old = "unverified ask",  opt = "opted-in run", ok = "verified run" },
+        allow = { old = "unverified run",  opt = "opted-in run", ok = "verified run" },
+        block = { old = "unverified hold", opt = "opted-in hold", ok = "verified run" },
+    }
+    for _, setting in ipairs({ "allow", "block", "ask" }) do
+        step("uv: setting " .. setting, function()
+            setSetting(setting)
+            for _, k in ipairs({ "old", "opt", "ok" }) do
+                local want = WANT[setting][k]
+                check(state(UV[k]):find("^" .. want .. " " .. setting .. " ") ~= nil, "UV %s %s: %s (want %s)", setting, k, state(UV[k]), want)
+            end
+            check(state(CORE):find("^verified run ") ~= nil, "UV %s core is never held: %s", setting, state(CORE))
+        end)
+    end
+    step("uv: the op is read-only", function()
+        check(state(UV.old):find("^unverified ask ask ") ~= nil, "UV unverified-state queued no prompt and kept no answer: %s", state(UV.old))
+    end)
+    -- the policy decision itself for a fixture that was never asked (under Block: hold; under Allow: run)
+    step("uv: check op under block and allow", function()
+        setSetting("block")
+        local ok, r = core.call("unverified-check", UV.old)
+        check(ok and r:find("^hold ") ~= nil, "UV unverified-check under block: %s", tostring(r))
+        setSetting("allow")
+        ok, r = core.call("unverified-check", UV.old)
+        check(ok and r:find("^run ") ~= nil, "UV unverified-check under allow: %s", tostring(r))
+        ok, r = core.call("unverified-check", CORE)
+        check(ok and r:find("^run ") ~= nil, "UV unverified-check on core: %s", tostring(r))
+        setSetting("ask")
+    end)
+    -- bad input, both ops
+    step("uv: bad input", function()
+        for _, op in ipairs({ "unverified-check", "unverified-state" }) do
+            local function bad(label, payload)
+                local ok, r
+                if payload == nil then ok, r = core.call(op) else ok, r = core.call(op, payload) end
+                check(ok == false and tostring(r):find("err:bad-request", 1, true) ~= nil, "UV %s %s refused: %s", op, label, tostring(r))
+            end
+            bad("no payload", nil); bad("path", "..\\x"); bad("slash", "a/b"); bad("space", "a b"); bad("long", string.rep("x", 65))
+            bad("colon", "a:b"); bad("non-ascii", "\195\156x"); bad("newline", "a\nb"); bad("dots", "..")
+            local ok, r = core.call(op, "NoSuchModXyz")
+            check(ok and (tostring(r):find("^run ") ~= nil or tostring(r):find("^unknown run") ~= nil), "UV %s unknown folder is judged unknown and runs: %s", op, tostring(r))
+        end
+    end)
+end
+
 -- ---------------------------------------------------------------- runner (game thread, every 250 ms)
 local idx, waiting, busy, finished = 0, nil, false, false
 local function finish()
@@ -6802,6 +6912,8 @@ client.connect{
             SETS.IMG.build() -- core story 50: images from files at the title screen
         elseif SCENARIO == "scope-host" then
             SETS.SCOPE() -- distribution story 14: the host gate on SkelPeer
+        elseif SCENARIO == "unverified" then
+            SETS.UV() -- game update V8.3.3 story 44: the unverified-version policy
         elseif SCENARIO == "themes" then
             SETS.TS.build() -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal
         elseif SCENARIO == "journal" then
