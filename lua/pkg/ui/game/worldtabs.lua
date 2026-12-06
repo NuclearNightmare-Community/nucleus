@@ -527,8 +527,9 @@ end
 WT._edgePass = edgePass
 
 -- For the audit (ui/debug.lua R11): the tab group (a tab id) each game row (by its overlay's name) and each element of this
--- state sits in on the open screen, and whether a game row starts with a check box (its label can't share the edge of a row that
--- starts with its label). { rows = { [name] = { tab, check } }, els = { [id] = tab } }, or nil with no bar.
+-- state sits in on the open screen, whether a game row starts with a check box (its label can't share the edge of a row that
+-- starts with its label) and the tab shown now (a collapsed group keeps the boxes it was last drawn with, so only the shown tab is
+-- judged). { rows = { [name] = { tab, check } }, els = { [id] = tab }, shown = tab id | nil }, or nil with no bar.
 function WT._edgeGroups()
     local rec
     for _, r in pairs(recs) do if not r.removed then rec = r break end end
@@ -536,7 +537,10 @@ function WT._edgeGroups()
     local bar = s and barOf(rec, s)
     if not bar then return nil end
     local rows, out = gameRows(), { rows = {}, els = {} }
-    for i, g in pairs(groupsOf(bar)) do
+    local groups = groupsOf(bar)
+    local idx = WT._shownIndex(groups)
+    out.shown = idx and WT.TABS[idx].id or nil
+    for i, g in pairs(groups) do
         for _, c in ipairs(childrenOf(g)) do
             local row = rows[nameOf(c) or ""]
             if row then out.rows[nameOf(c)] = { tab = WT.TABS[i].id, check = row.check } end

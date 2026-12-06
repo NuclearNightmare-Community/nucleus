@@ -746,20 +746,20 @@ function D._auditGame(host, s, label)
             ctx.minGap = th.panel.titleGap
         end
     end
-    -- Game update V8.3.3 story 15 (R11): on Create World's tab groups, each row label's tab (a game row's by its overlay, a marker
-    -- row of this state by its id) for the left-edge rule
+    -- Game update V8.3.3 story 15 (R11): on Create World's tab groups, each row label's tab (a game row's by its overlay, a game-style
+    -- marker row of this state by its id), for the tab shown now, for the left-edge rule
     if host == "createServer" then
         local okW, WTm = pcall(require, BASE .. ".ui.game.worldtabs")
         local okG, eg = false, nil
         if okW and type(WTm._edgeGroups) == "function" then okG, eg = pcall(WTm._edgeGroups) end
         if okG and eg then
             for _, it in ipairs(items) do
-                if it.kind == "text" and it.role == "rowTitle" and it.game and it.row and eg.rows[it.row] then
+                if it.kind == "text" and it.role == "rowTitle" and it.game and it.row and eg.rows[it.row] and eg.rows[it.row].tab == eg.shown then
                     it.edge, it.edgeKind = eg.rows[it.row].tab, eg.rows[it.row].check and "check" or "label"
                 end
             end
             for _, el in ipairs(C.order) do
-                if not el.removed and not el.panel and el.kind == "row" and el.marker == true and eg.els[el.id] then
+                if not el.removed and not el.panel and el.kind == "row" and el.like and el.marker == true and eg.els[el.id] and eg.els[el.id] == eg.shown then
                     for _, it in ipairs(items) do
                         if it.kind == "text" and it.row == el.id then
                             it.edge, it.edgeKind = eg.els[el.id], "label"

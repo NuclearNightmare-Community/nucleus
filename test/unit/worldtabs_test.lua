@@ -573,6 +573,13 @@ do
     WT._edgePass(rec, bar)
     WT._edgePass(rec, bar)
     ok(pad(diff).Left == 21 and diff.Slot.sets == 1, "edge: padded once however often the group is polled", tostring(diff.Slot.sets))
+    -- the audit's view: each game row's and element's tab, the check-box rows, the tab shown now
+    do
+        local eg = WT._edgeGroups()
+        local want = WT._shownIndex(groups)
+        ok(eg and eg.rows.Overlay_28.tab == "expedition" and eg.rows.Overlay_28.check == false and eg.rows.Overlay_9.tab == "crew" and eg.rows.Overlay_9.check == true
+            and eg.els.mk == "expedition" and eg.shown == (want and WT.TABS[want].id or nil), "edge groups: rows by tab, check-box rows flagged, elements by tab, the shown tab", eg and eg.shown)
+    end
     -- a second marker row in Crew: its game rows all start with a check box, which is left alone
     local mk2 = W("MarkedRow2", "WBP_NucleusRow_C", { tag = "nucleus:Test:mk", MarkBtn = { GetVisibility = function() return 0 end } })
     groups[2]:AddChild(mk2)
