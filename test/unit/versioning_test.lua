@@ -543,6 +543,24 @@ do
     ok(okC and r == false, "connect('x'): false, no raise")
 end
 
+-- Game update V8.3.3 story 44: core's answer to the unverified-version check, as connect reads it
+do
+    local function pol(okCall, reply) local v, w = Cl._policy(okCall, reply) return v .. "|" .. tostring(w) end
+    eq(pol(true, "hold setting: only mods verified for this game run"), "hold|setting: only mods verified for this game run", "story 44: hold")
+    eq(pol(true, "wait not asked yet"), "wait|not asked yet", "story 44: wait")
+    eq(pol(true, "run verified for this game"), "run|verified for this game", "story 44: run")
+    eq(pol(true, "run"), "run|", "story 44: a bare run")
+    eq(pol(true, "hold"), "hold|", "story 44: a bare hold")
+    eq(pol(false, "err:unknown-op unverified-check"), "run|no answer", "story 44: an old core (unknown op) runs")
+    eq(pol(false, nil), "run|no answer", "story 44: no answer runs")
+    eq(pol(true, nil), "run|no answer", "story 44: a nil reply runs")
+    eq(pol(true, 5), "run|no answer", "story 44: a non-string reply runs")
+    eq(pol(true, "maybe later"), "run|later", "story 44: an unknown verdict runs")
+    eq(pol(true, "held back"), "run|back", "story 44: a near miss ('held') runs")
+    eq(pol(true, ""), "run|", "story 44: an empty reply runs")
+    eq(select(2, Cl._policy(true, "hold " .. string.rep("x", 300))):len(), 160, "story 44: the reason is capped at 160 bytes")
+end
+
 -- AC 1-3: the refusal messages, exactly
 eq(Cl._compatMessage("0.4.0", ">=0.3.0", "Clock", "0.1.0"), nil, "compatible: nil")
 eq(Cl._compatMessage("0.4.0", "^0.2.0", "Clock", "0.1.0"), nil, "compatible: an old caret need")

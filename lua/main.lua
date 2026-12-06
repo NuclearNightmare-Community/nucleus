@@ -29,6 +29,11 @@ local okPl, PLAYERS = pcall(require, LOWER .. ".net.players")
 -- answers the channel ops input-control, input-release, input-state and input-list. Loaded here, started in start(),
 -- ticked on its own loop and told of each map load from the LoadMap post-hook.
 local okIn, INPUT = pcall(require, LOWER .. ".input.service")
+-- Game update V8.3.3 story 44: the unverified-version policy (lua/pkg/unverified.lua is the pure decision table,
+-- unverified/service.lua the service, unverified/game.lua the running game); answers the channel op unverified-check.
+local okUv, UV = pcall(require, LOWER .. ".unverified.service")
+local okUvG, UVG = pcall(require, LOWER .. ".unverified.game")
+local uvReady = false
 -- UI design system story 5 (CAP-8): the player's Theme setting on game screens no mod owns (lua/pkg/ui/game/look.lua):
 -- with the setting on Nightmare or Nucleus and no owner published, core restyles Create World itself. Started once from
 -- the LoadMap post-hook (game thread).
@@ -73,16 +78,18 @@ local settingsReady = false
 -- reads it when one of its windows opens (common.lua C.playerTheme; anything else there counts as auto, with one WARN).
 -- The settings store already refuses a bad stored value (one WARN, the default auto).
 local THEME_KEY = LOWER .. ".ui.theme"
-local function publishTheme()
-    local v = "auto"
-    if settingsReady then
-        local ok, desc = pcall(SETTINGS.describe, NAME) -- core's own folder under Mods/
-        if ok and type(desc) == "table" and type(desc.settings) == "table" then
-            for _, e in ipairs(desc.settings) do
-                if e.key == "theme" and type(e.value) == "string" then v = e.value end
-            end
+local function coreSetting(key) -- one of core's own settings (a string); nil before the settings service runs
+    if not settingsReady then return nil end
+    local ok, desc = pcall(SETTINGS.describe, NAME) -- core's own folder under Mods/
+    if ok and type(desc) == "table" and type(desc.settings) == "table" then
+        for _, e in ipairs(desc.settings) do
+            if e.key == key and type(e.value) == "string" then return e.value end
         end
     end
+    return nil
+end
+local function publishTheme()
+    local v = coreSetting("theme") or "auto"
     pcall(function() ModRef:SetSharedVariable(THEME_KEY, v) end)
 end
 local inputReady = false
@@ -155,6 +162,17 @@ local function handle(request)
         if not inputReady then return "err:internal input service not running" end
         local payload = #request > #op and request:sub(#op + 2) or nil
         return INPUT.op(op, payload)
+    end
+    -- Game update V8.3.3 story 44: a dependent's connect asks whether the player's policy lets it run on this game.
+    if op == "unverified-check" then
+        if not uvReady then return "ok:run the unverified-version service is not running" end
+        local payload = #request > #op and request:sub(#op + 2) or nil
+        return UV.op(payload)
+    end
+    if op == "unverified-state" then
+        if not uvReady then return "err:internal unverified-version service not running" end
+        local payload = #request > #op and request:sub(#op + 2) or nil
+        return UV.state(payload)
     end
     return "err:unknown-op " .. quote(op)
 end
@@ -310,6 +328,61 @@ local function start()
         else log.error("settings service could not start: %s", tostring(errI):match("^[^\n]*")) end
     end
     publishTheme() -- UI design system story 1: the player's Theme setting, for every mod's windows
+
+    -- Game update V8.3.3 story 44: the unverified-version policy (the player's setting, the running game, the Ask prompt).
+    if not (okUv and okUvG) then
+        log.error("unverified-version service did not load (%s); every mod runs on any game version", tostring(okUv and UVG or UV):match("^[^\n]*"))
+    else
+        local okI, errI = pcall(function()
+            local modsDir = scriptDir:match("^(.*)[/\\][^/\\]+[/\\][Ss]cripts$")
+            local function readFile(path, cap)
+                local f = io.open(path, "rb")
+                if not f then return nil end
+                local okR, text = pcall(f.read, f, cap + 1)
+                pcall(f.close, f)
+                if okR and type(text) == "string" and #text <= cap then return text end
+                return nil
+            end
+            local game = UVG.new{ modsDir = modsDir, readFile = readFile, footer = UVG.liveFooter }
+            UV.init{
+                log = log, modsDir = modsDir, core = NAME, readFile = readFile,
+                setting = function() return coreSetting("unverified") end,
+                running = game.get,
+                writeFile = function(path, text)
+                    local tmp = path .. ".tmp"
+                    local f, e = io.open(tmp, "wb")
+                    if not f then return nil, "open: " .. tostring(e) end
+                    local okW = pcall(function() assert(f:write(text)); assert(f:flush()) end)
+                    pcall(f.close, f)
+                    if not okW then os.remove(tmp) return nil, "write failed" end
+                    os.remove(path)
+                    local okM, eM = os.rename(tmp, path)
+                    if not okM then return nil, "rename: " .. tostring(eM) end
+                    return true
+                end,
+                loop = function(fn) return LoopInGameThreadWithDelay(1000, fn) end,
+                -- One themed confirm (core's own UI, following the Theme setting) once the title menu is up; false until then.
+                ask = function(rec, onRun, onOff)
+                    if UVG.liveFooter() == nil then return false end
+                    local UC = require(LOWER .. ".ui.common")
+                    if not UC.bound then
+                        local refm = require(LOWER .. ".ref")
+                        UC.bind{ mod = UC.NAME, log = log, ref = refm.ref, deref = refm.deref, free = refm.free, micros = require(LOWER .. ".clock").micros }
+                    end
+                    local CF = require(LOWER .. ".ui.confirm")
+                    if CF.isOpen() then return false end
+                    CF.open(require(LOWER .. ".unverified.prompt").options(rec, NAME, onRun, onOff))
+                    return true
+                end,
+                isOpen = function()
+                    local okC, CF = pcall(require, LOWER .. ".ui.confirm")
+                    return okC and CF.isOpen() == true
+                end,
+            }
+        end)
+        if okI then uvReady = true
+        else log.error("unverified-version service could not start: %s; every mod runs on any game version", tostring(errI):match("^[^\n]*")) end
+    end
 
     -- core.net (story 22): role none until the first world; its loop starts from the LoadMap post-hook.
     if not okNet then

@@ -47,7 +47,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'controls', 'controls-restart', 'image', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak')]
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -63,6 +63,8 @@ $here     = $PSScriptRoot
 $name     = (Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json).name
 $testName = "${name}SkelTest"
 $inst     = (Resolve-Path $Instance).Path
+# Game update V8.3.3 story 44: deploy.ps1 (also the staged one, whose folder has another name) takes this game's version from here.
+$env:NN_GAME_COPY = Split-Path $inst -Leaf
 $root     = Split-Path (Split-Path $inst)
 . (Join-Path $root 'tools\run-guard\run-guard.ps1')
 $log      = Join-Path $inst 'NuclearNightmare\Binaries\Win64\ue4ss\UE4SS.log'
@@ -109,6 +111,7 @@ if ($Target -eq 'vm') {
     $vmMods = @($name, $testName, "${name}SkelPeer", "${name}SkelNative")
     # Map mods v1 story 2: the fixture map mod (deploy.ps1 stages Mods\DemoMap and Content\Paks\DemoMap_P.pak)
     $vmBase = @()
+    if ($Scenario -eq 'unverified') { $vmMods += "${name}UvOld", "${name}UvOpt", "${name}UvOk", "${name}UvAsk" }
     if ($Scenario -eq 'mapmod') { $vmMods += 'DemoMap'; $vmBase = @('DemoMap_P.pak') }
     $mmDir = $null
     if ($Scenario -eq 'themes') {

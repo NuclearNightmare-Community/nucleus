@@ -117,6 +117,16 @@ function C.call(op, payload)
     return false, out
 end
 
+-- Game update V8.3.3 story 44: core's answer to the unverified-version check (C.call's two results) as
+-- "run" | "hold" | "wait", why. Anything but a clear hold or wait is "run": a fault in the check never keeps a mod off
+-- (the game always starts; core's own faults are logged on its side). Internal (the unit tests check every answer).
+function C._policy(okCall, reply)
+    if okCall ~= true or type(reply) ~= "string" then return "run", "no answer" end
+    local verdict, why = reply:match("^(%a+)%s*(.*)$")
+    if verdict == "hold" or verdict == "wait" then return verdict, why:sub(1, 160) end
+    return "run", why or ""
+end
+
 -- The refusal for a version mismatch or a bad need (story 18), without the " <mod> will not run." tail; nil when
 -- compatible. Internal (the unit tests check the exact messages).
 function C._compatMessage(have, need, mod, floor)
@@ -267,7 +277,7 @@ function C.connect(opts)
         end
         return man, manWhy
     end
-    local dormantLogged = false
+    local dormantLogged, askLogged = false, false
 
     local deadline -- set on the first game-thread attempt; covers a wrong mods.txt order and slow first worlds
     local function hostGate()
@@ -305,6 +315,22 @@ function C.connect(opts)
         if not ok then
             if expired then fail(NAME .. " is not answering its channel (" .. tostring(reply) .. ").") end
             return
+        end
+        -- Game update V8.3.3 story 44: the player's policy for mods not verified on this game. Core answers for this mod's
+        -- own folder: run, hold (stand down: this connect fails) or wait (the Ask prompt has not been answered yet).
+        if netFolder then
+            local verdict, why = C._policy(C.call("unverified-check", netFolder))
+            if verdict == "hold" then
+                fail(string.format("%s is held back: %s.", mod, why))
+                return
+            elseif verdict == "wait" then
+                if not askLogged then
+                    askLogged = true
+                    log.info("CONNECT waiting %s: its game version is not verified; %s is asking the player", mod, NAME)
+                end
+                deadline = os.time() + timeout -- no timeout while the player has not answered
+                return
+            end
         end
         if hostGate() then
             if not dormantLogged then
