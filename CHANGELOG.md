@@ -4,7 +4,11 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
+Game: Nuclear Nightmare V8.3.3 (build 27145386). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
+
+### Verified
+
+- Re-verified on V8.3.3 (build 27145386, 2026-12-05; game-update spec story 2): skeleton, no-native, no-pak, bad-input, ui and journal pass on the host (journal failed three timing checks once under load, then passed on the rerun). `mod.json` `game` names V8.3.3 and 27145386. For players: none.
 
 ### Fixed
 
