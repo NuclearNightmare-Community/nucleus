@@ -540,6 +540,96 @@ do
     ok(lw == 1, "layout: a bar with five groups warns once per open", lw)
 end
 
+-- ---------------------------------------------------------------- one left edge (story 15)
+local edgeLabels = {}
+do
+    local rec = WT._recs.wt
+    local function gameRow(g, ov, lab, check)
+        local o = W(ov, "Overlay")
+        local hb = W("HorizontalBox_" .. ov, "HorizontalBox")
+        local l = W(lab, "TextBlock", { path = "Screen." .. lab })
+        l.Slot = { Padding = { Left = 5, Top = 1, Right = 2, Bottom = 3 }, sets = 0 }
+        function l.Slot:SetPadding(p) self.Padding = p self.sets = self.sets + 1 end
+        hb:AddChild(l) o:AddChild(hb) g:AddChild(o)
+        return l
+    end
+    local function pad(l) return l.Slot.Padding end
+    local diff, crewL = gameRow(groups[1], "Overlay_28", "TextBlock_8"), gameRow(groups[2], "Overlay_9", "TextBlock_5")
+    local lobby = gameRow(groups[1], "Overlay_27", "TextBlock_7")
+    local supL = gameRow(groups[4], "Overlay_20", "TextBlock_21")
+    local mkEl = { id = "mk", kind = "row", marker = true, removed = false }
+    local mk = W("MarkedRow", "WBP_NucleusRow_C", { tag = "nucleus:Test:mk", MarkBtn = { GetVisibility = function() return 0 end } })
+    local oldElOf = X._elOfTag
+    X._elOfTag = function(tag) if tag == "nucleus:Test:mk" then return mkEl end return oldElOf(tag) end
+    WT._edgePass(rec, bar)
+    ok(pad(diff).Left == 5 and pad(crewL).Left == 5 and diff.Slot.sets == 0, "edge: no marker row, no game label written")
+    groups[1]:AddChild(mk)
+    WT._edgePass(rec, bar)
+    ok(pad(diff).Left == 21 and pad(lobby).Left == 21 and pad(diff).Top == 1 and pad(diff).Right == 2 and pad(diff).Bottom == 3,
+        "edge: a marker row in Expedition: its game labels padded by the marker column (16), the other sides kept", pad(diff).Left)
+    ok(pad(crewL).Left == 5 and pad(supL).Left == 5, "edge: a group with no marker row is untouched")
+    WT._edgePass(rec, bar)
+    WT._edgePass(rec, bar)
+    ok(pad(diff).Left == 21 and diff.Slot.sets == 1, "edge: padded once however often the group is polled", tostring(diff.Slot.sets))
+    -- the audit's view: each game row's and element's tab, the check-box rows, the tab shown now
+    do
+        local eg = WT._edgeGroups()
+        local want = WT._shownIndex(groups)
+        ok(eg and eg.rows.Overlay_28.tab == "expedition" and eg.rows.Overlay_28.check == false and eg.rows.Overlay_9.tab == "crew" and eg.rows.Overlay_9.check == true
+            and eg.els.mk == "expedition" and eg.shown == (want and WT.TABS[want].id or nil), "edge groups: rows by tab, check-box rows flagged, elements by tab, the shown tab", eg and eg.shown)
+    end
+    -- a second marker row in Crew: its game rows all start with a check box, which is left alone
+    local mk2 = W("MarkedRow2", "WBP_NucleusRow_C", { tag = "nucleus:Test:mk", MarkBtn = { GetVisibility = function() return 0 end } })
+    groups[2]:AddChild(mk2)
+    WT._edgePass(rec, bar)
+    ok(pad(crewL).Left == 5 and crewL.Slot.sets == 0, "edge: a game row that starts with a check box is never written")
+    -- another mod's row (no element of ours): its drawn marker button counts, a collapsed one doesn't
+    local other = gameRow(groups[3], "Overlay_12", "TextBlock_13")
+    local oh = gameRow(groups[3], "Overlay_33", "TextBlock_24")
+    local mk3 = W("ForeignRow", "WBP_OtherRow_C", { tag = "nucleus:Other:x", MarkBtn = { GetVisibility = function() return 1 end } })
+    groups[3]:AddChild(mk3)
+    WT._edgePass(rec, bar)
+    ok(pad(oh).Left == 5, "edge: a foreign row whose marker button is collapsed doesn't count", pad(oh).Left)
+    mk3.MarkBtn = { GetVisibility = function() return 0 end }
+    WT._edgePass(rec, bar)
+    ok(pad(oh).Left == 21 and pad(other).Left == 5, "edge: a foreign row whose marker button is drawn counts; the check-box row of that group stays", pad(oh).Left)
+    groups[3]:RemoveChild(mk3)
+    WT._edgePass(rec, bar)
+    ok(pad(oh).Left == 5 and pad(oh).Top == 1, "edge: the marker row removed: the label has its recorded padding again")
+    groups[2]:RemoveChild(mk2)
+    -- the element drops its marker: restored
+    mkEl.marker = false
+    WT._edgePass(rec, bar)
+    ok(pad(diff).Left == 5 and pad(lobby).Left == 5, "edge: a row that lost its marker: the group's labels are put back")
+    mkEl.marker = true
+    WT._edgePass(rec, bar)
+    ok(pad(diff).Left == 21, "edge: padded again after a marker came back")
+    -- a closed screen
+    watchFn(HOST, { event = "closed" })
+    ok(pad(diff).Left == 5 and pad(lobby).Left == 5, "edge: a closed screen puts the labels back")
+    rec.openPath = screen.path -- (the same fake screen opens again)
+    WT._edgePass(rec, bar)
+    ok(pad(diff).Left == 21, "edge: (setup) padded again for the remove check")
+    -- a label whose padding can't be read is left alone with one WARN, a throw in SetPadding too
+    local bad = gameRow(groups[1], "Overlay_29", "TextBlock_14")
+    bad.Slot = {}
+    warns = {}
+    WT._edgePass(rec, bar)
+    WT._edgePass(rec, bar)
+    local n = 0
+    for _, m in ipairs(warns) do if m:find("padding can't be read", 1, true) then n = n + 1 end end
+    ok(n == 1 and pad(diff).Left == 21, "edge: an unreadable label is skipped with one WARN", n)
+    groups[1]:RemoveChild(groups[1].children[#groups[1].children]) -- the unreadable row leaves
+    local grumpy = gameRow(groups[1], "Overlay_30", "TextBlock_9")
+    function grumpy.Slot:SetPadding() error("boom") end
+    warns = {}
+    WT._edgePass(rec, bar)
+    local n2 = 0
+    for _, m in ipairs(warns) do if m:find("game labels failed: ", 1, true) then n2 = n2 + 1 end end
+    ok(n2 == 1 and pad(grumpy).Left == 5, "edge: a SetPadding that throws: one WARN, nothing thrown", n2)
+    edgeLabels = { diff = diff, lobby = lobby, mk = mk, mkEl = mkEl, restoreElOf = function() X._elOfTag = oldElOf end }
+end
+
 -- ---------------------------------------------------------------- remove
 do
     local wX = W("X1", "WBP_NucleusText_C", { tag = "nucleus:Test:x1" })
@@ -551,6 +641,8 @@ do
     WT.remove(h)
     ok(wX.parent == box, "remove: the widget is back in the container")
     ok(labels[2].text == "Crew", "remove: the label is back", labels[2].text)
+    ok(edgeLabels.diff.Slot.Padding.Left == 5 and edgeLabels.lobby.Slot.Padding.Left == 5, "remove: the game labels padding is back", tostring(edgeLabels.diff.Slot.Padding.Left) .. " " .. tostring(edgeLabels.lobby.Slot.Padding.Left))
+    edgeLabels.restoreElOf()
     ok(next(WT._recs) == nil and next(T._virtual) == nil and X._boxManagers[HOST .. "|" .. BOX] == nil, "remove: unregistered everywhere")
     ok(C.ownTheme[HOST] == nil and vars[C.hostThemeKey(HOST)] == "", "remove: the screen's theme is given up and cleared")
     local okAgain = pcall(WT.remove, h)

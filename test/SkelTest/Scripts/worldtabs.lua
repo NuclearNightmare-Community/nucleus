@@ -202,6 +202,13 @@ return function(X)
     --   WTTHEME    the Theme setting on Auto with the bar's owner named nucleus: Create World drawn in the Nucleus look, no core
     --              tab widget on the screen; shot wt-nucleus
     --   WTREMOVE   remove puts a badge's label back and the elements back in VerticalBox_202; the owner is cleared
+    --   (game update V8.3.3 story 15, one left edge: marker rows on Expedition, Crew and Enemies; after each tab's click)
+    --   WTEDGE     per tab: the left of each game label read from the live geometry against the marker row's label (game rows that
+    --              start with their label within the audit tolerance of it; Crew's rows start with a check box, so those are
+    --              compared among themselves), and core.ui.debug.audit on the open screen reports no R11 fault; shots wt-tab0..3
+    --   WTEDGEBACK a marker row removed alone puts its tab's labels back and leaves the other tabs padded
+    --   WTEDGEPAD  after remove every game label's Slot padding is the recorded one: the marker column less than while padded in
+    --              the three tabs with a marker row, unchanged in Supplies; WTEDGESTOCK a fresh open with no bar reads the same
     function WT.steps(S, H)
         local W = { ev = {}, resets = {}, rowResets = 0, els = {}, tabs = { "expedition", "crew", "enemies", "supplies" } }
         local HOST, VB = "createServer", "VerticalBox_202"
@@ -284,6 +291,77 @@ return function(X)
             step("wt: key settle " .. label, function() return msAfter(0.8), 3 end)
         end
         local function confirmOpen() local r = mod("common").windows["#reset"] return r ~= nil and r.open == true end
+        -- story 15: the left edge of labels, read from Slate's geometry (screen pixels; units = pixels / the viewport scale)
+        local function absRect(w)
+            local cdo = StaticFindObject("/Game/Mods/" .. CORE .. "/ModActor.Default__ModActor_C")
+            if not (cdo and v(w)) then return nil end
+            local ok, r = pcall(function()
+                local a, b = cdo[CORE .. "_AbsTopLeft"](cdo, w), cdo[CORE .. "_AbsBottomRight"](cdo, w)
+                return { l = a.X, t = a.Y, r = b.X, b = b.Y }
+            end)
+            return ok and r or nil
+        end
+        local function vscale()
+            local ok, sc = pcall(function() return StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary"):GetViewportScale(H.screen()) end)
+            return ok and tonumber(sc) and tonumber(sc) > 0 and tonumber(sc) or 1
+        end
+        local function gameRowsByName()
+            local C = mod("common")
+            local out = {}
+            for _, r in ipairs(C.lookRows(C.lookOf(HOST))) do out[r.row] = r end
+            return out
+        end
+        -- tab i's game labels: { name, left (pixels), check, pad (Slot.Padding.Left) }; drawnOnly: only rows with a box on screen
+        local function tabLabels(i, drawnOnly)
+            local g, rows, out = grp(i), gameRowsByName(), {}
+            local okN, n = pcall(function() return g:GetChildrenCount() end)
+            for k = 0, (okN and n or 0) - 1 do
+                local okC, c = pcall(function() return g:GetChildAt(k) end)
+                local r = okC and c and rows[fname(c)]
+                local l = r and findIn(c, r.label)
+                if l then
+                    local rect = absRect(l)
+                    if not drawnOnly or (rect and rect.r > rect.l) then
+                        out[#out + 1] = { name = r.label, left = rect and rect.l or nil, check = tostring(r.control):find("^CheckBox") ~= nil,
+                            pad = try(function() return tonumber(l.Slot.Padding.Left) end) }
+                    end
+                end
+            end
+            return out
+        end
+        local function allPads()
+            local out = {}
+            for i = 1, 4 do for _, l in ipairs(tabLabels(i, false)) do out[l.name] = { tab = i, pad = l.pad } end end
+            return out
+        end
+        local function markerColumn()
+            local C = mod("common")
+            return try(function() return tonumber(C.TH.themes[C.themeNameOfHost(HOST)].marker.column) end) or 16
+        end
+        local function markerLabel(id) -- a game-style marker row's label TextBlock
+            local w = widgetOf(id)
+            local parts = w and try(function() return mod("text")._likeParts(w) end)
+            return parts and parts.label or nil
+        end
+        local function scrollBody(toEnd) -- Enemies' rows lie below the fold at 720p: scroll them into view (a widget never painted has no box)
+            local r = H.screen() and rootOf(H.screen())
+            local sb = r and findIn(r, "ScrollBox_54")
+            if sb then try(function() if toEnd then sb:ScrollToEnd() else sb:ScrollToStart() end end) end
+        end
+        -- the pads read now against the ones read while padded: tabs in `back` are the marker column lower, the others equal
+        local function padDiffs(padded, now, col, back)
+            local bad, n = {}, 0
+            for name, p in pairs(padded or {}) do
+                n = n + 1
+                local want = p.pad
+                if want and back[p.tab] then want = want - col end
+                local same = now[name] and ((want == nil and now[name].pad == nil) or (want ~= nil and now[name].pad ~= nil and math.abs(now[name].pad - want) < 0.01))
+                if not same then
+                    bad[#bad + 1] = string.format("%s tab %d was %s now %s want %s", name, p.tab, tostring(p.pad), tostring(now[name] and now[name].pad), tostring(want))
+                end
+            end
+            return n, bad
+        end
 
         step("wt: setup", function()
             local U = core().ui
@@ -297,6 +375,14 @@ return function(X)
             W.row = U.row.create{ id = "wt-r", marker = true, onReset = function(_, how) W.rowResets = W.rowResets + 1 say("WTROWRESET %s", tostring(how)) end,
                 place = { host = HOST, container = VB, at = "end", tab = "crew" } }
             U.text.create{ id = "wt-r-t", text = "WT MARKED ROW", place = { row = W.row, fill = 1 } }
+            -- story 15: game-style marker rows (like Custom Game Settings' knob rows: like = "Overlay_28", labelAlign left, marker) on
+            -- Expedition, Crew and Enemies (the dot stays off); their labels are what the game's labels must line up with
+            local function likeRow(id, tab)
+                return U.row.create{ id = id, like = "Overlay_28", label = "WT EDGE ROW", labelAlign = "left", marker = true,
+                    place = { host = HOST, container = VB, at = "end", tab = tab } }
+            end
+            W.rowE, W.rowC, W.rowN = likeRow("wt-re", "expedition"), likeRow("wt-rc", "crew"), likeRow("wt-rn", "enemies")
+            W.markers = { expedition = "wt-re", crew = "wt-rc", enemies = "wt-rn" }
             U.game.worldTabs.setBadge(W.h, "enemies", "3")
             check(W.h ~= nil and U.game.worldTabs.selected(W.h) == "expedition", "WTSETUP a bar with four placed texts, a marker row and a badge before the screen opens")
         end)
@@ -312,6 +398,8 @@ return function(X)
                 if not parentIs(widgetOf("wt-t-" .. id), grp(i)) then bad[#bad + 1] = id .. " not in group " .. i end
             end
             if not parentIs(widgetOf("wt-r"), grp(2)) then bad[#bad + 1] = "the marker row not in Crew's group" end
+            if not parentIs(widgetOf("wt-re"), grp(1)) then bad[#bad + 1] = "the marker row not in Expedition's group" end
+            if not parentIs(widgetOf("wt-rn"), grp(3)) then bad[#bad + 1] = "the marker row not in Enemies' group" end
             local nb = H.screen() and findIn(rootOf(H.screen()), VB)
             if not parentIs(widgetOf("wt-t-none"), nb) then bad[#bad + 1] = "the text with no tab is not a child of " .. VB end
             check(#bad == 0 and shownList() == "expedition", "WTPLACED each text in its own group box, the one with no tab in %s, only Expedition drawn (%s)%s", VB, shownList(),
@@ -330,6 +418,41 @@ return function(X)
                 check(shownList() == id and core().ui.game.worldTabs.selected(W.h) == id and n == 1 and W.ev[#W.ev] == id .. ":click",
                     "WTCLICK %s: shown %s, selected %s, %d onSelect (%s)", id, shownList(), tostring(core().ui.game.worldTabs.selected(W.h)), n, tostring(W.ev[#W.ev]))
             end)
+            -- story 15: this tab's labels share one left edge (a settle after the tab's rows show)
+            step("wt: edge " .. id .. " settle", function() if k == 3 then scrollBody(true) end return msAfter(0.8), 3 end)
+            step("wt: edge " .. id, function()
+                local sc = vscale()
+                local tol = mod("debug").AUDIT_TOL
+                local labels = tabLabels(k, true)
+                local mk = W.markers[id] and markerLabel(W.markers[id])
+                local mkRect = mk and absRect(mk)
+                local first, checks, bad = {}, {}, {}
+                for _, l in ipairs(labels) do
+                    if l.left then
+                        print(string.format("WTEDGEROW %s %s left %.1f px pad %s%s", id, l.name, l.left, tostring(l.pad), l.check and " (check box row)" or ""))
+                        table.insert(l.check and checks or first, l)
+                    end
+                end
+                if mkRect then print(string.format("WTEDGEROW %s marker label left %.1f px (scale %.3f)", id, mkRect.l, sc)) end
+                if W.markers[id] and not mkRect then bad[#bad + 1] = "the marker row's label has no geometry" end
+                if mkRect then
+                    for _, l in ipairs(first) do
+                        if math.abs(l.left - mkRect.l) / sc > tol then bad[#bad + 1] = string.format("%s %.1f vs the marker label %.1f: %.1f units apart", l.name, l.left, mkRect.l, math.abs(l.left - mkRect.l) / sc) end
+                    end
+                end
+                for _, l in ipairs(checks) do
+                    if math.abs(l.left - checks[1].left) / sc > tol then bad[#bad + 1] = string.format("check row %s %.1f vs %s %.1f", l.name, l.left, checks[1].name, checks[1].left) end
+                end
+                local okA, res = pcall(core().ui.debug.audit, { host = HOST, label = "wt-edge-" .. id })
+                if not okA then bad[#bad + 1] = "audit raised: " .. tostring(res):match("^[^\n]*") end
+                local r11 = 0
+                for _, f in ipairs(okA and res and res.faults or {}) do if f.rule == "R11" then r11 = r11 + 1 print("WTEDGEFAULT " .. id .. " " .. tostring(f.detail)) end end
+                if W.markers[id] and id ~= "crew" and not (okA and res and (res.edgeLabels or 0) > 0) then bad[#bad + 1] = "the audit tagged no row label for R11" end
+                check(#bad == 0 and r11 == 0 and #labels > 0, "WTEDGE %s: %d game labels (%d start with their label, %d with a check box) and the marker label share the edge within %g units, %d R11 fault(s)%s",
+                    id, #labels, #first, #checks, tol, r11, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            end)
+            H.shot("wt-tab" .. (k - 1))
+            if k == 3 then step("wt: edge enemies scroll back", function() scrollBody(false) return msAfter(0.5), 2 end) end
         end
         -- badge: on the game's own label
         step("wt: badge", function()
@@ -414,6 +537,16 @@ return function(X)
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
         end)
         H.shot("wt-nucleus")
+        -- story 15: every label's padding while padded; one marker row removed alone puts only its tab's labels back
+        step("wt: edge pads", function()
+            W.padded = allPads()
+            core().ui.row.remove(W.rowE)
+            return msAfter(1.2), 4
+        end)
+        step("wt: edge back", function()
+            local n, bad = padDiffs(W.padded, allPads(), markerColumn(), { [1] = true })
+            check(n > 0 and #bad == 0, "WTEDGEBACK the Expedition marker row removed alone: its labels are back, Crew's, Enemies' and Supplies' as they were (%d labels)%s", n, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
         -- remove: the label, the elements and the owner
         step("wt: remove", function()
             core().ui.game.worldTabs.remove(W.h)
@@ -427,6 +560,14 @@ return function(X)
             for _, id in ipairs(W.tabs) do pcall(core().ui.text.remove, W.els[id]) end
             pcall(core().ui.text.remove, W.none)
             pcall(core().ui.row.remove, W.row)
+            pcall(core().ui.row.remove, W.rowE)
+            pcall(core().ui.row.remove, W.rowN)
+            pcall(core().ui.row.remove, W.rowC)
+            -- story 15: after remove each label has the padding it had before: the marker column less than while padded in the
+            -- three tabs that held a marker row (Expedition's went back with its row), none changed in Supplies
+            local n, bad = padDiffs(W.padded, allPads(), markerColumn(), { [1] = true, [2] = true, [3] = true })
+            W.after = allPads()
+            check(n > 0 and #bad == 0, "WTEDGEPAD after remove each of %d game labels has its own padding again (the marker column %g off in Expedition, Crew and Enemies, none in Supplies)%s", n, markerColumn(), #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
         step("wt: closed count", function() W.closed0 = H.count("closed") end)
         -- the World Settings panel is still open (Back belongs to the outer page behind it): CONFIRM closes the panel first
@@ -456,6 +597,10 @@ return function(X)
             check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
         H.shot("wt-stock")
+        step("wt: edge stock", function()
+            local n, bad = padDiffs(W.after, allPads(), 0, {})
+            check(n > 0 and #bad == 0, "WTEDGESTOCK a fresh open with no bar reads the padding remove left, on %d game labels%s", n, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
         H.clickOn("wtl CONFIRM WORLD SETTINGS", function() return prop(H.screen(), "Create_3") end)
         step("wtl: panel closed", function() return msAfter(1.0), 3 end)
         H.clickOn("wtl Back", function() return prop(H.screen(), "Back") end)

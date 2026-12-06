@@ -1857,6 +1857,15 @@ $createServer = $started + @(
     "\[$T\] OK WTKEYSQ "
     "\[$T\] OK WTTHEME "
     "\[$T\] OK WTREMOVE "
+    # Game update V8.3.3 story 15: one left edge on the game's World Settings (worldtabs.lua WTEDGE ...)
+    "\[$T\] OK WTEDGE crew: "
+    "\[$T\] OK WTEDGE enemies: "
+    "\[$T\] OK WTEDGE supplies: "
+    "\[$T\] OK WTEDGE expedition: "
+    "\[$T\] OK WTEDGEBACK "
+    "\[$T\] OK WTEDGEPAD "
+    "\[$T\] OK WTEDGESTOCK "
+    "!\[$T\] WARN .*(left edge pass failed|padding can't be read|game labels failed|game label's padding back failed)"
     # AC 4: the bad-input group (before connect, on the game thread, off it).
     "\[$T\] OK CASES game before-connect recorded=3"
     "\[$T\] DEBUG hud tick n=\d+ "
