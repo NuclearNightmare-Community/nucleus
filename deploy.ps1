@@ -66,6 +66,17 @@ if (-not (Test-Path (Join-Path $win64 'NuclearNightmare-Win64-Shipping.exe'))) {
 if (-not (Test-Path (Join-Path $ue4ss 'UE4SS.dll'))) { throw "UE4SS is not installed in $win64" }
 if (-not $Staged -and (Get-Process -Name 'NuclearNightmare*' -ErrorAction SilentlyContinue)) { throw 'Nuclear Nightmare is running; close it first (the DLL is locked while it runs).' }
 
+# Game-update v8.3.3 story 24: a staged run (a VM run installs this package as it is) refuses a package built before
+# mod.json changed: a V8.3 mod.json in a V8.3.3 checkout made Mod Manager raise its nucleus-build alert and fail 17 checks.
+# Compared as parsed JSON, so line endings and spacing don't count.
+if ($Staged) {
+    $pkgJson = Join-Path $pkg "Mods\$name\mod.json"
+    if (-not (Test-Path $pkgJson)) { throw "build/package/Mods/$name/mod.json is missing; run build.ps1 first" }
+    $srcNorm = Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 50 -Compress
+    $pkgNorm = Get-Content $pkgJson -Raw | ConvertFrom-Json | ConvertTo-Json -Depth 50 -Compress
+    if ($srcNorm -cne $pkgNorm) { throw "build/package/Mods/$name/mod.json differs from mod.json (the package was built before the source changed); run build.ps1 again before a staged deploy" }
+}
+
 # Clean slate: no core or test files, no core or test lines.
 # Core story 50: the image scenario's links go first (a junction or symlink is removed itself, never followed).
 $oldImg = Join-Path $modsDir "$testName\img"
