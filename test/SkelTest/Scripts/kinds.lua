@@ -255,6 +255,95 @@ return function(X)
         S.W, S.D, S.F, S.B = nil, nil, nil, nil
     end
 
+    -- ---------------------------------------------------------------- the perk menu step (story 16)
+    local PERK_BTNS = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master_4",
+        "UI_Button_Master_5", "UI_Button_Master_6", "UI_Button_Master_7", "UI_Button_Master_8", "UI_Button_Master_89", "UI_Button_Master_104" }
+    local function inViewport(short)
+        local out = {}
+        for _, w in ipairs(FindAllOf(short) or {}) do
+            if try(function() return w:IsValid() end) and try(function() return w:IsInViewport() end) then out[#out + 1] = w end
+        end
+        return out
+    end
+    -- the title menu's button with this text and a drawn rect, found again each time (never kept): its click point, the count of buttons with the text
+    local function menuButton(text)
+        local mm = inViewport("MainMenu_C")[1]
+        if not mm then return nil, nil, 0 end
+        local found, pt = 0, nil
+        for _, n in ipairs(PERK_BTNS) do
+            local b = try(function() return mm[n] end)
+            if b and try(function() return b:IsValid() end) and textOf(b, "ButtonText") == text then
+                found = found + 1
+                local r = absR(b)
+                if r and r.r > r.l and r.b > r.t and not pt then pt = { centre(r) } end
+            end
+        end
+        return pt and pt[1], pt and pt[2], found
+    end
+    local function perkPoint() local x, y = menuButton("PERKS") return x, y end
+    local function perkWindows() return inViewport("W_MainFrame_C") end
+
+    function KD.perkMenu()
+        local KEY = LOW .. ".ui.theme"
+        local P = {}
+        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+            step("perkmenu: setting " .. theme, function()
+                if P.prev == nil then local p = ModRef:GetSharedVariable(KEY) P.prev = type(p) == "string" and p or "auto" end
+                local ok, err = pcall(core().settings.setFor, CORE, "theme", theme)
+                if not (ok and err ~= false) then say("PERKTHEME setFor failed (%s); the shared variable instead", tostring(err)) ModRef:SetSharedVariable(KEY, theme) end
+                return msAfter(1.5), 4
+            end)
+            -- the PERKS button may sit on another page of the menu: CUSTOMIZE first when it has no rect
+            step("perkmenu: page " .. theme, function()
+                local x = perkPoint()
+                P.viaCustomize = false
+                if x then return end
+                local cx, cy = menuButton("CUSTOMIZE")
+                if not check(cx ~= nil, "PERKPAGE %s PERKS has no rect and CUSTOMIZE has no point to click", theme) then return end
+                P.viaCustomize = true
+                return request(string.format("click %d %d", cx, cy)), 40, "click customize"
+            end)
+            step("perkmenu: settle page " .. theme, function() return msAfter(P.viaCustomize and 1.5 or 0.1), 4 end)
+            step("perkmenu: click " .. theme, function()
+                local x, y = perkPoint()
+                local _, _, n = menuButton("PERKS")
+                P.found, P.before = n, #perkWindows()
+                if not check(x ~= nil, "PERKMENU %s no click: PERKS buttons found %d, with a rect %s, perk windows %d", theme, n, tostring(x ~= nil), P.before) then P.noClick = true return end
+                P.noClick = false
+                return request(string.format("click %d %d", x, y)), 40, "click perks"
+            end)
+            step("perkmenu: settle open " .. theme, function() return msAfter(2.0), 5 end)
+            step("perkmenu: read " .. theme, function()
+                local ws = perkWindows()
+                local w = ws[1]
+                local parent = w and try(function() return w:GetClass():GetSuperStruct():GetFName():ToString() end) or "none"
+                local vis = w and try(function() return w:GetVisibility() end)
+                local r = w and absR(w)
+                P.open = #ws
+                local drawn = r and r.r > r.l and r.b > r.t
+                -- ESlateVisibility: 0 Visible, 1 Collapsed, 2 Hidden, 3 HitTestInvisible, 4 SelfHitTestInvisible
+                local visible = vis == 0 or vis == 3 or vis == 4
+                if P.noClick then say("PERKMENU %s skipped: the click had no point", theme) return end
+                check(#ws == 1 and parent == "NNPerkMenuWidget" and visible and drawn,
+                    "PERKMENU %s opened by the PERKS click: %d in the viewport (before %d), parent %s, visibility %s, rect %s (buttons found %d)", theme,
+                    #ws, P.before or -1, parent, tostring(vis), rs(r), P.found or -1)
+            end)
+            shot("th-perkmenu-" .. theme)
+            key("ESCAPE", "perk menu " .. theme)
+            step("perkmenu: closed " .. theme, function()
+                local n, menuUp = #perkWindows(), #inViewport("MainMenu_C")
+                if P.noClick then return end
+                check(n == 0 and menuUp >= 1, "PERKCLOSE %s ESC closed the perk menu: %d perk windows left, title menu %s", theme, n, menuUp >= 1 and "back" or "gone")
+            end)
+        end
+        step("perkmenu: setting back", function()
+            local prev = P.prev or "auto"
+            local ok, err = pcall(core().settings.setFor, CORE, "theme", prev)
+            if not (ok and err ~= false) then ModRef:SetSharedVariable(KEY, prev) end
+            say("PERKTHEME put back to %s", prev)
+        end)
+    end
+
     function KD.steps()
         KD.cases("pieces")
         for _, theme in ipairs({ "nucleus", "nightmare" }) do
@@ -388,6 +477,10 @@ return function(X)
                 return msAfter(0.8), 3
             end)
         end
+        -- PERKMENU (game update V8.3.3 story 16): the perk tree window (W_MainFrame_C, parent NNPerkMenuWidget on V8.3.3) opened
+        -- by a real click on the title menu's PERKS button, per theme: one in the viewport, its parent, visible, a rect; a
+        -- shot th-perkmenu-<theme>; ESC closes it. Nothing is fixed here: a break is recorded with what the click did.
+        KD.perkMenu()
         step("kinds: done", function()
             local s = mod("dropdown").stats()
             check(s.throws == 0, "KDSTATS drop-down opens %d, chooses %d, changes %d, placed %d, flipped %d, throws %d", s.opens, s.chooses, s.changes, s.placed, s.flipped, s.throws)
