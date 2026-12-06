@@ -1130,7 +1130,7 @@ $menuChecks += @(
     # UI design system story 2 (CAP-7): the fidelity looks read back from the widgets, per theme (nucleus first, its
     # reopen after nightmare too), and the game's Settings opened for the side-by-side shot
     "\[$T\] FIDELITY nightmare thickness=5(\.0+)? .*card=M_NN_WornPanel1/Box button=Box/.* row=Box/.* arrows=arrow_left,arrow_right left=Collapsed sound=mouse_click_pressed,mouse_click_pressed,mouse_click_pressed$"
-    "#2|\[$T\] OK FIDELITY nucleus the flat card and faces, glyph arrows dimmed at the ends, its own scrollbar, the pressed sound$"
+    "#2|\[$T\] OK FIDELITY nucleus the flat card and faces, the choice as a drop-down, its own scrollbar, the pressed sound$"
     "\[$T\] OK FIDELITY nightmare Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound$"
     "\[$T\] OK THSETTINGS the game's Settings opened for the side-by-side shot"
     "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
