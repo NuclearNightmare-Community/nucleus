@@ -1423,7 +1423,7 @@ foreach ($p in 'menu1', 'match1') {
 foreach ($id in 'control', 'release', 'state', 'list') { $badInput += "\[$T\] OK CASE pre-in-$id " }
 $badInput += "\[$T\] OK CASES before-connect input recorded=4 "
 # Game update V8.3.3 story 44: the unverified-version ops' malformed payloads, in both worlds (core.call).
-foreach ($p in 'menu1', 'match1') { foreach ($tag in 'check', 'state') { foreach ($id in 'none', 'table', 'dots', 'colon', 'slash', 'space', '65') { $badInput += "\[$T\] OK CASE $p\.ch-uv-$tag-$id " } } }
+foreach ($p in 'menu1', 'match1') { foreach ($tag in 'check', 'state', 'reset') { foreach ($id in 'none', 'table', 'dots', 'colon', 'slash', 'space', '65') { $badInput += "\[$T\] OK CASE $p\.ch-uv-$tag-$id " } } }
 # Mod Manager v2 story 2 (core 0.23.0): the catalog natives' bad-input group (catalog.lua), in both worlds and off the
 # game thread: every native's argument checks and the core.catalog wrappers; at menu1 one refresh polled until done (any
 # well-formed outcome: the live catalog or the network decide it, no case depends on them) with the game thread ticking.
@@ -2276,6 +2276,15 @@ $unverified = $started + @(
     "\[$T\] OK UV theme=nucleus ok=true"
     "\[$T\] OK UV a second mod waits for its own prompt: "
     "\[$T\] OK UV theme=auto ok=true"
+    "\[$T\] OK UV the answered mod is held before the reset: "
+    "\[$T\] OK UV unverified-reset forgets the answer: "
+    "\[$T\] OK UV the next check asks again: "
+    "\[$T\] OK UV a second reset forgets nothing: "
+    "\[$T\] OK UV core's own folder has nothing to forget: "
+    "\[$T\] OK UV asked again after the reset: "
+    "\[$T\] OK UV settings-set forget=true ok=true"
+    "\[$T\] OK UV KEEP forgot nothing: "
+    "\[$T\] OK UV settings-set forget=true \(2\) ok=true"
 )
 foreach ($setting in 'allow', 'block', 'ask') {
     foreach ($k in 'old', 'opt', 'ok') { $unverified += "\[$T\] OK UV $setting $k`: " }
@@ -2288,6 +2297,7 @@ $unverified += @(
     "\[$T\] OK UV unverified-check on core: "
     "\[$T\] OK UV unverified-check no payload refused: "
     "\[$T\] OK UV unverified-state no payload refused: "
+    "\[$T\] OK UV unverified-reset no payload refused: "
     "\[$T\] OK UV unverified-check unknown folder is judged unknown and runs: "
     "\[$T\] OK UV unverified-state unknown folder is judged unknown and runs: "
     "\[$T\] END result=PASS"

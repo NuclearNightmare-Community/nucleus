@@ -12,6 +12,10 @@
 --       prompt is on screen (optional: a prompt that vanished without an answer is then shown again), loop = fn(fn) (optional),
 --       readFile = fn(path, cap) -> text | nil, writeFile = fn(path, text) -> true | nil, why }
 -- op(payload) -> reply; tick() -> true when nothing is left to ask; status() -> list for Mod Manager (story 45).
+-- Story 52: reset(payload) answers the op unverified-reset:<folder> (forgets that mod's answers, on every game build, so core
+-- asks again at the next connect; ok:forgot <n> <folder>); forgetAll() -> n forgets every answer and answerCount() -> n counts
+-- them (the "Forget my answers" setting's confirm). Both save the file atomically; a failed save logs one WARN and keeps the
+-- change in memory. A queued or open prompt is never dropped.
 local BASE = (...):gsub("%.unverified%.service$", "")
 local policy = require(BASE .. ".unverified")
 local json = require(BASE .. ".json")
@@ -181,6 +185,48 @@ function M.op(payload)
         return "ok:wait " .. reason
     end
     return "ok:" .. decision .. " " .. reason
+end
+
+-- unverified-reset:<folder> -> ok:forgot <n> <folder>: forgets every remembered answer of that mod (any game build, the
+-- folder matched case-insensitively), so the next unverified-check asks again. Nothing to forget: ok:forgot 0, no write.
+function M.reset(payload)
+    if not E then return "err:internal unverified service not running" end
+    local bad = checkFolder("unverified-reset", payload)
+    if bad then return bad end
+    local want, n = payload:lower(), 0
+    if want ~= E.core:lower() then
+        local drop = {}
+        for key in pairs(answers) do
+            local folder = key:match("^(%S+) ")
+            if folder and folder:lower() == want then drop[#drop + 1] = key end
+        end
+        for _, key in ipairs(drop) do answers[key] = nil; n = n + 1 end
+        for f in pairs(logged) do if f:lower() == want then logged[f] = nil end end
+        if n > 0 then
+            info("UNVERIFIED %s: forgot %d remembered answer(s); it is asked again", payload, n)
+            save()
+        end
+    end
+    return "ok:forgot " .. n .. " " .. payload
+end
+
+function M.answerCount()
+    local n = 0
+    for _ in pairs(answers) do n = n + 1 end
+    return n
+end
+
+-- Forgets every remembered answer. -> how many.
+function M.forgetAll()
+    if not E then return 0 end
+    local n = M.answerCount()
+    for key in pairs(answers) do answers[key] = nil end
+    logged = {}
+    if n > 0 then
+        info("UNVERIFIED forgot all %d remembered answer(s)", n)
+        save()
+    end
+    return n
 end
 
 -- The state of every answered or waiting mod, for Mod Manager (story 45): { { folder, key, answer, waiting } }.

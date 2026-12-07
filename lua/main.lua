@@ -88,6 +88,17 @@ local function coreSetting(key) -- one of core's own settings (a string); nil be
     end
     return nil
 end
+local function coreBool(key) -- one of core's own bool settings; nil before the settings service runs
+    if not settingsReady then return nil end
+    local ok, desc = pcall(SETTINGS.describe, NAME)
+    if ok and type(desc) == "table" and type(desc.settings) == "table" then
+        for _, e in ipairs(desc.settings) do
+            if e.key == key and type(e.value) == "boolean" then return e.value end
+        end
+    end
+    return nil
+end
+local onSettingsWrite = function() end -- set once the unverified service runs (story 52: the Forget my answers setting)
 local function publishTheme()
     local v = coreSetting("theme") or "auto"
     pcall(function() ModRef:SetSharedVariable(THEME_KEY, v) end)
@@ -168,6 +179,11 @@ local function handle(request)
         if not uvReady then return "ok:run the unverified-version service is not running" end
         local payload = #request > #op and request:sub(#op + 2) or nil
         return UV.op(payload)
+    end
+    if op == "unverified-reset" then
+        if not uvReady then return "err:internal unverified-version service not running" end
+        local payload = #request > #op and request:sub(#op + 2) or nil
+        return UV.reset(payload)
     end
     if op == "unverified-state" then
         if not uvReady then return "err:internal unverified-version service not running" end
@@ -322,7 +338,7 @@ local function start()
     else
         local okI, errI = pcall(SETTINGS.init, {
             modsDir = scriptDir:match("^(.*)[/\\][^/\\]+[/\\][Ss]cripts$"), core = NAME, log = log, rev = settingsRev, world = worldName,
-            publishRev = function(n) settingsRev = n; ModRef:SetSharedVariable(REV_KEY, n); publishTheme() end,
+            publishRev = function(n) settingsRev = n; ModRef:SetSharedVariable(REV_KEY, n); publishTheme(); pcall(onSettingsWrite) end,
         })
         if okI then settingsReady = true
         else log.error("settings service could not start: %s", tostring(errI):match("^[^\n]*")) end
@@ -380,7 +396,48 @@ local function start()
                 end,
             }
         end)
-        if okI then uvReady = true
+        if okI then
+            uvReady = true
+            -- Story 52: the "Forget my answers" setting. Turned on, it opens core's confirm (retried each second until the
+            -- title menu can show it, never two at once); FORGET clears every answer; either answer turns the setting off.
+            local answered, looping = false, false
+            local function answerForget(forget)
+                if forget then
+                    local okF, eF = pcall(UV.forgetAll)
+                    if not okF then log.warn("Forget my answers failed: %s", tostring(eF):match("^[^\n]*")) end
+                end
+                local okS, e = pcall(SETTINGS.set, NAME, "forget", false)
+                -- Only a switch that could not be turned off blocks the next ask; one that is off is free to be turned on again at once.
+                answered = not (okS and e ~= nil)
+                if answered then log.warn("Forget my answers could not be switched back off; it stays on until you turn it off") end
+            end
+            local function tryForget() -- -> true when there is nothing more to do
+                if coreBool("forget") ~= true then answered = false; return true end
+                if answered then return true end -- the switch could not be turned off: do not ask again
+                if UV.answerCount() == 0 then answerForget(false) return true end -- nothing is remembered: no question
+                if UVG.liveFooter() == nil then return false end
+                local UC = require(LOWER .. ".ui.common")
+                if not UC.bound then
+                    local refm = require(LOWER .. ".ref")
+                    UC.bind{ mod = UC.NAME, log = log, ref = refm.ref, deref = refm.deref, free = refm.free, micros = require(LOWER .. ".clock").micros }
+                end
+                local CF = require(LOWER .. ".ui.confirm")
+                if CF.isOpen() then return false end -- ours is still up, or another prompt: wait
+                pcall(CF.open, require(LOWER .. ".unverified.prompt").forgetOptions(NAME, UV.answerCount(),
+                    function() answerForget(true) end, function() answerForget(false) end))
+                return false -- stay in the loop: a prompt the game removes unanswered is shown again
+            end
+            onSettingsWrite = function()
+                if looping or coreBool("forget") ~= true then return end
+                looping = true
+                local okL = pcall(LoopInGameThreadWithDelay, 1000, function()
+                    local okR, done = pcall(tryForget)
+                    if okR and done == true then looping = false return true end
+                    return false
+                end)
+                if not okL then looping = false end
+            end
+            pcall(onSettingsWrite) -- a switch left on from the last session
         else log.error("unverified-version service could not start: %s; every mod runs on any game version", tostring(errI):match("^[^\n]*")) end
     end
 
