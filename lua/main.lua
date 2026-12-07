@@ -404,8 +404,7 @@ local function start()
             local function answerForget(forget)
                 if forget then
                     local okF, eF = pcall(UV.forgetAll)
-                    if not okF then log.warn("Forget my answers failed: %s", tostring(eF):match("^[^
-]*")) end
+                    if not okF then log.warn("Forget my answers failed: %s", tostring(eF):match("^[^\n]*")) end
                 end
                 local okS, e = pcall(SETTINGS.set, NAME, "forget", false)
                 -- Only a switch that could not be turned off blocks the next ask; one that is off is free to be turned on again at once.
