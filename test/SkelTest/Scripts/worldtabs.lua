@@ -621,11 +621,24 @@ return function(X)
                 local _, c2 = arrowBg(W.pi)
                 check(c2 ~= nil and near(c2.R, gs.arrow.r) and near(c2.G, gs.arrow.g), "ROWARROWIDLE the arrow is idle again once the focus moved to the check box (%s)",
                     c2 and string.format("%.2f,%.2f,%.2f", c2.R, c2.G, c2.B) or "nothing")
-            else
-                check(true, "ROWARROWIDLE the arrow's tab is not drawn now; its idle read is in the unit test (grouped: idle again)")
             end
         end)
         H.shot("wt-rowfocus-nucleus")
+        -- the picker and the check box are in different tabs: show the picker's tab and read its arrow there (never a check that
+        -- passes without a read), then back to the check box's tab
+        step("wt: rowlook arrow idle tab", function()
+            if W.pi and W.bi and W.pi ~= W.bi then core().ui.game.worldTabs.select(W.h, W.tabs[W.pi]) end
+            return msAfter(0.8), 3
+        end)
+        step("wt: rowlook arrow idle read", function()
+            if not (W.pi and W.bi and W.pi ~= W.bi) then return end
+            local gs = mod("theme").themes.nucleus.gameScreen
+            local _, c2 = arrowBg(W.pi)
+            check(c2 ~= nil and near(c2.R, gs.arrow.r) and near(c2.G, gs.arrow.g), "ROWARROWIDLE the arrow is idle again once the focus moved to the check box in another tab (%s)",
+                c2 and string.format("%.2f,%.2f,%.2f", c2.R, c2.G, c2.B) or "nothing")
+            core().ui.game.worldTabs.select(W.h, W.tabs[W.bi])
+            return msAfter(0.8), 3
+        end)
         step("wt: rowlook band away", function()
             focusOn(prop(H.screen(), "Create_3"))
             return msAfter(1.0), 3
