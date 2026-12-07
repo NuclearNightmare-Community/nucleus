@@ -18,7 +18,7 @@
                     "help": "Mods nobody has verified on this game version. Ask: mods whose author says they keep working run; you are asked once per other mod and game version. Allow: all run. Block: only verified mods run. Applies to mods that start afterwards.",
                     "changeable": "anytime", "scope": "client" },
     "forget": { "type": "bool", "default": false, "label": "Forget my answers",
-                "help": "Turn on to forget every RUN IT / KEEP IT OFF answer you gave about mods on unverified game versions. Nucleus asks you to confirm, then asks again the next time such a mod starts. This switch returns to off by itself.",
+                "help": "Turn on to forget every RUN IT / KEEP IT OFF answer you gave about mods on unverified game versions. Nucleus asks you to confirm (at the title menu), then asks again the next time such a mod starts. This switch returns to off by itself.",
                 "changeable": "anytime", "scope": "client" }
   },
   "license": "MIT"

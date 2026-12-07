@@ -402,14 +402,20 @@ local function start()
             -- title menu can show it, never two at once); FORGET clears every answer; either answer turns the setting off.
             local answered, looping = false, false
             local function answerForget(forget)
-                answered = true
-                if forget then pcall(UV.forgetAll) end
+                if forget then
+                    local okF, eF = pcall(UV.forgetAll)
+                    if not okF then log.warn("Forget my answers failed: %s", tostring(eF):match("^[^
+]*")) end
+                end
                 local okS, e = pcall(SETTINGS.set, NAME, "forget", false)
-                if not okS or e == nil then log.warn("Forget my answers could not be switched back off; it stays on until you turn it off") end
+                -- Only a switch that could not be turned off blocks the next ask; one that is off is free to be turned on again at once.
+                answered = not (okS and e ~= nil)
+                if answered then log.warn("Forget my answers could not be switched back off; it stays on until you turn it off") end
             end
             local function tryForget() -- -> true when there is nothing more to do
                 if coreBool("forget") ~= true then answered = false; return true end
                 if answered then return true end -- the switch could not be turned off: do not ask again
+                if UV.answerCount() == 0 then answerForget(false) return true end -- nothing is remembered: no question
                 if UVG.liveFooter() == nil then return false end
                 local UC = require(LOWER .. ".ui.common")
                 if not UC.bound then
