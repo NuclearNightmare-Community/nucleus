@@ -113,6 +113,21 @@ $logs     = Join-Path $out 'logs'
 $nativeB  = Join-Path $out 'native'
 $proj     = Join-Path $here 'unreal\NuclearNightmare'
 $uproj    = Join-Path $proj 'NuclearNightmare.uproject'
+# The version the native DLL and the Lua part must both report. A dev build stamps the pending version into the package,
+# and core refuses to start when the DLL and version.lua disagree, so the DLL is compiled with the stamped version too:
+# the stamp is worked out here on a scratch copy of mod.json (the same tool and rule the package step uses).
+$stampTool    = Find-WorkspaceTool $here 'dev-stamp.ps1'
+$buildVersion = $version
+if ($stampTool) {
+    New-Item -ItemType Directory -Force $out | Out-Null
+    $probe = Join-Path $out 'stamp-probe.json'
+    Copy-Item (Join-Path $here 'mod.json') $probe -Force
+    $po = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $stampTool -Repo $here -ModJson $probe 2>&1 | ForEach-Object { "$_" })
+    if ($LASTEXITCODE -ne 0) { throw "dev-stamp.ps1 failed: $($po -join ' | ')" }
+    $buildVersion = "$((Get-Content $probe -Raw | ConvertFrom-Json).version)"
+    Remove-Item $probe -Force
+    if ($buildVersion -notmatch '^\d+\.\d+\.\d+$') { throw "dev stamp gave version '$buildVersion'" }
+}
 
 # The workspace root holds tools/launch.ps1; this repo sits under its mods/ (possibly inside a worktree).
 $root = $here
@@ -236,7 +251,7 @@ Step 'native' {
     }
     $src = Join-Path $here 'native'
     Run 'native-configure.log' cmake @('-S', $src, '-B', $nativeB, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Game__Shipping__Win64',
-        "-DUE4SS_SRC=$($Ue4ssSrc -replace '\\', '/')", "-DCORE_NAME=$name", "-DCORE_VERSION=$version")
+        "-DUE4SS_SRC=$($Ue4ssSrc -replace '\\', '/')", "-DCORE_NAME=$name", "-DCORE_VERSION=$buildVersion")
     if ($TestCatalog) {
         Run 'native-build-test.log' cmake @('--build', $nativeB, '--target', 'CoreNativeCatalogTest')
         $dll = Get-ChildItem $nativeB -Recurse -Filter 'CoreNativeCatalogTest.dll' | Where-Object { $_.FullName -notlike '*\_deps\*' } | Select-Object -First 1
@@ -517,13 +532,14 @@ Step 'package' {
     # mod.json (never the repo's) and its generated version.lua carry the version the next release will get, plain
     # (a "-dev" suffix would sort below a dependent's ">=" need), plus "devBuild": "<commit>". release.ps1 and verify.ps1
     # refuse a package with devBuild, and CI or a release clone (no workspace) builds unstamped.
-    $stamp = Find-WorkspaceTool $here 'dev-stamp.ps1'
+    $stamp = $stampTool
     if ($stamp) {
         $stagedJson = Join-Path $modDir 'mod.json'
         $o = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $stamp -Repo $here -ModJson $stagedJson 2>&1 | ForEach-Object { "$_" })
         if ($LASTEXITCODE -ne 0) { throw "dev-stamp.ps1 failed: $($o -join ' | ')" }
         $o | ForEach-Object { Write-Host "   $_" }
         $staged = Get-Content $stagedJson -Raw | ConvertFrom-Json
+        if ($staged.version -cne $buildVersion) { throw "dev stamp: the package says $($staged.version) but the native part was built as $buildVersion (a tag or [Unreleased] changed during the build); build again" }
         if ($staged.PSObject.Properties.Name -contains 'devBuild') {
             foreach ($vl in Get-ChildItem $modDir -Recurse -Filter 'version.lua') {
                 $vt = [IO.File]::ReadAllText($vl.FullName)

@@ -77,6 +77,7 @@ if ($Staged) {
     # Release scripts story 2: a dev build's package carries the pending version and devBuild (build.ps1's dev stamp); those two
     # are the only fields allowed to differ, and the stamped file is what gets installed (dependents check it).
     if ($pkgObj.PSObject.Properties.Name -contains 'devBuild') { $pkgObj.PSObject.Properties.Remove('devBuild'); $pkgObj.version = $srcObj.version }
+    if ($srcObj.PSObject.Properties.Name -contains 'devBuild') { $srcObj.PSObject.Properties.Remove('devBuild') }
     $srcNorm = $srcObj | ConvertTo-Json -Depth 50 -Compress
     $pkgNorm = $pkgObj | ConvertTo-Json -Depth 50 -Compress
     if ($srcNorm -cne $pkgNorm) { throw "build/package/Mods/$name/mod.json differs from mod.json (the package was built before the source changed); run build.ps1 again before a staged deploy" }

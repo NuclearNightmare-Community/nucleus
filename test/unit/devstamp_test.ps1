@@ -14,6 +14,7 @@ Ok ($src -match 'Find-WorkspaceTool \$here ''dev-stamp\.ps1''') 'build.ps1 looks
 Ok ($src -match '-ModJson \$stagedJson') 'build.ps1 stamps the staged package copy'
 Ok ($src -notmatch '-ModJson \(Join-Path \$here ''mod\.json''\)' -and $src -notmatch '\$here ''mod\.json''\) -Value') 'build.ps1 never stamps the repo''s own mod.json'
 Ok ($src -match 'devBuild' -and $src -match 'version\.lua') 'build.ps1 stamps the generated version.lua of a dev build too'
+Ok ($src -match '-DCORE_VERSION=\$buildVersion' -and $src -notmatch '-DCORE_VERSION=\$version') 'build.ps1 compiles the native part with the stamped version (core refuses a DLL and a version.lua that disagree)'
 
 # Find-WorkspaceTool, extracted from build.ps1 and run on fixture layouts.
 $ast = [System.Management.Automation.Language.Parser]::ParseInput($src, [ref]$null, [ref]$null)
