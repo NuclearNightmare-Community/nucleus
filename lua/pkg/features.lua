@@ -103,6 +103,8 @@ M.HAND = {
     -- named game tab), game.tabs.create's othersTab, ESC / B running a game hint bar's back, and debug.audit (ui.debug
     -- is a module, so by hand)
     "ui.screen.title", "ui.place.area", "ui.place.tab", "ui.game.tabs.othersTab", "ui.hints.gameBack", "ui.debug.audit",
+    -- game-update V8.3.3 story 50: hints.create{ back = { gameButton } } on a game screen presses the game's own button
+    "ui.hints.gameButton",
     -- core story 58 (0.45.0): core.ui.device()'s second value (the pad family; debug.device("gamepad:<family>")) and
     -- Steam's own glyphs for that pad in key-hint bars (Kenney's stay the fallback)
     "ui.device.family", "ui.hints.steamglyphs",

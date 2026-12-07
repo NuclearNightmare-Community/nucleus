@@ -569,6 +569,56 @@ return function(X)
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
         shot("cs-states")
+        -- Game-update V8.3.3 story 50 (GBBACK): a probe bar on the screen with back = { gameButton = "Create_3" } (the
+        -- panel's CONFIRM). A real click on its BACK closes the CONFIGURE panel through the game's own confirm: Overlay_2
+        -- shown and CONFIGURE (Button_216) and its ancestors drawn (story 46's blank screen). A real Escape is the game's
+        -- own: core drops it with a debug line (read from UE4SS.log) and the fallback never runs. Then CONFIGURE again.
+        local GB_ID = "gb50"
+        local function drawn(w) local vis = v(w) and try(function() return w:GetVisibility() end) return vis == 0 or vis == 3 or vis == 4 end
+        step("menu2: gb create", function()
+            S.gbFallback = 0
+            local ok, err = pcall(function()
+                S.gbHandle = core().ui.hints.create{ id = GB_ID, items = {}, place = { host = HOST, container = "VerticalBox_1", at = "end" },
+                    back = { gameButton = "Create_3", fallback = function() S.gbFallback = S.gbFallback + 1 end } }
+            end)
+            check(ok, "GBBACK the probe bar is created on the open screen%s", ok and "" or (": " .. firstLine(err)))
+            return msAfter(2.0), 5
+        end)
+        local function gbBack()
+            local want = core().ui.text.tagOf("#hint:" .. GB_ID .. ":back")
+            for _, w in ipairs(FindAllOf("WBP_" .. CORE .. "Button_C") or {}) do
+                if v(w) and try(function() return w.CoreTag:ToString() end) == want and drawn(w) then return w end
+            end
+            return nil
+        end
+        step("menu2: gb find", function()
+            local w = gbBack()
+            say("GBFIND the bar's BACK button %s (tag %s)", w and ("found, visibility " .. tostring(try(function() return w:GetVisibility() end))) or "not found", tostring(core().ui.text.tagOf("#hint:" .. GB_ID .. ":back")))
+        end)
+        clickOn("menu2 gb BACK", gbBack)
+        step("menu2: gb settle", function() return msAfter(1.2), 4 end)
+        step("menu2: gb check", function()
+            local s = screen()
+            local r = s and rootOf(s)
+            local ov, cfg = r and findIn(r, "Overlay_2"), r and findIn(r, "Button_216")
+            check(drawn(ov) and drawn(cfg) and S.gbFallback == 0,
+                "GBBACK a click on the bar's BACK pressed Create_3: the screen draws in full (Overlay_2 %s, CONFIGURE %s), fallback runs %d",
+                tostring(ov and try(function() return ov:GetVisibility() end)), tostring(cfg and try(function() return cfg:GetVisibility() end)), S.gbFallback)
+        end)
+        shot("cs-gbback")
+        clickOn("menu2 gb CONFIGURE", function() return prop(screen(), "Button_216") end)
+        step("menu2: gb reopened", function() return msAfter(2.5), 6 end)
+        step("menu2: gb reopened check", function() local w = gbBack() say("GBFIND2 after CONFIGURE again the bar's BACK is %s", w and "drawn" or "not drawn") end)
+        step("menu2: gb escape", function() return X.request("key ESCAPE"), 30, "key ESCAPE" end)
+        step("menu2: gb escape settle", function()
+            -- the game's own Escape may have closed the panel; the line in UE4SS.log (debug) names why core dropped it
+            say("GBESC Escape sent on the CONFIGURE panel with the probe bar shown: the game's own Escape closes the panel first, so the UE4SS.log debug line reads 'game back dropped (createServer): its hint bar is not shown' (VM 2026-12-06); with the bar still drawn it reads 'its back is the game's own button'; fallback runs %d", S.gbFallback)
+            check(S.gbFallback == 0, "GBESC core ran nothing for Escape (the fallback did not run)")
+            pcall(function() core().ui.hints.remove(S.gbHandle) end)
+            return msAfter(0.8), 3
+        end)
+        clickOn("menu2 gb CONFIGURE 2", function() return prop(screen(), "Button_216") end)
+        step("menu2: gb reopened 2", function() return msAfter(1.0), 3 end)
         -- CONFIRM WORLD SETTINGS closes the panel (back to the outer screen), then Back
         clickOn("menu2 CONFIRM WORLD SETTINGS", function() return prop(screen(), "Create_3") end)
         step("menu2: panel closed", function() return msAfter(1.0), 3 end)

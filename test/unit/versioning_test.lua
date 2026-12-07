@@ -173,6 +173,7 @@ local want = {
     "ui.hints", -- core story 55: a module, by the rule
     "ui.hints.game", -- core story 60
     "ui.hints.gameBack", -- UI design system story 3: ESC and B run a game hint bar's back
+    "ui.hints.gameButton", -- game-update V8.3.3 story 50: back = { gameButton }
     "ui.hints.steamglyphs", -- core story 58: Steam's glyphs for the pad
     "ui.hud",
     "ui.image", "ui.image.create", "ui.image.file", "ui.image.isShown", "ui.image.remove", "ui.image.set", "ui.image.setTooltip", "ui.image.setVisible",

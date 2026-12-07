@@ -33,7 +33,14 @@
 -- The bar is an element of its own (a WBP_<Core>Panel, the kind "hintbar") put at the end of that game container by the
 -- insert pass at every open; its hints are built into the panel's HBox, the items left in order and B BACK at the far
 -- right. On a game screen back must be a function: a click on BACK calls back(handle) (through C.callDependent; a throw
--- logs one WARN per bar). One hint bar per game screen. The glyphs follow the last-used device as in a window: read
+-- logs one WARN per bar). One hint bar per game screen.
+-- Game-update V8.3.3 story 50 (feature ui.hints.gameButton): on a game screen back may also be
+--   back = { gameButton = <property name | resolver(screen) -> widget>, fallback = fn(handle) }
+-- A click on BACK (never Escape or the pad's B, which stay the game's own and are dropped with a debug line naming the
+-- reason) presses the game's own button: core reads the live screen (G._poll) at the press, resolves the widget (the
+-- property of that name, 1 to 64 bytes, or the resolver's answer, run under pcall), proves it alive and drawn, and
+-- broadcasts its OnClicked under pcall. Nothing is kept between presses (no cached UObject). A failure logs one WARN per
+-- bar and runs fallback when given (a function back alone is unchanged). Every press logs a debug line. The glyphs follow the last-used device as in a window: read
 -- again on the screen's 500 ms tick (and on every key and click core sees).
 --
 -- UI design system story 3: a panel window (screen.open's title) always shows the footer: without a bar of the
@@ -467,11 +474,53 @@ local function buildGame(bar, w)
 end
 HI._buildGame = buildGame
 
+local function hasBack(bar) return type(bar.back) == "function" or bar.gameButton ~= nil end
+-- Story 50: the game's own button, resolved on the live screen now. Returns true, or false and the reason.
+local function pressGameButton(bar)
+    local okS, screen = pcall(G._poll, bar.host)
+    if not okS or screen == nil then return false, "the screen is not open" end
+    local gb, w = bar.gameButton, nil
+    if type(gb) == "string" then
+        local okR, r = pcall(function() return screen[gb] end)
+        if not okR then return false, "reading " .. gb .. " raised: " .. firstLine(r) end
+        w = r
+    else
+        local okR, r = C.callDependent(gb, screen)
+        if not okR then return false, "the resolver raised: " .. firstLine(r) end
+        w = r
+    end
+    if w == nil then return false, "no widget" end
+    if not C.alive(w) then return false, "the widget is not a live object" end
+    if not TABS._drawnWidget(w) then return false, "the widget is not shown" end
+    local okB, errB = pcall(function() w.OnClicked:Broadcast() end)
+    if not okB then return false, "OnClicked raised: " .. firstLine(errB) end
+    return true
+end
+
 -- A game bar's back, once (a click on its B BACK; UI design system story 3: Escape or the gamepad's B on its screen):
--- back(handle) through C.callDependent; a throw logs one WARN per bar and the bar keeps working.
+-- the game's button (story 50), else back(handle) through C.callDependent; a throw logs one WARN per bar and the bar
+-- keeps working.
 function HI._gameBackFire(bar)
-    if bar.removed or type(bar.back) ~= "function" then return false end
+    if bar.removed or not hasBack(bar) then return false end
     S.backs = S.backs + 1
+    if bar.gameButton ~= nil then
+        local pressed, why = pressGameButton(bar)
+        if pressed then
+            C.log.debug("hint bar '%s' back: pressed the game's button", bar.id)
+            return true
+        end
+        C.log.debug("hint bar '%s' back: the game's button was not pressed: %s", bar.id, tostring(why))
+        if not bar.warnedGB then
+            bar.warnedGB = true
+            C.log.warn("hint bar '%s' back: the game's button was not pressed (%s)%s", bar.id, tostring(why),
+                type(bar.fallback) == "function" and "; running fallback" or "")
+        end
+        S.throws = S.throws + 1
+        if type(bar.fallback) ~= "function" then return true end
+        local okF, errF = C.callDependent(bar.fallback, bar.handle)
+        if not okF and not bar.warnedBack then bar.warnedBack = true C.log.warn("hint bar '%s' back fallback: %s", bar.id, firstLine(errF)) end
+        return true
+    end
     local ok, err = C.callDependent(bar.back, bar.handle)
     if not ok then
         S.throws = S.throws + 1
@@ -484,12 +533,12 @@ end
 -- one exists); bar(host) -> the bar when its widget and every parent are drawn (CONFIGURE open), else nil; fire(bar).
 TABS._gameBack = {
     any = function()
-        for host, bar in pairs(byGame) do if not bar.removed and type(bar.back) == "function" then return host end end
+        for host, bar in pairs(byGame) do if not bar.removed and hasBack(bar) then return host end end
         return nil
     end,
     bar = function(host)
         local bar = byGame[host]
-        if not bar or bar.removed or type(bar.back) ~= "function" then return nil end
+        if not bar or bar.removed or not hasBack(bar) then return nil end
         local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
         if not (w and TABS._drawnWidget(w)) then return nil end
         return bar
@@ -675,6 +724,29 @@ local function preload()
     for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
 end
 
+-- Game-update V8.3.3 story 50: a game bar's back: a function, or { gameButton = string|function, fallback = function }.
+-- Returns fn (or nil), gameButton (or nil), fallback (or nil).
+local GB_KEYS = { gameButton = true, fallback = true }
+function HI._validGameBack(back, p)
+    if type(back) == "function" then return back end
+    if type(back) ~= "table" then
+        C.fail("%s: back must be a function on a game screen (a click on BACK calls it), got %s", p, C.describe(back))
+    end
+    for k in pairs(back) do
+        if not GB_KEYS[k] then C.fail("%s: unknown key %s in back (valid: fallback, gameButton)", p, C.describe(k)) end
+    end
+    local gb = back.gameButton
+    if type(gb) == "string" then
+        if #gb < 1 or #gb > 64 then C.fail("%s: back.gameButton is %d bytes, 1 to 64 allowed", p, #gb) end
+    elseif type(gb) ~= "function" then
+        C.fail("%s: back.gameButton must be a property name (string) or a resolver function(screen), got %s", p, C.describe(gb))
+    end
+    if back.fallback ~= nil and type(back.fallback) ~= "function" then
+        C.fail("%s: back.fallback must be a function or nil, got %s", p, C.describe(back.fallback))
+    end
+    return nil, gb, back.fallback
+end
+
 -- Core story 60: create's game-container branch (place = { host, container, at }); opts and id checked by create.
 local GAME_PLACE = { host = true, container = true, at = true }
 function HI._createGame(opts, id, p)
@@ -686,7 +758,7 @@ function HI._createGame(opts, id, p)
     if pl.at ~= nil and pl.at ~= "end" then C.fail("%s: place.at must be 'end', got %s", p, C.describe(pl.at)) end
     local place = P.validate({ host = pl.host, container = pl.container, at = "end" })
     local items = HI._validItems(opts.items, p)
-    if type(opts.back) ~= "function" then C.fail("%s: back must be a function on a game screen (a click on BACK calls it), got %s", p, C.describe(opts.back)) end
+    local backFn, gameButton, fallback = HI._validGameBack(opts.back, p)
     local host = place.host
     local cur = byGame[host]
     if cur and cur.id ~= id then C.fail("%s: the %s screen already has hint bar '%s' (one per screen)", p, host, cur.id) end
@@ -700,12 +772,13 @@ function HI._createGame(opts, id, p)
     preload()
     listen()
     if bar then
-        bar.items, bar.back = items, opts.back
+        bar.items, bar.back, bar.gameButton, bar.fallback = items, backFn, gameButton, fallback
+        bar.warnedGB = nil
         local w = bar.el and X._liveWidget(bar.el)
         if w then pcall(buildGame, bar, w) end
         return bar.handle
     end
-    bar = { id = id, game = true, host = host, items = items, back = opts.back, built = {}, internal = {} }
+    bar = { id = id, game = true, host = host, items = items, back = backFn, gameButton = gameButton, fallback = fallback, built = {}, internal = {} }
     bar.handle = newHandle(id)
     bars[id], byGame[host] = bar, bar
     HI.handleOf[bar.handle] = bar

@@ -96,6 +96,18 @@ return function(X)
                 E.err(HC .. "back must be a function on a game screen (a click on BACK calls it), got boolean"))
             case(P .. "gt-hints-noback", "hints.create{ game container, no back }", f(UI.hints.create, { id = "gth", place = gp, items = {} }),
                 E.err(HC .. "back must be a function on a game screen"))
+            case(P .. "gt-gb-empty", "hints.create{ game container, back = { gameButton = empty } }", f(UI.hints.create, { id = "gth", place = gp, items = {}, back = { gameButton = "" } }),
+                E.err(HC .. "back.gameButton is 0 bytes, 1 to 64 allowed"))
+            case(P .. "gt-gb-long", "hints.create{ game container, back = { gameButton = 65 bytes } }", f(UI.hints.create, { id = "gth", place = gp, items = {}, back = { gameButton = ("x"):rep(65) } }),
+                E.err(HC .. "back.gameButton is 65 bytes, 1 to 64 allowed"))
+            case(P .. "gt-gb-num", "hints.create{ game container, back = { gameButton = 5 } }", f(UI.hints.create, { id = "gth", place = gp, items = {}, back = { gameButton = 5 } }),
+                E.err(HC .. "back.gameButton must be a property name (string) or a resolver function(screen), got 5"))
+            case(P .. "gt-gb-none", "hints.create{ game container, back = {} }", f(UI.hints.create, { id = "gth", place = gp, items = {}, back = {} }),
+                E.err(HC .. "back.gameButton must be a property name (string) or a resolver function(screen), got nil"))
+            case(P .. "gt-gb-fallback", "hints.create{ game container, back = { gameButton, fallback = text } }", f(UI.hints.create, { id = "gth", place = gp, items = {}, back = { gameButton = "Create_3", fallback = "x" } }),
+                E.err(HC .. "back.fallback must be a function or nil, got 'x'"))
+            case(P .. "gt-gb-key", "hints.create{ game container, back = { gameButton, other = 1 } }", f(UI.hints.create, { id = "gth", place = gp, items = {}, back = { gameButton = "Create_3", other = 1 } }),
+                E.err(HC .. "unknown key 'other' in back (valid: fallback, gameButton)"))
             case(P .. "gt-hints-at", "hints.create{ game container, at = 'start' }", f(UI.hints.create, { id = "gth", place = { host = "createServer", container = "VerticalBox_1", at = "start" }, items = {}, back = fn }),
                 E.err(HC .. "place.at must be 'end', got 'start'"))
             case(P .. "gt-hints-host", "hints.create{ container on the menu }", f(UI.hints.create, { id = "gth", place = { host = "menu", container = "VerticalBox_1" }, items = {}, back = fn }),
