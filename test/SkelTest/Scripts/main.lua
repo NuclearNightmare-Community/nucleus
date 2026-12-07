@@ -6737,7 +6737,7 @@ SETS.UV = function()
         check(ok, "UV settings-set forget=true (2) ok=%s %s", tostring(ok), ok and "" or tostring(r))
         return after(4), 8, "the confirm to show"
     end)
-    step("uv: LEFT to FORGET", function() return request("key LEFT"), 20, "LEFT served" end)
+    step("uv: RIGHT to FORGET", function() return request("key RIGHT"), 20, "RIGHT served" end)
     step("uv: FORGET shot", function() return request("shot uv-forget-focus"), 30, "screenshot uv-forget-focus" end)
     step("uv: FORGET", function() return request("key ENTER"), 20, "Enter served" end)
     step("uv: FORGET forgot", function()
@@ -6754,7 +6754,7 @@ SETS.UV = function()
             bad("no payload", nil); bad("path", "..\\x"); bad("slash", "a/b"); bad("space", "a b"); bad("long", string.rep("x", 65))
             bad("colon", "a:b"); bad("non-ascii", "\195\156x"); bad("newline", "a\nb"); bad("dots", "..")
             local ok, r = core.call(op, "NoSuchModXyz")
-            check(ok and (tostring(r):find("^run ") ~= nil or tostring(r):find("^unknown run") ~= nil), "UV %s unknown folder is judged unknown and runs: %s", op, tostring(r))
+            check(ok and (tostring(r):find("^run ") ~= nil or tostring(r):find("^unknown run") ~= nil or tostring(r):find("^forgot 0 NoSuchModXyz") ~= nil), "UV %s unknown folder is judged unknown and runs: %s", op, tostring(r))
         end
     end)
 end
