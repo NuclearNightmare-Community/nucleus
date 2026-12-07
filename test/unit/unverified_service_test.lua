@@ -208,5 +208,71 @@ g.get(); eq("manifest read once", calls, 1)
 local g2 = G.new{ modsDir = "C:\\Mods", readFile = function() error("boom") end, footer = function() error("boom") end }
 local r2 = g2.get(); ok(r2.build == nil and r2.version == nil, "faults give unknown")
 
+
+-- Story 52: unverified-reset and forgetAll
+do
+    local function setup(text)
+        fresh(text); mod("Foo", OLD); mod("Bar", OLD)
+    end
+    local two = "Foo b26967657=run\nFoo b27145386=off\nBar b27145386=run\n"
+    setup(two)
+    eq("reset forgets both builds", S.reset("Foo"), "ok:forgot 2 Foo")
+    eq("one write", writes, 1)
+    ok(files["M\\Nucleus\\unverified.txt"] == "Bar b27145386=run\n", "file keeps only the other mod", files["M\\Nucleus\\unverified.txt"])
+    eq("next check asks again", head(S.op("Foo")), "ok:wait")
+    eq("the other mod keeps its answer", head(S.op("Bar")), "ok:run") -- Bar b27145386=run is for this build
+    setup(two); setting = "ask"
+    eq("answered mod is held before (KEEP IT OFF on this build)", head(S.op("Foo")), "ok:hold")
+    eq("case-insensitive", S.reset("foo"), "ok:forgot 2 foo")
+    eq("asks after the reset", head(S.op("Foo")), "ok:wait")
+    setup(two)
+    eq("nothing to forget", S.reset("Nobody"), "ok:forgot 0 Nobody")
+    eq("no write when nothing to forget", writes, 0)
+    eq("core's own folder", S.reset("Nucleus"), "ok:forgot 0 Nucleus")
+    eq("core, any case", S.reset("NUCLEUS"), "ok:forgot 0 NUCLEUS")
+    eq("no write for core", writes, 0)
+    for _, bad in ipairs({ { "nil", nil }, { "number", 5 }, { "table", {} }, { "empty", "" }, { "dots", ".." }, { "colon", "a:b" },
+        { "slash", "a/b" }, { "space", "a b" }, { "65", string.rep("a", 65) } }) do
+        eq("bad input " .. bad[1], head(S.reset(bad[2])), "err:bad-request")
+    end
+    eq("nothing changed by bad input", S.answerCount(), 3)
+    -- a queued prompt is kept
+    setup(nil); S.op("Foo")
+    eq("Foo queued", #S._state().order, 1)
+    S.reset("Foo")
+    eq("a queued prompt stays queued", #S._state().order, 1)
+    -- a failed save keeps the change in memory, one WARN
+    local warns = 0
+    S.init{ log = { info = function() end, warn = function() warns = warns + 1 end }, modsDir = "M", core = "Nucleus",
+        setting = function() return "ask" end, running = function() return running end,
+        readFile = function(p) return p == "M\\Nucleus\\unverified.txt" and two or files[p] end,
+        writeFile = function() return nil, "disk full" end, ask = function() return true end }
+    eq("reset with a failing save", S.reset("Foo"), "ok:forgot 2 Foo")
+    eq("one WARN", warns, 1)
+    eq("cleared in memory", S.answerCount(), 1)
+    eq("forgetAll count", S.forgetAll(), 1)
+    eq("forgetAll saved (and warned)", warns, 2)
+    eq("forgetAll empties", S.answerCount(), 0)
+    setup(two)
+    eq("forgetAll", S.forgetAll(), 3)
+    eq("forgetAll wrote once", writes, 1)
+    eq("file empty", files["M\\Nucleus\\unverified.txt"], "")
+    eq("forgetAll again forgets none", S.forgetAll(), 0)
+    eq("no second write", writes, 1)
+    eq("a forgotten mod asks again", head(S.op("Foo")), "ok:wait")
+    -- the forget confirm
+    local PF = require("nucleus.unverified.prompt")
+    local y, n = function() end, function() end
+    local f = PF.forgetOptions("Nucleus", 3, y, n)
+    eq("forget title", f.title, "FORGET MY ANSWERS")
+    eq("FORGET is the confirm", f.confirm, "FORGET"); eq("KEEP is the cancel", f.cancel, "KEEP")
+    ok(f.onConfirm == y and f.onCancel == n, "forget callbacks wired")
+    ok(f.text:find("all 3 remembered answers", 1, true) ~= nil, "text names the count", f.text)
+    ok(PF.forgetOptions("Nucleus", 1, y, n).text:find("the 1 remembered answer ", 1, true) ~= nil, "singular")
+    ok(PF.forgetOptions("Nucleus", "x", y, n).text:find("all 0 ", 1, true) ~= nil, "a non-number counts 0")
+    ok(PF.forgetOptions("Nucleus", -4, y, n).text:find("all 0 ", 1, true) ~= nil, "negative counts 0")
+    ok(#f.text <= 400 and #f.title <= 64, "within the confirm's caps")
+    ok(not PF.forgetOptions("N\nx", 2, y, n).text:find("%c"), "odd characters in the core name are not echoed")
+end
 print(string.format("unverified service: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

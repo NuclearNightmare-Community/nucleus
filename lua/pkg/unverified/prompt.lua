@@ -21,4 +21,20 @@ function M.options(rec, core, onRun, onOff)
     }
 end
 
+-- Story 52: the confirm for the "Forget my answers" setting. FORGET is the confirm, KEEP the cancel (Esc and a click outside
+-- count as KEEP). count = how many answers are remembered now (anything but a whole number reads as 0).
+M.FORGET_TITLE = "FORGET MY ANSWERS"
+M.FORGET, M.KEEP = "FORGET", "KEEP"
+
+function M.forgetOptions(core, count, onYes, onNo)
+    local n = math.tointeger(count) or 0
+    if n < 0 then n = 0 end
+    return {
+        title = M.FORGET_TITLE,
+        text = "Forget " .. (n == 1 and "the 1 remembered answer" or ("all " .. n .. " remembered answers"))
+            .. " about mods on unverified game versions? " .. s(core) .. " asks again the next time such a mod starts.",
+        confirm = M.FORGET, cancel = M.KEEP, onConfirm = onYes, onCancel = onNo,
+    }
+end
+
 return M
