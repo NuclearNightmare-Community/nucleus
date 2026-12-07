@@ -42,19 +42,13 @@ Game: Nuclear Nightmare V8.3.3 (build 27145386). UE4SS: v3.0.1-1181-g83330635. M
 
 - Release scripts story 2 (version tooling): a dev build of core (`build.ps1` run from the workspace, so `tools/release/dev-stamp.ps1` is found from the repo's git common dir) stamps the version the next release will get (`tools/release/next-version.ps1 -Repo mods/Nucleus`: plain, no -dev suffix) plus `devBuild: <commit>` into the package's `mod.json` and generated `version.lua` only; `mod.json` in the repo stays at the last release. A dependent that names an unreleased core version in `dependsOn` therefore passes its check in dev and VM runs. The native DLL is compiled with the stamped version too, because core refuses to start when the DLL and `version.lua` disagree (found in the VM menu run). `deploy.ps1 -Staged` (the VM runs) accepts a stamped package: its stale-package check ignores `devBuild` and the stamped `version`. `release.ps1` and `verify.ps1` refuse any package with `devBuild`; CI and the release clone have no workspace and build unstamped.
 
-## [0.59.1] - 2026-12-02
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Also carries story 37 (the second entry), which had no version of its own.
-
 ### Fixed
 
 - UI design system story 41: under the `nucleus` theme a hovered or pressed enemy card on Create World's ENEMIES tab (`EnemySlot_Button_C`, `BatSlot_Button1_C`) shows the DESIGN.md hover look, the 2-unit accent frame, outline only. Cause: the card button (`Button_48`) has `NoDrawType` Hovered and Pressed brushes in the stock game, and story 36 keeps the cards out of the general restyler, so a hovered card showed no frame at all. The Create World table (`CREATESERVER_LOOK`) gains `cards`; the screen's applier sets each card button's Hovered and Pressed brush to a RoundedBox with a transparent tint (alpha 0, so the sibling icon `Image_168` is never covered), an accent outline (`gameScreen.accent`, new, with `gameScreen.frameW`, the hover frame width of `buttonStyle.standard`) and square corners, each old brush recorded first (draw type, tint, outline colour and width, rounding) and put back on a theme change, close and unload; a card that arrives later is styled at the next scan; a gone card is skipped, a card without its button or with an unreadable brush is one WARN per name. The game puts a card button's whole style back at each hover change (VM: while the pointer is on a card its Hovered brush is the game's own Border, and the stock brush returns when it leaves; the Bat card also copies its Hovered brush into Normal while hovered) and once shortly after the screen opens, which undid a single write, so each sync (100 ms) looks at every styled card and writes the frame again where a brush is no longer ours (never a new record: the first-open values stay). The outline is a `FixedRadius` rounding (0) with radius 3 (`HalfHeightRadius`, which is 1, drew a circle in the first VM shot, and all radii 0 drew nothing of the accent). `nightmare` records and sets nothing (Auto follows the screen owner's theme, nucleus on Custom Game Settings' screen): the game's own brushes (stock: the card under the pointer draws the game's Border while hovered, the other cards nothing). Tests: `game_look_test` (apply, live change both ways, restore, nightmare, a freed card, a missing button, a bad brush, a failing write, a late card, a style the game put back).
 
 - UI design system story 37: Create World's first page (the START GAME page, `Overlay_2` of `CreateServer_C`) takes the Theme setting. Cause: the general restyler skips every class with a host table, and Create World's table styled only the CONFIGURE panel (`Overlay_0`). The table (`CREATESERVER_LOOK`) gains `page` and `pageRows` (the panel, the session type, gamemode, map and preset rows with their pickers, the arrows' hover accent), the session name box, and CONFIGURE (drawn as a text box frame: its label lies under the button), BACK and CONFIRM (`relabel`: the game's hover handlers recolour their labels, so the focus tick puts the foreground rule back). All of it is recorded, put back live on a theme change and at unload; `C.lookRows` returns the rows of both. Left as the game draws them, named in `docs/game-ui-survey.md` 4b: the Audio tab's Record and Play buttons (a native widget builds them in code: no archetype to restore from). OPTIONS (five tabs) and the match end screen were found already themed by the general restyler in the VM; the `themes` scenario now checks both, and the Start Game page in nucleus, nightmare and Auto, live, with real mouse and keyboard (`P37*` lines, shots `cs-page-*`, `op-tab*-nucleus`, `end-nucleus`). Tests: `game_look_test` (the page's table, styling, hover, restore, nightmare, a missing name, a freed widget).
 
-## [0.59.0] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 22 (the map workspace's request of 2026-11-30, generator-powered lights and doors).
+For players: Enemy cards on Create World's Enemies tab keep the Nucleus look when hovered or pressed.
 
 ### Added
 
@@ -64,18 +58,14 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 - Tests: `map_setup_test` cases (the pure checks and the sorter, a valid generator, lights only, doors only, a light on two generators, every bad-entry row, a lock that does not apply, a throwing `OnRep_PoweredOn?`, a light without components, a deferred door section, the client fill and its direct-set fallback, a powered generator, a generator that arrives late or never) and the `gl-*` bad-input cases (both worlds).
 - Not done: the optional per-light "emergency" flag (it needs more than the copy).
 
-## [0.58.0] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map service story 21 (the map workspace's request of 2026-11-30, hand-scanner doors).
+For players: Custom maps can have lights and doors powered by a generator.
 
 ### Added
 
 - A map marker kind, `BP_Marker_Scanner` (add-only; appended after FuelPump: the golden layout gains its block, nothing else changes, and the author template's committed copies go from 20 to 21 files). One setting, `Door`: an Actor reference to a Door marker in the same level. On the host the map service spawns the game's hand scanner (`bp_keypad_C`) at the marker after the doors, made to replicate when it doesn't as spawned, sets its `Door` to the spawned door and locks that door with the game's own `ToggleEquipment(false)` (which marks `Locked?` dirty for replication), then `ToggleEquipment(true)`. The game's own scan then plays its animation and sound, changes the material, hurts an infected player and unlocks the door for everyone. A Scanner whose `Door` is empty, not a live Door marker of the level or without a spawned door is one `FAIL WIRE scanner ...` line and is skipped; the other markers still spawn. The Door marker and every existing marker are unchanged. `bp_keypad_C` is on the watch list.
 - Tests: `map_setup_test` cases for the Scanner (two scanners with two doors, no `Door`, a non-Door marker, a door in another level, a door that did not spawn, a dead door, two scanners on one door, a lock that is not applied, a throwing `ToggleEquipment`, a scanner that does not replicate as spawned, the class not loading, the deferral with the door section, a client and a standalone game).
 
-## [0.57.0] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 6 (the map workspace's request of 2026-11-30).
+For players: Custom maps can have hand-scanner doors.
 
 ### Added
 
@@ -85,18 +75,15 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 ### Verified
 
 - Unit tests pass. The widget hook behaviour and the `TouchdownStatus` texts were measured on V8.3 in the VM; after the final rewrite the VM runs `bad-input` and `mapmod` and the `maptitle` pair run (host A, VM client B, friends-only lobby, both with the fixture DemoMap) passed: both machines log the countdown title and the touchdown line with the map's name (README "Map mods: the arrival screens' name").
-## [0.56.1] - 2026-12-01
 
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 35.
+For players: A custom map's own name shows on the lobby countdown and touchdown screens, instead of "Low Island".
 
 ### Fixed
 
 - The emotes page (and any other game window reached after the title menu loaded) could stay in the game's look under the Nucleus theme. The restyler's list of noticed widgets held 256 paths and dropped the oldest first, but the title menu loads hundreds of widget templates (a class's WidgetTree archetypes, under `/Game/`, which `FindAllOf` returns too) that filled it and pushed the menu's own pages out, at the first look and again at every live theme change. Archetype paths are no longer kept; the list holds 4096; the tick works a backlog off within a 5 ms budget (at least four paths); a class whose instances turned out three times not to be windows is skipped unseen. Verified in the VM with the EMOTES button's real click: the page takes the theme, follows nucleus to nightmare to nucleus live (before the fix it stayed worn after the switch back), and still does when opened again. Unit-tested.
 - The themes scenario opens the emotes page by the player's path (real clicks on CUSTOMIZE, EMOTES and the back button) on the first and the third title menu.
 
-## [0.56.0] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 39 (clickable hints that show the keyboard keys; the user's decision of 2026-11-30). Lua only: the pak and `main.dll` of 0.54.0 stay.
+For players: The emotes page and other game windows now take the Nucleus theme too.
 
 ### Added
 
@@ -110,17 +97,13 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI 
 
 - The hint glyphs `x` and `y` have no keyboard glyph any more (story 38's keys are not X and Y), and the filter line's CLEAR shows no key glyph on the keyboard (the right stick's on a pad). An item without `kb` shows no key on the keyboard. Pad glyphs are unchanged.
 
-## [0.55.1] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 33.
+For players: Hints show which key to press when you're using the keyboard.
 
 ### Fixed
 
 - A button (or checkbox) kept its hover look (the accent frame in nucleus, the hover face in nightmare) after the pointer left it for an area with no control. In mouse mode the button's own Btn OnUnhovered now drops the look at once (a post-hook, registered once from the poll), and the window tick drops it as a backstop when no control of the window is under the pointer (also with an old pak that lacks the event). The model focus stays, so a key press continues from it; the look comes back with the pointer (row enter or tick). Keys and pad focus keep their look. Unit-tested; in-game (VM) check pending.
 
-## [0.55.0] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 3 (CAP-3).
+For players: Buttons no longer keep their hover look after the mouse moves away.
 
 ### Added
 
@@ -131,10 +114,7 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map
 
 - VM + host pair runs on V8.3 (friends-only): `mapjoin` PASS, `mapjoin-old` PASS (message names the map and both versions); `mapjoin-missing`: detection and the game's own notice only, core's confirm was not seen (README "Map mods: the join check").
 
-
-## [0.54.0] - 2026-12-01
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI design system story 38 (the user's decision of 2026-11-30: one keyboard map; the clickable hints are story 39). Needs the new pak (the window's key mapping is Blueprint) and the new `main.dll` (game-screen keys).
+For players: Joining a lobby that uses a custom map you don't have now tells you so.
 
 ### Added
 
@@ -143,14 +123,14 @@ Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. UI 
 - Game screens: `<Core>_TabKeysCount` returns five more values (Delete, Shift+Delete, Ctrl+F, F2, F1 first presses; the modifiers are read from the key event's `FModifierKeysState`), and no longer counts the X and Y keys as y and x. `tabs.lua`'s key loop runs Delete as the pad's Y and Shift+Delete as X.
 - Tests: `focus_test` (every key of the matrix: each action key, the keys inside a text box, the pad's X and Y unchanged, unbound keys, Q / E in and out of a text box), `tabs_test` (Delete, Shift+Delete), the bad-input cases `kb-action-*`.
 
-## [0.53.0] - 2026-11-30
-
-Game: Nuclear Nightmare V8.3 (build 26967657). UE4SS: v3.0.1-1181-g83330635. Map mods v1 story 2 (CAP-2).
+For players: The same keyboard shortcuts (Delete, Shift+Delete, Ctrl+F, F1, F2) work on every Nucleus page.
 
 ### Added
 
 - Installed map mods in Create World's MAP choice (feature `map.mods`; `lua/pkg/map/mods.lua`, `lua/pkg/map/choice.lua`). A mod whose `mod.json` has a `map` block (`level` under its own `/Game/Mods/<Folder>/`, `name`, optional `credits`), is turned on and has its `<Folder>_P.pak` enabled is added to the MAP choice after the game's four maps; creating the session with it selected opens its level (solo included) by replacing the map of the game's own `OpenHostedMap` travel (the pre-hook rewrites its argument; an `OpenLevel` on top of it was undone by the game), and the map service sets it up as for any level. The block is validated (types, sizes, charsets, a level outside the mod's folder, a stock or repeated name each skip that mod with one `MAPMODS skipped` line); with no map mod installed nothing is registered and nothing changes. The option is matched only against the local list (nothing from another player is used). No public API.
 - Tests: `map_mods_test` (every row of the story's I/O matrix), the `mm-*` bad-input cases, the `mapmod` scenario (a fixture map mod from the map kit's `DemoMap_P.pak`; VM) and `deploy.ps1 -Scenario mapmod`.
+
+For players: Installed custom maps appear in Create World's map choice.
 
 ## [0.52.4] - 2026-12-01
 
