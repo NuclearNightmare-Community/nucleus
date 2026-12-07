@@ -1285,6 +1285,44 @@ local function focusedChild(body)
     return nil, nil
 end
 
+-- The host-table rows (byName: row name -> row) of the open body: its direct children, and (V8.3.3: the rows sit in the
+-- four tab groups) one level inside a child that is not itself a row, when that child is alive and drawn. Re-found by
+-- child walk every call, no object kept; fn(child, name) is called for each row. Bounded: the body and one level.
+local function eachRow(body, byName, fn)
+    for i = 0, childCountOf(body) - 1 do
+        local c = childAt(body, i)
+        local n = c and nameOf(c)
+        if n and byName[n] then
+            fn(c, n)
+        elseif c and C.alive(c) then
+            local okV, v = pcall(function() return c:GetVisibility() end)
+            if okV and C.drawn(tonumber(v) or 1) then
+                for j = 0, childCountOf(c) - 1 do
+                    local g = childAt(c, j)
+                    local gn = g and nameOf(g)
+                    if gn and byName[gn] then fn(g, gn) end
+                end
+            end
+        end
+    end
+end
+
+-- The name of the host-table row holding focus in the body (a direct child, or inside a drawn group), else the name of
+-- the focused body child (as focusedChild), or nil.
+local function focusedRowName(body, byName)
+    local okF, any = pcall(function() return body:HasFocusedDescendants() end)
+    if not (okF and any == true) then return nil end
+    local found = nil
+    eachRow(body, byName, function(c, n)
+        if found then return end
+        local okC, has = pcall(function() return c:HasFocusedDescendants() end)
+        if okC and has == true then found = n end
+    end)
+    if found then return found end
+    local _, name = focusedChild(body)
+    return name
+end
+
 -- The owner's mode: only this state's own core rows (WBP_<Core>Row, rowLook(w, on) draws the band and says whether w
 -- was one) under a frame theme. Its own small state per host and open (the body's path, the focused child's name, the
 -- path of the row holding the band); no record, no game widget set.
@@ -1341,12 +1379,12 @@ function GL.focusTick(host, s, rowLook)
     if not (look and look.body) then return end -- story 7: a screen without rows has no focus look
     local body = widget(r, look.body)
     if not body then return end
-    local _, focusedName = focusedChild(body)
+    local byRow = {}
+    for _, row in ipairs(look.rows or {}) do byRow[row.row] = row end -- (the body's rows only: the first page has no row band)
+    local focusedName = focusedRowName(body, byRow) -- story 53: V8.3.3's rows sit one level inside the tab groups
     -- the band (a game row's strip; a body child that isn't a host-table row draws its own: the owner's mode)
     local was = r.band
     if focusedName ~= was then
-        local byRow = {}
-        for _, row in ipairs(look.rows or {}) do byRow[row.row] = row end -- (the body's rows only: the first page has no row band)
         if was then
             local old = byRow[was] and widget(r, byRow[was].strip)
             if old then pcall(function() C.count(); old:SetColorAndOpacity(lin(gs.strip)) end) end
@@ -1380,11 +1418,7 @@ function GL.focusTick(host, s, rowLook)
             end
         end
     end
-    for i = 0, childCountOf(body) - 1 do
-        local c = childAt(body, i)
-        local row = c and byRowName[nameOf(c) or ""]
-        arrowsOf(row and row.control)
-    end
+    eachRow(body, byRowName, function(_, n) arrowsOf(byRowName[n].control) end)
     -- (story 14, V8.3.3: the first page's choices sit in grids below look.page's frame, not in one body, so its rows are read
     -- directly)
     for _, row in ipairs(look.pageRows or {}) do arrowsOf(row.control) end

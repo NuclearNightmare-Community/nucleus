@@ -1871,6 +1871,11 @@ $createServer = $started + @(
     "\[$T\] OK WTEDGEBACK "
     "\[$T\] OK WTEDGEPAD "
     "\[$T\] OK WTEDGESTOCK "
+    # Game update V8.3.3 story 53: the row look inside the tab groups (worldtabs.lua)
+    "\[$T\] OK ROWARROWHOT "
+    "\[$T\] OK ROWBANDFOCUS "
+    "\[$T\] OK ROWARROWIDLE "
+    "\[$T\] OK ROWBANDIDLE "
     "!\[$T\] WARN .*(left edge pass failed|padding can't be read|game labels failed|game label's padding back failed)"
     # AC 4: the bad-input group (before connect, on the game thread, off it).
     "\[$T\] OK CASES game before-connect recorded=3"

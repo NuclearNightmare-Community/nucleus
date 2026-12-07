@@ -316,6 +316,38 @@ return function(X)
             for _, r in ipairs(C.lookRows(C.lookOf(HOST))) do out[r.row] = r end
             return out
         end
+        -- story 53: the first game row of a given kind (picker or check box) in a tab group, read through the group's children:
+        -- the row widget and its host-table record; nil when the tab holds none
+        local function rowKind(i, wantBox)
+            local g, rows = grp(i), gameRowsByName()
+            local okN, n = pcall(function() return g:GetChildrenCount() end)
+            for k = 0, (okN and n or 0) - 1 do
+                local okC, c = pcall(function() return g:GetChildAt(k) end)
+                local r = okC and c and rows[fname(c)]
+                if r and r.control and (tostring(r.control):find("^CheckBox") ~= nil) == wantBox then return c, r end
+            end
+            return nil
+        end
+        local function tabWith(wantBox)
+            for i = 1, 4 do if rowKind(i, wantBox) then return i end end
+            return nil
+        end
+        local function focusOn(w) return w ~= nil and try(function() w:SetKeyboardFocus() return true end) == true end
+        local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 0.02 end
+        -- the focus look's reads off the widgets: the arrow button's background, the row's strip colour
+        local function arrowBg(tabI)
+            local row, r = rowKind(tabI, false)
+            local ctl = row and findIn(row, r.control)
+            local tree = ctl and try(function() return ctl.WidgetTree end) -- the picker is a user widget: its arrows are in its own tree
+            local root = tree and prop(tree, "RootWidget")
+            local b = root and findIn(root, "Button_60")
+            return b, b and try(function() return b.BackgroundColor end)
+        end
+        local function stripOf(tabI)
+            local row, r = rowKind(tabI, true)
+            local st = row and findIn(row, r.strip)
+            return st and try(function() return st.ColorAndOpacity end), row, r
+        end
         -- tab i's game labels: { name, left (pixels), check, pad (Slot.Padding.Left) }; drawnOnly: only rows with a box on screen
         local function tabLabels(i, drawnOnly)
             local g, rows, out = grp(i), gameRowsByName(), {}
@@ -552,6 +584,70 @@ return function(X)
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
         end)
         H.shot("wt-nucleus")
+        -- story 53 (V8.3.3: the rows sit in the tab groups, one level inside VerticalBox_202): a focused picker arrow takes the
+        -- accent and goes idle when the focus moves on; a focused check box row's strip takes rowFocus and goes idle again
+        step("wt: rowlook arrow tab", function()
+            W.pi, W.bi = tabWith(false), tabWith(true)
+            if W.pi then core().ui.game.worldTabs.select(W.h, W.tabs[W.pi]) end
+            return msAfter(0.8), 3
+        end)
+        step("wt: rowlook arrow focus", function()
+            local b = W.pi and arrowBg(W.pi)
+            W.arrowFocused = focusOn(b)
+            return msAfter(1.0), 3
+        end)
+        step("wt: rowlook arrow check", function()
+            local gs = mod("theme").themes.nucleus.gameScreen
+            local _, c = arrowBg(W.pi or 1)
+            check(W.arrowFocused and c ~= nil and near(c.R, gs.arrowHot.r) and near(c.G, gs.arrowHot.g) and near(c.B, gs.arrowHot.b),
+                "ROWARROWHOT a focused picker arrow in the %s tab takes gs.arrowHot (%.2f,%.2f,%.2f), reads %s", tostring(W.pi and W.tabs[W.pi]),
+                gs.arrowHot.r, gs.arrowHot.g, gs.arrowHot.b, c and string.format("%.2f,%.2f,%.2f", c.R, c.G, c.B) or "nothing")
+            if W.bi then core().ui.game.worldTabs.select(W.h, W.tabs[W.bi]) end
+            return msAfter(0.8), 3
+        end)
+        step("wt: rowlook band focus", function()
+            local _, row, r = stripOf(W.bi or 1)
+            local box = row and r and findIn(row, r.control)
+            W.boxFocused = focusOn(box)
+            return msAfter(1.0), 3
+        end)
+        step("wt: rowlook band check", function()
+            local gs = mod("theme").themes.nucleus.gameScreen
+            local c = W.bi and stripOf(W.bi)
+            check(W.boxFocused and c ~= nil and near(c.A, gs.rowFocus.a) and near(c.R, gs.rowFocus.r) and (gs.rowFocus.a == 0 or c.A > 0),
+                "ROWBANDFOCUS the focused check box row's strip in the %s tab takes gs.rowFocus (alpha %.2f), reads %s", tostring(W.bi and W.tabs[W.bi]),
+                gs.rowFocus.a, c and string.format("%.2f,%.2f,%.2f a %.2f", c.R, c.G, c.B, c.A) or "nothing")
+            if W.pi == W.bi then
+                local _, c2 = arrowBg(W.pi)
+                check(c2 ~= nil and near(c2.R, gs.arrow.r) and near(c2.G, gs.arrow.g), "ROWARROWIDLE the arrow is idle again once the focus moved to the check box (%s)",
+                    c2 and string.format("%.2f,%.2f,%.2f", c2.R, c2.G, c2.B) or "nothing")
+            end
+        end)
+        H.shot("wt-rowfocus-nucleus")
+        -- the picker and the check box are in different tabs: show the picker's tab and read its arrow there (never a check that
+        -- passes without a read), then back to the check box's tab
+        step("wt: rowlook arrow idle tab", function()
+            if W.pi and W.bi and W.pi ~= W.bi then core().ui.game.worldTabs.select(W.h, W.tabs[W.pi]) end
+            return msAfter(0.8), 3
+        end)
+        step("wt: rowlook arrow idle read", function()
+            if not (W.pi and W.bi and W.pi ~= W.bi) then return end
+            local gs = mod("theme").themes.nucleus.gameScreen
+            local _, c2 = arrowBg(W.pi)
+            check(c2 ~= nil and near(c2.R, gs.arrow.r) and near(c2.G, gs.arrow.g), "ROWARROWIDLE the arrow is idle again once the focus moved to the check box in another tab (%s)",
+                c2 and string.format("%.2f,%.2f,%.2f", c2.R, c2.G, c2.B) or "nothing")
+            core().ui.game.worldTabs.select(W.h, W.tabs[W.bi])
+            return msAfter(0.8), 3
+        end)
+        step("wt: rowlook band away", function()
+            focusOn(prop(H.screen(), "Create_3"))
+            return msAfter(1.0), 3
+        end)
+        step("wt: rowlook band idle", function()
+            local gs = mod("theme").themes.nucleus.gameScreen
+            local c = W.bi and stripOf(W.bi)
+            check(c ~= nil and near(c.A, gs.strip.a), "ROWBANDIDLE the strip is idle again once the focus left the row (alpha %s)", c and string.format("%.2f", c.A) or "nothing")
+        end)
         -- story 15: every label's padding while padded; one marker row removed alone puts only its tab's labels back
         step("wt: edge pads", function()
             W.padded = allPads()
@@ -612,6 +708,18 @@ return function(X)
             check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
         H.shot("wt-stock")
+        -- story 53: a check box row focused in the game's own look (no frame record, so no Nucleus band): the reference for the
+        -- nucleus shot wt-rowfocus-nucleus
+        step("wt: stock rowfocus", function()
+            local okF = false
+            for i = 1, 4 do
+                local row, r = rowKind(i, true)
+                if row and drawn(grp(i)) then okF = focusOn(findIn(row, r.control)) break end
+            end
+            say("ROWFOCUSSTOCK a check box row focused in the game's own look: %s", okF and "done" or "none drawn")
+            return msAfter(1.0), 3
+        end)
+        H.shot("wt-rowfocus-stock")
         step("wt: edge stock", function()
             local n, bad = padDiffs(W.after, allPads(), 0, {})
             check(n > 0 and #bad == 0, "WTEDGESTOCK a fresh open with no bar reads the padding remove left, on %d game labels%s", n, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")

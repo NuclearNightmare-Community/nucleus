@@ -550,6 +550,59 @@ do
     shared[KEY] = nil
 end
 
+-- story 53 (V8.3.3): the rows sit in the tab groups, one level inside the body; the band and the arrows find them there
+do
+    GL._reset()
+    local sg, wg = screen("/Engine/Transient.CreateServer_C_53")
+    local row = wg.Overlay_28
+    local body = wg.VerticalBox_202
+    local focus = nil
+    local vis = 0
+    local tabBar = W("NNTabBar_0", "HorizontalBox")
+    local group = W("VerticalBox_G1", "VerticalBox", { row }, { GetVisibility = function() return vis end })
+    local hiddenRow = W("Overlay_H", "Overlay", { IMG("Image_H", 0.72) })
+    local hidden = W("VerticalBox_G2", "VerticalBox", { hiddenRow }, { GetVisibility = function() return 1 end })
+    body.kids = { tabBar, group, hidden }
+    row.HasFocusedDescendants = function() return focus == "row" end
+    group.HasFocusedDescendants = function() return focus == "row" end
+    body.HasFocusedDescendants = function() return focus ~= nil end
+    local hover = false
+    wg.Button_60.IsHovered = function() return hover end
+    GL.sync(HOST, sg, "nucleus")
+    local gs = NT.gameScreen
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrow.r) < 1e-6, "grouped: the arrow idle with no pointer")
+    hover = true
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrowHot.r) < 1e-6 and math.abs(wg.Button_60.BackgroundColor.G - gs.arrowHot.g) < 1e-6,
+        "grouped: a hovered arrow in a drawn group takes arrowHot")
+    hover = false
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrow.r) < 1e-6, "grouped: idle again when the pointer leaves")
+    focus = "row"
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Image_23.ColorAndOpacity.A - gs.rowFocus.a) < 1e-6, "grouped: the focused row's strip in rowFocus")
+    focus = nil
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Image_23.ColorAndOpacity.A - gs.strip.a) < 1e-6, "grouped: focus gone, the idle strip")
+    -- a group that is not drawn: its rows are not read
+    vis = 2 hover = true focus = "row"
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrow.r) < 1e-6 and math.abs(wg.Image_23.ColorAndOpacity.A - gs.strip.a) < 1e-6,
+        "grouped: a hidden group's rows are not read (arrow and strip idle)")
+    -- a group gone between ticks: skipped, no WARN
+    vis = 0 group.dead = true warns = {}
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrow.r) < 1e-6 and #warns == 0, "grouped: a dead group is skipped, no WARN", table.concat(warns, " | "))
+    group.dead = nil hover = false focus = nil
+    GL.focusTick(HOST, sg)
+    -- the old layout unchanged: the row back in the body
+    body.kids = { row }
+    hover = true
+    GL.focusTick(HOST, sg)
+    ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrowHot.r) < 1e-6, "old layout: a row in the body still takes the arrow's hot look")
+end
+
 -- core's own state (GL._coreTick), the single applier: matrix rows 1-6
 ok(GL._wanted(nil, nil) == nil, "wanted: Auto, no owner: nothing")
 ok(GL._wanted("nucleus", nil) == "nucleus" and select(2, GL._wanted("nucleus", nil)) == false, "wanted: forced, no owner: the setting, no fit")
