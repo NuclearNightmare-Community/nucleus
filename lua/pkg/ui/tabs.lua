@@ -747,10 +747,11 @@ local function windowOpenNow()
     local okZ, z = pcall(function() return ModRef:GetSharedVariable(C.LOWER .. ".ui.screenOpenZ") end)
     return okZ and type(z) == "string" and z:find("%d") ~= nil
 end
--- Pure: why a back press is dropped (nil: it runs). st = { screenOpen, drawn, winNow, winPrev, typNow, typPrev, settings }.
+-- Pure: why a back press is dropped (nil: it runs). st = { screenOpen, drawn, gameButton (story 50), winNow, winPrev, typNow, typPrev, settings }.
 function T._backDropWhy(st)
     if not st.screenOpen then return "the screen is not open" end
     if not st.drawn then return "its hint bar is not shown" end
+    if st.gameButton then return "its back is the game's own button (a click on BACK presses it); Escape and B stay the game's own" end
     if st.winNow or st.winPrev then return "a window of " .. C.NAME .. " is (or was just) open" end
     if st.settings then return "the Settings overlay (key rebinding) is open" end
     if st.typNow or st.typPrev then return "a text box is (or was just) typing" end
@@ -836,14 +837,17 @@ local function gkTick()
         S.gameBackPresses = (S.gameBackPresses or 0) + db
         local bar = T._gameBack.bar(bhost)
         local okS, st = pcall(G._poll, "settings")
-        local why = T._backDropWhy({ screenOpen = G._poll(bhost) ~= nil, drawn = bar ~= nil, winNow = GK.winNow, winPrev = GK.winPrev,
+        local why = T._backDropWhy({ screenOpen = G._poll(bhost) ~= nil, drawn = bar ~= nil, gameButton = bar ~= nil and bar.gameButton ~= nil, winNow = GK.winNow, winPrev = GK.winPrev,
             typNow = GK.typNow, typPrev = GK.typPrev, settings = okS and st ~= nil })
         if why then
             S.gameBackDropped = (S.gameBackDropped or 0) + db
             S.gameBackDropWhy = why
+            C.log.debug("game back dropped (%s): %s", bhost, why) -- story 50: Escape and B stay the game's own
         else
             local okF, errF = pcall(T._gameBack.fire, bar)
-            if okF then S.gameBacks = (S.gameBacks or 0) + 1
+            if okF then
+                S.gameBacks = (S.gameBacks or 0) + 1
+                C.log.debug("game back fired (%s)", bhost)
             else C.warnOnce("game back", "a game screen's back failed: %s", firstLine(errF)) end
         end
     end

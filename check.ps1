@@ -1493,7 +1493,7 @@ foreach ($p in 'menu1', 'match1') {
     # container-class case needs the create-server screen's class, loaded with the title menu (menu1 only).
     foreach ($id in 'notable', 'unknown', 'nine', 'dup', 'entry', 'groupkey', 'twice', 'host', 'fallback', 'onselect', 'none-made',
                     'select-forged', 'selected-nil', 'setbadge-forged', 'setkeys-forged', 'remove-forged', 'remove-two',
-                    'hints-back', 'hints-noback', 'hints-at', 'hints-host', 'hints-key', 'hints-none-made', 'tip-nostatus', 'tip-status-num', 'has',
+                    'hints-back', 'hints-noback', 'gb-empty', 'gb-long', 'gb-num', 'gb-none', 'gb-fallback', 'gb-key', 'hints-at', 'hints-host', 'hints-key', 'hints-none-made', 'tip-nostatus', 'tip-status-num', 'has',
                     'onreset-num', 'onreset-str', 'has-reset') { # onreset-*, has-reset: CGS story 23 (core 0.41.0)
         $badInput += "\[$T\] OK CASE $p\.gt-$id "
     }
@@ -1834,6 +1834,10 @@ $createServer = $started + @(
     # too), SAVE key-focused in its focused state (shot cs-states); then Auto with an owner styled, and restored from
     # the archetypes when the owner leaves on that open
     "\[$T\] OK CSBTN SAVE WORLD PRESET, UPDATE, DELETE \(hidden page\) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's nucleus tokens$"
+    # Game-update V8.3.3 story 50: a game bar's back presses the game's own button (gamescreen.lua GBBACK)
+    "\[$T\] OK GBBACK the probe bar is created on the open screen$"
+    "\[$T\] OK GBBACK a click on the bar's BACK pressed Create_3: the screen draws in full "
+    "\[$T\] OK GBESC core ran nothing for Escape \(the fallback did not run\)$"
     "\[$T\] OK CSBTNFOCUS SAVE WORLD PRESET key-focused \(true\) shows the focused state \(the accent frame\)$"
     "\[$T\] OK CSMENU2 closed "
     "\[$T\] OK CSOPENED 14 menu2: "

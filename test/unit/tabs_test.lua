@@ -511,12 +511,25 @@ do
     zs = nil
     ok(backs == 3 and T._S.gameBacks == b0 and T._S.gameBackDropWhy:find("window", 1, true), "story 3 game back: a core window open: dropped", T._S.gameBackDropWhy)
     T._gkTick(); T._gkTick()
+    -- story 50: a bar whose back is the game's button: Escape and B are dropped with a named reason, and logged
+    local dbg = {}
+    local okLog = C.log
+    C.log = { warn = function() end, info = function() end, debug = function(f, ...) dbg[#dbg + 1] = string.format(f, ...) end }
+    bar.gameButton = "Create_3"
+    local b1 = backs
+    counts.back = 11; T._gkTick()
+    ok(backs == b1 and T._S.gameBackDropWhy:find("game's own button", 1, true) and dbg[#dbg] and dbg[#dbg]:find("game back dropped", 1, true),
+        "story 50 game back: Escape with a gameButton bar is dropped and the debug line names why", dbg[#dbg])
+    bar.gameButton = nil
+    counts.back = 12; T._gkTick()
+    ok(backs == b1 + 1 and dbg[#dbg]:find("game back fired", 1, true), "story 50 game back: a function bar fires and logs it", dbg[#dbg])
+    C.log = okLog
     -- a DLL without the back count (six values): nothing, never an error
     _G.Nucleus_TabKeysCount = function() return "0", "0", "true", "0", "0", "0" end
     T._GK.last = nil
     T._gkTick()
     local okT = pcall(T._gkTick)
-    ok(okT and backs == 3, "story 3 game back: an older DLL (no back count): Escape stays the game's")
+    ok(okT and backs == b1 + 1, "story 3 game back: an older DLL (no back count): Escape stays the game's")
     -- the pure drop rules
     ok(T._backDropWhy({ screenOpen = true, drawn = true }) == nil, "back drop: nothing in the way: runs")
     ok(T._backDropWhy({ screenOpen = true, drawn = true, typPrev = true }) ~= nil and T._backDropWhy({ screenOpen = true, drawn = true, winPrev = true }) ~= nil
@@ -525,6 +538,71 @@ do
     T._GK.loop, T._GK.last = nil, nil
     for i = #C.order, 1, -1 do C.order[i] = nil end
     C.valid, X._inHook, G._poll = okV, inHook, poll
+end
+
+-- ---------------------------------------------------------------- story 50: back = { gameButton }
+do
+    local C = require("nucleus.ui.common")
+    local G = require("nucleus.ui.game")
+    local HP = "nucleus.ui.hints.create"
+    local fn = function() end
+    local f1, g1, k1 = HI._validGameBack(fn, HP)
+    ok(f1 == fn and g1 == nil and k1 == nil, "story 50: a function back is as before")
+    local f2, g2, k2 = HI._validGameBack({ gameButton = "Create_3", fallback = fn }, HP)
+    ok(f2 == nil and g2 == "Create_3" and k2 == fn, "story 50: a name and a fallback")
+    ok(select(2, HI._validGameBack({ gameButton = fn }, HP)) == fn, "story 50: a resolver")
+    raises(function() HI._validGameBack(true, HP) end, "back must be a function on a game screen (a click on BACK calls it), got boolean", "story 50 bad: true")
+    raises(function() HI._validGameBack(nil, HP) end, "back must be a function on a game screen", "story 50 bad: nil")
+    raises(function() HI._validGameBack({}, HP) end, "back.gameButton must be a property name", "story 50 bad: empty table")
+    raises(function() HI._validGameBack({ gameButton = "" }, HP) end, "back.gameButton is 0 bytes, 1 to 64 allowed", "story 50 bad: empty name")
+    raises(function() HI._validGameBack({ gameButton = ("x"):rep(65) }, HP) end, "back.gameButton is 65 bytes", "story 50 bad: long name")
+    raises(function() HI._validGameBack({ gameButton = 5 }, HP) end, "back.gameButton must be a property name (string) or a resolver", "story 50 bad: number")
+    raises(function() HI._validGameBack({ gameButton = "A", fallback = "x" }, HP) end, "back.fallback must be a function or nil, got 'x'", "story 50 bad: fallback")
+    raises(function() HI._validGameBack({ gameButton = "A", other = 1 }, HP) end, "unknown key 'other' in back (valid: fallback, gameButton)", "story 50 bad: unknown key")
+
+    local warns, debugs = {}, 0
+    C.bind{ mod = "TestMod", log = { warn = function(f, ...) warns[#warns + 1] = string.format(f, ...) end, debug = function() debugs = debugs + 1 end, info = function() end },
+        ref = function(o) return o end, deref = function(h) return h end, free = function() end, micros = function() return 10 ^ 9 end }
+    local poll, alive, drawn = G._poll, C.alive, T._drawnWidget
+    local screen, shown, clicks = nil, true, 0
+    local btn = { OnClicked = { Broadcast = function() clicks = clicks + 1 end } }
+    G._poll = function() return screen end
+    C.alive = function(o) return o ~= nil and o.__dead ~= true end
+    T._drawnWidget = function() return shown end
+    local fb = 0
+    local function mk(gb, withFallback) return { id = "b50", host = "createServer", handle = {}, gameButton = gb, fallback = withFallback and function() fb = fb + 1 end or nil } end
+    screen = { Create_3 = btn, Dead = { __dead = true, OnClicked = btn.OnClicked }, Plain = {} }
+    local bar = mk("Create_3", true)
+    ok(HI._gameBackFire(bar) and clicks == 1 and fb == 0 and #warns == 0, "story 50: the named button is pressed, no fallback", clicks)
+    local rb = mk(function(s) return s.Create_3 end)
+    HI._gameBackFire(rb)
+    ok(clicks == 2, "story 50: a resolver's widget is pressed")
+    local missing = mk("Nope", true)
+    HI._gameBackFire(missing); HI._gameBackFire(missing)
+    ok(clicks == 2 and fb == 2 and #warns == 1, "story 50: a missing button: one WARN, the fallback each time", #warns)
+    local dead = mk("Dead", false)
+    HI._gameBackFire(dead)
+    ok(clicks == 2 and #warns == 2 and warns[2]:find("not a live object", 1, true), "story 50: a dead button: WARN, no fallback, nothing escapes", warns[2])
+    shown = false
+    HI._gameBackFire(mk("Create_3", true))
+    ok(clicks == 2 and fb == 3 and warns[3]:find("not shown", 1, true), "story 50: a hidden button is not pressed", warns[3])
+    shown = true
+    HI._gameBackFire(mk(function() error("boom") end, true))
+    ok(fb == 4 and warns[4]:find("resolver raised", 1, true), "story 50: a throwing resolver", warns[4])
+    HI._gameBackFire(mk(function() return nil end, true))
+    ok(fb == 5, "story 50: a resolver answering nil")
+    HI._gameBackFire(mk("Plain", true)) -- a widget with no OnClicked: the broadcast raises, caught
+    ok(fb == 6, "story 50: a non-button widget (no OnClicked)")
+    screen = nil
+    HI._gameBackFire(mk("Create_3", true))
+    ok(fb == 7 and clicks == 2, "story 50: the screen closed")
+    local okT = pcall(HI._gameBackFire, mk("Create_3", true) )
+    ok(okT, "story 50: nothing escapes")
+    local plain, called = mk(nil), 0
+    plain.back = function() called = called + 1 end
+    HI._gameBackFire(plain)
+    ok(called == 1, "story 50: a function back runs as before")
+    G._poll, C.alive, T._drawnWidget = poll, alive, drawn
 end
 
 print(string.format("tabs_test: %d passed, %d failed", pass, failN))
