@@ -2070,9 +2070,10 @@ function SETS.cases(phase)
     case(P .. "set-describe-unknown", "settings.describe('NoSuchModXyz')", f(ST.describe)("NoSuchModXyz"),
         E.ret("nil, 'unknown-mod ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^unknown%-mod ") ~= nil end))
     -- UI design system story 1: core declares one setting of its own, theme (auto, nightmare, nucleus)
-    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme and Unverified settings]", f(ST.describe)(CORE),
-        E.ret("two settings: theme (default auto), unverified (default ask)", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 2
-            and d.settings[1].key == "theme" and d.settings[1].default == "auto" and d.settings[2].key == "unverified" and d.settings[2].default == "ask" end))
+    case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme, Unverified and Forget settings]", f(ST.describe)(CORE),
+        E.ret("three settings: theme (default auto), unverified (default ask), forget (default false)", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 3
+            and d.settings[1].key == "theme" and d.settings[1].default == "auto" and d.settings[2].key == "unverified" and d.settings[2].default == "ask"
+            and d.settings[3].key == "forget" and d.settings[3].default == false and d.settings[3].value == false end))
     case(P .. "set-describe-own", "settings.describe('" .. ME .. "')", f(ST.describe)(ME), E.ret("7 settings, test.preset read-only", function(r)
         local d = r[1]
         return type(d) == "table" and d.folder == ME and #d.settings == 7 and d.settings[7].key == "test.preset" and d.settings[7].readOnly == true
@@ -2089,7 +2090,7 @@ function SETS.cases(phase)
     case(P .. "ch-set-get-num", "call('settings-get', 42)", function() return core.call("settings-get", 42) end, E.callErr("err:unknown-mod 42"))
     case(P .. "ch-set-get-table", "call('settings-get', {})", function() return core.call("settings-get", {}) end, E.callErr("err:bad-request payload must be"))
     -- Game update V8.3.3 story 44: the unverified-version ops, every malformed payload (through core.call, both worlds).
-    for _, op in ipairs({ "unverified-check", "unverified-state" }) do
+    for _, op in ipairs({ "unverified-check", "unverified-state", "unverified-reset" }) do
         local tag = op:gsub("unverified%-", "")
         local want = "err:bad-request " .. op .. " folder '"
         case(P .. "ch-uv-" .. tag .. "-none", "call('" .. op .. "')", function() return core.call(op) end, E.callErr("err:bad-request " .. op .. " needs a folder name"))
@@ -6695,9 +6696,56 @@ SETS.UV = function()
         check(ok and r:find("^run ") ~= nil, "UV unverified-check on core: %s", tostring(r))
         setSetting("ask")
     end)
-    -- bad input, both ops
+    -- story 52: forget one mod's answer, then all of them (the "Forget my answers" setting's confirm)
+    step("uv: reset one", function()
+        check(state(UV.ask):find("^unverified hold ask ") ~= nil, "UV the answered mod is held before the reset: %s", state(UV.ask))
+        local ok, r = core.call("unverified-reset", UV.ask)
+        check(ok and tostring(r):find("^forgot 1 ") ~= nil, "UV unverified-reset forgets the answer: %s", tostring(r))
+        check(state(UV.ask):find("^unverified ask ask ") ~= nil, "UV the next check asks again: %s", state(UV.ask))
+        ok, r = core.call("unverified-reset", UV.ask)
+        check(ok and tostring(r):find("^forgot 0 ") ~= nil, "UV a second reset forgets nothing: %s", tostring(r))
+        ok, r = core.call("unverified-reset", CORE)
+        check(ok and tostring(r):find("^forgot 0 ") ~= nil, "UV core's own folder has nothing to forget: %s", tostring(r))
+        -- answer it again (queued prompt, KEEP IT OFF) so the forget-all step has something to forget
+        ok, r = core.call("unverified-check", UV.ask)
+        check(ok and tostring(r):sub(1, 5) == "wait ", "UV asked again after the reset: %s", tostring(r))
+        return after(4), 8, "the prompt to show"
+    end)
+    step("uv: answer again", function() return request("key ENTER"), 20, "Enter served" end)
+    step("uv: held again", function()
+        return function() return state(UV.ask):find("^unverified hold ask ") ~= nil end, 15, "the mod held back again"
+    end)
+    local function forgetSetting()
+        local ok, r = core.call("settings-get", CORE)
+        return ok and tostring(r):match('"key"%s*:%s*"forget"[^}]-"value"%s*:%s*(%a+)') or ("err " .. tostring(r))
+    end
+    step("uv: forget on, KEEP", function()
+        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"forget","value":true}')
+        check(ok, "UV settings-set forget=true ok=%s %s", tostring(ok), ok and "" or tostring(r))
+        return after(4), 8, "the confirm to show"
+    end)
+    step("uv: forget shot", function() return request("shot uv-forget"), 30, "screenshot uv-forget" end)
+    step("uv: KEEP", function() return request("key ENTER"), 20, "Enter served (focus starts on KEEP)" end)
+    step("uv: KEEP kept it", function()
+        return function() return forgetSetting() == "false" end, 15, "the setting back to off"
+    end)
+    step("uv: KEEP forgot nothing", function()
+        check(state(UV.ask):find("^unverified hold ask ") ~= nil, "UV KEEP forgot nothing: %s", state(UV.ask))
+    end)
+    step("uv: forget on, FORGET", function()
+        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"forget","value":true}')
+        check(ok, "UV settings-set forget=true (2) ok=%s %s", tostring(ok), ok and "" or tostring(r))
+        return after(4), 8, "the confirm to show"
+    end)
+    step("uv: LEFT to FORGET", function() return request("key LEFT"), 20, "LEFT served" end)
+    step("uv: FORGET shot", function() return request("shot uv-forget-focus"), 30, "screenshot uv-forget-focus" end)
+    step("uv: FORGET", function() return request("key ENTER"), 20, "Enter served" end)
+    step("uv: FORGET forgot", function()
+        return function() return state(UV.ask):find("^unverified ask ask ") ~= nil and forgetSetting() == "false" end, 15, "every answer forgotten and the setting off"
+    end)
+    -- bad input, all three ops
     step("uv: bad input", function()
-        for _, op in ipairs({ "unverified-check", "unverified-state" }) do
+        for _, op in ipairs({ "unverified-check", "unverified-state", "unverified-reset" }) do
             local function bad(label, payload)
                 local ok, r
                 if payload == nil then ok, r = core.call(op) else ok, r = core.call(op, payload) end
