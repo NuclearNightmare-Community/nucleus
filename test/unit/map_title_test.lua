@@ -79,6 +79,29 @@ eq(T.touchdownText("Tower Island, Antarctica (December 1)", NAME), "The Bunker (
 eq(T.touchdownText("Beardmore Glacier, Antarctica (December 1)", NAME), "The Bunker (December 1)", "measured: the Crevasse")
 eq(T.touchdownText("Unmarked Island, East Siberian Sea (December 1)", NAME), "The Bunker (December 1)", "measured: the Forest")
 eq(T.touchdownText("Low Island, Antarctica (December 1)", "Demo Map (test)"), "Demo Map (test) (December 1)", "a name with its own brackets")
+-- map.region (game-update V8.3.3 story 78)
+eq(T.touchdownText("Low Island, Antarctica (December 7)", "Demo Map (test)", "Antarctica"), "Demo Map (test), Antarctica (December 7)", "region set: name, region, the game's date")
+eq(T.touchdownText("Low Island, Antarctica (December 7)", "Demo Map (test)", nil), "Demo Map (test) (December 7)", "no region: as before")
+for _, g in ipairs({ "Tower Island, Antarctica (December 7)", "Beardmore Glacier, Antarctica (December 7)", "Unmarked Island, East Siberian Sea (December 7)" }) do
+    eq(T.touchdownText(g, NAME, "Greenland"), "The Bunker, Greenland (December 7)", "stock text '" .. g .. "' with a region")
+end
+eq(T.touchdownText("Low Island, Antarctica (December 7)", NAME, "50%s Land"), "The Bunker, 50%s Land (December 7)", "a % in the region is literal")
+for _, bad in ipairs({ "", string.rep("r", 65), 5, {}, false, " x", "x ", "a\7b", "a<b", "a>b", 'a"b', string.char(97, 92, 98), "a|b", "a\226\128\139b" }) do
+    local t, why = T.touchdownText("Low Island, Antarctica (December 7)", NAME, bad)
+    ok(t == nil and type(why) == "string", "an invalid region (" .. tostring(bad):gsub("[^%g ]", "?") .. ") gives nil and why", why)
+end
+eq(T.touchdownText("Touchdown on Low Island", NAME, "Greenland"), "Touchdown on The Bunker", "no date part: only the place is replaced, no region")
+do
+    local m = maps() m[1].region = "Greenland"
+    local n, r = T.shownName(m, "L_DemoMap")
+    ok(n == NAME and r == "Greenland", "shownName returns the region too")
+    m[1].region = "a<b"
+    local n2, why = T.shownName(m, "L_DemoMap")
+    ok(n2 == nil and type(why) == "string", "an invalid region on an entry keeps the game's text", why)
+    m[1].region = nil
+    local n3, r3 = T.shownName(m, "L_DemoMap")
+    ok(n3 == NAME and r3 == nil, "no region: nil")
+end
 ok(T.touchdownText("Mars, Olympus Mons (December 1)", NAME) == nil, "dated text without a stock place: left as it is")
 ok(T.touchdownText("Low Island, Tower Island (December 1)", NAME) == nil, "dated text with two stock places: left as it is")
 ok(T.touchdownText("", NAME) == nil, "empty game text")
@@ -167,6 +190,20 @@ do -- unknown level: untouched, one log line however often
     for _ = 1, 5 do T.tick() end
     eq(#h.logs, 1, "an unknown plain level: one log line")
     ok(h.writes == 0, "an unknown plain level: nothing written")
+    T.stop()
+end
+do -- a map mod with a region: the touchdown line carries it, the countdown does not
+    T.stop()
+    local m = maps() m[1].region = "Antarctica"
+    local h = harness("L_DemoMap", m, "Low Island, Antarctica (December 7)")
+    ok(T.start(h.env), "start with a region")
+    h.news[T.FADE_CLASS]()
+    T.tick()
+    eq(h.status, "The Bunker, Antarctica (December 7)", "touchdown text with the region")
+    eq(h.title, NAME, "countdown: the name only")
+    local w = h.writes
+    T.tick()
+    eq(h.writes, w, "already ours: nothing more written")
     T.stop()
 end
 do -- an unrecognised touchdown text: left as it is, logged once with the text (the measurement)

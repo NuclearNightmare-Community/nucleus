@@ -1,14 +1,15 @@
 -- nucleus.map.mods: the installed map mods (map mods v1 story 2, CAP-2). A map mod is a mod whose mod.json has a "map"
 -- block (story 1 owns the format; the field names live in M.FIELD below and nowhere else):
 --   "map": { "level": "/Game/Mods/<Folder>/<path to the level package>", "name": "<shown in Create World's MAP choice>",
---            "credits": "<credits file name>" (optional here) }
+--            "credits": "<credits file name>" (optional here),
+--            "region": "<place shown after the name on the touchdown line>" (optional, same rules as name) }
 -- Only maps that are installed AND on count: Mods/<Folder>/ has a mod.json with a valid map block, the mod is turned on
 -- (a mods.txt line with 1, or enabled.txt, the way UE4SS reads them) and its pak Content/Paks/<Folder>_P.pak is not
 -- ".pak.disabled". Everything read from disk is input: sizes are capped, every field is type- and charset-checked, and
 -- a mod whose block fails is skipped with one reason, never raised on.
 --
---   M.validate(folder, root) -> entry | nil, why     root: a decoded mod.json object; entry { folder, level, name, credits,
---                                                    version, id } (plain strings). Never raises.
+--   M.validate(folder, root) -> entry | nil, why     root: a decoded mod.json object; entry { folder, level, name, region|nil,
+--                                                    credits, version, id } (plain strings). Never raises.
 --   M.scan(fs, paths)        -> { maps = { entry, ... }, skipped = { { folder, why, quiet }, ... } }
 --                                fs: { listDir(path) -> { dirs, files } | nil, err; readFile(path, maxBytes) -> text | nil,
 --                                err; exists(path) -> boolean }; paths: { mods = <ue4ss/Mods>, paks = <Content/Paks> }.
@@ -28,7 +29,7 @@ M.MAX_LEVEL = 200       -- bytes
 M.MAX_FILE = 64         -- bytes (the credits file name)
 M.NAME_RX = "^[A-Za-z0-9_-]+$"
 -- The one table of the map block's field names (story 1 may rename them here).
-M.FIELD = { block = "map", level = "level", name = "name", credits = "credits" }
+M.FIELD = { block = "map", level = "level", name = "name", credits = "credits", region = "region" }
 -- The game's own MAP choices (CreateServer_C's MultipleSelectBox_12, V8.3): a map mod can't take one of these names.
 M.STOCK = { "Tower Island", "Low Island", "The Forest", "The Crevasse" }
 
@@ -92,6 +93,12 @@ function M.validate(folder, root)
     if not level then return nil, "map.level: " .. why end
     local name, whyN = M.validName(block[F.name])
     if not name then return nil, "map.name: " .. whyN end
+    local region
+    if block[F.region] ~= nil then -- optional: the place the touchdown line names after the name (same rules as the name)
+        local r, whyR = M.validName(block[F.region])
+        if not r then return nil, "map.region: " .. whyR end
+        region = r
+    end
     local credits
     if block[F.credits] ~= nil then
         local c, whyC = M.validFile(block[F.credits])
@@ -100,7 +107,7 @@ function M.validate(folder, root)
     end
     local version = type(root.version) == "string" and #root.version <= 64 and root.version:match("^[%w%.%-+]+$") and root.version or nil
     local id = type(root.id) == "string" and #root.id <= 200 and root.id:match("^[%w%.%-]+$") and root.id or nil
-    return { folder = folder, level = level, name = name, credits = credits, version = version, id = id }
+    return { folder = folder, level = level, name = name, region = region, credits = credits, version = version, id = id }
 end
 
 -- mods.txt, the way UE4SS reads it: a line with ';' anywhere is skipped, so is a line of 4 characters or fewer; spaces

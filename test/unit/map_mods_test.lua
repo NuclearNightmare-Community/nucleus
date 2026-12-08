@@ -135,6 +135,24 @@ invalid("name with a quote", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "a
 invalid("credits is a number", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "Bad Map", "credits": 3 } }')
 invalid("credits is a path", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "Bad Map", "credits": "../x.md" } }')
 invalid("credits with a slash", '{ "map": { "level": "/Game/Mods/Bad/L", "name": "Bad Map", "credits": "a/b.md" } }')
+-- map.region (game-update V8.3.3 story 78): optional, same rules as the name
+do
+    local function reg(v) return '{ "map": { "level": "/Game/Mods/Bad/L", "name": "Bad Map", "region": ' .. v .. ' } }' end
+    local r0 = scan({ modsTxt = "Bunker : 1\n", mods = { Bunker = { json = mj("Bunker", "The Bunker") } }, paks = { "Bunker_P.pak" } })
+    eq(r0.maps[1] and r0.maps[1].region, nil, "an absent region: valid, region nil")
+    eq(#r0.maps, 1, "an absent region: the map is kept")
+    local function one(v) return scan({ modsTxt = "Bunker : 1\n", mods = { Bunker = { json = '{ "map": { "level": "/Game/Mods/Bunker/L", "name": "The Bunker", "region": ' .. v .. ' } }' } }, paks = { "Bunker_P.pak" } }) end
+    eq(one('"Antarctica"').maps[1] and one('"Antarctica"').maps[1].region, "Antarctica", "a good region is kept")
+    eq(#one('"' .. string.rep("r", 64) .. '"').maps, 1, "a 64-character region is valid")
+    for label, v in pairs({
+        empty = '""', long = '"' .. string.rep("r", 65) .. '"', number = "5", null = "null", array = "[]", ["leading space"] = '" x"', ["trailing space"] = '"x "',
+        control = '"a\\u0007b"', lt = '"a<b"', gt = '"a>b"', quote = '"a\\"b"', backslash = '"a\\\\b"', pipe = '"a|b"',
+        zwsp = '"a\\u200bb"', nbsp = '"a\\u00a0b"', bom = '"a\\ufeffb"',
+    }) do
+        local why = invalid("region " .. label, reg(v))
+        ok(type(why) == "string" and why:sub(1, 11) == "map.region:", "region " .. label .. ": reason names map.region", why)
+    end
+end
 invalid("map is a string", '{ "map": "yes" }')
 invalid("map is an array", '{ "map": [ 1 ] }')
 invalid("map is null", '{ "map": null }')

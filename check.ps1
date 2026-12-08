@@ -25,7 +25,8 @@ param(
     [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
-    [ValidateSet('host', 'vm')] [string] $Target = 'host'
+    [ValidateSet('host', 'vm')] [string] $Target = 'host',
+    [switch] $NoRegion # mapmod: the fixture had no map.region
 )
 if ($Target -eq 'vm' -and $Scenario -eq 'soak') { Write-Host 'FAIL: soak judges tick timing and is valid only on the host (run.ps1 without -Target vm).'; exit 1 }
 # Timing inside functional scenarios: hard on the host, soft in the VM (its game shares the CPU with the host's).
@@ -2225,11 +2226,17 @@ $mapMod = $started + @(
     "\[$T\] OK MMLEVEL "
     "\[$T\] OK MMSETUP "
     "\[$T\] OK MMSTAY "
+    "\[$T\] OK MMTOUCH "
+    "\[$N\] MAPTITLE countdown title set to 'Demo Map \(test\)'"
+    "\[$N\] MAPTITLE touchdown text '.*' -> 'Demo Map \(test\), Test Region \(.*\)'"
     "!\[$N\] (WARN|ERROR) (MAPCHOICE|MAPMODS)"
     "!\[$T\] FAIL MM"
     "!\[$T\] ERROR"
     "\[$T\] END result=PASS"
 )
+if ($NoRegion) { # game-update V8.3.3 story 78: the fixture without map.region gives the plain "<name> (<date>)" line
+    $mapMod = @($mapMod | ForEach-Object { if ($_ -like "*Test Region*") { "\[$N\] MAPTITLE touchdown text '.*' -> 'Demo Map \(test\) \(.*\)'"; "!\[$N\] MAPTITLE touchdown text '.*' -> '.*, Test Region" } else { $_ } })
+}
 # Map mods v1 story 3 (core 0.55.0): the join check's pair-run roles (test/pair/nucleus-scenarios.ps1; the fixture map mod
 # DemoMap 1.0.0 on the host, on the matching client, at 0.9.0 on the old client, absent on the missing client).
 $mjId = 'nuclearnightmare-community\.demomap'
