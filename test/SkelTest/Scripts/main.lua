@@ -6542,6 +6542,9 @@ SETS.MS = dofile(scriptDir .. "\\menustyle.lua")({ case = case, E = E, step = st
 SETS.MJ = dofile(scriptDir .. "\\mapjoin.lua")({ say = say, CORE = CORE, core = function() return core end })
 SETS.MM = dofile(scriptDir .. "\\mapmod.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName }, SETS.GAME)
+-- Game update V8.3.3 story 75: the Item marker's names (items.lua): the items scenario (Shotgun and Buckshot, then every catalogued item).
+SETS.IT = dofile(scriptDir .. "\\items.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
+    request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver, MATCH_MAP = MATCH_MAP })
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
@@ -6963,6 +6966,8 @@ client.connect{
             SETS.GAME.build()
         elseif SCENARIO == "mapmod" then
             SETS.MM.build() -- map mods v1 story 2: a map mod in Create World's MAP choice, hosted through it
+        elseif SCENARIO == "items" then
+            SETS.IT.build() -- game update V8.3.3 story 75: Item markers by name, picked up, fired and reloaded
         elseif SCENARIO == "gameinsert" then
             -- Core story 32: elements inside the create-server screen's settings list (its insert cases in menu1)
             SETS.INS.build()

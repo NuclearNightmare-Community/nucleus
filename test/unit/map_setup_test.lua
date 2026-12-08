@@ -93,8 +93,6 @@ local function defClass(pkg, name)
 end
 local GAMECLASSES = {
     { "/Game/Gameplay/Lobby/GameStartService", "GameStartService_C" },
-    { "/Game/Gameplay/Items/Item_Painkillers", "Item_Painkillers_C" },
-    { "/Game/Gameplay/Items/Item_Flashlight", "Item_Flashlight_C" },
     { "/Game/Gameplay/ClassifiedMaterials/ObjectiveManager", "ObjectiveManager_C" },
     { "/Game/Gameplay/ClassifiedMaterials/BP_CM_V4", "BP_CM_V4_C" },
     { "/Game/Gameplay/ClassifiedMaterials/BP_Radio", "BP_Radio_C" },
@@ -110,7 +108,6 @@ local GAMECLASSES = {
     { "/Game/Snowmobile/Blueprints/BP_Snowmobile", "BP_Snowmobile_C" },
     { "/Game/Snowmobile/Blueprints/BP_Snowcat", "BP_Snowcat_C" },
     { "/Game/Gameplay/gassation/GasPump_Interactable", "GasPump_Interactable_C" },
-    { "/Game/Gameplay/Items/Item_GasCanster", "Item_GasCanster_C" },
     { "/Game/Gameplay/bp_keypad", "bp_keypad_C" },
 }
 local unloadable = {}  -- class name -> true: GetAsset fails
@@ -167,6 +164,13 @@ local VEH = { roll = { BP_Snowmobile_C = 37.5, BP_Snowcat_C = 63.25 }, noSetter 
 -- map service story 21: the hand scanner's fakes. ToggleEquipment(false) locks the door the scanner names (the game's own
 -- code, when the door isn't open); noLock leaves it unlocked, throwToggle makes the call throw, noReplicate spawns it
 -- not replicating (SetReplicates then turns it on), calls lists every ToggleEquipment argument in order
+-- story 75: the items' fakes. The game's ItemSpawner sets Ammo or Fuel through the BPI functions after the spawn; a spawned
+-- Shotgun starts at Ammo 2 and a gas can at Fuel 62.5 (not the catalogue's 6 and 100), so a missing call shows. noSetter
+-- leaves the interface function off the class, throwSetter makes it throw, readOffset leaves the value off, calls lists
+-- every call.
+local ITM = { nilRead = false, noSetter = false, throwSetter = false, readOffset = 0, calls = {} }
+local ITEM_FAKE = { Item_Shotgun_C = { "Ammo", "UpdateAmmoAmount", 2 }, Item_GasCanster_C = { "Fuel", "UpdateItemFuel", 62.5 },
+    Item_Revolver_C = { "Ammo", "UpdateAmmoAmount", 1 } }
 local SCN = { noLock = false, throwToggle = false, noReplicate = false, calls = {}, setReplicates = 0 }
 -- map service story 22: the generator's own OnRep_PoweredOn? (the game's code: each listed light's components visible =
 -- PoweredOn?, each listed door's Locked? = not PoweredOn?; BP_Door_Base_C has NO ToggleEquipment, the VM run proved it).
@@ -257,7 +261,18 @@ local function newWorld(path)
             if not VEH.noPumpComp then a.NN_GasPump = newObj(a.__meta.__path .. ".NN_GasPump", "/Script/NuclearNightmare.NNGasPumpComponent") end
             a.__meta.SetReplicates = function() VEH.setReplicates = VEH.setReplicates + 1 end
         end
-        if name == "Item_GasCanster_C" then a.Fuel = 100 end
+        if ITEM_FAKE[name] then
+            local prop, fn, start = ITEM_FAKE[name][1], ITEM_FAKE[name][2], ITEM_FAKE[name][3]
+            local an = a.__meta.GetFName():ToString()
+            a[prop] = start
+            if not ITM.noSetter then
+                a[fn] = function(self, v)
+                    ITM.calls[#ITM.calls + 1] = an .. " " .. fn .. " " .. tostring(v)
+                    if ITM.throwSetter then error(fn .. " refused (test)", 0) end
+                    if ITM.nilRead then self[prop] = nil else self[prop] = v + ITM.readOffset end
+                end
+            end
+        end
         if name == "bp_keypad_C" then
             a.bReplicates = not SCN.noReplicate
             a.__meta.SetReplicates = function(o, v) SCN.setReplicates = SCN.setReplicates + 1 if not SCN.stuckReplicates then o.bReplicates = v end end
@@ -334,8 +349,8 @@ local function demoLevel(path, opts)
     for i = 1, (opts.corrective or 1) do place(w, "Lobby_" .. i, "/Script/Engine.PlayerStart", { 0, 0, 45000 }, 0, { PlayerStartTag = str(opts.correctiveTag or "Corrective") }) end
     -- core story 56: the lever pick rule's class defaults (off)
     local start = marker(w, "Start", "DM_Start", { -4200, 0, 0 }, 0, { LeversMin = 0, LeversMax = 0, LeverGroupMin = 0 })
-    marker(w, "Item", "DM_Item_Painkillers", { -2000, -600, 0 }, 0, { Item = 0 })
-    marker(w, "Item", "DM_Item_Flashlight", { -2000, 600, 0 }, 90, { Item = opts.badItem and 7 or 1 })
+    marker(w, "Item", "DM_Item_Painkillers", { -2000, -600, 0 }, 0, { Item = 0, ItemName = str("Painkillers") })
+    marker(w, "Item", "DM_Item_Flashlight", { -2000, 600, 0 }, 90, { Item = opts.badItem and 7 or 0, ItemName = str("Flashlight") })
     marker(w, "Intel", "DM_Intel_North", { 0, 3000, 0 }, 0, { AreaName = str("Demo North"), UniqueIdentifier = str("DemoIntelNorth"), TaskText = str("") })
     marker(w, "Intel", "DM_Intel_South", { 0, -3000, 0 }, 0, { AreaName = str("Demo South"), UniqueIdentifier = str("DemoIntelSouth"), TaskText = str("") })
     local landing = marker(w, "Landing", "DM_Landing", { -1000, 3500, 0 })
@@ -466,11 +481,50 @@ local function load(world, start, opts)
 end
 
 -- ---------------------------------------------------------------- pure checks
-ok(MS.itemKind(0) == "Painkillers" and MS.itemKind(1) == "Flashlight", "item: 0 Painkillers, 1 Flashlight")
-ok(MS.itemKind(1.0) == "Flashlight", "item: a float 1.0 is 1")
-ok(MS.itemKind(2) == "GasCan", "item: 2 GasCan (core story 54)")
-for _, bad in ipairs({ 3, -1, 0.5, 255, "1", true, 0 / 0 }) do ok(MS.itemKind(bad) == nil, "item: refused " .. tostring(bad)) end
-ok(MS.itemKind(nil) == nil, "item: refused nil")
+-- story 75: the Item marker's values -> a catalogue entry
+do
+    local e, name = MS.itemSpec(0, "Shotgun")
+    ok(e and name == "Shotgun" and e.class == "Item_Shotgun_C" and e.defaults.Ammo == 6, "itemSpec: Shotgun is Item_Shotgun_C with Ammo 6")
+    ok(MS.itemSpec(0.0, "Buckshot") ~= nil, "itemSpec: a float 0.0 is 0")
+    local g = MS.itemSpec(0, "GasCan")
+    ok(g and g.class == "Item_GasCanster_C" and g.defaults.Fuel == 100, "itemSpec: GasCan is Item_GasCanster_C with Fuel 100")
+    for _, n in ipairs({ "Painkillers", "Flashlight", "Revolver", "Ammo9mm", "SniperAmmo" }) do ok(MS.itemSpec(0, n) ~= nil, "itemSpec: catalogued " .. n) end
+    local function why(i, n) local e2, w = MS.itemSpec(i, n) return e2 == nil and w or nil end
+    for _, bad in ipairs({ 1, 2, 3, -1, 7, 255, 0.5 }) do ok(why(bad, "Shotgun") == "old Item number set; use ItemName", "itemSpec: old number " .. tostring(bad) .. " refused") end
+    ok(why(1, "") == "old Item number set; use ItemName", "itemSpec: the old number is named before the name")
+    for _, bad in ipairs({ "0", true, 0 / 0 }) do ok((why(bad, "Shotgun") or ""):find("^Item is not a number"), "itemSpec: Item " .. tostring(bad) .. " refused") end
+    ok((why(nil, "Shotgun") or ""):find("^Item is not a number %(nil%)"), "itemSpec: Item nil refused")
+    ok(why(0, "") == "ItemName empty", "itemSpec: empty name", why(0, ""))
+    ok(why(0, nil) == "ItemName not a string (nil)", "itemSpec: nil name", why(0, nil))
+    ok(why(0, 5) == "ItemName not a string (number)", "itemSpec: number name")
+    ok(why(0, "Nope") == 'ItemName "Nope" is not a catalogued item', "itemSpec: unknown name", why(0, "Nope"))
+    ok(why(0, "Item_Test2_C") == 'ItemName "Item_Test2_C" is not a catalogued item', "itemSpec: a test item's class name isn't a name")
+    ok(why(0, "Item_Shotgun_C") ~= nil and why(0, "shotgun") ~= nil and why(0, "Shotgun ") ~= nil, "itemSpec: only the exact catalogue name")
+    ok(why(0, "/Game/Gameplay/Items/Item_Shotgun.Item_Shotgun_C") ~= nil, "itemSpec: a class path isn't a name")
+    local long = why(0, string.rep("a", 10000))
+    ok(long == "ItemName 10000 characters, cap 64" and #long < 100, "itemSpec: 10000 characters refused with a bounded text", long)
+    ok(why(0, string.rep("a", 64)):find("not a catalogued item", 1, true) and (why(0, string.rep("a", 65)) or ""):find("cap 64", 1, true), "itemSpec: the 64 cap")
+    ok(why(0, "Shot\0gun") == "ItemName not printable ASCII" and why(0, "Sh\xC3\xB6tgun") == "ItemName not printable ASCII" and why(0, "Shotgun\n") == "ItemName not printable ASCII", "itemSpec: non-printable and non-ASCII refused")
+    ok(#(why(0, string.rep("\xC3", 60) .. "x") or "") < 100 and (why(0, string.rep("%s", 30)) or ""):find("not a catalogued item", 1, true), "itemSpec: a refusal text stays bounded")
+    ok(rawget(MS.CATALOGUE.items, "Item_Test2_C") == nil and rawget(MS.CATALOGUE.items, "Test2") == nil, "catalogue: no test item")
+    ok(MS.ITEM == nil and MS.itemKind == nil, "no numeric item table is left")
+    local n = 0
+    for name2, entry in pairs(MS.CATALOGUE.items) do
+        n = n + 1
+        local pair = MS.itemClassPair(entry)
+        ok(pair and pair[1]:find("^/Game/") and pair[2] == entry.class and name2:find("^[%w]+$"), "catalogue: " .. name2 .. " has a loadable class path")
+    end
+    ok(n >= 20, "catalogue: every item", n)
+    ok(MS.itemClassPair({ path = "/Engine/X.Y_C" }) == nil and MS.itemClassPair({}) == nil and MS.itemClassPair(nil) == nil, "itemClassPair: only /Game paths")
+    -- the lift: the mesh bottom below the pivot
+    local b = { origin = { X = 0, Y = 0, Z = -8.4 }, extent = { X = 1, Y = 1, Z = 11.1 } }
+    ok(math.abs(MS.itemLift(b, 0, 0) - 19.5) < 1e-9, "itemLift: bottom 19.5 below the pivot")
+    ok(MS.itemLift({ origin = { Z = 5 }, extent = { Z = 3 } }, 0, 0) == 0 and MS.itemLift({ origin = { Z = 3 }, extent = { Z = 3 } }, 0, 0) == 0, "itemLift: a bottom at or above the pivot isn't lifted")
+    ok(MS.itemLift({ origin = { Z = -500 }, extent = { Z = 3 } }, 0, 0) == MS.ITEM_LIFT_MAX, "itemLift: capped")
+    ok(MS.itemLift(b, 10, 0) == 0 and MS.itemLift(b, 0, -3) == 0 and MS.itemLift(b, nil, 0) == 0, "itemLift: none on a pitched or rolled marker")
+    ok(MS.itemLift(nil, 0, 0) == 0 and MS.itemLift({}, 0, 0) == 0 and MS.itemLift({ origin = { Z = 0 / 0 }, extent = { Z = 1 } }, 0, 0) == 0
+        and MS.itemLift({ origin = { Z = 0 }, extent = { Z = -1 } }, 0, 0) == 0 and MS.itemLift({ origin = { Z = "x" }, extent = { Z = 1 } }, 0, 0) == 0, "itemLift: missing or bad bounds")
+end
 ok(MS.checkText("Demo North", 128) == true, "text: plain")
 ok(MS.checkText("", 128) == false and MS.checkText("", 128, true) == true, "text: empty only when allowed")
 ok(MS.checkText(string.rep("a", 129), 128) == false and MS.checkText(string.rep("a", 128), 128) == true, "text: 128 cap")
@@ -620,7 +674,7 @@ ok(#hooks == 2 and hooks[1].path:find("BP_Marker_Start_C:ReceiveBeginPlay", 1, t
 ok(count("^FAIL") == 0, "solo: no FAIL line", count("^FAIL")) if count("^FAIL") > 0 then dump() end
 ok(count("^OK WIRE GameStartService_C at %(%-4200,0,0%), 10 %*Starts arrays x 24 PlayerStarts %(1 Corrective") == 1, "solo: the service, 24 starts, 1 Corrective out")
 ok(count("the nuke flight starts from this service %(native on V8%.2%)") == 1 and count("12000") == 0, "solo: the nuke line names the service and claims no 12000")
-ok(count("^OK WIRE item marker=DM_Item_Painkillers Item=0 Item_Painkillers_C at ") == 1 and count("^OK WIRE item marker=DM_Item_Flashlight Item=1 Item_Flashlight_C at ") == 1, "solo: each item marker spawns its own item")
+ok(count("^OK WIRE item marker=DM_Item_Painkillers ItemName=Painkillers Item_Painkillers_C at ") == 1 and count("^OK WIRE item marker=DM_Item_Flashlight ItemName=Flashlight Item_Flashlight_C at ") == 1, "solo: each item marker spawns its own item")
 ok(count('^OK WIRE ObjectiveManager_C ') == 2 and count('^OK WIRE intel BP_CM_V4_C ') == 2, "solo: two managers, two intel")
 ok(count('^OK WIRE BP_Radio_C "Demo Computer" HelicopterLocation=%(%-1000,3500,0%) ReinformantLocation=PS_01') == 1, "solo: the computer wired")
 ok(count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1 %(BP_Radio_C%)') == 1, "solo: the generator's Equipment is the radio")
@@ -680,10 +734,140 @@ spawnedCount = 0
 local okRun, errRun = pcall(load, w5, s5)
 ok(okRun, "bad values: no Lua error escapes", errRun)
 ok(count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator: Equipment%[1%] names the generator itself; skipped") == 1, "bad values: the generator naming itself is one FAIL line")
-ok(count("^FAIL WIRE item marker=DM_Item_Flashlight: Item unknown value 7; skipped") == 1, "bad values: the unknown Item is one FAIL line")
+ok(count("^FAIL WIRE item marker=DM_Item_Flashlight: old Item number set; use ItemName; skipped") == 1, "bad values: the old Item number is one FAIL line")
 ok(count("^FAIL") == 2, "bad values: exactly those two FAIL lines", count("^FAIL"))
 ok(ofClass(w5, "BP_GeneratorGameplayNew_C") == 0 and ofClass(w5, "Item_Flashlight_C") == 0, "bad values: those objects skipped")
 ok(ofClass(w5, "Item_Painkillers_C") == 1 and count("^OK WIRE BP_Radio_C") == 1 and count("^OK WIRE 8 EnemyWaypointActor_C") == 1, "bad values: the rest wired")
+
+-- ---------------------------------------------------------------- story 75: the Item marker spawns catalogued items by name
+do
+    local function itemOf(w, markerName) local p = MS.state().spawned[w.__meta.__path .. ":PersistentLevel." .. markerName] return p and objects[p] end
+    local function itemLevel(path, extra)
+        local w, s = demoLevel(path)
+        marker(w, "Item", "DM_Item_Shotgun", { -1000, -600, 0 }, 30, { Item = 0, ItemName = str("Shotgun") })
+        marker(w, "Item", "DM_Item_Buckshot", { -1000, -700, 0 }, 0, { Item = 0, ItemName = str("Buckshot") })
+        if extra then extra(w) end
+        return w, s
+    end
+    -- the Shotgun and Buckshot (Bunker's need): a Shotgun with Ammo 6 through the game's interface, Buckshot with no setting
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_Items.L_Items")
+        spawnedCount, ITM.calls = 0, {}
+        local okL, errL = pcall(load, w, s)
+        ok(okL and count("^FAIL") == 0, "items: no Lua error, no FAIL line", errL or table.concat(lines("^FAIL"), " | "))
+        local sg, bk = itemOf(w, "DM_Item_Shotgun"), itemOf(w, "DM_Item_Buckshot")
+        ok(sg and sg.__meta.__class:find("Item_Shotgun_C", 1, true) and sg.Ammo == 6, "items: the Shotgun spawned with Ammo 6 (its class default 2 is overwritten)", sg and sg.Ammo)
+        ok(bk and bk.__meta.__class:find("item_buckshot_C", 1, true), "items: the Buckshot spawned")
+        ok(#ITM.calls == 1 and ITM.calls[1]:find("UpdateAmmoAmount 6", 1, true), "items: UpdateAmmoAmount(6) once, nothing for Buckshot", table.concat(ITM.calls, " | "))
+        local lift = MS.itemLift(MS.CATALOGUE.items.Shotgun.bounds, 0, 0)
+        local sl = sg and sg:K2_GetActorLocation()
+        ok(lift > 0 and sl and sl.X == -1000 and math.abs(sl.Z - lift) < 1e-9, "items: the Shotgun is lifted by its mesh depth", sl and sl.Z)
+        ok(count("^OK WIRE item marker=DM_Item_Shotgun ItemName=Shotgun Item_Shotgun_C at %(%-1000,%-600,%d+%) %(lifted [%d%.]+ onto the surface") == 1
+            and count("^OK WIRE item marker=DM_Item_Shotgun .* replicates=true Ammo=6$") == 1, "items: the Shotgun's OK line states the lift and Ammo", table.concat(lines("DM_Item_Shotgun"), " | "))
+        ok(count("^OK WIRE item marker=DM_Item_Buckshot ItemName=Buckshot item_buckshot_C at %(%-1000,%-700,%d+%)") == 1, "items: the Buckshot's OK line")
+        ok(count("^OK POS ") == spawnedCount and count("^FAIL POS") == 0, "items: a position check per spawned object, against the lifted spot", spawnedCount .. " spawned, " .. count("^OK POS "))
+    end
+    -- the matrix: every bad value is one FAIL line naming the marker, bounded, and nothing spawns
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsBad.L_ItemsBad", function(w2)
+            marker(w2, "Item", "DM_Item_Empty", { 0, 0, 0 }, 0, { Item = 0, ItemName = str("") })
+            marker(w2, "Item", "DM_Item_Nope", { 0, 0, 0 }, 0, { Item = 0, ItemName = str("Nope") })
+            marker(w2, "Item", "DM_Item_Test", { 0, 0, 0 }, 0, { Item = 0, ItemName = str("Item_Test2_C") })
+            marker(w2, "Item", "DM_Item_Legacy", { 0, 0, 0 }, 0, { Item = 1, ItemName = str("Shotgun") })
+            marker(w2, "Item", "DM_Item_Long", { 0, 0, 0 }, 0, { Item = 0, ItemName = str(string.rep("a", 10000)) })
+            marker(w2, "Item", "DM_Item_Ascii", { 0, 0, 0 }, 0, { Item = 0, ItemName = str("Sh\xC3\xB6tgun") })
+            marker(w2, "Item", "DM_Item_Unset", { 0, 0, 0 }, 0, { Item = 0 })
+        end)
+        spawnedCount = 0
+        local okL, errL = pcall(load, w, s)
+        ok(okL, "items bad: no Lua error escapes", errL)
+        ok(count("^FAIL WIRE item marker=DM_Item_Empty: ItemName empty; skipped$") == 1, "items bad: empty name", table.concat(lines("^FAIL"), " | "))
+        ok(count('^FAIL WIRE item marker=DM_Item_Nope: ItemName "Nope" is not a catalogued item; skipped$') == 1, "items bad: unknown name")
+        ok(count('^FAIL WIRE item marker=DM_Item_Test: ItemName "Item_Test2_C" is not a catalogued item; skipped$') == 1, "items bad: a test item")
+        ok(count("^FAIL WIRE item marker=DM_Item_Legacy: old Item number set; use ItemName; skipped$") == 1, "items bad: a legacy number")
+        ok(count("^FAIL WIRE item marker=DM_Item_Long: ItemName 10000 characters, cap 64; skipped$") == 1, "items bad: 10000 characters")
+        ok(count("^FAIL WIRE item marker=DM_Item_Ascii: ItemName not printable ASCII; skipped$") == 1, "items bad: non-ASCII")
+        ok(count("^FAIL WIRE item marker=DM_Item_Unset: ItemName not a string %(nil%); skipped$") == 1, "items bad: a marker with no ItemName readable")
+        ok(count("^FAIL") == 7, "items bad: exactly those seven FAIL lines", count("^FAIL"))
+        for _, l in ipairs(lines("^FAIL")) do ok(#l < 200, "items bad: a bounded line", #l) end
+        ok(ofClass(w, "Item_Shotgun_C") == 1 and ofClass(w, "item_buckshot_C") == 1, "items bad: only the two good markers spawned")
+        ok(MS.signal() == "failed 7 /Game/Mods/DemoMap/Maps/L_ItemsBad.L_ItemsBad", "items bad: the signal counts them", MS.signal())
+    end
+    -- the interface function: missing (the class default stays), throwing, reading back wrong
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsNoSetter.L_ItemsNoSetter")
+        ITM.noSetter = true
+        local okL = pcall(load, w, s)
+        ITM.noSetter = false
+        ok(okL and count("^FAIL") == 0 and count("^OK WIRE item marker=DM_Item_Shotgun .*Ammo=2 %(class default; no UpdateAmmoAmount%)$") == 1, "items: no interface function: OK, the class default is named", table.concat(lines("DM_Item_Shotgun"), " | "))
+        w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsThrow.L_ItemsThrow")
+        ITM.throwSetter = true
+        okL = pcall(load, w, s)
+        ITM.throwSetter = false
+        ok(okL and count("^FAIL WIRE item marker=DM_Item_Shotgun Item_Shotgun_C: UpdateAmmoAmount: UpdateAmmoAmount refused %(test%); it keeps its class default 2$") == 1 and count("^FAIL") == 1,
+            "items: a throwing setter is one FAIL line", table.concat(lines("^FAIL"), " | "))
+        ok(ofClass(w, "Item_Shotgun_C") == 1 and count("^OK WIRE item marker=DM_Item_Shotgun ") == 1, "items: the item stays", table.concat(lines("DM_Item_Shotgun"), " | "))
+        w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsOff.L_ItemsOff")
+        ITM.readOffset = 3
+        okL = pcall(load, w, s)
+        ITM.readOffset = 0
+        ok(okL and count("^FAIL WIRE item marker=DM_Item_Shotgun Item_Shotgun_C: UpdateAmmoAmount%(6%) read back 9$") == 1 and count("^FAIL") == 1, "items: a wrong readback is one FAIL line", table.concat(lines("^FAIL"), " | "))
+    end
+    -- a readback that is not a number is a FAIL naming the marker and the property too
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsNil.L_ItemsNil")
+        ITM.nilRead = true
+        local okL = pcall(load, w, s)
+        ITM.nilRead = false
+        ok(okL and count("^FAIL WIRE item marker=DM_Item_Shotgun Item_Shotgun_C: UpdateAmmoAmount%(6%) read back nil$") == 1 and count("^FAIL") == 1
+            and count("^OK WIRE item marker=DM_Item_Shotgun .*Ammo=") == 0, "items: a nil readback is one FAIL line, never printed as the wanted value", table.concat(lines("DM_Item_Shotgun"), " | "))
+    end
+    -- an item class not in memory at BeginPlay: the section defers (nothing logged or spawned), then wires after the map load
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsDefer.L_ItemsDefer")
+        dropClass("item_buckshot_C")
+        local before, failsBefore
+        load(w, s, { beforeLoadMap = function() before = count("^OK WIRE item"); failsBefore = count("^FAIL") end })
+        ok(before == 0 and failsBefore == 0 and count("deferred until the map has loaded %(classes not in memory%): items") == 1, "items deferred: waits at BeginPlay, once", table.concat(lines("MAPSETUP"), " | "))
+        ok(count("^FAIL") == 0 and count("^OK WIRE item marker=DM_Item_Buckshot ") == 1 and count("^OK WIRE item marker=DM_Item_Shotgun ") == 1, "items deferred: wired after the map load", table.concat(lines("^FAIL"), " | "))
+        MS.preload()
+    end
+    -- the gas can's Fuel (full) and a class that doesn't load
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsCan.L_ItemsCan", function(w2)
+            marker(w2, "Item", "DM_Item_Can", { 10, 10, 0 }, 0, { Item = 0, ItemName = str("GasCan") })
+            marker(w2, "Item", "DM_Item_Revolver", { 20, 10, 0 }, 0, { Item = 0, ItemName = str("Revolver") })
+        end)
+        ITM.calls = {}
+        dropClass("Item_Revolver_C") unloadable.Item_Revolver_C = true
+        local okL = pcall(load, w, s)
+        unloadable.Item_Revolver_C = nil
+        local can = itemOf(w, "DM_Item_Can")
+        ok(okL and can and can.Fuel == 100 and count("^OK WIRE item marker=DM_Item_Can ItemName=GasCan Item_GasCanster_C at .* Fuel=100$") == 1, "items: the gas can's Fuel is its full value", table.concat(lines("DM_Item_Can"), " | "))
+        ok(count("^FAIL WIRE item marker=DM_Item_Revolver Revolver: class /Game/Gameplay/Items/Item_Revolver%.Item_Revolver_C did not load %(not found%); skipped$") == 1 and count("^FAIL") == 1, "items: a class that doesn't load is one FAIL line, the rest wired", table.concat(lines("^FAIL"), " | "))
+        ok(ofClass(w, "Item_Shotgun_C") == 1 and ofClass(w, "Item_Revolver_C") == 0, "items: the others spawned")
+        MS.preload()
+    end
+    -- 40 items per zone: every one spawns (the 256 markers cap is the existing WIRE failure)
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_Items40.L_Items40", function(w2)
+            for i = 1, 8 do marker(w2, "Item", "DM_Z_Shotgun_" .. i, { i * 10, 500, 0 }, 0, { Item = 0, ItemName = str("Shotgun") }) end
+            for i = 1, 32 do marker(w2, "Item", "DM_Z_Buckshot_" .. i, { i * 10, 600, 0 }, 0, { Item = 0, ItemName = str("Buckshot") }) end
+        end)
+        ITM.calls = {}
+        local okL = pcall(load, w, s)
+        ok(okL and count("^FAIL") == 0 and ofClass(w, "Item_Shotgun_C") == 9 and ofClass(w, "item_buckshot_C") == 33, "items: 8 Shotguns and 32 Buckshot per zone all spawn", table.concat(lines("^FAIL"), " | "))
+        ok(#ITM.calls == 9, "items: one Ammo call per Shotgun", #ITM.calls)
+    end
+    -- a client spawns nothing
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsClient.L_ItemsClient")
+        NET.server, NET.standalone = false, false
+        local okL = pcall(load, w, s)
+        NET.server, NET.standalone = true, false
+        ok(okL and ofClass(w, "Item_Shotgun_C") == 0 and count("^OK WIRE item") == 0 and count("^FAIL") == 0, "items: a client spawns nothing")
+    end
+end
 
 -- bad intel values: an empty area, a bad id, a duplicate id; the computer without a landing
 local w6, s6 = demoLevel("/Game/Mods/DemoMap/Maps/L_Bad2.L_Bad2")
@@ -1280,7 +1464,7 @@ do
     unloadable.Ultra_Dynamic_Sky_C = nil
     ok(okL and count("^FAIL WIRE sky: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky%.Ultra_Dynamic_Sky_C did not load") == 1 and count("^FAIL") == 1, "sky class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1, "sky class missing: no sky, the rest wired")
-    ok(count("MAPSETUP preload: 19 of 20 game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
+    ok(count("MAPSETUP preload: " .. (16 + #MS.ITEM_NAMES) .. " of " .. (17 + #MS.ITEM_NAMES) .. " game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
 end
 
 -- a client and a standalone game: no sky
@@ -1363,7 +1547,7 @@ do
     local wp = "/Game/Mods/DemoMap/Maps/L_SigBad.L_SigBad"
     local w, s = demoLevel(wp, { badItem = true, startHour = 25 })
     load(w, s)
-    ok(count("^FAIL WIRE item marker=DM_Item_Flashlight: Item unknown value 7; skipped$") == 1 and count("^FAIL WIRE sky marker=DM_Sky: StartHour 25 isn't 0%.%.24$") == 1, "signal failures: the two FAIL lines", table.concat(lines("^FAIL"), " | "))
+    ok(count("^FAIL WIRE item marker=DM_Item_Flashlight: old Item number set; use ItemName; skipped$") == 1 and count("^FAIL WIRE sky marker=DM_Sky: StartHour 25 isn't 0%.%.24$") == 1, "signal failures: the two FAIL lines", table.concat(lines("^FAIL"), " | "))
     ok(count("^FAIL") == 2 and MS.signal() == "failed 2 " .. wp and sig("failed 2 " .. esc(wp)) == 1, "signal failures: failed <n> <world>, n = the setup's FAIL lines", MS.signal())
 end
 
@@ -1975,7 +2159,7 @@ local function vehicleLevel(path, opts)
     vehicleMarker(w, "Snowmobile", "DM_Snowmobile", { 3400, 1800, 0 }, { Pitch = 10, Yaw = 30, Roll = 5 }, { Fuel = 40, InfiniteFuel = false })
     vehicleMarker(w, "Snowcat", "DM_Snowcat", { 3400, -1900, 0 }, { Pitch = 0, Yaw = -90, Roll = 0 }, { Fuel = 100, InfiniteFuel = true })
     vehicleMarker(w, "FuelPump", "DM_FuelPump", { 3400, 2800, 0 }, { Pitch = 5, Yaw = 15, Roll = 0 })
-    marker(w, "Item", "DM_Item_GasCan", { -1600, -2400, 0 }, 0, { Item = 2 })
+    marker(w, "Item", "DM_Item_GasCan", { -1600, -2400, 0 }, 0, { Item = 0, ItemName = str("GasCan") })
     if opts.extra then opts.extra(w) end
     return w, s
 end
@@ -1993,7 +2177,7 @@ do
     ok(count("^OK WIRE snowmobile BP_Snowmobile_C marker=DM_Snowmobile at %(3400,1800,100%) fuel=40%.00 infinite=false bReplicates=true$") == 1, "vehicles: the snowmobile at fuel 40", table.concat(lines("WIRE snow"), " | "))
     ok(count("^OK WIRE snowcat BP_Snowcat_C marker=DM_Snowcat at %(3400,%-1900,100%) fuel=100%.00 infinite=true bReplicates=true$") == 1, "vehicles: the snowcat at fuel 100, infinite")
     ok(count("^OK WIRE pump GasPump_Interactable_C marker=DM_FuelPump at %(3400,2800,0%) bReplicates=true Fuel=100%.00 NN_GasPump=ok$") == 1, "vehicles: the pump", table.concat(lines("pump"), " | "))
-    ok(count("^OK WIRE item marker=DM_Item_GasCan Item=2 Item_GasCanster_C at %(%-1600,%-2400,0%) ") == 1, "vehicles: the gas can is Item 2")
+    ok(count("^OK WIRE item marker=DM_Item_GasCan ItemName=GasCan Item_GasCanster_C at %(%-1600,%-2400,") == 1, "vehicles: the gas can is the item GasCan")
     for _, c in ipairs({ { "BP_Snowmobile_C", "DM_Snowmobile" }, { "BP_Snowcat_C", "DM_Snowcat" }, { "GasPump_Interactable_C", "DM_FuelPump" }, { "Item_GasCanster_C", "DM_Item_GasCan" } }) do
         ok(count("^OK POS " .. c[1] .. " marker=" .. c[2] .. " distance=0%.000 yaw=0%.000$") == 1, "vehicles: OK POS " .. c[2])
     end

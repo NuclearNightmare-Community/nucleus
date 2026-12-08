@@ -5684,8 +5684,8 @@ namespace
 			// least LeverGroupMin of every named Group. Off while LeversMax is 0 (every lever spawns).
 			{ TEXT("Start"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_Player.S_Player"),
 				{ { TEXT("LeversMin"), IntT(), true, 0.0, 64.0 }, { TEXT("LeversMax"), IntT(), true, 0.0, 64.0 }, { TEXT("LeverGroupMin"), IntT(), true, 0.0, 64.0 } }, true },
-			// An item lying on the floor.
-			{ TEXT("Item"), FVector(30, 30, 30), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("Item"), PinType(UEdGraphSchema_K2::PC_Byte, Items) } } },
+			// An item lying on the floor. ItemName (appended) is the game item's catalogue name; the old Item dropdown is dead (only 0 is accepted).
+			{ TEXT("Item"), FVector(30, 30, 30), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("Item"), PinType(UEdGraphSchema_K2::PC_Byte, Items) }, { TEXT("ItemName"), Str } } },
 			// One classified intel; markers with the same AreaName make one area. TaskText: the Journal's task text.
 			{ TEXT("Intel"), FVector(50, 40, 10), TEXT("/Engine/EditorResources/S_Actor.S_Actor"), { { TEXT("AreaName"), Str }, { TEXT("UniqueIdentifier"), Str }, { TEXT("TaskText"), Str } } },
 			// The nuke computer: Landing is the Landing marker the evac flies to; ReinforcementStart a PlayerStart.

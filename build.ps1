@@ -97,12 +97,12 @@ if ([version]$floor -gt [version]$version) { throw "mod.json compat.floor $floor
 # Release scripts story 2: the workspace's tools/release/<tool>, found from this repo's git common dir
 # (<ws>/mods/Nucleus/.git, also from a worktree): the main checkout sits in a folder named mods and the workspace is
 # the folder above it. $null in CI or release.ps1's clone, which then build unstamped.
-function Find-WorkspaceTool([string] $repo, [string] $tool) {
+function Find-WorkspaceTool([string] $repo, [string] $tool, [string] $dir = 'release') {
     $c = & git -C $repo rev-parse --path-format=absolute --git-common-dir 2>$null
     if ($LASTEXITCODE -ne 0 -or -not $c) { return $null }
     $mods = Split-Path (Split-Path ([IO.Path]::GetFullPath("$c".Trim())))
     if (-not $mods -or (Split-Path $mods -Leaf) -cne 'mods') { return $null }
-    $p = Join-Path (Split-Path $mods) "tools/release/$tool"
+    $p = Join-Path (Split-Path $mods) "tools/$dir/$tool"
     if (Test-Path -LiteralPath $p -PathType Leaf) { $p } else { $null }
 }
 
@@ -466,6 +466,14 @@ Step 'blueprint' {
 }
 
 Step 'lua' {
+    # Story 75: lua/pkg/map/items.lua (the Item marker's names) is generated from the workspace's item catalogue; CI and a
+    # release clone have no workspace and use the committed copy (the workspace's tools/tests/run-items-tests.ps1 runs tools/items/sync-nucleus.ps1 -Check on the committed copy).
+    $itemsTool = Find-WorkspaceTool $here 'sync-nucleus.ps1' 'items'
+    if ($itemsTool) {
+        $io = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $itemsTool -Repo $here 2>&1 | ForEach-Object { "$_" })
+        if ($LASTEXITCODE -ne 0) { throw "sync-nucleus.ps1 failed: $($io -join ' | ')" }
+        $io | ForEach-Object { Write-Host "   $_" }
+    }
     $scripts = Join-Path $out 'lua-out\Scripts'
     Remove-Item (Split-Path $scripts) -Recurse -Force -ErrorAction SilentlyContinue
     $pkg = Join-Path $scripts $lower
@@ -497,7 +505,7 @@ Step 'lua' {
     # pure decision table, unverified.lua, comes with lua/pkg/*.lua above).
     New-Item -ItemType Directory -Force (Join-Path $pkg 'unverified') | Out-Null
     Copy-Item (Join-Path $here 'lua\pkg\unverified\*.lua') (Join-Path $pkg 'unverified')
-    foreach ($f in 'unverified\service.lua', 'unverified\game.lua', 'unverified\prompt.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
+    foreach ($f in 'map\items.lua', 'unverified\service.lua', 'unverified\game.lua', 'unverified\prompt.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
                 'net\presence.lua', 'net\players.lua', 'net\hostmods.lua') {
         if (-not (Test-Path (Join-Path $pkg $f))) { throw "lua step: $f was not staged" }
     }
