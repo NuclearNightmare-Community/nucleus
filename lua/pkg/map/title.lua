@@ -13,11 +13,12 @@
 -- is replicated and untrusted: it is only compared with the last segment of each installed map's level, never turned into
 -- a path, a travel or a load. No match, a stock map, an ambiguous match or an invalid name leaves the game's text (an
 -- unknown level logs one line). The touchdown line is the game's text "<place>, <region> (<date>)" with the place part
--- replaced by the mod's name; a text that doesn't fit is left as it is and logged once. Every body runs under pcall; no
+-- replaced by the mod's name, and its region by the mod's optional map.region ("<name>, <region> (<date>)", or
+-- "<name> (<date>)" with none; the date part stays the game's own); a text that doesn't fit is left as it is and logged once. Every body runs under pcall; no
 -- UObject is kept: the widgets are found again by class on every tick.
 --
---   M.shownName(maps, levelName) -> name | nil, why   never raises
---   M.touchdownText(stockText, name) -> text | nil, why
+--   M.shownName(maps, levelName) -> name, region|nil | nil, why   never raises
+--   M.touchdownText(stockText, name, region) -> text | nil, why   region optional (nil: none)
 --   M.start(env) / M.arm() / M.tick() -> bool (keep looping) / M.stop()
 --       env: { log, maps, find() -> { {kind="countdown"|"fade", widget=w}, ... }, levelName(widget) -> string|nil,
 --              getTitle(widget), setTitle(widget, name), getStatus(widget) -> string|nil, setStatus(widget, text),
@@ -52,7 +53,7 @@ end
 
 -- The name to show for the world whose GameState.LevelName is `levelName`: the map.name of the one installed map mod whose
 -- level's last segment equals it (any case; LevelName may hold a path or a suffix after a dot). nil and why otherwise; why
--- starts with "stock" for the game's own maps (nothing to log).
+-- starts with "stock" for the game's own maps (nothing to log). The second result is that map's validated region, or nil.
 function M.shownName(maps, levelName)
     if type(maps) ~= "table" then return nil, "no maps" end
     if type(levelName) ~= "string" or #levelName == 0 or #levelName > M.MAX_LEVELNAME then return nil, "no usable level name" end
@@ -76,22 +77,35 @@ function M.shownName(maps, levelName)
     end
     local name, why = MODS.validName(found.name)
     if not name then return nil, "the map name is invalid: " .. tostring(why) end
-    return name
+    local region
+    if found.region ~= nil then
+        local r, whyR = MODS.validName(found.region)
+        if not r then return nil, "the map region is invalid: " .. tostring(whyR) end
+        region = r
+    end
+    return name, region
 end
 
 -- The touchdown line for `name`: the game's text is "<place>, <region> (<date>)"; when its place part holds exactly one stock
--- place, that whole part (place and region, which would be wrong for a custom map) is replaced: "<name> (<date>)". A text
--- without the "(<date>)" ending gets only the stock place replaced; no or several stock places leave the text as it is.
-function M.touchdownText(stockText, name)
+-- place, that whole part (place and region, which would be wrong for a custom map) is replaced: "<name> (<date>)", or
+-- "<name>, <region> (<date>)" with the map's own `region`. A text without the "(<date>)" ending gets only the stock place
+-- replaced (no region); no or several stock places leave the text as it is. An invalid region gives nil and why.
+function M.touchdownText(stockText, name, region)
     if type(stockText) ~= "string" or #stockText == 0 or #stockText > M.MAX_TEXT then return nil, "no usable game text" end
     local n, why = MODS.validName(name)
     if not n then return nil, "invalid name: " .. tostring(why) end
+    local r
+    if region ~= nil then
+        local whyR
+        r, whyR = MODS.validName(region)
+        if not r then return nil, "invalid region: " .. tostring(whyR) end
+    end
     local head, tail = stockText:match("^(.-)( %([^()]*%))$")
     if head and #head > 0 then
         local lh, cnt = head:lower(), 0
         for _, s in ipairs(M.STOCK_NAMES) do if lh:find(s, 1, true) then cnt = cnt + 1 end end
         if cnt ~= 1 then return nil, cnt == 0 and "the game's text holds no stock place" or "the game's text holds several stock places" end
-        local text = n .. tail
+        local text = n .. (r and (", " .. r) or "") .. tail
         if #text > M.MAX_TEXT then return nil, "result too long" end
         return text
     end
@@ -132,12 +146,13 @@ end
 local function nameFor(widget)
     local okL, lv = pcall(ENV.levelName, widget)
     if not okL then once("lvfail", "warn", "MAPTITLE the world's level name could not be read: %s", firstLine(lv)) return nil end
-    local name, why = M.shownName(S.maps, lv)
+    local name, region = M.shownName(S.maps, lv)
+    local why = region
     if not name then
         if tostring(why):sub(1, 5) ~= "stock" then once("nomatch:" .. shown(lv), "info", "MAPTITLE game text kept: %s", tostring(why)) end
         return nil
     end
-    return name
+    return name, region
 end
 
 -- A LobbyCountDown_C widget. Returns true when it wrote the title.
@@ -156,12 +171,12 @@ end
 -- A LobbyFade_C widget. Returns true when it wrote the touchdown text.
 function M.onFade(widget)
     if not S.started then return false end
-    local name = nameFor(widget)
+    local name, region = nameFor(widget)
     if not name then return false end
     local okG, stock = pcall(ENV.getStatus, widget)
     if not okG or type(stock) ~= "string" then once("getfail", "warn", "MAPTITLE the touchdown text could not be read: %s", firstLine(stock)) return false end
     if stock:sub(1, #name) == name then return false end -- already ours
-    local text, why = M.touchdownText(stock, name)
+    local text, why = M.touchdownText(stock, name, region)
     if not text then
         once("keep:" .. shown(stock), "warn", "MAPTITLE touchdown text kept (%s): '%s'", tostring(why), shown(stock))
         return false

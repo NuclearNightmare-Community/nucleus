@@ -60,6 +60,21 @@ return function(X, GS)
             case(P .. "validate-namebad8", "validate(name that isn't UTF-8)", f(V, "DemoMap", block(MAP_LEVEL, "bad\255")), nilAndWhy())
             case(P .. "validate-creditspath", "validate(credits = '../x.md')", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { credits = "../x.md" })), nilAndWhy())
             case(P .. "validate-creditsnum", "validate(credits = 3)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { credits = 3 })), nilAndWhy())
+            -- map.region (game-update V8.3.3 story 78): optional; a bad one is refused with a reason, never raised on
+            case(P .. "validate-region-ok", "validate(region = 'Antarctica')", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = "Antarctica" })),
+                E.ret("an entry with the region", function(r) return type(r[1]) == "table" and r[1].region == "Antarctica" end))
+            case(P .. "validate-region-none", "validate(no region)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME)),
+                E.ret("an entry with no region", function(r) return type(r[1]) == "table" and r[1].region == nil end))
+            case(P .. "validate-region-empty", "validate(region = '')", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = "" })), nilAndWhy())
+            case(P .. "validate-region-num", "validate(region = 7)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = 7 })), nilAndWhy())
+            case(P .. "validate-region-table", "validate(region = {})", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = {} })), nilAndWhy())
+            case(P .. "validate-region-long", "validate(region of 65 characters)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = string.rep("r", 65) })), nilAndWhy())
+            case(P .. "validate-region-ctl", "validate(region with a control character)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = string.char(97, 7, 98) })), nilAndWhy())
+            case(P .. "validate-region-lt", "validate(region = 'a<b')", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = "a<b" })), nilAndWhy())
+            case(P .. "validate-region-pipe", "validate(region = 'a|b')", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = "a|b" })), nilAndWhy())
+            case(P .. "validate-region-edge", "validate(region with a trailing space)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = "x " })), nilAndWhy())
+            case(P .. "validate-region-invis", "validate(region with a zero-width space)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = string.char(97, 226, 128, 139, 98) })), nilAndWhy())
+            case(P .. "validate-region-bad8", "validate(region that isn't UTF-8)", f(V, "DemoMap", block(MAP_LEVEL, MAP_NAME, { region = string.char(98, 97, 100, 255) })), nilAndWhy())
             -- scan: nothing it is given may make it raise
             case(P .. "scan-nil", "scan(nil, nil)", f(function() return mods().scan(nil, nil) end),
                 E.ret("an empty result", function(r) return type(r[1]) == "table" and #r[1].maps == 0 end))
@@ -156,6 +171,12 @@ return function(X, GS)
                 E.ret("the text with the map's name", function(r) return r[1] == "Touchdown on " .. MAP_NAME end))
             case(P .. "mt-text-dated", "map.title.touchdownText('Low Island, Antarctica (December 1)', name) [the measured V8.3 text]", f(function() return title().touchdownText("Low Island, Antarctica (December 1)", MAP_NAME) end),
                 E.ret("the name and the date", function(r) return r[1] == MAP_NAME .. " (December 1)" end))
+            case(P .. "mt-text-region", "map.title.touchdownText('Low Island, Antarctica (December 7)', name, 'Antarctica')", f(function() return title().touchdownText("Low Island, Antarctica (December 7)", MAP_NAME, "Antarctica") end),
+                E.ret("name, region and the date", function(r) return r[1] == MAP_NAME .. ", Antarctica (December 7)" end))
+            case(P .. "mt-text-badregion", "map.title.touchdownText(text, name, 'a<b')", f(function() return title().touchdownText("Low Island, Antarctica (December 7)", MAP_NAME, "a<b") end), nilAndWhy())
+            case(P .. "mt-text-regionnum", "map.title.touchdownText(text, name, 5)", f(function() return title().touchdownText("Low Island, Antarctica (December 7)", MAP_NAME, 5) end), nilAndWhy())
+            case(P .. "mt-text-regionlong", "map.title.touchdownText(text, name, <5000 bytes>)", f(function() return title().touchdownText("Low Island, Antarctica (December 7)", MAP_NAME, string.rep("r", 5000)) end), nilAndWhy())
+            case(P .. "mt-shown-region", "map.title.shownName(maps with a bad region, level)", f(function() return title().shownName({ { level = "/Game/Mods/DemoMap/Maps/L_DemoMap", name = MAP_NAME, region = "a<b" } }, "L_DemoMap") end), nilAndWhy())
             case(P .. "mt-text-nostock","map.title.touchdownText('Touchdown', name)", f(function() return title().touchdownText("Touchdown", MAP_NAME) end), nilAndWhy())
             case(P .. "mt-text-badname", "map.title.touchdownText(text, 'a<b')", f(function() return title().touchdownText("Low Island", "a<b") end), nilAndWhy())
             case(P .. "mt-text-junk", "map.title.touchdownText(5, 5)", f(function() return title().touchdownText(5, 5) end), nilAndWhy())
@@ -315,6 +336,17 @@ return function(X, GS)
             if S.abort then return end
             local w = X.worldName()
             check(w:find("L_DemoMap", 1, true) ~= nil, "MMSTAY the host is still in the fixture's level 15 s later (%s)", w:match("/Game/[^ ]+") or w)
+        end)
+        -- Game-update V8.3.3 story 78: the lobby countdown (the game's 2 minutes) ends and LobbyFade_C types the touchdown line;
+        -- core's MAPTITLE touchdown line (map.title) is judged by check.ps1. The level must still be the world afterwards.
+        step("mapmod: touchdown", function()
+            if S.abort then return end
+            return U.msAfter(170), 190
+        end)
+        step("mapmod: touchdown check", function()
+            if S.abort then return end
+            local w = X.worldName()
+            check(w:find("L_DemoMap", 1, true) ~= nil, "MMTOUCH the host is still in the fixture's level after the lobby (%s)", w:match("/Game/[^ ]+") or w)
         end)
     end
 
