@@ -34,6 +34,12 @@ $slowWarnOk = if ($Target -eq 'vm') { 'hud slow tick ' } else { 'hud slow tick .
 $manifest = Get-Content (Join-Path $PSScriptRoot 'mod.json') -Raw | ConvertFrom-Json
 $name = $manifest.name
 $version = $manifest.version
+# A dev build (build.ps1 from the workspace) stamps the version the next release will get; the repo's mod.json stays at the last release.
+$nextTool = & git -C $PSScriptRoot rev-parse --path-format=absolute --git-common-dir 2>$null | ForEach-Object { Join-Path (Split-Path (Split-Path (Split-Path $_))) 'tools/release/next-version.ps1' }
+if ($nextTool -and (Test-Path -LiteralPath $nextTool) -and -not $env:NN_CI) {
+    $nv = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $nextTool -Repo $PSScriptRoot -Offline 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $nv.Count -eq 1 -and "$($nv[0])" -match '^\d+\.\d+\.\d+$') { $version = "$($nv[0])" }
+}
 $t = "${name}SkelTest"
 $N = [regex]::Escape($name); $T = [regex]::Escape($t); $Ver = [regex]::Escape($version)
 $Floor = [regex]::Escape("$($manifest.compat.floor)")   # story 18: core's compatibility floor, in its READY line
