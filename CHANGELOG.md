@@ -4,13 +4,15 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-Game: Nuclear Nightmare V8.3.3 (build 27145386). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
+Game: Nuclear Nightmare V8.3.4 (build 27195472). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
 
 ### Changed
 
 - EnemyWaypoint markers have their own cap of 8192 per level (was the generic 256, which failed Bunker's 520 with `FAIL WIRE 520 EnemyWaypoint markers in the level, cap 256` and the setup signal `failed 1`); every other marker kind keeps 256. Still a hard cap with one FAIL line (game update V8.3.3 story 69). Wiring time on the VM (V8.3.3, Tower Island, markers spawned at run time, the waypoints section run as the map load runs it): 520 markers 0.09 s, 8192 markers 1.65 to 1.81 s (two runs), so no speed-up was needed. For players: none (map makers: a level may hold up to 8192 EnemyWaypoint markers).
 
 ### Verified
+
+- Re-verified on V8.3.4 (build 27195472, 2026-12-08; game-update V8.3.4 story 2): skeleton, no-native, no-pak and bad-input pass on the host, and ui and journal (the combined scenarios) pass in the VM, despite the generator parents changing (`BP_GeneratorGameplayNew_C` now under `NNFacilityGenerator`, `Generator_Flashlights_C` under `NNGeneratorBeacon`). `mod.json` `game` names V8.3.4 and 27195472. For players: none.
 
 - Re-verified on V8.3.3 (build 27145386, 2026-12-05; game-update spec story 2): skeleton, no-native, no-pak, bad-input, ui and journal pass on the host (journal failed three timing checks once under load, then passed on the rerun). `mod.json` `game` names V8.3.3 and 27145386. For players: none.
 
