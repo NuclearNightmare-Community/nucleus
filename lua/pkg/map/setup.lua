@@ -2017,14 +2017,20 @@ function M.runSection(world, name)
     if not alive(world) then return nil, "no live world" end
     newWorld(pathOf(world))
     W.started, W.host, W.startName = true, true, name .. "-test"
+    local known = false
     for _, s in ipairs(SECTIONS) do
         if s[1] == name then
+            known = true
             local cls = {}
-            for _, k in ipairs(s[2]) do cls[k] = loadClass(k, true) end
+            for _, k in ipairs(s[2]) do
+                cls[k] = loadClass(k, true)
+                if not cls[k] then fail("WIRE %s: class %s did not load", name, k) end
+            end
             local okF, err = pcall(s[3], world, name == "items" and {} or cls, "loadmap")
             if not okF then fail("WIRE %s threw: %s", name, firstLine(err)) end
         end
     end
+    if not known then return nil, "no section " .. tostring(name) end
     return W.objects or 0, W.fails or 0
 end
 

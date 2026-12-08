@@ -553,8 +553,9 @@ return function(X)
             end
             return n
         end
-        for _, n in ipairs({ 520, 8192 }) do
+        for _, n in ipairs({ 520, 8192, 8193 }) do
             step("itemsC: " .. n .. " waypoints", function()
+                clearWp() -- whatever an earlier failed step left
                 local w = pawn()
                 if not check(w ~= nil, "WPC-PAWN %d: the player's character is there", n) then return end
                 local world, p = w:GetWorld(), loc(w)
@@ -563,8 +564,8 @@ return function(X)
                 if not check(okC and alive(cls), "WPC-CLASS %d: BP_Marker_EnemyWaypoint loaded", n) then return end
                 local t0, made = os.clock(), 0
                 for i = 1, n do
-                    local ok = pcall(function() return world:SpawnActor(cls, { X = p.X + (i % 90) * 40, Y = p.Y + 600 + math.floor(i / 90) * 40, Z = p.Z + 2000 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
-                    if ok then made = made + 1 end
+                    local ok, a = pcall(function() return world:SpawnActor(cls, { X = p.X + (i % 90) * 40, Y = p.Y + 600 + math.floor(i / 90) * 40, Z = p.Z + 2000 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+                    if ok and alive(a) then made = made + 1 end
                 end
                 local tSpawn = os.clock() - t0
                 local n0 = #S.lines
@@ -572,9 +573,10 @@ return function(X)
                 local okN, nOk, nFail = pcall(function() return setup().runSection(world, "waypoints") end)
                 local tWire = os.clock() - t1
                 local capLine = 0
-                for i = n0 + 1, #S.lines do if S.lines[i]:find("EnemyWaypointActor_C", 1, true) and S.lines[i]:find("^OK WIRE %d+ ") then say("WPC-LINE %s", S.lines[i]) end if S.lines[i]:find("cap", 1, true) then capLine = capLine + 1 end end
+                for i = n0 + 1, #S.lines do if S.lines[i]:find("^OK WIRE %d+ EnemyWaypointActor_C") then say("WPC-LINE %s", S.lines[i]) end if S.lines[i]:find("^FAIL WIRE %d+ EnemyWaypoint markers in the level, cap 8192;") then capLine = capLine + 1 end end
                 say("WPCOST markers=%d made=%d spawn_s=%.3f wire_s=%.3f ok=%s fail=%s", n, made, tSpawn, tWire, tostring(nOk), tostring(nFail))
-                check(okN and made == n and nFail == 0 and capLine == 0, "WPC-WIRE %d markers: wired in %.2f s (markers spawned in %.2f s), %s FAIL", n, tWire, tSpawn, tostring(nFail))
+                local over = n > 8192 -- one cap FAIL line, 8192 wired
+                check(okN and made == n and nFail == (over and 1 or 0) and capLine == (over and 1 or 0) and nOk ~= nil, "WPC-WIRE %d markers: wired in %.2f s (markers spawned in %.2f s), %s FAIL", n, tWire, tSpawn, tostring(nFail))
                 say("WPC-CLEARED %d markers", clearWp())
             end)
             step("itemsC: " .. n .. " settle", function() return pause(3), 6, "waypoints settle" end)

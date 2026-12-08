@@ -3597,5 +3597,10 @@ do
     load(w, s)
     ok(count("^FAIL WIRE 257 Item markers in the level, cap 256; the rest are skipped$") == 1, "waypoint cap: another kind still caps at 256", table.concat(lines("^FAIL"), " | "))
 end
+do
+    local w = demoLevel("/Game/Mods/DemoMap/Maps/L_RunSection.L_RunSection")
+    local r, why = MS.runSection(w, "no-such-section")
+    ok(r == nil and why == "no section no-such-section", "runSection: an unknown section is an error, not a vacuous pass", tostring(why))
+end
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

@@ -2261,6 +2261,7 @@ $items = $started + @(
     "#$itemCount|\[$T\] OK ITB-PHOTO "
     "\[$T\] OK WPC-WIRE 520 "
     "\[$T\] OK WPC-WIRE 8192 "
+    "\[$T\] OK WPC-WIRE 8193 "
     "\[$T\] OK ITEMSDONE "
     "!\[$T\] FAIL "
     "!\[$N\] (WARN|ERROR) MAPSETUP"
