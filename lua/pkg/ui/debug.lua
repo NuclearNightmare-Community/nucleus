@@ -557,12 +557,14 @@ local function textItem(cdo, fr, tb, id, roleName, r, extra)
     local unscaled, factor
     if extra and extra.scaled and dy and dy > 0 then
         local k = (box.b - box.t) / dy
-        if k > 1.01 then unscaled, factor = size, k size = math.floor(size * k * 10 + 0.5) / 10 end
+        factor = k
+        if k > 1.01 then unscaled = size size = math.floor(size * k * 10 + 0.5) / 10 end
     end
     local it = { id = id, kind = "text", role = roleName, size = size, color = col, box = box, drawn = drawn }
     for k, v in pairs(extra or {}) do if k ~= "scaled" then it[k] = v end end
     -- story 68: the font size before the game's ScaleBox factor, only when one enlarged the text (R1 judges it at that size)
-    if unscaled then it.scaled, it.unscaled, it.factor = true, unscaled, factor end
+    it.factor = factor
+    if unscaled then it.scaled, it.unscaled = true, unscaled end
     return it
 end
 
@@ -654,8 +656,10 @@ end
 local function logItems(label, items, faults)
     for _, it in ipairs(items) do
         local b = it.box
-        C.log.info("AUDIT %s el=%s kind=%s role=%s size=%s color=%s box=%.0f,%.0f,%.0f,%.0f", label, tostring(it.id), it.kind,
-            it.role or "-", it.size and string.format("%g", it.size) or "-", it.color and srgbHex(it.color) or "-", b.l, b.t, b.r, b.b)
+        -- story 68: a game picker value also logs the ScaleBox factor read (laid-out over desired height) and its unscaled size
+        C.log.info("AUDIT %s el=%s kind=%s role=%s size=%s color=%s box=%.0f,%.0f,%.0f,%.0f%s", label, tostring(it.id), it.kind,
+            it.role or "-", it.size and string.format("%g", it.size) or "-", it.color and srgbHex(it.color) or "-", b.l, b.t, b.r, b.b,
+            tonumber(it.factor) and string.format(" factor=%.2f unscaled=%s", it.factor, tostring(it.unscaled)) or "")
     end
     for _, f in ipairs(faults) do C.log.info("AUDIT %s FAULT %s el=%s detail=%s", label, f.rule, tostring(f.id), f.detail) end
     C.log.info("AUDIT %s done elements=%d faults=%d", label, #items, #faults)
