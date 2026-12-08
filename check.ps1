@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host'
@@ -2230,6 +2230,31 @@ $mapMod = $started + @(
     "!\[$T\] ERROR"
     "\[$T\] END result=PASS"
 )
+# Game update V8.3.3 story 75: the Item marker's names. One launch written for the VM (run.ps1 -Scenario items -Target vm): Shotgun and
+# Buckshot spawned from BP_Marker_Item actors by core's items section, picked up, the shotgun fired and reloaded; then every
+# catalogued item from a grid of markers beside a direct-spawn grid, shots of both, each picked up. END result=PASS already means
+# every check the test made passed; the lines below also fail the run when a check never ran.
+$items = $started + @(
+    "\[$T\] SCENARIO items "
+    "\[$T\] OK ITA-MARKERS "
+    "\[$T\] OK ITA-RUN "
+    "\[$T\] OK ITA-SPAWN Shotgun spawned"
+    "\[$T\] OK ITA-SPAWN Buckshot spawned"
+    "\[$T\] OK ITA-AMMO "
+    "\[$T\] OK ITA-PICK the shotgun was picked up"
+    "\[$T\] OK ITA-PICKB "
+    "\[$T\] OK ITA-EQUIP "
+    "\[$T\] OK ITA-FIRE "
+    "\[$T\] OK ITA-RELOAD "
+    "\[$T\] OK ITB-MARKERS "
+    "\[$T\] OK ITB-RUN "
+    "\[$T\] OK ITB-SPAWN "
+    "\[$T\] OK ITB-PICK "
+    "\[$T\] OK ITEMSDONE "
+    "!\[$T\] FAIL "
+    "!\[$N\] (WARN|ERROR) MAPSETUP"
+    "\[$T\] END result=PASS"
+)
 # Map mods v1 story 3 (core 0.55.0): the join check's pair-run roles (test/pair/nucleus-scenarios.ps1; the fixture map mod
 # DemoMap 1.0.0 on the host, on the matching client, at 0.9.0 on the old client, absent on the missing client).
 $mjId = 'nuclearnightmare-community\.demomap'
@@ -2319,6 +2344,7 @@ $unverified += @(
 )
 $expect = @{
     'mapmod' = $mapMod
+    'items' = $items
     'unverified' = $unverified
     'scope-host' = $scopeHost
     'presence-host' = $presenceHost

@@ -2003,6 +2003,22 @@ local function runSections(world, phase)
     return def
 end
 
+-- Test seam (story 75, the items scenario): runs only the items section as the host in `world` after the map load, on
+-- Item markers a test spawned at run time; every other section stays untouched. Resets this world's per-world state (it
+-- is a stock map: no Start marker, nothing else to set up). Returns the OK count and the FAIL count of the section.
+function M.runItems(world)
+    if not alive(world) then return nil, "no live world" end
+    newWorld(pathOf(world))
+    W.started, W.host, W.startName = true, true, "items-test"
+    for _, s in ipairs(SECTIONS) do
+        if s[1] == "items" then
+            local okF, err = pcall(s[3], world, {}, "loadmap")
+            if not okF then fail("WIRE items threw: %s", firstLine(err)) end
+        end
+    end
+    return W.objects or 0, W.fails or 0
+end
+
 -- ---------------------------------------------------------------- the 1 s loop (story 6; every machine in a level with the Start marker)
 -- Host: each core-filled manager's tasks whose State differs from TraitorState get <Core>_SetTraitorTaskState (one
 -- OK|FAIL TRAITOR line per change; a manager that can no longer be read is dropped with one WARN line).
