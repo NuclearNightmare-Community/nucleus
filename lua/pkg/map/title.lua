@@ -146,13 +146,12 @@ end
 local function nameFor(widget)
     local okL, lv = pcall(ENV.levelName, widget)
     if not okL then once("lvfail", "warn", "MAPTITLE the world's level name could not be read: %s", firstLine(lv)) return nil end
-    local name, region = M.shownName(S.maps, lv)
-    local why = region
+    local name, second = M.shownName(S.maps, lv) -- second: the region, or why there is no name
     if not name then
-        if tostring(why):sub(1, 5) ~= "stock" then once("nomatch:" .. shown(lv), "info", "MAPTITLE game text kept: %s", tostring(why)) end
+        if tostring(second):sub(1, 5) ~= "stock" then once("nomatch:" .. shown(lv), "info", "MAPTITLE game text kept: %s", tostring(second)) end
         return nil
     end
-    return name, region
+    return name, second
 end
 
 -- A LobbyCountDown_C widget. Returns true when it wrote the title.
