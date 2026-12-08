@@ -360,7 +360,7 @@ local function demoLevel(path, opts)
     gen.Equipment = arr({ opts.selfEquipment and gen or computer })
     marker(w, "Lever", "DM_Lever", { 1500, -1500, 0 }, 30)
     marker(w, "EnemySpawner", "DM_Spawner", { 4500, 0, 0 })
-    for i = 1, 8 do marker(w, "EnemyWaypoint", "DM_Waypoint_" .. i, { i * 500, 2000, 0 }) end
+    for i = 1, (opts.waypoints or 8) do marker(w, "EnemyWaypoint", "DM_Waypoint_" .. i, { i * 500, 2000, 0 }) end
     -- story 8: the Sky marker (turned 30 degrees: the sky spawns with rotation 0 anyway)
     for i = 1, (opts.skies or 1) do marker(w, "Sky", "DM_Sky" .. (i > 1 and ("_" .. i) or ""), { 0, 0, 2000 }, 30, { StartHour = not opts.hourNil and (opts.startHour or 10) or nil }) end
     return w, start
@@ -3579,6 +3579,28 @@ do
     tick(3)
     ok(count("ONEWAY") == 0 and count("^FAIL") == 0, "client: no OneWay markers: nothing logged")
     NET.server, NET.standalone = true, false
+end
+-- ---------------------------------------------------------------- story 69: EnemyWaypoint markers have their own cap (8192)
+-- Bunker holds 520; the other kinds keep 256. The Lua-side wiring time at each count is printed (the in-game load time is
+-- measured in the VM, CHANGELOG).
+for _, c in ipairs({ { 520, 520, 0 }, { 8192, 8192, 0 }, { 8193, 8192, 1 } }) do
+    local w, s = demoLevel(string.format("/Game/Mods/DemoMap/Maps/L_Wp%d.L_Wp%d", c[1], c[1]), { waypoints = c[1] })
+    local t0 = os.clock()
+    load(w, s)
+    print(string.format("  story 69: %d waypoint markers wired in %.3f s (fake level)", c[1], os.clock() - t0))
+    ok(count("^OK WIRE " .. c[2] .. " EnemyWaypointActor_C") == 1 and count("^OK WIRE waypoint marker=") == c[2], "waypoint cap: " .. c[1] .. " markers: " .. c[2] .. " spawn", count("^OK WIRE waypoint marker="))
+    ok(count("^FAIL") == c[3] and count("^FAIL WIRE 8193 EnemyWaypoint markers in the level, cap 8192; the rest are skipped$") == c[3], "waypoint cap: " .. c[1] .. " markers: " .. c[3] .. " FAIL line", table.concat(lines("^FAIL"), " | "))
+end
+do
+    local w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_Item257.L_Item257")
+    for i = 1, 255 do marker(w, "Item", "DM_X_" .. i, { i, 900, 0 }, 0, { Item = 0, ItemName = str("Painkillers") }) end
+    load(w, s)
+    ok(count("^FAIL WIRE 257 Item markers in the level, cap 256; the rest are skipped$") == 1, "waypoint cap: another kind still caps at 256", table.concat(lines("^FAIL"), " | "))
+end
+do
+    local w = demoLevel("/Game/Mods/DemoMap/Maps/L_RunSection.L_RunSection")
+    local r, why = MS.runSection(w, "no-such-section")
+    ok(r == nil and why == "no section no-such-section", "runSection: an unknown section is an error, not a vacuous pass", tostring(why))
 end
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

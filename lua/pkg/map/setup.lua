@@ -144,7 +144,7 @@ M.STARTS = { "BaseCampStarts", "ResearchCenterStarts", "AirportStarts", "Slaught
 M.CORRECTIVE = "Corrective"
 M.MIN_STARTS = 20
 -- Caps on what a level may hold (every marker value is checked before use; map-setup.md "bad-input cases").
-M.LIMIT = { itemName = 64, markers = 256, starts = 1024, equipment = 64, lights = 64, doors = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
+M.LIMIT = { itemName = 64, markers = 256, waypoints = 8192, starts = 1024, equipment = 64, lights = 64, doors = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
     insideExtent = 25000, -- core story 52: an Inside box's half extent per axis, uu (the stock maximum is about 14,261)
     leverRule = 64, group = 128 } -- core story 56: the Start marker's lever rule values (0..64 each), a Lever marker's Group
 -- Core story 52: Inside boxes this close (uu) or closer are linked through NearbyInside (overlapping, touching, or a
@@ -821,6 +821,9 @@ function M.preload()
     return n
 end
 
+-- Story 69: EnemyWaypoint markers get their own cap (the stock maps hold 1297 to 3994 waypoint actors); every other kind
+-- keeps M.LIMIT.markers.
+function M.markerCap(kind) if kind == "EnemyWaypoint" then return M.LIMIT.waypoints end return M.LIMIT.markers end
 -- One kind's markers in the world (by full class path; another mod's class of the same short name doesn't count),
 -- sorted by name, capped.
 local function markersOf(kind, wp)
@@ -832,9 +835,10 @@ local function markersOf(kind, wp)
         end
     end
     table.sort(out, function(x, y) return fname(x) < fname(y) end)
-    if #out > M.LIMIT.markers then
-        fail("WIRE %d %s markers in the level, cap %d; the rest are skipped", #out, kind, M.LIMIT.markers)
-        for i = #out, M.LIMIT.markers + 1, -1 do out[i] = nil end
+    local cap = M.markerCap(kind)
+    if #out > cap then
+        fail("WIRE %d %s markers in the level, cap %d; the rest are skipped", #out, kind, cap)
+        for i = #out, cap + 1, -1 do out[i] = nil end
     end
     return out
 end
@@ -2006,16 +2010,27 @@ end
 -- Test seam (story 75, the items scenario): runs only the items section as the host in `world` after the map load, on
 -- Item markers a test spawned at run time; every other section stays untouched. Resets this world's per-world state (it
 -- is a stock map: no Start marker, nothing else to set up). Returns the OK count and the FAIL count of the section.
-function M.runItems(world)
+function M.runItems(world) return M.runSection(world, "items") end
+-- Story 69 (the items scenario's waypoint cost measure): the same seam for another section, "waypoints" (it needs the
+-- waypoint class, loaded here the way the map load does).
+function M.runSection(world, name)
     if not alive(world) then return nil, "no live world" end
     newWorld(pathOf(world))
-    W.started, W.host, W.startName = true, true, "items-test"
+    W.started, W.host, W.startName = true, true, name .. "-test"
+    local known = false
     for _, s in ipairs(SECTIONS) do
-        if s[1] == "items" then
-            local okF, err = pcall(s[3], world, {}, "loadmap")
-            if not okF then fail("WIRE items threw: %s", firstLine(err)) end
+        if s[1] == name then
+            known = true
+            local cls = {}
+            for _, k in ipairs(s[2]) do
+                cls[k] = loadClass(k, true)
+                if not cls[k] then fail("WIRE %s: class %s did not load", name, k) end
+            end
+            local okF, err = pcall(s[3], world, name == "items" and {} or cls, "loadmap")
+            if not okF then fail("WIRE %s threw: %s", name, firstLine(err)) end
         end
     end
+    if not known then return nil, "no section " .. tostring(name) end
     return W.objects or 0, W.fails or 0
 end
 
