@@ -355,7 +355,27 @@ return function(X)
             end
             print("WTPICKER " .. label .. ": no picker value found on the tab shown")
         end
-        local function tabWith(wantBox)
+        -- the screen's own preset picker (MultipleSelectBox_11, always shown above the tabs; the one CWAUDIT faulted): the same reads
+        local function presetValue(label)
+            local look = mod("common").lookOf(HOST)
+            local pk = look and look.picker or {}
+            local s = H.screen()
+            local root = s and rootOf(s)
+            local ctl = root and findIn(root, "MultipleSelectBox_11")
+            local tree = ctl and try(function() return ctl.WidgetTree end)
+            local proot = tree and prop(tree, "RootWidget")
+            local tb = proot and findIn(proot, pk.value or "TextBlock_55")
+            local sb = proot and findIn(proot, pk.scale or "ScaleBox_0")
+            if not tb then print("WTPRESET " .. label .. ": no preset picker value found") return end
+            local box = absRect(tb)
+            local ds = try(function() return tb:GetDesiredSize() end)
+            local dy = ds and tonumber(ds.Y)
+            local hgt = box and (box.b - box.t) / vscale()
+            local c = try(function() local q = tb.ColorAndOpacity.SpecifiedColor return string.format("%.3f,%.3f,%.3f,%.3f", q.R, q.G, q.B, q.A) end)
+            print(string.format("WTPRESET %s: font %s color %s stretch %s laid-out height %s desired height %s", label,
+                tostring(try(function() return tb.Font.Size end)), tostring(c), tostring(sb and try(function() return sb.StretchDirection end)),
+                hgt and string.format("%.1f", hgt) or "?", dy and string.format("%.1f", dy) or "?"))
+        end        local function tabWith(wantBox)
             for i = 1, 4 do if rowKind(i, wantBox) then return i end end
             return nil
         end
@@ -467,6 +487,7 @@ return function(X)
             W.look = { nucleus = {} }
             for i = 2, 4 do W.look.nucleus[i] = tabLook(i) print(string.format("WTLOOK nucleus tab %d: %s", i, W.look.nucleus[i])) end
             pickerValue("nucleus")
+            presetValue("nucleus")
             local bad = {}
             if not bar() then bad[#bad + 1] = "no bar" end
             for i, id in ipairs(W.tabs) do
@@ -735,7 +756,7 @@ return function(X)
             end
             check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
-        step("wt: stock picker", function() pickerValue("stock") end)
+        step("wt: stock picker", function() pickerValue("stock") presetValue("stock") end)
         H.shot("wt-stock")
         -- story 53: a check box row focused in the game's own look (no frame record, so no Nucleus band): the reference for the
         -- nucleus shot wt-rowfocus-nucleus
