@@ -328,6 +328,33 @@ return function(X)
             end
             return nil
         end
+        -- game update V8.3.3 story 68 (CWAUDIT): how the preset picker's value is drawn on the tab shown: its font size, its
+        -- ScaleBox's StretchDirection, and the value's laid-out and desired height (the audit's scale factor is their ratio)
+        local function pickerValue(label)
+            local look = mod("common").lookOf(HOST)
+            local pk = look and look.picker or {}
+            for i = 1, 4 do
+                if drawn(grp(i)) then
+                    local row, r = rowKind(i, false)
+                    local ctl = row and findIn(row, r.control)
+                    local tree = ctl and try(function() return ctl.WidgetTree end)
+                    local root = tree and prop(tree, "RootWidget")
+                    local tb = root and pk.value and findIn(root, pk.value)
+                    local sb = root and pk.scale and findIn(root, pk.scale)
+                    if tb then
+                        local box = absRect(tb)
+                        local ds = try(function() return tb:GetDesiredSize() end)
+                        local dy = ds and tonumber(ds.Y)
+                        local hgt = box and (box.b - box.t) / vscale()
+                        print(string.format("WTPICKER %s tab %s %s: font %s stretch %s laid-out height %s desired height %s factor %s", label, W.tabs[i], tostring(r.control),
+                            tostring(try(function() return tb.Font.Size end)), tostring(sb and try(function() return sb.StretchDirection end)),
+                            hgt and string.format("%.1f", hgt) or "?", dy and string.format("%.1f", dy) or "?", (hgt and dy and dy > 0) and string.format("%.2f", hgt / dy) or "?"))
+                        return
+                    end
+                end
+            end
+            print("WTPICKER " .. label .. ": no picker value found on the tab shown")
+        end
         local function tabWith(wantBox)
             for i = 1, 4 do if rowKind(i, wantBox) then return i end end
             return nil
@@ -439,6 +466,7 @@ return function(X)
         step("wt: placed", function()
             W.look = { nucleus = {} }
             for i = 2, 4 do W.look.nucleus[i] = tabLook(i) print(string.format("WTLOOK nucleus tab %d: %s", i, W.look.nucleus[i])) end
+            pickerValue("nucleus")
             local bad = {}
             if not bar() then bad[#bad + 1] = "no bar" end
             for i, id in ipairs(W.tabs) do
@@ -707,6 +735,7 @@ return function(X)
             end
             check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
+        step("wt: stock picker", function() pickerValue("stock") end)
         H.shot("wt-stock")
         -- story 53: a check box row focused in the game's own look (no frame record, so no Nucleus band): the reference for the
         -- nucleus shot wt-rowfocus-nucleus
