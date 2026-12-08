@@ -45,7 +45,8 @@ param(
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
-    [switch] $Staged
+    [switch] $Staged,
+    [switch] $NoRegion # mapmod: stage the fixture map mod without its map.region (the no-region touchdown line)
 )
 $ErrorActionPreference = 'Stop'
 $here      = $PSScriptRoot
@@ -161,6 +162,7 @@ if ($Test) {
         if (-not $srcPak) { throw 'mapmod needs the map kit''s build\paks\DemoMap_P.pak (set NN_MAP_KIT, or map-kit.json, or C:\nn-maps\kit)' }
         New-Item -ItemType Directory -Force $fixtureDir | Out-Null
         Copy-Item (Join-Path $here 'test\SkelTest\fixture\DemoMap.mod.json') $fixtureJson -Force
+        if ($NoRegion) { Set-Content -LiteralPath $fixtureJson ((Get-Content -LiteralPath $fixtureJson -Raw) -replace '(?m)^\s*"region"\s*:[^\r\n]*\r?\n', '') -NoNewline }
         New-Item -ItemType Directory -Force (Split-Path $fixturePak) | Out-Null
         Copy-Item -LiteralPath $srcPak $fixturePak -Force
     }

@@ -51,6 +51,7 @@ param(
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
+    [switch] $NoRegion, # mapmod: the fixture map mod without map.region (judged for the no-region touchdown line)
     [switch] $AllowOtherDrivers, # run even when another runner's test mod is enabled in the copy (tools/run-guard)
     [string] $ModManager = '' # UI design system story 30: the Mod Manager checkout the VM themes run stages (default <workspace>\mods\mod-manager)
 )
@@ -125,7 +126,7 @@ if ($Target -eq 'vm') {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm
                 if ($refusal) { throw $refusal }
-                & (Join-Path $here 'deploy.ps1') -Instance $stage -Test -Scenario $Scenario -Staged
+                & (Join-Path $here 'deploy.ps1') -Instance $stage -Test -Scenario $Scenario -Staged -NoRegion:$NoRegion
                 if ($mmDir) { & (Join-Path $mmDir 'deploy.ps1') -Instance $stage -Staged }
                 # core story 44: the VM is up and its game closed here; the copy's .sav goes aside before controls
                 if ($Scenario -eq 'controls') { Invoke-NNB -ScriptBlock $controlsSav -ArgumentList $vmUserDir, 'before', $stamp | Write-Host }
@@ -133,7 +134,7 @@ if ($Target -eq 'vm') {
     } catch { if ("$($_.Exception.Message)".StartsWith('refused: ')) { Write-Host $_.Exception.Message; exit 1 }; throw }
     if ($Scenario -eq 'controls-restart') { Invoke-NNB -ScriptBlock $controlsSav -ArgumentList $vmUserDir, 'after', $stamp | Write-Host }
     if (-not $run.Log) { Write-Host 'No UE4SS.log from the VM.'; exit 1 }
-    & (Join-Path $here 'check.ps1') -Log $kept -Scenario $Scenario -Target vm
+    & (Join-Path $here 'check.ps1') -Log $kept -Scenario $Scenario -NoRegion:$NoRegion -Target vm
     exit $LASTEXITCODE
 }
 
