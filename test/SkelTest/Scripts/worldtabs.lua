@@ -375,7 +375,8 @@ return function(X)
             print(string.format("WTPRESET %s: font %s color %s stretch %s laid-out height %s desired height %s", label,
                 tostring(try(function() return tb.Font.Size end)), tostring(c), tostring(sb and try(function() return sb.StretchDirection end)),
                 hgt and string.format("%.1f", hgt) or "?", dy and string.format("%.1f", dy) or "?"))
-        end        local function tabWith(wantBox)
+        end
+        local function tabWith(wantBox)
             for i = 1, 4 do if rowKind(i, wantBox) then return i end end
             return nil
         end

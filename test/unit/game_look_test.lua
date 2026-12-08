@@ -395,6 +395,21 @@ ok(w1.Button.BackgroundColor.R == 1 and w1.ScrollBox_54.Slot.Padding.Bottom == 1
 ok(w1.NN_ScreenEyebrow.Slot.Position.Y == 42 and w1.TextBlock_74.Slot.Position.Y == 74, "restore: the title block back where the game put it")
 ok(w1.Image_264.res == nil, "restore: a widget already gone is skipped (no call on it)")
 ok(GL._R[HOST] == nil and GL.styled(HOST, s1) == nil, "restore: the record goes")
+-- story 68: a picker value never styled (its font unreadable at the apply, so no record) that reads font 28 and the game's colour
+-- later is styled within the sync cadence, and a restore puts the game's values back
+local s12, w12 = screen("/Engine/Transient.CreateServer_C_68")
+local v12 = w12.TextBlock_55
+local font12, col12 = v12.Font, v12.ColorAndOpacity
+v12.Font = nil
+GL.sync(HOST, s12, "nucleus")
+ok(v12.Font == nil, "story 68: a value whose font can't be read is left alone at the apply")
+v12.Font = { Size = 28, LetterSpacing = 0, FontObject = font12.FontObject }
+v12.ColorAndOpacity = { SpecifiedColor = { R = 0.863, G = 0.863, B = 0.831, A = 1 } }
+for _ = 1, 5 do GL.sync(HOST, s12, "nucleus") end
+ok(v12.Font.Size == NT.type.value.size and math.abs(v12.ColorAndOpacity.SpecifiedColor.R - NT.type.value.color.r) < 1e-6,
+    "story 68: a never-styled picker value at font 28 is styled within the sync cadence", v12.Font.Size)
+GL.restore(HOST, s12)
+ok(v12.Font.Size == 28 and v12.ColorAndOpacity.SpecifiedColor.R == 0.863, "story 68: restore puts the game's font 28 and colour back on it", v12.Font.Size)
 
 -- nightmare: no look changes, the fit only
 local s2, w2 = screen("/Engine/Transient.CreateServer_C_2")

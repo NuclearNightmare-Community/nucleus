@@ -1277,7 +1277,7 @@ function GL.sync(host, s, name, noFit)
     r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1
-        if (r.valueN - 1) % FIT_EVERY == 0 then pcall(GL._fixValues, r, host, th, look) end
+        if (r.valueN - 1) % FIT_EVERY == 0 then try(host, "restyling the picker values", GL._fixValues, r, host, th, look) end
     end
     -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs,
     -- and only on a screen with a scrolling body and a footer (story 7)
