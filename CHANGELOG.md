@@ -6,6 +6,10 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 Game: Nuclear Nightmare V8.3.3 (build 27145386). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
 
+### Changed
+
+- EnemyWaypoint markers have their own cap of 8192 per level (was the generic 256, which failed Bunker's 520 with `FAIL WIRE 520 EnemyWaypoint markers in the level, cap 256` and the setup signal `failed 1`); every other marker kind keeps 256. Still a hard cap with one FAIL line (game update V8.3.3 story 69). Wiring time: see the story record. For players: none (map makers: a level may hold up to 8192 EnemyWaypoint markers).
+
 ### Verified
 
 - Re-verified on V8.3.3 (build 27145386, 2026-12-05; game-update spec story 2): skeleton, no-native, no-pak, bad-input, ui and journal pass on the host (journal failed three timing checks once under load, then passed on the rerun). `mod.json` `game` names V8.3.3 and 27145386. For players: none.
