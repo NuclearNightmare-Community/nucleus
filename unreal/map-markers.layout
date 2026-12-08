@@ -63,6 +63,7 @@ BP_Marker_Item member 9 Preview_S1 ObjectProperty</Script/Engine.StaticMeshCompo
 BP_Marker_Item member 10 Preview_S0 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Item member 11 DefaultSceneRoot ObjectProperty</Script/Engine.SceneComponent> edit=0 transient=0 default="None"
 BP_Marker_Item member 12 Item ByteProperty</Game/Mods/<Core>/Map/E_MarkerItem.E_MarkerItem> edit=1 transient=0 default="NewEnumerator0"
+BP_Marker_Item member 13 ItemName StrProperty edit=1 transient=0 default=""
 BP_Marker_Intel parent /Script/Engine.Actor
 BP_Marker_Intel component 0 DefaultSceneRoot SceneComponent parent=None editoronly=0
 BP_Marker_Intel component 1 Preview_S0 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=/Engine/BasicShapes/Cube.Cube
