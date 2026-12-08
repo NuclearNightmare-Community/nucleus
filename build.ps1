@@ -467,7 +467,7 @@ Step 'blueprint' {
 
 Step 'lua' {
     # Story 75: lua/pkg/map/items.lua (the Item marker's names) is generated from the workspace's item catalogue; CI and a
-    # release clone have no workspace and use the committed copy (ci check: tools/items/sync-nucleus.ps1 -Check).
+    # release clone have no workspace and use the committed copy (the workspace's tools/tests/run-items-tests.ps1 runs tools/items/sync-nucleus.ps1 -Check on the committed copy).
     $itemsTool = Find-WorkspaceTool $here 'sync-nucleus.ps1' 'items'
     if ($itemsTool) {
         $io = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -File $itemsTool -Repo $here 2>&1 | ForEach-Object { "$_" })

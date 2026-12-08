@@ -1031,10 +1031,10 @@ SECTIONS[#SECTIONS + 1] = { "items", {}, function(world, _, phase)
                                 local got = try(function() return it[prop] end)
                                 if not okS then
                                     fail("WIRE item marker=%s %s: %s: %s; it keeps its class default %s", fname(m), cn, fn, firstLine(errS), numText(got))
-                                elseif type(got) == "number" and math.abs(got - want) > M.EPS then
+                                elseif type(got) ~= "number" or math.abs(got - want) > M.EPS then
                                     fail("WIRE item marker=%s %s: %s(%s) read back %s", fname(m), cn, fn, numText(want), numText(got))
                                 else
-                                    notes[#notes + 1] = prop .. "=" .. numText(got or want)
+                                    notes[#notes + 1] = prop .. "=" .. numText(got)
                                 end
                             end
                         end

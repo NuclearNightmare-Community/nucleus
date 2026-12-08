@@ -168,7 +168,7 @@ local VEH = { roll = { BP_Snowmobile_C = 37.5, BP_Snowcat_C = 63.25 }, noSetter 
 -- Shotgun starts at Ammo 2 and a gas can at Fuel 62.5 (not the catalogue's 6 and 100), so a missing call shows. noSetter
 -- leaves the interface function off the class, throwSetter makes it throw, readOffset leaves the value off, calls lists
 -- every call.
-local ITM = { noSetter = false, throwSetter = false, readOffset = 0, calls = {} }
+local ITM = { nilRead = false, noSetter = false, throwSetter = false, readOffset = 0, calls = {} }
 local ITEM_FAKE = { Item_Shotgun_C = { "Ammo", "UpdateAmmoAmount", 2 }, Item_GasCanster_C = { "Fuel", "UpdateItemFuel", 62.5 },
     Item_Revolver_C = { "Ammo", "UpdateAmmoAmount", 1 } }
 local SCN = { noLock = false, throwToggle = false, noReplicate = false, calls = {}, setReplicates = 0 }
@@ -269,7 +269,7 @@ local function newWorld(path)
                 a[fn] = function(self, v)
                     ITM.calls[#ITM.calls + 1] = an .. " " .. fn .. " " .. tostring(v)
                     if ITM.throwSetter then error(fn .. " refused (test)", 0) end
-                    self[prop] = v + ITM.readOffset
+                    if ITM.nilRead then self[prop] = nil else self[prop] = v + ITM.readOffset end
                 end
             end
         end
@@ -812,6 +812,25 @@ do
         okL = pcall(load, w, s)
         ITM.readOffset = 0
         ok(okL and count("^FAIL WIRE item marker=DM_Item_Shotgun Item_Shotgun_C: UpdateAmmoAmount%(6%) read back 9$") == 1 and count("^FAIL") == 1, "items: a wrong readback is one FAIL line", table.concat(lines("^FAIL"), " | "))
+    end
+    -- a readback that is not a number is a FAIL naming the marker and the property too
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsNil.L_ItemsNil")
+        ITM.nilRead = true
+        local okL = pcall(load, w, s)
+        ITM.nilRead = false
+        ok(okL and count("^FAIL WIRE item marker=DM_Item_Shotgun Item_Shotgun_C: UpdateAmmoAmount%(6%) read back nil$") == 1 and count("^FAIL") == 1
+            and count("^OK WIRE item marker=DM_Item_Shotgun .*Ammo=") == 0, "items: a nil readback is one FAIL line, never printed as the wanted value", table.concat(lines("DM_Item_Shotgun"), " | "))
+    end
+    -- an item class not in memory at BeginPlay: the section defers (nothing logged or spawned), then wires after the map load
+    do
+        local w, s = itemLevel("/Game/Mods/DemoMap/Maps/L_ItemsDefer.L_ItemsDefer")
+        dropClass("item_buckshot_C")
+        local before, failsBefore
+        load(w, s, { beforeLoadMap = function() before = count("^OK WIRE item"); failsBefore = count("^FAIL") end })
+        ok(before == 0 and failsBefore == 0 and count("deferred until the map has loaded %(classes not in memory%): items") == 1, "items deferred: waits at BeginPlay, once", table.concat(lines("MAPSETUP"), " | "))
+        ok(count("^FAIL") == 0 and count("^OK WIRE item marker=DM_Item_Buckshot ") == 1 and count("^OK WIRE item marker=DM_Item_Shotgun ") == 1, "items deferred: wired after the map load", table.concat(lines("^FAIL"), " | "))
+        MS.preload()
     end
     -- the gas can's Fuel (full) and a class that doesn't load
     do

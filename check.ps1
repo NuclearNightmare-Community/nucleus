@@ -2234,12 +2234,14 @@ $mapMod = $started + @(
 # Buckshot spawned from BP_Marker_Item actors by core's items section, picked up, the shotgun fired and reloaded; then every
 # catalogued item from a grid of markers beside a direct-spawn grid, shots of both, each picked up. END result=PASS already means
 # every check the test made passed; the lines below also fail the run when a check never ran.
+$itemCount = ([regex]::Matches([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'lua/pkg/map/items.lua')), '(?m)^      class = ')).Count
 $items = $started + @(
     "\[$T\] SCENARIO items "
     "\[$T\] OK ITA-MARKERS "
     "\[$T\] OK ITA-RUN "
     "\[$T\] OK ITA-SPAWN Shotgun spawned"
     "\[$T\] OK ITA-SPAWN Buckshot spawned"
+    "\[$T\] OK ITA-CLASS "
     "\[$T\] OK ITA-AMMO "
     "\[$T\] OK ITA-PICK the shotgun was picked up"
     "\[$T\] OK ITA-PICKB "
@@ -2249,7 +2251,9 @@ $items = $started + @(
     "\[$T\] OK ITB-MARKERS "
     "\[$T\] OK ITB-RUN "
     "\[$T\] OK ITB-SPAWN "
-    "\[$T\] OK ITB-PICK "
+    "\[$T\] OK ITB-DIRECT "
+    "\[$T\] OK ITB-REST "
+    "#$itemCount|\[$T\] OK ITB-PICK "
     "\[$T\] OK ITEMSDONE "
     "!\[$T\] FAIL "
     "!\[$N\] (WARN|ERROR) MAPSETUP"
