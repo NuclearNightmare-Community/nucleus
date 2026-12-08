@@ -376,6 +376,13 @@ ok(w1.NN_ScreenEyebrow.Slot.Position.Y == PN.titleTop and w1.TextBlock_74.Slot.P
 local n1 = #r1.saved
 GL.sync(HOST, s1, "nucleus")
 ok(#GL._R[HOST].saved == n1, "sync again: nothing recorded twice")
+-- story 68 (CWAUDIT): a picker value the game drew back in its own font (28, its colour) is styled again within FIT_EVERY syncs
+w1.TextBlock_55.Font.Size = 28
+w1.TextBlock_55.ColorAndOpacity.SpecifiedColor = { R = 0.863, G = 0.863, B = 0.831, A = 1 }
+for _ = 1, 5 do GL.sync(HOST, s1, "nucleus") end
+ok(w1.TextBlock_55.Font.Size == NT.type.value.size and math.abs(w1.TextBlock_55.ColorAndOpacity.SpecifiedColor.R - NT.type.value.color.r) < 1e-6,
+    "story 68: a picker value back at the game's font 28 is styled again (size and colour)", w1.TextBlock_55.Font.Size)
+ok(#GL._R[HOST].saved == n1, "story 68: the second styling records nothing again")
 
 -- restore: every value back, a gone widget skipped
 w1.Image_264.ok = false -- gone (a GC)

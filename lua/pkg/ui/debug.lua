@@ -392,12 +392,7 @@ function D._auditRules(items, ctx)
     for _, it in ipairs(items) do
         if it.kind == "text" and it.role == "value" and it.row and rowTitle[it.row] then
             local t = rowTitle[it.row]
-            -- game update V8.3.3 story 68: a game picker's value the game's own ScaleBox enlarged (it.scaled, set by textItem
-            -- with the factor and the font size before it) is judged at its unscaled size: the scale is the game's choice,
-            -- not the mod's. A mod's value, and a game value large with no scale, are judged at their size as before.
-            local sz = it.size or 0
-            if it.game and it.scaled and tonumber(it.unscaled) and (tonumber(it.factor) or 1) > 1.01 then sz = it.unscaled end
-            if sz > (t.size or 0) then fault("R1", it.id, "value %g > rowTitle %g", sz, t.size) end
+            if (it.size or 0) > (t.size or 0) then fault("R1", it.id, "value %g > rowTitle %g", it.size, t.size) end
         end
     end
     -- R2
@@ -554,17 +549,12 @@ local function textItem(cdo, fr, tb, id, roleName, r, extra)
     if dy and dy > 0 then drawn.b = math.min(box.t + dy, box.b) end
     -- UI design system story 5: a game text inside a ScaleBox (a picker's value) is drawn at its font size times the
     -- box's scale: its laid-out height over its desired height (only a scale up counts)
-    local unscaled, factor
     if extra and extra.scaled and dy and dy > 0 then
         local k = (box.b - box.t) / dy
-        factor = k
-        if k > 1.01 then unscaled = size size = math.floor(size * k * 10 + 0.5) / 10 end
+        if k > 1.01 then size = math.floor(size * k * 10 + 0.5) / 10 end
     end
     local it = { id = id, kind = "text", role = roleName, size = size, color = col, box = box, drawn = drawn }
     for k, v in pairs(extra or {}) do if k ~= "scaled" then it[k] = v end end
-    -- story 68: the font size before the game's ScaleBox factor, only when one enlarged the text (R1 judges it at that size)
-    it.factor = factor
-    if unscaled then it.scaled, it.unscaled = true, unscaled end
     return it
 end
 
@@ -656,10 +646,8 @@ end
 local function logItems(label, items, faults)
     for _, it in ipairs(items) do
         local b = it.box
-        -- story 68: a game picker value also logs the ScaleBox factor read (laid-out over desired height) and its unscaled size
-        C.log.info("AUDIT %s el=%s kind=%s role=%s size=%s color=%s box=%.0f,%.0f,%.0f,%.0f%s", label, tostring(it.id), it.kind,
-            it.role or "-", it.size and string.format("%g", it.size) or "-", it.color and srgbHex(it.color) or "-", b.l, b.t, b.r, b.b,
-            tonumber(it.factor) and string.format(" factor=%.2f unscaled=%s", it.factor, tostring(it.unscaled)) or "")
+        C.log.info("AUDIT %s el=%s kind=%s role=%s size=%s color=%s box=%.0f,%.0f,%.0f,%.0f", label, tostring(it.id), it.kind,
+            it.role or "-", it.size and string.format("%g", it.size) or "-", it.color and srgbHex(it.color) or "-", b.l, b.t, b.r, b.b)
     end
     for _, f in ipairs(faults) do C.log.info("AUDIT %s FAULT %s el=%s detail=%s", label, f.rule, tostring(f.id), f.detail) end
     C.log.info("AUDIT %s done elements=%d faults=%d", label, #items, #faults)

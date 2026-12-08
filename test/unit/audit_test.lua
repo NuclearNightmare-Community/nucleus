@@ -55,23 +55,6 @@ ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r2", 3
 local f1 = D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r1", 24) })[1]
 ok(f1 and f1.id == "v" and f1.detail == "value 24 > rowTitle 22", "R1: the fault names the value and both sizes", f1 and f1.detail)
 
--- R1 (game update V8.3.3 story 68, CWAUDIT): a game picker's value the game's own ScaleBox enlarged is judged at its unscaled size
-local function pv(size, extra)
-    local v = text("v", "value", "r1", size)
-    v.game = true
-    for k, x in pairs(extra or {}) do v[k] = x end
-    return v
-end
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), pv(28, { scaled = true, unscaled = 22, factor = 28 / 22 }) })) == "",
-    "R1 passes: a game value 28 that the game's ScaleBox scaled up from 22 (factor 1.27)")
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r1", 28) })) == "R1", "R1 fails: a mod's value 28 against rowTitle 22, not game-scaled")
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), pv(28) })) == "R1", "R1 fails: a game value 28 with no ScaleBox scale (factor 1)")
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), pv(28, { scaled = true, unscaled = 28, factor = 1 }) })) == "R1", "R1 fails: a game value whose recorded factor is 1")
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), pv(33.6, { scaled = true, unscaled = 28, factor = 1.2 }) })) == "R1", "R1 fails: a scaled game value whose unscaled size 28 is already above rowTitle 22")
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r1", 28, nil, nil, nil, nil) })) == "R1" and
-    rules(D._auditRules({ text("t", "rowTitle", "r1"), (function() local v = text("v", "value", "r1", 28) v.scaled, v.unscaled, v.factor = true, 22, 1.3 return v end)() })) == "R1",
-    "R1 fails: a mod's value (not a game text) is never excused by a scale field")
-
 -- R2: meta both smaller and dimmer than its row's (or panel's, or the window's) title
 ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1") })) == "", "R2 passes: nucleus meta 16 #9aa3ab under rowTitle 22 #eaeeed")
 ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1", 22) })) == "R2", "R2 fails: meta not smaller")

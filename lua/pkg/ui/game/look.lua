@@ -1217,6 +1217,35 @@ end
 
 local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
 
+-- Game update V8.3.3 story 68 (CWAUDIT): a picker's value text the game drew back in its own font after the styling (the
+-- Start Game page's preset picker on Create World's first tab read font 28 and the game's colour at the open while the other
+-- pickers read the theme's 22) is styled again: every FIT_EVERY syncs, each row's picker value whose font size is not the
+-- role's by more than 0.5 gets the role's font and colour (styleText records it first when no record holds it yet).
+-- Returns how many it set (the unit test drives it with fakes through GL._fixValues).
+function GL._fixValues(r, host, th, look)
+    local pk, ty, n = look.picker or {}, th.type, 0
+    if not (pk.value and pk.class and ty.value) then return 0 end
+    for _, row in ipairs(C.lookRows(look)) do
+        local ctl = row.control and widget(r, row.control)
+        if ctl and classNameOf(ctl) == pk.class then
+            local v = part(r, host, row.control, pk.value)
+            local f = v and readFont(v)
+            if f and f.size and math.abs(f.size - ty.value.size) > 0.5 then
+                local key = row.control .. "/" .. pk.value
+                if r.savedKey[key] then
+                    try(host, "restyling " .. key, function()
+                        setFont(v, ty.value.font, ty.value.size, ty.value.tracking)
+                        C.count(); v:SetColorAndOpacity(slate(ty.value.color))
+                    end)
+                else
+                    styleText(r, host, key, v, ty.value)
+                end
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
 -- The screen s of host in theme name, with the footer fit unless noFit (core's tick, GL._coreTick, is the only caller in
 -- game: no other state records or sets a game widget). A new open starts a new record; a change of the theme or of the
 -- fit on the same open restores the old look first, then applies the new one. Returns the record.
@@ -1246,6 +1275,10 @@ function GL.sync(host, s, name, noFit)
         S.applies = S.applies + 1
     end
     r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
+    if th.gameScreen.frame and not r.partial and look.picker then -- story 68
+        r.valueN = (r.valueN or 0) + 1
+        if (r.valueN - 1) % FIT_EVERY == 0 then pcall(GL._fixValues, r, host, th, look) end
+    end
     -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs,
     -- and only on a screen with a scrolling body and a footer (story 7)
     if withFit and look.scroll and look.footer then
