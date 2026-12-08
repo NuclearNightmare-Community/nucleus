@@ -9,6 +9,8 @@ param(
     [Parameter(Mandatory)] [string] $Out,
     [string[]] $Labels = @('items-a-spawned', 'items-a-after', 'items-b-markers-1', 'items-b-direct-1', 'items-b-markers-2', 'items-b-direct-2', 'items-b-markers-3', 'items-b-direct-3', 'items-b-after'),
     [string] $Prefix = 'sp-',
+    # Appended to each caption (the items photos: 'left: marker, right: direct').
+    [string] $Suffix = '',
     [int] $Columns = 2,
     [int] $Width = 960,
     # The game's window inside the VM desktop screenshot (x, y, width, height in source pixels); 0 0 0 0 keeps the whole screen.
@@ -42,7 +44,7 @@ foreach ($e in $imgs) {
     $src = if ($Crop[2] -gt 0) { New-Object System.Drawing.Rectangle $Crop[0], $Crop[1], $Crop[2], $Crop[3] } else { New-Object System.Drawing.Rectangle 0, 0, $im.Width, $im.Height }
     $g.DrawImage($im, $dst, $src, [System.Drawing.GraphicsUnit]::Pixel)
     $im.Dispose()
-    $g.DrawString($e.Label, $font, [System.Drawing.Brushes]::White, $x + 6, $y + 3)
+    $g.DrawString(($e.Label + $Suffix), $font, [System.Drawing.Brushes]::White, $x + 6, $y + 3)
     $i++
 }
 $g.Dispose()

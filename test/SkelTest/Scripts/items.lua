@@ -321,34 +321,11 @@ return function(X)
             local pts, list = {}, {}
             for i, n in ipairs(S.names) do
                 local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
-                local pt = { X = S.home.X + 450 + row * 200, Y = S.home.Y - 450 + col * 300, Z = S.home.Z - 70 }
+                local pt = { X = S.home.X + 450 + row * 200, Y = S.home.Y - 450 + col * 300, Z = S.home.Z - 26 }
                 pts[n] = pt
                 list[#list + 1] = { name = n, X = pt.X, Y = pt.Y, Z = pt.Z }
             end
             return pts, list
-        end
-        -- A flying camera 520 uu above two rows of the grid (rows r0..r1), looking down at 75 degrees: the character is put in
-        -- flying movement for the shot and back to walking afterwards.
-        local function lookAtGrid(label, r0, r1)
-            step("itemsB: look " .. label, function()
-                local w = pawn()
-                if not w then return end
-                local cx = S.home.X + 450 + ((r0 + r1) / 2) * 200 - 120
-                pcall(function() w.CharacterMovement:SetMovementMode(5, 0) end)
-                pcall(function() w:K2_TeleportTo({ X = cx, Y = S.home.Y, Z = S.home.Z + 330 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
-                pcall(function() FindFirstOf("PlayerController"):SetControlRotation({ Pitch = -75, Yaw = 0, Roll = 0 }) end)
-                say("ITB-STATE camera %s: movement mode %s at %s", label, tostring(try(function() return w.CharacterMovement.MovementMode end)), (function() local l = loc(w) return l and string.format("(%.0f,%.0f,%.0f)", l.X, l.Y, l.Z) or "?" end)())
-                return pause(3), 6, "look"
-            end)
-        end
-        local function walkAgain()
-            step("itemsB: walk again", function()
-                local w = pawn()
-                if not w then return end
-                pcall(function() w.CharacterMovement:SetMovementMode(1, 0) end)
-                pcall(function() w:K2_TeleportTo({ X = S.home.X, Y = S.home.Y, Z = S.home.Z + 5 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
-                return pause(2), 4, "walk"
-            end)
         end
         local function markerRound(label)
             step("itemsB: markers " .. label, function()
@@ -378,8 +355,30 @@ return function(X)
             S.names = names
             local gone = destroyMarkers()
             say("ITB-STATE round 0: %d round-A markers removed, %d names", gone, #names)
+            -- A plain flat platform 4000 uu above the character (the island's snow is uneven, and a grid on it pushed items
+            -- out of place): a 4000 x 4000 x 40 uu cube with collision, the character stands on it for all of B.
             local cl = loc(w)
-            S.home = { X = cl.X, Y = cl.Y, Z = cl.Z }
+            local world = w:GetWorld()
+            local smc = try(function() return StaticFindObject("/Script/Engine.StaticMeshActor") end)
+            local cube = try(function() return StaticFindObject("/Engine/BasicShapes/Cube.Cube") end)
+            local at = { X = cl.X, Y = cl.Y, Z = cl.Z + 4000 }
+            local ok, plat = pcall(function() return world:SpawnActor(smc, at, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+            if ok and alive(plat) and alive(cube) then
+                local comp = try(function() return plat.StaticMeshComponent end)
+                pcall(function() comp:SetMobility(2) end)
+                pcall(function() comp:SetStaticMesh(cube) end)
+                pcall(function() plat:SetActorScale3D({ X = 40, Y = 40, Z = 0.4 }) end)
+                pcall(function() comp:SetCollisionEnabled(3) end)
+                pcall(function() comp:SetCollisionProfileName(FName("BlockAll")) end)
+                S.platform = full(plat)
+                say("ITB-STATE platform %s at Z %.0f (mesh %s)", tostring(S.platform), at.Z, tostring(try(function() return comp.StaticMesh ~= nil end)))
+                pcall(function() w:K2_TeleportTo({ X = at.X, Y = at.Y, Z = at.Z + 20 + 100 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+                S.home = { X = at.X, Y = at.Y, Z = at.Z + 20 + 96 }
+            else
+                say("ITB-STATE platform not made (%s); the island's snow is used", tostring(plat):match("^[^\n]*"))
+                S.home = { X = cl.X, Y = cl.Y, Z = cl.Z }
+            end
+            return pause(3), 6, "platform settle"
         end)
         markerRound("round 1")
         step("itemsB: round 1 check", function()
@@ -392,13 +391,6 @@ return function(X)
             end
             check(#missing == 0, "ITB-SPAWN every catalogued item spawned from its marker (%d of %d; missing %s)", #S.names - #missing, #S.names, table.concat(missing, ","))
         end)
-        lookAtGrid("round 1 rows 1-2", 0, 1)
-        shot("items-b-markers-1")
-        lookAtGrid("round 1 rows 3-4", 2, 3)
-        shot("items-b-markers-2")
-        lookAtGrid("round 1 rows 5-6", 4, 5)
-        shot("items-b-markers-3")
-        walkAgain()
         step("itemsB: clear round 1", function()
             if S.abortB then return end
             say("ITB-STATE round 1 cleared: %d items, %d markers", destroyPaths(S.B), destroyMarkers())
@@ -437,13 +429,6 @@ return function(X)
             end
             check(#diffs == 0, "ITB-REST every marker-spawned item rests within 25 uu of its direct-spawn twin's height (differences: %s)", #diffs == 0 and "none" or table.concat(diffs, "; "))
         end)
-        lookAtGrid("round 2 rows 1-2", 0, 1)
-        shot("items-b-direct-1")
-        lookAtGrid("round 2 rows 3-4", 2, 3)
-        shot("items-b-direct-2")
-        lookAtGrid("round 2 rows 5-6", 4, 5)
-        shot("items-b-direct-3")
-        walkAgain()
         step("itemsB: clear round 2", function()
             if S.abortB then return end
             say("ITB-STATE round 2 cleared: %d items", destroyPaths(S.direct))
@@ -478,7 +463,83 @@ return function(X)
                 check(how ~= nil, "ITB-PICK %s picked up (%s)", pk.name, how or ("not picked: inventory " .. tostring(pk.inv) .. "->" .. tostring(inv)))
             end)
         end
-        shot("items-b-after")
+        -- Photos: one frame per item, the marker-spawned item on the left and the same class spawned directly with SpawnActor
+        -- (the stock reference) on the right, 140 uu in front of the character, close and looking down, lit by a point light
+        -- spawned above them (the match is at night). The shot labels are it-<Name>.
+        step("itemsP: stage", function()
+            local w = pawn()
+            if not w then check(false, "ITB-PHOTO the character is there") S.abortP = true return end
+            pcall(function() w.CharacterMovement:SetMovementMode(1, 0) end)
+            pcall(function() w:K2_TeleportTo({ X = S.home.X, Y = S.home.Y, Z = S.home.Z + 5 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+            destroyMarkers()
+            local world = w:GetWorld()
+            -- a fixed exposure: the eye adaptation washed the later frames out to white
+            for _, cmd in ipairs({ "r.EyeAdaptationQuality 0", "ShowFlag.EyeAdaptation 0" }) do
+                pcall(function() StaticFindObject("/Script/Engine.Default__KismetSystemLibrary"):ExecuteConsoleCommand(world, cmd, FindFirstOf("PlayerController")) end)
+            end
+            local cls = try(function() return StaticFindObject("/Script/Engine.PointLight") end)
+            local ok, l = pcall(function() return world:SpawnActor(cls, { X = S.home.X + 100, Y = S.home.Y, Z = S.home.Z + 120 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+            if ok and alive(l) then
+                local c = try(function() return l.PointLightComponent end)
+                pcall(function() c:SetMobility(2) end)
+                pcall(function() c:SetIntensity(20000) end)
+                pcall(function() c:SetAttenuationRadius(900) end)
+                S.light = full(l)
+                say("ITB-STATE photo light %s intensity=%s radius=%s", tostring(S.light), tostring(try(function() return c.Intensity end)), tostring(try(function() return c.AttenuationRadius end)))
+            else
+                say("ITB-STATE photo light not spawned: %s", tostring(l):match("^[^\n]*"))
+            end
+            return pause(2), 4, "stage"
+        end)
+        for i = 1, COUNT do
+            step("itemsP: " .. i .. " spawn", function()
+                local n = S.names[i]
+                if not n or S.abortP then return end
+                local w = pawn()
+                if not w then check(false, "ITB-PHOTO %s: the character is gone", n) S.abortP = true return end
+                pcall(function() FindFirstOf("PlayerController"):SetControlRotation({ Pitch = -50, Yaw = 0, Roll = 0 }) end)
+                local world = w:GetWorld()
+                local gz = S.home.Z - 26
+                local ms, why = spawnMarkers(world, { { name = n, X = S.home.X + 100, Y = S.home.Y - 110, Z = gz } })
+                if not ms then check(false, "ITB-PHOTO %s: %s", n, tostring(why)) return end
+                local okN, nOk, nFail = pcall(function() return setup().runItems(world) end)
+                local sp = setup().state().spawned or {}
+                S.pm = sp[ms[1].path]
+                local e = catalogue().items[n]
+                local pkg, cls = tostring(e.path):match("^(/Game/[%w_/]+)%.([%w_]+)$")
+                local okC, c = pcall(function() return StaticFindObject(HELPERS):GetAsset({ PackageName = FName(pkg), AssetName = FName(cls) }) end)
+                S.pd = nil
+                if okC and alive(c) then
+                    local okS, a = pcall(function() return world:SpawnActor(c, { X = S.home.X + 100, Y = S.home.Y - 20, Z = gz }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
+                    if okS and alive(a) then S.pd = full(a) end
+                end
+                S.pn = n
+                S.pok = okN and nFail == 0 and S.pm ~= nil and S.pd ~= nil
+                say("ITB-STATE photo %s: marker item %s, direct item %s (items section %s OK %s FAIL)", n, tostring(S.pm), tostring(S.pd), tostring(nOk), tostring(nFail))
+                return pause(2.5), 5, "settle " .. n
+            end)
+            step("itemsP: " .. i .. " shot", function()
+                if not S.pn or S.abortP then return end
+                return X.request("shot it-" .. S.pn), 40, "screenshot " .. S.pn
+            end)
+            step("itemsP: " .. i .. " check", function()
+                if not S.pn or S.abortP then return end
+                local a, d = find(S.pm), find(S.pd)
+                local la, ld = a and loc(a), d and loc(d)
+                check(S.pok and a ~= nil and d ~= nil and la.Z and ld.Z and math.abs(la.Z - ld.Z) < 25,
+                    "ITB-PHOTO %s framed: marker item left (Z %s) and direct item right (Z %s), shot it-%s", S.pn, la and f2(la.Z) or "?", ld and f2(ld.Z) or "?", S.pn)
+                destroyPaths({ S.pm or "", S.pd or "" })
+                destroyMarkers()
+            end)
+        end
+        step("itemsP: clear light", function()
+            if S.light then destroyPaths({ S.light }) end
+        end)
+        step("itemsP: clear platform", function()
+            local w = pawn()
+            if w and S.platform and S.home then pcall(function() w:K2_TeleportTo({ X = S.home.X, Y = S.home.Y, Z = S.home.Z - 4000 + 200 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end) end
+            if S.platform then destroyPaths({ S.platform }) end
+        end)
         step("itemsB: summary", function()
             check(S.abort ~= true, "ITEMSDONE the scenario ran to its end")
         end)

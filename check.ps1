@@ -2254,6 +2254,7 @@ $items = $started + @(
     "\[$T\] OK ITB-DIRECT "
     "\[$T\] OK ITB-REST "
     "#$itemCount|\[$T\] OK ITB-PICK "
+    "#$itemCount|\[$T\] OK ITB-PHOTO "
     "\[$T\] OK ITEMSDONE "
     "!\[$T\] FAIL "
     "!\[$N\] (WARN|ERROR) MAPSETUP"
