@@ -326,6 +326,87 @@ return function(X, GS)
             if S.abort then return end
             check(type(S.setup) == "string" and S.setup:find("^done ") ~= nil, "MMSETUP the map service's setup reached done (%s)", tostring(S.setup))
         end)
+        -- Game update V8.3.4 story 7: a generator outage on the fixture's level (V8.3.4 gives a generator two minutes of backup
+        -- heat and its rotating beacons). The fixture's Generator marker was wired by core (a light, a door); the host forces it
+        -- on, cuts the power through the game's own GeneratorPowerCut (what its timer calls) and reads PoweredOn?, the outage
+        -- window (generator.GeneratorOutage.EndServerSeconds, 120 s on from the cut: story 7's probe) and the wired light and
+        -- door; the window is over by the touchdown step below. Only game state is read; nothing is kept across steps.
+        local OUT = {}
+        local function outageGen()
+            for _, g in ipairs(FindAllOf("BP_GeneratorGameplayNew_C") or {}) do
+                if try(function() return g:GetFullName():find("L_DemoMap", 1, true) ~= nil end) then return g end
+            end
+            return nil
+        end
+        local function serverNow()
+            local g = FindFirstOf("BP_FirstPersonGameState_C")
+            return g and tonumber(try(function() return g:GetServerWorldTimeSeconds() end)) or nil
+        end
+        local function outageRead(g)
+            local lights, shown, doors, locked = 0, 0, 0, 0
+            for _, prop in ipairs({ "Spotlights", "Pointlights" }) do
+                local n = tonumber(try(function() return g[prop]:GetArrayNum() end)) or 0
+                for i = 1, n do
+                    local l = try(function() return g[prop][i] end)
+                    local c = l and try(function() return l.LightComponent end)
+                    if c then
+                        lights = lights + 1
+                        if try(function() return c:IsVisible() end) == true then shown = shown + 1 end
+                    end
+                end
+            end
+            local nd = tonumber(try(function() return g.Doors:GetArrayNum() end)) or 0
+            for i = 1, nd do
+                local d = try(function() return g.Doors[i] end)
+                if d then
+                    doors = doors + 1
+                    if try(function() return d["Locked?"] end) == true then locked = locked + 1 end
+                end
+            end
+            local oc = try(function() return g.GeneratorOutage end)
+            return { on = try(function() return g["PoweredOn?"] end), ends = oc and tonumber(try(function() return oc.EndServerSeconds end)) or nil,
+                lights = lights, shown = shown, doors = doors, locked = locked, now = serverNow() }
+        end
+        local function outageText(r)
+            return string.format("PoweredOn?=%s outage.EndServerSeconds=%s serverNow=%s lights shown %d/%d doors locked %d/%d", tostring(r.on), tostring(r.ends),
+                tostring(r.now), r.shown, r.lights, r.locked, r.doors)
+        end
+        step("mapmod: outage on", function()
+            if S.abort then return end
+            local g = outageGen()
+            if not check(g ~= nil, "MMOUTAGE-GEN the fixture's level has its generator") then S.abort = true return end
+            local okP = pcall(function() g["PoweredOn?"] = true end)
+            local okR = pcall(function() g["OnRep_PoweredOn?"](g) end)
+            say("MMOUTAGE forced power on: set=%s OnRep_PoweredOn?=%s", tostring(okP), tostring(okR))
+            return U.msAfter(2), 6
+        end)
+        step("mapmod: outage on check", function()
+            if S.abort then return end
+            local g = outageGen()
+            local r = g and outageRead(g)
+            if not r then check(false, "MMOUTAGE-ON the generator is gone") return end
+            say("MMOUTAGE powered: %s", outageText(r))
+            check(r.on == true and r.lights > 0 and r.shown == r.lights and r.doors > 0 and r.locked == 0,
+                "MMOUTAGE-ON powered: every wired light on and every wired door unlocked (%s)", outageText(r))
+        end)
+        step("mapmod: outage cut", function()
+            if S.abort then return end
+            local g = outageGen()
+            local okC = g and pcall(function() g:GeneratorPowerCut() end)
+            say("MMOUTAGE GeneratorPowerCut() = %s", tostring(okC))
+            return U.msAfter(3), 8
+        end)
+        step("mapmod: outage cut check", function()
+            if S.abort then return end
+            local g = outageGen()
+            local r = g and outageRead(g)
+            if not r then check(false, "MMOUTAGE-CUT the generator is gone") return end
+            OUT.cutEnds = r.ends
+            say("MMOUTAGE cut: %s", outageText(r))
+            local window = r.ends and r.now and (r.ends - r.now) or nil
+            check(r.on == false and window ~= nil and window > 100 and window <= 121 and r.lights > 0 and r.shown == 0 and r.doors > 0 and r.locked == r.doors,
+                "MMOUTAGE-CUT the cut turned the generator off, opened the two-minute backup window and put core's wired lights out and its door back on lock (%s; %s s left)", outageText(r), tostring(window))
+        end)
         -- The game used to undo a travel made on top of its own (back to the menu within a few seconds, then the stock
         -- map): the level must still be the world after 15 s.
         step("mapmod: stay", function()
@@ -347,6 +428,15 @@ return function(X, GS)
             if S.abort then return end
             local w = X.worldName()
             check(w:find("L_DemoMap", 1, true) ~= nil, "MMTOUCH the host is still in the fixture's level after the lobby (%s)", w:match("/Game/[^ ]+") or w)
+        end)
+        -- 3 + 15 + 170 s after the cut the backup window (120 s) is over: the outage end reads 0 again, the generator stays off.
+        step("mapmod: outage end check", function()
+            if S.abort then return end
+            local g = outageGen()
+            local r = g and outageRead(g)
+            if not r then check(false, "MMOUTAGE-END the generator is gone") return end
+            say("MMOUTAGE end: %s", outageText(r))
+            check(r.on == false and (r.ends == nil or r.ends == 0) and r.shown == 0 and r.locked == r.doors, "MMOUTAGE-END the backup window is over and the generator, its lights and its door are still off (%s)", outageText(r))
         end)
     end
 
