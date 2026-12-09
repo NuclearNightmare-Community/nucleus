@@ -1794,7 +1794,8 @@ local function aliveCases(phase)
     end
     local lf, df = SETUP.checkLights, SETUP.checkDoors
     local long, many = string.rep("x", 5000), {}
-    for i = 1, 70 do many[i] = { path = "/L:" .. i, world = true, kind = "Door" } end
+    local capL, capD = SETUP.LIMIT.lights, SETUP.LIMIT.doors -- the real caps (8192 since V8.3.4 story 10); one list over both
+    for i = 1, math.max(capL, capD) + 6 do many[i] = { path = "/L:" .. i, world = true, kind = "Door" } end
     case(P .. "gl-lights-nil", "checkLights(nil)", function() return lf(nil) end, refusedWith("Lights is not a list"))
     case(P .. "gl-lights-num", "checkLights(5)", function() return lf(5) end, refusedWith("Lights is not a list"))
     case(P .. "gl-lights-func", "checkLights(print)", function() return lf(print) end, refusedWith("Lights is not a list"))
@@ -1803,7 +1804,7 @@ local function aliveCases(phase)
     case(P .. "gl-lights-pathfn", "checkLights({ { path = print } })", function() return lf({ { path = print, world = true } }) end, refusedWith("Lights[1] is empty or not a live actor"))
     case(P .. "gl-lights-world", "checkLights({ { path = long, world = false } })", function() return lf({ { path = long, world = false } }) end, E.ret("a message under 200 bytes", function(r)
         return r[1] == nil and type(r[2]) == "string" and #r[2] < 200 and r[2]:find("is not in this level", 1, true) ~= nil end))
-    case(P .. "gl-lights-cap", "checkLights(70 entries)", function() return lf(many) end, refusedWith("Lights has 70 entries, cap 64"))
+    case(P .. "gl-lights-cap", "checkLights(cap + 6 entries)", function() return lf(many) end, refusedWith(string.format("Lights has %d entries, cap %d", #many, capL)))
     case(P .. "gl-lights-total", "checkLights({}, nil, 2^40)", function() return lf({}, nil, 2 ^ 40) end, refusedWith("Lights has "))
     case(P .. "gl-lights-twice", "checkLights({ a, a })", function() return lf({ { path = "/L:A", world = true }, { path = "/L:A", world = true } }) end, refusedWith("Lights[2] (A) is listed twice"))
     case(P .. "gl-lights-two-gens", "checkLights({ a }, { a = 2 })", function() return lf({ { path = "/L:A", world = true } }, { ["/L:A"] = 2 }) end, refusedWith("Lights[1] (A) is also listed by another"))
@@ -1814,7 +1815,7 @@ local function aliveCases(phase)
     case(P .. "gl-doors-kindnum", "checkDoors({ { kind = 5 } })", function() return df({ { path = "/L:D", kind = 5, world = true } }) end, refusedWith("Doors[1] (D) is not one of"))
     case(P .. "gl-doors-lever", "checkDoors({ Lever marker })", function() return df({ { path = "/L:D", kind = "Lever", world = true } }) end, refusedWith("Doors[1] (D) is a Lever marker, not a Door marker"))
     case(P .. "gl-doors-nospawn", "checkDoors({ Door marker }, {})", function() return df({ { path = "/L:D", kind = "Door", world = true } }, {}) end, refusedWith("Doors[1] (D) has no spawned door"))
-    case(P .. "gl-doors-cap", "checkDoors(70 entries)", function() return df(many) end, refusedWith("Doors has 70 entries, cap 64"))
+    case(P .. "gl-doors-cap", "checkDoors(cap + 6 entries)", function() return df(many) end, refusedWith(string.format("Doors has %d entries, cap %d", #many, capD)))
     case(P .. "gl-doors-ok", "checkDoors({ Door marker }, spawned)", function() return df({ { path = "/L:D", kind = "Door", world = true } }, { ["/L:D"] = "/L:Door_1" }) end,
         E.ret("{ '/L:Door_1' }", function(r) return type(r[1]) == "table" and #r[1] == 1 and r[1][1] == "/L:Door_1" end))
     case(P .. "gl-sort-nil", "sortLights(nil)", function() return SETUP.sortLights(nil) end, E.ret("four empty lists", function(r)

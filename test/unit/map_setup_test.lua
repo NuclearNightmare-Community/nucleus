@@ -650,9 +650,12 @@ do
     _, why = MS.checkEquipment({}, "/L.L:PersistentLevel.G", sp)
     ok(why and why:find("empty", 1, true), "equipment: no entries refused", why)
     local many = {}
+    local capEq = MS.LIMIT.equipment
+    MS.LIMIT.equipment = 64
     for i = 1, 65 do many[i] = good end
     _, why = MS.checkEquipment(many, "/L.L:PersistentLevel.G", sp)
-    ok(why and why:find("65 entries", 1, true), "equipment: 65 entries refused", why)
+    MS.LIMIT.equipment = capEq
+    ok(why and why:find("65 entries", 1, true), "equipment: one over the cap refused", why)
 end
 ok(MS.yawDiff(359.995, 0) < 0.01 and MS.yawDiff(359.995, 0) > -0.01 and MS.yawDiff(-180, 180) == 0 and MS.yawDiff(90, 0) == 90, "yaw: wraps")
 
@@ -1010,8 +1013,11 @@ do
     ok(MS.parseDescribe("nonsense") == nil and MS.parseDescribe(nil) == nil and MS.parseDescribe("manager\t1\t0\t1\ta\ntask\tx") == nil, "describe: malformed text refused")
     local many = { "manager\t1\t0\t1\tA" }
     for i = 1, 70 do many[#many + 1] = string.format("task\t0\t%d\t0\tid%d\tt\t0\tt", i - 1, i) end
+    local capT = MS.LIMIT.tasks
+    MS.LIMIT.tasks = 64
     local m = MS.parseDescribe(table.concat(many, "\n"))
-    ok(m and m.over == true and #m.tasks == 64, "describe: at most 64 tasks read", m and #m.tasks)
+    MS.LIMIT.tasks = capT
+    ok(m and m.over == true and #m.tasks == 64, "describe: at most the cap (64 here) tasks read", m and #m.tasks)
 end
 do
     local idArea = { DemoIntelNorth = "Demo North", DemoIntelSouth = "Demo South", N2 = "Demo North" }
@@ -1026,7 +1032,7 @@ do
     _, why = MS.areaFor(d({ "DemoIntelNorth", "DemoIntelSouth" }), idArea)
     ok(why and why:find("two areas", 1, true), "client area: ids of two areas refused", why)
     _, why = MS.areaFor(d({ "DemoIntelNorth" }, true), idArea)
-    ok(why and why:find("more than 64", 1, true), "client area: more than 64 tasks refused", why)
+    ok(why and why:find("more than " .. MS.LIMIT.tasks, 1, true), "client area: more than the cap of tasks refused", why)
     _, why = MS.areaFor(d({}), idArea)
     ok(why == "no tasks", "client area: no tasks")
     _, why = MS.areaFor(d({ "__index" }), idArea)
@@ -1240,7 +1246,10 @@ end
 local hm = {}
 logs = {}
 for _, h in ipairs(hostile) do hm[h[1]] = clientManager(h[1], h[2], h[3]) end
+local capTasks = MS.LIMIT.tasks
+MS.LIMIT.tasks = 64
 local okH2, errH2 = pcall(tick, 3)
+MS.LIMIT.tasks = capTasks
 ok(okH2, "hostile ids: no Lua error escapes", errH2)
 for _, h in ipairs(hostile) do
     ok(count("^FAIL AREANAME " .. h[1] .. ": .*" .. h[4]:gsub("%p", "%%%0") .. ".*; left alone") == 1 and hm[h[1]]["Area Name"]:ToString() == "", "hostile ids: " .. h[1] .. " left alone, one FAIL line", table.concat(lines(h[1]), " | "))
@@ -2942,12 +2951,15 @@ do
     a, why = MS.checkLights({ L("/L:A") }, { ["/L:A"] = 2 })
     ok(a == nil and why:find("is also listed by another Generator marker$"), "checkLights: listed by two generators", why)
     local many = {}
+    local capL = MS.LIMIT.lights
+    MS.LIMIT.lights = 64
     for i = 1, 64 do many[i] = L("/L:A" .. i) end
-    ok(MS.checkLights(many) ~= nil, "checkLights: 64 entries are fine")
+    ok(MS.checkLights(many) ~= nil, "checkLights: entries at the cap are fine")
     many[65] = L("/L:A65")
     a, why = MS.checkLights(many)
     ok(a == nil and why == "Lights has 65 entries, cap 64", "checkLights: over the cap", why)
     a, why = MS.checkLights({ L("/L:A") }, nil, 500)
+    MS.LIMIT.lights = capL
     ok(a == nil and why == "Lights has 500 entries, cap 64", "checkLights: the real length counts when only part was read", why)
     a, why = MS.checkLights({ L(string.rep("x", 300), false) })
     ok(a == nil and #why < 160, "checkLights: a long path is capped in the message", why and #why)
@@ -2975,8 +2987,11 @@ do
     a, why = MS.checkDoors({ D("/L:DoorZ") }, sp)
     ok(a == nil and why:find("has no spawned door$"), "checkDoors: no spawned door", why)
     many = {}
+    local capD = MS.LIMIT.doors
+    MS.LIMIT.doors = 64
     for i = 1, 65 do many[i] = D("/L:D" .. i) end
     a, why = MS.checkDoors(many, nil)
+    MS.LIMIT.doors = capD
     ok(a == nil and why == "Doors has 65 entries, cap 64", "checkDoors: over the cap", why)
 
     local by = MS.listedBy({ { L("/L:A"), L("/L:B"), L("/L:A") }, { L("/L:B"), {}, L("/L:C") } })
@@ -3118,7 +3133,10 @@ do
         local wp = "/Game/Mods/DemoMap/Maps/L_GenBad" .. c[1] .. ".L_GenBad" .. c[1]
         local w, s, P = glLevel(wp, { extra = c[2] })
         if c[1] == "NoDoor" then spawnRefuse = { class = "DoorOffice_C", nth = 2 } end
+        local capLights = MS.LIMIT.lights
+        if c[1] == "Cap" then MS.LIMIT.lights = 64 end
         local okL, errL = pcall(load, w, s)
+        MS.LIMIT.lights = capLights
         spawnRefuse = nil
         ok(okL, "generator bad " .. c[1] .. ": no Lua error escapes", errL)
         local nf = count("^FAIL")
@@ -3594,8 +3612,11 @@ end
 do
     local w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_Item257.L_Item257")
     for i = 1, 255 do marker(w, "Item", "DM_X_" .. i, { i, 900, 0 }, 0, { Item = 0, ItemName = str("Painkillers") }) end
+    local capM = MS.LIMIT.markers
+    MS.LIMIT.markers = 256
     load(w, s)
-    ok(count("^FAIL WIRE 257 Item markers in the level, cap 256; the rest are skipped$") == 1, "waypoint cap: another kind still caps at 256", table.concat(lines("^FAIL"), " | "))
+    MS.LIMIT.markers = capM
+    ok(count("^FAIL WIRE 257 Item markers in the level, cap 256; the rest are skipped$") == 1, "waypoint cap: another kind still caps at its own limit (256 here)",table.concat(lines("^FAIL"), " | "))
 end
 do
     local w = demoLevel("/Game/Mods/DemoMap/Maps/L_RunSection.L_RunSection")

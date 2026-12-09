@@ -144,7 +144,7 @@ M.STARTS = { "BaseCampStarts", "ResearchCenterStarts", "AirportStarts", "Slaught
 M.CORRECTIVE = "Corrective"
 M.MIN_STARTS = 20
 -- Caps on what a level may hold (every marker value is checked before use; map-setup.md "bad-input cases").
-M.LIMIT = { itemName = 64, markers = 256, waypoints = 8192, starts = 1024, equipment = 64, lights = 64, doors = 64, area = 128, id = 64, location = 128, text = 256, tasks = 64,
+M.LIMIT = { itemName = 64, markers = 8192, waypoints = 8192, starts = 8192, equipment = 8192, lights = 8192, doors = 8192, area = 128, id = 64, location = 128, text = 256, tasks = 8192,
     insideExtent = 25000, -- core story 52: an Inside box's half extent per axis, uu (the stock maximum is about 14,261)
     leverRule = 64, group = 128 } -- core story 56: the Start marker's lever rule values (0..64 each), a Lever marker's Group
 -- Core story 52: Inside boxes this close (uu) or closer are linked through NearbyInside (overlapping, touching, or a
