@@ -1723,6 +1723,24 @@ function constructTests() -- a function: the main chunk is at Lua's 200-locals l
     local r, why, s = P.mapRect(inputs(1916, 1079))
     ok(r and within(r.l.o, 165, 0.5) and within(r.t.o, 210.2, 0.5) and within(r.r.o, 901, 0.5) and within(r.b.o, 821.2, 0.5) and s == 1
         and r.l.a == 0 and r.b.a == 0, "mapRect: 1916x1079, header 37 -> the drawn (165,210)-(901,821)", r and P._rectStr(r) or why)
+    -- V8.3.5: a sheet Overlay desired size larger than the SizeBox's overrides scales the plane, centre unchanged
+    do
+        local i = inputs(1916, 1079)
+        i.dw, i.dh = 3000, 3000
+        local r2, why2, s2 = P.mapRect(i)
+        ok(r2 and s2 < 1 and within(r2.r.o - r2.l.o, 736 * s2, 1e-6) and within((r2.l.o + r2.r.o) / 2, (r.l.o + r.r.o) / 2, 1e-6)
+            and within((r2.t.o + r2.b.o) / 2, (r.t.o + r.b.o) / 2, 1e-6), "mapRect: a sheet Overlay larger than the SizeBox shrinks the plane about the same centre", r2 and P._rectStr(r2) or why2)
+        i.dw, i.dh, i.fw, i.fh = 772, 645, 736, 611 -- V8.3.5: the sheet 772x645, the SizeBox's padding 18/17 each side
+        local r3, _, s3 = P.mapRect(i)
+        ok(r3 and within(r3.l.o, 173.1, 0.5) and within(r3.t.o, 216.6, 0.5) and within(r3.r.o, 893.4, 0.5) and within(r3.b.o, 814.5, 0.5),
+            "mapRect: the sheet 772x645, the plane filling it less the padding, at 1916x1079 -> the drawn (173.1,216.6)-(893.4,814.5) of the V8.3.5 VM run", r3 and P._rectStr(r3) or "nil")
+        i.fw = 0
+        ok(P.mapRect(i) == nil, "mapRect: a zero plane inside the sheet -> not computable")
+        i.fw, i.fh = nil, nil
+        i.dw, i.dh = 3000, 3000
+        i.dw = 0
+        ok(P.mapRect(i) == nil, "mapRect: a zero Overlay width -> not computable")
+    end
     -- the column and the area, independently: plane centred in the area below the header, at most 736x611
     local function check(W, H, label, wantShrink)
         local i = inputs(W, H)
@@ -1936,17 +1954,17 @@ function constructTests() -- a function: the main chunk is at Lua's 200-locals l
 
     -- the chain broken (the ScaleBox retyped): map measured, one WARN per Lua state, collapsed until painted
     local j5 = addChain(newJournal(47)); created(j5)
-    classed(j5.MapWidget.chain.sc, "Overlay")
+    classed(j5.MapWidget.chain.sc, "Border")
     constructJ(j5)
     local _, why5 = P._computedMap(P.journalCtx(j5, canvasOfJ(j5), true))
     ok(widgetOfId("kn").vis == 1 and countLogs("^WARN journal region 'map' can't be computed %(.*%); it is measured instead %(collapsed until painted%)") == 1
-        and why5 == "found a Overlay where the chain needs a ScaleBox", "chain broken: the map element collapsed until painted; one WARN per Lua state (the region tests' chainless Journals gave it)", why5)
+        and why5 == "found a Border where the chain needs a ScaleBox", "chain broken: the map element collapsed until painted; one WARN per Lua state (the region tests' chainless Journals gave it)", why5)
     j5.inViewport = true; tick()
     RECTS[j5.MapWidget.parts.map] = R(165, 210, 901, 821); tick()
     ok(widgetOfId("kn").vis == 4 and widgetOfId("kn").Slot.position.Y == 829, "chain broken: measured once painted")
     j5.inViewport = false; tick()
     local j6 = addChain(newJournal(48)); created(j6)
-    classed(j6.MapWidget.chain.sc, "Overlay")
+    classed(j6.MapWidget.chain.sc, "Border")
     constructJ(j6)
     ok(countLogs("can't be computed") == 1, "chain broken: still one WARN on the next Journal")
     j6.inViewport = true; tick(); j6.inViewport = false; tick()

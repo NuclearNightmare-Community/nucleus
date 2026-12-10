@@ -4,7 +4,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-Game: Nuclear Nightmare V8.3.4 (build 27195472). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
+Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
 
 ### Changed
 
@@ -15,7 +15,13 @@ Game: Nuclear Nightmare V8.3.4 (build 27195472). UE4SS: v3.0.1-1181-g83330635. M
 
 - The `mapmod` scenario ends with a generator outage check on the fixture's level (game-update V8.3.4 story 7): the host forces the Generator marker's generator on, cuts it through the game's `GeneratorPowerCut`, and the scenario reads `PoweredOn?`, the two-minute backup window and the wired light and door (`MMOUTAGE-*` lines judged by `check.ps1`). No change to the map service itself: on V8.3.4 a kit map's Inside boxes keep their heat through an outage (the Inside marker's `Heated` is core's own flag, independent of any generator), and a stock `Generator_Flashlights_C` beacon follows a generator only when the generator's `Equipment` names it, which no Generator marker can do yet (proposed kit and core story).
 
+### Fixed
+
+- The journal's computed map region works on V8.3.5 again (game update V8.3.5 story 6): the map's SizeBox now sits in the new `NN_FieldMapSheet` Overlay inside the ScaleBox, so `readMapInputs` accepts that link (the SizeBox centred or filling it), reads the Overlay's desired size for the ScaleBox's fit scale and takes the SizeBox's overrides (centred) or the Overlay's size less the SizeBox's padding (Fill, as on V8.3.5) as the drawn size; the V8.3.4 layout (SizeBox directly in the ScaleBox) still works and anything else is still measured. For players: things placed on the journal map appear with it, not a frame late.
+
 ### Verified
+
+- Checked on V8.3.5 (build 27253792, 2026-12-10; game-update V8.3.5 stories 2 and 6): skeleton, no-native, no-pak and bad-input pass on the host; `mapmod` passes in the VM (with the V8.3.4 cook of the fixture DemoMap pak; the older V8.3.3 cook crashed the game on travel); `journal` passes in the VM (184 checks, `JRFIRST` 7 of 7) after the map region fix above (before it, `JRFIRST revive-open` and `match2-open` failed at 5 of 7 because the map's SizeBox moved into the new `NN_FieldMapSheet` Overlay). `mod.json` `game` names V8.3.5 and 27253792. For players: none.
 
 - Re-verified on V8.3.4 (build 27195472, 2026-12-08; game-update V8.3.4 story 2): skeleton, no-native, no-pak and bad-input pass on the host, and ui and journal (the combined scenarios) pass in the VM, despite the generator parents changing (`BP_GeneratorGameplayNew_C` now under `NNFacilityGenerator`, `Generator_Flashlights_C` under `NNGeneratorBeacon`). `mod.json` `game` names V8.3.4 and 27195472. For players: none.
 
