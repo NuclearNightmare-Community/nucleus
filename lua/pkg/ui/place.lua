@@ -795,10 +795,12 @@ local function readMapInputs(ctx)
             return nil, string.format("the SizeBox is aligned %s/%s in the sheet Overlay, not centred or Fill", tostring(oha), tostring(ova))
         end
         i.fill = oha == ALIGN_FILL -- in Fill, the plane is the Overlay's size less the SizeBox's padding (V8.3.5: 772x645 less 18/17 each side = 736x611)
+        if not (finite(op.L) and finite(op.R) and finite(op.T) and finite(op.B)) then return nil, "the SizeBox's padding in the sheet Overlay is not a number" end
         if op.L ~= op.R or op.T ~= op.B then return nil, "the SizeBox's padding in the sheet Overlay is not symmetric" end
         local okOD, dw, dh = pcall(function() sheet:ForceLayoutPrepass() local d = sheet:GetDesiredSize() return d.X, d.Y end)
         if not okOD then return nil, "the sheet Overlay's desired size could not be read" end
         i.dw, i.dh = tonumber(dw), tonumber(dh)
+        if not (finite(i.dw) and finite(i.dh)) then return nil, "the sheet Overlay's desired size is not a number" end
         if i.fill then i.fw, i.fh = i.dw - op.L - op.R, i.dh - op.T - op.B end
     end
     -- The header's height: a layout prepass, then its desired size.
