@@ -17,6 +17,8 @@ Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. M
 
 ### Fixed
 
+- Panels placed near the journal's map clear the paper sheet on V8.3.5 (game update V8.3.5 story 13): the sheet's backing and shadow images reach the SizeBox's padding (18 and 17 units, times the map's scale) beyond the map square, so `side = "below"` with a tight gap put a panel 6 px over the paper (Waypoints `buttons-revive`, `PANELFIT` partial=2). A `near = "map"` element now sides against the sheet's outer rectangle (the plane plus the padding at the drawn scale); corner stacks inside the map region keep the plane, and V8.3.4's direct link is unchanged. For players: panels beside the journal map no longer overlap the paper.
+
 - The journal's computed map region works on V8.3.5 again (game update V8.3.5 story 6): the map's SizeBox now sits in the new `NN_FieldMapSheet` Overlay inside the ScaleBox, so `readMapInputs` accepts that link (the SizeBox centred or filling it), reads the Overlay's desired size for the ScaleBox's fit scale and takes the SizeBox's overrides (centred) or the Overlay's size less the SizeBox's padding (Fill, as on V8.3.5) as the drawn size; the V8.3.4 layout (SizeBox directly in the ScaleBox) still works and anything else is still measured. For players: things placed on the journal map appear with it, not a frame late.
 
 ### Verified

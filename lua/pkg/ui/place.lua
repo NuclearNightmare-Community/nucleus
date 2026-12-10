@@ -495,6 +495,22 @@ function P.mapRect(i)
     return { l = { a = 0, o = cx - hw }, t = { a = 0, o = cy - hh }, r = { a = 0, o = cx + hw }, b = { a = 0, o = cy + hh } }, nil, s
 end
 
+-- V8.3.5 (story 13): the map sheet's outer rectangle, for panels placed near the map. r is the plane (the SizeBox, as
+-- edges, a = 0); sheet = { L, T, R, B, pw, ph }: the SizeBox's padding in the sheet Overlay and the plane's size at
+-- scale 1. The sheet's backing and shadow images reach the padding times the scale beyond the plane. Returns r itself
+-- when there is no sheet (V8.3.4's direct link) or the numbers are unusable.
+function P.mapOuter(r, sheet)
+    if type(sheet) ~= "table" or type(r) ~= "table" then return r end
+    for _, k in ipairs({ "L", "T", "R", "B", "pw", "ph" }) do
+        if not finite(sheet[k]) then return r end
+    end
+    if sheet.pw <= 0 or sheet.ph <= 0 or sheet.L < 0 or sheet.T < 0 or sheet.R < 0 or sheet.B < 0 then return r end
+    local sx, sy = (r.r.o - r.l.o) / sheet.pw, (r.b.o - r.t.o) / sheet.ph
+    if not (finite(sx) and finite(sy) and sx > 0 and sy > 0) then return r end
+    return { l = { a = r.l.a, o = r.l.o - sheet.L * sx }, t = { a = r.t.a, o = r.t.o - sheet.T * sy },
+        r = { a = r.r.a, o = r.r.o + sheet.R * sx }, b = { a = r.b.a, o = r.b.o + sheet.B * sy } }
+end
+
 -- Core story 32: the wanted order of a game container. gameNames: the game's children's names, in order; items: the
 -- elements in creation order, each { after = name } | { before = name } | { index = n } | { at = "end" }. Positions
 -- count the game's children only: after / before a named child, before the game's n-th child, or the end. Several
@@ -728,6 +744,9 @@ local function canvasSize(ctx, mw)
     return W, H
 end
 
+-- The sheet's padding and plane size of the last full read of the map's inputs (false: no sheet); see P.mapOuter.
+local mapSheet = false
+
 local function readMapInputs(ctx)
     local mw = ctxMap(ctx)
     if not mw then return nil, "no map page" end
@@ -786,6 +805,7 @@ local function readMapInputs(ctx)
     local okO, ow, oh, w0, h0 = pcall(function() return sb.bOverride_WidthOverride, sb.bOverride_HeightOverride, sb.WidthOverride, sb.HeightOverride end)
     if not (okO and ow == true and oh == true) then return nil, "the SizeBox's width and height overrides are not both set" end
     i.w0, i.h0 = tonumber(w0), tonumber(h0)
+    local sheetPad
     if sheet then
         -- The Overlay's desired size is what the ScaleBox fits; the SizeBox, centred in it, keeps its own size, or fills it.
         local okOS, os = pcall(C.prop, sb, "Slot")
@@ -794,6 +814,7 @@ local function readMapInputs(ctx)
         if not (okOA and ((oha == ALIGN_CENTER and ova == ALIGN_CENTER) or (oha == ALIGN_FILL and ova == ALIGN_FILL))) then
             return nil, string.format("the SizeBox is aligned %s/%s in the sheet Overlay, not centred or Fill", tostring(oha), tostring(ova))
         end
+        sheetPad = op
         i.fill = oha == ALIGN_FILL -- in Fill, the plane is the Overlay's size less the SizeBox's padding (V8.3.5: 772x645 less 18/17 each side = 736x611)
         if not (finite(op.L) and finite(op.R) and finite(op.T) and finite(op.B)) then return nil, "the SizeBox's padding in the sheet Overlay is not a number" end
         if op.L ~= op.R or op.T ~= op.B then return nil, "the SizeBox's padding in the sheet Overlay is not symmetric" end
@@ -811,6 +832,7 @@ local function readMapInputs(ctx)
     local W, H, whyC = canvasSize(ctx, mw)
     if not W then return nil, whyC end
     i.W, i.H = W, H
+    mapSheet = sheetPad and { L = sheetPad.L, T = sheetPad.T, R = sheetPad.R, B = sheetPad.B, pw = i.fw or i.w0, ph = i.fh or i.h0 } or false
     return i
 end
 
@@ -966,7 +988,9 @@ local function placeSingle(el, w, hud, ctx)
         el.nearAbsent = r == nil
         el.nearWhy = why
         if r then
-            local s, ax, ay = P.nearRegion(r, pl.side, pl.align, pl.gapUnits, pl.offset)
+            -- V8.3.5: a panel near the map clears the paper sheet, not just the plane (story 13); the key stays the plane's
+            local target = pl.near == "map" and P.mapOuter(r, mapSheet) or r
+            local s, ax, ay = P.nearRegion(target, pl.side, pl.align, pl.gapUnits, pl.offset)
             setSlot(el, w, s, ax, ay)
             el.nearRect = P.rectKey(r)
         else
@@ -1108,6 +1132,7 @@ function P.journalReset()
     jtickNo = 0
     cdoMissed = false
     mapMode, mapLastDrawn = "computed", nil -- story 20: computed again until verified on the new Journal
+    mapSheet = false
 end
 
 local function nearDrawn(hud, name)
