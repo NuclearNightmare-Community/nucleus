@@ -4,7 +4,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
-Game: Nuclear Nightmare V8.3.4 (build 27195472). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
+Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
 
 ### Changed
 
@@ -15,6 +15,8 @@ Game: Nuclear Nightmare V8.3.4 (build 27195472). UE4SS: v3.0.1-1181-g83330635. M
 
 ### Verified
 
+
+- Checked on V8.3.5 (build 27253792, 2026-12-10; game-update V8.3.5 story 2): skeleton, no-native, no-pak and bad-input pass on the host; `mapmod` passes in the VM (with the V8.3.4 cook of the fixture DemoMap pak; the older V8.3.3 cook crashed the game on travel). The `journal` scenario fails in the VM with 2 real failures (`JRFIRST revive-open` and `match2-open`: the journal's map-region elements are not drawn at the opened event): V8.3.5 put the map's SizeBox (`NN_FieldMapPlane`) inside the new `NN_FieldMapSheet` Overlay, so the computed map region ("found a Overlay where the chain needs a ScaleBox", `lua/pkg/ui/place.lua` `readMapInputs`) falls back to measuring the picture once it is painted. The map stays usable, but anything placed on the map is one frame late. Left for the V8.3.5 patch-note story to schedule a fix. `mod.json` `game` names V8.3.5 and 27253792. For players: none.
 - Re-verified on V8.3.4 (build 27195472, 2026-12-08; game-update V8.3.4 story 2): skeleton, no-native, no-pak and bad-input pass on the host, and ui and journal (the combined scenarios) pass in the VM, despite the generator parents changing (`BP_GeneratorGameplayNew_C` now under `NNFacilityGenerator`, `Generator_Flashlights_C` under `NNGeneratorBeacon`). `mod.json` `game` names V8.3.4 and 27195472. For players: none.
 
 - Re-verified on V8.3.3 (build 27145386, 2026-12-05; game-update spec story 2): skeleton, no-native, no-pak, bad-input, ui and journal pass on the host (journal failed three timing checks once under load, then passed on the rerun). `mod.json` `game` names V8.3.3 and 27145386. For players: none.
