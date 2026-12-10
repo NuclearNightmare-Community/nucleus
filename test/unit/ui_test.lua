@@ -1730,6 +1730,10 @@ function constructTests() -- a function: the main chunk is at Lua's 200-locals l
         local r2, why2, s2 = P.mapRect(i)
         ok(r2 and s2 < 1 and within(r2.r.o - r2.l.o, 736 * s2, 1e-6) and within((r2.l.o + r2.r.o) / 2, (r.l.o + r.r.o) / 2, 1e-6)
             and within((r2.t.o + r2.b.o) / 2, (r.t.o + r.b.o) / 2, 1e-6), "mapRect: a sheet Overlay larger than the SizeBox shrinks the plane about the same centre", r2 and P._rectStr(r2) or why2)
+        i.fill = true
+        local r3, _, s3 = P.mapRect(i)
+        ok(r3 and within(r3.r.o - r3.l.o, 3000 * s3, 1e-6), "mapRect: a SizeBox filling the sheet Overlay is the Overlay's size scaled")
+        i.fill = nil
         i.dw = 0
         ok(P.mapRect(i) == nil, "mapRect: a zero Overlay width -> not computable")
     end

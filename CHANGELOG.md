@@ -15,7 +15,7 @@ Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. M
 
 ### Fixed
 
-- The journal's computed map region works on V8.3.5 again (game update V8.3.5 story 6): the map's SizeBox now sits in the new `NN_FieldMapSheet` Overlay inside the ScaleBox, so `readMapInputs` accepts that link (the SizeBox must be centred in it), reads the Overlay's desired size for the ScaleBox's fit scale and keeps the SizeBox's overrides as the drawn size; the V8.3.4 layout (SizeBox directly in the ScaleBox) still works and anything else is still measured. For players: things placed on the journal map appear with it, not a frame late.
+- The journal's computed map region works on V8.3.5 again (game update V8.3.5 story 6): the map's SizeBox now sits in the new `NN_FieldMapSheet` Overlay inside the ScaleBox, so `readMapInputs` accepts that link (the SizeBox centred or filling it), reads the Overlay's desired size for the ScaleBox's fit scale and takes the SizeBox's overrides (centred) or the Overlay's size (Fill) as the drawn size; the V8.3.4 layout (SizeBox directly in the ScaleBox) still works and anything else is still measured. For players: things placed on the journal map appear with it, not a frame late.
 
 ### Verified
 
