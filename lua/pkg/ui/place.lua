@@ -461,7 +461,9 @@ end
 -- Returns the rect as edges (a = 0, absolute canvas units, like a measured one), or nil and why.
 function P.mapRect(i)
     if type(i) ~= "table" then return nil, "no inputs" end
+    -- dw, dh (V8.3.5): the desired size of the sheet Overlay the SizeBox sits in; absent when the SizeBox is the ScaleBox's child.
     local nums = { W = i.W, H = i.H, hdr = i.hdr, w0 = i.w0, h0 = i.h0, f3 = i.f3, f4 = i.f4 }
+    if i.dw ~= nil or i.dh ~= nil then nums.dw, nums.dh = i.dw, i.dh end
     for k, v in pairs(nums) do
         if not finite(v) then return nil, k .. " is not a finite number" end
         if v <= 0 then return nil, string.format("%s is %g (must be over 0)", k, v) end
@@ -486,7 +488,7 @@ function P.mapRect(i)
     local aT, aB = colT + ph.T + i.hdr + ph.B + pm.T, colB - pm.B
     local aw, ah = aR - aL, aB - aT
     if not (aw > 0 and ah > 0) then return nil, string.format("no room for the map (%gx%g)", aw, ah) end
-    local s = math.min(1, aw / i.w0, ah / i.h0)
+    local s = math.min(1, aw / (i.dw or i.w0), ah / (i.dh or i.h0))
     local cx, cy = (aL + aR) / 2, (aT + aB) / 2
     local hw, hh = i.w0 * s / 2, i.h0 * s / 2
     return { l = { a = 0, o = cx - hw }, t = { a = 0, o = cy - hh }, r = { a = 0, o = cx + hw }, b = { a = 0, o = cy + hh } }, nil, s
@@ -732,7 +734,11 @@ local function readMapInputs(ctx)
     if not (okU and C.valid(mu)) then return nil, "MapWidget.MapUI is missing" end
     local sb, why = parentOf(mu, "SizeBox")
     if not sb then return nil, why end
-    local sc; sc, why = parentOf(sb, "ScaleBox")
+    -- V8.3.5: the SizeBox sits in the NN_FieldMapSheet Overlay, which is the ScaleBox's child.
+    local sheet
+    local okPS, psb = pcall(C.call0, sb, "GetParent")
+    if okPS and C.valid(psb) and className(psb) == "Overlay" then sheet = psb end
+    local sc; sc, why = parentOf(sheet or sb, "ScaleBox")
     if not sc then return nil, why end
     local vb; vb, why = parentOf(sc, "VerticalBox")
     if not vb then return nil, why end
@@ -772,13 +778,26 @@ local function readMapInputs(ctx)
     if not (okB and st == STRETCH_TO_FIT and dir == DOWN_ONLY) then
         return nil, string.format("the ScaleBox is stretch %s direction %s, not ScaleToFit/DownOnly", tostring(st), tostring(dir))
     end
-    local okSS, ss = pcall(C.prop, sb, "Slot")
-    if not (okSS and ss ~= nil and className(ss) == "ScaleBoxSlot") then return nil, "the SizeBox is not in a ScaleBoxSlot" end
+    local okSS, ss = pcall(C.prop, sheet or sb, "Slot")
+    if not (okSS and ss ~= nil and className(ss) == "ScaleBoxSlot") then return nil, "the " .. (sheet and "sheet Overlay" or "SizeBox") .. " is not in a ScaleBoxSlot" end
     local okA, ha, va = pcall(function() return tonumber(ss.HorizontalAlignment), tonumber(ss.VerticalAlignment) end)
     if not (okA and ha == ALIGN_CENTER and va == ALIGN_CENTER) then return nil, string.format("the SizeBox is aligned %s/%s, not centred", tostring(ha), tostring(va)) end
     local okO, ow, oh, w0, h0 = pcall(function() return sb.bOverride_WidthOverride, sb.bOverride_HeightOverride, sb.WidthOverride, sb.HeightOverride end)
     if not (okO and ow == true and oh == true) then return nil, "the SizeBox's width and height overrides are not both set" end
     i.w0, i.h0 = tonumber(w0), tonumber(h0)
+    if sheet then
+        -- The Overlay's desired size is what the ScaleBox fits; the SizeBox, centred in it, keeps its own size.
+        local okOS, os = pcall(C.prop, sb, "Slot")
+        if not (okOS and os ~= nil and className(os) == "OverlaySlot") then return nil, "the SizeBox is not in an OverlaySlot" end
+        local okOA, oha, ova, op = pcall(function() return tonumber(os.HorizontalAlignment), tonumber(os.VerticalAlignment), pad(os.Padding) end)
+        if not (okOA and oha == ALIGN_CENTER and ova == ALIGN_CENTER) then
+            return nil, string.format("the SizeBox is aligned %s/%s in the sheet Overlay, not centred", tostring(oha), tostring(ova))
+        end
+        if op.L ~= op.R or op.T ~= op.B then return nil, "the SizeBox's padding in the sheet Overlay is not symmetric" end
+        local okOD, dw, dh = pcall(function() sheet:ForceLayoutPrepass() local d = sheet:GetDesiredSize() return d.X, d.Y end)
+        if not okOD then return nil, "the sheet Overlay's desired size could not be read" end
+        i.dw, i.dh = tonumber(dw), tonumber(dh)
+    end
     -- The header's height: a layout prepass, then its desired size.
     local okD, hdr = pcall(function() h0w:ForceLayoutPrepass() return h0w:GetDesiredSize().Y end)
     if not okD then return nil, "the header's height could not be read" end
