@@ -8,6 +8,8 @@ Game: Nuclear Nightmare V8.3.4 (build 27195472). UE4SS: v3.0.1-1181-g83330635. M
 
 ### Changed
 
+- Map service: the objects a map-wide objective needs (satellite and classified levers, intel computers, generators, the evac radio, scanners) are set `bAlwaysRelevant` on the host right after they are spawned, so every player receives them wherever they stand (game update V8.3.5 story 10). The game's own maps place these in the level on every machine; ours are spawned at run time, and a client far away never got them (Bunker pair run: 23 of 285 doors, no satellite lever, no intel). Doors and items keep the default relevancy. Each setup logs `MAPSETUP always relevant (map-wide objectives): <n> objects (<class>=<n>, ...)`. For players: objectives in custom maps now reach every player.
+
 - Map service: every count cap (markers of each kind, PlayerStarts, a generator's equipment, lights and doors, intel tasks) is 8192, so large maps load every marker (game update V8.3.4 story 10). For players: big maps load all their doors, items and markers.
 - EnemyWaypoint markers have their own cap of 8192 per level (was the generic 256, which failed Bunker's 520 with `FAIL WIRE 520 EnemyWaypoint markers in the level, cap 256` and the setup signal `failed 1`); every other marker kind keeps 256. Still a hard cap with one FAIL line (game update V8.3.3 story 69). Wiring time on the VM (V8.3.3, Tower Island, markers spawned at run time, the waypoints section run as the map load runs it): 520 markers 0.09 s, 8192 markers 1.65 to 1.81 s (two runs), so no speed-up was needed. For players: none (map makers: a level may hold up to 8192 EnemyWaypoint markers).
 
