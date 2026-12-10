@@ -3623,5 +3623,19 @@ do
     local r, why = MS.runSection(w, "no-such-section")
     ok(r == nil and why == "no section no-such-section", "runSection: an unknown section is an error, not a vacuous pass", tostring(why))
 end
+-- ---------------------------------------------------------------- story 10 (V8.3.5): map-wide objectives are always relevant
+do
+    local w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_Relevant.L_Relevant")
+    load(w, s)
+    ok(count("^RELEVANT Lever_Actor_C bAlwaysRelevant=true$") == 1 and count("^RELEVANT BP_CM_V4_C bAlwaysRelevant=true$") == 2
+        and count("^RELEVANT BP_GeneratorGameplayNew_C bAlwaysRelevant=true$") == 1 and count("^RELEVANT BP_Radio_C bAlwaysRelevant=true$") == 1,
+        "always relevant: lever, two intel, generator and radio are marked", table.concat(lines("^RELEVANT"), " | "))
+    ok(count("^RELEVANT Item_") == 0 and count("^RELEVANT DoorOffice_C") == 0, "always relevant: items and doors keep their default")
+    ok(count("^MAPSETUP always relevant %(map%-wide objectives%): 5 objects %(") == 1, "always relevant: one summary line per setup", table.concat(lines("^MAPSETUP always relevant"), " | "))
+    ok(count("^FAIL") == 0, "always relevant: no FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(MS.relevantText({}) == "MAPSETUP always relevant (map-wide objectives): 0 objects", "always relevant: nothing marked reads 0 objects")
+    ok(MS.relevantText({ A = 2, B = 1 }) == "MAPSETUP always relevant (map-wide objectives): 3 objects (A=2, B=1)", "always relevant: summary sorted by class")
+    ok(MS.markRelevant({}, "DoorOffice_C") == false and MS.markRelevant({}, "Item_Flashlight_C") == false, "always relevant: a door or item is never marked")
+end
 print(string.format("map_setup_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

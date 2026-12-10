@@ -757,6 +757,7 @@ function M.signal() return signalValue end
 local function finish()
     if W.finished or not W.world then return end
     W.finished = true
+    if W.host then log.info(M.relevantText(W.relevant)) end
     local n = W.fails or 0
     publish(n > 0 and string.format("failed %d %s", n, W.world) or ("done " .. W.world))
 end
@@ -850,6 +851,40 @@ local function kindOf(a)
     return k
 end
 
+-- Story 10 (V8.3.5): the game's own maps place these actors in the level on every machine; ours are spawned on the host
+-- at run time, so a client got one only while inside the actor's net cull distance (Bunker: 23 of 285 doors, no
+-- satellite lever, no intel). The objects a map-wide objective needs are always relevant, set right after the spawn,
+-- before the first replication. Doors and items keep the default relevancy.
+M.RELEVANT = { "classified", "lever", "intel", "radio", "generator", "scanner" }
+local relevantWhat
+function M.relevantSet()
+    if not relevantWhat then
+        relevantWhat = {}
+        for _, k in ipairs(M.RELEVANT) do relevantWhat[M.GAME[k][2]] = true end
+    end
+    return relevantWhat
+end
+-- Marks a just-spawned (host side) actor always relevant when its class is in the set, and counts it; the read-back
+-- is one log line each (few objects), which the VM runs check.
+function M.markRelevant(a, what)
+    if not M.relevantSet()[what] then return false end
+    pcall(function() a.bAlwaysRelevant = true end)
+    local got = try(function() return a.bAlwaysRelevant end)
+    log.info("RELEVANT %s bAlwaysRelevant=%s", what, tostring(got))
+    if got ~= true then fail("WIRE %s: bAlwaysRelevant reads %s after setting it", what, tostring(got)) return false end
+    W.relevant = W.relevant or {}
+    W.relevant[what] = (W.relevant[what] or 0) + 1
+    return true
+end
+-- One line per setup: how many objects were marked, by class.
+function M.relevantText(counts)
+    local names, n = {}, 0
+    for k, c in pairs(counts or {}) do names[#names + 1] = k n = n + c end
+    table.sort(names)
+    for i, k in ipairs(names) do names[i] = k .. "=" .. counts[k] end
+    return string.format("MAPSETUP always relevant (map-wide objectives): %d objects%s", n, #names > 0 and (" (" .. table.concat(names, ", ") .. ")") or "")
+end
+
 -- Spawns cls at the marker's own transform (or with rotation r0, and core story 52: at location at0, when given); nil
 -- (and one FAIL line) when it fails.
 local function spawnAt(world, cls, m, what, r0, at0)
@@ -859,6 +894,7 @@ local function spawnAt(world, cls, m, what, r0, at0)
         fail("WIRE %s marker=%s: spawn at %s failed (%s)", what, fname(m), vec(at), okS and "no actor" or firstLine(a))
         return nil
     end
+    M.markRelevant(a, what)
     return a, at, r
 end
 -- The position check: the object stands at its marker (distance 0, yaw 0).
