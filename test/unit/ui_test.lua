@@ -1730,10 +1730,14 @@ function constructTests() -- a function: the main chunk is at Lua's 200-locals l
         local r2, why2, s2 = P.mapRect(i)
         ok(r2 and s2 < 1 and within(r2.r.o - r2.l.o, 736 * s2, 1e-6) and within((r2.l.o + r2.r.o) / 2, (r.l.o + r.r.o) / 2, 1e-6)
             and within((r2.t.o + r2.b.o) / 2, (r.t.o + r.b.o) / 2, 1e-6), "mapRect: a sheet Overlay larger than the SizeBox shrinks the plane about the same centre", r2 and P._rectStr(r2) or why2)
-        i.fill = true
+        i.dw, i.dh, i.fw, i.fh = 772, 645, 736, 611 -- V8.3.5: the sheet 772x645, the SizeBox's padding 18/17 each side
         local r3, _, s3 = P.mapRect(i)
-        ok(r3 and within(r3.r.o - r3.l.o, 3000 * s3, 1e-6), "mapRect: a SizeBox filling the sheet Overlay is the Overlay's size scaled")
-        i.fill = nil
+        ok(r3 and within(r3.l.o, 173.1, 0.5) and within(r3.t.o, 216.6, 0.5) and within(r3.r.o, 893.4, 0.5) and within(r3.b.o, 814.5, 0.5),
+            "mapRect: the sheet 772x645, the plane filling it less the padding, at 1916x1079 -> the drawn (173.1,216.6)-(893.4,814.5) of the V8.3.5 VM run", r3 and P._rectStr(r3) or "nil")
+        i.fw = 0
+        ok(P.mapRect(i) == nil, "mapRect: a zero plane inside the sheet -> not computable")
+        i.fw, i.fh = nil, nil
+        i.dw, i.dh = 3000, 3000
         i.dw = 0
         ok(P.mapRect(i) == nil, "mapRect: a zero Overlay width -> not computable")
     end

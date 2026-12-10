@@ -464,6 +464,7 @@ function P.mapRect(i)
     -- dw, dh (V8.3.5): the desired size of the sheet Overlay the SizeBox sits in; absent when the SizeBox is the ScaleBox's child.
     local nums = { W = i.W, H = i.H, hdr = i.hdr, w0 = i.w0, h0 = i.h0, f3 = i.f3, f4 = i.f4 }
     if i.dw ~= nil or i.dh ~= nil then nums.dw, nums.dh = i.dw, i.dh end
+    if i.fw ~= nil or i.fh ~= nil then nums.fw, nums.fh = i.fw, i.fh end
     for k, v in pairs(nums) do
         if not finite(v) then return nil, k .. " is not a finite number" end
         if v <= 0 then return nil, string.format("%s is %g (must be over 0)", k, v) end
@@ -490,7 +491,7 @@ function P.mapRect(i)
     if not (aw > 0 and ah > 0) then return nil, string.format("no room for the map (%gx%g)", aw, ah) end
     local s = math.min(1, aw / (i.dw or i.w0), ah / (i.dh or i.h0))
     local cx, cy = (aL + aR) / 2, (aT + aB) / 2
-    local hw, hh = (i.fill and i.dw or i.w0) * s / 2, (i.fill and i.dh or i.h0) * s / 2 -- Fill in the sheet: the plane is the Overlay's size
+    local hw, hh = (i.fw or i.w0) * s / 2, (i.fh or i.h0) * s / 2 -- Fill in the sheet: the plane is the Overlay's size less the padding
     return { l = { a = 0, o = cx - hw }, t = { a = 0, o = cy - hh }, r = { a = 0, o = cx + hw }, b = { a = 0, o = cy + hh } }, nil, s
 end
 
@@ -793,11 +794,12 @@ local function readMapInputs(ctx)
         if not (okOA and ((oha == ALIGN_CENTER and ova == ALIGN_CENTER) or (oha == ALIGN_FILL and ova == ALIGN_FILL))) then
             return nil, string.format("the SizeBox is aligned %s/%s in the sheet Overlay, not centred or Fill", tostring(oha), tostring(ova))
         end
-        i.fill = oha == ALIGN_FILL
+        i.fill = oha == ALIGN_FILL -- in Fill, the plane is the Overlay's size less the SizeBox's padding (V8.3.5: 772x645 less 18/17 each side = 736x611)
         if op.L ~= op.R or op.T ~= op.B then return nil, "the SizeBox's padding in the sheet Overlay is not symmetric" end
         local okOD, dw, dh = pcall(function() sheet:ForceLayoutPrepass() local d = sheet:GetDesiredSize() return d.X, d.Y end)
         if not okOD then return nil, "the sheet Overlay's desired size could not be read" end
         i.dw, i.dh = tonumber(dw), tonumber(dh)
+        if i.fill then i.fw, i.fh = i.dw - op.L - op.R, i.dh - op.T - op.B end
     end
     -- The header's height: a layout prepass, then its desired size.
     local okD, hdr = pcall(function() h0w:ForceLayoutPrepass() return h0w:GetDesiredSize().Y end)
