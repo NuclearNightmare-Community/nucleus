@@ -4,6 +4,8 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+- Item catalogue copy (`lua/pkg/map/items.lua`) regenerated from the V8.3.6 catalogue (build 27286658): item data unchanged, only the build stamp differs.
+
 ## [0.53.0] - 2026-12-10
 
 Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
