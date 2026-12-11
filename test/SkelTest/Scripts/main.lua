@@ -3349,9 +3349,11 @@ local function openMap(phase, viaKey)
             do
                 local okP, pb, sbw = pcall(function()
                     local sb = j.MapWidget.MapUI
-                    return sb:GetParent():GetClass():GetFName():ToString() == "Overlay" and sb.Slot.Padding.Bottom or nil, sb.WidthOverride
+                    if sb:GetParent():GetClass():GetFName():ToString() ~= "Overlay" then return 0, 1 end
+                    return tonumber(sb.Slot.Padding.Bottom), tonumber(sb.WidthOverride)
                 end)
-                if okP and type(pb) == "number" and type(sbw) == "number" and sbw > 0 and rvalid(m) then sheetB = pb * (m.r - m.l) / sbw end
+                say("JRNEAR %s sheet read ok=%s padding=%s width=%s", phase, tostring(okP), tostring(pb), tostring(sbw))
+                if okP and pb and sbw and sbw > 0 and rvalid(m) then sheetB = pb * (m.r - m.l) / sbw end
             end
             say("JRNEAR %s sheet padding below the map: %.2f", phase, sheetB)
             check(rvalid(m) and rvalid(pl) and rvalid(n) and w1(n.t, m.b + sheetB + 8) and w1((n.l + n.r) / 2, (m.l + m.r) / 2)
