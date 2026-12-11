@@ -4,6 +4,11 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- `mod.json` `game` names V8.3.6 and 27286658 (game update V8.3.6 story 2; the checks are in `### Verified` once they have run). For players: none.
+- Item catalogue copy (`lua/pkg/map/items.lua`) regenerated from the V8.3.6 catalogue (build 27286658): item data unchanged, only the build stamp differs. For players: none.
+
 ### Fixed
 
 - Panels placed near the journal's map clear the paper sheet on V8.3.5 (game update V8.3.5 story 13): the sheet's backing and shadow images reach the SizeBox's padding (18 and 17 units, times the map's scale) beyond the map square, so `side = "below"` with a tight gap put a panel 6 px over the paper (Waypoints `buttons-revive`, `PANELFIT` partial=2). A `near = "map"` element now sides against the sheet's outer rectangle (the plane plus the padding at the drawn scale); corner stacks inside the map region keep the plane, and V8.3.4's direct link is unchanged. For players: panels beside the journal map no longer overlap the paper.
