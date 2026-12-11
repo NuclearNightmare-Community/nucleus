@@ -4,6 +4,8 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-11
+
 ### Changed
 
 - `mod.json` `game` names V8.3.6 and 27286658 (game update V8.3.6 story 2; the checks are in `### Verified` once they have run). For players: none.
