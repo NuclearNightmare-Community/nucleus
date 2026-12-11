@@ -3343,9 +3343,20 @@ local function openMap(phase, viaKey)
                 say("JREGION %s element %s %s", phase, id, rsA(er[id]))
             end
             local m, pl, n = rr.map, rr["page-left"], er.jn
-            check(rvalid(m) and rvalid(pl) and rvalid(n) and w1(n.t, m.b + 8) and w1((n.l + n.r) / 2, (m.l + m.r) / 2)
+            -- V8.3.5 (story 13): the paper sheet reaches the SizeBox's padding in its Overlay (times the map's scale) beyond the
+            -- map square, so a panel 8 below the map clears the sheet: 8 below the sheet's bottom edge.
+            local sheetB = 0
+            do
+                local okP, pb, sbw = pcall(function()
+                    local sb = j.MapWidget.MapUI
+                    return sb:GetParent():GetClass():GetFName():ToString() == "Overlay" and sb.Slot.Padding.Bottom or nil, sb.WidthOverride
+                end)
+                if okP and type(pb) == "number" and type(sbw) == "number" and sbw > 0 and rvalid(m) then sheetB = pb * (m.r - m.l) / sbw end
+            end
+            say("JRNEAR %s sheet padding below the map: %.2f", phase, sheetB)
+            check(rvalid(m) and rvalid(pl) and rvalid(n) and w1(n.t, m.b + sheetB + 8) and w1((n.l + n.r) / 2, (m.l + m.r) / 2)
                 and n.l >= pl.l - 1 and n.r <= pl.r + 1 and n.t >= pl.t - 1 and n.b <= pl.b + 1,
-                "JRNEAR %s 'jn' under the map square, centred, 8 below (jn=%s map=%s), inside page-left %s", phase, rsA(n), rsA(m), rsA(pl))
+                "JRNEAR %s 'jn' under the map square and its sheet (%.1f), centred, 8 below (jn=%s map=%s), inside page-left %s", phase, sheetB, rsA(n), rsA(m), rsA(pl))
             local c, jc = rr.cover, er.jc
             check(rvalid(c) and rvalid(jc) and w1(jc.r, c.r - 16) and w1(jc.b, c.b - 16),
                 "JRCOVER %s 'jc' at the cover's bottom-right - (16,16): jc=%s cover=%s", phase, rsA(jc), rsA(c))
