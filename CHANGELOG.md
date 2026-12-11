@@ -4,9 +4,13 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-10
+
 Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).
 
 ### Changed
+
+- `mod.json` `game.unverified` is `allow`: the mod keeps running on game builds it hasn't been verified on yet (V8.3.6, build 27286658, came out 2026-12-10) instead of being held back. For players: the mod keeps working right after a game update, before it has been re-checked.
 
 - Map service: the objects a map-wide objective needs (satellite and classified levers, intel computers, generators, the evac radio, scanners) are set `bAlwaysRelevant` on the host right after they are spawned, so every player receives them wherever they stand (game update V8.3.5 story 10). The game's own maps place these in the level on every machine; ours are spawned at run time, and a client far away never got them (Bunker pair run: 23 of 285 doors, no satellite lever, no intel). Doors and items keep the default relevancy. Each setup logs `MAPSETUP always relevant (map-wide objectives): <n> objects (<class>=<n>, ...)`. For players: objectives in custom maps now reach every player.
 
