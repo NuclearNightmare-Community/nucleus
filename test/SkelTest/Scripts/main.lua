@@ -3349,6 +3349,10 @@ local function openMap(phase, viaKey)
             do
                 local okP, pb, sbw = pcall(function()
                     local sb = j.MapWidget.MapUI
+                    for _ = 1, 3 do -- up to the SizeBox (MapUI may be inside it)
+                        if sb:GetClass():GetFName():ToString() == "SizeBox" then break end
+                        sb = sb:GetParent()
+                    end
                     if sb:GetParent():GetClass():GetFName():ToString() ~= "Overlay" then return 0, 1 end
                     return tonumber(sb.Slot.Padding.Bottom), tonumber(sb.WidthOverride)
                 end)
