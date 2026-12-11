@@ -4,6 +4,10 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+
+- Panels placed near the journal's map clear the paper sheet on V8.3.5 (game update V8.3.5 story 13): the sheet's backing and shadow images reach the SizeBox's padding (18 and 17 units, times the map's scale) beyond the map square, so `side = "below"` with a tight gap put a panel 6 px over the paper (Waypoints `buttons-revive`, `PANELFIT` partial=2). A `near = "map"` element now sides against the sheet's outer rectangle (the plane plus the padding at the drawn scale); corner stacks inside the map region keep the plane, and V8.3.4's direct link is unchanged. For players: panels beside the journal map no longer overlap the paper.
+
 ## [0.53.0] - 2026-12-10
 
 Game: Nuclear Nightmare V8.3.5 (build 27253792). UE4SS: v3.0.1-1181-g83330635. Map service story 20 (the map workspace request of 2026-11-26, one-way emergency exit doors).

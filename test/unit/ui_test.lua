@@ -1734,6 +1734,18 @@ function constructTests() -- a function: the main chunk is at Lua's 200-locals l
         local r3, _, s3 = P.mapRect(i)
         ok(r3 and within(r3.l.o, 173.1, 0.5) and within(r3.t.o, 216.6, 0.5) and within(r3.r.o, 893.4, 0.5) and within(r3.b.o, 814.5, 0.5),
             "mapRect: the sheet 772x645, the plane filling it less the padding, at 1916x1079 -> the drawn (173.1,216.6)-(893.4,814.5) of the V8.3.5 VM run", r3 and P._rectStr(r3) or "nil")
+        -- story 13: a panel near the map clears the sheet (plane plus the SizeBox's padding times the scale), not the plane
+        local sheet = { L = 18, T = 17, R = 18, B = 17, pw = 736, ph = 611 }
+        local o = P.mapOuter(r3, sheet)
+        local sc = (r3.r.o - r3.l.o) / 736
+        ok(o and within(o.l.o, r3.l.o - 18 * sc, 1e-6) and within(o.r.o, r3.r.o + 18 * sc, 1e-6) and within(o.t.o, r3.t.o - 17 * sc, 1e-6)
+            and within(o.b.o, r3.b.o + 17 * sc, 1e-6) and o.b.o - r3.b.o > 16 and o.l.a == 0, "mapOuter: the plane grown by the sheet's padding at the drawn scale", o and P._rectStr(o) or "nil")
+        local below = P.nearRegion(o, "below", "center", 0, { x = 0, y = 0 })
+        local belowPlane = P.nearRegion(r3, "below", "center", 0, { x = 0, y = 0 })
+        ok(within(below.y - belowPlane.y, 17 * sc, 1e-6), "mapOuter: side below starts at the sheet's bottom, 17 x scale under the plane's")
+        ok(P.mapOuter(r3, false) == r3 and P.mapOuter(r3, nil) == r3, "mapOuter: no sheet (V8.3.4's direct link) -> the plane itself")
+        ok(P.mapOuter(r3, { L = 18, T = 17, R = 18, B = 17, pw = 0, ph = 611 }) == r3 and P.mapOuter(r3, { L = -1, T = 0, R = 0, B = 0, pw = 736, ph = 611 }) == r3
+            and P.mapOuter(r3, { L = 18, T = 17, R = 18, B = 17, pw = 736, ph = 0 / 0 }) == r3, "mapOuter: unusable numbers -> the plane itself")
         i.fw = 0
         ok(P.mapRect(i) == nil, "mapRect: a zero plane inside the sheet -> not computable")
         i.fw, i.fh = nil, nil
