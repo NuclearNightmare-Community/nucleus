@@ -201,6 +201,8 @@ return function(X)
             check(t == HP.SHORT and h and math.abs((h.b - h.t) / HP.scale() - want) <= 1.5, "HLWTHEME nucleus: the line shows %q in a slot %s high (nucleus help.height %s)", tostring(t), rs(h), tostring(want))
         end)
         shot("hl-win-nucleus")
+        -- the real pointer moves left the input mode on "mouse"; the scenarios after this one (themes) read key-focus looks
+        key("DOWN", "a real key: back to the keys mode before the window closes")
         step("help: close", function()
             ModRef:SetSharedVariable(LOW .. ".ui.theme", "auto")
             local ui = UI()
