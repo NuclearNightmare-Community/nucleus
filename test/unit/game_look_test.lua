@@ -1188,6 +1188,8 @@ do
                 local cl = TB("TextBlock_219", "ExtraBold", 22, 0.82)
                 local cb = FBTN("Button_216", cl)
                 kids[#kids + 1] = W("Overlay_1", "Overlay", { cl, cb })
+                cb.RenderTransform = { Scale = { X = 1, Y = 1 } } -- (story 48)
+                cb.SetRenderScale = function(self, sc) self.RenderTransform.Scale = { X = sc.X, Y = sc.Y } end
                 by.TextBlock_219, by.Button_216 = cl, cb
             end
             if d[3] then
@@ -1196,6 +1198,8 @@ do
             else
                 rows[#rows + 1] = W(d[1], "Overlay", { W("HorizontalBox_x", "HorizontalBox", kids) })
             end
+            rows[#rows].RenderTransform = { Scale = { X = 1, Y = 1 } } -- (story 48: the focus tick reads the scale of each row's button)
+            rows[#rows].SetRenderScale = function(self, sc) self.RenderTransform.Scale = { X = sc.X, Y = sc.Y } end
             by[d[1]] = rows[#rows]
         end
         local et2 = ET("EditableText_0")
@@ -1298,6 +1302,31 @@ do
     w40.NNStartSessionType.ok = false
     local okT = pcall(GL.focusTick, HOST, s40)
     ok(okT and GL.restore(HOST, s40) > 0, "story 37 freed widget: the tick and the restore skip it without an error")
+    GL._reset()
+    -- story 48: the game's menu widget scales a hovered or focused choice to 1.014; under a frame theme the tick puts it back to 1
+    -- (nothing to restore), under nightmare and auto it is never touched
+    local function scaled(w) w.RenderTransform = { Scale = { X = 1.014, Y = 1.014 } } w.SetRenderScale = function(self, sc) self.RenderTransform.Scale = { X = sc.X, Y = sc.Y } end end
+    local CH = { "NNStartSessionType", "NNStartMode", "NNStartMap", "NNStartPreset" }
+    local s48, w48 = page37("/Engine/Transient.CreateServer_C_94")
+    GL.sync(HOST, s48, "nucleus")
+    for _, n in ipairs(CH) do scaled(w48[n]) end
+    GL.focusTick(HOST, s48)
+    local still = true
+    for _, n in ipairs(CH) do still = still and w48[n].RenderTransform.Scale.X == 1 and w48[n].RenderTransform.Scale.Y == 1 end
+    ok(still, "story 48 nucleus: a scaled choice is back at scale 1 after the tick")
+    w48.NNStartMode.RenderTransform.Scale = { X = 1.0001, Y = 1 }
+    w48.NNStartMode.SetRenderScale = function() error("must not be called within 0.0005 of 1") end
+    ok(pcall(GL.focusTick, HOST, s48), "story 48: a scale within 0.0005 of 1 is left alone")
+    w48.NNStartMap.SetRenderScale = function() error("boom") end
+    w48.NNStartMap.RenderTransform.Scale = { X = 1.014, Y = 1.014 }
+    ok(pcall(GL.focusTick, HOST, s48), "story 48: a failing SetRenderScale is guarded (one WARN, no error)")
+    GL.restore(HOST, s48)
+    GL._reset()
+    local s49, w49 = page37("/Engine/Transient.CreateServer_C_95")
+    GL.sync(HOST, s49, "nightmare")
+    for _, n in ipairs(CH) do scaled(w49[n]) end
+    pcall(GL.focusTick, HOST, s49)
+    ok(w49.NNStartSessionType.RenderTransform.Scale.X == 1.014 and w49.NNStartMap.RenderTransform.Scale.Y == 1.014, "story 48 nightmare: the game's own scale is not touched")
     GL._reset()
 end
 

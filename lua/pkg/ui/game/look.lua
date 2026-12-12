@@ -1661,6 +1661,26 @@ local function ownerFocus(host, s, rowLook)
     end
 end
 
+-- Story 48: the game's menu widget (native) scales a hovered or focused button of the first page (a choice, CONFIGURE) to
+-- 1.014 about its centre, which moves the group's label and picker by about 2 px (VM, V8.3.6). Under a frame theme the scale
+-- goes back to 1 at the tick; the colour change stays. Nothing to restore: the game sets the scale again at its next change.
+local function holdStill(r, host, look)
+    if not look then return end
+    for _, row in ipairs(look.pageRows or {}) do
+        local b = widget(r, row.row)
+        if b then
+            local okR, off = pcall(function()
+                local sc = b.RenderTransform.Scale
+                return math.abs(tonumber(sc.X) - 1) > 0.0005 or math.abs(tonumber(sc.Y) - 1) > 0.0005
+            end)
+            if not okR then
+                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; the first page's groups are not held still", host, row.row)
+            elseif off then
+                try(host, "holding " .. row.row .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
+            end
+        end
+    end
+end
 -- Game mode (core's tick, rowLook nil): the strip of the game row holding keyboard or pad focus in rowFocus, and the
 -- hovered or focused picker arrows in the accent, under a frame theme; never a core row. Owner mode (rowLook given,
 -- game/tabs.lua's key tick): ownerFocus above. Polled.
@@ -1677,6 +1697,8 @@ function GL.focusTick(host, s, rowLook)
     if not okC then C.warnOnce("game look controls " .. host, "game look %s: the buttons' focus look failed: %s", host, firstLine(errC)) end
     local okM, errM = pcall(menuFocusTick, r, host, th) -- story 10: the menu buttons' focus variant
     if not okM then C.warnOnce("game look menu focus " .. host, "game look %s: the menu buttons' focus look failed: %s", host, firstLine(errM)) end
+    local okS, errS = pcall(holdStill, r, host, look) -- story 48: the first page's groups don't scale on hover or focus
+    if not okS then C.warnOnce("game look still " .. host, "game look %s: holding the first page's groups still failed: %s", host, firstLine(errS)) end
     if not (look and look.body) then return end -- story 7: a screen without rows has no focus look
     local body = widget(r, look.body)
     if not body then return end

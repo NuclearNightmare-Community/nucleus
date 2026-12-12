@@ -707,6 +707,106 @@ return function(X)
             return R
         end
         -- the visible options of the open list, top to bottom
+        -- UI design system story 48: nothing on Create World's first page moves when the pointer or the keyboard focus lands on a
+        -- group. Per group (the game's choice button, its parent, its label and the label's box, the picker, core's drop-down) the
+        -- absolute rectangle and the render transform at rest, just after the pointer arrives, settled, and with keyboard focus;
+        -- HVMOVE lines are the report, HVSTILL the check (0.5 px, transform 0.001)
+        local HV48 = {
+            { "session type", "NNStartSessionType", "TextBlock_3", "MultipleSelectBox_4" },
+            { "map", "NNStartMap", "TextBlock_37", "MultipleSelectBox_12" },
+            { "mode", "NNStartMode", "TextBlock_72", "MultipleSelectBox_13" },
+            { "preset", "NNStartPreset", "TextBlock_31", "MultipleSelectBox_11" },
+            { "configure", "Button_216", "TextBlock_6", nil },
+        }
+        local function parentOf48(w) return v(w) and try(function() local p = w:GetParent() return v(p) and p or nil end) or nil end
+        local function pieces48(g)
+            local btn, lbl, pk = csFind37(g[2]), csFind37(g[3]), g[4] and csFind37(g[4])
+            return {
+                { "button", btn }, { "buttonParent", parentOf48(btn) }, { "label", lbl }, { "labelBox", parentOf48(lbl) },
+                { "picker", pk }, { "dropdown", g[4] and (ddOf46(g[4])) or nil },
+            }
+        end
+        local function tf48(w)
+            return v(w) and try(function() local t = w.RenderTransform return { t.Translation.X, t.Translation.Y, t.Scale.X, t.Scale.Y, t.Shear.X, t.Shear.Y, t.Angle } end)
+        end
+        local function snap48(g)
+            local out = {}
+            for _, pc in ipairs(pieces48(g)) do
+                local w = pc[2]
+                if v(w) then
+                    local _, _, r = centerOf(w)
+                    out[#out + 1] = { name = pc[1], r = r, t = tf48(w) }
+                end
+            end
+            return out
+        end
+        local function line48(sn)
+            local f = {}
+            for _, e in ipairs(sn) do f[#f + 1] = string.format("%s=%s t=%s", e.name, rs(e.r), e.t and table.concat(e.t, ",") or "?") end
+            return table.concat(f, " ")
+        end
+        local function diff48(a, b)
+            local bad, by = {}, {}
+            for _, e in ipairs(b) do by[e.name] = e end
+            for _, e in ipairs(a) do
+                local o = by[e.name]
+                if o and e.r and o.r then
+                    local d = math.max(math.abs(e.r.l - o.r.l), math.abs(e.r.t - o.r.t), math.abs(e.r.r - o.r.r), math.abs(e.r.b - o.r.b))
+                    if d > 0.5 then bad[#bad + 1] = string.format("%s moved %.1f px (%s -> %s)", e.name, d, rs(e.r), rs(o.r)) end
+                end
+                if o and e.t and o.t then
+                    for i = 1, #e.t do
+                        if math.abs((e.t[i] or 0) - (o.t[i] or 0)) > 0.001 then bad[#bad + 1] = string.format("%s render transform [%d] %s -> %s", e.name, i, tostring(e.t[i]), tostring(o.t[i])) break end
+                    end
+                end
+            end
+            return bad
+        end
+        local function hoverProbe48(tag, theme)
+            local H = {}
+            for gi, g in ipairs(HV48) do
+                local k = tag .. " " .. theme .. " " .. g[1]
+                step("p48 " .. k .. ": away", function() return request("move 40 40"), 30, "move away" end)
+                step("p48 " .. k .. ": rest", function() H.rest = snap48(g) say("HVMOVE %s rest: %s", k, line48(H.rest)) return msAfter(0.5), 3 end)
+                step("p48 " .. k .. ": hover", function()
+                    local x, y = centerOf(csFind37(g[2]))
+                    if not check(x ~= nil, "HVSTILL %s has a point", k) then return end
+                    return request(string.format("move %d %d", x, y)), 30, "move onto " .. g[1]
+                end)
+                if gi == 1 then
+                    -- the button's scale just after the pointer arrived, every 50 ms: does the game set it again each frame?
+                    for i = 1, 6 do
+                        step("p48 " .. k .. ": sample " .. i, function()
+                            local sc = try(function() local s = csFind37(g[2]).RenderTransform.Scale return string.format("%.4f,%.4f", s.X, s.Y) end)
+                            say("HVSAMPLE %s %d: button scale %s", k, i, tostring(sc))
+                            return msAfter(0.05), 2
+                        end)
+                    end
+                end
+                step("p48 " .. k .. ": hover early", function() return msAfter(0.2), 3 end)
+                step("p48 " .. k .. ": hover early read", function() H.early = snap48(g) say("HVMOVE %s hover 0.2 s: %s", k, line48(H.early)) return msAfter(0.8), 3 end)
+                step("p48 " .. k .. ": hover read", function()
+                    H.hov = snap48(g)
+                    say("HVMOVE %s hover 1 s: %s (IsHovered=%s)", k, line48(H.hov), tostring(try(function() return csFind37(g[2]):IsHovered() end)))
+                    local bad = diff48(H.rest, H.early)
+                    for _, x in ipairs(diff48(H.rest, H.hov)) do bad[#bad + 1] = x end
+                    check(#H.rest > 0 and (#bad == 0 or theme ~= "nucleus"), "HVSTILL %s: %s (%s)", k, theme == "nucleus" and "nothing moves on hover" or "the game's own hover, reported only", #bad == 0 and (#H.rest .. " pieces read, none moved") or (theme == "nucleus" and "" or (#bad .. " readings differ: ")) .. table.concat(bad, "; "))
+                end)
+                if gi == 1 then shot("hv-" .. theme .. "-hover") end
+                step("p48 " .. k .. ": focus", function()
+                    local ok = try(function() csFind37(g[2]):SetKeyboardFocus() return true end)
+                    say("HVMOVE %s keyboard focus on the button: %s", k, tostring(ok))
+                    return request("move 40 40"), 30, "move away"
+                end)
+                step("p48 " .. k .. ": focus settle", function() return msAfter(0.8), 3 end)
+                step("p48 " .. k .. ": focus read", function()
+                    H.foc = snap48(g)
+                    local bad = diff48(H.rest, H.foc)
+                    say("HVMOVE %s focus: %s", k, line48(H.foc))
+                    check(#bad == 0 or theme ~= "nucleus", "HVSTILL %s: %s (%s)", k, theme == "nucleus" and "nothing moves on keyboard focus" or "the game's own focus look, reported only", #bad == 0 and "same as rest" or table.concat(bad, "; "))
+                end)
+            end
+        end
         local function startPageFlow(tag)
             mainPage37(tag)
             step("p37 " .. tag .. ": theme nucleus", function() setTheme("nucleus") return msAfter(1.5), 4 end)
@@ -730,6 +830,7 @@ return function(X)
             step("p37 " .. tag .. ": live nightmare check", function() pageCheck37(tag .. " live nightmare", false) pickCheck46(tag .. " live nightmare", false) end)
             step("p37 " .. tag .. ": tree nightmare", function() tree37(tag .. " nightmare") end)
             shot("cs-page-nightmare")
+            hoverProbe48(tag, "nightmare")
             step("p37 " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": live nucleus check", function() pageCheck37(tag .. " live nucleus", true) pickCheck46(tag .. " live nucleus", true) end)
             step("p37 " .. tag .. ": live auto", function() setTheme("auto") return msAfter(2.5), 5 end)
@@ -737,6 +838,7 @@ return function(X)
             shot("cs-page-auto")
             step("p37 " .. tag .. ": nucleus again", function() setTheme("nucleus") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": nucleus again check", function() pageCheck37(tag .. " nucleus again", true) end)
+            hoverProbe48(tag, "nucleus")
             -- story 46: real mouse on a choice: the session type's drop-down opens, its next option is clicked and the real picker
             -- follows (the game's handler ran as for an arrow click), then the first option back
             local function box() return csFind37("MultipleSelectBox_4") end
@@ -1059,7 +1161,14 @@ return function(X)
             local BRUSH = { normal = "NormalBase", hover = "NormalHovered", pressed = "NormalPressed", selected = "SelectedBase",
                 selectedHover = "SelectedHovered", selectedPressed = "SelectedPressed", disabled = "Disabled" }
             local function rgbaT(t) return t and { r = t[1], g = t[2], b = t[3], a = t[4] } or nil end
-            local function cdoOf(name) return StaticFindObject("/Game/Mods/" .. CORE .. "/UI/MenuButton/" .. name .. ".Default__" .. name .. "_C") end
+            -- (story 48: the collector may have unloaded a style class by now, so the class is loaded through the asset registry
+            -- first, as core does; the path lookup is the fallback)
+            local function cdoOf(name)
+                local cls = GL._classOf("/Game/Mods/" .. CORE .. "/UI/MenuButton/" .. name, name .. "_C")
+                local o = cls and try(function() return cls:GetCDO() end)
+                if v(o) then return o end
+                return StaticFindObject("/Game/Mods/" .. CORE .. "/UI/MenuButton/" .. name .. ".Default__" .. name .. "_C")
+            end
             for _, slot in ipairs({ "Primary", "Secondary", "Tab" }) do
                 for _, focus in ipairs({ false, true }) do
                     local short = oursShort(slot, focus)
@@ -1078,7 +1187,19 @@ return function(X)
                                 tostring(got and got.width), colStr(rgbaT(w.face)), colStr(rgbaT(w.outline)), tostring(w.width))
                         end
                     end
-                    check(#bad == 0, "MENUBTNSTATES %s: all seven state brushes (tint, outline colour, width) as filled%s", short, #bad == 0 and "" or (": " .. table.concat(bad, "; ")))
+                    -- story 48: nothing keeps a focus variant loaded between uses; the collector may unload it and a reload has
+                    -- CoreGen's bare defaults (every tint 1, every outline clear, width 0), which core fills again before it sets the
+                    -- class on a button (look.lua, menuFocusTick). Such a read says nothing about the fill, so it is reported only.
+                    local bare = false
+                    if focus and #bad > 0 and v(cdo) then
+                        bare = try(function()
+                            local br = cdo.NormalBase
+                            local t, o = br.TintColor.SpecifiedColor, br.OutlineSettings.Color.SpecifiedColor
+                            return t.R == 1 and t.G == 1 and t.B == 1 and t.A == 1 and o.A == 0 and tonumber(br.OutlineSettings.Width) == 0
+                        end) == true
+                    end
+                    check(#bad == 0 or bare, "MENUBTNSTATES %s: all seven state brushes (tint, outline colour, width) as filled%s", short,
+                        #bad == 0 and "" or (bare and " (this focus variant was collected and loaded again with bare defaults; core fills it before use)" or (": " .. table.concat(bad, "; "))))
                 end
                 local cA = cdoOf("BP_" .. CORE .. "MenuText_" .. slot .. "_Active")
                 local cD = cdoOf("BP_" .. CORE .. "MenuText_" .. slot .. "_Disabled")
