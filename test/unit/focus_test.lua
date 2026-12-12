@@ -4738,6 +4738,7 @@ do
     local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
     local baseCreate = WBL.Create
     local cardBox
+    local HL50failAdd = false
     WBL.Create = function(self, world, c, owner)
         local w = baseCreate(self, world, c, owner)
         if w.__class == "WBP_NucleusScreen_C" and w.HintBox then
@@ -4746,6 +4747,8 @@ do
                 for i, x in ipairs(self.children) do if x == c2 then table.remove(self.children, i) break end end
                 c2.parent = nil
             end
+            local baseAdd = cardBox.AddChild
+            function cardBox:AddChild(c2) if HL50failAdd and tostring(c2.__path):find("HelpBox_", 1, true) then error("boom", 0) end return baseAdd(self, c2) end
             w.CardBox = cardBox
             w.HintBox.Slot = boxSlot()
             w.HintBox.parent = cardBox
@@ -4819,6 +4822,48 @@ do
     ok(made.TextBlock ~= nil and rec.helpParts == nil, "50 close: the line's handles are freed")
     C.windowOf[rec.handle] = nil; C.windows["HL50"] = nil -- the window ids count toward the cap of 64
 
+    -- only the top window's line is live: a covered window's line is not updated
+    do
+        -- the file is at the cap of 64 window ids: two closed records are set aside for this block and put back after it
+        local aside = {}
+        for id, r in pairs(C.windows) do
+            if #aside < 2 and not r.open and not r.internal and id ~= "HL50y" then aside[#aside + 1] = { id, r }; end
+        end
+        for _, a in ipairs(aside) do C.windows[a[1]] = nil end
+        local WA = SC.open{ id = "HL50a", helpLine = true }
+        local ra = C.windows["HL50a"]
+        local rA = RS.create{ id = "hl50ar", place = { screen = WA, corner = "top-left" }, help = "A help" }
+        B.create{ id = "hl50ab", label = "A", place = { row = rA }, onClick = function() end }
+        tick()
+        SC.focus(C.els["hl50ab"].handle)
+        local ta = C.deref(ra.helpParts.text)
+        ok(ta.text == "A help", "50 top: the only window's line shows its row's help", tostring(ta.text))
+        local WB = SC.open{ id = "HL50b", helpLine = true }
+        tick()
+        RS.setHelp(rA, "A changed")
+        ok(ta.text == "A help", "50 top: a covered window's line is not updated", tostring(ta.text))
+        SC.close(WB)
+        tick()
+        FO._helpUpdate(ra)
+        ok(ta.text == "A changed", "50 top: uncovered again, its line follows", tostring(ta.text))
+        SC.close(WA)
+        for _, id in ipairs({ "HL50a", "HL50b" }) do
+            local r = C.windows[id]
+            if r then C.windowOf[r.handle] = nil; C.windows[id] = nil end
+        end
+        -- a failure while the slot is added puts the key-hint bar back and leaves no parts
+        HL50failAdd = true
+        local WF = SC.open{ id = "HL50f", helpLine = true }
+        local rf = C.windows["HL50f"]
+        local swf = T.screenOf("HL50f")
+        ok(rf.helpParts == nil and swf.HintBox.parent == cardBox and cardBox.children[#cardBox.children] == swf.HintBox,
+            "50 attach: a failure after the hint bar was taken out puts it back and leaves no help parts")
+        HL50failAdd = false
+        SC.close(WF)
+        do local r = C.windows["HL50f"] if r then C.windowOf[r.handle] = nil; C.windows["HL50f"] = nil end end
+        for _, a in ipairs(aside) do C.windows[a[1]] = a[2] end
+    end
+
     -- a game bar's line (the panel's Layers overlay, its HBox and VBox slots padded to make room)
     local layers = newBox("Overlay", "/Engine/Transient.Layers50")
     local hb, vb = newBox("HorizontalBox", "/Engine/Transient.HB50", true), newBox("VerticalBox", "/Engine/Transient.VB50")
@@ -4890,6 +4935,8 @@ do
     ok(HL.fit("a\nb\nc\nd", 2, 400, 16) == "a\nb...", "50 fit: explicit line breaks count", HL.fit("a\nb\nc\nd", 2, 400, 16))
     ok(HL.fit(string.rep("x", 400), 2, 400, 16):sub(-3) == "...", "50 fit: one very long word is cut")
     ok(HL.fit(string.rep("\u{00e9}", 400), 2, 400, 16):sub(-3) == "..." and utf8.len(HL.fit(string.rep("\u{00e9}", 400), 2, 400, 16)) ~= nil, "50 fit: UTF-8 stays valid")
+    ok(HL.fit("a\nb\n", 2, 400, 16) == "a\nb" and HL.fit("a\nb\n\n\n", 2, 400, 16) == "a\nb" and HL.fit("\n\n", 2, 400, 16) == "",
+        "50 fit: trailing newlines are no extra lines")
     ok(HL.fit(nil, 2, 400, 16) == "" and HL.fit(5, 2, 400, 16) == "" and HL.fit("", 2, 400, 16) == "", "50 fit: no text is empty")
     ok(HL.fit("ok", nil, nil, nil) == "ok" and HL.fit("ok", -3, 0, 0) == "ok", "50 fit: bad numbers don't raise")
     local st = {}

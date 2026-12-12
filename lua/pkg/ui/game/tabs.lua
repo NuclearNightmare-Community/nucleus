@@ -71,8 +71,8 @@ local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
 local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
-local GL = require(BASE .. ".ui.game.look")
-local HL = require(BASE .. ".ui.help") -- UI design system story 50 -- UI design system story 5
+local GL = require(BASE .. ".ui.game.look") -- UI design system story 5
+local HL = require(BASE .. ".ui.help") -- UI design system story 50
 
 local GT = {}
 -- EUINavigation Up / Down, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)

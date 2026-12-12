@@ -547,12 +547,13 @@ local function buildGame(bar, w)
     local okR, errR = pcall(GL.footRule, w, th, th.hints.gap)
     if not okR then C.warnOnce("hint game rule:" .. bar.id, "hint bar '%s': its rule was not drawn: %s", bar.id, firstLine(errR)) end
     -- UI design system story 50: the help line above the hints (the panel's top padding makes room for it)
+    local gs = th.gameScreen
+    local ruleExtra = (gs.frame and okR) and (gs.ruleH + th.hints.gap) or 0
     if bar.helpLine then
-        local gs = th.gameScreen
-        local okL, errL = pcall(HL.attachGame, bar, w, th, (gs.frame and okR) and (gs.ruleH + th.hints.gap) or 0)
+        local okL, errL = pcall(HL.attachGame, bar, w, th, ruleExtra)
         if not okL then C.warnOnce("hint game help:" .. bar.id, "hint bar '%s': its help line could not be made (%s)", bar.id, firstLine(errL)) end
     else
-        HL.freeGame(bar)
+        HL.freeGame(bar, w, ruleExtra) -- a line that was there hands its padding back
     end
     bar.pending = false
     S.builds = S.builds + 1

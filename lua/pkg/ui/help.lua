@@ -83,6 +83,8 @@ function HL.fit(text, maxLines, width, fontSize)
         per = math.max(math.floor(width / (fontSize * HL.CHAR_W)), 8)
     end
     local lines = {}
+    text = text:gsub("\n+$", "") -- trailing newlines are no lines
+    if text == "" then return "" end
     for para in (text .. "\n"):gmatch("([^\n]*)\n") do
         local cur, curLen = "", 0
         for word in para:gmatch("%S+") do
@@ -213,13 +215,17 @@ function HL.attach(rec, w)
     freeParts(rec.helpParts)
     rec.helpParts = nil
     if not rec.helpLine then return end
+    local built, removed, cardRef
     local ok, err = pcall(function()
         local wth = C.themeOfWindow(rec)
         local th = wth.help
         local cardBox, hintBox = w.CardBox, w.HintBox
         if not (C.valid(cardBox) and C.valid(hintBox)) then error("its widget has no CardBox and HintBox", 0) end
+        cardRef = cardBox
         local box, text, fontOk = newParts(w, th)
+        built = { box = box, text = text }
         C.count(); cardBox:RemoveChild(hintBox)
+        removed = hintBox
         C.count(); cardBox:AddChild(box)
         pcall(function()
             C.count(); box.Slot:SetPadding({ Left = 0, Top = th.gap, Right = 0, Bottom = 0 })
@@ -234,7 +240,15 @@ function HL.attach(rec, w)
         end)
         rec.helpParts = { box = C.ref(box), text = C.ref(text), fontMiss = not fontOk }
     end)
-    if not ok then C.warnOnce("help attach " .. rec.id, "window '%s': its help line could not be made (%s)", rec.id, (tostring(err):match("^[^\n]*"))) end
+    if not ok then
+        -- the key-hint bar must survive a failure after it was taken out: put it back when it has no parent
+        if removed and cardRef then
+            local okP, parent = pcall(function() return removed:GetParent() end)
+            if not (okP and C.valid(parent)) then pcall(function() C.count(); cardRef:AddChild(removed) end) end
+        end
+        freeParts(built)
+        rec.helpParts = nil
+        C.warnOnce("help attach " .. rec.id, "window '%s': its help line could not be made (%s)", rec.id, (tostring(err):match("^[^\n]*"))) end
 end
 
 function HL.detach(rec)
@@ -335,9 +349,18 @@ function HL.gameTickFont(bar, th)
     if t and pcall(look, t, th.help) and A.get("font:" .. th.help.font.font, true) then h.fontMiss = false end
 end
 
-function HL.freeGame(bar)
+-- w, ruleExtra (optional): the bar's panel and the top padding its HBox had without a line; given, a line that was
+-- attached hands the slots' padding back (HBox: ruleExtra, VBox: 0).
+function HL.freeGame(bar, w, ruleExtra)
+    local had = bar.helpParts ~= nil
     freeParts(bar.helpParts)
     bar.helpParts = nil
+    if had and w then
+        pcall(function()
+            C.count(); w.HBox.Slot:SetPadding({ Left = 0, Top = ruleExtra or 0, Right = 0, Bottom = 0 })
+            C.count(); w.VBox.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 0 })
+        end)
+    end
 end
 
 return HL

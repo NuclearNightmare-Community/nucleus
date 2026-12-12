@@ -1356,7 +1356,7 @@ do
 end
 
 -- ---------------------------------------------------------------- features
-local FE = require("nucleus.features")
+local FE =require("nucleus.features")
 for _, n in ipairs({ "ui.row.like", "ui.row.setLabel", "ui.row.setHelp", "ui.choice.game" }) do
     ok(FE.set(FE.declared())[n] == true, "features: " .. n)
 end
@@ -1366,6 +1366,74 @@ do
     -- (the fake clock adds 1 ms per reading, so a soft "hud slow tick" line is the fake's, not core's)
     for _, l in ipairs(logs) do if l:find("^WARN") and not l:find("^WARN hud slow tick") then warns[#warns + 1] = l end end
     ok(#warns == 5, "exactly five WARNs in the run: the tooltip class missing, Overlay_NOPE, the throwing onChange, the half-failed hook, Overlay_29 (each once)", table.concat(warns, " | "))
+end
+
+-- UI design system story 50 (review): a game bar re-created with helpLine true -> false -> true on the same id: the line's
+-- parts and padding come and go with it.
+do
+    local HL = require("nucleus.ui.help")
+    local HI = require("nucleus.ui.hints")
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    local layers
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if c == PANELCLASS and w.HBox and w.VBox then
+            function w:GetWorld() return WORLD end
+            function w.HBox:ClearChildren() for _, ch in ipairs(self.children) do ch.parent = nil end self.children = {} end
+            layers = newBox("Overlay", w.__path .. ".WidgetTree.Layers50")
+            layers:AddChild(w.HBox); layers:AddChild(w.VBox)
+        end
+        return w
+    end
+    local oldSCO = StaticConstructObject
+    cls("/Script/UMG.SizeBox", "SizeBox")
+    cls("/Script/UMG.TextBlock", "TextBlock")
+    function StaticConstructObject(c, outer, name)
+        local w = widget(c.__isClass, "/Engine/Transient." .. tostring(name))
+        w.children = {}
+        function w:AddChild(x) x.parent = self; x.Slot = boxSlot(); table.insert(self.children, x); return x.Slot end
+        function w:SetHeightOverride(v) self.ho = v end
+        function w:SetWidthOverride(v) self.wo = v end
+        function w:SetClipping(v) self.clip = v end
+        function w:SetMaxDesiredWidth(v) self.maxW = v end
+        function w:SetFont(f) self.font = f end
+        function w:SetColorAndOpacity(col) self.color = col end
+        function w:SetJustification(j) self.just = j end
+        function w:SetAutoWrapText(v) self.wrap = v end
+        function w:SetText(t) self.text = t.s end
+        return w
+    end
+    local s = T.open(320)
+    local function make(line)
+        return HI.create{ id = "hl50bar", place = { host = CSH, container = VB, at = "end" }, items = { { key = "a", label = "SELECT" } },
+            back = function() end, helpLine = line }
+    end
+    local h = make(true)
+    tick(); tick()
+    local bar = HI.handleOf[h]
+    local w = bar and bar.el and X._liveWidget(bar.el)
+    ok(w ~= nil and bar.helpParts ~= nil and HL.lines[CSH] == true and type(HL.tickers[CSH]) == "function",
+        "50 game bar: created with a line: its parts, HL.lines and HL.tickers are set")
+    local gap = theme.themes.nightmare.help
+    ok(w and w.HBox.Slot.Padding.Top == gap.height + gap.gap and w.VBox.Slot.Padding.Top == gap.height + gap.gap,
+        "50 game bar: the slots leave room for the line", tostring(w and w.HBox.Slot.Padding.Top))
+    make(false)
+    tick()
+    w = bar.el and X._liveWidget(bar.el)
+    ok(bar.helpParts == nil and HL.lines[CSH] == nil and HL.tickers[CSH] == nil,
+        "50 game bar: re-created without the line: no parts, HL.lines and HL.tickers cleared")
+    ok(w and w.HBox.Slot.Padding.Top == 0 and w.VBox.Slot.Padding.Top == 0,
+        "50 game bar: and the padding is what a bar without a line has", tostring(w and w.HBox.Slot.Padding.Top))
+    make(true)
+    tick()
+    ok(bar.helpParts ~= nil and HL.lines[CSH] == true and type(HL.tickers[CSH]) == "function",
+        "50 game bar: created with the line again: set again")
+    HI.remove(h)
+    ok(bar.helpParts == nil and HL.lines[CSH] == nil and HL.tickers[CSH] == nil, "50 game bar: removed: cleared")
+    s:RemoveFromParent(); tick()
+    WBL.Create = baseCreate
+    StaticConstructObject = oldSCO
 end
 
 print(string.format("likerow_test: %d passed, %d failed", pass, failN))

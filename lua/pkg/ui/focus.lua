@@ -881,7 +881,7 @@ local function hoverRowOf(rec)
 end
 -- What the line shows now, from the model's focus and (mouse mode) the pointer. Never raises.
 local function helpUpdate(rec)
-    if not (rec and rec.open and rec.helpLine and rec.helpParts) then return end
+    if not (rec and rec.open and rec.helpLine and rec.helpParts and globalTop(rec)) then return end
     local ok, err = pcall(function()
         local fel = rec.focusId and C.els[rec.focusId] or nil
         local focusRow = fel and rowOf(fel) or nil
