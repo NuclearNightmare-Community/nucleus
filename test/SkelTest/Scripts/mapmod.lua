@@ -470,7 +470,19 @@ return function(X, GS)
         -- Only strings and counts are kept between steps.
         local END = { stockTravelled = nil }
         local RETRY_CLASSES = { "EndGameUIWin_C", "EndGameUI_C", "EndGameUI1_C" }
-        local function endBox() local w = liveOf("MapSelectButton_C") return w and prop(w, "MultipleSelectBox") end
+        -- The selector is a child of the end screen (never IsInViewport itself), so liveOf can't be used: take the live one that
+-- holds the most options (a destroyed one may linger until the next GC).
+        local function endBox()
+            local best, bn = nil, -1
+            for _, w in ipairs(FindAllOf("MapSelectButton_C") or {}) do
+                if U.v(w) then
+                    local b = prop(w, "MultipleSelectBox")
+                    local n = b and #items(b) or -1
+                    if n > bn then best, bn = b, n end
+                end
+            end
+            return best
+        end
         local function travelled() local ok, n = pcall(function() return choice()._S.travelled end) return ok and n or -1 end
         local function shotStep(label) step("mapmod: shot " .. label, function() return X.request("shot " .. label), 30, "screenshot " .. label end) end
         local function endLeg(tag, pick, worldPart, expectRewrite)
@@ -519,7 +531,7 @@ return function(X, GS)
                 check(expectRewrite == (n == (END.before or -1) + 1), "MMENDREWRITE %s the game's travel was %s by core (rewrites %s -> %s)", tag, expectRewrite and "rewritten" or "left alone", tostring(END.before), tostring(n))
             end)
         end
-        endLeg("stock", "Low Island", "SmallMap", false)
+        endLeg("stock", "The Forest", "ForestMap", false)
         step("mapmod: end stock settle", function() if S.abort then return end return U.msAfter(20), 30 end)
         endLeg("mod", MAP_NAME, "L_DemoMap", true)
         step("mapmod: end mod setup", function()
