@@ -64,7 +64,18 @@ return function(X)
             case(P .. "pc-row-onreset-nomarker", "row.create{ onReset without marker }", f(UI.row.create, { id = "pcr", onReset = fn }), E.err(RC .. "onReset needs marker = true"))
             case(P .. "pc-row-marker-num", "row.create{ marker = 1 }", f(UI.row.create, { id = "pcr", marker = 1 }), E.err(RC .. "marker must be a boolean or nil, got 1"))
             case(P .. "pc-row-onreset-num", "row.create{ marker, onReset = 5 }", f(UI.row.create, { id = "pcr", marker = true, onReset = 5 }), E.err(RC .. "onReset must be a function or nil, got 5"))
-            case(P .. "pc-row-unknown", "row.create{ dot = true }", f(UI.row.create, { id = "pcr", dot = true }), E.err(RC .. "unknown key 'dot' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)"))
+            case(P .. "pc-row-unknown", "row.create{ dot = true }", f(UI.row.create, { id = "pcr", dot = true }), E.err(RC .. "unknown key 'dot' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)"))
+            -- UI design system story 50: the help line's fields
+            case(P .. "pc-helpline-open-num", "screen.open{ helpLine = 1 }", f(UI.screen.open, { id = "pchl", helpLine = 1 }), E.err(LOW .. ".ui.screen.open: helpLine must be a boolean or nil, got 1"))
+            case(P .. "pc-helpline-open-str", "screen.open{ helpLine = 'yes' }", f(UI.screen.open, { id = "pchl", helpLine = "yes" }), E.err(LOW .. ".ui.screen.open: helpLine must be a boolean or nil, got 'yes'"))
+            case(P .. "pc-helpline-hints-num", "hints.create{ game bar, helpLine = 1 }", f(UI.hints.create, { id = "pchlh", items = {}, back = fn, helpLine = 1, place = { host = "createServer", container = "VerticalBox_202", at = "end" } }),
+                E.err(LOW .. ".ui.hints.create: helpLine must be a boolean or nil, got 1"))
+            case(P .. "pc-helpline-hints-unknown", "hints.create{ helpline = true } [wrong case]", f(UI.hints.create, { id = "pchlh", items = {}, helpline = true, place = { screen = {} } }),
+                E.err(LOW .. ".ui.hints.create: unknown key 'helpline' (valid: back, helpLine, id, items, place)"))
+            case(P .. "pc-helpline-qm-nolike", "row.create{ questionMark = true } [no like]", f(UI.row.create, { id = "pchlr", questionMark = true }), E.err(RC .. "questionMark needs like = <game row name> (a game-style row)"))
+            case(P .. "pc-helpline-qm-num", "row.create{ questionMark = 1 }", f(UI.row.create, { id = "pchlr", questionMark = 1 }), E.err(RC .. "questionMark must be a boolean or nil, got 1"))
+            case(P .. "pc-helpline-help-num", "row.create{ help = 5 } [a plain row]", f(UI.row.create, { id = "pchlr", help = 5 }), E.err(RC .. "help must be a string or a table of strings by language"))
+            case(P .. "pc-helpline-has", "core.has(ui.helpLine)", function() return core().has("ui.helpLine") end, E.ret("true", function(r) return r[1] == true end))
             case(P .. "pc-row-setmarker-forged", "row.setMarker({}, true)", f(UI.row.setMarker, {}, true), E.err(LOW .. ".ui.row.setMarker: not a row handle"))
             case(P .. "pc-row-marker-nil", "row.marker(nil)", f(UI.row.marker, nil), E.err(LOW .. ".ui.row.marker: expected a row handle, got nil"))
             case(P .. "pc-tabs-onreset-num", "tabs.create{ onReset = 5 }", f(UI.tabs.create, { id = "pct", tabs = { { id = "a", label = "A" } }, selected = "a", onSelect = fn, onReset = 5 }),
@@ -87,6 +98,10 @@ return function(X)
             local L = UI.list.create{ id = "pcmbad.l", place = { screen = W, corner = "top-left" }, size = { 300, 100 } }
             local R = UI.row.create{ id = "pcmbad.r", place = { list = L } }
             local RM = UI.row.create{ id = "pcmbad.rm", place = { list = L }, marker = true }
+            case(P .. "pc-helpline-sethelp-num", "row.setHelp(plain row, 5)", f(UI.row.setHelp, R, 5), E.err(LOW .. ".ui.row.setHelp: help must be a string or a table of strings by language"))
+            case(P .. "pc-helpline-sethelp-ok", "row.setHelp(plain row, 'text') [any row's]", f(UI.row.setHelp, R, "text"), E.none)
+            case(P .. "pc-helpline-hints-window", "hints.create{ window bar, helpLine = true }", f(UI.hints.create, { id = "pchlh", items = {}, helpLine = true, place = { screen = W } }),
+                E.err(LOW .. ".ui.hints.create: helpLine is for a game screen's bar (a window's line is screen.open's helpLine = true)"))
             case(P .. "pc-notice-inrow", "notice.create{ place = { row } }", f(UI.notice.create, { id = "pcn", place = { row = R } }), E.err(NC .. "a notice goes on a host or in a panel, not in a row"))
             case(P .. "pc-notice-inlist", "notice.create{ place = { list } }", f(UI.notice.create, { id = "pcn", place = { list = L } }), E.err(NC .. "a notice goes on a host or in a panel, not in a list"))
             local N = UI.notice.create{ id = "pcmbad.n", place = { screen = W, corner = "top-right" }, text = "X" }

@@ -170,6 +170,7 @@ local want = {
     "ui.game.worldTabs", -- game update V8.3.3 story 13: a module, by the rule
     "ui.game.worldTabs.badge", "ui.game.worldTabs.keys", "ui.game.worldTabs.reset", "ui.game.worldTabs.theme", -- by hand
     "ui.gap.compact",
+    "ui.helpLine", -- UI design system story 50
     "ui.hints", -- core story 55: a module, by the rule
     "ui.hints.game", -- core story 60
     "ui.hints.gameBack", -- UI design system story 3: ESC and B run a game hint bar's back

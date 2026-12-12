@@ -31,6 +31,11 @@
 -- style and setStyle have no effect on a game-style row while its like row is a game row (its look is copied; they
 -- apply to the fallback look), and gap spaces the children inside its holder.
 --
+-- UI design system story 50 (feature ui.helpLine): help is any row's, not only a game-style row's: a plain row's help feeds
+-- the help line of its window (help.lua; screen.open's helpLine), and setHelp takes a plain row too. On a screen with a help
+-- line (hints.create's helpLine on a game screen) a game-style row's "?" is hidden and its popup never made unless the row
+-- was made with questionMark = true (game-style rows only).
+--
 -- Core story 38 (0.16.0): locked = true (or setLocked(h, true)) keeps a row in place in a reorderable list (list.lua):
 -- it can't be dragged or picked up, and no other row moves past it. Any row takes it; it means something only in a
 -- reorderable list.
@@ -51,13 +56,14 @@ local BASE = (...):gsub("%.ui%.row$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
 local P = require(BASE .. ".ui.place")
+local HL = require(BASE .. ".ui.help") -- UI design system story 50
 local X = require(BASE .. ".ui.text")
 local St = require(BASE .. ".ui.strings")
 
 local R = {}
 local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,
-    marker = true, onReset = true, labelAlign = true,
-    target = true, check = true } -- core story 59; UI design system story 19
+    marker = true, onReset = true, labelAlign = true, questionMark = true,
+    target = true, check = true } -- core story 59; UI design system story 19, story 50 (questionMark)
 local DEBOUNCE_US = 250000
 local MS = { resets = 0, clicks = 0, keys = 0, throws = 0, ignored = 0, hooked = false, hookTries = 0, applies = 0 } -- core story 59
 local LIKE_MAX = 64
@@ -100,7 +106,7 @@ function R.create(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., place = ..., style = ..., gap = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)", pre, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)", pre, C.describe(k)) end
     end
     -- Core story 59: marker and onReset.
     if opts.marker ~= nil and type(opts.marker) ~= "boolean" then C.fail("%s: marker must be a boolean or nil, got %s", pre, C.describe(opts.marker)) end
@@ -115,14 +121,17 @@ function R.create(opts, ...)
     if opts.place ~= nil and type(opts.place) ~= "table" then C.fail("%s: place must be a table or nil, got %s", pre, C.describe(opts.place)) end
     -- Core story 33: like, label, help, control.
     local like, label, help, ctl, labelAlign
+    -- UI design system story 50: help is any row's (a plain row's feeds its window's help line); questionMark keeps a
+    -- game-style row's "?" popup on a screen with a help line
+    local questionMark = HL.validFlag(opts.questionMark, pre, "questionMark")
+    help = St.validateHelp(opts.help, pre)
     if opts.like == nil then
         local got = {}
-        for _, k in ipairs({ "label", "labelAlign", "help", "control" }) do if opts[k] ~= nil then got[#got + 1] = k end end
+        for _, k in ipairs({ "label", "labelAlign", "control", "questionMark" }) do if opts[k] ~= nil then got[#got + 1] = k end end
         if #got > 0 then C.fail("%s: %s %s like = <game row name> (a game-style row)", pre, table.concat(got, " and "), #got == 1 and "needs" or "need") end
     else
         like = validLike(opts.like, pre)
         if opts.label ~= nil then label = St.validateRowLabel(opts.label, pre) end
-        help = St.validateHelp(opts.help, pre)
         if opts.control ~= nil then ctl = validControl(opts.control, pre) end
         labelAlign = R._validAlign(opts.labelAlign, pre) -- UI design system story 19
     end
@@ -138,8 +147,11 @@ function R.create(opts, ...)
         if (el.like ~= nil) ~= (like ~= nil) then
             C.fail("%s: id '%s' is already a row %s like; remove it first to change that", pre, id, el.like and "with" or "without")
         end
+        local helpChanged = el.help ~= help or el.questionMark ~= questionMark
+        el.help = help
+        el.questionMark = questionMark or nil
         if like then
-            el.like, el.label, el.help = like, label, help
+            el.like, el.label = like, label
             el.labelAlign = labelAlign
         end
         -- Core story 59: the marker and its callback (the dot's state stays; no marker any more: the column goes)
@@ -160,10 +172,11 @@ function R.create(opts, ...)
             X._likeRefresh(el)
             if ctl and ctl.panel ~= el then P.place(ctl.handle, { row = el.handle }) end
         end
+        if helpChanged then HL.rowChanged(el) end
         return el.handle
     end
     el = X._new("row", id, { style = style, layout = "horizontal", gap = gap, gapUnits = P._LIST_GAP[gap], children = {},
-        like = like, label = label, help = help, labelAlign = labelAlign, locked = locked, marker = marker, onReset = opts.onReset, target = target, check = check, markerOn = false }, place)
+        like = like, label = label, help = help, questionMark = questionMark or nil, labelAlign = labelAlign, locked = locked, marker = marker, onReset = opts.onReset, target = target, check = check, markerOn = false }, place)
     if ctl and ctl.panel ~= el then P.place(ctl.handle, { row = el.handle }) end
     return el.handle
 end
@@ -199,7 +212,7 @@ local function likeRow(h, fn, nargs, want)
     C.enter("row." .. fn)
     local el = C.element(h, "row." .. fn, "row")
     if nargs ~= want then C.fail("%s.row.%s: expected %d arguments (handle, %s), got %d", C.UI, fn, want, fn == "setLabel" and "label" or fn == "setLabelAlign" and "labelAlign" or "help", nargs) end
-    if not el.like then C.fail("%s.row.%s: row '%s' is not a game-style row (made without like)", C.UI, fn, el.id) end
+    if not el.like and fn ~= "setHelp" then C.fail("%s.row.%s: row '%s' is not a game-style row (made without like)", C.UI, fn, el.id) end -- story 50: setHelp is any row's
     return el
 end
 
@@ -228,7 +241,8 @@ end
 function R.setHelp(h, ...)
     local el = likeRow(h, "setHelp", 1 + select("#", ...), 2)
     el.help = St.validateHelp((...), C.UI .. ".row.setHelp")
-    X._likeRefresh(el)
+    if el.like then X._likeRefresh(el) end
+    HL.rowChanged(el) -- UI design system story 50: a help line showing this row reads it again
 end
 
 -- Core story 38: a row that stays in place in a reorderable list. A change cancels a drag or a carry in its list.

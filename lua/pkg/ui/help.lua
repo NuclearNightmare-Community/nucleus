@@ -1,0 +1,343 @@
+-- UI design system story 50 (feature ui.helpLine): a help line, the place where a row's help shows (it replaces the "?"
+-- popup). Internal, no public functions of its own: it is switched on by
+--   screen.open{ ..., helpLine = true }                       a window's line, above its key-hint bar
+--   hints.create{ ..., place = { host, container, at }, helpLine = true }   a game screen's line, above core's hint bar
+-- (both a boolean or nil). A row gives its text through help (row.create{ help = ... }, row.setHelp; a game-style row's
+-- help always, a plain row's now too). Rows of a host with a help line show no "?" (and so no popup) unless they were made
+-- with questionMark = true (a game-style row only).
+--
+-- What the line shows (HL.pick, pure): in the keys mode the row holding keyboard or pad focus, else the row under the
+-- pointer; in the mouse mode the row under the pointer. A row without help, or no row, gives an empty line. Only the top
+-- window's line is live (focus.lua feeds it from its one focus choke point, its hover hooks and its tick).
+--
+-- The slot: a SizeBox (WBP_<Core>Screen's CardBox, between Inner and HintBox; a game bar's WBP_<Core>Panel Layers overlay,
+-- above its hints) theme.help.height high (two lines of theme.help.font) whatever the text, theme.help.gap above it, holding
+-- one wrapping TextBlock; text over two lines is cut with "..." (HL.fit, pure: a word wrap on an estimated character
+-- width, conservative on purpose, and the slot clips). Both are made in Lua (StaticConstructObject) at each fresh widget:
+-- no change to core's pak.
+local BASE = (...):gsub("%.ui%.help$", "")
+local C = require(BASE .. ".ui.common")
+local St = require(BASE .. ".ui.strings")
+local A = require(BASE .. ".ui.assets")
+
+local HL = {}
+HL.ELLIPSIS = "..."
+HL.CHAR_W = 0.6        -- an estimated character's width as a fraction of the font size (wide on purpose)
+HL.GAME_WIDTH = 760    -- a game bar's text width estimate (units) for the cut; the TextBlock wraps at its real width
+HL.GAME_MAX_DESIRED = 1200
+
+-- ---------------------------------------------------------------- pure
+
+-- A boolean or nil. Raises "<p>: <name> must be a boolean or nil, got ...".
+function HL.validFlag(v, p, name)
+    if v ~= nil and type(v) ~= "boolean" then C.fail("%s: %s must be a boolean or nil, got %s", p, name, C.describe(v)) end
+    return v == true
+end
+
+-- The row whose help shows: mode "keys" | "mouse"; focusRow, hoverRow: a row or nil.
+function HL.pick(mode, focusRow, hoverRow)
+    if mode == "mouse" then return hoverRow end
+    return focusRow or hoverRow
+end
+
+-- Game screens have no input mode of their own: the last thing that moved decides. st: { hover, focus, pointer } (kept
+-- by the caller); a pointer that arrives on a new row makes it the mouse mode until the focused row changes. Returns
+-- "keys" or "mouse" (fmode: core's own mode, the answer while nothing moved).
+function HL.gameMode(st, focusRow, hoverRow, fmode)
+    if hoverRow ~= st.hover then
+        st.hover = hoverRow
+        if hoverRow ~= nil then st.pointer = true end
+    end
+    if focusRow ~= st.focus then
+        st.focus = focusRow
+        st.pointer = false
+    end
+    if st.pointer then return "mouse" end
+    return fmode == "mouse" and "mouse" or "keys"
+end
+
+-- The row's help text in the current language ("" for none).
+function HL.text(row)
+    if not (row and row.help) then return "" end
+    return St.pick(row.help) or ""
+end
+
+local function ulen(s) return utf8.len(s) or #s end
+-- The first n characters of s (bytes when s isn't UTF-8).
+local function usub(s, n)
+    if n <= 0 then return "" end
+    if not utf8.len(s) then return s:sub(1, n) end
+    local off = utf8.offset(s, n + 1)
+    if not off then return s end
+    return s:sub(1, off - 1)
+end
+
+-- text cut to at most maxLines lines of about width / (fontSize * CHAR_W) characters: unchanged when it fits, else the
+-- first maxLines wrapped lines joined with "\n", the last one ending in "...". Never raises on a bad argument (an empty
+-- line is the answer for a non-string).
+function HL.fit(text, maxLines, width, fontSize)
+    if type(text) ~= "string" or text == "" then return "" end
+    maxLines = math.max(math.floor(tonumber(maxLines) or 2), 1)
+    local per = 40
+    if type(width) == "number" and type(fontSize) == "number" and width > 0 and fontSize > 0 then
+        per = math.max(math.floor(width / (fontSize * HL.CHAR_W)), 8)
+    end
+    local lines = {}
+    for para in (text .. "\n"):gmatch("([^\n]*)\n") do
+        local cur, curLen = "", 0
+        for word in para:gmatch("%S+") do
+            while ulen(word) > per do -- a word longer than a line is split
+                if cur ~= "" then lines[#lines + 1] = cur cur, curLen = "", 0 end
+                local head = usub(word, per)
+                lines[#lines + 1] = head
+                word = word:sub(#head + 1)
+            end
+            local wl = ulen(word)
+            if cur == "" then cur, curLen = word, wl
+            elseif curLen + 1 + wl <= per then cur, curLen = cur .. " " .. word, curLen + 1 + wl
+            else lines[#lines + 1] = cur cur, curLen = word, wl end
+        end
+        lines[#lines + 1] = cur
+    end
+    if #lines <= maxLines then return text end
+    local out = {}
+    for i = 1, maxLines do out[i] = lines[i] end
+    local last = usub(out[maxLines], per - #HL.ELLIPSIS):gsub("%s+$", "")
+    out[maxLines] = last .. HL.ELLIPSIS
+    return table.concat(out, "\n")
+end
+
+-- ---------------------------------------------------------------- state shared with the other modules
+
+HL.lines = {}      -- game host -> true while its hint bar has a help line (hints.lua)
+HL.tickers = {}    -- game host -> fn(): refresh that bar's line (hints.lua); tabs.lua's key loops call HL.tickGame
+HL.refresher = nil -- fn(rec): a window's line again (focus.lua)
+
+function HL.hostHasLine(host)
+    return type(host) == "string" and HL.lines[host] == true
+end
+
+-- Whether el's "?" popup is replaced by the line: its host has a help line and the row didn't ask for the "?".
+function HL.hidesQuestion(el)
+    return el.questionMark ~= true and HL.hostHasLine(C.hostOf(el))
+end
+
+function HL.tickGame(host)
+    local fn = HL.tickers[host]
+    if fn then
+        local ok, err = pcall(fn)
+        if not ok then C.warnOnce("help game tick " .. tostring(host), "help line on %s: its tick failed: %s", tostring(host), (tostring(err):match("^[^\n]*"))) end
+    end
+end
+
+-- A row's help changed (row.setHelp, a re-create): its host's line is read again.
+function HL.rowChanged(el)
+    local host = C.hostOf(el)
+    if type(host) ~= "string" then return end
+    if host:sub(1, 7) == "screen#" then
+        local rec = C.windows[host:sub(8)]
+        if rec and rec.open and rec.helpLine and HL.refresher then pcall(HL.refresher, rec) end
+    elseif HL.tickers[host] then
+        HL.tickGame(host)
+    end
+end
+
+-- ---------------------------------------------------------------- widgets (game thread)
+
+local UMG_SIZEBOX, UMG_TEXT = "/Script/UMG.SizeBox", "/Script/UMG.TextBlock"
+local seq = 0
+local function construct(outer, path, base)
+    local cls = C.found(path)
+    if not cls then error(path .. " is not there", 0) end
+    seq = seq + 1
+    C.count()
+    local o = StaticConstructObject(cls, outer, FName(C.NAME .. base .. tostring(C.modTag) .. "_" .. seq))
+    if not C.valid(o) then error("constructing " .. path .. " failed", 0) end
+    return o
+end
+
+-- The text's font, colour and wrapping from theme.help. Returns whether the font was cached (else the tick retries).
+local function look(text, th)
+    local f = th.font
+    local font = A.get("font:" .. f.font, true)
+    if font then C.count(); text:SetFont({ FontObject = font, Size = f.size, TypefaceFontName = FName("Default"), LetterSpacing = f.tracking or 0 }) end
+    local c = f.color
+    C.count(); text:SetColorAndOpacity({ SpecifiedColor = { R = c.r, G = c.g, B = c.b, A = c.a }, ColorUseRule = 0 })
+    C.count(); text:SetJustification(0)
+    C.count(); text:SetAutoWrapText(true)
+    return font ~= nil
+end
+
+local function newParts(w, th)
+    local okT, tree = pcall(C.prop, w, "WidgetTree")
+    local outer = (okT and C.valid(tree)) and tree or w
+    local box = construct(outer, UMG_SIZEBOX, "HelpBox_")
+    local text = construct(outer, UMG_TEXT, "HelpText_")
+    C.count(); box:SetHeightOverride(th.height)
+    C.count(); box:SetVisibility(C.VIS.SelfHitTestInvisible)
+    C.count(); box:SetClipping(1) -- ClipToBounds: a third line never shows
+    C.count(); text:SetVisibility(C.VIS.HitTestInvisible)
+    local fontOk = look(text, th)
+    C.count(); box:AddChild(text)
+    return box, text, fontOk
+end
+
+local function freeParts(h)
+    if not h then return end
+    if h.box then pcall(C.free, h.box) end
+    if h.text then pcall(C.free, h.text) end
+end
+
+local function setText(h, th, text, width)
+    local fitted = HL.fit(text, th.lines, width, th.font.size)
+    h.raw, h.width = text, width
+    if fitted == h.shown then return false end
+    local t = h.text and C.deref(h.text)
+    if not t then return false end
+    local ok = pcall(function() C.count(); t:SetText(FText(fitted)) end)
+    if ok then h.shown = fitted end
+    return ok
+end
+
+-- ---- a window's line
+
+-- The space the line takes below the window's content (layout units), 0 without one.
+function HL.heightOf(rec)
+    if not (rec and rec.helpLine) then return 0 end
+    local th = C.themeOfWindow(rec).help
+    return th.height + th.gap
+end
+
+-- A fresh window widget w: the slot goes between Inner and HintBox (HintBox is taken out and added again after it).
+function HL.attach(rec, w)
+    freeParts(rec.helpParts)
+    rec.helpParts = nil
+    if not rec.helpLine then return end
+    local ok, err = pcall(function()
+        local wth = C.themeOfWindow(rec)
+        local th = wth.help
+        local cardBox, hintBox = w.CardBox, w.HintBox
+        if not (C.valid(cardBox) and C.valid(hintBox)) then error("its widget has no CardBox and HintBox", 0) end
+        local box, text, fontOk = newParts(w, th)
+        C.count(); cardBox:RemoveChild(hintBox)
+        C.count(); cardBox:AddChild(box)
+        pcall(function()
+            C.count(); box.Slot:SetPadding({ Left = 0, Top = th.gap, Right = 0, Bottom = 0 })
+            C.count(); box.Slot:SetHorizontalAlignment(0)
+            C.count(); box.Slot:SetVerticalAlignment(0)
+        end)
+        C.count(); cardBox:AddChild(hintBox)
+        pcall(function()
+            C.count(); hintBox.Slot:SetPadding({ Left = 0, Top = wth.hints.gap, Right = 0, Bottom = 0 })
+            C.count(); hintBox.Slot:SetHorizontalAlignment(0)
+            C.count(); hintBox.Slot:SetVerticalAlignment(0)
+        end)
+        rec.helpParts = { box = C.ref(box), text = C.ref(text), fontMiss = not fontOk }
+    end)
+    if not ok then C.warnOnce("help attach " .. rec.id, "window '%s': its help line could not be made (%s)", rec.id, (tostring(err):match("^[^\n]*"))) end
+end
+
+function HL.detach(rec)
+    freeParts(rec.helpParts)
+    rec.helpParts = nil
+end
+
+-- The slot as wide as the card's inner area (called by screen.lua's fit when the size changed).
+function HL.sized(rec, width)
+    local h = rec.helpParts
+    if not h then return end
+    local box = C.deref(h.box)
+    if box then pcall(function() C.count(); box:SetWidthOverride(width) end) end
+    rec.helpW = width
+    if h.raw ~= nil then setText(h, C.themeOfWindow(rec).help, h.raw, width) end
+end
+
+-- The line's text now (what HL.pick chose, via HL.text). Never raises.
+function HL.windowShow(rec, text)
+    local h = rec.helpParts
+    if not h then return end
+    local ok, err = pcall(setText, h, C.themeOfWindow(rec).help, text or "", rec.helpW)
+    if not ok then C.warnOnce("help show " .. rec.id, "window '%s': its help line was not drawn: %s", rec.id, (tostring(err):match("^[^\n]*"))) end
+end
+
+-- The UI tick: a font that wasn't cached is loaded and applied (outside hooks).
+function HL.tick(rec)
+    local h = rec.helpParts
+    if not (h and h.fontMiss) then return end
+    pcall(A.preloadThemes)
+    local t = C.deref(h.text)
+    if t and pcall(look, t, C.themeOfWindow(rec).help) and A.get("font:" .. C.themeOfWindow(rec).help.font.font, true) then h.fontMiss = false end
+end
+
+-- The window followed a theme change: its slot's height, gap and look again.
+function HL.retheme(rec)
+    local h = rec.helpParts
+    if not h then return end
+    pcall(function()
+        local wth = C.themeOfWindow(rec)
+        local th = wth.help
+        local box, t = C.deref(h.box), C.deref(h.text)
+        if box then C.count(); box:SetHeightOverride(th.height); pcall(function() C.count(); box.Slot:SetPadding({ Left = 0, Top = th.gap, Right = 0, Bottom = 0 }) end) end
+        if t then h.fontMiss = not look(t, th) end
+        h.shown = nil
+        if h.raw ~= nil then setText(h, th, h.raw, rec.helpW) end
+    end)
+end
+
+-- ---- a game bar's line
+
+-- The pad of the bar's HBox and VBox slots that leaves room for the line (the line sits in the panel's Layers overlay,
+-- at its top): the line's height and gap, then (ruleExtra) the rule's own space, as the bar had it without the line.
+function HL.gameHeight(th) return th.help.height + th.help.gap end
+
+-- Builds (once per widget) the line into the panel w of bar and sets the slots' top padding. ruleExtra: the top padding
+-- the hints had without a line (the rule and its gap under a frame theme, else 0). Raises.
+function HL.attachGame(bar, w, th, ruleExtra)
+    local ht = th.help
+    local hb, vb = w.HBox, w.VBox
+    if not (C.valid(hb) and C.valid(vb)) then error("its panel has no HBox and VBox", 0) end
+    local h = bar.helpParts
+    local box = h and h.box and C.deref(h.box)
+    if not box then
+        freeParts(h)
+        local layers = hb:GetParent()
+        if not C.valid(layers) then error("its panel has no layers", 0) end
+        local text, fontOk
+        box, text, fontOk = newParts(w, ht)
+        C.count(); box:SetMaxDesiredWidth(HL.GAME_MAX_DESIRED)
+        C.count(); layers:AddChild(box)
+        pcall(function()
+            C.count(); box.Slot:SetHorizontalAlignment(0)
+            C.count(); box.Slot:SetVerticalAlignment(1) -- top
+        end)
+        h = { box = C.ref(box), text = C.ref(text), fontMiss = not fontOk }
+        bar.helpParts = h
+    end
+    local total = HL.gameHeight(th)
+    pcall(function() C.count(); hb.Slot:SetPadding({ Left = 0, Top = (ruleExtra or 0) + total, Right = 0, Bottom = 0 }) end)
+    pcall(function() C.count(); vb.Slot:SetPadding({ Left = 0, Top = total, Right = 0, Bottom = 0 }) end)
+    h.shown = nil
+    if h.raw ~= nil then setText(h, ht, h.raw, HL.GAME_WIDTH) end
+end
+
+function HL.gameShow(bar, th, text)
+    local h = bar.helpParts
+    if not h then return end
+    local ok, err = pcall(setText, h, th.help, text or "", HL.GAME_WIDTH)
+    if not ok then C.warnOnce("help game show " .. tostring(bar.id), "hint bar '%s': its help line was not drawn: %s", tostring(bar.id), (tostring(err):match("^[^\n]*"))) end
+end
+
+function HL.gameTickFont(bar, th)
+    local h = bar.helpParts
+    if not (h and h.fontMiss) then return end
+    pcall(A.preloadThemes)
+    local t = C.deref(h.text)
+    if t and pcall(look, t, th.help) and A.get("font:" .. th.help.font.font, true) then h.fontMiss = false end
+end
+
+function HL.freeGame(bar)
+    freeParts(bar.helpParts)
+    bar.helpParts = nil
+end
+
+return HL

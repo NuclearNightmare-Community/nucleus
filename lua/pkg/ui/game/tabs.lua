@@ -71,7 +71,8 @@ local C = require(BASE .. ".ui.common")
 local X = require(BASE .. ".ui.text")
 local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
-local GL = require(BASE .. ".ui.game.look") -- UI design system story 5
+local GL = require(BASE .. ".ui.game.look")
+local HL = require(BASE .. ".ui.help") -- UI design system story 50 -- UI design system story 5
 
 local GT = {}
 -- EUINavigation Up / Down, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
@@ -159,6 +160,7 @@ function GT._focusLook(rec)
     local s = G._poll(rec.host)
     if not s or rec.screenPath ~= C.pathOf(s) then return end
     GL.focusTick(rec.host, s, X._gameRowBand)
+    HL.tickGame(rec.host) -- UI design system story 50: the screen's help line follows the same tick
 end
 
 -- theme: nil, or a theme name (pure). Raises "<p>: theme must be ...".

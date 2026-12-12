@@ -43,7 +43,7 @@ return function(X, GS)
             local L65 = string.rep("a", 65)
             local function mk(o) o.id = o.id or "gnr"; if o.place == false then o.place = nil else o.place = o.place or IN end return function() return U.row.create(o) end end
             local rows = {
-                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)" },
+                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)" },
                 { "align-word", "labelAlign = 'top'", { like = "Overlay_28", labelAlign = "top" }, "labelAlign must be 'left', 'center' or 'right' (or nil), got 'top'" },
                 { "align-nolike", "labelAlign without like", { labelAlign = "left" }, "labelAlign needs like = <game row name>" },
                 { "like-num", "like = 28", { like = 28 }, "like must be a game widget's name (a string), got 28" },
@@ -53,8 +53,11 @@ return function(X, GS)
                 { "like-digit", "like = '9Row'", { like = "9Row" }, "like '9Row' is not a widget name" },
                 { "like-table", "like = {}", { like = {} }, "like must be a game widget's name (a string), got table" },
                 { "label-nolike", "label without like", { label = "X" }, "label needs like = <game row name>" },
-                { "help-nolike", "help without like", { help = "X" }, "help needs like = <game row name>" },
-                { "two-nolike", "label and help without like", { label = "X", help = "Y" }, "label and help need like = <game row name>" },
+                { "qm-nolike", "questionMark without like", { questionMark = true }, "questionMark needs like = <game row name>" },
+                { "two-nolike", "label and labelAlign without like", { label = "X", labelAlign = "left" }, "label and labelAlign need like = <game row name>" },
+                { "qm-num", "questionMark = 1", { like = "Overlay_28", questionMark = 1 }, "questionMark must be a boolean or nil, got 1" }, -- UI design system story 50
+                { "qm-str", "questionMark = 'yes'", { like = "Overlay_28", questionMark = "yes" }, "questionMark must be a boolean or nil, got 'yes'" },
+                { "help-plain-num", "help = 5 on a row without like", { help = 5 }, "help must be a string or a table of strings by language" },
                 { "label-num", "label = 5", { like = "Overlay_28", label = 5 }, "label must be a string or a table of strings by language" },
                 { "label-empty", "label = ''", { like = "Overlay_28", label = "" }, "label must be a string of 1 to 64 bytes, got 0 bytes" },
                 { "label-65", "label of 65 bytes", { like = "Overlay_28", label = L65 }, "label must be a string of 1 to 64 bytes, got 65 bytes" },
@@ -94,7 +97,8 @@ return function(X, GS)
                     local SL, SH = LOWER .. ".ui.row.setLabel: ", LOWER .. ".ui.row.setHelp: "
                     local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
                     case(P .. "setlabel-plain", "ui.row.setLabel(<row without like>, 'X')", f(U.row.setLabel, plain, "X"), E.err(SL .. "row 'gnr-plain' is not a game-style row (made without like)"))
-                    case(P .. "sethelp-plain", "ui.row.setHelp(<row without like>, 'X')", f(U.row.setHelp, plain, "X"), E.err(SH .. "row 'gnr-plain' is not a game-style row (made without like)"))
+                    case(P .. "sethelp-plain", "ui.row.setHelp(<row without like>, 'X') [a plain row's help feeds a help line]", f(U.row.setHelp, plain, "X"), E.none)
+                    case(P .. "sethelp-plain-num", "ui.row.setHelp(<row without like>, 5)", f(U.row.setHelp, plain, 5), E.err(SH .. "help must be a string or a table of strings by language"))
                     case(P .. "setlabel-num", "ui.row.setLabel(h, 5)", f(U.row.setLabel, lr, 5), E.err(SL .. "label must be a string or a table of strings by language"))
                     case(P .. "setlabel-nil", "ui.row.setLabel(h, nil)", f(U.row.setLabel, lr, nil), E.err(SL .. "label must be a string or a table of strings by language, like { en = \"Enemy Damage\" }, got nil"))
                     case(P .. "setlabel-65", "ui.row.setLabel(h, <65 bytes>)", f(U.row.setLabel, lr, L65), E.err(SL .. "label must be a string of 1 to 64 bytes, got 65 bytes"))

@@ -54,6 +54,7 @@ local X = require(BASE .. ".ui.text")
 local T = require(BASE .. ".ui.tabs")
 local G = require(BASE .. ".ui.game")
 local GL = require(BASE .. ".ui.game.look")
+local HL = require(BASE .. ".ui.help") -- UI design system story 50
 local GT = require(BASE .. ".ui.game.tabs")
 local A = require(BASE .. ".ui.assets")
 
@@ -817,6 +818,7 @@ local function focusLook(rec)
     local s = G._poll(HOST)
     if not s or rec.openPath ~= C.pathOf(s) then return end
     GL.focusTick(HOST, s, X._gameRowBand)
+    HL.tickGame(HOST) -- UI design system story 50: the screen's help line follows the same tick
 end
 
 -- ui/tabs.lua's key loop (33 ms, only while the bar's keys are on): the selection first (so a press steps from what the game

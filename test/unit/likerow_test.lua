@@ -893,7 +893,7 @@ do
     local function bad(o, text, name) raises(function() RS.create(o) end, RC .. text, "bad input: " .. name) end
     local IN = { host = CSH, container = VB, after = "Overlay_28" }
     local L65 = string.rep("a", 65)
-    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)", "an unknown key lists the new keys")
+    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)", "an unknown key lists the new keys")
     bad({ id = "bx", like = 28, place = IN }, "like must be a game widget's name (a string), got 28", "like a number")
     bad({ id = "bx", like = "", place = IN }, "like must not be empty", "like empty")
     bad({ id = "bx", like = L65, place = IN }, "like is 65 characters, at most 64", "like 65 characters")
@@ -901,8 +901,8 @@ do
     bad({ id = "bx", like = "9Row", place = IN }, "like '9Row' is not a widget name", "like starting with a digit")
     bad({ id = "bx", like = {}, place = IN }, "like must be a game widget's name (a string), got table", "like a table")
     bad({ id = "bx", label = "X", place = IN }, "label needs like = <game row name>", "label without like")
-    bad({ id = "bx", help = "X", place = IN }, "help needs like = <game row name>", "help without like")
-    bad({ id = "bx", label = "X", help = "Y", place = IN }, "label and help need like = <game row name>", "label and help without like")
+    bad({ id = "bx", questionMark = true, place = IN }, "questionMark needs like = <game row name>", "questionMark without like")
+    bad({ id = "bx", label = "X", labelAlign = "left", place = IN }, "label and labelAlign need like = <game row name>", "label and help without like")
     bad({ id = "bx", like = "Overlay_28", label = 5, place = IN }, "label must be a string or a table of strings by language", "label a number")
     bad({ id = "bx", like = "Overlay_28", label = "", place = IN }, "label must be a string of 1 to 64 bytes, got 0 bytes", "label empty")
     bad({ id = "bx", like = "Overlay_28", label = L65, place = IN }, "label must be a string of 1 to 64 bytes, got 65 bytes", "label 65 bytes")
@@ -938,7 +938,6 @@ do
     -- setLabel / setHelp
     local plain = RS.create{ id = "bl.plain", place = { list = lst } }
     raises(function() RS.setLabel(plain, "X") end, "nucleus.ui.row.setLabel: row 'bl.plain' is not a game-style row (made without like)", "bad input: setLabel on a row without like")
-    raises(function() RS.setHelp(plain, "X") end, "nucleus.ui.row.setHelp: row 'bl.plain' is not a game-style row (made without like)", "bad input: setHelp on a row without like")
     local lr = RS.create{ id = "bl.like", like = "Overlay_28", label = "L", place = IN }
     raises(function() RS.setLabel(lr, 5) end, "nucleus.ui.row.setLabel: label must be a string or a table of strings by language", "bad input: setLabel a number")
     raises(function() RS.setLabel(lr, nil) end, "nucleus.ui.row.setLabel: label must be a string or a table of strings by language, like { en = \"Enemy Damage\" }, got nil", "bad input: setLabel nil")
@@ -1326,6 +1325,34 @@ do
     ok(w2 and w2 ~= w and w2.Dot.vis == 3 and w2.MarkBtn.vis == 0, "59 like row: a new screen's widget gets the column and the shown dot again")
     RS.remove(mr)
     s2:RemoveFromParent(); tick()
+end
+
+-- ---------------------------------------------------------------- UI design system story 50: no "?" on a screen with a help line
+do
+    local HL = require("nucleus.ui.help")
+    local IN2 = { host = CSH, container = VB, after = "Overlay_28" }
+    local ra = RS.create{ id = "hl.a", like = "Overlay_28", label = "A", help = "help a", place = IN2 }
+    local rb = RS.create{ id = "hl.b", like = "Overlay_28", label = "B", help = "help b", questionMark = true, place = IN2 }
+    local rc = RS.create{ id = "hl.c", like = "Overlay_28", label = "C", place = IN2, questionMark = false }
+    HL.lines[CSH] = true
+    local s = T.open(310)
+    tick()
+    local pa, pb = Q.parts(Q.ours(s.vb, "hl.a")), Q.parts(Q.ours(s.vb, "hl.b"))
+    ok(pa and pa.help.vis == C.VIS.Hidden and pa.help.ToolTipWidget == nil, "50 rows: a screen with a help line: the row's \"?\" is hidden and has no popup")
+    ok(pb and pb.help.vis == C.VIS.Visible and pb.help.ToolTipWidget ~= nil, "50 rows: questionMark = true keeps the \"?\" popup")
+    ok(HL.hidesQuestion(C.els["hl.a"]) and not HL.hidesQuestion(C.els["hl.b"]), "50 rows: hidesQuestion follows the row's questionMark")
+    ok(C.els["hl.a"].help.en == "help a", "50 rows: the row keeps its help for the line")
+    HL.lines[CSH] = nil
+    RS.setHelp(ra, "help a2")
+    ok(pa.help.vis == C.VIS.Visible and pa.help.ToolTipWidget ~= nil, "50 rows: without the line the \"?\" is back (setHelp applies it again)")
+    HL.lines[CSH] = true
+    RS.setHelp(ra, "help a3")
+    ok(pa.help.vis == C.VIS.Hidden, "50 rows: with the line again, hidden")
+    RS.create{ id = "hl.a", like = "Overlay_28", label = "A", help = "help a3", questionMark = true, place = IN2 }
+    ok(pa.help.vis == C.VIS.Visible and C.els["hl.a"].questionMark == true, "50 rows: a re-create with questionMark brings the \"?\" back")
+    HL.lines[CSH] = nil
+    RS.remove(ra); RS.remove(rb); RS.remove(rc)
+    s:RemoveFromParent(); tick()
 end
 
 -- ---------------------------------------------------------------- features
