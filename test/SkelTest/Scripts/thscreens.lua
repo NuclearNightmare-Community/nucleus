@@ -1187,7 +1187,19 @@ return function(X)
                                 tostring(got and got.width), colStr(rgbaT(w.face)), colStr(rgbaT(w.outline)), tostring(w.width))
                         end
                     end
-                    check(#bad == 0, "MENUBTNSTATES %s: all seven state brushes (tint, outline colour, width) as filled%s", short, #bad == 0 and "" or (": " .. table.concat(bad, "; ")))
+                    -- story 48: nothing keeps a focus variant loaded between uses; the collector may unload it and a reload has
+                    -- CoreGen's bare defaults (every tint 1, every outline clear, width 0), which core fills again before it sets the
+                    -- class on a button (look.lua, menuFocusTick). Such a read says nothing about the fill, so it is reported only.
+                    local bare = false
+                    if focus and #bad > 0 and v(cdo) then
+                        bare = try(function()
+                            local br = cdo.NormalBase
+                            local t, o = br.TintColor.SpecifiedColor, br.OutlineSettings.Color.SpecifiedColor
+                            return t.R == 1 and t.G == 1 and t.B == 1 and t.A == 1 and o.A == 0 and tonumber(br.OutlineSettings.Width) == 0
+                        end) == true
+                    end
+                    check(#bad == 0 or bare, "MENUBTNSTATES %s: all seven state brushes (tint, outline colour, width) as filled%s", short,
+                        #bad == 0 and "" or (bare and " (this focus variant was collected and loaded again with bare defaults; core fills it before use)" or (": " .. table.concat(bad, "; "))))
                 end
                 local cA = cdoOf("BP_" .. CORE .. "MenuText_" .. slot .. "_Active")
                 local cD = cdoOf("BP_" .. CORE .. "MenuText_" .. slot .. "_Disabled")

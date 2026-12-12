@@ -1196,6 +1196,8 @@ do
             else
                 rows[#rows + 1] = W(d[1], "Overlay", { W("HorizontalBox_x", "HorizontalBox", kids) })
             end
+            rows[#rows].RenderTransform = { Scale = { X = 1, Y = 1 } } -- (story 48: the focus tick reads the scale of each row's button)
+            rows[#rows].SetRenderScale = function(self, sc) self.RenderTransform.Scale = { X = sc.X, Y = sc.Y } end
             by[d[1]] = rows[#rows]
         end
         local et2 = ET("EditableText_0")
