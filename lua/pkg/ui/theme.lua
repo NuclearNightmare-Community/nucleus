@@ -825,7 +825,12 @@ local function build(d)
         tabBar = PANEL.tabBar, strip = rgba(1, 1, 1, d.stripAlpha), rowFocus = alpha(col.rowFocus, d.flat and 1 or col.rowFocus.a),
         arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s,
         -- story 41: a game card's hover frame (outline only): the accent and the width of buttonStyle.standard's hover frame
-        accent = copy(col.accent), frameW = t.buttonStyle.standard.hover.outlineW }
+        accent = copy(col.accent), frameW = t.buttonStyle.standard.hover.outlineW,
+        -- story 47: the game's World Settings tabs (UNNWorldSettingsTab, a UButton) drawn flat as Mod Manager's tabs: hover and
+        -- pressed face tints (a button brush cannot draw a bottom line, so the plate stands for hover), the label inks of the
+        -- tab role (idle, hot, selected) and the underline of the shown tab (the game's own marker image, accent, underlineH high)
+        tab = { hover = alpha(col.plate, 0.6), pressed = copy(col.plate), idle = copy(ty.tab.color), hot = copy(ty.tab.hot),
+            selected = copy(ty.tab.selected), underline = copy(col.accent), underlineH = d.focus.underline, font = ty.tab } }
     -- UI design system story 9 (CAP-1): the new kinds' tables, every value a token of d.kinds resolved here (colours by
     -- name through named(), so an accent swap recolours the drop-down's frame and the option's focus bar). Each ink drawn
     -- on a fill is checked for 4.5:1 (M.problems names a miss; core.ui logs one WARN each).

@@ -794,5 +794,13 @@ do
     ok(hexIs({ r = args[5], g = args[6], b = args[7], a = args[8] }, "#6dd5ed") and args[9] == 2, "story 9 swap: the drop-down's focus (and open) frame recoloured, 2 units")
 end
 
+-- story 47: the game's World Settings tabs' look
+do
+    local nt, mt = TH.themes.nucleus.gameScreen.tab, TH.themes.nightmare.gameScreen
+    ok(type(nt) == "table" and nt.hover and nt.pressed and nt.idle and nt.hot and nt.selected and nt.underline and nt.underlineH > 0 and nt.font and nt.font.font and nt.font.size,
+        "story 47: nucleus's gameScreen.tab has the faces, inks, underline and font")
+    ok(nt.hover.a > 0 and nt.hover.a < 1 and nt.pressed.a == 1 and mt.frame == false, "story 47: hover is a translucent plate, pressed the plate; nightmare has no frame (tabs not written)")
+end
+
 print(string.format("theme_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
