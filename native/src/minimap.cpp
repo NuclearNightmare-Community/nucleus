@@ -322,6 +322,10 @@ namespace core_native::minimap
         try
         {
             g_active.store(nullptr, std::memory_order_release);
+            {
+                int expect = kScanned; // no install after shutdown
+                g_state.compare_exchange_strong(expect, kNoMatch);
+            }
             if (g_det)
             {
                 if (!g_det->unHook())

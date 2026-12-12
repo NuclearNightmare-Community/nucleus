@@ -543,6 +543,14 @@ do
     runLoop(1)
     ok(#rows == 1 and rows[1][1] == wLate.__path:match("^([^%.]+)"), "minimap: the marker appears: the first tick registers the row")
 
+    -- direct calls: a missing Map marker returns false and doesn't latch; a later call registers
+    local wDirect = level({}, {})
+    rows = {}
+    enter(wDirect)
+    ok(JM.registerMinimap() == false and JM.registerMinimap() == false and #rows == 0, "minimap: no Map marker: registerMinimap returns false twice, no row")
+    marker(wDirect, "Map", goodMap().fields)
+    ok(JM.registerMinimap() ~= false and #rows == 1, "minimap: the marker appears: a later registerMinimap registers (not latched)", #rows)
+
     -- another world drops it
     local clearsBefore = clears
     enter(newWorld("/Game/Maps/SmallLoweIsland/SmallMap.SmallMap"))

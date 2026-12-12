@@ -386,6 +386,8 @@ function M.registerMinimap()
         failOnce("minimap", "%s_MinimapRow is missing (native part); no HUD minimap", NAME)
         return false
     end
+    -- No Map marker yet (spawned at run time): not latched, the loop's next tick looks again.
+    if #markersOf(M.KIND.map, W.world) == 0 then return false end
     local d = M.data() -- a bad Map marker is one FAIL line there; no row either
     if not d then W.minimapFail = true return false end
     local level = M.levelPackage(W.world)
@@ -402,6 +404,7 @@ function M.registerMinimap()
 end
 -- Drops the row (every world that isn't a map mod's, and stop). Never raises.
 function M.clearMinimap()
+    if W then W.minimap = false end
     local f = nativeFn("_MinimapClear")
     if f then pcall(f) end
 end
