@@ -751,7 +751,9 @@ end
 -- One step of a focused drop-down made from a choice (Left / Right on the pad or keys): the choice's rules (enabled and
 -- visible, a 250 ms debounce per direction, no wrap), then onChange(handle, index, option) once. w: its live widget.
 function DD._stepEl(el, w, delta)
-    if not (el.kind == "dropdown" and el.fromChoice) or el.removed then return end
+    -- story 46: el.gamePicker is core's drop-down in place of a game picker's arrows (ui/game/look.lua). Reached only from a core
+    -- window's Left / Right (F.nav); a game screen has no such key path, so on Create World this branch is idle
+    if not (el.kind == "dropdown" and (el.fromChoice or el.gamePicker)) or el.removed then return end
     if not el.enabled or not chainVisible(el) then S.dropped = S.dropped + 1 return end
     local now = C.micros()
     el.lastStep = el.lastStep or {}
