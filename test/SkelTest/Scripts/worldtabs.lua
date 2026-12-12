@@ -315,7 +315,9 @@ return function(X)
             if v(m) then
                 local mc = try(function() return m.ColorAndOpacity end)
                 out.marker = { r = mc and mc.R, g = mc and mc.G, b = mc and mc.B, va = tonumber(try(function() return m.Slot.VerticalAlignment end)),
-                    h = tonumber(try(function() return m.Brush.ImageSize.Y end)), vis = tonumber(try(function() return m:GetVisibility() end)) }
+                    vis = tonumber(try(function() return m:GetVisibility() end)) }
+                local rc = absRect(m)
+                out.marker.h = rc and (rc.b - rc.t) / vscale() or nil -- the drawn height in units
             end
             return out
         end
@@ -535,7 +537,7 @@ return function(X)
                 end
                 if i == 1 then
                     local m = f.marker
-                    if not (m and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) and m.va == 3 and near(m.h, tt.underlineH)) then
+                    if not (m and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) and m.va == 3 and m.h and math.abs(m.h - tt.underlineH) < 0.6) then
                         flat[#flat + 1] = "tab 1 marker " .. (m and string.format("%.2f,%.2f,%.2f align %s h %s", m.r, m.g, m.b, tostring(m.va), tostring(m.h)) or "none")
                     end
                 end
@@ -836,7 +838,8 @@ return function(X)
             -- story 47: the game's own look (the Theme setting nightmare) keeps the worn strip on every tab face, and the Nucleus
             -- look read above does not: no worn image on any drawn tab brush there
             local bad = {}
-            for i = 1, 4 do
+            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            for i = 2, 4 do -- the shown tab (Expedition) draws no face at all in the game: its brushes are NoDrawType
                 local f = tabFace(i)
                 local nS, hS = f.states.Normal, f.states.Hovered
                 print(string.format("WTLOOK stock tab %d: %s", i, tabLook(i)))
@@ -844,7 +847,7 @@ return function(X)
                     bad[#bad + 1] = string.format("tab %d Normal %s/%s Hovered %s/%s", i, tostring(nS.draw), tostring(nS.image), tostring(hS.draw), tostring(hS.image))
                 end
                 local m = f.marker
-                if m and m.h and m.h <= 2.5 and m.va == 3 then bad[#bad + 1] = "tab " .. i .. " marker still drawn as the underline" end
+                if m and m.r and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) then bad[#bad + 1] = "tab " .. i .. " marker still the Nucleus accent" end
             end
             check(#bad == 0, "WTTABLOOK under the game's own look every tab face is the worn strip and the marker is not the Nucleus underline (the Nucleus look's faces are read at WTTABFLAT)%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)

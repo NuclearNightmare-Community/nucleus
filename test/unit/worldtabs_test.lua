@@ -717,7 +717,8 @@ do
     local bar = { Tabs = {}, Markers = {}, Groups = {} }
     local strip = obj("/Game/M_NN_WornStrip")
     for i = 1, nTabs do
-        local lbl = obj("lbl" .. i, { ColorAndOpacity = { SpecifiedColor = { R = 0.5, G = 0.5, B = 0.5, A = 1 } }, Font = {}, GetClass = cls("TextBlock"), GetChildrenCount = function() return 0 end })
+        local lbl = obj("lbl" .. i, { ColorAndOpacity = { SpecifiedColor = { R = 0.5, G = 0.5, B = 0.5, A = 1 } }, Font = { FontObject = obj("font" .. i), Size = 20, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Bold" end } }, GetClass = cls("TextBlock"), GetChildrenCount = function() return 0 end })
+        lbl.SetFont = function(self, f) self.Font = { FontObject = f.FontObject, Size = f.Size, LetterSpacing = f.LetterSpacing, TypefaceFontName = { ToString = function() return f.TypefaceFontName end } } end
         lbl.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = { SpecifiedColor = { R = c.SpecifiedColor.R, G = c.SpecifiedColor.G, B = c.SpecifiedColor.B, A = c.SpecifiedColor.A } } end
         local tab = obj("tab" .. i, { WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1) }, hov = false,
             GetClass = cls("NNWorldSettingsTab"), GetChildrenCount = function() return 1 end, GetChildAt = function() return lbl end, GetAddress = function() return 100 + i end })
@@ -734,9 +735,8 @@ do
     end
     local realFound, realRead, realSet, realTheme, savedThemes = C.found, GL._readFont, GL._setFont, C.themeNameOfHost, C.TH.themes
     C.found = function(p) return reg[p] end
-    GL._readFont = function() return { face = "Old", size = 20, spacing = 0 } end
     local setFonts = {}
-    GL._setFont = function(tb, face) setFonts[#setFonts + 1] = face; return true end
+    GL._setFont = function(tb, face) setFonts[#setFonts + 1] = face; tb.Font = { FontObject = { ok = true }, Size = 22, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Default" end } }; return true end
     local themeName = "nucleus"
     C.themeNameOfHost = function() return themeName end
     local TT = { hover = { r = 0.1, g = 0.2, b = 0.3, a = 0.6 }, pressed = { r = 0.1, g = 0.2, b = 0.3, a = 1 }, idle = { r = 0.6, g = 0.6, b = 0.6, a = 1 },
@@ -779,7 +779,7 @@ do
     ok(next(rec.faces) == nil, "story 47 switch: the records are gone")
     ok(t1.Normal.DrawAs == 1 and t1.Normal.ResourceObject == strip and t1.Hovered.ResourceObject == strip and near(t1.Hovered.TintColor.SpecifiedColor.A, 1) and near(t1.Hovered.TintColor.SpecifiedColor.R, 1),
         "story 47 switch: the brushes' draw type, image and tint are back")
-    ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.5) and setFonts[#setFonts] == "Old", "story 47 switch: the label's colour and font are back")
+    ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.5) and l1.Font.FontObject == reg["font1"] and l1.Font.Size == 20, "story 47 switch: the label's colour and font are back")
     ok(m1.Brush.ResourceObject == strip and near(m1.ColorAndOpacity.G, 1) and m1.Slot.VerticalAlignment == 0 and m1.Brush.ImageSize.Y == 8, "story 47 switch: the marker is back")
     C.found, GL._readFont, GL._setFont, C.themeNameOfHost, C.TH.themes = realFound, realRead, realSet, realTheme, savedThemes
 end

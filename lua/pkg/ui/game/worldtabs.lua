@@ -643,9 +643,16 @@ local function faceRecord(rec, i, tab, label, marker)
         if ok and snap.draw and snap.tint then f.brushes[state] = snap end
     end
     if label then
-        f.label = { path = C.pathOf(label), font = GL._readFont(label) }
+        f.label = { path = C.pathOf(label) }
         local okC, col = pcall(function() return colorOf(label.ColorAndOpacity.SpecifiedColor) end)
         f.label.color = okC and col or nil
+        -- the game's font object by its path (its face may not be one of ours), size, letter spacing and typeface
+        local okF, font = pcall(function()
+            local fo = label.Font.FontObject
+            return { path = C.valid(fo) and C.pathOf(fo) or nil, size = tonumber(label.Font.Size), spacing = tonumber(label.Font.LetterSpacing) or 0,
+                typeface = label.Font.TypefaceFontName:ToString() }
+        end)
+        f.label.font = okF and font.path and font.size and font or nil
     end
     if marker then
         local okM, snap = pcall(function()
@@ -686,7 +693,7 @@ local function writeFace(rec, tab, f, tabTheme)
 end
 
 local function writeLabel(rec, f, label, tabTheme, ink)
-    if not (f.label and f.label.font and f.label.font.face) then return end
+    if not (f.label and f.label.font and f.label.color) then return end
     local key = inkKey(ink)
     if f.inkKey == key then return end
     local ok, err = pcall(function()
@@ -735,9 +742,11 @@ local function restoreFaces(rec)
             end
         end
         local label = f.label and C.found(f.label.path)
-        if label and C.alive(label) and f.label.font and f.label.font.face and f.label.color then
+        if label and C.alive(label) and f.label.font and f.label.color then
             local ok, err = pcall(function()
-                GL._setFont(label, f.label.font.face, f.label.font.size, f.label.font.spacing)
+                local fo = C.found(f.label.font.path)
+                if not fo then error("its font could not be found", 0) end
+                C.count(); label:SetFont({ FontObject = fo, Size = f.label.font.size, TypefaceFontName = FName(f.label.font.typeface or "Default"), LetterSpacing = f.label.font.spacing })
                 local c = f.label.color
                 C.count(); label:SetColorAndOpacity({ SpecifiedColor = { R = c.r, G = c.g, B = c.b, A = c.a }, ColorUseRule = 0 })
             end)
