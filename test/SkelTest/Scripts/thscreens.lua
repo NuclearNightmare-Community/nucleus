@@ -784,6 +784,14 @@ return function(X)
             step("p37 " .. tag .. ": key RIGHT", function() return request("key RIGHT"), 30, "key RIGHT" end)
             step("p37 " .. tag .. ": key RIGHT check", function()
                 check(P37.k0 ~= nil and selIdx() == P37.k0 + 1, "P46KEY a real Right key on the focused session-type drop-down moved the real picker one option (%s to %s)", tostring(P37.k0), tostring(selIdx()))
+                return msAfter(1.5), 6
+            end)
+            -- the game may have moved key focus on after the first key: the drop-down takes it again, and the state is logged
+            step("p37 " .. tag .. ": refocus", function()
+                local d = ddOf46("MultipleSelectBox_4")
+                local okF = d and try(function() d.Btn:SetKeyboardFocus() return true end)
+                local has = d and try(function() return d:HasFocusedDescendants() end)
+                say("P46KEY before Left: drop-down refocused %s, has focus %s, picker index %s", tostring(okF), tostring(has), tostring(selIdx()))
                 return msAfter(0.5), 3
             end)
             step("p37 " .. tag .. ": key LEFT", function() return request("key LEFT"), 30, "key LEFT" end)
@@ -792,10 +800,13 @@ return function(X)
                 return msAfter(0.3), 2
             end)
             -- Bunker when the MAP picker lists it (a map mod installed), else the last option (the themes run installs none)
-            pickVia46(tag, "MAP", "MultipleSelectBox_12", "MAP", function(items)
-                for i, t in ipairs(items) do if t == "Bunker" then return i end end
+            -- always an option other than the current one (the check must see the picker change), then the original back
+            local MAPR = pickVia46(tag, "MAP", "MultipleSelectBox_12", "MAP", function(items, cur)
+                for i, t in ipairs(items) do if t == "Bunker" and i ~= (cur or -9) + 1 then return i end end
+                if cur ~= nil and cur + 1 == #items then return 1 end
                 return #items
             end)
+            pickVia46(tag, "MAPBACK", "MultipleSelectBox_12", "MAP (back)", function() return MAPR.cur and MAPR.cur + 1 or nil end)
             -- real mouse and keyboard in the session name box: a click, three letters typed, the same three erased
             clickWidget37("the session name box", function() return csFind37("EditableText_0") end)
             step("p37 " .. tag .. ": name focus", function() return msAfter(0.6), 3 end)

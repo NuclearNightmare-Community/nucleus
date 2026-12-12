@@ -2187,6 +2187,7 @@ $themes = $started + @(
     "#2|\[$T\] OK P46KEY a real (Right|Left) key "
     "\[$T\] OK P46MAP a real click on the MAP drop-down's option "
     "\[$T\] OK P46ROW a real click on the Difficulty drop-down's option "
+    "\[$T\] OK P46MAPBACK a real click on the MAP \(back\) drop-down's option "
     "\[$T\] OK P46ROWBACK a real click on the Difficulty \(back\) drop-down's option "
     "!\[$T\] FAIL P46"
     "!\] WARN game look"
