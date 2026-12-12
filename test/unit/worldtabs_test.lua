@@ -733,7 +733,7 @@ do
         bar.Markers[i] = m
         bar.Groups[i] = { ok = true, GetVisibility = function() return i == 2 and 0 or 1 end }
     end
-    local realFound, realRead, realSet, realTheme, savedThemes = C.found, GL._readFont, GL._setFont, C.themeNameOfHost, C.TH.themes
+    local realFound, realSet, realTheme, savedThemes = C.found, GL._setFont, C.themeNameOfHost, C.TH.themes
     C.found = function(p) return reg[p] end
     local setFonts = {}
     GL._setFont = function(tb, face) setFonts[#setFonts + 1] = face; tb.Font = { FontObject = { ok = true }, Size = 22, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Default" end } }; return true end
@@ -781,7 +781,37 @@ do
         "story 47 switch: the brushes' draw type, image and tint are back")
     ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.5) and l1.Font.FontObject == reg["font1"] and l1.Font.Size == 20, "story 47 switch: the label's colour and font are back")
     ok(m1.Brush.ResourceObject == strip and near(m1.ColorAndOpacity.G, 1) and m1.Slot.VerticalAlignment == 0 and m1.Brush.ImageSize.Y == 8, "story 47 switch: the marker is back")
-    C.found, GL._readFont, GL._setFont, C.themeNameOfHost, C.TH.themes = realFound, realRead, realSet, realTheme, savedThemes
+    -- the shown tab moves (Crew -> Enemies): the inks swap; a focused unselected tab is hot
+    themeName = "nucleus"
+    WT._keepFaces(rec, bar)
+    bar.Groups[2].GetVisibility = function() return 1 end
+    bar.Groups[3].GetVisibility = function() return 0 end
+    bar.Tabs[1].hov = false
+    WT._keepFaces(rec, bar)
+    ok(near(reg["lbl3"].ColorAndOpacity.SpecifiedColor.R, 1) and near(reg["lbl2"].ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 nucleus: the shown tab moved: its label is selected, the old one idle")
+    bar.Tabs[4].HasKeyboardFocus = function() return true end
+    WT._keepFaces(rec, bar)
+    ok(near(reg["lbl4"].ColorAndOpacity.SpecifiedColor.R, 0.9), "story 47 nucleus: a keyboard-focused unselected tab is hot")
+    -- the game writes a label colour and a marker colour again: the next pass draws them back
+    reg["lbl1"].ColorAndOpacity = { SpecifiedColor = { R = 0.2, G = 0.2, B = 0.2, A = 1 } }
+    bar.Markers[3].ColorAndOpacity = { R = 1, G = 1, B = 1, A = 1 }
+    WT._keepFaces(rec, bar)
+    ok(near(reg["lbl1"].ColorAndOpacity.SpecifiedColor.R, 0.6) and near(bar.Markers[3].ColorAndOpacity.R, 0.8), "story 47 nucleus: a label or marker the game redrew is drawn in the theme's look again")
+    -- the screen closes: the records go and nothing is looked up or written
+    local founds = 0
+    local fx = C.found
+    C.found = function(p) founds = founds + 1 return fx(p) end
+    WT._restoreFaces(rec, true)
+    ok(next(rec.faces) == nil and founds == 0 and near(reg["lbl2"].ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 closed screen: the records are dropped, no lookup, nothing written")
+    C.found = fx
+    -- remove with the screen open: restored like a theme switch (a fresh open: the game's own brushes again)
+    for _, tb in ipairs(bar.Tabs) do tb.WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1) } end
+    reg['lbl1'].ColorAndOpacity = { SpecifiedColor = { R = 0.5, G = 0.5, B = 0.5, A = 1 } }
+    t1 = bar.Tabs[1].WidgetStyle
+    WT._keepFaces(rec, bar)
+    WT._restoreFaces(rec)
+    ok(next(rec.faces) == nil and bar.Tabs[1].WidgetStyle.Normal.DrawAs == 1 and bar.Tabs[1].WidgetStyle.Normal.ResourceObject == strip and near(reg["lbl1"].ColorAndOpacity.SpecifiedColor.R, 0.5), "story 47 remove: the recorded brushes and label are back")
+    C.found, GL._setFont, C.themeNameOfHost, C.TH.themes = realFound, realSet, realTheme, savedThemes
 end
 
 print(string.format("worldtabs_test: %d passed, %d failed", pass, failN))

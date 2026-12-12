@@ -605,6 +605,21 @@ return function(X)
                 check(#bad == 0 and r11 == 0 and #labels > 0, "WTEDGE %s: %d game labels (%d start with their label, %d with a check box) and the marker label share the edge within %g units, %d R11 fault(s)%s",
                     id, #labels, #first, #checks, tol, r11, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             end)
+            -- story 47: this tab shown: its label the selected ink, its marker the accent underline, the others' labels idle
+            step("wt: tab look " .. id, function()
+                local tt = mod("theme").themes.nucleus.gameScreen.tab
+                local bad = {}
+                for i = 1, 4 do
+                    local f = tabFace(i)
+                    local want = (i == k) and tt.selected or tt.idle
+                    if not (f.label and near(f.label.r, want.r) and near(f.label.g, want.g) and near(f.label.b, want.b)) then bad[#bad + 1] = "tab " .. i .. " label " .. (f.label and string.format("%.2f", f.label.r) or "none") end
+                end
+                local m = tabFace(k).marker
+                if not (m and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) and m.va == 3 and m.h and math.abs(m.h - tt.underlineH) < 0.6) then
+                    bad[#bad + 1] = "marker " .. (m and string.format("%.2f,%.2f,%.2f va %s h %s", m.r, m.g, m.b, tostring(m.va), tostring(m.h)) or "none")
+                end
+                check(#bad == 0, "WTTABSEL %s shown: its label is the selected ink, the others idle, its marker the accent underline%s", id, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            end)
             H.shot("wt-tab" .. (k - 1))
             if k == 3 then step("wt: edge enemies scroll back", function() scrollBody(false) return msAfter(0.5), 2 end) end
         end

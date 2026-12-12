@@ -353,7 +353,7 @@ local function setFont(tb, face, size, spacing)
     return true
 end
 
-GL._readFont, GL._setFont = readFont, setFont -- story 47: the world tabs' labels (ui/game/worldtabs.lua)
+GL._setFont = setFont -- story 47: the world tabs' labels (ui/game/worldtabs.lua)
 
 -- A guarded call: one WARN per (host, what) on a failure. Returns ok.
 local function try(host, what, fn, ...)

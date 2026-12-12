@@ -601,7 +601,7 @@ end
 -- Never written under nightmare or auto.
 local BOX, NO_DRAW = 1, 0
 local V_BOTTOM, H_FILL = 3, 0
-local TAB_STATES = { "Normal", "Hovered", "Pressed" }
+local TAB_STATES = { "Normal", "Hovered", "Pressed", "Disabled" } -- Disabled is cleared like Normal (a missing one is skipped)
 local function colorOf(c)
     local r, g, b, a = tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A)
     if r and g and b and a then return { r = r, g = g, b = b, a = a } end
@@ -632,7 +632,7 @@ end
 local function faceRecord(rec, i, tab, label, marker)
     local addr = addrOf(tab)
     local f = rec.faces[i]
-    if f and f.addr == addr then return f end
+    if f and f.addr == addr and f.tab == C.pathOf(tab) then return f end -- an address alone may be a new widget's
     f = { addr = addr, tab = C.pathOf(tab), brushes = {} }
     for _, state in ipairs(TAB_STATES) do
         local ok, snap = pcall(function()
@@ -694,8 +694,8 @@ end
 
 local function writeLabel(rec, f, label, tabTheme, ink)
     if not (f.label and f.label.font and f.label.color) then return end
-    local key = inkKey(ink)
-    if f.inkKey == key then return end
+    local live = select(2, pcall(function() return colorOf(label.ColorAndOpacity.SpecifiedColor) end))
+    if f.inkKey == inkKey(ink) and sameColor(live, ink) then return end -- the game may write the colour again: read it back
     local ok, err = pcall(function()
         if not f.fontSet then
             local font = tabTheme.font
@@ -703,15 +703,18 @@ local function writeLabel(rec, f, label, tabTheme, ink)
             f.fontSet = true
         end
         C.count(); label:SetColorAndOpacity({ SpecifiedColor = { R = ink.r, G = ink.g, B = ink.b, A = ink.a }, ColorUseRule = 0 })
-        f.inkKey = key
+        f.inkKey = inkKey(ink)
     end)
     if not ok then C.warnOnce("worldtabs label " .. rec.id, "game world tab bar '%s': styling a tab's label failed: %s", rec.id, firstLine(err)) end
 end
 
 local function writeMarker(rec, f, marker, tabTheme)
-    if not f.marker or f.markerDone then return end
+    if not f.marker then return end
+    local u = tabTheme.underline
+    local liveC = select(2, pcall(function() return colorOf(marker.ColorAndOpacity) end))
+    local liveV = select(2, pcall(function() return tonumber(marker.Slot.VerticalAlignment) end))
+    if f.markerDone and sameColor(liveC, u) and liveV == V_BOTTOM then return end -- the game may draw its marker again: read it back
     local ok, err = pcall(function()
-        local u = tabTheme.underline
         C.count(); marker:SetBrushResourceObject(nil)
         C.count(); marker:SetColorAndOpacity({ R = u.r, G = u.g, B = u.b, A = u.a })
         C.count(); marker.Slot:SetVerticalAlignment(V_BOTTOM)
@@ -723,7 +726,10 @@ local function writeMarker(rec, f, marker, tabTheme)
 end
 
 -- Puts every recorded value back (a widget that is gone is skipped).
-local function restoreFaces(rec)
+-- dropOnly: the screen is closed or lost, so its widgets are gone with it: the records go, nothing is looked up (a missed
+-- StaticFindObject scans every live object).
+local function restoreFaces(rec, dropOnly)
+    if dropOnly then rec.faces = {} return end
     for i, f in pairs(rec.faces) do
         rec.faces[i] = nil
         local tab = C.found(f.tab)
@@ -732,11 +738,11 @@ local function restoreFaces(rec)
                 local ok, err = pcall(function()
                     local br = tab.WidgetStyle[state]
                     local res = old.res and C.found(old.res) or nil
-                    if old.res and not res then error("its image could not be found", 0) end
                     if res then C.count(); br.ResourceObject = res end
                     local sc = br.TintColor.SpecifiedColor
-                    C.count(); br.DrawAs = old.draw
                     sc.R, sc.G, sc.B, sc.A = old.tint.r, old.tint.g, old.tint.b, old.tint.a
+                    C.count(); br.DrawAs = old.draw
+                    if old.res and not res then error("its image could not be found; the draw type and tint are back", 0) end
                 end)
                 if not ok then C.warnOnce("worldtabs face restore " .. rec.id .. state, "game world tab bar '%s': putting the %s face of the game's tab back failed: %s", rec.id, state, firstLine(err)) end
             end
@@ -778,6 +784,10 @@ local function keepFaces(rec, bar)
         if next(rec.faces) ~= nil then restoreFaces(rec) end -- the theme went back to the game's own look
         return
     end
+    if rec.faceTheme ~= nil and rec.faceTheme ~= tabTheme then -- another frame theme: font, inks and underline are written again
+        for _, f in pairs(rec.faces) do f.fontSet, f.inkKey, f.markerDone = false, nil, false end
+    end
+    rec.faceTheme = tabTheme
     local shown = WT._shownIndex(groupsOf(bar))
     for i = 1, TAB_N do
         local tab = tabWidget(bar, i)
@@ -787,8 +797,9 @@ local function keepFaces(rec, bar)
             local f = faceRecord(rec, i, tab, label, marker)
             writeFace(rec, tab, f, tabTheme)
             if label then
-                local okH, hov = pcall(function() return tab:IsHovered() end)
-                writeLabel(rec, f, label, tabTheme, WT._inkOf(tabTheme, shown == i, okH and hov == true))
+                local okH, hov = pcall(function() return tab:IsHovered() or tab:HasKeyboardFocus() end) -- the pointer or the keyboard or pad focus
+                local ink = WT._inkOf(tabTheme, shown == i, okH and hov == true)
+                if ink then writeLabel(rec, f, label, tabTheme, ink) end
             end
             if marker then writeMarker(rec, f, marker, tabTheme) end
         end
@@ -803,7 +814,8 @@ local function poll(rec)
     local bar = barOf(rec, s)
     if not bar then return end
     S.polls = S.polls + 1
-    keepFaces(rec, bar)
+    local okF, errF = pcall(keepFaces, rec, bar)
+    if not okF then C.warnOnce("worldtabs keepfaces " .. rec.id, "game world tab bar '%s': drawing the game's tabs in the theme's look failed: %s", rec.id, firstLine(errF)) end
     local idx = WT._shownIndex(groupsOf(bar))
     if not idx then return end
     local id = WT.TABS[idx].id
@@ -966,7 +978,7 @@ local function boxTick(rec, s)
     local bar = barOf(rec, s)
     if not bar then
         if rec.edge and next(rec.edge) ~= nil then pcall(restoreEdges, rec) end -- a lost bar: the game labels go back
-        if next(rec.faces) ~= nil then pcall(restoreFaces, rec) end
+        if next(rec.faces) ~= nil then pcall(restoreFaces, rec, true) end -- the screen is gone: the records only
         return
     end
     local box = X._gameBox(HOST, s, CONTAINER)
@@ -1017,7 +1029,7 @@ local function ensureStarted()
                 if not rec.removed then
                     pcall(restoreBadges, rec)
                     pcall(restoreEdges, rec)
-                    pcall(restoreFaces, rec)
+                    pcall(restoreFaces, rec, true)
                     rec.openPath, rec.synced = nil, nil
                 end
             end
@@ -1261,7 +1273,7 @@ local function teardown(rec)
     end
     pcall(restoreBadges, rec)
     pcall(restoreEdges, rec)
-    pcall(restoreFaces, rec)
+    pcall(restoreFaces, rec, s == nil) -- with no screen open the widgets are gone: the records only
     rec.removed = true
     rec.vbar.removed = true
     recs[rec.id] = nil
