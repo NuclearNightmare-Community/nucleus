@@ -1673,7 +1673,11 @@ local function holdStill(r, host, look)
                 local sc = b.RenderTransform.Scale
                 return math.abs(tonumber(sc.X) - 1) > 0.0005 or math.abs(tonumber(sc.Y) - 1) > 0.0005
             end)
-            if okR and off then try(host, "holding " .. row.row .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end) end
+            if not okR then
+                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; the first page's groups are not held still", host, row.row)
+            elseif off then
+                try(host, "holding " .. row.row .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
+            end
         end
     end
 end
