@@ -1052,6 +1052,7 @@ $menuChecks += @(
     }
     "\[$T\] OK HINTDEV keyboard again"
     "\[$T\] OK HINTCLICK "
+    "\[$T\] OK HINTCLICKCOMBO "
     "\[$T\] OK HINTBACK close"
     "\[$T\] OK DISMISS close "
     "\[$T\] OK DISMISSCARD open "

@@ -480,6 +480,15 @@ return function(X)
             if r then return centre(r) end
         end)
         step("pieces: x hint", function() check((S.xs or 0) == 1, "HINTCLICK the X hint's onClick ran once (%d)", S.xs or 0) end)
+        -- story 49: a click on the last glyph of the three-key combo (Ctrl, Shift, K) runs its item's onClick
+        click("combo hint", function()
+            local w = screenW("pct")
+            local box = w and try(function() return w.HintLeft end)
+            local c = box and try(function() return box:GetChildAt(6) end)
+            local r = c and absR(c)
+            if r then return centre(r) end
+        end)
+        step("pieces: combo hint", function() check((S.combo or 0) == 1, "HINTCLICKCOMBO a click on the combo's K glyph ran its onClick once (%d)", S.combo or 0) end)
         click("back hint", function()
             local w = screenW("pct")
             local box = w and try(function() return w.HintRight end)

@@ -32,7 +32,7 @@ Only these files were taken from the archive, unchanged (the `Double` folders: 1
 
 ### The keyboard set (UI design system story 49)
 
-Retrieved 2026-12-12 from the same page and archive (same SHA-256 as above), the same way: the `Keyboard & Mouse/Double/keyboard_<name>.png` files named below, unchanged (128x128, white on transparent, drawn untinted), none of the `_outline`, `_icon` or `_alternative` variants:
+Retrieved 2026-12-11 from the same page and archive (same SHA-256 as above), the same way: the `Keyboard & Mouse/Double/keyboard_<name>.png` files named below, unchanged (128x128, white on transparent, drawn untinted), none of the `_outline`, `_icon` or `_alternative` variants:
 
 | Group | Files (`keyboard_<name>.png`) |
 |---|---|

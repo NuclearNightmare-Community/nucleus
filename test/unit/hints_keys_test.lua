@@ -69,7 +69,7 @@ for _, k in ipairs({ "arrow_up", "arrow_down", "arrow_left", "arrow_right", "shi
     "comma", "period", "slash_forward", "slash_back", "semicolon", "quote", "apostrophe", "bracket_open", "bracket_close", "tilde", "equals" }) do
     ok(has(k), "key list has " .. k)
 end
-for k, tex in pairs(TH.keyGlyphs) do ok(TH.keyLabels[k] ~= nil, "a chip label for " .. k) ok(tex == "keyboard_" .. tex:sub(10), "texture name of " .. k) end
+for k, tex in pairs(TH.keyGlyphs) do ok(TH.keyLabels[k] ~= nil, "a chip label for " .. k) ok(tex:find("^keyboard_[%l%d_]+$") ~= nil, "texture name of " .. k, tex) end
 for a, k in pairs(TH.keyAliases) do ok(has(k), "alias " .. a .. " -> a real key", k) ok(not has(a), "alias " .. a .. " is not also a key") end
 
 -- the art folder

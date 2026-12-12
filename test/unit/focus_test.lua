@@ -6652,6 +6652,12 @@ do
     shown = HI._shown("k39h")
     ok(table.concat(shown or {}, ",") == "chip:F9,keyboard_shift,keyboard_f5,keyboard_escape", "49 HINTS: a key glyph that can't load falls back to a chip", table.concat(shown or {}, ","))
     ok(T.tagged("#hint:k39h:1:1").label == "[F9] NINE", "49 HINTS: the fallback chip's label", T.tagged("#hint:k39h:1:1").label)
+    -- one glyph of a combo can't load: the whole combo is one chip, the other items keep their glyphs
+    HI.set(hb, { { key = "a", label = "COMBO", kb = "shift+f9" }, { key = "y", label = "OK", kb = "ctrl+f5" } })
+    tick() tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "chip:Shift+F9,keyboard_ctrl,keyboard_f5,keyboard_escape", "49 HINTS: one missing glyph in a combo turns that combo into one chip", table.concat(shown or {}, ","))
+    ok(T.tagged("#hint:k39h:1:1").label == "[Shift+F9] COMBO", "49 HINTS: the combo chip's label", T.tagged("#hint:k39h:1:1").label)
     F.missing["/Game/Mods/Nucleus/Glyphs/T_keyboard_f9.T_keyboard_f9"] = nil
     SC.close(W4)
     ok(FO.stats().faults == faults0, "39: no fault in the focus path", FO.stats().faults - faults0)

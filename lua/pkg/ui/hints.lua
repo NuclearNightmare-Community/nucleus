@@ -14,8 +14,8 @@
 -- page_down, capslock, numlock, scroll_lock, pause, printscreen, function, win, command, option, numpad_enter,
 -- numpad_plus and the punctuation words (apostrophe, asterisk, bracket_open, bracket_close, bracket_less,
 -- bracket_greater, caret, colon, comma, equals, exclamation, minus, period, plus, question, quote, semicolon,
--- slash_back, slash_forward, tilde, underscore); short forms del, ins, esc, pgup, pgdn, up, down, left, right, caps,
--- fn, cmd, opt; story 39's shiftdel and ctrlf. An unknown name, an empty part, a repeated key or more than 3 keys is
+-- slash_back, slash_forward, tilde, underscore); short forms del, ins, esc, pgup, pgdn, up, down, left, right,
+-- caps, scrolllock, prtsc, fn, windows, cmd, opt; story 39's shiftdel and ctrlf. An unknown name, an empty part, a repeated key or more than 3 keys is
 -- refused. Only when a glyph can't load (one WARN) does the item show a text chip ("[Shift+Del] RESET TAB") instead. An item without kb shows no key on the keyboard (x and y
 -- are no keyboard keys any more; a, lb, rb, lbrb and dpad keep theirs). A bar with such an item is built again when the
 -- device changes. An item with onClick is clickable unless disabled (greyed, nothing runs, never hidden).
@@ -633,13 +633,18 @@ local function swap(bar, device, cachedOnly, family)
         end
     end
     if chipNow then
-        if bar.game then
-            local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
-            if w then HI._buildGame(bar, w) end
-        else
-            local rec = C.windows[bar.recId]
-            if rec and rec.open then HI._build(bar) end
+        -- never build inside a hook (cachedOnly): the tick does it, and keeps trying while the widget isn't there
+        local built = false
+        if not cachedOnly then
+            if bar.game then
+                local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
+                if w then HI._buildGame(bar, w) built = true end
+            else
+                local rec = C.windows[bar.recId]
+                if rec and rec.open then HI._build(bar) built = true end
+            end
         end
+        if not built then bar.pendingGlyph = true end
         return
     end
     S.swaps = S.swaps + 1

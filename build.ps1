@@ -368,7 +368,11 @@ Step 'blueprint' {
     Remove-Item $layoutGen -ErrorAction SilentlyContinue
     $noIcon = @($iconFiles | Where-Object { -not (Test-Path (Join-Path $iconDir "$_.png")) })
     if ($noIcon) { throw "Missing icon PNGs in $($iconDir): $($noIcon -join ', ') (art/icons/README.md)" }
-    $noGlyph = @($glyphFiles | Where-Object { -not (Test-Path (Join-Path $glyphDir "$_.png")) })
+    # The folder alone can't say what is missing: core's own fourteen must be there (hints_keys_test.lua holds the key set).
+    $coreGlyphs = 'xbox_button_a', 'xbox_button_b', 'xbox_button_x', 'xbox_button_y', 'xbox_lb', 'xbox_rb', 'xbox_dpad',
+                  'keyboard_enter', 'keyboard_escape', 'keyboard_x', 'keyboard_y', 'keyboard_q', 'keyboard_e', 'keyboard_arrows'
+    $noGlyph = @($coreGlyphs | Where-Object { $glyphFiles -notcontains $_ })
+    if ($glyphFiles.Count -lt 100) { throw "art/glyphs holds $($glyphFiles.Count) PNGs; the pad glyphs and Kenney's keyboard set are 100 or more (art/glyphs/README.md)" }
     if ($noGlyph) { throw "Missing glyph PNGs in $($glyphDir): $($noGlyph -join ', ') (art/glyphs/README.md)" }
     Run 'bp-generate.log' $editor @($uproj, '-run=CoreGen', "-CoreName=$name", "-Layout=`"$layoutGen`"", "-IconDir=`"$iconDir`"", "-GlyphDir=`"$glyphDir`"", '-unattended', '-nopause', '-nosplash', '-stdout', '-NoLogTimes')
     Select-String -Path (Join-Path $logs 'bp-generate.log') -Pattern 'ICON /Game' -CaseSensitive | ForEach-Object { Write-Host "   $($_.Line -replace '^.*?ICON', 'ICON')" }
