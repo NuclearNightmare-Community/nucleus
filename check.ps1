@@ -2192,6 +2192,13 @@ $themes = $started + @(
     "\[$T\] OK P46MAPBACK a real click on the MAP \(back\) drop-down's option "
     "\[$T\] OK P46ROWBACK a real click on the Difficulty \(back\) drop-down's option "
     "!\[$T\] FAIL P46"
+    # UI design system story 48: nothing on Create World's first page moves when the pointer or key focus lands on a group
+    # (HVSTILL: the five groups' pieces keep their rectangles and render transforms) under nucleus; under nightmare the
+    # game's own hover scale is only reported
+    "#5|\[$T\] OK HVSTILL menu1 nucleus [a-z ]+: nothing moves on hover "
+    "#5|\[$T\] OK HVSTILL menu1 nucleus [a-z ]+: nothing moves on keyboard focus "
+    "#10|\[$T\] OK HVSTILL menu1 nightmare [a-z ]+: the game's own (hover|focus look), reported only "
+    "!\[$T\] FAIL HVSTILL"
     "!\] WARN game look"
     "\[$T\] END result=PASS"
 )
