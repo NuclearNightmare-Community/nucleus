@@ -157,11 +157,22 @@ return function(X)
                 E.err(HC .. "items[1].key must be one of a, dpad, kb, lb, lbrb, rb, x, y, got 'z'"))
             case(P .. "pc-hints-disabled-num", "hints.create{ disabled = 1 }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "a", label = "A", disabled = 1 } } }),
                 E.err(HC .. "items[1].disabled must be a boolean or nil, got 1"))
-            local kbl = "must be one of ctrlf, del, f1, f2, shiftdel or nil"
-            case(P .. "kb-hint-x", "hints.create{ item kb = 'x' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = "x" } } }), E.err(HC .. "items[1].kb " .. kbl .. ", got 'x'"))
-            case(P .. "kb-hint-num", "hints.create{ item kb = 5 }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = 5 } } }), E.err(HC .. "items[1].kb " .. kbl .. ", got 5"))
-            case(P .. "kb-hint-empty", "hints.create{ item kb = '' }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = "" } } }), E.err(HC .. "items[1].kb " .. kbl .. ", got ''"))
+            -- UI design system story 49: kb is a key name or up to 3 keys joined by '+'
+            local kbl = "must be a key name or up to 3 keys joined by '+' (for example 'del', 'f5', 'shift+del') or nil"
+            local function kbBad(id, label, v, why, got)
+                case(P .. id, "hints.create{ item kb = " .. label .. " }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = v } } }),
+                    E.err(HC .. "items[1].kb " .. kbl .. " (" .. why .. "), got " .. got))
+            end
+            kbBad("kb-hint-nope", "'nope'", "nope", "unknown key 'nope'", "'nope'")
+            kbBad("kb-hint-num", "5", 5, "not a string", "5")
+            kbBad("kb-hint-empty", "''", "", "1 to 40 bytes", "''")
+            kbBad("kb-hint-four", "'a+b+c+d'", "a+b+c+d", "at most 3 keys", "'a+b+c+d'")
+            kbBad("kb-hint-twice", "'a+a'", "a+a", "key 'a' twice", "'a+a'")
+            kbBad("kb-hint-plus", "'+'", "+", "empty key name (keys are joined by '+', the + key is 'plus')", "'+'")
+            kbBad("kb-hint-trail", "'shift+'", "shift+", "empty key name (keys are joined by '+', the + key is 'plus')", "'shift+'")
+            kbBad("kb-hint-space", "'a b'", "a b", "unknown key 'a?b'", "'a b'")
             case(P .. "kb-hint-table", "hints.create{ item kb = {} }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = {} } } }), E.err(HC .. "items[1].kb " .. kbl))
+            case(P .. "kb-hint-long", "hints.create{ item kb = 41 bytes }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { { key = "x", label = "X", kb = string.rep("a", 41) } } }), E.err(HC .. "items[1].kb " .. kbl))
             case(P .. "pc-hints-gap", "hints.create{ items = { [1], [3] } }", f(UI.hints.create, { id = "pch", place = { screen = W }, items = { [1] = { key = "a", label = "A" }, [3] = { key = "x", label = "X" } } }),
                 E.err(HC .. "items must be a sequence (keys 1 to 2 without gaps), items[2] is missing"))
             case(P .. "pc-hints-corner", "hints.create{ screen + corner }", f(UI.hints.create, { id = "pch", place = { screen = W, corner = "top-left" }, items = {} }), E.err(HC .. "hints need a window"))
@@ -341,7 +352,8 @@ return function(X)
             end
             S.TB = ui.textbox.create{ id = "pct.tb", place = { screen = S.WT, absolute = { anchor = "top-left", x = 620, y = 80 } }, width = 280, hint = "SEARCH" }
             S.H = ui.hints.create{ id = "pct.h", place = { screen = S.WT },
-                items = { { key = "a", label = "SELECT" }, { key = "x", label = "DETAILS", kb = "f2", onClick = function() S.xs = (S.xs or 0) + 1 end }, { key = "lbrb", label = "TABS" } } }
+                items = { { key = "a", label = "SELECT" }, { key = "x", label = "DETAILS", kb = "f2", onClick = function() S.xs = (S.xs or 0) + 1 end }, { key = "lbrb", label = "TABS" },
+                    { key = "kb", kb = "Ctrl+Shift+K", label = "COMBO", onClick = function() S.combo = (S.combo or 0) + 1 end } } } -- story 49: a three-key combo
             return msAfter(1.5), 4
         end)
         step("pieces: tabs built", function()
@@ -411,10 +423,13 @@ return function(X)
         step("pieces: hints keyboard", function()
             local names = glyphNames("pct")
             local backEl = mod("common").els["#close:pct"]
-            check(names == "T_keyboard_enter,?,T_keyboard_q,T_keyboard_e,T_keyboard_escape", "HINTDEV keyboard (%s)", names)
+            check(names == "T_keyboard_enter,T_keyboard_f2,T_keyboard_q,T_keyboard_e,T_keyboard_ctrl,T_keyboard_shift,T_keyboard_k,T_keyboard_escape", "HINTDEV keyboard (%s)", names)
             local dl = tagged("#hint:pct.h:2:1")
             local lbl = dl and try(function() return dl.Label:GetText():ToString() end)
-            check(lbl == "[F2] DETAILS", "HINTKB the keyboard hint shows its F2 chip (%s)", tostring(lbl))
+            check(lbl == "DETAILS", "HINTKB the keyboard hint shows its F2 glyph and no chip (%s)", tostring(lbl))
+            local cl = tagged("#hint:pct.h:4:3")
+            local clbl = cl and try(function() return cl.Label:GetText():ToString() end)
+            check(clbl == "COMBO", "HINTCOMBO the three-key combo's label sits after its last glyph (%s)", tostring(clbl))
             check(backEl ~= nil and backEl.visible == false, "HINTNOBACK core's own BACK isn't drawn while the bar shows B BACK")
         end)
         shot("pc-hints-kb")
@@ -424,7 +439,7 @@ return function(X)
         end)
         step("pieces: hints gamepad check", function()
             local names = glyphNames("pct")
-            check(names == "T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b", "HINTDEV gamepad (%s)", names)
+            check(names == "T_xbox_button_a,T_xbox_button_x,T_xbox_lb,T_xbox_rb,T_xbox_button_b", "HINTDEV gamepad (%s)", names) -- the keyboard-only combo is gone
         end)
         shot("pc-hints-pad")
         -- Core story 58: a pad family (the override, as CommonInput's gamepad report: the VM has no pad). The hints ask
@@ -465,6 +480,15 @@ return function(X)
             if r then return centre(r) end
         end)
         step("pieces: x hint", function() check((S.xs or 0) == 1, "HINTCLICK the X hint's onClick ran once (%d)", S.xs or 0) end)
+        -- story 49: a click on the last glyph of the three-key combo (Ctrl, Shift, K) runs its item's onClick
+        click("combo hint", function()
+            local w = screenW("pct")
+            local box = w and try(function() return w.HintLeft end)
+            local c = box and try(function() return box:GetChildAt(6) end)
+            local r = c and absR(c)
+            if r then return centre(r) end
+        end)
+        step("pieces: combo hint", function() check((S.combo or 0) == 1, "HINTCLICKCOMBO a click on the combo's K glyph ran its onClick once (%d)", S.combo or 0) end)
         click("back hint", function()
             local w = screenW("pct")
             local box = w and try(function() return w.HintRight end)

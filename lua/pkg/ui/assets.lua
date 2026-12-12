@@ -38,7 +38,7 @@ end
 SPEC["mark:dot"] = { pkg = C.ICON_DIR .. "/T_Dot", name = "T_Dot", lazy = true, what = C.NAME .. "'s marker dot T_Dot",
     after = "game grid dots show nothing (is " .. C.NAME .. "'s pak current?)" }
 -- Core story 55: the key-hint glyphs (core's pak, Glyphs/T_<name>), preloaded once a hint bar used them.
-for _, name in ipairs(theme.glyphNames) do
+for _, name in ipairs(theme.allGlyphNames) do
     SPEC["glyph:" .. name] = { pkg = C.GLYPH_DIR .. "/T_" .. name, name = "T_" .. name, lazy = true, what = C.NAME .. "'s glyph " .. name,
         after = "key hints that use it show no glyph (is " .. C.NAME .. "'s pak current?)" }
 end
@@ -101,12 +101,15 @@ end
 SPEC["cls:tooltip3"].after = "tooltips show as plain text"
 A.SPEC = SPEC
 
+local failed = {}                -- key -> true: a load that came back empty (UI design system story 49: the key chip fallback)
 local refs = {}                  -- key -> weak handle
 local used = {}                  -- lazy keys an element of this state has asked for: preloaded from then on
 local inHook = function() return false end
 A.stats = { loads = 0, hits = 0, misses = 0 }
 
 function A.setHookCheck(fn) inHook = fn end
+-- UI design system story 49: whether key could not be loaded (a load tried and failed in this Lua state).
+function A.failed(key) return failed[key] == true end
 -- Core story 50: whether this is inside a hook or core's own dispatch now (cache only: no load, no import).
 function A.hooked() return inHook() or C.inDispatch > 0 end
 
@@ -137,12 +140,14 @@ function A.get(key, cachedOnly)
     end)
     if not (ok and C.valid(got)) then
         C.warnOnce("asset:" .. key, "%s (%s.%s) could not be loaded; %s", s.what, s.pkg, s.name, s.after)
+        failed[key] = true
         return nil, "missing"
     end
     if C.ref then
         local okR, h = pcall(C.ref, got)
         if okR then refs[key] = h end
     end
+    failed[key] = nil
     return got
 end
 

@@ -6,9 +6,17 @@
 -- hints.disabledInk and its glyph at hints.disabledGlyphA of its opacity, it is not clickable (no face, hit-test
 -- invisible) and its onClick never runs. Core does not handle keys for items: the dependent ignores the key itself
 -- while the item is disabled and calls set again when that changes.
--- UI design system story 39 (core 0.56.0): an item may carry kb = "del" | "shiftdel" | "ctrlf" | "f1" | "f2" (a string or nil):
--- while the keyboard is the current device its label shows that key as a text chip ("[Shift+Del] RESET TAB") instead of
--- the item's pad glyph; with the pad current the glyph shows. An item without kb shows no key on the keyboard (x and y
+-- UI design system story 39 (core 0.56.0), story 49: an item may carry kb = a key name or up to 3 keys joined by "+" (a string or
+-- nil; any case): "del", "f5", "k", "shift+del", "ctrl+shift+k". While the keyboard is the current device its label shows
+-- those keys as Kenney's key glyphs side by side (as lbrb shows Q and E), instead of the item's pad glyph; with the pad
+-- current the pad glyph shows. The key names (theme.keyGlyphs, README "Key names"): a-z, 0-9, f1-f12, arrow_up/down/
+-- left/right, alt, ctrl, shift, tab, space, enter, return, escape, backspace, delete, insert, home, end, page_up,
+-- page_down, capslock, numlock, scroll_lock, pause, printscreen, function, win, command, option, numpad_enter,
+-- numpad_plus and the punctuation words (apostrophe, asterisk, bracket_open, bracket_close, bracket_less,
+-- bracket_greater, caret, colon, comma, equals, exclamation, minus, period, plus, question, quote, semicolon,
+-- slash_back, slash_forward, tilde, underscore); short forms del, ins, esc, pgup, pgdn, up, down, left, right,
+-- caps, scrolllock, prtsc, fn, windows, cmd, opt; story 39's shiftdel and ctrlf. An unknown name, an empty part, a repeated key or more than 3 keys is
+-- refused. Only when a glyph can't load (one WARN) does the item show a text chip ("[Shift+Del] RESET TAB") instead. An item without kb shows no key on the keyboard (x and y
 -- are no keyboard keys any more; a, lb, rb, lbrb and dpad keep theirs). A bar with such an item is built again when the
 -- device changes. An item with onClick is clickable unless disabled (greyed, nothing runs, never hidden).
 --   remove(handle)
@@ -81,7 +89,6 @@ local ITEM_KEYS = { key = true, label = true, onClick = true, disabled = true, k
 local KEYS = {}
 for _, k in ipairs(theme.hintKeys) do KEYS[k] = true end
 local KEY_LIST = table.concat(theme.hintKeys, ", ")
-local KB_LIST = table.concat(theme.kbKeyNames, ", ")
 local S = { builds = 0, pending = 0, swaps = 0, clicks = 0, backs = 0, throws = 0, padCalls = 0 }
 
 local cb = {} -- set by screen.lua: windowWidget(rec), owner(), close(id, reason), changed(rec) (re-fit, BACK)
@@ -124,9 +131,17 @@ function HI._validItems(v, p)
         if not utf8.len(l) then C.fail("%s: %s.label is not valid UTF-8", p, what) end
         if it.onClick ~= nil and type(it.onClick) ~= "function" then C.fail("%s: %s.onClick must be a function or nil, got %s", p, what, C.describe(it.onClick)) end
         if it.disabled ~= nil and type(it.disabled) ~= "boolean" then C.fail("%s: %s.disabled must be a boolean or nil, got %s", p, what, C.describe(it.disabled)) end
-        -- UI design system story 39: the keyboard key the item shows (as a text chip) while the keyboard is current
-        if it.kb ~= nil and (type(it.kb) ~= "string" or not theme.kbKeys[it.kb]) then C.fail("%s: %s.kb must be one of %s or nil, got %s", p, what, KB_LIST, C.describe(it.kb)) end
-        out[i] = { key = it.key, label = l, onClick = it.onClick, disabled = it.disabled == true, kb = it.kb }
+        -- UI design system story 39, story 49: the keys the item shows (as glyphs) while the keyboard is current
+        local kbKeys
+        if it.kb ~= nil then
+            local keys, why = theme.parseKb(it.kb)
+            if not keys then
+                C.fail("%s: %s.kb must be a key name or up to %d keys joined by '+' (for example 'del', 'f5', 'shift+del') or nil (%s), got %s",
+                    p, what, theme.kbMaxKeys, why, C.describe(it.kb))
+            end
+            kbKeys = keys
+        end
+        out[i] = { key = it.key, label = l, onClick = it.onClick, disabled = it.disabled == true, kb = it.kb, kbKeys = kbKeys }
     end
     return out
 end
@@ -137,11 +152,36 @@ function HI._glyphNames(device, key)
     return set[key] or {}
 end
 
--- UI design system story 39: what an item shows on a device: its glyph names and, while the keyboard is current and the item
--- has a kb key, that key's chip text (no glyph).
+-- UI design system story 39, story 49: what an item shows on a device: its glyph names and, while the keyboard is current
+-- and the item has kb keys, those keys' glyphs (the third answer true: the names belong to the item, not to its hint key),
+-- or, only when one of them could not be loaded, the chip text ("Shift+Del"; no glyph).
 function HI._itemLook(device, item)
-    if device == "keyboard" and item.kb and theme.kbKeys[item.kb] then return {}, theme.kbKeys[item.kb] end
+    if device == "keyboard" and item.kbKeys then
+        local names, labels, broken = {}, {}, false
+        for i, k in ipairs(item.kbKeys) do
+            names[i], labels[i] = theme.keyGlyphs[k], theme.keyLabels[k]
+            if A.failed("glyph:" .. names[i]) then broken = true end
+        end
+        if broken then return {}, table.concat(labels, "+"), true end
+        return names, nil, true
+    end
     return HI._glyphNames(device, item.key), nil
+end
+-- The glyph names of a built hint entry on a device: its item's key glyphs (a kb item) or its hint key's.
+local function entryNames(device, e)
+    return e and e.names or HI._glyphNames(device, e and e.key)
+end
+-- Loads (outside hooks only) the key glyphs a list of items names, so the first build already has them.
+local function warm(items)
+    if A.hooked() then return end
+    for _, it in ipairs(items) do
+        for _, k in ipairs(it.kbKeys or {}) do pcall(A.get, "glyph:" .. theme.keyGlyphs[k]) end
+    end
+end
+-- The tick's loads: the core set and the key glyphs the bar's items name (the whole key set is never preloaded).
+local function loadGlyphs(bar)
+    for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
+    warm(bar.items or {})
 end
 local function chipLabel(label, chip)
     if chip then return "[" .. chip .. "] " .. label end
@@ -200,7 +240,7 @@ end
 -- is current with a family and Steam gives one (e: the hint's entry, which holds the texture use; hw: its widget, the
 -- import's world context); else Kenney's (theme.glyphs). nil, nil: not ready yet (the tick tries again).
 local function glyphTex(device, key, slot, cachedOnly, e, hw, family)
-    local names = HI._glyphNames(device, key)
+    local names = entryNames(device, e)
     local n = names[slot]
     if not n then return nil, nil end
     if device == "gamepad" and family and e and hw then
@@ -249,10 +289,10 @@ local function addHint(bar, w, side, cls, owner, tagId, entry, label, clickable,
         pcall(function() C.count(); hw.Icon:SetColorAndOpacity({ R = white.r, G = white.g, B = white.b, A = ga }) end)
     elseif entry.chip then
         entry.shown = "chip:" .. entry.chip -- a text chip: no glyph, nothing pending (story 39)
-    elseif HI._glyphNames(device, entry.key)[entry.slot] ~= nil then bar.pendingGlyph = true end
+    elseif entryNames(device, entry)[entry.slot] ~= nil then bar.pendingGlyph = true end
     if not entry.chip then entry.shown = tex and name or nil end
     local V = C.VIS
-    local noGlyph = entry.chip ~= nil or HI._glyphNames(device, entry.key)[entry.slot] == nil
+    local noGlyph = entry.chip ~= nil or entryNames(device, entry)[entry.slot] == nil
     if noGlyph and entry.key ~= "b" then
         pcall(function() C.count(); hw.Icon:SetVisibility(V.Collapsed) end) -- story 39: a chip or a key-less item has no icon
         pcall(function() C.count(); hw.IconGap:SetVisibility(V.Collapsed) end)
@@ -362,7 +402,7 @@ local function build(bar)
     bar.pendingGlyph = false
     local h = bar.handle
     for i, item in ipairs(bar.items) do
-        local names, chip = HI._itemLook(device, item)
+        local names, chip, own = HI._itemLook(device, item)
         if item.kb or #HI._glyphNames("keyboard", item.key) == 0 then bar.hasKb = true end -- the look differs per device (story 39)
         local clickable = item.onClick ~= nil and not item.disabled
         -- story 39: a keyboard-only item (key "kb") has no pad glyph and no pad key: it shows only while the keyboard is current
@@ -372,7 +412,7 @@ local function build(bar)
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
             local pad = (#bar.built > 0 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i, chip = chip }, last and chipLabel(item.label, chip) or "", clickable, pad, device, th, family, item.disabled)
+            addHint(bar, w, left, cls, owner, tagId, { key = item.key, slot = slot, item = i, chip = chip, names = own and names or nil }, last and chipLabel(item.label, chip) or "", clickable, pad, device, th, family, item.disabled)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -426,7 +466,7 @@ local function buildGame(bar, w)
     bar.pendingGlyph = false
     local h = bar.handle
     for i, item in ipairs(bar.items) do
-        local names, chip = HI._itemLook(device, item)
+        local names, chip, own = HI._itemLook(device, item)
         if item.kb or #HI._glyphNames("keyboard", item.key) == 0 then bar.hasKb = true end -- the look differs per device (story 39)
         local clickable = item.onClick ~= nil and not item.disabled
         -- story 39: a keyboard-only item (key "kb") has no pad glyph and no pad key: it shows only while the keyboard is current
@@ -436,7 +476,7 @@ local function buildGame(bar, w)
             local tagId = string.format("#hint:%s:%d:%d", bar.id, i, slot)
             local last = slot == math.max(#names, 1)
             local pad = (#bar.built > 0 and slot == 1) and th.hints.itemGap or (slot > 1 and th.hints.itemPad or 0)
-            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i, chip = chip }, last and chipLabel(item.label, chip) or "", clickable, pad, device, th, family, item.disabled)
+            addHint(bar, w, box, cls, owner, tagId, { key = item.key, slot = slot, item = i, chip = chip, names = own and names or nil }, last and chipLabel(item.label, chip) or "", clickable, pad, device, th, family, item.disabled)
             if clickable then
                 local fn = item.onClick
                 bar.internal[tagId] = true
@@ -576,6 +616,7 @@ local function swap(bar, device, cachedOnly, family)
     bar.pendingGlyph = false
     -- UI design system story 3: the bar's own theme (its window's; a game bar's the default), as build reads it
     local g = (bar.game and bar.el and C.themeOf(bar.el) or C.themeOfWindow(C.windows[bar.recId])).hints.glyph
+    local chipNow = false
     for _, e in ipairs(bar.built) do
         local hw = e.ref and C.deref(e.ref)
         if hw then
@@ -585,8 +626,26 @@ local function swap(bar, device, cachedOnly, family)
                     C.count(); hw:SetIcon(tex, g, g)
                     e.shown = name
                 end
-            elseif not e.chip and HI._glyphNames(device, e.key)[e.slot] ~= nil then bar.pendingGlyph = true end
+            elseif not e.chip and entryNames(device, e)[e.slot] ~= nil then
+                -- story 49: a key glyph that can't load shows the item's chip instead (the bar is built again)
+                if e.names and A.failed("glyph:" .. e.names[e.slot]) then chipNow = true else bar.pendingGlyph = true end
+            end
         end
+    end
+    if chipNow then
+        -- never build inside a hook (cachedOnly): the tick does it, and keeps trying while the widget isn't there
+        local built = false
+        if not cachedOnly then
+            if bar.game then
+                local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
+                if w then HI._buildGame(bar, w) built = true end
+            else
+                local rec = C.windows[bar.recId]
+                if rec and rec.open then HI._build(bar) built = true end
+            end
+        end
+        if not built then bar.pendingGlyph = true end
+        return
     end
     S.swaps = S.swaps + 1
 end
@@ -630,7 +689,7 @@ function HI.tick(rec)
     local dev, fam = F.device()
     if bar.pendingGlyph or dev ~= bar.device or fam ~= bar.family then
         -- outside hooks here: textures may load (marked used, so the LoadMap preload keeps them)
-        for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
+        loadGlyphs(bar)
         local ok, err = pcall(swap, bar, dev, false, fam)
         if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
     end
@@ -651,7 +710,7 @@ local function gameTick(host)
     local dev, fam = F.checkDevice()
     if not dev then dev, fam = F.device() end
     if bar.pendingGlyph or dev ~= bar.device or fam ~= bar.family then
-        for _, n in ipairs(theme.glyphNames) do pcall(A.get, "glyph:" .. n) end
+        loadGlyphs(bar)
         local ok, err = pcall(swap, bar, dev, false, fam)
         if not ok then C.warnOnce("hint swap", "hint bar '%s': swapping its glyphs failed: %s", bar.id, firstLine(err)) end
     end
@@ -770,6 +829,7 @@ function HI._createGame(opts, id, p)
     end
     A.ensureLoadMapHook()
     preload()
+    warm(items)
     listen()
     if bar then
         bar.items, bar.back, bar.gameButton, bar.fallback = items, backFn, gameButton, fallback
@@ -829,6 +889,7 @@ function HI.create(opts, ...)
     if bar and bar.recId ~= rec.id then C.fail("%s: id '%s' is already the hint bar of window '%s'", p, id, bar.recId) end
     A.ensureLoadMapHook()
     preload()
+    warm(items)
     listen()
     if bar then
         bar.items, bar.back = items, back
@@ -849,6 +910,7 @@ function HI.set(h, ...)
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s: expected 2 arguments (handle, items), got %d", pre("set"), n) end
     bar.items = HI._validItems((...), pre("set"))
+    warm(bar.items)
     if bar.game then
         local w = bar.el and X._liveWidget(bar.el)
         if w then
