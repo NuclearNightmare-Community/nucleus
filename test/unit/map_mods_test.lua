@@ -264,8 +264,8 @@ CH._S.maps = MAPS
 -- start() needs UE4SS's NotifyOnNewObject; here drive the internals the callbacks call.
 -- Install the env the way start() does, without UE4SS:
 do
-    local notified
-    _G.NotifyOnNewObject = function(class, fn) notified = { class = class, fn = fn } return true end
+    local notified, notifiedEnd
+    _G.NotifyOnNewObject = function(class, fn) if class == CH.END_CLASS then notifiedEnd = { class = class, fn = fn } if env.endNotifyFails then error("class not loaded") end return true end notified = { class = class, fn = fn } return true end
     _G.LoopInGameThreadWithDelay = function(ms, fn) CH._loopFn = fn return 7 end
     _G.RegisterHook = function(path, pre, post) if path == CH.GI_ONSUCCESS then CH._hookPath, CH._post = path, post end; CH._hooked = CH._hooked or {}; CH._hooked[path] = true; CH._pre = CH._pre or {}; CH._pre[path] = pre end
     _G.CancelDelayedAction = function() end
@@ -379,6 +379,69 @@ do
     eq(#widgets, n, "a class default object is not followed")
     notified.fn({ GetFullName = function() error("boom") end })
     ok(true, "a callback with a throwing object doesn't raise")
+    -- ---- the end screen's Next Location (map service story 24): one MapSelectButton_C, picker MultipleSelectBox
+    eq(notifiedEnd and notifiedEnd.class, "/Game/Graphics/EndGame/MapSelectButton.MapSelectButton_C", "start also registers the end screen's selector class")
+    ok(logHas("MAPCHOICE 2 map mod%(s%) will be listed in the end screen's Next Location"), "the end screen registration is logged")
+    local loopsBefore = CH._loopFn
+    local ePicker = fakePicker({ "Tower Island", "Low Island", "The Forest", "The Crevasse" }, "Tower Island")
+    local eScreen = { MultipleSelectBox = ePicker, GetFullName = function() return "MapSelectButton_C /Engine/Transient.X:MapSelectButton_C_1" end }
+    local nwBefore = #widgets
+    notifiedEnd.fn(eScreen)
+    ok(#widgets == nwBefore + 1, "the end screen's selector is followed by a weak handle")
+    eq(CH._loopFn(), false, "end screen tick 1 runs on")
+    eq(#ePicker._items, 6, "end screen: both maps added after the stock four")
+    eq(ePicker._items[5], "The Bunker", "end screen: the first map is the 5th option")
+    eq(ePicker._items[4], "The Crevasse", "end screen: stock options untouched")
+    CH._loopFn()
+    eq(#ePicker._items, 6, "end screen: nothing added twice")
+    ok(logHas("MAPCHOICE the end screen's Next Location: 2 map mod%(s%) added after the stock maps %(now 6 option"), "end screen: the add is logged once with context")
+    -- stock choice: the pre-hook leaves the travel alone
+    local preE = CH._pre[CH.OPEN_HOSTED]
+    local nrwE = #env.rewritten
+    ePicker.SelectedOption = "Low Island"; CH._loopFn()
+    preE(nil, nil, {})
+    eq(#env.rewritten, nrwE, "end screen: a stock choice rewrites nothing")
+    -- a map mod chosen, then the host's Retry (TempReplaySystem -> OpenHostedMap)
+    ePicker.SelectedOption = "The Bunker"; CH._loopFn()
+    preE(nil, nil, {})
+    eq(env.rewritten[#env.rewritten], "/Game/Mods/Bunker/Maps/L_Bunker", "end screen: the chosen map's level replaces OpenHostedMap's map")
+    preE(nil, nil, {})
+    eq(#env.rewritten, nrwE + 1, "end screen: one use only")
+    CH._loopFn(); preE(nil, nil, {})
+    eq(#env.rewritten, nrwE + 1, "end screen: a used selection isn't re-noted while the selector still shows it")
+    -- a long wait on the screen is not stale (the tick keeps noting while the screen lives)
+    ePicker.SelectedOption = "Mine"; CH._loopFn()
+    clock = clock + 600; CH._loopFn()
+    preE(nil, nil, {})
+    eq(env.rewritten[#env.rewritten], "/Game/Mods/Mine/Maps/L_Mine", "end screen: a choice kept for ten minutes is still used")
+    -- a hostile string matches nothing
+    ePicker.SelectedOption = "/Game/Maps/Gameplay"; CH._loopFn()
+    local nrwH = #env.rewritten
+    preE(nil, nil, {})
+    eq(#env.rewritten, nrwH, "end screen: a string that isn't a listed name opens nothing")
+    -- the Create World screen and the end screen don't disturb each other's slots
+    ok(CH._S.endCur ~= nil, "end screen slot held while it lives")
+    ePicker.SelectedOption = "The Bunker"; CH._loopFn() -- noted; then the screen closes without a Retry
+    eScreen._dead = true
+    eq(CH._loopFn(), true, "the end screen's loop stops when the screen is gone")
+    do local n0 = #env.rewritten preE(nil, nil, {}) eq(#env.rewritten, n0, "end screen: a choice left on a screen that closed is forgotten (not used by a later OpenHostedMap)") end
+    ok(CH._S.endCur == nil, "...and its slot is freed")
+    notifiedEnd.fn({ GetFullName = function() return "MapSelectButton_C /Game/X.Default__MapSelectButton_C" end })
+    ok(CH._S.endCur == nil, "a selector class default object is not followed")
+    notifiedEnd.fn({ GetFullName = function() error("boom") end })
+    ok(true, "an end screen callback with a throwing object doesn't raise")
+    -- the class may not be loaded at start: arm() tries again (idempotent once it took)
+    CH._S.endArmed, CH._S.endWarned = false, nil
+    env.endNotifyFails = true
+    eq(CH.arm(), false, "arm: a class not loaded yet is not registered")
+    ok(logHas("W MAPCHOICE NotifyOnNewObject%(/Game/Graphics/EndGame/MapSelectButton"), "...and warned once")
+    local nW = 0 for _, l in ipairs(LOG) do if l:find("NotifyOnNewObject%(/Game/Graphics/EndGame") then nW = nW + 1 end end
+    CH.arm()
+    local nW2 = 0 for _, l in ipairs(LOG) do if l:find("NotifyOnNewObject%(/Game/Graphics/EndGame") then nW2 = nW2 + 1 end end
+    eq(nW2, nW, "arm: the warning isn't repeated at each map load")
+    env.endNotifyFails = false
+    eq(CH.arm(), true, "arm: registered once the class is there")
+    eq(CH.arm(), true, "arm: idempotent")
     CH.stop()
 end
 ok(logHas("MAPCHOICE.*added after the stock maps"), "the add is logged once with context")

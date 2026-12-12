@@ -700,6 +700,7 @@ local function start()
                 if CH.start({ log = log, maps = r.maps, ref = refm.ref, deref = refm.deref, free = refm.free }) then mapChoice = CH end
             end)
             if not okC then log.error("MAPMODS map choice could not start: %s", tostring(errC):match("^[^\n]*")) end
+        elseif mapChoice then pcall(mapChoice.arm) -- the end screen's selector class may have been loaded since (story 24)
         end
         if mapJoin then
             local okJ, errJ = pcall(mapJoin.onLoadMap, currentWorld)
