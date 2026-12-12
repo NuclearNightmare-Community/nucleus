@@ -4,6 +4,10 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- A HUD minimap for map mods (game update V8.3.6 story 14). The game's field minimap (the Journal's minimap button, the route layer, `IsJournalMinimapVisible`) is gated by one lookup in the game's exe that knows only the five stock maps by their package path; a map mod such as Bunker got none. Core's native part now finds that lookup by signature at start (`native: minimap: lookup at 0x1450E78C0, table at 0x149A260E0 (5 rows), outermost-object helper at 0x1415CD340` on V8.3.6; no match: one `was not found` line and the game stays stock), detours it (PolyHook, removed again when the DLL unloads) and, for the one level a map mod registered, answers with a row of its own built from the Map marker's picture and rectangle (`MAP HUD minimap row registered for <level>`); the game's own answer is returned untouched for every other world and the stock table is never written. New core-internal natives `Nucleus_MinimapRow`, `Nucleus_MinimapClear`, `Nucleus_MinimapStatus` (checked at the boundary: picture inside the map's own `/Game/Mods/<Mod>/` folder, bounded paths, finite rectangle of at least 1 m, flag 0 or 1), the `minimap-*` bad-input cases, `native/test/minimap.tests.ps1` (the scan over a game exe and over copies with a byte changed) and the `mapmod` scenario's `MMMINIMAP`. Core's native part now has six engine hooks (was five). Flag byte 1 (the minimap view stays on the picture; 0 shows blank paper past the edge) and the picture aspect (the game fits the picture to the rectangle, so a map's rectangle should have the picture's aspect) were settled in game on Bunker. The game's own default for whether the minimap shows at start (hidden in a hosted match once the drop is over) is unchanged; the minimap button turns it on. For players: on a map mod's map (Bunker), the Journal shows the minimap button and the HUD minimap like on the game's own maps.
+
 ## [0.54.0] - 2026-12-11
 
 ### Changed

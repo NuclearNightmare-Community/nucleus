@@ -326,6 +326,31 @@ return function(X, GS)
             if S.abort then return end
             check(type(S.setup) == "string" and S.setup:find("^done ") ~= nil, "MMSETUP the map service's setup reached done (%s)", tostring(S.setup))
         end)
+        -- Game update V8.3.6 story 14: the HUD minimap row. Core's native part hooked the game's minimap lookup and journalmap.lua
+        -- registered the fixture level's row from its Map marker. The game's own default for IsJournalMinimapVisible depends on
+        -- the insertion flight (V8.3.6 stock hosted matches too), so the check is the lookup's effect, not a default: the hook is
+        -- installed, the row is the fixture level's and has been served (the status counts the hits), and the game's own
+        -- ToggleJournalMinimap flips IsJournalMinimapVisible and back (it does nothing when the lookup returns null).
+        step("mapmod: minimap", function()
+            if S.abort then return end
+            return U.msAfter(3), 8
+        end)
+        step("mapmod: minimap check", function()
+            if S.abort then return end
+            local pcObj = FindFirstOf("PlayerController")
+            local function vis() return pcObj and try(function() return pcObj:IsJournalMinimapVisible() end) end
+            local v0 = vis()
+            pcall(function() pcObj:ToggleJournalMinimap() end)
+            local v1 = vis()
+            pcall(function() pcObj:ToggleJournalMinimap() end)
+            local v2 = vis()
+            local st = try(function() return _G[CORE .. "_MinimapStatus"]() end)
+            say("MMMINIMAP status %s; IsJournalMinimapVisible %s -> toggle %s -> toggle %s", tostring(st), tostring(v0), tostring(v1), tostring(v2))
+            check(type(st) == "string" and st:find("hook=installed", 1, true) ~= nil and st:find(" row=" .. MAP_LEVEL .. " ", 1, true) ~= nil and st:find("hits=[1-9]") ~= nil
+                and type(v0) == "boolean" and v1 == (not v0) and v2 == v0,
+                "MMMINIMAP the lookup is hooked, the fixture level's row is registered and served, and the game's own toggle flips IsJournalMinimapVisible and back (%s; %s, %s, %s)",
+                tostring(st), tostring(v0), tostring(v1), tostring(v2))
+        end)
         -- Game update V8.3.4 story 7: a generator outage on the fixture's level (V8.3.4 gives a generator two minutes of backup
         -- heat and its rotating beacons). The fixture's Generator marker was wired by core (a light, a door); the host forces it
         -- on, cuts the power through the game's own GeneratorPowerCut (what its timer calls) and reads PoweredOn?, the outage
