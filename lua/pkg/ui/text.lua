@@ -140,7 +140,8 @@ local CHILD_CAP = { panel = 32, list = 256, row = 16, notice = 1, filterline = 1
                                                                   -- system story 9: a filter line its CLEAR button only)
 -- UI-18: one table (the main chunk is at Lua's 200-local limit): ETextJustify by align name, minWidth's maximum, a row
 -- panel's child cap and kinds.
-local U18 = { ALIGNS = { left = 0, center = 1, right = 2 }, MIN_WIDTH_MAX = 1024, ROW_PANEL_CAP = 8,
+local U18 = { HL = require(BASE .. ".ui.help"), -- story 50: the help line (no local: the main chunk's limit)
+    ALIGNS = { left = 0, center = 1, right = 2 }, MIN_WIDTH_MAX = 1024, ROW_PANEL_CAP = 8,
     ROW_PANEL_KINDS = { text = true, image = true } }
 local RETRY_TICKS = 10           -- a failed attach is retried every 10 ticks (5 s), not every tick
 local TAG_PREFIX = C.LOWER .. ":" -- full tag: <core>:<modTag>:<id>
@@ -2625,6 +2626,9 @@ X._ownerFor = ownerFor
 -- The "?"'s help: the game's tooltip widget with the help as its Description (Design Note 7), else plain tooltip text.
 local function applyHelp(el, w, parts)
     local s = el.help and S.pick(el.help) or nil
+    -- UI design system story 50: on a screen with a help line the row's help shows there; the "?" and its popup only
+    -- for a row made with questionMark = true
+    if s and U18.HL.hidesQuestion(el) then s = nil end
     if s == el.appliedHelp then return end
     local q = parts.help
     if not s then

@@ -3528,7 +3528,7 @@ do
     T.bad(function() SC.open{ id = "S55X", size = "big" } end, SO .. "size must be a table", "55 bad size type")
     T.bad(function() SC.open{ id = "S55X", dismiss = "x" } end, SO .. "dismiss must be 'outside' or nil, got 'x'", "55 bad dismiss")
     T.bad(function() SC.open{ id = "S55X", dismiss = "outside", close = false } end, SO .. "dismiss = 'outside' needs close = true", "55 dismiss without close")
-    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)", "55 unknown key lists size and dismiss")
+    T.bad(function() SC.open{ id = "S55X", nope = 1 } end, SO .. "unknown key 'nope' (valid: actions, close, dismiss, eyebrow, helpLine, id, over, returnTo, size, theme, title)", "55 unknown key lists size and dismiss")
     ok(#SC._order() == n0 and C.windows["S55X"] == nil, "55 bad shapes: no window opened")
 
     -- tabs: three, the middle disabled, in a window with a list row
@@ -3894,7 +3894,7 @@ do
     raises(function() HI.create{ id = "h55x", place = { screen = WT }, items = {} } end, HC .. "window 'T55' already has hint bar 'h55' (one per window)", "55 hints bad: a second bar")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "" } } } end, HC .. "items[1].label is 0 bytes, 1 to 32 allowed", "55 hints bad: empty label")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", on = 1 } } } end, HC .. "unknown key 'on' in items[1] (valid: disabled, kb, key, label, onClick)", "55 hints bad: item key")
-    raises(function() HI.create{ id = "h55", place = { screen = WT }, item = {} } end, HC .. "unknown key 'item' (valid: back, id, items, place)", "55 hints bad: unknown key")
+    raises(function() HI.create{ id = "h55", place = { screen = WT }, item = {} } end, HC .. "unknown key 'item' (valid: back, helpLine, id, items, place)", "55 hints bad: unknown key")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = 1 } } } end, HC .. "items[1].disabled must be a boolean or nil, got 1", "19 hints bad: disabled a number")
     raises(function() HI.create{ id = "h55", place = { screen = WT }, items = { { key = "a", label = "A", disabled = "yes" } } } end, HC .. "items[1].disabled must be a boolean or nil, got 'yes'", "19 hints bad: disabled a string")
     raises(function() HI.set(hb, { { key = "a", label = "A", disabled = {} } }) end, "nucleus.ui.hints.set: items[1].disabled must be a boolean or nil, got table", "19 hints bad: set with disabled a table")
@@ -4725,6 +4725,225 @@ do
         tostring(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2]))
     SC.close(WH)
     WBL.Create = baseCreate
+end
+
+-- ---------------------------------------------------------------- UI design system story 50: the help line
+-- A window opened with helpLine = true: a slot between Inner and HintBox, fixed height, showing the help of the row holding
+-- focus (keys) or under the pointer (mouse); an empty line for a row without help; a long text cut with "..." in the same
+-- slot; setHelp live; the bad shapes. The game-screen side (a hint bar's line, the rows' "?") is likerow_test's. The
+-- in-game proof is the help scenario.
+do
+    local HL = require("nucleus.ui.help")
+    local HI = require("nucleus.ui.hints")
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    local cardBox
+    local HL50failAdd = false
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if w.__class == "WBP_NucleusScreen_C" and w.HintBox then
+            cardBox = newBox("VerticalBox", w.__path .. ".WidgetTree.CardBox")
+            function cardBox:RemoveChild(c2)
+                for i, x in ipairs(self.children) do if x == c2 then table.remove(self.children, i) break end end
+                c2.parent = nil
+            end
+            local baseAdd = cardBox.AddChild
+            function cardBox:AddChild(c2) if HL50failAdd and tostring(c2.__path):find("HelpBox_", 1, true) then error("boom", 0) end return baseAdd(self, c2) end
+            w.CardBox = cardBox
+            w.HintBox.Slot = boxSlot()
+            w.HintBox.parent = cardBox
+            table.insert(cardBox.children, w.HintBox)
+        end
+        return w
+    end
+    local made = {}
+    local oldSCO = StaticConstructObject
+    cls("/Script/UMG.SizeBox", "SizeBox")
+    cls("/Script/UMG.TextBlock", "TextBlock")
+    function StaticConstructObject(c, outer, name)
+        local kind = c.__isClass
+        local w = widget(kind, "/Engine/Transient." .. tostring(name))
+        w.children = {}
+        function w:AddChild(x) x.parent = self; x.Slot = boxSlot(); table.insert(self.children, x); return x.Slot end
+        function w:SetHeightOverride(v) self.ho = v end
+        function w:SetWidthOverride(v) self.wo = v end
+        function w:SetClipping(v) self.clip = v end
+        function w:SetMaxDesiredWidth(v) self.maxW = v end
+        function w:SetFont(f) self.font = f end
+        function w:SetColorAndOpacity(col) self.color = col end
+        function w:SetJustification(j) self.just = j end
+        function w:SetAutoWrapText(v) self.wrap = v end
+        function w:SetText(t) self.text = t.s end
+        made[kind] = w
+        return w
+    end
+    local thN = theme.themes.nightmare.help
+    ok(thN.height == 2 * thN.lineH and thN.lines == 2 and theme.themes.nucleus.help.height == 2 * theme.themes.nucleus.help.lineH,
+        "50 theme: both themes have a help slot of two lines")
+
+    FO._input("keys")
+    local W = SC.open{ id = "HL50", helpLine = true }
+    local rec = C.windows["HL50"]
+    local sw = T.screenOf("HL50")
+    local box, text = made.SizeBox, made.TextBlock
+    ok(rec.helpLine == true and box and text and box.ho == thN.height and text.wrap == true and box.clip == 1,
+        "50 window: the slot is a SizeBox of the theme's height holding one wrapping TextBlock", tostring(box and box.ho))
+    ok(cardBox.children[#cardBox.children] == sw.HintBox and cardBox.children[#cardBox.children - 1] == box,
+        "50 window: the slot sits between the content and the hint bar")
+    ok(HL.heightOf(rec) == thN.height + thN.gap, "50 window: it reserves the slot and its gap", tostring(HL.heightOf(rec)))
+    local r1 = RS.create{ id = "hl50r1", place = { screen = W, corner = "top-left" }, help = "First help" }
+    B.create{ id = "hl50b1", label = "A", place = { row = r1 }, onClick = function() end }
+    local r2 = RS.create{ id = "hl50r2", place = { screen = W, corner = "top-left" }, help = { en = "Second help", de = "Zweite Hilfe" } }
+    B.create{ id = "hl50b2", label = "B", place = { row = r2 }, onClick = function() end }
+    local r3 = RS.create{ id = "hl50r3", place = { screen = W, corner = "top-left" } }
+    local b3 = B.create{ id = "hl50b3", label = "C", place = { row = r3 }, onClick = function() end }
+    tick()
+    ok(SC.focus(C.els["hl50b1"].handle) == true and text.text == "First help", "50 focus: the focused row's help shows", tostring(text.text))
+    ok(SC.focus(C.els["hl50b2"].handle) == true and text.text == "Second help", "50 focus: moving focus changes the text", tostring(text.text))
+    ok(SC.focus(b3) == true and text.text == "", "50 none: a row without help empties the line", tostring(text.text))
+    ok(box.ho == thN.height, "50 none: the slot keeps its height")
+    SC.focus(C.els["hl50b1"].handle)
+    ok(text.text == "First help", "50 focus: back on the first row")
+    FO._input("mouse")
+    ok(text.text == "", "50 mouse mode: nothing under the pointer, an empty line (the focused row alone doesn't show)", tostring(text.text))
+    FO._input("keys")
+    ok(text.text == "First help", "50 keys mode: the focused row shows again", tostring(text.text))
+    RS.setHelp(r1, "Changed live")
+    ok(text.text == "Changed live", "50 setHelp: a plain row's help updates the line", tostring(text.text))
+    RS.setHelp(r1, nil)
+    ok(text.text == "", "50 setHelp(nil): the line empties")
+    local long = string.rep("word ", 100):sub(1, 500)
+    RS.setHelp(r1, long)
+    local lines = 1
+    for _ in tostring(text.text):gmatch("\n") do lines = lines + 1 end
+    ok(lines <= 2 and tostring(text.text):sub(-3) == "..." and box.ho == thN.height,
+        "50 long: two lines at most, ending in an ellipsis, the slot's height unchanged", tostring(text.text))
+    SC.close(W)
+    ok(made.TextBlock ~= nil and rec.helpParts == nil, "50 close: the line's handles are freed")
+    C.windowOf[rec.handle] = nil; C.windows["HL50"] = nil -- the window ids count toward the cap of 64
+
+    -- only the top window's line is live: a covered window's line is not updated
+    do
+        -- the file is at the cap of 64 window ids: two closed records are set aside for this block and put back after it
+        local aside = {}
+        for id, r in pairs(C.windows) do
+            if #aside < 2 and not r.open and not r.internal and id ~= "HL50y" then aside[#aside + 1] = { id, r }; end
+        end
+        for _, a in ipairs(aside) do C.windows[a[1]] = nil end
+        local WA = SC.open{ id = "HL50a", helpLine = true }
+        local ra = C.windows["HL50a"]
+        local rA = RS.create{ id = "hl50ar", place = { screen = WA, corner = "top-left" }, help = "A help" }
+        B.create{ id = "hl50ab", label = "A", place = { row = rA }, onClick = function() end }
+        tick()
+        SC.focus(C.els["hl50ab"].handle)
+        local ta = C.deref(ra.helpParts.text)
+        ok(ta.text == "A help", "50 top: the only window's line shows its row's help", tostring(ta.text))
+        local WB = SC.open{ id = "HL50b", helpLine = true }
+        tick()
+        RS.setHelp(rA, "A changed")
+        ok(ta.text == "A help", "50 top: a covered window's line is not updated", tostring(ta.text))
+        SC.close(WB)
+        tick()
+        FO._helpUpdate(ra)
+        ok(ta.text == "A changed", "50 top: uncovered again, its line follows", tostring(ta.text))
+        SC.close(WA)
+        for _, id in ipairs({ "HL50a", "HL50b" }) do
+            local r = C.windows[id]
+            if r then C.windowOf[r.handle] = nil; C.windows[id] = nil end
+        end
+        -- a failure while the slot is added puts the key-hint bar back and leaves no parts
+        HL50failAdd = true
+        local WF = SC.open{ id = "HL50f", helpLine = true }
+        local rf = C.windows["HL50f"]
+        local swf = T.screenOf("HL50f")
+        ok(rf.helpParts == nil and swf.HintBox.parent == cardBox and cardBox.children[#cardBox.children] == swf.HintBox,
+            "50 attach: a failure after the hint bar was taken out puts it back and leaves no help parts")
+        HL50failAdd = false
+        SC.close(WF)
+        do local r = C.windows["HL50f"] if r then C.windowOf[r.handle] = nil; C.windows["HL50f"] = nil end end
+        for _, a in ipairs(aside) do C.windows[a[1]] = a[2] end
+    end
+
+    -- a game bar's line (the panel's Layers overlay, its HBox and VBox slots padded to make room)
+    local layers = newBox("Overlay", "/Engine/Transient.Layers50")
+    local hb, vb = newBox("HorizontalBox", "/Engine/Transient.HB50", true), newBox("VerticalBox", "/Engine/Transient.VB50")
+    layers:AddChild(hb); layers:AddChild(vb)
+    local pw = widget("WBP_NucleusPanel_C", "/Engine/Transient.Panel50")
+    pw.HBox, pw.VBox = hb, vb
+    local bar = { id = "g50", game = true }
+    local thg = theme.themes.nightmare
+    HL.attachGame(bar, pw, thg, 0)
+    local gbox, gtext = made.SizeBox, made.TextBlock
+    ok(#layers.children == 3 and layers.children[3] == gbox and gbox.ho == thN.height and gbox.maxW == HL.GAME_MAX_DESIRED and gbox.Slot.VerticalAlignment == 1,
+        "50 game: the slot is added to the panel's overlay, top aligned, fixed height", tostring(#layers.children))
+    ok(hb.Slot.Padding.Top == thN.height + thN.gap and vb.Slot.Padding.Top == thN.height + thN.gap, "50 game: the hints and the rule layer leave room for the line")
+    HL.attachGame(bar, pw, thg, 20)
+    ok(#layers.children == 3 and hb.Slot.Padding.Top == 20 + thN.height + thN.gap, "50 game: built again: one slot, the rule's own padding kept (ruleExtra)")
+    HL.gameShow(bar, thg, "game help")
+    ok(gtext.text == "game help" and gbox.ho == thN.height, "50 game: the text shows, the slot unchanged")
+    HL.gameShow(bar, thg, string.rep("long ", 200))
+    ok(gtext.text:sub(-3) == "..." and gbox.ho == thN.height, "50 game: a long text is cut", gtext.text)
+    HL.gameShow(bar, thg, nil)
+    ok(gtext.text == "", "50 game: no text empties the line")
+    HL.freeGame(bar)
+    ok(bar.helpParts == nil, "50 game: freed")
+    HL.gameShow(bar, thg, "x")
+    ok(true, "50 game: showing without parts does nothing")
+    HL.lines["createServer"] = true
+    ok(HL.hostHasLine("createServer") and not HL.hostHasLine("menu") and not HL.hostHasLine(5), "50 game: hostHasLine")
+    HL.lines["createServer"] = nil
+
+    -- the bad shapes
+    local SO = "nucleus.ui.screen.open: "
+    raises(function() SC.open{ id = "HL50x", helpLine = 1 } end, SO .. "helpLine must be a boolean or nil, got 1", "50 bad: helpLine a number")
+    raises(function() SC.open{ id = "HL50x", helpLine = "yes" } end, SO .. "helpLine must be a boolean or nil, got 'yes'", "50 bad: helpLine a string")
+    local W2 = SC.open{ id = "HL50y" }
+    raises(function() HI.create{ id = "hl50h", place = { screen = W2 }, helpLine = true } end,
+        "nucleus.ui.hints.create: helpLine is for a game screen's bar (a window's line is screen.open's helpLine = true)", "50 bad: helpLine on a window's bar")
+    raises(function() HI.create{ id = "hl50h", place = { host = "createServer", container = "VerticalBox_202", at = "end" }, items = {}, back = function() end, helpLine = 1 } end,
+        "nucleus.ui.hints.create: helpLine must be a boolean or nil, got 1", "50 bad: helpLine a number on a game bar")
+    raises(function() RS.create{ id = "hl50q", place = { screen = W2, corner = "top-left" }, questionMark = true } end,
+        "nucleus.ui.row.create: questionMark needs like = <game row name> (a game-style row)", "50 bad: questionMark without like")
+    raises(function() RS.create{ id = "hl50q", place = { screen = W2, corner = "top-left" }, like = "Overlay_28", questionMark = 1 } end,
+        "nucleus.ui.row.create: questionMark must be a boolean or nil, got 1", "50 bad: questionMark a number")
+    raises(function() RS.create{ id = "hl50q", place = { screen = W2, corner = "top-left" }, help = 5 } end,
+        "nucleus.ui.row.create: help must be a string or a table of strings by language", "50 bad: help a number on a plain row")
+    ok(C.els["hl50q"] == nil, "50 bad: nothing created")
+    SC.close(W2)
+    for _, id in ipairs({ "HL50", "HL50y" }) do -- the window ids count toward the cap of 64
+        local r = C.windows[id]
+        if r then C.windowOf[r.handle] = nil; C.windows[id] = nil end
+    end
+    WBL.Create = baseCreate
+    StaticConstructObject = oldSCO
+end
+
+-- pure: the pick, the cut, the game input mode
+do
+    local HL = require("nucleus.ui.help")
+    local A1, B1 = { id = "a" }, { id = "b" }
+    ok(HL.pick("keys", A1, B1) == A1, "50 pick: keys mode, focus wins over the pointer")
+    ok(HL.pick("keys", nil, B1) == B1, "50 pick: keys mode, no focused row: the pointer's")
+    ok(HL.pick("mouse", A1, B1) == B1, "50 pick: mouse mode follows the pointer")
+    ok(HL.pick("mouse", A1, nil) == nil and HL.pick("keys", nil, nil) == nil, "50 pick: neither: none")
+    ok(HL.text(nil) == "" and HL.text({}) == "" and HL.text({ help = { en = "x" } }) == "x", "50 text: none is empty")
+    ok(HL.fit("short text", 2, 400, 16) == "short text", "50 fit: a short text is unchanged")
+    local long = string.rep("lorem ipsum ", 60)
+    local cut = HL.fit(long, 2, 400, 16)
+    local n = 1 for _ in cut:gmatch("\n") do n = n + 1 end
+    ok(n == 2 and cut:sub(-3) == "..." and #cut < #long, "50 fit: over two lines: two lines, an ellipsis", cut)
+    ok(HL.fit("a\nb\nc\nd", 2, 400, 16) == "a\nb...", "50 fit: explicit line breaks count", HL.fit("a\nb\nc\nd", 2, 400, 16))
+    ok(HL.fit(string.rep("x", 400), 2, 400, 16):sub(-3) == "...", "50 fit: one very long word is cut")
+    ok(HL.fit(string.rep("\u{00e9}", 400), 2, 400, 16):sub(-3) == "..." and utf8.len(HL.fit(string.rep("\u{00e9}", 400), 2, 400, 16)) ~= nil, "50 fit: UTF-8 stays valid")
+    ok(HL.fit("a\nb\n", 2, 400, 16) == "a\nb" and HL.fit("a\nb\n\n\n", 2, 400, 16) == "a\nb" and HL.fit("\n\n", 2, 400, 16) == "",
+        "50 fit: trailing newlines are no extra lines")
+    ok(HL.fit(nil, 2, 400, 16) == "" and HL.fit(5, 2, 400, 16) == "" and HL.fit("", 2, 400, 16) == "", "50 fit: no text is empty")
+    ok(HL.fit("ok", nil, nil, nil) == "ok" and HL.fit("ok", -3, 0, 0) == "ok", "50 fit: bad numbers don't raise")
+    local st = {}
+    ok(HL.gameMode(st, A1, nil, "keys") == "keys", "50 game mode: keys at the start")
+    ok(HL.gameMode(st, A1, B1, "keys") == "mouse", "50 game mode: a pointer that arrives on a row means the mouse")
+    ok(HL.gameMode(st, A1, B1, "keys") == "mouse", "50 game mode: and stays")
+    ok(HL.gameMode(st, B1, B1, "keys") == "keys", "50 game mode: focus changing (a click or a key) means keys again")
 end
 
 -- ---------------------------------------------------------------- UI design system story 2 (CAP-7)

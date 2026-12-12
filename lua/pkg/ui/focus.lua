@@ -174,6 +174,7 @@ local A = require(BASE .. ".ui.assets")
 local B = require(BASE .. ".ui.button")
 local theme = require(BASE .. ".ui.theme")
 local RO = require(BASE .. ".ui.reorder")
+local HL = require(BASE .. ".ui.help") -- UI design system story 50: the help line
 local TABS = require(BASE .. ".ui.tabs") -- core story 55
 local RW = require(BASE .. ".ui.row") -- core story 59: the rows' markers
 
@@ -856,6 +857,49 @@ end
 local function backIdOf(rec) return "#close:" .. rec.id end
 F._backIdOf = backIdOf
 
+-- UI design system story 50: the window's help line. The row under the pointer: a control of a line under it, else a row
+-- of the window with help whose own widget is hovered (its label, its background). Mouse mode only.
+local function hoverRowOf(rec)
+    local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
+    for _, l in ipairs(lines) do
+        local e = F._hoveredIn(l.els)
+        if e then return rowOf(e) end
+    end
+    local host, n = C.windowHost(rec.id), 0
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and el.help and not el.removed and C.hostOf(el) == host then
+            n = n + 1
+            if n > 64 then break end
+            local w = el.ref and C.deref(el.ref)
+            if w then
+                local ok, yes = pcall(C.call0, w, "IsHovered")
+                if ok and yes == true then return el end
+            end
+        end
+    end
+    return nil
+end
+-- What the line shows now, from the model's focus and (mouse mode) the pointer. Never raises.
+local function helpUpdate(rec)
+    if not (rec and rec.open and rec.helpLine and rec.helpParts and globalTop(rec)) then return end
+    local ok, err = pcall(function()
+        local fel = rec.focusId and C.els[rec.focusId] or nil
+        local focusRow = fel and rowOf(fel) or nil
+        local hoverRow = mode == "mouse" and hoverRowOf(rec) or nil
+        HL.windowShow(rec, HL.text(HL.pick(mode, focusRow, hoverRow)))
+        S.helpUpdates = (S.helpUpdates or 0) + 1
+    end)
+    if not ok then C.warnOnce("help update", "window '%s': its help line was not updated: %s", rec.id, firstLine(err)) end
+end
+F._helpUpdate = helpUpdate
+HL.refresher = helpUpdate
+-- Every open window's line again (a hover, a mode change): only a window with a help line does anything.
+local function helpAll()
+    for _, rec in pairs(C.windows) do
+        if rec.open and rec.helpLine then helpUpdate(rec) end
+    end
+end
+
 -- Moves keyboard focus to el (an element of rec's window): the target gets keyboard focus (and, with mode, the UI input
 -- mode), the old look goes, el's look comes, rec remembers el. False when el has no live target. noScroll (story 36: a
 -- hover): the list is not scrolled.
@@ -881,6 +925,7 @@ local function focusEl(rec, el, lines, mode, noScroll)
     setRow(rec, el)
     rec.lookId = el.id
     rec.focusId = el.id
+    helpUpdate(rec) -- UI design system story 50: the line follows the one focus choke point
     local li, ci = F.find(lines, el)
     rec.focusPos = li and { li = li, ci = ci, owner = lines[li].owner } or rec.focusPos
     if not noScroll then scrollIntoView(el) end
@@ -1119,6 +1164,7 @@ local function input(m)
     if mode == m then return false end
     mode = m
     reapply()
+    helpAll() -- UI design system story 50: keys and mouse pick differently
     return true
 end
 F._mode = function() return mode end
@@ -1444,6 +1490,7 @@ end
 local function dropHoverLook(rec, el)
     setLook(el, false)
     rec.lookDropped = el.id
+    helpUpdate(rec) -- UI design system story 50: no control under the pointer any more
     S.unhoverDrops = S.unhoverDrops + 1
 end
 -- The pointer is back on the focused control: its look shows again.
@@ -1483,6 +1530,7 @@ function F.tick(rec, w)
         return
     end
     F.changed(rec)
+    helpUpdate(rec) -- UI design system story 50: the backstop (a pointer that left a row sends no event)
     local okD, inside = pcall(C.call0, w, "HasFocusedDescendants")
     local okK, self = pcall(C.call0, w, "HasKeyboardFocus")
     if not ((okD and inside == true) or (okK and self == true)) then
@@ -2037,6 +2085,7 @@ local function onHover(ctx)
     hookDepth = hookDepth + 1
     C.inDispatch = C.inDispatch + 1 -- cached assets only, no hook registration (story 37's rule)
     local ok, err = pcall(hoverBody, ctx)
+    pcall(helpAll) -- UI design system story 50: also when the hover moved no focus (a layout row's background)
     C.inDispatch = C.inDispatch - 1
     hookDepth = hookDepth - 1
     if not ok then

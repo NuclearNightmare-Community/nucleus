@@ -893,7 +893,7 @@ do
     local function bad(o, text, name) raises(function() RS.create(o) end, RC .. text, "bad input: " .. name) end
     local IN = { host = CSH, container = VB, after = "Overlay_28" }
     local L65 = string.rep("a", 65)
-    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)", "an unknown key lists the new keys")
+    bad({ id = "bx", like = "Overlay_28", nope = 1, place = IN }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)", "an unknown key lists the new keys")
     bad({ id = "bx", like = 28, place = IN }, "like must be a game widget's name (a string), got 28", "like a number")
     bad({ id = "bx", like = "", place = IN }, "like must not be empty", "like empty")
     bad({ id = "bx", like = L65, place = IN }, "like is 65 characters, at most 64", "like 65 characters")
@@ -901,8 +901,8 @@ do
     bad({ id = "bx", like = "9Row", place = IN }, "like '9Row' is not a widget name", "like starting with a digit")
     bad({ id = "bx", like = {}, place = IN }, "like must be a game widget's name (a string), got table", "like a table")
     bad({ id = "bx", label = "X", place = IN }, "label needs like = <game row name>", "label without like")
-    bad({ id = "bx", help = "X", place = IN }, "help needs like = <game row name>", "help without like")
-    bad({ id = "bx", label = "X", help = "Y", place = IN }, "label and help need like = <game row name>", "label and help without like")
+    bad({ id = "bx", questionMark = true, place = IN }, "questionMark needs like = <game row name>", "questionMark without like")
+    bad({ id = "bx", label = "X", labelAlign = "left", place = IN }, "label and labelAlign need like = <game row name>", "label and help without like")
     bad({ id = "bx", like = "Overlay_28", label = 5, place = IN }, "label must be a string or a table of strings by language", "label a number")
     bad({ id = "bx", like = "Overlay_28", label = "", place = IN }, "label must be a string of 1 to 64 bytes, got 0 bytes", "label empty")
     bad({ id = "bx", like = "Overlay_28", label = L65, place = IN }, "label must be a string of 1 to 64 bytes, got 65 bytes", "label 65 bytes")
@@ -938,7 +938,6 @@ do
     -- setLabel / setHelp
     local plain = RS.create{ id = "bl.plain", place = { list = lst } }
     raises(function() RS.setLabel(plain, "X") end, "nucleus.ui.row.setLabel: row 'bl.plain' is not a game-style row (made without like)", "bad input: setLabel on a row without like")
-    raises(function() RS.setHelp(plain, "X") end, "nucleus.ui.row.setHelp: row 'bl.plain' is not a game-style row (made without like)", "bad input: setHelp on a row without like")
     local lr = RS.create{ id = "bl.like", like = "Overlay_28", label = "L", place = IN }
     raises(function() RS.setLabel(lr, 5) end, "nucleus.ui.row.setLabel: label must be a string or a table of strings by language", "bad input: setLabel a number")
     raises(function() RS.setLabel(lr, nil) end, "nucleus.ui.row.setLabel: label must be a string or a table of strings by language, like { en = \"Enemy Damage\" }, got nil", "bad input: setLabel nil")
@@ -1328,8 +1327,36 @@ do
     s2:RemoveFromParent(); tick()
 end
 
+-- ---------------------------------------------------------------- UI design system story 50: no "?" on a screen with a help line
+do
+    local HL = require("nucleus.ui.help")
+    local IN2 = { host = CSH, container = VB, after = "Overlay_28" }
+    local ra = RS.create{ id = "hl.a", like = "Overlay_28", label = "A", help = "help a", place = IN2 }
+    local rb = RS.create{ id = "hl.b", like = "Overlay_28", label = "B", help = "help b", questionMark = true, place = IN2 }
+    local rc = RS.create{ id = "hl.c", like = "Overlay_28", label = "C", place = IN2, questionMark = false }
+    HL.lines[CSH] = true
+    local s = T.open(310)
+    tick()
+    local pa, pb = Q.parts(Q.ours(s.vb, "hl.a")), Q.parts(Q.ours(s.vb, "hl.b"))
+    ok(pa and pa.help.vis == C.VIS.Hidden and pa.help.ToolTipWidget == nil, "50 rows: a screen with a help line: the row's \"?\" is hidden and has no popup")
+    ok(pb and pb.help.vis == C.VIS.Visible and pb.help.ToolTipWidget ~= nil, "50 rows: questionMark = true keeps the \"?\" popup")
+    ok(HL.hidesQuestion(C.els["hl.a"]) and not HL.hidesQuestion(C.els["hl.b"]), "50 rows: hidesQuestion follows the row's questionMark")
+    ok(C.els["hl.a"].help.en == "help a", "50 rows: the row keeps its help for the line")
+    HL.lines[CSH] = nil
+    RS.setHelp(ra, "help a2")
+    ok(pa.help.vis == C.VIS.Visible and pa.help.ToolTipWidget ~= nil, "50 rows: without the line the \"?\" is back (setHelp applies it again)")
+    HL.lines[CSH] = true
+    RS.setHelp(ra, "help a3")
+    ok(pa.help.vis == C.VIS.Hidden, "50 rows: with the line again, hidden")
+    RS.create{ id = "hl.a", like = "Overlay_28", label = "A", help = "help a3", questionMark = true, place = IN2 }
+    ok(pa.help.vis == C.VIS.Visible and C.els["hl.a"].questionMark == true, "50 rows: a re-create with questionMark brings the \"?\" back")
+    HL.lines[CSH] = nil
+    RS.remove(ra); RS.remove(rb); RS.remove(rc)
+    s:RemoveFromParent(); tick()
+end
+
 -- ---------------------------------------------------------------- features
-local FE = require("nucleus.features")
+local FE =require("nucleus.features")
 for _, n in ipairs({ "ui.row.like", "ui.row.setLabel", "ui.row.setHelp", "ui.choice.game" }) do
     ok(FE.set(FE.declared())[n] == true, "features: " .. n)
 end
@@ -1339,6 +1366,74 @@ do
     -- (the fake clock adds 1 ms per reading, so a soft "hud slow tick" line is the fake's, not core's)
     for _, l in ipairs(logs) do if l:find("^WARN") and not l:find("^WARN hud slow tick") then warns[#warns + 1] = l end end
     ok(#warns == 5, "exactly five WARNs in the run: the tooltip class missing, Overlay_NOPE, the throwing onChange, the half-failed hook, Overlay_29 (each once)", table.concat(warns, " | "))
+end
+
+-- UI design system story 50 (review): a game bar re-created with helpLine true -> false -> true on the same id: the line's
+-- parts and padding come and go with it.
+do
+    local HL = require("nucleus.ui.help")
+    local HI = require("nucleus.ui.hints")
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    local baseCreate = WBL.Create
+    local layers
+    WBL.Create = function(self, world, c, owner)
+        local w = baseCreate(self, world, c, owner)
+        if c == PANELCLASS and w.HBox and w.VBox then
+            function w:GetWorld() return WORLD end
+            function w.HBox:ClearChildren() for _, ch in ipairs(self.children) do ch.parent = nil end self.children = {} end
+            layers = newBox("Overlay", w.__path .. ".WidgetTree.Layers50")
+            layers:AddChild(w.HBox); layers:AddChild(w.VBox)
+        end
+        return w
+    end
+    local oldSCO = StaticConstructObject
+    cls("/Script/UMG.SizeBox", "SizeBox")
+    cls("/Script/UMG.TextBlock", "TextBlock")
+    function StaticConstructObject(c, outer, name)
+        local w = widget(c.__isClass, "/Engine/Transient." .. tostring(name))
+        w.children = {}
+        function w:AddChild(x) x.parent = self; x.Slot = boxSlot(); table.insert(self.children, x); return x.Slot end
+        function w:SetHeightOverride(v) self.ho = v end
+        function w:SetWidthOverride(v) self.wo = v end
+        function w:SetClipping(v) self.clip = v end
+        function w:SetMaxDesiredWidth(v) self.maxW = v end
+        function w:SetFont(f) self.font = f end
+        function w:SetColorAndOpacity(col) self.color = col end
+        function w:SetJustification(j) self.just = j end
+        function w:SetAutoWrapText(v) self.wrap = v end
+        function w:SetText(t) self.text = t.s end
+        return w
+    end
+    local s = T.open(320)
+    local function make(line)
+        return HI.create{ id = "hl50bar", place = { host = CSH, container = VB, at = "end" }, items = { { key = "a", label = "SELECT" } },
+            back = function() end, helpLine = line }
+    end
+    local h = make(true)
+    tick(); tick()
+    local bar = HI.handleOf[h]
+    local w = bar and bar.el and X._liveWidget(bar.el)
+    ok(w ~= nil and bar.helpParts ~= nil and HL.lines[CSH] == true and type(HL.tickers[CSH]) == "function",
+        "50 game bar: created with a line: its parts, HL.lines and HL.tickers are set")
+    local gap = theme.themes.nightmare.help
+    ok(w and w.HBox.Slot.Padding.Top == gap.height + gap.gap and w.VBox.Slot.Padding.Top == gap.height + gap.gap,
+        "50 game bar: the slots leave room for the line", tostring(w and w.HBox.Slot.Padding.Top))
+    make(false)
+    tick()
+    w = bar.el and X._liveWidget(bar.el)
+    ok(bar.helpParts == nil and HL.lines[CSH] == nil and HL.tickers[CSH] == nil,
+        "50 game bar: re-created without the line: no parts, HL.lines and HL.tickers cleared")
+    ok(w and w.HBox.Slot.Padding.Top == 0 and w.VBox.Slot.Padding.Top == 0,
+        "50 game bar: and the padding is what a bar without a line has", tostring(w and w.HBox.Slot.Padding.Top))
+    make(true)
+    tick()
+    ok(bar.helpParts ~= nil and HL.lines[CSH] == true and type(HL.tickers[CSH]) == "function",
+        "50 game bar: created with the line again: set again")
+    HI.remove(h)
+    ok(bar.helpParts == nil and HL.lines[CSH] == nil and HL.tickers[CSH] == nil, "50 game bar: removed: cleared")
+    s:RemoveFromParent(); tick()
+    WBL.Create = baseCreate
+    StaticConstructObject = oldSCO
 end
 
 print(string.format("likerow_test: %d passed, %d failed", pass, failN))

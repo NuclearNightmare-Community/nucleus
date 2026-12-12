@@ -912,6 +912,12 @@ function M.buildKinds(t, d, named, copy)
         body = roleCopy(cf.body), wrap = cf.wrap, align = cf.align, buttons = cf.buttons, gap = cf.gap, buttonGap = cf.buttonGap,
         hints = cf.hints }
     check("the confirm's body", t.confirm.body.color, cf.material == "none" and t.confirm.fill or col.panel)
+    -- UI design system story 50: the help line (a window's or a game screen's, above the key-hint bar): two lines of the
+    -- meta role's font in a fixed-height slot (lines * lineH), gap units above it. The text never changes the slot.
+    local hm = d.type.meta
+    local hLineH = math.ceil(hm.size * 1.3)
+    t.help = { lines = 2, lineH = hLineH, height = 2 * hLineH, gap = d.space.s, font = roleCopy(hm) }
+    check("the help line's text", t.help.font.color, col.panel)
 end
 
 M.themes = { nightmare = build(NIGHTMARE), nucleus = build(NUCLEUS) }

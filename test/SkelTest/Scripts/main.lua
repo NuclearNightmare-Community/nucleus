@@ -970,7 +970,7 @@ local function mmCases(P, f)
     -- screen: no window without the title-screen menu; handles that aren't windows
     local SW = UI .. ".screen."
     mcase("mm-screen-open-none", "ui.screen.open()", f(U.screen.open), E.err(SW .. "open: expected a table { id = ..., close = ... }, got nil"))
-    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)"))
+    mcase("mm-screen-open-unknown", "ui.screen.open{ id = 'w', modal = true }", f(U.screen.open, { id = "w", modal = true }), E.err(SW .. "open: unknown key 'modal' (valid: actions, close, dismiss, eyebrow, helpLine, id, over, returnTo, size, theme, title)"))
     mcase("mm-screen-open-noid", "ui.screen.open{}", f(U.screen.open, {}), E.err(SW .. "open: id must be a string, got nil"))
     mcase("mm-screen-open-close", "ui.screen.open{ id = 'w', close = 'yes' }", f(U.screen.open, { id = "w", close = "yes" }), E.err(SW .. "open: close must be a boolean or nil, got 'yes'"))
     mcase("mm-screen-open-nomenu", "ui.screen.open{ id = 'w' } [no title-screen menu]", f(U.screen.open, { id = "w" }), E.err(SW .. "open: the title-screen menu is not open (windows open only over it)"))
@@ -1040,7 +1040,7 @@ local function mmCases(P, f)
     mcase("mm-list-in-panel", "ui.list.create{ place = { panel = <panel> } }", f(LS.create, { id = "bl", place = { panel = pj }, size = sz }), E.err(LC .. "a list can't go inside a panel, list or row"))
     -- rows
     local RS, RC = U.row, UI .. ".row.create: "
-    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)"))
+    mcase("mm-row-unknown", "ui.row.create{ ..., size = 1 }", f(RS.create, { id = "br", place = { list = la }, size = 1 }), E.err(RC .. "unknown key 'size' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)"))
     mcase("mm-row-hud", "ui.row.create{ place = { host = 'hud', corner } }", f(RS.create, { id = "br", place = { host = "hud", corner = "top-left" } }), E.err(RC .. "rows need a host with a cursor (journal, menu, screen); see input mode, story 16"))
     mcase("mm-row-target-noreset", "ui.row.create{ target = 'a' } [no onReset]", f(RS.create, { id = "br", place = { list = la }, target = "a" }), E.err(RC .. "target needs the handler it is passed to (onReset on a row)"))
     mcase("mm-row-target-float", "ui.row.create{ marker, onReset, target = 1.5 }", f(RS.create, { id = "br", place = { list = la }, marker = true, onReset = nop, target = 1.5 }), E.err(RC .. "target must be a string of 1 to 128 bytes or an integer, got 1.5"))
@@ -6217,7 +6217,7 @@ local function buildMenu()
             rcase("locked-str", "ui.row.create{ locked = 'no' }", f(UI.row.create, { id = "ro.x3", place = { list = L }, locked = "no" }),
                 E.err(RC .. "locked must be a boolean or nil, got 'no'"))
             rcase("row-key", "ui.row.create{ nope = 1 }", f(UI.row.create, { id = "ro.x3", place = { list = L }, nope = 1 }),
-                E.err(RC .. "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)"))
+                E.err(RC .. "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)"))
             local r = UI.row.create{ id = "ro.x4", place = { list = L } }
             rcase("setlocked-args", "ui.row.setLocked(h)", f(UI.row.setLocked, r), E.err(SLK .. "expected 2 arguments (handle, locked), got 1"))
             rcase("setlocked-str", "ui.row.setLocked(h, 'yes')", f(UI.row.setLocked, r, "yes"), E.err(SLK .. "locked must be a boolean, got 'yes'"))
@@ -6504,6 +6504,7 @@ local function buildMenu()
     MM.reorderSteps()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
+    SETS.HP.steps() -- UI design system story 50: the help line in a window (help.lua)
     -- UI design system story 1: the theme switch (themes.lua); story 2: its OPTIONS click for the game's Settings shot
     -- UI design system story 27: <Core>SkelPeer's bound button on the menu (themes.lua clicks it with its check true, false, raising)
     local function peerBound()
@@ -6528,7 +6529,7 @@ SETS.INS = dofile(scriptDir .. "\\gameinsert.lua")({ case = case, E = E, step = 
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName, taggedIn = taggedIn, tagOfWidget = tagOfWidget }, SETS.GAME)
 -- Core story 33: the game-style rows' bad-input cases and the nativerow scenario (nativerow.lua; gamescreen.lua's helpers).
 SETS.NR = dofile(scriptDir .. "\\nativerow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
-    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld }, SETS.GAME)
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
 -- Core story 43: function interception's bad-input cases and the intercept scenario (intercept.lua; gamescreen.lua's helpers).
 SETS.FN = dofile(scriptDir .. "\\intercept.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, scriptDir = scriptDir }, SETS.GAME)
@@ -6571,6 +6572,9 @@ SETS.IT = dofile(scriptDir .. "\\items.lua")({ step = step, check = check, say =
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
     core = function() return core end, absR = absR, request = request })
+
+-- UI design system story 50: the help line (help.lua): the menu scenario's window steps and nativerow's Create World steps.
+SETS.HP = dofile(scriptDir .. "\\help.lua")({ step = step, check = check, CORE = CORE, core = function() return core end, absR = absR, request = request })
 
 -- Core story 60: tabs over a game screen's own rows (gametabs.lua): the gt-* bad-input cases.
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })

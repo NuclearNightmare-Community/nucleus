@@ -43,7 +43,7 @@ return function(X, GS)
             local L65 = string.rep("a", 65)
             local function mk(o) o.id = o.id or "gnr"; if o.place == false then o.place = nil else o.place = o.place or IN end return function() return U.row.create(o) end end
             local rows = {
-                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, style, target)" },
+                { "key", "nope = 1", { like = "Overlay_28", nope = 1 }, "unknown key 'nope' (valid: check, control, gap, help, id, label, labelAlign, like, locked, marker, onReset, place, questionMark, style, target)" },
                 { "align-word", "labelAlign = 'top'", { like = "Overlay_28", labelAlign = "top" }, "labelAlign must be 'left', 'center' or 'right' (or nil), got 'top'" },
                 { "align-nolike", "labelAlign without like", { labelAlign = "left" }, "labelAlign needs like = <game row name>" },
                 { "like-num", "like = 28", { like = 28 }, "like must be a game widget's name (a string), got 28" },
@@ -53,8 +53,11 @@ return function(X, GS)
                 { "like-digit", "like = '9Row'", { like = "9Row" }, "like '9Row' is not a widget name" },
                 { "like-table", "like = {}", { like = {} }, "like must be a game widget's name (a string), got table" },
                 { "label-nolike", "label without like", { label = "X" }, "label needs like = <game row name>" },
-                { "help-nolike", "help without like", { help = "X" }, "help needs like = <game row name>" },
-                { "two-nolike", "label and help without like", { label = "X", help = "Y" }, "label and help need like = <game row name>" },
+                { "qm-nolike", "questionMark without like", { questionMark = true }, "questionMark needs like = <game row name>" },
+                { "two-nolike", "label and labelAlign without like", { label = "X", labelAlign = "left" }, "label and labelAlign need like = <game row name>" },
+                { "qm-num", "questionMark = 1", { like = "Overlay_28", questionMark = 1 }, "questionMark must be a boolean or nil, got 1" }, -- UI design system story 50
+                { "qm-str", "questionMark = 'yes'", { like = "Overlay_28", questionMark = "yes" }, "questionMark must be a boolean or nil, got 'yes'" },
+                { "help-plain-num", "help = 5 on a row without like", { help = 5 }, "help must be a string or a table of strings by language" },
                 { "label-num", "label = 5", { like = "Overlay_28", label = 5 }, "label must be a string or a table of strings by language" },
                 { "label-empty", "label = ''", { like = "Overlay_28", label = "" }, "label must be a string of 1 to 64 bytes, got 0 bytes" },
                 { "label-65", "label of 65 bytes", { like = "Overlay_28", label = L65 }, "label must be a string of 1 to 64 bytes, got 65 bytes" },
@@ -94,7 +97,8 @@ return function(X, GS)
                     local SL, SH = LOWER .. ".ui.row.setLabel: ", LOWER .. ".ui.row.setHelp: "
                     local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
                     case(P .. "setlabel-plain", "ui.row.setLabel(<row without like>, 'X')", f(U.row.setLabel, plain, "X"), E.err(SL .. "row 'gnr-plain' is not a game-style row (made without like)"))
-                    case(P .. "sethelp-plain", "ui.row.setHelp(<row without like>, 'X')", f(U.row.setHelp, plain, "X"), E.err(SH .. "row 'gnr-plain' is not a game-style row (made without like)"))
+                    case(P .. "sethelp-plain", "ui.row.setHelp(<row without like>, 'X') [a plain row's help feeds a help line]", f(U.row.setHelp, plain, "X"), E.none)
+                    case(P .. "sethelp-plain-num", "ui.row.setHelp(<row without like>, 5)", f(U.row.setHelp, plain, 5), E.err(SH .. "help must be a string or a table of strings by language"))
                     case(P .. "setlabel-num", "ui.row.setLabel(h, 5)", f(U.row.setLabel, lr, 5), E.err(SL .. "label must be a string or a table of strings by language"))
                     case(P .. "setlabel-nil", "ui.row.setLabel(h, nil)", f(U.row.setLabel, lr, nil), E.err(SL .. "label must be a string or a table of strings by language, like { en = \"Enemy Damage\" }, got nil"))
                     case(P .. "setlabel-65", "ui.row.setLabel(h, <65 bytes>)", f(U.row.setLabel, lr, L65), E.err(SL .. "label must be a string of 1 to 64 bytes, got 65 bytes"))
@@ -464,6 +468,132 @@ return function(X, GS)
         end)
         settle("set", 1)
         shot("nr-set")
+        -- UI design system story 50: the help line over World Settings (a game bar with helpLine = true; rows r1..r3 and an
+        -- opt-in r4). Checks HLGQ (no "?" by default, the opt-in keeps its), HLGKEYS, HLGPAD, HLGMOUSE, HLGLONG, HLGSTILL
+        -- and HLGBACK ("?" back once the bar is gone); shots nr-help-nightmare and nr-help-nucleus.
+        local HLK = LOWER .. ".ui.theme"
+        local function hp() return X.HP() end
+        local function geomG(label)
+            local box = hp().lineBox()
+            local el = require(LOWER .. ".ui.common").els["nr-hl"]
+            local bar = el and el.ref and try(function() return core().deref(el.ref) end)
+            S.rects = S.rects or {}
+            S.rects[label] = { slot = box and X.absR(box), bar = bar and v(bar) and X.absR(bar) or nil }
+        end
+        local function qVis(id) local o = ourLook(rowW(id)) return o and try(function() return o.q:GetVisibility() end) end
+        local function focusBtn(getBtn, label)
+            step("nr: help focus " .. label, function()
+                local b = getBtn()
+                local ok = b and pcall(function() b:SetKeyboardFocus() end)
+                check(ok, "HLGFOCUS %s takes keyboard focus", label)
+            end)
+            settle("help " .. label, 1.2)
+        end
+        local function cbBtn()
+            local el = require(LOWER .. ".ui.common").els["nr-cb"]
+            local w = el and el.ref and try(function() return core().deref(el.ref) end)
+            return w and v(w) and prop(w, "Btn") or nil
+        end
+        local function rowPoint(id)
+            return function()
+                local w = rowW(id)
+                local r = w and X.absR(w)
+                if r and r.r > r.l then return center(r) end
+            end
+        end
+        local function moveTo(label, finder)
+            step("nr: help move " .. label, function()
+                local x, y = finder()
+                if not check(x ~= nil, "HLGPOINT %s has a point", label) then return end
+                return X.request(string.format("move %d %d", x, y)), 30, "move " .. label
+            end)
+            settle("help move " .. label, 1.2)
+        end
+        step("nr: help create", function()
+            local U = core().ui
+            S.r4 = U.row.create{ id = "nr-r4", like = "Overlay_28", label = "Opt-in Popup (Skel)", help = "Opt-in popup.", questionMark = true,
+                place = { host = HOST, container = VB, after = "Overlay_28" } }
+            S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end, helpLine = true,
+                place = { host = HOST, container = "VerticalBox_1", at = "end" } }
+            return msAfter(2.5), 6
+        end)
+        step("nr: help q check", function()
+            local a, b, c, d = qVis("nr-r1"), qVis("nr-r2"), qVis("nr-r3"), qVis("nr-r4")
+            check(a == 2 and b == 2 and c == 2 and d == 0, "HLGQ no \"?\" by default on a screen with a help line (rows %s %s %s Hidden = 2), questionMark = true keeps it (%s Visible = 0)", tostring(a), tostring(b), tostring(c), tostring(d))
+            local box = hp().lineBox()
+            local r = box and X.absR(box)
+            check(r ~= nil and r.b > r.t, "HLGSLOT the line's slot is on the screen %s", r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?")
+            geomG("empty")
+        end)
+        shot("nr-help-empty")
+        focusBtn(cbBtn, "the one-line row's checkbox")
+        step("nr: help keys", function()
+            local t = hp().lineText()
+            geomG("one")
+            check(t == "One line of help.", "HLGKEYS keyboard focus on the row shows its help: %q", tostring(t))
+        end)
+        step("nr: help pad", function()
+            core().ui.debug.device("gamepad")
+            local b = cbBtn()
+            if b then pcall(function() b:SetKeyboardFocus() end) end
+            return msAfter(1.2), 4
+        end)
+        step("nr: help pad check", function()
+            local t = hp().lineText()
+            check(core().ui.device() == "gamepad" and t == "One line of help.", "HLGPAD with the pad current the line follows the focused row: %q", tostring(t))
+            core().ui.debug.device(nil)
+        end)
+        moveTo("onto the long-help row", rowPoint("nr-r1"))
+        step("nr: help mouse", function()
+            local t = hp().lineText()
+            geomG("long")
+            check(t ~= nil and t:sub(1, 20) == "How hard enemies hit", "HLGMOUSE the pointer on a row shows its help (focus was on another row): %q", tostring(t))
+            check(t ~= nil and t:sub(-3) == "..." and hp().lines(t) <= 2, "HLGLONG three lines of help show as at most two ending in an ellipsis: %q", tostring(t))
+        end)
+        shot("nr-help-long")
+        moveTo("onto the one-line row", rowPoint("nr-r2"))
+        step("nr: help mouse r4", function()
+            local t = hp().lineText()
+            check(t == "One line of help.", "HLGMOUSE2 the pointer on the next row shows its help: %q", tostring(t))
+        end)
+        moveTo("off every row", function() return 8, 8 end)
+        step("nr: help mouse off", function()
+            local t = hp().lineText()
+            geomG("off")
+            check(t == "", "HLGMOUSE3 the pointer off every row: an empty line (%q)", tostring(t))
+        end)
+        step("nr: help still", function()
+            local R = S.rects
+            local function same(a, b) return a and b and math.abs(a.l - b.l) <= 1 and math.abs(a.t - b.t) <= 1 and math.abs(a.r - b.r) <= 1 and math.abs(a.b - b.b) <= 1 end
+            local ok = R.empty and R.one and R.long and R.off and same(R.empty.slot, R.one.slot) and same(R.one.slot, R.long.slot) and same(R.long.slot, R.off.slot)
+                and same(R.empty.bar, R.one.bar) and same(R.one.bar, R.long.bar) and same(R.long.bar, R.off.bar)
+            check(ok, "HLGSTILL the slot and the bar do not move between empty, one line, cut and empty again")
+        end)
+        moveTo("onto the one-line row (for the shots: the mouse mode shows the pointer's row)", rowPoint("nr-r2"))
+        shot("nr-help-nightmare")
+        step("nr: help theme", function()
+            ModRef:SetSharedVariable(HLK, "nucleus")
+            return msAfter(3), 8
+        end)
+        step("nr: help theme check", function()
+            local t = hp().lineText()
+            local box = hp().lineBox()
+            local r = box and X.absR(box)
+            say("HLGTHEME nucleus: the line shows %q, slot height %s (nucleus help.height %s)", tostring(t), r and string.format("%.0f", r.b - r.t) or "?", tostring(require(LOWER .. ".ui.theme").themes.nucleus.help.height))
+            check(t == "One line of help.", "HLGTHEME2 under the nucleus setting the line still shows the focused row's help: %q", tostring(t))
+        end)
+        shot("nr-help-nucleus")
+        step("nr: help remove", function()
+            ModRef:SetSharedVariable(HLK, "auto")
+            local U = core().ui
+            U.hints.remove(S.hl)
+            return msAfter(1.5), 4
+        end)
+        step("nr: help back check", function()
+            local a, d = qVis("nr-r1"), qVis("nr-r4")
+            check(a == 0 and d == 0, "HLGBACK without the help line the \"?\" is back on rows with help (%s %s Visible = 0)", tostring(a), tostring(d))
+            pcall(core().ui.row.remove, S.r4)
+        end)
         clickAt("CONFIRM WORLD SETTINGS", function() return prop(screen(), "Create_3") end)
         settle("confirm", 1)
         backOnce("menu1", FINAL)
