@@ -1188,6 +1188,8 @@ do
                 local cl = TB("TextBlock_219", "ExtraBold", 22, 0.82)
                 local cb = FBTN("Button_216", cl)
                 kids[#kids + 1] = W("Overlay_1", "Overlay", { cl, cb })
+                cb.RenderTransform = { Scale = { X = 1, Y = 1 } } -- (story 48)
+                cb.SetRenderScale = function(self, sc) self.RenderTransform.Scale = { X = sc.X, Y = sc.Y } end
                 by.TextBlock_219, by.Button_216 = cl, cb
             end
             if d[3] then
