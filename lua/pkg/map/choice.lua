@@ -17,9 +17,19 @@
 --      GameplayStatics:OpenLevel(<game instance>, FName(level), true, "listen"); "listen" is the options argument.
 -- Stock choices are never touched: no map selected, no hook effect. Every callback body runs under pcall.
 --
+-- The end screen's Next Location (map service story 24): the game's end screens (EndGameUI*_C) create ONE
+-- MapSelectButton_C, a MultipleSelectBox holding the four stock maps (preselected to the current one; its handler
+-- broadcasts only for indexes 0-3, so an added option does nothing by itself). It is followed like Create World's picker
+-- (a second screen slot, picker `MultipleSelectBox`): the names are added after the stock four and the selection is
+-- noted. The host's Retry (the button exists for the host only) runs BP_GameInstance:TempReplaySystem, which calls the
+-- same native OpenHostedMap with the stock map of the last stock choice; the pre-hook above swaps in the mod's level and
+-- the game keeps the party. A client without the map mod is in Create World's case (the host travels the party). The
+-- class may not be loaded when start runs, so main.lua calls M.arm() at each LoadMap until the registration took.
+--
 --   M.pick(maps, selected)  -> entry | nil          the map whose shown name is exactly `selected`; never raises
 --   M.missing(maps, items)  -> names | nil, why     the map names to add to a picker holding `items` (a list of
 --                                                   strings); nil when the stock four aren't all there yet
+--   M.arm()                 registers the end screen's selector class (idempotent)
 --   M.start(env) / M.stop() env: { log, maps, ref, deref, free, now (os.time) }; start returns true when armed
 local BASE = (...):gsub("%.map%.choice$", "")
 local MODS = require(BASE .. ".map.mods")
@@ -27,6 +37,8 @@ local M = {}
 
 M.SCREEN_CLASS = "/Game/Graphics/MainMenu/CreateServer.CreateServer_C"
 M.PICKER = "MultipleSelectBox_12"
+M.END_CLASS = "/Game/Graphics/EndGame/MapSelectButton.MapSelectButton_C"
+M.END_PICKER = "MultipleSelectBox"
 M.GI_ONSUCCESS = "/Game/FirstPerson/Blueprints/BP_GameInstance.BP_GameInstance_C:OnSuccess_5B454E1C4A792BF1DF20F7BB4293EFD5"
 M.OPEN_HOSTED = "/Script/NuclearNightmare.NNPartyTravelLibrary:OpenHostedMap"
 M.TICK_MS = 250
@@ -83,7 +95,7 @@ function M._selectedOf(picker)
     return ok and text(v) or nil
 end
 
-local S = { started = false, maps = nil, cur = nil, loop = nil, selected = nil, seenAt = 0, hookKeys = {}, warnedMissing = {}, locked = nil, added = 0, travelled = 0 }
+local S = { started = false, maps = nil, cur = nil, loop = nil, endCur = nil, endLoop = nil, selected = nil, seenAt = 0, hookKeys = {}, warnedMissing = {}, locked = nil, added = 0, travelled = 0 }
 M._S = S
 local ENV
 
@@ -99,18 +111,20 @@ end
 
 local function now() return (ENV and ENV.now or os.time)() end
 
--- One tick on the current screen: add the options once, note the selection. Returns true when the screen is gone.
-function M._tick()
-    local cur = S.cur
+-- One tick on a followed screen: add the options once, note the selection. `key` is the slot in S ("cur": Create World,
+-- "endCur": the end screen's selector), `pickerName` the widget's picker property. Returns true when the screen is gone.
+local function tickScreen(key, pickerName)
+    local cur = S[key]
     if not cur then return true end
     local w = ENV.deref(cur.h)
     if w == nil or not alive(w) then
         pcall(ENV.free, cur.h)
-        S.cur = nil
+        S[key] = nil
         return true
     end
-    local okP, picker = pcall(function() return w[M.PICKER] end)
+    local okP, picker = pcall(function() return w[pickerName] end)
     if not (okP and picker ~= nil and alive(picker)) then return false end -- not constructed yet
+    local where = key == "endCur" and "the end screen's Next Location" or "Create World's MAP choice"
     -- Every tick, idempotently: if the game rebuilds the picker's Items after our add, the names are added again.
     local items = M._itemsOf(picker)
     if items then
@@ -119,18 +133,18 @@ function M._tick()
             for _, n in ipairs(names) do
                 local okA, errA = pcall(function() picker:AddOption(n, {}) end)
                 if okA then S.added = S.added + 1
-                else ENV.log.warn("MAPCHOICE adding '%s' to Create World's MAP choice failed: %s", n, tostring(errA):match("^[^\n]*")) end
+                else ENV.log.warn("MAPCHOICE adding '%s' to %s failed: %s", n, where, tostring(errA):match("^[^\n]*")) end
             end
             local after = M._itemsOf(picker)
             if not cur.logged then
                 cur.logged = true
-                ENV.log.info("MAPCHOICE Create World's MAP choice: %d map mod(s) added after the stock maps (now %s option(s))", #names, after and #after or "?")
+                ENV.log.info("MAPCHOICE %s: %d map mod(s) added after the stock maps (now %s option(s))", where, #names, after and #after or "?")
             end
         elseif not names then
             cur.ticks = (cur.ticks or 0) + 1
             if not cur.warned and cur.ticks > 40 then
                 cur.warned = true
-                ENV.log.warn("MAPCHOICE the MAP choice still isn't complete after 10 s (%s); no map mod listed on this screen", tostring(why))
+                ENV.log.warn("MAPCHOICE the MAP choice still isn't complete after 10 s (%s); no map mod listed on %s", tostring(why), where)
             end
         end
     end
@@ -143,20 +157,21 @@ function M._tick()
     end
     return false
 end
+function M._tick() return tickScreen("cur", M.PICKER) end
 
-local function startLoop()
-    if S.loop then return end
+local function startLoop(key, loopKey, pickerName)
+    if S[loopKey] then return end
     local ok, h = pcall(LoopInGameThreadWithDelay, M.TICK_MS, function()
-        local okT, done = pcall(M._tick)
+        local okT, done = pcall(tickScreen, key, pickerName)
         if not okT then
             ENV.log.warn("MAPCHOICE tick failed: %s", tostring(done):match("^[^\n]*"))
-            S.cur, S.loop = nil, nil
+            S[key], S[loopKey] = nil, nil
             return true
         end
-        if done then S.loop = nil end
+        if done then S[loopKey] = nil end
         return done == true
     end)
-    if ok then S.loop = h or true
+    if ok then S[loopKey] = h or true
     else ENV.log.warn("MAPCHOICE the screen loop could not start: %s; no map mod listed", tostring(h):match("^[^\n]*")) end
 end
 
@@ -260,8 +275,43 @@ function M._onScreen(obj)
     S.cur = { h = h }
     S.selected, S.locked = nil, nil
     pcall(hookSuccess)
-    startLoop()
+    startLoop("cur", "loop", M.PICKER)
 end
+-- A new end screen's map selector (from NotifyOnNewObject; game thread).
+function M._onEndScreen(obj)
+    if S.endCur then pcall(ENV.free, S.endCur.h) S.endCur = nil end
+    S.endCur = { h = ENV.ref(obj) }
+    S.selected, S.locked = nil, nil
+    pcall(hookSuccess)
+    startLoop("endCur", "endLoop", M.END_PICKER)
+end
+
+-- Registers the end screen's selector class (idempotent). The class may not be loaded when start runs, so main.lua calls
+-- this again at each LoadMap until it took. Returns true once registered.
+function M.arm()
+    if S.endArmed then return true end
+    if not ENV then return false end
+    local ok, err = pcall(NotifyOnNewObject, M.END_CLASS, function(obj)
+        local okS, errS = pcall(function()
+            local p = obj:GetFullName()
+            if type(p) == "string" and p:find("Default__", 1, true) then return end
+            M._onEndScreen(obj)
+        end)
+        if not okS then ENV.log.warn("MAPCHOICE an end screen could not be followed: %s", tostring(errS):match("^[^\n]*")) end
+        return false
+    end)
+    if not ok then
+        if not S.endWarned then
+            S.endWarned = true
+            ENV.log.warn("MAPCHOICE NotifyOnNewObject(%s) failed: %s; no map mod listed in the end screen yet (tried again at each map load)", M.END_CLASS, tostring(err):match("^[^\n]*"))
+        end
+        return false
+    end
+    S.endArmed = true
+    ENV.log.info("MAPCHOICE %d map mod(s) will be listed in the end screen's Next Location", #S.maps)
+    return true
+end
+
 
 function M.start(env)
     if S.started then return true end
@@ -282,6 +332,7 @@ function M.start(env)
         return false
     end
     S.started = true
+    M.arm()
     local names = {}
     for _, e in ipairs(env.maps) do names[#names + 1] = e.name end
     env.log.info("MAPCHOICE %d map mod(s) will be listed in Create World: %s", #env.maps, table.concat(names, ", "))
@@ -290,9 +341,12 @@ end
 
 function M.stop()
     if S.loop and S.loop ~= true then pcall(CancelDelayedAction, S.loop) end
+    if S.endLoop and S.endLoop ~= true then pcall(CancelDelayedAction, S.endLoop) end
+    S.endLoop = nil
     S.loop = nil
     if S.cur and ENV then pcall(ENV.free, S.cur.h) end
-    S.cur, S.selected, S.locked = nil, nil, nil
+    if S.endCur and ENV then pcall(ENV.free, S.endCur.h) end
+    S.cur, S.endCur, S.selected, S.locked = nil, nil, nil, nil
 end
 
 return M
