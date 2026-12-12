@@ -79,11 +79,12 @@ local G = require(BASE .. ".ui.game")  -- core story 60: the game screen's tick
 local TABS = require(BASE .. ".ui.tabs") -- UI design system story 3: the game-screen key loop runs a bar's back
 local theme = require(BASE .. ".ui.theme")
 local GL = require(BASE .. ".ui.game.look") -- UI design system story 5: the footer's rule on a restyled game screen
+local HL = require(BASE .. ".ui.help") -- UI design system story 50: a game bar's help line
 
 local HI = {}
 HI.MAX_ITEMS = 8
 local LABEL_MAX = 32
-local CREATE_KEYS = { id = true, place = true, items = true, back = true }
+local CREATE_KEYS = { id = true, place = true, items = true, back = true, helpLine = true } -- story 50: helpLine, a game bar's
 -- UI design system story 19: disabled; story 39: kb
 local ITEM_KEYS = { key = true, label = true, onClick = true, disabled = true, kb = true }
 local KEYS = {}
@@ -446,6 +447,42 @@ local function build(bar)
 end
 HI._build = build
 
+-- UI design system story 50: a game bar's help line shows the help of the row holding the game's keyboard or pad focus,
+-- else the row under the pointer, of this mod's rows on the bar's screen (HL.pick; HL.gameMode says which input counts:
+-- the last to move). Called from the screen's 500 ms tick, the tabs' key loops (66 ms) and after a build.
+local function boolCall(w, fn)
+    local ok, yes = pcall(C.call0, w, fn)
+    return ok and yes == true
+end
+local function helpTick(host)
+    local bar = byGame[host]
+    if not (bar and not bar.removed and bar.helpLine and bar.helpParts and bar.el) then return end
+    local th = C.themeOf(bar.el)
+    HL.gameTickFont(bar, th)
+    local focusRow, hoverRow, n = nil, nil, 0
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and not el.removed and C.hostOf(el) == host then
+            n = n + 1
+            if n > 64 then break end
+            local rw = X._liveWidget(el)
+            if rw then
+                if not focusRow and boolCall(rw, "HasFocusedDescendants") then focusRow = el end
+                if not hoverRow and boolCall(rw, "IsHovered") then hoverRow = el end
+            end
+        end
+    end
+    bar.helpState = bar.helpState or {}
+    local m = HL.gameMode(bar.helpState, focusRow, hoverRow, F._mode())
+    HL.gameShow(bar, th, HL.text(HL.pick(m, focusRow, hoverRow)))
+end
+HI._helpTick = helpTick
+-- The game-style rows of host draw their "?" (or not) again: the line came or went.
+local function rowsAgain(host)
+    for _, el in ipairs(C.order) do
+        if el.kind == "row" and el.like and not el.removed and C.hostOf(el) == host then pcall(X._likeRefresh, el) end
+    end
+end
+
 -- Core story 60: builds a game bar's hints into its panel widget w (its element's live widget): the items left, B BACK
 -- (calls bar.back) at the far right. Inside a hook the button class comes from the cache only (pending for the tick).
 local function buildGame(bar, w)
@@ -509,8 +546,18 @@ local function buildGame(bar, w)
     -- UI design system story 5: under a frame theme (nucleus) a rule above the hints, as the standard panel's footer
     local okR, errR = pcall(GL.footRule, w, th, th.hints.gap)
     if not okR then C.warnOnce("hint game rule:" .. bar.id, "hint bar '%s': its rule was not drawn: %s", bar.id, firstLine(errR)) end
+    -- UI design system story 50: the help line above the hints (the panel's top padding makes room for it)
+    local gs = th.gameScreen
+    local ruleExtra = (gs.frame and okR) and (gs.ruleH + th.hints.gap) or 0
+    if bar.helpLine then
+        local okL, errL = pcall(HL.attachGame, bar, w, th, ruleExtra)
+        if not okL then C.warnOnce("hint game help:" .. bar.id, "hint bar '%s': its help line could not be made (%s)", bar.id, firstLine(errL)) end
+    else
+        HL.freeGame(bar, w, ruleExtra) -- a line that was there hands its padding back
+    end
     bar.pending = false
     S.builds = S.builds + 1
+    if bar.helpLine then pcall(helpTick, bar.host) end
 end
 HI._buildGame = buildGame
 
@@ -701,6 +748,7 @@ local function gameTick(host)
     if not bar or bar.removed then return end
     local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
     if not w then return end
+    if bar.helpLine then pcall(helpTick, host) end
     if bar.pending then
         local ok, err = pcall(buildGame, bar, w)
         if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
@@ -810,6 +858,7 @@ end
 local GAME_PLACE = { host = true, container = true, at = true }
 function HI._createGame(opts, id, p)
     local pl = opts.place
+    local helpLine = HL.validFlag(opts.helpLine, p, "helpLine") -- UI design system story 50
     for k in pairs(pl) do
         if not GAME_PLACE[k] then C.fail("%s: place.%s is not allowed in a game container (valid: at, container, host)", p, tostring(k)) end
     end
@@ -834,21 +883,31 @@ function HI._createGame(opts, id, p)
     if bar then
         bar.items, bar.back, bar.gameButton, bar.fallback = items, backFn, gameButton, fallback
         bar.warnedGB = nil
+        local changedLine = (bar.helpLine == true) ~= helpLine
+        bar.helpLine = helpLine
+        HL.lines[host] = helpLine or nil
+        HL.tickers[host] = helpLine and function() helpTick(host) end or nil
         local w = bar.el and X._liveWidget(bar.el)
         if w then pcall(buildGame, bar, w) end
+        if changedLine then rowsAgain(host) end
         return bar.handle
     end
-    bar = { id = id, game = true, host = host, items = items, back = backFn, gameButton = gameButton, fallback = fallback, built = {}, internal = {} }
+    bar = { id = id, game = true, host = host, items = items, back = backFn, gameButton = gameButton, fallback = fallback, built = {}, internal = {},
+        helpLine = helpLine }
     bar.handle = newHandle(id)
     bars[id], byGame[host] = bar, bar
+    HL.lines[host] = helpLine or nil -- story 50: its host's rows show no "?" (before their next attach)
+    HL.tickers[host] = helpLine and function() helpTick(host) end or nil
     HI.handleOf[bar.handle] = bar
     local okN, made = pcall(X._new, "hintbar", id, { hintBar = bar }, place)
     if not okN then
         bars[id], byGame[host] = nil, nil
+        HL.lines[host], HL.tickers[host] = nil, nil
         HI.handleOf[bar.handle] = nil
         error(made, 0)
     end
     bar.el = made
+    if helpLine then rowsAgain(host) end
     if not gameTicking[host] then
         gameTicking[host] = true
         G._ticker(host, function()
@@ -865,7 +924,7 @@ function HI.create(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id, place, items, back }, got %s", p, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", p, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: back, id, items, place)", p, C.describe(k)) end
+        if not CREATE_KEYS[k] then C.fail("%s: unknown key %s (valid: back, helpLine, id, items, place)", p, C.describe(k)) end
     end
     local id = X._validId(opts.id, "hints.create")
     local pl = opts.place
@@ -875,6 +934,10 @@ function HI.create(opts, ...)
     if not winOk then C.fail("%s: hints need a window (place = { screen = <window> }) or a game container (place = { host = <game screen>, container = <name>, at = 'end' })", p) end
     local rec = type(pl.screen) == "table" and C.windowOf[pl.screen] or nil
     if not rec then C.fail("%s: place.screen is not a window handle (use the handle that screen.open returned)", p) end
+    if opts.helpLine ~= nil then
+        HL.validFlag(opts.helpLine, p, "helpLine")
+        C.fail("%s: helpLine is for a game screen's bar (a window's line is screen.open's helpLine = true)", p)
+    end
     local items = HI._validItems(opts.items, p)
     if opts.back ~= nil and type(opts.back) ~= "boolean" then C.fail("%s: back must be a boolean or nil, got %s", p, C.describe(opts.back)) end
     local back = opts.back ~= false
@@ -930,9 +993,14 @@ function HI.remove(h, ...)
     local bar = barOf(h, "remove")
     if bar.game then
         freeBuilt(bar)
+        HL.freeGame(bar)
         bar.removed = true
         bars[bar.id] = nil
         if byGame[bar.host] == bar then byGame[bar.host] = nil end
+        if bar.helpLine then
+            HL.lines[bar.host], HL.tickers[bar.host] = nil, nil
+            rowsAgain(bar.host) -- their "?" is back
+        end
         if bar.el and not bar.el.removed then X._remove(bar.el) end
         return
     end

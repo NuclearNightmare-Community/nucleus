@@ -70,7 +70,7 @@ return function(X)
             case(P .. "pc-hints-notable", "hints.create(5)", f(UI.hints.create, 5), E.err(HC .. "expected a table"))
             case(P .. "pc-hints-nowin", "hints.create{ no place }", f(UI.hints.create, { id = "pch", items = {} }), E.err(HC .. "hints need a window"))
             case(P .. "pc-hints-menu", "hints.create{ place on the menu }", f(UI.hints.create, { id = "pch", place = { host = "menu", corner = "top-left" }, items = {} }), E.err(HC .. "hints need a window"))
-            case(P .. "pc-hints-unknown", "hints.create{ item = 1 }", f(UI.hints.create, { id = "pch", item = 1 }), E.err(HC .. "unknown key 'item' (valid: back, id, items, place)"))
+            case(P .. "pc-hints-unknown", "hints.create{ item = 1 }", f(UI.hints.create, { id = "pch", item = 1 }), E.err(HC .. "unknown key 'item' (valid: back, helpLine, id, items, place)"))
             case(P .. "pc-hints-forgedwin", "hints.create{ screen = {} }", f(UI.hints.create, { id = "pch", place = { screen = {} }, items = {} }), E.err(HC .. "place.screen is not a window handle"))
             case(P .. "pc-hints-set-forged", "hints.set({}, {})", f(UI.hints.set, {}, {}), E.err(LOW .. ".ui.hints.set: not a hint bar handle"))
             case(P .. "pc-hints-remove-forged", "hints.remove(5)", f(UI.hints.remove, 5), E.err(LOW .. ".ui.hints.remove: expected a hint bar handle, got 5"))
@@ -90,7 +90,7 @@ return function(X)
             end
             case(P .. "kb-action-ctrlf", "screen.open{ actions = { ctrlf = fn } }", f(UI.screen.open, { id = "pcs", actions = { ctrlf = fn } }), E.err(SO .. "unknown action 'ctrlf' (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)"))
             case(P .. "kb-action-printable", "screen.open{ actions = { r = fn } }", f(UI.screen.open, { id = "pcs", actions = { r = fn } }), E.err(SO .. "unknown action 'r' (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)"))
-            case(P .. "pc-open-unknown", "screen.open{ modal = true }", f(UI.screen.open, { id = "pcs", modal = true }), E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)"))
+            case(P .. "pc-open-unknown", "screen.open{ modal = true }", f(UI.screen.open, { id = "pcs", modal = true }), E.err(SO .. "unknown key 'modal' (valid: actions, close, dismiss, eyebrow, helpLine, id, over, returnTo, size, theme, title)"))
             -- the game-screen key natives (core story 55's Spec Change Log entry)
             local nA, nC = CORE .. "_TabKeysArm", CORE .. "_TabKeysCount"
             local function A(...) return _G[nA](...) end

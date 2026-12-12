@@ -1088,6 +1088,20 @@ $menuChecks += @(
     "\[$T\] OK MKGAMEFOCUS "
     "\[$T\] OK GAMEMARKY keys "
     "\[$T\] OK GAMETABRESET 1 "
+    # UI design system story 50: the help line in a window (test/SkelTest/Scripts/help.lua HP.steps)
+    "\[$T\] OK HLWSLOT "
+    "\[$T\] OK HLWKEYS "
+    "\[$T\] OK HLWLONG "
+    "\[$T\] OK HLWNONE "
+    "\[$T\] OK HLWSTILL "
+    "\[$T\] OK HLWPAD "
+    "\[$T\] OK HLWMOUSE "
+    "\[$T\] OK HLWMOUSE2 "
+    "\[$T\] OK HLWMOUSE3 "
+    "\[$T\] OK HLWTHEME "
+    "\[$T\] OK CASE pieces\.pc-helpline-hints-window "
+    "\[$T\] OK CASE pieces\.pc-helpline-sethelp-num "
+    "\[$T\] OK CASE pieces\.pc-helpline-sethelp-ok "
     "\[$T\] OK GAMECONFIRMCLOSE "
     "\[$T\] OK MKGAMEDONE "
     "!\[$T\] FAIL (PCMWIN|MKPOINT)"
@@ -1282,7 +1296,7 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $insCaseIds) { $badInput += "\[$T\] OK CASE $p\.ui-ins-$id " }
 }
 # Core story 33 (UI-15, core 0.15.0): game-style rows' and the game choice's bad-input group (nativerow.lua), in both worlds.
-$nrCaseIds = @('key', 'like-num', 'like-empty', 'like-65', 'like-space', 'like-digit', 'like-table', 'label-nolike', 'help-nolike', 'two-nolike',
+$nrCaseIds = @('key', 'like-num', 'like-empty', 'like-65', 'like-space', 'like-digit', 'like-table', 'label-nolike', 'qm-nolike', 'two-nolike', 'qm-num', 'qm-str', 'help-plain-num', 'sethelp-plain-num',
                'label-num', 'label-empty', 'label-65', 'label-nl', 'label-noen', 'label-lang', 'help-num', 'help-513', 'help-9', 'help-de9', 'help-tab',
                'help-noen', 'host-menu', 'host-journal', 'host-hud', 'ctl-num', 'ctl-forged', 'in-list', 'in-panel', 'ctl-text', 'ctl-list', 'ctl-removed',
                'ctl-nolike', 'setlabel-plain', 'sethelp-plain', 'setlabel-num', 'setlabel-nil', 'setlabel-65', 'setlabel-none', 'setlabel-three',
@@ -1495,6 +1509,11 @@ foreach ($p in 'menu1', 'match1') {
                     'notice-set-forged', 'notice-setvisible-nil', 'notice-remove-forged', 'notice-remove-two', 'notice-isshown-forged',
                     'row-onreset-nomarker', 'row-marker-num', 'row-onreset-num', 'row-unknown', 'row-setmarker-forged', 'row-marker-nil',
                     'tabs-onreset-num', 'tabs-unknown59', 'tabs-reset-forged', 'tabs-reset-nil', 'has59') {
+        $badInput += "\[$T\] OK CASE $p\.pc-$id "
+    }
+    # UI design system story 50: the help line's fields (marks.lua MK.cases)
+    foreach ($id in 'helpline-open-num', 'helpline-open-str', 'helpline-hints-num', 'helpline-hints-unknown', 'helpline-qm-nolike', 'helpline-qm-num',
+                    'helpline-help-num', 'helpline-has') {
         $badInput += "\[$T\] OK CASE $p\.pc-$id "
     }
     foreach ($id in 'notice', 'setmarker', 'reset') { $badInput += "\[$T\] OK CASE $p\.off-pc-$id " }
@@ -1994,6 +2013,18 @@ $nativeRow = $started + @(
     "\[$T\] OK NRARROW a real click on the game choice's next arrow ran onChange once with 4 \(Medium; 1 call\(s\); the picker shows Medium\)"
     "#1|\[$T\] NRCHANGE 4 Medium"
     "\[$T\] OK NRSET set\(h, 2\) shows Off with no callback \(0 call\(s\)\)"
+    # UI design system story 50: the help line over World Settings (nativerow.lua)
+    "\[$T\] OK HLGQ "
+    "\[$T\] OK HLGSLOT "
+    "\[$T\] OK HLGKEYS "
+    "\[$T\] OK HLGLONG "
+    "\[$T\] OK HLGPAD "
+    "\[$T\] OK HLGMOUSE "
+    "\[$T\] OK HLGMOUSE2 "
+    "\[$T\] OK HLGMOUSE3 "
+    "\[$T\] OK HLGSTILL "
+    "\[$T\] OK HLGTHEME2 "
+    "\[$T\] OK HLGBACK "
     # Poll-first (story 34): no hook on the screen's class; the picker's arrows are the only new hooks.
     "!Registered script hook .*CreateServer_C"
     "!\[$T\] WARN (?!$slowWarnOk|ui createServer: row 'nr-r3' is like 'Overlay_NOPE', )"

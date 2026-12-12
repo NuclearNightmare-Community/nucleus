@@ -113,6 +113,7 @@ local P = require(BASE .. ".ui.place")
 local F = require(BASE .. ".ui.focus")
 local G = require(BASE .. ".ui.game")
 local HI = require(BASE .. ".ui.hints") -- core story 55
+local HL = require(BASE .. ".ui.help") -- UI design system story 50: the help line
 local TABS = require(BASE .. ".ui.tabs") -- core story 55
 local theme = require(BASE .. ".ui.theme")
 local D = require(BASE .. ".ui.debug") -- UI design system story 3: the audit requests, read on the window tick
@@ -612,7 +613,7 @@ local function refitPanel(rec, w, W, H)
         local okB, bs = pcall(function() return w.BannerArea:GetDesiredSize() end)
         bh = okB and bs and tonumber(bs.Y) or 0
     end
-    local hintH = HI.heightOf(rec)
+    local hintH = HI.heightOf(rec) + HL.heightOf(rec) -- story 50: the help line's slot sits above the bar
     local L = SC._panelLayout(vw, vh, th, rec.size, rec.eyebrow ~= nil, { titleH = thh, titleW = tw, tabs = tabs, bannerH = bh, hintH = hintH })
     local innerW = math.max(L.card.r - L.card.l - 2 * wt.padding, 0)
     local bodyH = math.max(L.body.b - L.body.t, 0)
@@ -633,6 +634,7 @@ local function refitPanel(rec, w, W, H)
         C.count(); w.BodyBox:SetWidthOverride(innerW)
         C.count(); w:SetCardTop(L.card.t, bodyH)
         C.count(); w.HintBox:SetWidthOverride(innerW)
+        HL.sized(rec, innerW)
     end)
     if ok then rec.cardKey = key
     else C.warnOnce("panel size", "window '%s': sizing its panel failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
@@ -666,7 +668,7 @@ local function refitBody(rec, prepass)
     local vw, vh = viewportOf(w)
     local pad, margin = wt.padding, wt.margin
     if rec.cardSpec then pad = math.max(rec.cardSpec.padX, rec.cardSpec.padY) end -- UI design system story 9
-    local hintH = HI.heightOf(rec) -- core story 55: the key-hint bar under Inner
+    local hintH = HI.heightOf(rec) + HL.heightOf(rec) -- core story 55: the key-hint bar under Inner (story 50: and the help line)
     if rec.size then
         -- Core story 55: a fixed card: Inner from the outer size, never from the content.
         local ow, oh
@@ -704,6 +706,7 @@ local function refitBody(rec, prepass)
         local inner = w.Inner
         C.count(); inner:SetWidthOverride(cw)
         C.count(); inner:SetHeightOverride(ch)
+        HL.sized(rec, cw) -- story 50: the help line as wide as Inner
         if hintH > 0 then
             -- core story 55: a fixed card's bar is exactly Inner's width (wider items are cut); a hugging card's bar fills
             local hb = w.HintBox
@@ -938,6 +941,7 @@ local function closeOne(rec, reason, event)
     if w then pcall(C.call0, w, "RemoveFromParent") end
     if rec.ref then pcall(C.free, rec.ref) end
     pcall(HI.detach, rec) -- core story 55: the hint bar's widgets went with the window's
+    pcall(HL.detach, rec) -- story 50: and the help line's
     rec.ref, rec.open = nil, false
     rec.cardKey, rec.dirty = nil, false -- the next open's widget is new: its card is sized again
     rec.areaVisKey = nil -- UI design system story 3: its panel areas too
@@ -1103,6 +1107,7 @@ function SC._rethemeWindow(rec, now)
             if ok then n = n + 1 else C.warnOnce("retheme " .. tostring(el.id), "window '%s': drawing '%s' in the new theme failed: %s", rec.id, tostring(el.id), firstLine(err)) end
         end
     end
+    pcall(HL.retheme, rec) -- story 50
     pcall(HI.retheme, rec)
     rec.cardKey = nil -- the card is fitted again
     rec.dirty = true
@@ -1151,6 +1156,7 @@ local function ensureMenu()
                     if rec.dismiss and SC._ensureBackdropHook then pcall(SC._ensureBackdropHook) end -- core story 55
                     local okH, errH = pcall(HI.tick, rec) -- core story 55: a pending bar, the device read again
                     if not okH then C.warnOnce("hint tick", "window '%s': its hint bar's tick failed: %s", rec.id, tostring(errH):match("^[^\n]*")) end
+                    pcall(HL.tick, rec) -- story 50: the help line's font
                     if rec.dirty then pcall(flushWindow, rec) end -- a deferred re-fit that never ran
                     local okR, errR = pcall(refit, rec, false)
                     if not okR then C.warnOnce("refit tick", "window '%s': re-fitting its card failed: %s", rec.id, tostring(errR):match("^[^\n]*")) end
@@ -1258,6 +1264,7 @@ end
 
 local OPEN_KEYS = { id = true, close = true, actions = true, over = true, returnTo = true, size = true, dismiss = true,
     theme = true, -- UI design system story 1
+    helpLine = true, -- UI design system story 50
     title = true, eyebrow = true } -- UI design system story 3: the standard panel
 local SIZE_W, SIZE_H = { 320, 3840 }, { 240, 2160 } -- core story 55: the card's outer size, canvas units
 -- UI-18; UI design system story 38: the keyboard map's search (Ctrl+F), details (F2) and fulltext (F1)
@@ -1324,9 +1331,10 @@ function SC.open(opts, ...)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., close = ... }, got %s", pre, C.describe(opts)) end
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (a table), got %d", pre, 1 + select("#", ...)) end
     for k in pairs(opts) do
-        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, eyebrow, id, over, returnTo, size, theme, title)", pre, C.describe(k)) end
+        if not OPEN_KEYS[k] then C.fail("%s: unknown key %s (valid: actions, close, dismiss, eyebrow, helpLine, id, over, returnTo, size, theme, title)", pre, C.describe(k)) end
     end
     local id = X._validId(opts.id, "screen.open")
+    local helpLine = HL.validFlag(opts.helpLine, pre, "helpLine") -- UI design system story 50
     if opts.close ~= nil and type(opts.close) ~= "boolean" then C.fail("%s: close must be a boolean or nil, got %s", pre, C.describe(opts.close)) end
     local actions = validActions(opts.actions, pre)
     local size = validSize(opts.size, pre) -- core story 55
@@ -1347,7 +1355,7 @@ function SC.open(opts, ...)
     local over = validOver(opts.over, pre) -- core story 46
     checkReturnTo(opts.returnTo, over, pre)
     return SC._openWindow(id, { close = opts.close, actions = actions, size = size, dismiss = dismiss, over = over, returnTo = opts.returnTo,
-        theme = themeName, title = title, eyebrow = eyebrow }, pre)
+        theme = themeName, title = title, eyebrow = eyebrow, helpLine = helpLine }, pre)
 end
 
 -- Core story 59: a window's record, made at its first open (or by core's own windows before it).
@@ -1405,6 +1413,7 @@ function SC._openWindow(id, o, pre)
     rec.exact = (o.internal and o.exactTheme) and true or nil -- story 11: such a window never follows the setting
     -- UI design system story 3: a fresh open with a title is a panel (its default footer: BACK alone, when close)
     rec.title, rec.eyebrow, rec.panelOn = o.title, o.eyebrow, false
+    rec.helpLine, rec.helpW = o.helpLine == true, nil -- UI design system story 50 (a fresh open)
     pcall(HI.panelDefault, rec)
     if not o.internal then
         local okB, errB = pcall(ensureBack, rec) -- pending until the window is live below: attached with the rest
@@ -1452,6 +1461,7 @@ function SC._openWindow(id, o, pre)
     local okC, canvas = pcall(C.prop, w, "Canvas")
     if okC and C.valid(canvas) then
         X._attachHost(C.windowHost(id), w, canvas, "window opened")
+        HL.attach(rec, w) -- UI design system story 50: its help line's slot, before the bar (it goes after the line)
         HI.attach(rec) -- core story 55: its key-hint bar, before the card is sized
         refit(rec, true) -- before the window's first frame
     else
