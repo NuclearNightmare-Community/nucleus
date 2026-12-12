@@ -8,7 +8,9 @@
 --                  and the kit's DemoMap_P.pak): a real click on START GAME; the MAP choice (MultipleSelectBox_12) lists
 --                  the game's four maps and then the fixture map, once; the session type is set to Friends-Only through
 --                  the screen's own box (never a public session: Create is not clicked unless the screen says
---                  FriendsOnly), the MAP choice is advanced with its own arrow handler to the fixture map, a real click
+--                  FriendsOnly), the Theme setting is Nucleus (UI design system story 46: the game's pickers are drop-downs
+--                  there), the fixture map is chosen by real clicks on the MAP picker's drop-down and its list (MMDDPICK ok;
+--                  when that path fails the box's own next-arrow handler is used and MMDDFALLBACK is logged), a real click
 --                  on Create, the host lands in the fixture's level and <core>.map.setup reaches done.
 -- Never keeps a UObject across steps: each step finds what it needs again; only strings and counts are kept.
 return function(X, GS)
@@ -225,6 +227,12 @@ return function(X, GS)
         end)
         step("mapmod: menu", function() return function() return menuLive() ~= nil end, 90, "the main menu" end)
         step("mapmod: settle", function() return U.msAfter(3), 10 end)
+        -- story 46: the Theme setting on Nucleus before the Create World screen opens
+        step("mapmod: theme nucleus", function()
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "nucleus")
+            say("MMTHEME Theme setting nucleus")
+            return U.msAfter(2.5), 6
+        end)
         step("mapmod: click START GAME", function()
             local w = prop(menuLive(), U.START)
             local r = w and X.absR(w)
@@ -271,10 +279,60 @@ return function(X, GS)
             local fo = try(function() return s.FriendsOnly end)
             if not check(fo == true, "MMFRIENDS the screen is Friends-Only (FriendsOnly=%s, %d click(s))", tostring(fo), clicks) then S.abort = true end
         end)
+        -- story 46: the MAP picker's drop-down (core's WBP dropdown beside the collapsed picker) clicked, then its list's option
+        local function ddWidget()
+            local box = prop(screen(), "MultipleSelectBox_12")
+            local par = box and try(function() return box:GetParent() end)
+            if par == nil then return nil, box end
+            local short = require(LOWER .. ".ui.common").DROPDOWN_SHORT
+            for i = 0, (try(function() return par:GetChildrenCount() end) or 0) - 1 do
+                local c = try(function() return par:GetChildAt(i) end)
+                if c ~= nil and try(function() return c:GetClass():GetFName():ToString() end) == short then return c, box end
+            end
+            return nil, box
+        end
+        local function listPoints()
+            local out = {}
+            for _, w in ipairs(FindAllOf(require(LOWER .. ".ui.common").OPTION_SHORT) or {}) do
+                local r = try(function() return X.absR(w) end)
+                if r and r.r > r.l and r.b > r.t then local x, y = center(r) out[#out + 1] = { x = x, y = y } end
+            end
+            table.sort(out, function(a, b) return a.y < b.y end)
+            return out
+        end
+        step("mapmod: open the MAP drop-down", function()
+            if S.abort then return end
+            local d, box = ddWidget()
+            local r = d and X.absR(d)
+            local vis = box and try(function() return tonumber(box:GetVisibility()) end)
+            S.ddOk = r ~= nil and r.r > r.l and vis == 1
+            say("MMDDSTATE the MAP drop-down is on screen: %s; the picker's visibility %s (1 = collapsed)", tostring(r ~= nil and r.r > r.l), tostring(vis))
+            if not S.ddOk then return end
+            local x, y = center(r)
+            return X.request(string.format("click %d %d", x, y)), 40, "click the MAP drop-down"
+        end)
+        step("mapmod: MAP list settle", function() return U.msAfter(1.0), 4 end)
+        step("mapmod: click the fixture map's option", function()
+            if S.abort or not S.ddOk then return end
+            local box = prop(screen(), "MultipleSelectBox_12")
+            local it = box and items(box) or {}
+            local want
+            for i, n in ipairs(it) do if n == MAP_NAME then want = i end end
+            local pts = listPoints()
+            local p = want and pts[want]
+            if not p then say("MMDDSTATE no point for option %s (%d visible)", tostring(want), #pts) S.ddOk = false return end
+            return X.request(string.format("click %d %d", p.x, p.y)), 40, "click the fixture map's option"
+        end)
+        step("mapmod: MAP option settle", function() return U.msAfter(0.8), 3 end)
         step("mapmod: select the map", function()
             if S.abort then return end
             local box = prop(screen(), "MultipleSelectBox_12")
             if not check(box ~= nil, "MMSELBOX the MAP choice found") then S.abort = true return end
+            if S.ddOk and shownOf(box) == MAP_NAME then
+                say("MMDDPICK ok: the fixture map chosen by real clicks on the MAP drop-down; the real picker reads '%s'", shownOf(box))
+            else
+                say("MMDDFALLBACK the drop-down path failed (on screen %s, the picker reads '%s'); the box's next-arrow handler is used", tostring(S.ddOk), tostring(shownOf(box)))
+            end
             local clicks = 0
             while shownOf(box) ~= MAP_NAME and clicks < 12 do
                 pcall(function() box[U.BOX_NEXT](box) end) -- the box's own next-arrow handler: it broadcasts the selection

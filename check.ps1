@@ -2256,6 +2256,8 @@ $mapMod = $started + @(
     "\[$T\] OK MMSTOCK "
     "\[$T\] OK MMLISTED "
     "\[$T\] OK MMFRIENDS "
+    "\[$T\] MMDDPICK ok: the fixture map chosen by real clicks on the MAP drop-down"
+    "!\[$T\] MMDDFALLBACK"
     "\[$T\] OK MMSELECT "
     "\[$N\] MAPCHOICE the session was created on map mod 'Demo Map \(test\)' \(DemoMap\): the game's hosted-map travel now opens /Game/Mods/DemoMap/Maps/L_DemoMap"
     "\[$N\] MAPCHOICE OpenHostedMap's map is now /Game/Mods/DemoMap/Maps/L_DemoMap\.L_DemoMap"
