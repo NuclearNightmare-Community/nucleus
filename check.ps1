@@ -2176,6 +2176,22 @@ $themes = $started + @(
     "\[$T\] OK MENUBTNRESTORE OPTIONS's label "
     "!\[$N\] native: REFUSED $($N)_MenuStyle"
     "!\[$N\] native: FAULT .*$($N)_MenuStyle"
+    # UI design system story 46: the game's own pickers on Create World's first page are core drop-downs under nucleus (each
+    # picker collapsed behind one) and the arrows again, with no drop-down left, under nightmare and auto (P46PICK, at the
+    # open, after each live change); a real click opens the session type's list, which holds the picker's options (P46LIST),
+    # a real click on the next option changes the real picker, and one on the first brings it back (P46CHOICE)
+    "#2|\[$T\] OK P46PICK menu1 (nucleus|live nucleus): every game picker is a drop-down, its picker collapsed "
+    "#2|\[$T\] OK P46PICK menu1 live (nightmare|auto): the arrows are back on every picker and no drop-down is left "
+    "#1|\[$T\] OK P46LIST the open list shows the picker's \d+ options "
+    "#2|\[$T\] OK P46CHOICE a real click on the drop-down's "
+    "\[$T\] OK P46KEY the drop-down shows the real picker's option after the key "
+    "#2|\[$T\] OK P46KEYLIST (other option|original back): Enter on the focused drop-down opened its list "
+    "#2|\[$T\] OK P46KEYLIST (other option|original back): Enter chose the option, the real picker moved "
+    "\[$T\] OK P46MAP a real click on the MAP drop-down's option "
+    "\[$T\] OK P46ROW a real click on the Difficulty drop-down's option "
+    "\[$T\] OK P46MAPBACK a real click on the MAP \(back\) drop-down's option "
+    "\[$T\] OK P46ROWBACK a real click on the Difficulty \(back\) drop-down's option "
+    "!\[$T\] FAIL P46"
     "!\] WARN game look"
     "\[$T\] END result=PASS"
 )
@@ -2243,6 +2259,8 @@ $mapMod = $started + @(
     "\[$T\] OK MMSTOCK "
     "\[$T\] OK MMLISTED "
     "\[$T\] OK MMFRIENDS "
+    "\[$T\] MMDDPICK ok: the fixture map chosen by real clicks on the MAP drop-down"
+    "!\[$T\] MMDDFALLBACK"
     "\[$T\] OK MMSELECT "
     "\[$N\] MAPCHOICE the session was created on map mod 'Demo Map \(test\)' \(DemoMap\): the game's hosted-map travel now opens /Game/Mods/DemoMap/Maps/L_DemoMap"
     "\[$N\] MAPCHOICE OpenHostedMap's map is now /Game/Mods/DemoMap/Maps/L_DemoMap\.L_DemoMap"

@@ -1159,6 +1159,9 @@ local function restoreOp(r, host, op)
             end
         elseif op.kind == "stretch" then
             C.count(); w:SetStretchDirection(op.value)
+        elseif op.kind == "vis" then
+            -- story 46: a game picker shown again (it was collapsed behind its drop-down)
+            C.count(); w:SetVisibility(op.value)
         elseif op.kind == "button" then
             C.count(); w:SetBackgroundColor(lin(op.color))
         elseif op.kind == "pad" then
@@ -1193,6 +1196,265 @@ local function restoreOp(r, host, op)
     else C.warnOnce("game look restore " .. host .. "|" .. op.key, "game look %s: putting '%s' back failed: %s", host, op.key, firstLine(err)) end
 end
 
+-- ---------------------------------------------------------------- story 46: the game's pickers as drop-downs
+-- Under a frame theme (nucleus) each game picker (MultipleSelectBox_C) on the screen is collapsed (kept, not removed) and
+-- a core drop-down (ui/dropdown.lua) is drawn next to it, in the picker's parent box and with its slot values: it lists
+-- the picker's own Items (map mods too: map/choice.lua adds them later, so the options follow Items) and, on a choice,
+-- drives the real picker the way arrow clicks do (the bound next / previous handlers, one per index, so the game's
+-- OnSelectionChanged handler and map/choice.lua see what an arrow click gives). A change the game made (a preset load,
+-- a reset) is followed back every FIT_EVERY syncs. The drop-downs are removed and the picker shown again by the restore
+-- (a theme change, the screen's close); a picker the drop-down can't be made for (no box parent, an option the
+-- drop-down refuses) keeps its arrows, with one WARN.
+local GP_BOXES = { VerticalBox = true, HorizontalBox = true, ScrollBox = true }
+local GP_COLLAPSED = 1 -- ESlateVisibility::Collapsed
+local GP_MAX = 64
+local GP_RETRY = 20
+
+-- The text of an engine string value (a plain string, a FString or the unit tests' fake), or nil.
+local function gpText(v)
+    if type(v) == "string" then return v end
+    if type(v) == "userdata" or type(v) == "table" then
+        local ok, s = pcall(function() return v:ToString() end)
+        if ok and type(s) == "string" then return s end
+        local okG, g = pcall(function() return v:get() end)
+        if okG and g ~= v then return gpText(g) end
+    end
+    return nil
+end
+
+-- A picker's Items as a list of strings (at most GP_MAX + 1 read), or nil.
+function GL._itemsOf(m)
+    local items = {}
+    local ok = pcall(function()
+        m.Items:ForEach(function(_, el)
+            if #items <= GP_MAX then items[#items + 1] = gpText(el) or "" end
+        end)
+    end)
+    return ok and items or nil
+end
+
+-- Items -> the drop-down's options (a copy), or nil and why: 1 to 64 entries, each 1 to 64 characters of one line.
+function GL._pickerOptions(items)
+    if type(items) ~= "table" then return nil, "its options could not be read" end
+    local n = #items
+    if n < 1 then return nil, "it has no options yet" end
+    if n > GP_MAX then return nil, "it has more than " .. GP_MAX .. " options" end
+    local out = {}
+    for i = 1, n do
+        local t = items[i]
+        if type(t) ~= "string" or #t < 1 or #t > 256 then return nil, "option " .. i .. " is empty or too long" end
+        local len = utf8.len(t)
+        if not len or len > 64 then return nil, "option " .. i .. " is not 1 to 64 characters of text" end
+        if t:find("[%z\1-\31\127]") then return nil, "option " .. i .. " has a control character" end
+        out[i] = t
+    end
+    return out
+end
+
+local function gpKey(opts) return table.concat(opts, "\0") end
+
+-- The picker's real state: its selected index (0-based, -1 when none), and its bound arrow handlers.
+local function gpFnName(path) return (tostring(path):match(":([^:]+)$")) end
+local GP_ACC = {
+    index = function(m)
+        local ok, i = pcall(function() C.count(); return m:GetSelectedIndex() end)
+        return ok and math.tointeger(tonumber(i)) or nil
+    end,
+    next = function(m) local f = gpFnName(C.MSB_NEXT_FN); C.count(); m[f](m) end,
+    prev = function(m) local f = gpFnName(C.MSB_PREV_FN); C.count(); m[f](m) end,
+}
+GL._GP_ACC = GP_ACC
+
+-- Drives picker m to want (1-based) with its arrow handlers, one step each (no wrap; each broadcasts the game's
+-- OnSelectionChanged as a click does). acc: the accessors (tests give fakes). Returns whether it got there, and the steps.
+function GL._driveTo(m, want, acc)
+    acc = acc or GP_ACC
+    if math.type(want) ~= "integer" or want < 1 or want > GP_MAX then return false, 0 end
+    local steps = 0
+    while steps <= GP_MAX + 1 do
+        local cur = acc.index(m)
+        if cur == nil then return false, steps end
+        if cur == want - 1 then return true, steps end
+        local ok = pcall(cur < want - 1 and acc.next or acc.prev, m)
+        steps = steps + 1
+        if not ok then return false, steps end
+        -- a step that left the index where it was (the end, a game refusing): no more calls
+        if acc.index(m) == cur then return false, steps end
+    end
+    return acc.index(m) == want - 1, steps
+end
+
+-- The name of the box a picker sits in, or nil and why (the chain up to three levels, for the WARN).
+function GL._boxOf(m)
+    local ok, p = pcall(function() return m:GetParent() end)
+    if not (ok and C.valid(p)) then
+        ok, p = pcall(function() return m.Slot.Parent end)
+    end
+    if not (ok and C.valid(p)) then return nil, "it has no parent panel" end
+    local cls, nm = classNameOf(p), nameOf(p)
+    if nm and GP_BOXES[cls] then return nm, cls end
+    local chain, w = {}, p
+    for _ = 1, 3 do
+        chain[#chain + 1] = tostring(nameOf(w)) .. " (" .. tostring(classNameOf(w)) .. ")"
+        local okU, up = pcall(function() return w:GetParent() end)
+        if not (okU and C.valid(up)) then break end
+        w = up
+    end
+    return nil, "its parent is not a VerticalBox, HorizontalBox or ScrollBox: " .. table.concat(chain, " < ")
+end
+
+-- The calls the drop-down overlay makes (tests give fakes through GL._gpEnv; false turns the overlay off).
+local function gpEnv()
+    if GL._gpEnv ~= nil then return GL._gpEnv or nil end
+    local DD = require(BASE .. ".ui.dropdown")
+    local X = require(BASE .. ".ui.text")
+    return {
+        create = DD.create, set = DD.set, setOptions = DD.setOptions, get = DD.get, remove = DD.remove, setEnabled = DD.setEnabled,
+        live = function(id)
+            local el = C.els[id]
+            if not el or el.removed then return nil end
+            return X._liveWidget(el)
+        end,
+        mark = function(id) local el = C.els[id] if el then el.gamePicker = true end end,
+        saveSlot = X._saveSlot, restoreSlot = X._restoreSlot,
+    }
+end
+
+local function gpEnabled(m)
+    local ok, v = pcall(function() return m:GetIsEnabled() end)
+    if ok and type(v) == "boolean" then return v end
+    return true
+end
+
+-- A choice made in picker ctl's drop-down: the real picker follows (while r is still the host's record).
+local function gpChosen(host, r, ctl, index)
+    if R[host] ~= r then return end
+    local m = widget(r, ctl)
+    if not m then return end
+    local okD, reached = pcall(GL._driveTo, m, index)
+    if not (okD and reached) then
+        C.warnOnce("game look gp drive " .. host .. "|" .. ctl, "game look %s: the picker '%s' did not reach option %d; its drop-down follows the picker again", host, ctl, index)
+    end
+end
+
+-- One picker m (of row): its drop-down made, or kept in step. Returns how many things it set.
+local function gpOne(r, host, env, row, m)
+    local ctl = row.control
+    local opts, why = GL._pickerOptions(GL._itemsOf(m))
+    local e = r.gp[ctl]
+    if not opts then
+        if not e then C.warnOnce("game look gp " .. host .. "|" .. ctl, "game look %s: the picker '%s' keeps its arrows: %s", host, ctl, why) end
+        return 0
+    end
+    local cur = GP_ACC.index(m)
+    local idx = (cur and cur >= 0 and cur < #opts) and cur + 1 or 1
+    local n = 0
+    if not e then
+        local box, whyBox = GL._boxOf(m)
+        if not box then
+            r.gpOff[ctl] = true
+            C.warnOnce("game look gp " .. host .. "|" .. ctl, "game look %s: the picker '%s' keeps its arrows: %s", host, ctl, whyBox)
+            return 0
+        end
+        local id = "gp-" .. ctl
+        local slot = env.saveSlot and env.saveSlot(m) or nil
+        local ok, h = pcall(env.create, { id = id, options = opts, selected = idx,
+            onChange = function(_, index) gpChosen(host, r, ctl, index) end,
+            place = { host = host, container = box, after = ctl } })
+        if not ok then
+            r.gpOff[ctl] = true
+            S.failures = S.failures + 1
+            C.warnOnce("game look gp " .. host .. "|" .. ctl, "game look %s: the picker '%s' keeps its arrows: its drop-down could not be made: %s", host, ctl, firstLine(h))
+            return 0
+        end
+        if env.mark then env.mark(id) end
+        e = { id = id, handle = h, key = gpKey(opts), box = box, slot = slot, enabled = true }
+        r.gp[ctl] = e
+        n = 1
+    else
+        local keyNow = gpKey(opts)
+        if keyNow ~= e.key then
+            if try(host, "the picker drop-down's options", env.setOptions, e.handle, opts, idx) then e.key = keyNow n = 1 end
+        else
+            local okG, shown = pcall(env.get, e.handle)
+            if okG and shown ~= idx then
+                if try(host, "the picker drop-down's choice", env.set, e.handle, idx) then n = 1 end
+            end
+        end
+    end
+    local en = gpEnabled(m)
+    if e.enabled ~= en then
+        if try(host, "the picker drop-down's enabled state", env.setEnabled, e.handle, en) then e.enabled = en end
+    end
+    -- once the drop-down is on screen: the picker's slot values onto it, and the picker out of the way
+    local w = env.live(e.id)
+    if w then
+        -- the drop-down's address, never the object, is kept between ticks
+        local okA, addr = pcall(function() return w:GetAddress() end)
+        if e.slot and env.restoreSlot and okA and e.slotFor ~= addr then
+            pcall(env.restoreSlot, w, e.slot, e.box)
+            e.slotFor = addr
+        end
+        local okV, vis = pcall(function() return tonumber(m:GetVisibility()) end)
+        if okV and vis and vis ~= GP_COLLAPSED then
+            if not e.visRecorded then
+                e.visRecorded = true -- the picker's own visibility, once; a later re-show by the game is only collapsed again
+                GL._record(r, { key = ctl .. "#vis", kind = "vis", name = ctl, value = vis })
+            end
+            -- a picker holding keyboard or pad focus hands it to the drop-down before it goes
+            local okF, hasF = pcall(function() return m:HasFocusedDescendants() end)
+            if okF and hasF == true then pcall(function() C.count(); w.Btn:SetKeyboardFocus() end) end
+            try(host, "collapsing the picker", function() C.count(); m:SetVisibility(GP_COLLAPSED) end)
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- Every picker of the screen's rows: its drop-down made or kept in step. Returns how many things it set.
+function GL._syncPickers(r, host, th, look)
+    local pk = look.picker or {}
+    if not (th.gameScreen.frame and pk.class) then return 0 end
+    local env = gpEnv()
+    if not env then return 0 end
+    r.gp, r.gpOff = r.gp or {}, r.gpOff or {}
+    -- a picker given up on (no parent yet, a refused create) is tried again every GP_RETRY passes; its WARN stays once
+    r.gpPass = (r.gpPass or 0) + 1
+    if r.gpPass % GP_RETRY == 0 then r.gpOff = {} end
+    local n = 0
+    for _, row in ipairs(C.lookRows(look)) do
+        local m = row.control and not r.gpOff[row.control] and widget(r, row.control)
+        if m and classNameOf(m) == pk.class then
+            local ok, res = pcall(gpOne, r, host, env, row, m)
+            if ok then n = n + res
+            else
+                r.gpOff[row.control] = true
+                S.failures = S.failures + 1
+                C.warnOnce("game look gp " .. host .. "|" .. row.control, "game look %s: the picker '%s' keeps its arrows: %s", host, row.control, firstLine(res))
+            end
+        end
+    end
+    return n
+end
+
+GL._gpEnvReal = gpEnv
+
+-- The drop-downs of record r removed (the restore's ops show the pickers again). Never raises.
+function GL._removePickers(r)
+    local gp = r and r.gp
+    if not gp then return 0 end
+    r.gp = nil
+    local okE, env = pcall(gpEnv)
+    local n = 0
+    for _, e in pairs(gp) do
+        if okE and env then
+            local ok, err = pcall(env.remove, e.handle)
+            if ok then n = n + 1 else C.warnOnce("game look gp remove " .. e.id, "game look: removing the drop-down '%s' failed: %s", e.id, firstLine(err)) end
+        end
+    end
+    return n
+end
+
 local function freeRefs(r)
     for k in pairs(r.refs) do r.refs[k] = nil end
 end
@@ -1203,6 +1465,7 @@ function GL.restore(host, s)
     local r = R[host]
     if not r then return 0 end
     local n = 0
+    GL._removePickers(r) -- story 46: the pickers' drop-downs go with the look, whether or not the screen is still open
     if s and C.pathOf(s) == r.path then
         S.restores = S.restores + 1
         for i = #r.saved, 1, -1 do restoreOp(r, host, r.saved[i]); n = n + 1 end
@@ -1257,7 +1520,7 @@ function GL.sync(host, s, name, noFit)
     local withFit = not noFit
     local path = C.pathOf(s)
     local r = R[host]
-    if r and r.path ~= path then freeRefs(r) R[host] = nil r = nil end
+    if r and r.path ~= path then GL._removePickers(r) freeRefs(r) R[host] = nil r = nil end
     if r and r.theme ~= nil and (r.theme ~= name or r.fit ~= withFit) then GL.restore(host, s) r = nil end
     if not r then r = GL._newRecord(path, host) R[host] = r end
     ensureFound(r, host, s)
@@ -1277,7 +1540,10 @@ function GL.sync(host, s, name, noFit)
     r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1
-        if (r.valueN - 1) % FIT_EVERY == 0 then try(host, "restyling the picker values", GL._fixValues, r, host, th, look) end
+        if (r.valueN - 1) % FIT_EVERY == 0 then
+            try(host, "restyling the picker values", GL._fixValues, r, host, th, look)
+            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look) -- story 46
+        end
     end
     -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs,
     -- and only on a screen with a scrolling body and a footer (story 7)
