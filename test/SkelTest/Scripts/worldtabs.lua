@@ -294,6 +294,25 @@ return function(X)
         local function tabClick(i)
             return function() local b = bar() return b and try(function() return b.Tabs[i] end) or nil end
         end
+        local function keyPress(k, label)
+            step("wt: key " .. label, function() return X.request("key " .. k), 20, "key " .. label end)
+            step("wt: key settle " .. label, function() return msAfter(0.8), 3 end)
+        end
+        local function confirmOpen() local r = mod("common").windows["#reset"] return r ~= nil and r.open == true end
+        -- story 15: the left edge of labels, read from Slate's geometry (screen pixels; units = pixels / the viewport scale)
+        local function absRect(w)
+            local cdo = StaticFindObject("/Game/Mods/" .. CORE .. "/ModActor.Default__ModActor_C")
+            if not (cdo and v(w)) then return nil end
+            local ok, r = pcall(function()
+                local a, b = cdo[CORE .. "_AbsTopLeft"](cdo, w), cdo[CORE .. "_AbsBottomRight"](cdo, w)
+                return { l = a.X, t = a.Y, r = b.X, b = b.Y }
+            end)
+            return ok and r or nil
+        end
+        local function vscale()
+            local ok, sc = pcall(function() return StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary"):GetViewportScale(H.screen()) end)
+            return ok and tonumber(sc) and tonumber(sc) > 0 and tonumber(sc) or 1
+        end
         -- story 47: how the game's tab i draws now, read for the flat Nucleus look: per state the draw type, tint and whether an image
         -- is still on it, the label's colour and the marker's colour, bottom alignment and height. Returns a table.
         local function tabFace(i)
@@ -320,25 +339,6 @@ return function(X)
                 out.marker.h = rc and (rc.b - rc.t) / vscale() or nil -- the drawn height in units
             end
             return out
-        end
-        local function keyPress(k, label)
-            step("wt: key " .. label, function() return X.request("key " .. k), 20, "key " .. label end)
-            step("wt: key settle " .. label, function() return msAfter(0.8), 3 end)
-        end
-        local function confirmOpen() local r = mod("common").windows["#reset"] return r ~= nil and r.open == true end
-        -- story 15: the left edge of labels, read from Slate's geometry (screen pixels; units = pixels / the viewport scale)
-        local function absRect(w)
-            local cdo = StaticFindObject("/Game/Mods/" .. CORE .. "/ModActor.Default__ModActor_C")
-            if not (cdo and v(w)) then return nil end
-            local ok, r = pcall(function()
-                local a, b = cdo[CORE .. "_AbsTopLeft"](cdo, w), cdo[CORE .. "_AbsBottomRight"](cdo, w)
-                return { l = a.X, t = a.Y, r = b.X, b = b.Y }
-            end)
-            return ok and r or nil
-        end
-        local function vscale()
-            local ok, sc = pcall(function() return StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary"):GetViewportScale(H.screen()) end)
-            return ok and tonumber(sc) and tonumber(sc) > 0 and tonumber(sc) or 1
         end
         local function gameRowsByName()
             local C = mod("common")
