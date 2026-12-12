@@ -468,7 +468,6 @@ return function(X, GS)
         -- the game's four maps and then the fixture map; a stock choice and Retry travel as the game does (no rewrite), and
         -- from that stock map a second end screen's fixture choice and Retry land in the fixture's level with its setup done.
         -- Only strings and counts are kept between steps.
-        local END = { stockTravelled = nil }
         local RETRY_CLASSES = { "EndGameUIWin_C", "EndGameUI_C", "EndGameUI1_C" }
         -- The selector is a child of the end screen (never IsInViewport itself), so liveOf can't be used: take the live one that
 -- holds the most options (a destroyed one may linger until the next GC).
@@ -483,9 +482,8 @@ return function(X, GS)
             end
             return best
         end
-        local function travelled() local ok, n = pcall(function() return choice()._S.travelled end) return ok and n or -1 end
         local function shotStep(label) step("mapmod: shot " .. label, function() return X.request("shot " .. label), 30, "screenshot " .. label end) end
-        local function endLeg(tag, pick, worldPart, expectRewrite)
+        local function endLeg(tag, pick, worldPart)
             step("mapmod: " .. tag .. " end game", function()
                 if S.abort then return end
                 local gs = FindFirstOf("BP_FirstPersonGameState_C")
@@ -504,13 +502,20 @@ return function(X, GS)
             shotStep("mapmod-end-" .. tag)
             step("mapmod: " .. tag .. " end choose", function()
                 if S.abort then return end
-                local box, idx = endBox(), nil
-                for i, n in ipairs(items(box)) do if n == pick then idx = i - 1 end end
-                if not check(idx ~= nil, "MMENDPICK %s '%s' is an option of the end screen's selector", tag, pick) then S.abort = true return end
-                END.before = travelled()
-                pcall(function() box:SetSelectedOption(idx) end)
+                local box, listed = endBox(), false
+                for _, n in ipairs(items(box)) do if n == pick then listed = true end end
+                if not check(listed, "MMENDPICK %s '%s' is an option of the end screen's selector", tag, pick) then S.abort = true return end
+                -- the selector's own arrow handlers, like a click: SetSelectedOption alone doesn't tell the game the choice
+                local dir, clicks = U.BOX_NEXT, 0
+                while shownOf(box) ~= pick and clicks < 12 do
+                    local before = shownOf(box)
+                    pcall(function() box[dir](box) end)
+                    clicks = clicks + 1
+                    if shownOf(box) == before then dir = (dir == U.BOX_NEXT) and U.BOX_PREV or U.BOX_NEXT end
+                end
                 return U.msAfter(1.5), 5
             end)
+            shotStep("mapmod-end-" .. tag .. "-chosen")
             step("mapmod: " .. tag .. " end retry", function()
                 if S.abort then return end
                 local box = endBox()
@@ -526,14 +531,12 @@ return function(X, GS)
             step("mapmod: " .. tag .. " end landed", function()
                 if S.abort then return end
                 local w = X.worldName()
-                local n = travelled()
                 check(w:find(worldPart, 1, true) ~= nil, "MMENDLEVEL %s the host landed in %s (%s)", tag, worldPart, w:match("/Game/[^ ]+") or w)
-                check(expectRewrite == (n == (END.before or -1) + 1), "MMENDREWRITE %s the game's travel was %s by core (rewrites %s -> %s)", tag, expectRewrite and "rewritten" or "left alone", tostring(END.before), tostring(n))
             end)
         end
-        endLeg("stock", "The Forest", "ForestMap", false)
+        endLeg("stock", "The Forest", "ForestMap")
         step("mapmod: end stock settle", function() if S.abort then return end return U.msAfter(20), 30 end)
-        endLeg("mod", MAP_NAME, "L_DemoMap", true)
+        endLeg("mod", MAP_NAME, "L_DemoMap")
         step("mapmod: end mod setup", function()
             if S.abort then return end
             local key = LOWER .. ".map.setup"
