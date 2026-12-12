@@ -51,7 +51,7 @@
     lua        Stage lua/main.lua and lua/pkg/ (with lua/pkg/ui/, lua/pkg/map/, lua/pkg/settings/, lua/pkg/net/ and lua/pkg/input/) as Scripts/main.lua and Scripts/<lowercase name>/, plus a generated
                Scripts/<lowercase name>/version.lua.
     package    build/package/Mods/<name>/{mod.json,dlls/main.dll,bin/<name>Restart.exe,Scripts/,LICENSES/monocypher.txt,
-               LICENSES/miniz.txt} and build/package/LogicMods/<name>.pak. LICENSES/monocypher.txt is Monocypher's
+               LICENSES/miniz.txt,LICENSES/kenney-input-prompts.txt} and build/package/LogicMods/<name>.pak. LICENSES/monocypher.txt is Monocypher's
                LICENCE.md (main.dll contains Monocypher, CC0-1.0 OR BSD-2-Clause; native/third_party/monocypher-4.0.2/
                README.md); LICENSES/miniz.txt is miniz's LICENSE (main.dll contains miniz's inflate and CRC-32, MIT;
                native/third_party/miniz-3.0.2/README.md, Mod Manager v2 story 5).
@@ -177,8 +177,9 @@ $iconFiles   = 'gear', 'checkbox-on', 'checkbox-off', 'lock', 'warning', 'restar
                'info', 'error', 'dot', 'chevron', 'tick', 'glyph-r', 'glyph-rs'
 # Core story 55: the key-hint glyphs (art/glyphs/<file>.png -> Glyphs/T_<file>), a subset of Kenney's Input Prompts.
 $glyphDir    = Join-Path $here 'art\glyphs'
-$glyphFiles  = 'xbox_button_a', 'xbox_button_b', 'xbox_button_x', 'xbox_button_y', 'xbox_lb', 'xbox_rb', 'xbox_dpad',
-               'keyboard_enter', 'keyboard_escape', 'keyboard_x', 'keyboard_y', 'keyboard_q', 'keyboard_e', 'keyboard_arrows'
+# UI design system story 49: every PNG in the folder (the pad glyphs and Kenney's whole keyboard set): CoreGen imports the
+# folder, the pak check holds each one, and test/unit/hints_keys_test.lua holds every name theme.lua draws against the folder.
+$glyphFiles  = @(Get-ChildItem -LiteralPath $glyphDir -Filter '*.png' | ForEach-Object BaseName | Sort-Object)
 $glyphAssets = @($glyphFiles | ForEach-Object { "T_$_" })
 
 # The layout lines of a CoreGen -Layout= file, or of the golden file: every line but blanks and # comments.
@@ -367,7 +368,11 @@ Step 'blueprint' {
     Remove-Item $layoutGen -ErrorAction SilentlyContinue
     $noIcon = @($iconFiles | Where-Object { -not (Test-Path (Join-Path $iconDir "$_.png")) })
     if ($noIcon) { throw "Missing icon PNGs in $($iconDir): $($noIcon -join ', ') (art/icons/README.md)" }
-    $noGlyph = @($glyphFiles | Where-Object { -not (Test-Path (Join-Path $glyphDir "$_.png")) })
+    # The folder alone can't say what is missing: core's own fourteen must be there (hints_keys_test.lua holds the key set).
+    $coreGlyphs = 'xbox_button_a', 'xbox_button_b', 'xbox_button_x', 'xbox_button_y', 'xbox_lb', 'xbox_rb', 'xbox_dpad',
+                  'keyboard_enter', 'keyboard_escape', 'keyboard_x', 'keyboard_y', 'keyboard_q', 'keyboard_e', 'keyboard_arrows'
+    $noGlyph = @($coreGlyphs | Where-Object { $glyphFiles -notcontains $_ })
+    if ($glyphFiles.Count -lt 100) { throw "art/glyphs holds $($glyphFiles.Count) PNGs; the pad glyphs and Kenney's keyboard set are 100 or more (art/glyphs/README.md)" }
     if ($noGlyph) { throw "Missing glyph PNGs in $($glyphDir): $($noGlyph -join ', ') (art/glyphs/README.md)" }
     Run 'bp-generate.log' $editor @($uproj, '-run=CoreGen', "-CoreName=$name", "-Layout=`"$layoutGen`"", "-IconDir=`"$iconDir`"", "-GlyphDir=`"$glyphDir`"", '-unattended', '-nopause', '-nosplash', '-stdout', '-NoLogTimes')
     Select-String -Path (Join-Path $logs 'bp-generate.log') -Pattern 'ICON /Game' -CaseSensitive | ForEach-Object { Write-Host "   $($_.Line -replace '^.*?ICON', 'ICON')" }
@@ -525,6 +530,7 @@ Step 'package' {
         "$name.pak"   = Join-Path $out "$name.pak"
         'monocypher'  = Join-Path $here 'native\third_party\monocypher-4.0.2\LICENCE.md'
         'miniz'       = Join-Path $here 'native\third_party\miniz-3.0.2\LICENSE'
+        'kenney'      = Join-Path $here 'art\glyphs\License.txt'
     }
     foreach ($p in $parts.GetEnumerator()) { if (-not (Test-Path $p.Value)) { throw "Missing $($p.Key) ($($p.Value)); run its build step" } }
     # Mod Manager v2 story 6: the test flavour of main.dll (build.ps1 -TestCatalog) never ships.
@@ -536,6 +542,8 @@ Step 'package' {
     Copy-Item $parts['monocypher'] (Join-Path $modDir 'LICENSES\monocypher.txt')
     # Mod Manager v2 story 5: main.dll contains miniz (inflate and CRC-32); its licence notice ships with it.
     Copy-Item $parts['miniz'] (Join-Path $modDir 'LICENSES\miniz.txt')
+    # UI design system story 49: the pak holds Kenney's Input Prompts (CC0, art/glyphs/README.md); Kenney's own licence file is credited next to the others.
+    Copy-Item $parts['kenney'] (Join-Path $modDir 'LICENSES\kenney-input-prompts.txt')
     Copy-Item $parts['Scripts'] $modDir -Recurse
     # Release scripts story 2 (dev stamp): when the workspace's tools/release/dev-stamp.ps1 is found, the package's copy of
     # mod.json (never the repo's) and its generated version.lua carry the version the next release will get, plain

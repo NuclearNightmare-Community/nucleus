@@ -2528,22 +2528,29 @@ namespace
 	/**
 	 * Core story 55: the key-hint glyphs, a subset of Kenney's Input Prompts 1.5A (CC0; art/glyphs/README.md). Each
 	 * <file>.png in -GlyphDir (build.ps1 passes art/glyphs) becomes /Game/Mods/<Core>/Glyphs/T_<file>, imported as an
-	 * icon is (128x128). Lua draws them untinted. A missing or unreadable PNG fails the build.
+	 * icon is (128x128). Lua draws them untinted. An unreadable PNG fails the build.
 	 */
 	bool BuildGlyphs(const FString& Dir, const FString& GlyphDir)
 	{
-		const TCHAR* Glyphs[] = {
-			TEXT("xbox_button_a"), TEXT("xbox_button_b"), TEXT("xbox_button_x"), TEXT("xbox_button_y"), TEXT("xbox_lb"), TEXT("xbox_rb"), TEXT("xbox_dpad"),
-			TEXT("keyboard_enter"), TEXT("keyboard_escape"), TEXT("keyboard_x"), TEXT("keyboard_y"), TEXT("keyboard_q"), TEXT("keyboard_e"), TEXT("keyboard_arrows"),
-		};
 		if (GlyphDir.IsEmpty())
 		{
 			UE_LOG(LogCoreGen, Error, TEXT("GLYPHS: pass -GlyphDir=<the art/glyphs folder> (build.ps1 does)"));
 			return false;
 		}
-		for (const TCHAR* G : Glyphs)
+		// UI design system story 49: every *.png in the folder (the pad glyphs and the whole keyboard set); build.ps1
+		// checks the pak against the names theme.lua draws.
+		TArray<FString> Found;
+		IFileManager::Get().FindFiles(Found, *FPaths::Combine(GlyphDir, TEXT("*.png")), true, false);
+		Found.Sort();
+		if (Found.Num() == 0)
 		{
-			if (!ImportPng(FPaths::Combine(GlyphDir, FString(G) + TEXT(".png")), Dir / TEXT("Glyphs") / (FString(TEXT("T_")) + G), TEXT("GLYPH"))) return false;
+			UE_LOG(LogCoreGen, Error, TEXT("GLYPHS: no .png files in %s"), *GlyphDir);
+			return false;
+		}
+		for (const FString& File : Found)
+		{
+			const FString G = FPaths::GetBaseFilename(File);
+			if (!ImportPng(FPaths::Combine(GlyphDir, File), Dir / TEXT("Glyphs") / (FString(TEXT("T_")) + G), TEXT("GLYPH"))) return false;
 		}
 		return true;
 	}
