@@ -521,6 +521,89 @@ return function(X, GS)
             say("MMOUTAGE end: %s", outageText(r))
             check(r.on == false and (r.ends == nil or r.ends == 0) and r.shown == 0 and r.locked == r.doors, "MMOUTAGE-END the backup window is over and the generator, its lights and its door are still off (%s)", outageText(r))
         end)
+        -- Map service story 24: map mods in the end screen's Next Location. The match is ended through the game's own
+        -- EndGameServer (what its win path calls); the end screen's one MapSelectButton_C (picker MultipleSelectBox) must list
+        -- the game's four maps and then the fixture map; a stock choice and Retry travel as the game does (no rewrite), and
+        -- from that stock map a second end screen's fixture choice and Retry land in the fixture's level with its setup done.
+        -- Only strings and counts are kept between steps.
+        local RETRY_CLASSES = { "EndGameUIWin_C", "EndGameUI_C", "EndGameUI1_C" }
+        -- The selector is a child of the end screen (never IsInViewport itself), so liveOf can't be used: take the live one that
+-- holds the most options (a destroyed one may linger until the next GC).
+        local function endBox()
+            local best, bn = nil, -1
+            for _, w in ipairs(FindAllOf("MapSelectButton_C") or {}) do
+                if U.v(w) then
+                    local b = prop(w, "MultipleSelectBox")
+                    local n = b and #items(b) or -1
+                    if n > bn then best, bn = b, n end
+                end
+            end
+            return best
+        end
+        local function shotStep(label) step("mapmod: shot " .. label, function() return X.request("shot " .. label), 30, "screenshot " .. label end) end
+        local function endLeg(tag, pick, worldPart)
+            step("mapmod: " .. tag .. " end game", function()
+                if S.abort then return end
+                local gs = FindFirstOf("BP_FirstPersonGameState_C")
+                local ok, err = pcall(function() gs:EndGameServer() end)
+                say("MMEND %s EndGameServer() = %s %s", tag, tostring(ok), ok and "" or tostring(err):match("^[^\n]*"))
+                return function() local b = endBox() return b ~= nil and #items(b) >= 5 end, 90, "the end screen's Next Location holding the fixture map"
+            end)
+            step("mapmod: " .. tag .. " end list", function()
+                if S.abort then return end
+                local it = items(endBox())
+                local first = {}; for i = 1, 4 do first[it[i] or ""] = true end
+                local stockOk = #it >= 4
+                for _, n in ipairs(STOCK) do if not first[n] then stockOk = false end end
+                check(stockOk and #it == 5 and it[5] == MAP_NAME, "MMENDLIST %s the end screen's Next Location lists the game's four maps, then the fixture map, once (%s)", tag, table.concat(it, " | "))
+            end)
+            shotStep("mapmod-end-" .. tag)
+            step("mapmod: " .. tag .. " end choose", function()
+                if S.abort then return end
+                local box, listed = endBox(), false
+                for _, n in ipairs(items(box)) do if n == pick then listed = true end end
+                if not check(listed, "MMENDPICK %s '%s' is an option of the end screen's selector", tag, pick) then S.abort = true return end
+                -- the selector's own arrow handlers, like a click: SetSelectedOption alone doesn't tell the game the choice
+                local dir, clicks = U.BOX_NEXT, 0
+                while shownOf(box) ~= pick and clicks < 12 do
+                    local before = shownOf(box)
+                    pcall(function() box[dir](box) end)
+                    clicks = clicks + 1
+                    if shownOf(box) == before then dir = (dir == U.BOX_NEXT) and U.BOX_PREV or U.BOX_NEXT end
+                end
+                return U.msAfter(1.5), 5
+            end)
+            shotStep("mapmod-end-" .. tag .. "-chosen")
+            step("mapmod: " .. tag .. " end retry", function()
+                if S.abort then return end
+                local box = endBox()
+                if not check(shownOf(box) == pick, "MMENDSHOWN %s the selector shows '%s' (shows '%s')", tag, pick, tostring(shownOf(box))) then S.abort = true return end
+                local fired = false
+                for _, c in ipairs(RETRY_CLASSES) do
+                    local w = liveOf(c)
+                    if w and not fired then fired = pcall(function() w:Retry() end) end
+                end
+                if not check(fired, "MMENDRETRY %s the end screen's Retry ran", tag) then S.abort = true return end
+                return function() return X.worldName():find(worldPart, 1, true) ~= nil end, 240, "the world " .. worldPart
+            end)
+            step("mapmod: " .. tag .. " end landed", function()
+                if S.abort then return end
+                local w = X.worldName()
+                check(w:find(worldPart, 1, true) ~= nil, "MMENDLEVEL %s the host landed in %s (%s)", tag, worldPart, w:match("/Game/[^ ]+") or w)
+            end)
+        end
+        endLeg("stock", "The Forest", "ForestMap")
+        step("mapmod: end stock settle", function() if S.abort then return end return U.msAfter(20), 30 end)
+        endLeg("mod", MAP_NAME, "L_DemoMap")
+        step("mapmod: end mod setup", function()
+            if S.abort then return end
+            local key = LOWER .. ".map.setup"
+            return function() local v = ModRef:GetSharedVariable(key) S.setup = v return type(v) == "string" and v:find("^done .*L_DemoMap") ~= nil end, 120, "<core>.map.setup done on the fixture's level again"
+        end)
+        step("mapmod: end mod setup check", function()
+            if S.abort then return end
+            check(type(S.setup) == "string" and S.setup:find("^done .*L_DemoMap") ~= nil, "MMENDSETUP the map service's setup reached done on the fixture's level after the end screen's travel (%s)", tostring(S.setup))
+        end)
     end
 
     return MM
