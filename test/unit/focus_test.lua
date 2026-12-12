@@ -3418,7 +3418,7 @@ do
     FO._noChip = false
     local faults55 = FO.stats().faults
     T.TABCLASS = cls("/Game/Mods/Nucleus/WBP_NucleusTab.WBP_NucleusTab_C")
-    for _, n in ipairs(theme.glyphNames) do
+    for _, n in ipairs(theme.allGlyphNames) do -- story 49: the key glyphs too
         local p = "/Game/Mods/Nucleus/Glyphs/T_" .. n .. ".T_" .. n
         F.assets[p] = obj({ __asset = "T_" .. n, glyph = n }, p)
     end
@@ -6578,12 +6578,12 @@ do
     FO._setDeviceOverride("keyboard")
     tick()
     local shown, dev = HI._shown("k39h")
-    ok(dev == "keyboard" and table.concat(shown, ",") == "keyboard_enter,chip:Del,chip:Shift+Del,keyboard_q,keyboard_e,chip:F1,keyboard_escape",
-        "39 HINTS keyboard: the chips and the keyboard glyphs", table.concat(shown or {}, ","))
+    ok(dev == "keyboard" and table.concat(shown, ",") == "keyboard_enter,keyboard_delete,keyboard_shift,keyboard_delete,keyboard_q,keyboard_e,keyboard_f1,keyboard_escape",
+        "39 HINTS keyboard (story 49): the kb keys are glyphs, no chip", table.concat(shown or {}, ","))
     local hw = T.tagged("#hint:k39h:2:1")
-    ok(hw and hw.label == "[Del] RESET ROW", "39 HINTS: the chip is in the label", hw and hw.label)
-    local hd = T.tagged("#hint:k39h:3:1")
-    ok(hd and hd.label == "[Shift+Del] RESET TAB" and hd.vis == C.VIS.HitTestInvisible, "39 HINTS: a disabled item stays, greyed and not clickable", hd and hd.vis)
+    ok(hw and hw.label == "RESET ROW", "39 HINTS: no chip in the label (story 49)", hw and hw.label)
+    local hd = T.tagged("#hint:k39h:3:2")
+    ok(hd and hd.label == "RESET TAB" and hd.vis == C.VIS.HitTestInvisible and T.tagged("#hint:k39h:3:1").label == "", "39 HINTS: a disabled item stays, greyed and not clickable", hd and hd.vis)
     FO._setDeviceOverride("gamepad")
     tick()
     shown, dev = HI._shown("k39h")
@@ -6622,10 +6622,43 @@ do
     ok(table.concat(shown or {}, ",") == "?,keyboard_escape", "39 HINTS: ... gone again on the keyboard", table.concat(shown or {}, ","))
     FO._setDeviceOverride(nil)
     -- bad items are refused with a message, the bar is unchanged
-    raises(function() HI.set(hb, { { key = "x", label = "X", kb = "x" } }) end, "nucleus.ui.hints.set: items[1].kb must be one of ctrlf, del, f1, f2, shiftdel or nil, got 'x'", "39 HINTS bad: kb = 'x'")
-    raises(function() HI.set(hb, { { key = "x", label = "X", kb = 5 } }) end, "nucleus.ui.hints.set: items[1].kb must be one of ctrlf, del, f1, f2, shiftdel or nil, got 5", "39 HINTS bad: kb = 5")
+    raises(function() HI.set(hb, { { key = "x", label = "X", kb = "nope" } }) end, "nucleus.ui.hints.set: items[1].kb must be a key name or up to 3 keys joined by '+' (for example 'del', 'f5', 'shift+del') or nil (unknown key 'nope'), got 'nope'", "39 HINTS bad: kb = 'nope'")
+    raises(function() HI.set(hb, { { key = "x", label = "X", kb = 5 } }) end, "nucleus.ui.hints.set: items[1].kb must be a key name or up to 3 keys joined by '+' (for example 'del', 'f5', 'shift+del') or nil (not a string), got 5", "39 HINTS bad: kb = 5")
     raises(function() HI.set(hb, { { key = "x" } }) end, "items[1].label must be a string", "39 HINTS bad: no label")
     raises(function() HI.set(hb, { { key = "x", label = "X", onClick = "go" } }) end, "items[1].onClick must be a function or nil", "39 HINTS bad: onClick not a function")
+    -- UI design system story 49: any key or combo, case-insensitive; the legacy names; refusals; the chip only as a fallback
+    HI.set(hb, { { key = "a", label = "ONE", kb = "F5" }, { key = "y", label = "COMBO", kb = "Ctrl+Shift+K" },
+        { key = "x", label = "OLD", kb = "ctrlf" }, { key = "x", label = "PLUS", kb = "shift+plus" } })
+    tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "keyboard_f5,keyboard_ctrl,keyboard_shift,keyboard_k,keyboard_ctrl,keyboard_f,keyboard_shift,keyboard_plus,keyboard_escape",
+        "49 HINTS: one key, a three-key combo, a legacy name and the plus key draw as glyphs side by side", table.concat(shown or {}, ","))
+    ok(T.tagged("#hint:k39h:2:3").label == "COMBO" and T.tagged("#hint:k39h:2:1").label == "" and T.tagged("#hint:k39h:2:2").label == "",
+        "49 HINTS: the label sits after the last glyph of a combo")
+    for _, bad in ipairs({ "", "+", "a+", "+a", "a++b", "a+b+c+d", "a+a", "shift+shift", "nope", "shiftdel+a", "del ", "a b", string.rep("a", 41), "a b" }) do
+        local okB = pcall(HI.set, hb, { { key = "x", label = "X", kb = bad } })
+        ok(not okB, "49 HINTS bad kb refused: " .. string.format("%q", bad):sub(1, 30))
+    end
+    for _, bad in ipairs({ {}, true, function() end, 3.5 }) do
+        ok(not pcall(HI.set, hb, { { key = "x", label = "X", kb = bad } }), "49 HINTS bad kb refused: type " .. type(bad))
+    end
+    for _, good in ipairs({ "del", "DEL", "Shift+Del", "ctrl+f", "a", "9", "f12", "page_up", "pgup", "esc", "numpad_plus", "slash_back" }) do
+        ok(pcall(HI.set, hb, { { key = "x", label = "X", kb = good } }), "49 HINTS kb accepted: " .. good)
+    end
+    -- a key glyph that can't load: the item shows its text chip (one WARN), the others keep their glyphs
+    F.missing["/Game/Mods/Nucleus/Glyphs/T_keyboard_f9.T_keyboard_f9"] = true
+    HI.set(hb, { { key = "a", label = "NINE", kb = "f9" }, { key = "y", label = "FIVE", kb = "shift+f5" } })
+    tick() tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "chip:F9,keyboard_shift,keyboard_f5,keyboard_escape", "49 HINTS: a key glyph that can't load falls back to a chip", table.concat(shown or {}, ","))
+    ok(T.tagged("#hint:k39h:1:1").label == "[F9] NINE", "49 HINTS: the fallback chip's label", T.tagged("#hint:k39h:1:1").label)
+    -- one glyph of a combo can't load: the whole combo is one chip, the other items keep their glyphs
+    HI.set(hb, { { key = "a", label = "COMBO", kb = "shift+f9" }, { key = "y", label = "OK", kb = "ctrl+f5" } })
+    tick() tick()
+    shown = HI._shown("k39h")
+    ok(table.concat(shown or {}, ",") == "chip:Shift+F9,keyboard_ctrl,keyboard_f5,keyboard_escape", "49 HINTS: one missing glyph in a combo turns that combo into one chip", table.concat(shown or {}, ","))
+    ok(T.tagged("#hint:k39h:1:1").label == "[Shift+F9] COMBO", "49 HINTS: the combo chip's label", T.tagged("#hint:k39h:1:1").label)
+    F.missing["/Game/Mods/Nucleus/Glyphs/T_keyboard_f9.T_keyboard_f9"] = nil
     SC.close(W4)
     ok(FO.stats().faults == faults0, "39: no fault in the focus path", FO.stats().faults - faults0)
 end

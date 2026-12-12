@@ -177,10 +177,74 @@ M.glyphs = {
 M.glyphNames = { "keyboard_arrows", "keyboard_e", "keyboard_enter", "keyboard_escape", "keyboard_q", "keyboard_x", "keyboard_y",
     "xbox_button_a", "xbox_button_b", "xbox_button_x", "xbox_button_y", "xbox_dpad", "xbox_lb", "xbox_rb" }
 M.hintKeys = { "a", "dpad", "kb", "lb", "lbrb", "rb", "x", "y" } -- the keys a hint item names (b is BACK's own)
--- UI design system story 39: the keyboard keys a hint item may show instead of its pad glyph while the keyboard is current
--- (item.kb): drawn as text chips ("[Shift+Del]"), never as art.
-M.kbKeys = { del = "Del", shiftdel = "Shift+Del", ctrlf = "Ctrl+F", f1 = "F1", f2 = "F2" }
-M.kbKeyNames = { "ctrlf", "del", "f1", "f2", "shiftdel" }
+-- UI design system story 49: every keyboard key a hint item's `kb` may name, drawn as Kenney's CC0 key glyphs
+-- (art/glyphs/keyboard_<texture>.png, core's pak): keyGlyphs[name] -> the texture name; keyLabels[name] -> the text a chip
+-- shows when that glyph can't load. Names are lowercase words (the "+" joins keys, so the + key is "plus"). Kenney's own
+-- names are the canonical ones; keyAliases are the short forms (story 39's del, f1 and f2 are plain keys now; its shiftdel
+-- and ctrlf are combos, kbCombos).
+M.keyGlyphs, M.keyLabels = {}, {}
+do
+    local function add(name, tex, label) M.keyGlyphs[name] = "keyboard_" .. tex M.keyLabels[name] = label end
+    for c in ("abcdefghijklmnopqrstuvwxyz"):gmatch(".") do add(c, c, c:upper()) end
+    for c in ("0123456789"):gmatch(".") do add(c, c, c) end
+    for i = 1, 12 do add("f" .. i, "f" .. i, "F" .. i) end
+    for _, d in ipairs({ "up", "down", "left", "right" }) do add("arrow_" .. d, "arrow_" .. d, d:sub(1, 1):upper() .. d:sub(2)) end
+    for _, k in ipairs({ { "alt", "Alt" }, { "ctrl", "Ctrl" }, { "shift", "Shift" }, { "tab", "Tab" }, { "space", "Space" },
+        { "enter", "Enter" }, { "return", "Return" }, { "escape", "Esc" }, { "backspace", "Backspace" }, { "delete", "Del" },
+        { "insert", "Ins" }, { "home", "Home" }, { "end", "End" }, { "page_up", "PgUp" }, { "page_down", "PgDn" },
+        { "capslock", "Caps" }, { "numlock", "NumLk" }, { "scroll_lock", "ScrLk" }, { "pause", "Pause" },
+        { "printscreen", "PrtSc" }, { "function", "Fn" }, { "win", "Win" }, { "command", "Cmd" }, { "option", "Opt" },
+        { "numpad_enter", "NumEnter" }, { "numpad_plus", "Num+" }, { "apostrophe", "'" }, { "asterisk", "*" },
+        { "bracket_close", "]" }, { "bracket_open", "[" }, { "bracket_greater", ">" }, { "bracket_less", "<" },
+        { "caret", "^" }, { "colon", ":" }, { "comma", "," }, { "equals", "=" }, { "exclamation", "!" }, { "minus", "-" },
+        { "period", "." }, { "plus", "+" }, { "question", "?" }, { "quote", "\"" }, { "semicolon", ";" },
+        { "slash_back", "\\" }, { "slash_forward", "/" }, { "tilde", "~" }, { "underscore", "_" } }) do
+        add(k[1], k[1], k[2])
+    end
+end
+-- Short names for a key (the glyph and the chip label are the canonical key's).
+M.keyAliases = { del = "delete", ins = "insert", esc = "escape", pgup = "page_up", pgdn = "page_down",
+    up = "arrow_up", down = "arrow_down", left = "arrow_left", right = "arrow_right", caps = "capslock",
+    scrolllock = "scroll_lock", prtsc = "printscreen", fn = "function", windows = "win", cmd = "command", opt = "option" }
+-- Story 39's combined names (a hint item's `kb` before it took any combo).
+M.kbCombos = { shiftdel = { "shift", "delete" }, ctrlf = { "ctrl", "f" } }
+M.kbMaxKeys = 3
+M.kbMaxBytes = 40 -- a longer kb string is refused unread
+-- The keys of a kb value (lowercased, aliases and legacy names resolved) or nil and why. Pure.
+function M.parseKb(v)
+    if type(v) ~= "string" then return nil, "not a string" end
+    if #v < 1 or #v > M.kbMaxBytes then return nil, "1 to " .. M.kbMaxBytes .. " bytes" end
+    local s = v:lower()
+    if M.kbCombos[s] then return { table.unpack(M.kbCombos[s]) } end
+    local keys, seen = {}, {}
+    for part in (s .. "+"):gmatch("([^+]*)%+") do
+        if part == "" then return nil, "empty key name (keys are joined by '+', the + key is 'plus')" end
+        local k = M.keyAliases[part] or part
+        if not M.keyGlyphs[k] then
+            return nil, "unknown key '" .. (#part <= 20 and (part:gsub("[^%w_]", "?")) or "?") .. "'"
+        end
+        if seen[k] then return nil, "key '" .. part .. "' twice" end
+        seen[k] = true
+        keys[#keys + 1] = k
+    end
+    if #keys > M.kbMaxKeys then return nil, "at most " .. M.kbMaxKeys .. " keys" end
+    return keys
+end
+-- The sorted canonical key names (error text and docs).
+M.kbKeyNames = {}
+for k in pairs(M.keyGlyphs) do M.kbKeyNames[#M.kbKeyNames + 1] = k end
+table.sort(M.kbKeyNames)
+-- Every glyph texture core's pak holds (the preloaded core set above and the key set): assets.lua's SPEC, build.ps1's pak check.
+-- Only glyphNames is preloaded; a key glyph is loaded once a hint bar needs it (hints.lua).
+M.allGlyphNames = {}
+do
+    local seen = {}
+    for _, n in ipairs(M.glyphNames) do seen[n] = true M.allGlyphNames[#M.allGlyphNames + 1] = n end
+    for _, n in pairs(M.keyGlyphs) do
+        if not seen[n] then seen[n] = true M.allGlyphNames[#M.allGlyphNames + 1] = n end
+    end
+    table.sort(M.allGlyphNames)
+end
 -- Mod Manager story 4 (core 0.10.0): a checkbox shows the game's checkbox textures (falling back to core's
 -- checkbox-on / checkbox-off icons when they can't be loaded).
 M.checkboxOn = { game = "/Game/Graphics/MainMenu/Textures/checkbox_ticked.checkbox_ticked" }
