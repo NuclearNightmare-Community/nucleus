@@ -206,6 +206,9 @@ return function(X)
     --   WTKEYS     real E and Q presses: the game's tab steps with wrap and onSelect('<id>', 'keys')
     --   WTTHEME    the Theme setting on Auto with the bar's owner named nucleus: Create World drawn in the Nucleus look, no core
     --              tab widget on the screen; shot wt-nucleus
+    --   WTTABFLAT  (story 47) the four game tabs flat in the Nucleus tab look: Normal clear, Hovered and Pressed a Box with no image in the
+    --              theme's plate tints, the labels in the tab role's inks, the shown tab's marker the accent underline; shots
+    --              wt-tabhover-nucleus (a tab hovered) and, with the game's own look, wt-stock (WTTABLOOK: the worn strip stays)
     --   WTREMOVE   remove puts a badge's label back and the elements back in VerticalBox_202; the owner is cleared
     --   (game update V8.3.3 story 15, one left edge: marker rows on Expedition, Crew and Enemies; after each tab's click)
     --   WTEDGE     per tab: the left of each game label read from the live geometry against the marker row's label (game rows that
@@ -309,6 +312,33 @@ return function(X)
         local function vscale()
             local ok, sc = pcall(function() return StaticFindObject("/Script/UMG.Default__WidgetLayoutLibrary"):GetViewportScale(H.screen()) end)
             return ok and tonumber(sc) and tonumber(sc) > 0 and tonumber(sc) or 1
+        end
+        -- story 47: how the game's tab i draws now, read for the flat Nucleus look: per state the draw type, tint and whether an image
+        -- is still on it, the label's colour and the marker's colour, bottom alignment and height. Returns a table.
+        local function tabFace(i)
+            local b = bar()
+            local t = b and try(function() return b.Tabs[i] end)
+            local l = t and firstLabel(t)
+            local st = t and try(function() return t.WidgetStyle end)
+            local out = { states = {} }
+            for _, state in ipairs({ "Normal", "Hovered", "Pressed" }) do
+                local br = st and try(function() return st[state] end)
+                local res = br and try(function() return br.ResourceObject end)
+                local c = br and try(function() return br.TintColor.SpecifiedColor end)
+                out.states[state] = { draw = br and tonumber(try(function() return br.DrawAs end)), image = v(res) and fname(res) or nil,
+                    a = c and tonumber(c.A), r = c and tonumber(c.R), g = c and tonumber(c.G), b = c and tonumber(c.B) }
+            end
+            local lc = l and try(function() return l.ColorAndOpacity.SpecifiedColor end)
+            out.label = lc and { r = lc.R, g = lc.G, b = lc.B } or nil
+            local m = b and try(function() return b.Markers[i] end)
+            if v(m) then
+                local mc = try(function() return m.ColorAndOpacity end)
+                out.marker = { r = mc and mc.R, g = mc and mc.G, b = mc and mc.B, va = tonumber(try(function() return m.Slot.VerticalAlignment end)),
+                    vis = tonumber(try(function() return m:GetVisibility() end)) }
+                local rc = absRect(m)
+                out.marker.h = rc and (rc.b - rc.t) / vscale() or nil -- the drawn height in units
+            end
+            return out
         end
         local function gameRowsByName()
             local C = mod("common")
@@ -487,6 +517,33 @@ return function(X)
         step("wt: placed", function()
             W.look = { nucleus = {} }
             for i = 2, 4 do W.look.nucleus[i] = tabLook(i) print(string.format("WTLOOK nucleus tab %d: %s", i, W.look.nucleus[i])) end
+            -- story 47: every tab flat in the Nucleus tab look: no worn image on a drawn brush, no white (a drawn brush is a Box with
+            -- no image and the theme's tint), the labels in the tab role's inks, the shown tab's marker the accent underline
+            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            local flat = {}
+            for i = 1, 4 do
+                local f = tabFace(i)
+                local n, h, p = f.states.Normal, f.states.Hovered, f.states.Pressed
+                if n.draw ~= 0 then flat[#flat + 1] = string.format("tab %d Normal draw %s (want none)", i, tostring(n.draw)) end
+                for _, st in ipairs({ { "Hovered", h, tt.hover }, { "Pressed", p, tt.pressed } }) do
+                    local s2 = st[2]
+                    if s2.draw ~= 1 or s2.image ~= nil or not (near(s2.r, st[3].r) and near(s2.g, st[3].g) and near(s2.b, st[3].b) and near(s2.a, st[3].a)) then
+                        flat[#flat + 1] = string.format("tab %d %s draw %s image %s tint %s,%s,%s,%s", i, st[1], tostring(s2.draw), tostring(s2.image), tostring(s2.r), tostring(s2.g), tostring(s2.b), tostring(s2.a))
+                    end
+                end
+                local want = (i == 1) and tt.selected or tt.idle -- Expedition is the first tab and shown
+                if not (f.label and near(f.label.r, want.r) and near(f.label.g, want.g) and near(f.label.b, want.b)) then
+                    flat[#flat + 1] = string.format("tab %d label %s", i, f.label and string.format("%.2f,%.2f,%.2f", f.label.r, f.label.g, f.label.b) or "none")
+                end
+                if i == 1 then
+                    local m = f.marker
+                    if not (m and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) and m.va == 3 and m.h and math.abs(m.h - tt.underlineH) < 0.6) then
+                        flat[#flat + 1] = "tab 1 marker " .. (m and string.format("%.2f,%.2f,%.2f align %s h %s", m.r, m.g, m.b, tostring(m.va), tostring(m.h)) or "none")
+                    end
+                end
+                print(string.format("WTFLAT nucleus tab %d: N %s H %s,%s P %s label %s", i, tostring(n.draw), tostring(h.draw), tostring(h.image), tostring(p.draw), f.label and string.format("%.2f", f.label.r) or "?"))
+            end
+            check(#flat == 0, "WTTABFLAT the four tabs draw flat in the Nucleus tab look (clear, plate tint on hover and press, tab-role inks, the shown tab's accent underline)%s", #flat > 0 and (": " .. table.concat(flat, "; ")) or "")
             pickerValue("nucleus")
             presetValue("nucleus")
             local bad = {}
@@ -547,6 +604,21 @@ return function(X)
                 if W.markers[id] and id ~= "crew" and not (okA and res and (res.edgeLabels or 0) > 0) then bad[#bad + 1] = "the audit tagged no row label for R11" end
                 check(#bad == 0 and r11 == 0 and #labels > 0, "WTEDGE %s: %d game labels (%d start with their label, %d with a check box) and the marker label share the edge within %g units, %d R11 fault(s)%s",
                     id, #labels, #first, #checks, tol, r11, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            end)
+            -- story 47: this tab shown: its label the selected ink, its marker the accent underline, the others' labels idle
+            step("wt: tab look " .. id, function()
+                local tt = mod("theme").themes.nucleus.gameScreen.tab
+                local bad = {}
+                for i = 1, 4 do
+                    local f = tabFace(i)
+                    local want = (i == k) and tt.selected or tt.idle
+                    if not (f.label and near(f.label.r, want.r) and near(f.label.g, want.g) and near(f.label.b, want.b)) then bad[#bad + 1] = "tab " .. i .. " label " .. (f.label and string.format("%.2f", f.label.r) or "none") end
+                end
+                local m = tabFace(k).marker
+                if not (m and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) and m.va == 3 and m.h and math.abs(m.h - tt.underlineH) < 0.6) then
+                    bad[#bad + 1] = "marker " .. (m and string.format("%.2f,%.2f,%.2f va %s h %s", m.r, m.g, m.b, tostring(m.va), tostring(m.h)) or "none")
+                end
+                check(#bad == 0, "WTTABSEL %s shown: its label is the selected ink, the others idle, its marker the accent underline%s", id, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             end)
             H.shot("wt-tab" .. (k - 1))
             if k == 3 then step("wt: edge enemies scroll back", function() scrollBody(false) return msAfter(0.5), 2 end) end
@@ -634,6 +706,23 @@ return function(X)
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
         end)
         H.shot("wt-nucleus")
+        -- story 47: one unselected tab hovered (Enemies): its label hot and the Hovered face drawn; shot wt-tabhover-nucleus
+        step("wt: tab hover", function()
+            local b = bar()
+            local t = b and try(function() return b.Tabs[3] end)
+            local r = t and absRect(t)
+            if not r then say("WTTABHOVER no geometry for tab 3") return nil end
+            return X.request(string.format("move %d %d", math.floor((r.l + r.r) / 2), math.floor((r.t + r.b) / 2))), 30, "hover tab 3"
+        end)
+        step("wt: tab hover settle", function() return msAfter(0.6), 3 end)
+        step("wt: tab hover check", function()
+            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            local f = tabFace(3)
+            check(f.label ~= nil and near(f.label.r, tt.hot.r) and near(f.label.g, tt.hot.g) and near(f.label.b, tt.hot.b),
+                "WTTABHOVER the hovered unselected tab's label is the hot ink (%s)", f.label and string.format("%.2f,%.2f,%.2f", f.label.r, f.label.g, f.label.b) or "none")
+        end)
+        H.shot("wt-tabhover-nucleus")
+        step("wt: tab hover away", function() return X.request("move 4 4"), 40, "move away" end)
         -- story 53 (V8.3.3: the rows sit in the tab groups, one level inside VerticalBox_202): a focused picker arrow takes the
         -- accent and goes idle when the focus moves on; a focused check box row's strip takes rowFocus and goes idle again
         step("wt: rowlook arrow tab", function()
@@ -761,15 +850,21 @@ return function(X)
         H.clickOn("wtl CONFIGURE", function() return prop(H.screen(), "Button_216") end)
         step("wt: stock settle", function() return msAfter(2.0), 6 end)
         step("wt: stock look", function()
+            -- story 47: the game's own look (the Theme setting nightmare) keeps the worn strip on every tab face, and the Nucleus
+            -- look read above does not: no worn image on any drawn tab brush there
             local bad = {}
-            for i = 2, 4 do
-                local stock = tabLook(i)
-                print(string.format("WTLOOK stock tab %d: %s", i, stock))
-                local ref = W.look and W.look.nucleus[i]
-                if ref == nil then bad[#bad + 1] = "no Nucleus read of tab " .. i
-                elseif stock ~= ref then bad[#bad + 1] = string.format("tab %d nucleus [%s] stock [%s]", i, ref, stock) end
+            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            for i = 2, 4 do -- the shown tab (Expedition) draws no face at all in the game: its brushes are NoDrawType
+                local f = tabFace(i)
+                local nS, hS = f.states.Normal, f.states.Hovered
+                print(string.format("WTLOOK stock tab %d: %s", i, tabLook(i)))
+                if not (nS.draw == 1 and tostring(nS.image):find("M_NN_WornStrip", 1, true) and hS.draw == 1 and tostring(hS.image):find("M_NN_WornStrip", 1, true)) then
+                    bad[#bad + 1] = string.format("tab %d Normal %s/%s Hovered %s/%s", i, tostring(nS.draw), tostring(nS.image), tostring(hS.draw), tostring(hS.image))
+                end
+                local m = f.marker
+                if m and m.r and near(m.r, tt.underline.r) and near(m.g, tt.underline.g) and near(m.b, tt.underline.b) then bad[#bad + 1] = "tab " .. i .. " marker still the Nucleus accent" end
             end
-            check(#bad == 0, "WTTABLOOK the unselected tabs draw the same under the Nucleus theme as in the game's own look%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            check(#bad == 0, "WTTABLOOK under the game's own look every tab face is the worn strip and the marker is not the Nucleus underline (the Nucleus look's faces are read at WTTABFLAT)%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
         step("wt: stock picker", function() pickerValue("stock") presetValue("stock") end)
         H.shot("wt-stock")

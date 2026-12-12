@@ -707,5 +707,112 @@ do
     C.els.x1 = nil
 end
 
+-- ---------------------------------------------------------------- story 47: the tab faces drawn flat under a frame theme
+do
+    local reg = {}
+    local function obj(path, t) t = t or {}; t.ok, t.path = true, path; reg[path] = t; return t end
+    local function brush(draw, res) return { DrawAs = draw, ResourceObject = res or { ok = false }, TintColor = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 } } } end
+    local function cls(n) return function() return { GetFName = function() return { ToString = function() return n end } end } end end
+    local nTabs = 4
+    local bar = { Tabs = {}, Markers = {}, Groups = {} }
+    local strip = obj("/Game/M_NN_WornStrip")
+    for i = 1, nTabs do
+        local lbl = obj("lbl" .. i, { ColorAndOpacity = { SpecifiedColor = { R = 0.5, G = 0.5, B = 0.5, A = 1 } }, Font = { FontObject = obj("font" .. i), Size = 20, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Bold" end } }, GetClass = cls("TextBlock"), GetChildrenCount = function() return 0 end })
+        lbl.SetFont = function(self, f) self.Font = { FontObject = f.FontObject, Size = f.Size, LetterSpacing = f.LetterSpacing, TypefaceFontName = { ToString = function() return f.TypefaceFontName end } } end
+        lbl.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = { SpecifiedColor = { R = c.SpecifiedColor.R, G = c.SpecifiedColor.G, B = c.SpecifiedColor.B, A = c.SpecifiedColor.A } } end
+        local tab = obj("tab" .. i, { WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1) }, hov = false,
+            GetClass = cls("NNWorldSettingsTab"), GetChildrenCount = function() return 1 end, GetChildAt = function() return lbl end, GetAddress = function() return 100 + i end })
+        tab.IsHovered = function(self) return self.hov end
+        bar.Tabs[i] = tab
+        local m = obj("mk" .. i, { ColorAndOpacity = { R = 1, G = 1, B = 1, A = 1 }, Brush = { ResourceObject = strip, ImageSize = { X = 8, Y = 8 } }, Slot = { VerticalAlignment = 0, HorizontalAlignment = 0 } })
+        m.SetBrushResourceObject = function(self, r) self.Brush.ResourceObject = r or { ok = false } end
+        m.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = c end
+        m.SetDesiredSizeOverride = function(self, v) self.Brush.ImageSize = { X = v.X, Y = v.Y } end
+        m.Slot.SetVerticalAlignment = function(s, v) s.VerticalAlignment = v end
+        m.Slot.SetHorizontalAlignment = function(s, v) s.HorizontalAlignment = v end
+        bar.Markers[i] = m
+        bar.Groups[i] = { ok = true, GetVisibility = function() return i == 2 and 0 or 1 end }
+    end
+    local realFound, realSet, realTheme, savedThemes = C.found, GL._setFont, C.themeNameOfHost, C.TH.themes
+    C.found = function(p) return reg[p] end
+    local setFonts = {}
+    GL._setFont = function(tb, face) setFonts[#setFonts + 1] = face; tb.Font = { FontObject = { ok = true }, Size = 22, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Default" end } }; return true end
+    local themeName = "nucleus"
+    C.themeNameOfHost = function() return themeName end
+    local TT = { hover = { r = 0.1, g = 0.2, b = 0.3, a = 0.6 }, pressed = { r = 0.1, g = 0.2, b = 0.3, a = 1 }, idle = { r = 0.6, g = 0.6, b = 0.6, a = 1 },
+        hot = { r = 0.9, g = 0.9, b = 0.9, a = 1 }, selected = { r = 1, g = 1, b = 1, a = 1 }, underline = { r = 0.8, g = 0.1, b = 0.1, a = 1 }, underlineH = 2,
+        font = { font = "SemiBold", size = 22, tracking = 0 } }
+    C.TH.themes = { nucleus = { gameScreen = { frame = true, tab = TT } }, nightmare = { gameScreen = { frame = false, tab = TT } } }
+    local rec = { id = "wt47", faces = {}, removed = false }
+    local function near(a, b) return math.abs(a - b) < 1e-3 end
+    ok(WT._inkOf(TT, true, true) == TT.selected and WT._inkOf(TT, false, true) == TT.hot and WT._inkOf(TT, false, false) == TT.idle, "story 47 inkOf: selected, then hot, then idle")
+    ok(WT._faceColor(TT, "Normal") == nil and WT._faceColor(TT, "Hovered") == TT.hover and WT._faceColor(TT, "Pressed") == TT.pressed, "story 47 faceColor: Normal clear, Hovered and Pressed tinted")
+    -- nightmare: nothing written
+    themeName = "nightmare"
+    WT._keepFaces(rec, bar)
+    ok(next(rec.faces) == nil and bar.Tabs[1].WidgetStyle.Normal.DrawAs == 1 and bar.Tabs[1].WidgetStyle.Normal.ResourceObject == strip and bar.Markers[1].ColorAndOpacity.G == 1,
+        "story 47 nightmare: no tab brush, label or marker is written")
+    -- nucleus: flat
+    themeName = "nucleus"
+    WT._keepFaces(rec, bar)
+    local t1 = bar.Tabs[1].WidgetStyle
+    ok(t1.Normal.DrawAs == 0, "story 47 nucleus: Normal clear (nothing drawn)", t1.Normal.DrawAs)
+    ok(t1.Hovered.DrawAs == 1 and not (t1.Hovered.ResourceObject and t1.Hovered.ResourceObject.ok) and near(t1.Hovered.TintColor.SpecifiedColor.A, 0.6) and near(t1.Hovered.TintColor.SpecifiedColor.B, 0.3), "story 47 nucleus: Hovered a flat plate tint, its image off")
+    ok(t1.Pressed.DrawAs == 1 and near(t1.Pressed.TintColor.SpecifiedColor.A, 1), "story 47 nucleus: Pressed the plate")
+    ok(near(bar.Tabs[2].WidgetStyle.Hovered.TintColor.SpecifiedColor.R, 0.1), "story 47 nucleus: every tab")
+    local l1, l2 = reg["lbl1"], reg["lbl2"]
+    ok(near(l2.ColorAndOpacity.SpecifiedColor.R, 1) and near(l1.ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 nucleus: the shown tab's label selected ink, the others idle", l1.ColorAndOpacity.SpecifiedColor.R)
+    ok(#setFonts == nTabs and setFonts[1] == "SemiBold", "story 47 nucleus: the tab role's font, once per label")
+    bar.Tabs[1].hov = true
+    WT._keepFaces(rec, bar)
+    ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.9) and #setFonts == nTabs, "story 47 nucleus: a hovered label hot, the font not set again")
+    local m1 = bar.Markers[1]
+    ok(m1.Brush.ResourceObject.ok == false and near(m1.ColorAndOpacity.R, 0.8) and m1.Slot.VerticalAlignment == 3 and m1.Slot.HorizontalAlignment == 0 and m1.Brush.ImageSize.Y == 2,
+        "story 47 nucleus: the marker an accent underline at the bottom edge", m1.Brush.ImageSize.Y)
+    -- a brush the game gave its image back: cleared again, never an empty brush
+    bar.Tabs[1].WidgetStyle.Normal.DrawAs, bar.Tabs[1].WidgetStyle.Normal.ResourceObject = 1, strip
+    WT._keepFaces(rec, bar)
+    ok(bar.Tabs[1].WidgetStyle.Normal.DrawAs == 0, "story 47 nucleus: a face the game redrew is cleared again")
+    -- the theme goes back to the game's own: everything as it was
+    themeName = "nightmare"
+    WT._keepFaces(rec, bar)
+    ok(next(rec.faces) == nil, "story 47 switch: the records are gone")
+    ok(t1.Normal.DrawAs == 1 and t1.Normal.ResourceObject == strip and t1.Hovered.ResourceObject == strip and near(t1.Hovered.TintColor.SpecifiedColor.A, 1) and near(t1.Hovered.TintColor.SpecifiedColor.R, 1),
+        "story 47 switch: the brushes' draw type, image and tint are back")
+    ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.5) and l1.Font.FontObject == reg["font1"] and l1.Font.Size == 20, "story 47 switch: the label's colour and font are back")
+    ok(m1.Brush.ResourceObject == strip and near(m1.ColorAndOpacity.G, 1) and m1.Slot.VerticalAlignment == 0 and m1.Brush.ImageSize.Y == 8, "story 47 switch: the marker is back")
+    -- the shown tab moves (Crew -> Enemies): the inks swap; a focused unselected tab is hot
+    themeName = "nucleus"
+    WT._keepFaces(rec, bar)
+    bar.Groups[2].GetVisibility = function() return 1 end
+    bar.Groups[3].GetVisibility = function() return 0 end
+    bar.Tabs[1].hov = false
+    WT._keepFaces(rec, bar)
+    ok(near(reg["lbl3"].ColorAndOpacity.SpecifiedColor.R, 1) and near(reg["lbl2"].ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 nucleus: the shown tab moved: its label is selected, the old one idle")
+    bar.Tabs[4].HasKeyboardFocus = function() return true end
+    WT._keepFaces(rec, bar)
+    ok(near(reg["lbl4"].ColorAndOpacity.SpecifiedColor.R, 0.9), "story 47 nucleus: a keyboard-focused unselected tab is hot")
+    -- the game writes a label colour and a marker colour again: the next pass draws them back
+    reg["lbl1"].ColorAndOpacity = { SpecifiedColor = { R = 0.2, G = 0.2, B = 0.2, A = 1 } }
+    bar.Markers[3].ColorAndOpacity = { R = 1, G = 1, B = 1, A = 1 }
+    WT._keepFaces(rec, bar)
+    ok(near(reg["lbl1"].ColorAndOpacity.SpecifiedColor.R, 0.6) and near(bar.Markers[3].ColorAndOpacity.R, 0.8), "story 47 nucleus: a label or marker the game redrew is drawn in the theme's look again")
+    -- the screen closes: the records go and nothing is looked up or written
+    local founds = 0
+    local fx = C.found
+    C.found = function(p) founds = founds + 1 return fx(p) end
+    WT._restoreFaces(rec, true)
+    ok(next(rec.faces) == nil and founds == 0 and near(reg["lbl2"].ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 closed screen: the records are dropped, no lookup, nothing written")
+    C.found = fx
+    -- remove with the screen open: restored like a theme switch (a fresh open: the game's own brushes again)
+    for _, tb in ipairs(bar.Tabs) do tb.WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1) } end
+    reg['lbl1'].ColorAndOpacity = { SpecifiedColor = { R = 0.5, G = 0.5, B = 0.5, A = 1 } }
+    t1 = bar.Tabs[1].WidgetStyle
+    WT._keepFaces(rec, bar)
+    WT._restoreFaces(rec)
+    ok(next(rec.faces) == nil and bar.Tabs[1].WidgetStyle.Normal.DrawAs == 1 and bar.Tabs[1].WidgetStyle.Normal.ResourceObject == strip and near(reg["lbl1"].ColorAndOpacity.SpecifiedColor.R, 0.5), "story 47 remove: the recorded brushes and label are back")
+    C.found, GL._setFont, C.themeNameOfHost, C.TH.themes = realFound, realSet, realTheme, savedThemes
+end
+
 print(string.format("worldtabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end
