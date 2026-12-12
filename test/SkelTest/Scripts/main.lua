@@ -6504,6 +6504,7 @@ local function buildMenu()
     MM.reorderSteps()
     SETS.PC.steps() -- core story 55: fixed windows, tabs, key hints, popups (pieces.lua)
     SETS.MK.steps() -- core story 59: notice bar, markers, tab reset (marks.lua)
+    SETS.HP.steps() -- UI design system story 50: the help line in a window (help.lua)
     -- UI design system story 1: the theme switch (themes.lua); story 2: its OPTIONS click for the game's Settings shot
     -- UI design system story 27: <Core>SkelPeer's bound button on the menu (themes.lua clicks it with its check true, false, raising)
     local function peerBound()
@@ -6528,7 +6529,7 @@ SETS.INS = dofile(scriptDir .. "\\gameinsert.lua")({ case = case, E = E, step = 
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName, taggedIn = taggedIn, tagOfWidget = tagOfWidget }, SETS.GAME)
 -- Core story 33: the game-style rows' bad-input cases and the nativerow scenario (nativerow.lua; gamescreen.lua's helpers).
 SETS.NR = dofile(scriptDir .. "\\nativerow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
-    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld }, SETS.GAME)
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
 -- Core story 43: function interception's bad-input cases and the intercept scenario (intercept.lua; gamescreen.lua's helpers).
 SETS.FN = dofile(scriptDir .. "\\intercept.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, scriptDir = scriptDir }, SETS.GAME)
@@ -6571,6 +6572,9 @@ SETS.IT = dofile(scriptDir .. "\\items.lua")({ step = step, check = check, say =
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
     core = function() return core end, absR = absR, request = request })
+
+-- UI design system story 50: the help line (help.lua): the menu scenario's window steps and nativerow's Create World steps.
+SETS.HP = dofile(scriptDir .. "\\help.lua")({ step = step, check = check, CORE = CORE, core = function() return core end, absR = absR, request = request })
 
 -- Core story 60: tabs over a game screen's own rows (gametabs.lua): the gt-* bad-input cases.
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
