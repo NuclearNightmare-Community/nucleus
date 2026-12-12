@@ -773,32 +773,47 @@ return function(X)
                 check(shown() == P37.sel0, "P46CHOICE a real click on the drop-down's original option put the session type back (%s, was %s)", tostring(shown()), tostring(P37.sel0))
                 return msAfter(0.3), 2
             end)
-            -- story 46: a real Right key on the focused session-type drop-down moves the real picker one option, Left moves it back
-            step("p37 " .. tag .. ": focus the drop-down", function()
+            -- story 46: keys on the session-type drop-down. Left / Right are not core's on a game screen (the game's own start-game
+            -- choice may act on Right): Right is only recorded, and the drop-down must show the real picker's option within 1.5 s
+            local function focusDd46()
                 local d = ddOf46("MultipleSelectBox_4")
-                local okF = d and try(function() d.Btn:SetKeyboardFocus() return true end)
-                say("P46KEY the session type drop-down focused: %s", tostring(okF))
-                P37.k0 = selIdx()
+                return d and try(function() d.Btn:SetKeyboardFocus() return true end)
+            end
+            local function ddShown46()
+                local d = ddOf46("MultipleSelectBox_4")
+                return d and str37(try(function() return d.Value:GetText() end))
+            end
+            step("p37 " .. tag .. ": focus the drop-down", function()
+                say("P46KEY the session type drop-down focused: %s", tostring(focusDd46()))
+                P37.k0, P37.s0 = selIdx(), shown()
                 return msAfter(0.5), 3
             end)
             step("p37 " .. tag .. ": key RIGHT", function() return request("key RIGHT"), 30, "key RIGHT" end)
+            step("p37 " .. tag .. ": key RIGHT settle", function() return msAfter(1.5), 6 end)
             step("p37 " .. tag .. ": key RIGHT check", function()
-                check(P37.k0 ~= nil and selIdx() == P37.k0 + 1, "P46KEY a real Right key on the focused session-type drop-down moved the real picker one option (%s to %s)", tostring(P37.k0), tostring(selIdx()))
-                return msAfter(1.5), 6
+                say("P46KEY a Right key on the focused drop-down: the real picker went %s -> %s (recorded only)", tostring(P37.k0), tostring(selIdx()))
+                check(ddShown46() ~= nil and ddShown46() == shown(), "P46KEY the drop-down shows the real picker's option after the key ('%s' vs '%s')", tostring(ddShown46()), tostring(shown()))
             end)
-            -- the game may have moved key focus on after the first key: the drop-down takes it again, and the state is logged
-            step("p37 " .. tag .. ": refocus", function()
-                local d = ddOf46("MultipleSelectBox_4")
-                local okF = d and try(function() d.Btn:SetKeyboardFocus() return true end)
-                local has = d and try(function() return d:HasFocusedDescendants() end)
-                say("P46KEY before Left: drop-down refocused %s, has focus %s, picker index %s", tostring(okF), tostring(has), tostring(selIdx()))
-                return msAfter(0.5), 3
-            end)
-            step("p37 " .. tag .. ": key LEFT", function() return request("key LEFT"), 30, "key LEFT" end)
-            step("p37 " .. tag .. ": key LEFT check", function()
-                check(P37.k0 ~= nil and selIdx() == P37.k0, "P46KEY a real Left key moved the real picker back (%s, was %s)", tostring(selIdx()), tostring(P37.k0))
-                return msAfter(0.3), 2
-            end)
+            -- Enter opens the list, Up / Down move its focus to the other option, Enter chooses; the same keys put the original back
+            local function keyPick46(label, wantIdx)
+                step("p37 " .. tag .. ": " .. label .. " focus", function() P37.kc = selIdx() focusDd46() return msAfter(0.5), 3 end)
+                step("p37 " .. tag .. ": " .. label .. " ENTER", function() return request("key ENTER"), 30, "key ENTER (open)" end)
+                step("p37 " .. tag .. ": " .. label .. " opened", function()
+                    local n = count()
+                    local pts = optionPoints46()
+                    check(n ~= nil and #pts == n, "P46KEYLIST %s: Enter on the focused drop-down opened its list (%d of %s options visible)", label, #pts, tostring(n))
+                    P37.kt = wantIdx(P37.kc, n)
+                    return request(P37.kt > P37.kc and "key DOWN" or "key UP"), 30, "key DOWN/UP"
+                end)
+                step("p37 " .. tag .. ": " .. label .. " move", function() return msAfter(0.6), 3 end)
+                step("p37 " .. tag .. ": " .. label .. " ENTER choose", function() return request("key ENTER"), 30, "key ENTER (choose)" end)
+                step("p37 " .. tag .. ": " .. label .. " check", function()
+                    check(selIdx() == P37.kt and #optionPoints46() == 0, "P46KEYLIST %s: Enter chose the option, the real picker moved %s -> %s and the list closed (%d options still visible)", label, tostring(P37.kc), tostring(selIdx()), #optionPoints46())
+                    return msAfter(1.0), 4
+                end)
+            end
+            keyPick46("other option", function(cur, n) return cur + 1 < n and cur + 1 or cur - 1 end)
+            keyPick46("original back", function(cur) return P37.k0 end)
             -- Bunker when the MAP picker lists it (a map mod installed), else the last option (the themes run installs none)
             -- always an option other than the current one (the check must see the picker change), then the original back
             local MAPR = pickVia46(tag, "MAP", "MultipleSelectBox_12", "MAP", function(items, cur)
