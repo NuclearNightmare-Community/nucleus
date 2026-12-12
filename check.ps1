@@ -1391,8 +1391,8 @@ $intercept = $started + @(
     "\[$T\] OK FNPRERELOAD 2 rules of $T and 0 of others installed"
     "\[$T\] FNRELOAD "
     "\[$N\] native: intercept: released 2 rule\(s\) of $T \(Lua stopped\)"
-    # Core story 57: five hooks since the evac's two callbacks (was 3).
-    "\[$N\] native: unloading: unregistered 5 hooks, dropped \d+ handles, released 0 intercepts"
+    # Game update V8.3.6 story 14: six hooks since the minimap's install tick (was 5; core story 57: five since the evac's two callbacks).
+    "\[$N\] native: unloading: unregistered 6 hooks, dropped \d+ handles, released 0 intercepts"
     "#2|\[$N\] native: loaded, version $Ver "
     "\[$T\] OK FN2EMPTY after the reload FnList is empty \(0 bytes, 0 rules\)"
     "\[$T\] OK FN2TOGGLE card A toggles again"
@@ -1517,6 +1517,27 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'clear', 'bad') { $badInput += "\[$T\] OK CASE $p\.off-evac-$id " }
 }
 $badInput += "\[$N\] native: evac: callbacks registered"
+# Game update V8.3.6 story 14 : the minimap row natives' bad-input group (test/SkelTest/Scripts/minimap.lua
+# MN.cases), in both worlds: every argument check is one clean "<Core>_MinimapRow: " error and nothing is stored, a valid row
+# for a level no world has registers, is replaced and cleared again; off the game thread all three natives are refused
+# before any argument check. At start the scan finds the game's minimap lookup and the hook goes in (a game build whose code
+# changed logs one "was not found" line instead, and the run fails here until the pattern is updated).
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'count-0', 'count-5', 'count-8', 'type-level-nil', 'type-level-num', 'type-level-table', 'type-picture-bool', 'type-picture-func',
+                    'type-minx-str', 'type-miny-nil', 'type-maxx-table', 'type-maxy-bool', 'type-flag-str', 'type-flag-float', 'type-flag-nil',
+                    'flag-2', 'flag-neg', 'level-empty', 'level-game', 'level-object', 'level-dotdot', 'level-slashes', 'level-long', 'level-ctl',
+                    'picture-empty', 'picture-game', 'picture-other-mod', 'picture-nodot', 'picture-dotdot', 'picture-sub', 'picture-long',
+                    'rect-nan', 'rect-inf', 'rect-neginf', 'rect-big', 'rect-maxint', 'rect-tiny', 'rect-flat', 'rect-reversed',
+                    'status-none', 'status-args', 'clear-args', 'clear-none', 'ok', 'status-row', 'ok-flag0', 'status-replaced', 'clear',
+                    'clear-again', 'status-clean') {
+        $badInput += "\[$T\] OK CASE $p\.minimap-$id "
+    }
+    foreach ($id in 'row', 'row-bad', 'clear', 'status') { $badInput += "\[$T\] OK CASE $p\.off-minimap-$id " }
+}
+$badInput += "\[$N\] native: minimap: lookup at 0x[0-9A-F]+, table at 0x[0-9A-F]+ \(\d+ rows\), outermost-object helper at 0x[0-9A-F]+ "
+$badInput += "\[$N\] native: minimap: hook installed on the lookup "
+$badInput += "!\[$N\] native: (ERROR|FAULT) minimap"
+$badInput += "!\[$N\] native: minimap: the game's minimap lookup was not found"
 # Map mods v1 story 2 (core 0.53.0): installed map mods in Create World's MAP choice, the bad-input group
 # (story 3, core 0.55.0, adds the join check's mm-join-* cases: map.join worldPackage/hostEntry/judge/text/note/onLoadMap/start)
 # (story 6, core 0.57.0, adds mm-mt-* cases: map.title shownName/touchdownText/onCountdown/onFade/start)
@@ -2225,6 +2246,8 @@ $mapMod = $started + @(
     "\[$N\] MAPCHOICE OpenHostedMap's map is now /Game/Mods/DemoMap/Maps/L_DemoMap\.L_DemoMap"
     "\[$T\] OK MMLEVEL "
     "\[$T\] OK MMSETUP "
+    "\[$T\] OK MMMINIMAP "
+    "\[$N\] MAP HUD minimap row registered for /Game/Mods/DemoMap/Maps/L_DemoMap"
     "\[$N\] RELEVANT \w+ bAlwaysRelevant=true"
     "\[$N\] MAPSETUP always relevant \(map-wide objectives\): [1-9]\d* objects"
     "!\[$N\] RELEVANT \w+ bAlwaysRelevant=(false|nil)"

@@ -132,6 +132,15 @@ JM.init({ log = {
 } })
 local function count(pat) local n = 0 for _, l in ipairs(logs) do if l:find(pat) then n = n + 1 end end return n end
 local function V(x, y) return { X = x, Y = y, Z = 0 } end
+-- The native part's minimap natives (game update V8.3.6 story 14), faked: every row call recorded.
+local rows, clears, rowResult = {}, 0, true
+Nucleus_MinimapRow = function(...)
+    local a = table.pack(...)
+    rows[#rows + 1] = a
+    if type(rowResult) == "function" then return rowResult(a) end
+    return rowResult
+end
+Nucleus_MinimapClear = function() clears = clears + 1 return true end
 
 -- A demo-like level: Start, Map and three Location markers.
 local levelN = 0
@@ -505,6 +514,87 @@ construct("MapUI", uiR)
 ok(uiR.Image.brush == tex, "class reloaded: a Construct in the new world swaps the picture", table.concat(logs, " | "))
 runLoop(2)
 ok(#hooks[fnUI.__path] == nHooks + 1, "class reloaded: hooked once, not again every tick")
+
+-- ---------------------------------------------------------------- the HUD minimap row (game update V8.3.6 story 14)
+do
+    rows, clears, rowResult = {}, 0, true
+    ok(JM.levelPackage("/Game/Mods/DemoMap/Maps/L_Demo.L_Demo") == "/Game/Mods/DemoMap/Maps/L_Demo" and JM.levelPackage("/Game/Mods/DemoMap/Maps/L_Demo") == "/Game/Mods/DemoMap/Maps/L_Demo"
+        and JM.levelPackage(nil) == nil and JM.levelPackage(42) == nil, "minimap: levelPackage strips the object suffix, nil for no text")
+    ok(JM.MINIMAP_FLAG == 0 or JM.MINIMAP_FLAG == 1, "minimap: the flag byte is 0 or 1")
+
+    -- a map mod's world: one row, from the validated Map marker, registered at LoadMap (before the loop's first tick)
+    local wM = level({ goodMap() }, {})
+    rows, clears = {}, 0
+    enter(wM)
+    local a = rows[1]
+    ok(#rows == 1 and a and a[1] == wM.__path:match("^([^%.]+)") and a[2] == PIC and a[3] == -6200 and a[4] == -6200 and a[5] == 6200 and a[6] == 6200 and a[7] == JM.MINIMAP_FLAG and a.n == 7,
+        "minimap: LoadMap in a map mod's world registers the row (level without suffix, picture, rectangle, flag)", a and table.concat({ tostring(a[1]), tostring(a[2]), tostring(a[3]), tostring(a[7]) }, ","))
+    ok(clears >= 1, "minimap: the previous world's row is cleared first", clears)
+    ok(count("^MAP HUD minimap row registered for " .. wM.__path:match("^([^%.]+)")) == 1, "minimap: one OK line", table.concat(logs, " | "))
+    runLoop(3)
+    ok(#rows == 1, "minimap: the loop's ticks don't register it again", #rows)
+
+    -- a world whose Map marker isn't there at LoadMap: not latched; the tick registers once it exists
+    local wLate = level({}, {})
+    rows = {}
+    enter(wLate)
+    ok(#rows == 0 and count("^FAIL MAP") == 0, "minimap: no Map marker at LoadMap: no row and no failure yet")
+    marker(wLate, "Map", goodMap().fields)
+    runLoop(1)
+    ok(#rows == 1 and rows[1][1] == wLate.__path:match("^([^%.]+)"), "minimap: the marker appears: the first tick registers the row")
+
+    -- another world drops it
+    local clearsBefore = clears
+    enter(newWorld("/Game/Maps/SmallLoweIsland/SmallMap.SmallMap"))
+    ok(clears > clearsBefore and #rows == 1, "minimap: a stock world clears the row and registers none", clears - clearsBefore)
+    local wNoStart = level({ goodMap() }, {}, { noStart = true })
+    rows, clearsBefore = {}, clears
+    enter(wNoStart)
+    ok(clears > clearsBefore and #rows == 0, "minimap: a level without core's Start marker registers none")
+    clearsBefore = clears
+    JM.stop()
+    ok(clears > clearsBefore, "minimap: stop clears the row")
+    clearsBefore = clears
+    enter(nil)
+    ok(clears > clearsBefore and #rows == 0, "minimap: a failed travel (no world) clears the row too")
+
+    -- bad map data: no row, the Map marker's own FAIL line only
+    rows = {}
+    enter(level({ { fields = { Picture = "/Game/Mods/Other/T.T", RectMin = V(0, 0), RectMax = V(1e4, 1e4) } } }, {}))
+    runLoop(2)
+    ok(#rows == 0 and count("^FAIL MAP picture ") == 1 and count("minimap") == 0, "minimap: a picture outside the map's folder: no row, one FAIL line from the data check", table.concat(logs, " | "))
+
+    -- the native refuses: one FAIL line, one attempt
+    rows, rowResult = {}, function() error("Nucleus_MinimapRow: rectangle isn't at least 1 m", 0) end
+    enter(level({ goodMap() }, {}))
+    runLoop(3)
+    ok(#rows == 1 and count("^FAIL MAP the HUD minimap row was refused %(Nucleus_MinimapRow: rectangle isn't at least 1 m%); no HUD minimap") == 1,
+        "minimap: a refusal by the native: one FAIL line, tried once", table.concat(logs, " | "))
+
+    -- the lookup isn't hooked (no pattern match): the row is stored, the log says so
+    rows, rowResult = {}, false
+    enter(level({ goodMap() }, {}))
+    runLoop(2)
+    ok(#rows == 1 and count("isn't hooked") == 1 and count("^FAIL") == 0, "minimap: the native reports no hook: one line, no failure", table.concat(logs, " | "))
+    rowResult = true
+
+    -- the native part is missing (an old DLL): one FAIL line, nothing raised
+    local saved, savedClear = Nucleus_MinimapRow, Nucleus_MinimapClear
+    Nucleus_MinimapRow, Nucleus_MinimapClear = nil, nil
+    local okE = pcall(function()
+        enter(level({ goodMap() }, {}))
+        runLoop(2)
+        JM.stop()
+    end)
+    ok(okE and count("^FAIL MAP Nucleus_MinimapRow is missing %(native part%); no HUD minimap") == 1, "minimap: the native missing: one FAIL line, nothing raised", table.concat(logs, " | "))
+    Nucleus_MinimapRow, Nucleus_MinimapClear = saved, savedClear
+
+    -- a native that raises on clear doesn't escape
+    Nucleus_MinimapClear = function() error("boom") end
+    ok(pcall(function() enter(level({ goodMap() }, {})) JM.stop() end), "minimap: a clear that raises doesn't escape")
+    Nucleus_MinimapClear = savedClear
+    JM.stop()
+end
 
 -- stop
 JM.stop()

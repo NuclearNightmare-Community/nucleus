@@ -266,7 +266,7 @@ Step 'native' {
         if ($LASTEXITCODE) { throw 'abi-check.ps1 reports imports the shipped UE4SS.dll lacks (CoreNativeCatalogTest)' }
         return
     }
-    Run 'native-build.log' cmake @('--build', $nativeB, '--target', 'CoreNative', 'CoreNativeTest', "$($name)Restart", "$($name)RestartTest", "$($name)CatalogTest", "$($name)ImageTest", "$($name)EvacTest", "$($name)PadGlyphTest", "$($name)WeakSerialTest")
+    Run 'native-build.log' cmake @('--build', $nativeB, '--target', 'CoreNative', 'CoreNativeTest', "$($name)Restart", "$($name)RestartTest", "$($name)CatalogTest", "$($name)ImageTest", "$($name)EvacTest", "$($name)PadGlyphTest", "$($name)WeakSerialTest", "$($name)MinimapTest")
     $staged = Join-Path $out 'native-out'
     # Core's DLL (shipped) and core's test-only DLL (test/SkelNative; deploy.ps1 -Test installs it, never packaged).
     foreach ($t in @(@{ Name = 'CoreNative'; Out = 'main.dll' }, @{ Name = 'CoreNativeTest'; Out = 'test\main.dll' })) {
@@ -304,7 +304,8 @@ Step 'native' {
                      @{ Name = "$($name)ImageTest"; Out = "test\$($name)ImageTest.exe" }, # core story 50
                      @{ Name = "$($name)EvacTest"; Out = "test\$($name)EvacTest.exe" }, # core story 57
                      @{ Name = "$($name)PadGlyphTest"; Out = "test\$($name)PadGlyphTest.exe" }, # core story 58
-                     @{ Name = "$($name)WeakSerialTest"; Out = "test\$($name)WeakSerialTest.exe" })) { # core story 63
+                     @{ Name = "$($name)WeakSerialTest"; Out = "test\$($name)WeakSerialTest.exe" }, # core story 63
+                     @{ Name = "$($name)MinimapTest"; Out = "test\$($name)MinimapTest.exe" })) { # game update V8.3.6 story 14
         $exe = Get-ChildItem $nativeB -Recurse -Filter "$($t.Name).exe" | Where-Object { $_.FullName -notlike '*\_deps\*' } | Select-Object -First 1
         if (-not $exe) { throw "$($t.Name).exe was not produced" }
         $dest = Join-Path $staged $t.Out

@@ -683,6 +683,7 @@ local function offThreadCases(phase)
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.EV.offThread(P) -- core story 57: the evac native
+                SETS.MN.offThread(P) -- game update V8.3.6 story 14: the minimap natives
                 SETS.PG.offThread(P) -- core story 58: the pad glyph natives
                 SETS.MS.offThread(P) -- UI design system story 10: the menu style writer
                 SETS.MK.offThread(P) -- core story 59: notice, markers, tab reset
@@ -2221,6 +2222,7 @@ local function badInputCases(phase)
     SETS.IMG.cases(phase) -- core story 50
     SETS.PC.cases(phase) -- core story 55
     SETS.EV.cases(phase) -- core story 57
+    SETS.MN.cases(phase) -- game update V8.3.6 story 14
     SETS.PG.cases(phase) -- core story 58
     SETS.MS.cases(phase) -- UI design system story 10
     SETS.MM.cases(phase) -- map mods v1 story 2
@@ -6550,6 +6552,8 @@ SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step,
     core = function() return core end, absR = absR, request = request })
 -- Core story 57: the evac native (evac.lua): the evac-* bad-input cases and their off-thread pair.
 SETS.EV = dofile(scriptDir .. "\\evac.lua")({ case = case, E = E, step = step, CORE = CORE })
+-- Game update V8.3.6 story 14: the HUD minimap row natives (minimap.lua): the minimap-* bad-input cases and their off-thread four.
+SETS.MN = dofile(scriptDir .. "\\minimap.lua")({ case = case, E = E, step = step, CORE = CORE })
 -- Core story 58: the pad glyph natives (padglyph.lua): the pg-* bad-input cases and their off-thread trio.
 SETS.PG = dofile(scriptDir .. "\\padglyph.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- UI design system story 10: the core-internal menu style writer (menustyle.lua): the menustyle-* bad-input cases and their

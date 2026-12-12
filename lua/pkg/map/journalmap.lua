@@ -20,6 +20,7 @@
 -- world). Game classes and members used: tools/diff-dumps.watch.json ("Nucleus map service story 7").
 local BASE = (...):gsub("%.map%.journalmap$", "")
 local SETUP = require(BASE .. ".map.setup")
+local NAME = require(BASE .. ".version").name
 
 local M = {}
 
@@ -46,6 +47,9 @@ M.CLASS = {
 M.KIND = { start = "Start", map = "Map", location = "Location" }
 M.LIMIT = { picture = 256, location = SETUP.LIMIT.location, coord = 1e9, minSize = 100, markers = SETUP.LIMIT.markers }
 M.TICK_MS = 1000
+-- Game update V8.3.6 story 14: the HUD minimap row's flag byte. Settled in game with Bunker (VM, one run each): 1 keeps the minimap's
+-- view on the picture; 0 shows blank paper beyond the picture's edge when the player stands near it (docs/cpp-mods.md).
+M.MINIMAP_FLAG = 1
 M.TRIES = 30 -- loop ticks (seconds) a class may take to load before one FAIL line
 M.LOG_CONSTRUCT = 3 -- Construct lines per hooked class and world
 
@@ -358,6 +362,55 @@ function M.onMapWidgetConstruct(mw)
     return string.format("view zoom %.2f pan (%.1f,%.1f)", L.zoom, L.tx, L.ty)
 end
 
+-- ---------------------------------------------------------------- the HUD minimap row (game update V8.3.6 story 14)
+-- The game's field minimap (InitializeFieldMapView, IsJournalMinimapVisible, the minimap button) looks the world's package
+-- up in a 5-row table compiled into the exe and does nothing for any other map. Core's native part hooks that lookup and
+-- answers with one row of its own: <Core>_MinimapRow(level, picture, minX, minY, maxX, maxY, flag), given the validated
+-- Map marker's picture and rectangle (what the Journal map already uses; no new marker setting) and this world's package.
+-- Registered for the world with core's Start marker, cleared on every other world and on stop. Never from a network value.
+local function nativeFn(suffix) local f = _G[NAME .. suffix] if type(f) == "function" then return f end return nil end
+-- The world's package path (the level without its object suffix), or nil.
+function M.levelPackage(worldPath)
+    if type(worldPath) ~= "string" then return nil end
+    return worldPath:match("^([^%.]+)%.[^%.]+$") or worldPath:match("^([^%.]+)$")
+end
+-- Registers this world's row once (a refusal or a missing native: one FAIL line, nothing registered, the Journal map
+-- unaffected). true when registered.
+function M.registerMinimap()
+    if not W.active then return false end
+    if W.minimap then return true end
+    if W.minimapFail then return false end
+    local f = nativeFn("_MinimapRow")
+    if not f then
+        W.minimapFail = true
+        failOnce("minimap", "%s_MinimapRow is missing (native part); no HUD minimap", NAME)
+        return false
+    end
+    local d = M.data() -- a bad Map marker is one FAIL line there; no row either
+    if not d then W.minimapFail = true return false end
+    local level = M.levelPackage(W.world)
+    local okC, hooked = pcall(f, level, d.picture, d.minX, d.minY, d.maxX, d.maxY, M.MINIMAP_FLAG)
+    if not okC then
+        W.minimapFail = true
+        failOnce("minimap", "the HUD minimap row was refused (%s); no HUD minimap", firstLine(hooked))
+        return false
+    end
+    W.minimap = true
+    if hooked then log.info("MAP HUD minimap row registered for %s", tostring(level))
+    else log.info("MAP HUD minimap row for %s stored, but the game's minimap lookup isn't hooked (the game's own table stays)", tostring(level)) end
+    return true
+end
+-- Drops the row (every world that isn't a map mod's, and stop). Never raises.
+function M.clearMinimap()
+    local f = nativeFn("_MinimapClear")
+    if f then pcall(f) end
+end
+-- From onLoadMap: only when the level's one Map marker is there already (a missing marker isn't latched here; the loop's
+-- tick looks again and reports it), so the row is in place before the HUD first asks for the minimap.
+local function minimapEarly()
+    if #markersOf(M.KIND.map, W.world) == 1 then M.registerMinimap() end
+end
+
 -- ---------------------------------------------------------------- the loop's parts
 -- Construct post-hooks, registered once per function (by address: a class reloaded after a map change has a new
 -- function and is hooked again; the bodies are idempotent, so a doubled callback is harmless).
@@ -442,6 +495,7 @@ end
 
 local function tick()
     if not W.active then return end
+    guard("minimap", M.registerMinimap)
     guard("hooks", M.hooksTick)
     guard("flags", M.flagsTick)
     guard("picture", M.pictureTick)
@@ -476,17 +530,20 @@ function M.stop()
     loop.gen = loop.gen + 1
     if loop.handle then pcall(CancelDelayedAction, loop.handle) end
     loop.handle, loop.running = nil, false
+    M.clearMinimap() -- game update V8.3.6 story 14
 end
 
 -- Core's LoadMap post-hook (world: the loaded UWorld, or nil when travel failed). A world with core's Start marker
 -- gets fresh state and the loop; any other world stops it.
 function M.onLoadMap(world)
     newWorld(nil, false) -- first: whatever happens below, the previous world's state is gone
+    M.clearMinimap() -- the previous world's HUD minimap row (game update V8.3.6 story 14); this world gets its own below
     if not alive(world) then M.stop() return end
     local wp = pathOf(world)
     if #markersOf(M.KIND.start, wp) == 0 then newWorld(wp, false) M.stop() return end
     newWorld(wp, true)
     M.start()
+    guard("minimap", minimapEarly)
 end
 
 return M

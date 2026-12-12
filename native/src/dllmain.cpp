@@ -53,6 +53,7 @@
 #include "image.hpp"
 #include "intercept.hpp"
 #include "menustyle.hpp"
+#include "minimap.hpp"
 #include "objectives.hpp"
 #include "padglyph.hpp"
 #include "restart.hpp"
@@ -359,6 +360,9 @@ class CoreNative : public CppUserModBase
                 lua.register_function(padglyph::g_fn_glyph.c_str(), &padglyph::l_glyph); // core story 58
                 lua.register_function(padglyph::g_fn_family.c_str(), &padglyph::l_family);
                 lua.register_function(menustyle::g_fn.c_str(), &menustyle::l_menu_style); // UI design system story 10 (core-internal)
+                lua.register_function(minimap::g_fn_row.c_str(), &minimap::l_row); // game update V8.3.6 story 14
+                lua.register_function(minimap::g_fn_clear.c_str(), &minimap::l_clear);
+                lua.register_function(minimap::g_fn_status.c_str(), &minimap::l_status);
             }
             catch (const std::exception& e)
             {
@@ -407,6 +411,7 @@ class CoreNative : public CppUserModBase
             const size_t intercepts = intercept::release_all();
             evac::clear(); // core story 57
             tabkeys::disarm(); // core story 55: the CommonInput preprocessor gets its own vtable back
+            minimap::shutdown(); // game update V8.3.6 story 14: the lookup gets its own code back
             padglyph::shutdown(); // core story 58: Steam Input stops if core started it
             // The catalog worker: its request in flight aborted, then joined (it runs this DLL's code).
             catalog_natives::shutdown();
@@ -440,6 +445,9 @@ class CoreNative : public CppUserModBase
         m_hooks.push_back(Hook::RegisterProcessLocalScriptFunctionPreCallback(&evac::plsf_pre, {false, true, owner, STR("evac_plsf_pre")}));
         m_hooks.push_back(Hook::RegisterEngineTickPreCallback(&evac::tick_pre, {false, true, owner, STR("evac_tick_pre")}));
         logf("evac: callbacks registered");
+        // Game update V8.3.6 story 14: the minimap lookup (found by signature now, hooked on the first game-thread tick).
+        minimap::init();
+        m_hooks.push_back(Hook::RegisterEngineTickPreCallback(&minimap::tick_pre, {false, true, owner, STR("minimap_tick_pre")}));
     }
 };
 
