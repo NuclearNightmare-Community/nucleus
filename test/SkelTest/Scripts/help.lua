@@ -83,6 +83,15 @@ return function(X)
         end
     end
 
+    -- the canvas units to screen pixels: Inner's drawn height over its height in units (1280x720 draws the 1080 canvas at 2/3)
+    function HP.scale()
+        local sw = screenW("hlw")
+        local r = sw and try(function() return absR(sw.Inner) end)
+        local rec = mod("common").windows["hlw"]
+        local u = rec and rec.card and rec.card.h
+        if r and u and u > 0 then return (r.b - r.t) / u end
+        return 1
+    end
     local S = { rects = {} }
     -- the geometry that must not move: the slot, Inner (the content), the hint bar
     local function geom(label)
@@ -113,7 +122,7 @@ return function(X)
             local box = HP.lineBox()
             local h = box and absR(box)
             local want = require(LOW .. ".ui.theme").themes[mod("common").playerTheme() or "nightmare"].help.height
-            check(box ~= nil and h and math.abs((h.b - h.t) - want) <= 1.5, "HLWSLOT the slot exists, %s high (theme.help.height %s)", rs(h), tostring(want))
+            check(box ~= nil and h and math.abs((h.b - h.t) / HP.scale() - want) <= 1.5, "HLWSLOT the slot exists, %s high (theme.help.height %s)", rs(h), tostring(want))
             core().ui.focus(S.btn[1])
             return msAfter(0.8), 3
         end)
@@ -177,9 +186,8 @@ return function(X)
         step("help: mouse off", function()
             local t = HP.lineText()
             check(t == "", "HLWMOUSE3 the pointer off every row: an empty line (%q)", tostring(t))
-            core().ui.focus(S.btn[1])
-            return msAfter(0.8), 3
         end)
+        move("back onto the first row (for the shots: the mouse mode shows the pointer's row)", btnPoint("hlw.b1"))
         shot("hl-win-nightmare")
         step("help: theme nucleus", function()
             ModRef:SetSharedVariable(LOW .. ".ui.theme", "nucleus")
@@ -190,7 +198,7 @@ return function(X)
             local box = HP.lineBox()
             local h = box and absR(box)
             local want = require(LOW .. ".ui.theme").themes.nucleus.help.height
-            check(t == HP.SHORT and h and math.abs((h.b - h.t) - want) <= 1.5, "HLWTHEME nucleus: the line shows %q in a slot %s high (nucleus help.height %s)", tostring(t), rs(h), tostring(want))
+            check(t == HP.SHORT and h and math.abs((h.b - h.t) / HP.scale() - want) <= 1.5, "HLWTHEME nucleus: the line shows %q in a slot %s high (nucleus help.height %s)", tostring(t), rs(h), tostring(want))
         end)
         shot("hl-win-nucleus")
         step("help: close", function()
