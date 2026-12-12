@@ -78,7 +78,7 @@ local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
 
 local recs = {}   -- id -> rec
 WT.handleOf = setmetatable({}, { __mode = "k" })
-local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, edges = 0, edgeRestores = 0, skips = 0 }
+local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, faceRestores = 0, edges = 0, edgeRestores = 0, skips = 0 }
 local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
 local loopHandle = nil
 
@@ -591,37 +591,197 @@ end
 
 -- ---------------------------------------------------------------- the selection poll
 
--- The game's tab faces under a frame theme (nucleus). V8.3.3's tabs draw their unselected face as a Box brush of the worn strip
--- (M_NN_WornStrip); under the Nucleus look the screen's flat strips left those brushes without an image, and a Box with no
--- image is drawn as a white box (VM, game update story 28: Expedition and Crew light, Enemies and Supplies dark). The strip is
--- put back on each state's brush that is drawn (DrawAs Box) and has no image, so the tabs read as in the game's own look; a
--- brush the game rewrites later is put back by the next poll. Never written under nightmare (it changes none of the game's looks).
-local BOX = 1
+-- Story 47: the game's tab faces under a frame theme (nucleus) drawn as Mod Manager's tabs. V8.3.3's tabs draw their face as a Box
+-- brush of the worn strip (M_NN_WornStrip); the screen's flat strips left those brushes without an image, and a Box with no image is
+-- drawn as a white box (VM, game update story 28), which that story answered by putting the strip back. Now each of the three
+-- states' brush is a flat tint of the theme (gameScreen.tab: Normal clear, Hovered and Pressed a plate tint; its image off), each
+-- label has the tab role's font and the ink of its state (idle, hot under the pointer, selected on the shown tab), and the game's own
+-- selection marker (an Image of the tab's Overlay, drawn on the selected tab) is the accent underline: bottom edge, underlineH high.
+-- Every value is recorded first, per tab widget, and written back by restoreFaces (a theme switch, a closed or lost screen, remove).
+-- Never written under nightmare or auto.
+local BOX, NO_DRAW = 1, 0
+local V_BOTTOM, H_FILL = 3, 0
 local TAB_STATES = { "Normal", "Hovered", "Pressed" }
+local function colorOf(c)
+    local r, g, b, a = tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A)
+    if r and g and b and a then return { r = r, g = g, b = b, a = a } end
+    return nil
+end
+local function sameColor(x, y) return x ~= nil and y ~= nil and math.abs(x.r - y.r) < 1e-3 and math.abs(x.g - y.g) < 1e-3 and math.abs(x.b - y.b) < 1e-3 and math.abs(x.a - y.a) < 1e-3 end
+local function inkKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
+
+-- A tab's face colour per state (nil: clear). Pure.
+function WT._faceColor(tab, state)
+    if state == "Hovered" then return tab.hover end
+    if state == "Pressed" then return tab.pressed end
+    return nil
+end
+-- A label's ink: the shown tab's selected one, else hot under the pointer, else idle. Pure.
+function WT._inkOf(tab, selected, hovered)
+    if selected then return tab.selected end
+    return hovered and tab.hot or tab.idle
+end
+
+local function markerOf(bar, i)
+    local ok, m = pcall(function() return bar.Markers[i] end)
+    if ok and C.valid(m) then return m end
+    return nil
+end
+
+-- Records tab i's values the first time this widget is seen (a new open has new widgets: the old record goes).
+local function faceRecord(rec, i, tab, label, marker)
+    local addr = addrOf(tab)
+    local f = rec.faces[i]
+    if f and f.addr == addr then return f end
+    f = { addr = addr, tab = C.pathOf(tab), brushes = {} }
+    for _, state in ipairs(TAB_STATES) do
+        local ok, snap = pcall(function()
+            local br = tab.WidgetStyle[state]
+            local res = br.ResourceObject
+            return { draw = tonumber(br.DrawAs), tint = colorOf(br.TintColor.SpecifiedColor), res = C.valid(res) and C.pathOf(res) or nil }
+        end)
+        if ok and snap.draw and snap.tint then f.brushes[state] = snap end
+    end
+    if label then
+        f.label = { path = C.pathOf(label), font = GL._readFont(label) }
+        local okC, col = pcall(function() return colorOf(label.ColorAndOpacity.SpecifiedColor) end)
+        f.label.color = okC and col or nil
+    end
+    if marker then
+        local okM, snap = pcall(function()
+            local br, slot = marker.Brush, marker.Slot
+            local res = br.ResourceObject
+            return { path = C.pathOf(marker), color = colorOf(marker.ColorAndOpacity), res = C.valid(res) and C.pathOf(res) or nil,
+                v = tonumber(slot.VerticalAlignment), h = tonumber(slot.HorizontalAlignment), x = tonumber(br.ImageSize.X), y = tonumber(br.ImageSize.Y) }
+        end)
+        if okM and snap.color then f.marker = snap end
+    end
+    rec.faces[i] = f
+    return f
+end
+
+local function writeFace(rec, tab, f, tabTheme)
+    for state in pairs(f.brushes) do
+        local want = WT._faceColor(tabTheme, state)
+        local ok, err = pcall(function()
+            local br = tab.WidgetStyle[state]
+            if want == nil then
+                if tonumber(br.DrawAs) ~= NO_DRAW then C.count(); br.DrawAs = NO_DRAW; S.faces = S.faces + 1 end
+                return
+            end
+            if C.valid(br.ResourceObject) then C.count(); br.ResourceObject = nil end
+            if C.valid(br.ResourceObject) then -- the image would show through the tint: this state draws nothing
+                C.count(); br.DrawAs = NO_DRAW
+                error("its image stayed", 0)
+            end
+            local sc = br.TintColor.SpecifiedColor
+            if tonumber(br.DrawAs) ~= BOX or not sameColor(colorOf(sc), want) then
+                C.count(); br.DrawAs = BOX
+                sc.R, sc.G, sc.B, sc.A = want.r, want.g, want.b, want.a
+                S.faces = S.faces + 1
+            end
+        end)
+        if not ok then C.warnOnce("worldtabs face " .. rec.id .. state, "game world tab bar '%s': drawing the %s face of the game's tab flat failed: %s", rec.id, state, firstLine(err)) end
+    end
+end
+
+local function writeLabel(rec, f, label, tabTheme, ink)
+    if not (f.label and f.label.font and f.label.font.face) then return end
+    local key = inkKey(ink)
+    if f.inkKey == key then return end
+    local ok, err = pcall(function()
+        if not f.fontSet then
+            local font = tabTheme.font
+            if not GL._setFont(label, font.font, font.size, font.tracking) then error("the font is not loaded yet", 0) end
+            f.fontSet = true
+        end
+        C.count(); label:SetColorAndOpacity({ SpecifiedColor = { R = ink.r, G = ink.g, B = ink.b, A = ink.a }, ColorUseRule = 0 })
+        f.inkKey = key
+    end)
+    if not ok then C.warnOnce("worldtabs label " .. rec.id, "game world tab bar '%s': styling a tab's label failed: %s", rec.id, firstLine(err)) end
+end
+
+local function writeMarker(rec, f, marker, tabTheme)
+    if not f.marker or f.markerDone then return end
+    local ok, err = pcall(function()
+        local u = tabTheme.underline
+        C.count(); marker:SetBrushResourceObject(nil)
+        C.count(); marker:SetColorAndOpacity({ R = u.r, G = u.g, B = u.b, A = u.a })
+        C.count(); marker.Slot:SetVerticalAlignment(V_BOTTOM)
+        C.count(); marker.Slot:SetHorizontalAlignment(H_FILL)
+        C.count(); marker:SetDesiredSizeOverride({ X = f.marker.x or 8, Y = tabTheme.underlineH })
+        f.markerDone = true
+    end)
+    if not ok then C.warnOnce("worldtabs marker " .. rec.id, "game world tab bar '%s': drawing a tab's selection marker as the underline failed: %s", rec.id, firstLine(err)) end
+end
+
+-- Puts every recorded value back (a widget that is gone is skipped).
+local function restoreFaces(rec)
+    for i, f in pairs(rec.faces) do
+        rec.faces[i] = nil
+        local tab = C.found(f.tab)
+        if tab and C.alive(tab) then
+            for state, old in pairs(f.brushes) do
+                local ok, err = pcall(function()
+                    local br = tab.WidgetStyle[state]
+                    local res = old.res and C.found(old.res) or nil
+                    if old.res and not res then error("its image could not be found", 0) end
+                    if res then C.count(); br.ResourceObject = res end
+                    local sc = br.TintColor.SpecifiedColor
+                    C.count(); br.DrawAs = old.draw
+                    sc.R, sc.G, sc.B, sc.A = old.tint.r, old.tint.g, old.tint.b, old.tint.a
+                end)
+                if not ok then C.warnOnce("worldtabs face restore " .. rec.id .. state, "game world tab bar '%s': putting the %s face of the game's tab back failed: %s", rec.id, state, firstLine(err)) end
+            end
+        end
+        local label = f.label and C.found(f.label.path)
+        if label and C.alive(label) and f.label.font and f.label.font.face and f.label.color then
+            local ok, err = pcall(function()
+                GL._setFont(label, f.label.font.face, f.label.font.size, f.label.font.spacing)
+                local c = f.label.color
+                C.count(); label:SetColorAndOpacity({ SpecifiedColor = { R = c.r, G = c.g, B = c.b, A = c.a }, ColorUseRule = 0 })
+            end)
+            if not ok then C.warnOnce("worldtabs label restore " .. rec.id, "game world tab bar '%s': putting a tab's label back failed: %s", rec.id, firstLine(err)) end
+        end
+        local m = f.marker and C.found(f.marker.path)
+        if m and C.alive(m) then
+            local ok, err = pcall(function()
+                local old = f.marker
+                local res = old.res and C.found(old.res) or nil
+                if old.res and not res then error("its image could not be found", 0) end
+                if res then C.count(); m:SetBrushResourceObject(res) end
+                C.count(); m:SetColorAndOpacity({ R = old.color.r, G = old.color.g, B = old.color.b, A = old.color.a })
+                if old.v then C.count(); m.Slot:SetVerticalAlignment(old.v) end
+                if old.h then C.count(); m.Slot:SetHorizontalAlignment(old.h) end
+                if old.x and old.y then C.count(); m:SetDesiredSizeOverride({ X = old.x, Y = old.y }) end
+            end)
+            if not ok then C.warnOnce("worldtabs marker restore " .. rec.id, "game world tab bar '%s': putting a tab's selection marker back failed: %s", rec.id, firstLine(err)) end
+        end
+        S.faceRestores = S.faceRestores + 1
+    end
+end
+WT._restoreFaces = restoreFaces
+
 local function keepFaces(rec, bar)
     local th = C.TH.themes[C.themeNameOfHost(HOST)]
-    if not (th and th.gameScreen and th.gameScreen.frame) then return end
-    local mat = A.get("mat:strip", true)
-    if not mat and not rec.stripTried then -- one load attempt per bar (A.get warns once when it can't)
-        rec.stripTried = true
-        mat = A.get("mat:strip")
+    local tabTheme = th and th.gameScreen and th.gameScreen.frame and th.gameScreen.tab
+    if not tabTheme then
+        if next(rec.faces) ~= nil then restoreFaces(rec) end -- the theme went back to the game's own look
+        return
     end
-    if not (mat and C.valid(mat)) then return end
+    local shown = WT._shownIndex(groupsOf(bar))
     for i = 1, TAB_N do
         local tab = tabWidget(bar, i)
         local style = tab and select(2, pcall(function() return tab.WidgetStyle end))
         if style ~= nil and type(style) ~= "string" then
-            for _, state in ipairs(TAB_STATES) do
-                local ok, err = pcall(function()
-                    local br = style[state]
-                    if tonumber(br.DrawAs) == BOX and not C.valid(br.ResourceObject) then
-                        C.count()
-                        br.ResourceObject = mat
-                        if C.valid(br.ResourceObject) then S.faces = S.faces + 1 end -- counted only when the write stuck
-                    end
-                end)
-                if not ok then C.warnOnce("worldtabs face " .. rec.id .. i .. state, "game world tab bar '%s': putting the %s face of the game's tab back failed: %s", rec.id, state, firstLine(err)) end
+            local label, marker = labelOf(tab), markerOf(bar, i)
+            local f = faceRecord(rec, i, tab, label, marker)
+            writeFace(rec, tab, f, tabTheme)
+            if label then
+                local okH, hov = pcall(function() return tab:IsHovered() end)
+                writeLabel(rec, f, label, tabTheme, WT._inkOf(tabTheme, shown == i, okH and hov == true))
             end
+            if marker then writeMarker(rec, f, marker, tabTheme) end
         end
     end
 end
@@ -797,6 +957,7 @@ local function boxTick(rec, s)
     local bar = barOf(rec, s)
     if not bar then
         if rec.edge and next(rec.edge) ~= nil then pcall(restoreEdges, rec) end -- a lost bar: the game labels go back
+        if next(rec.faces) ~= nil then pcall(restoreFaces, rec) end
         return
     end
     local box = X._gameBox(HOST, s, CONTAINER)
@@ -847,6 +1008,7 @@ local function ensureStarted()
                 if not rec.removed then
                     pcall(restoreBadges, rec)
                     pcall(restoreEdges, rec)
+                    pcall(restoreFaces, rec)
                     rec.openPath, rec.synced = nil, nil
                 end
             end
@@ -989,7 +1151,7 @@ function WT.create(opts, ...)
     end
     local el = C.els[id]
     if el and not el.removed then C.fail("%s: id '%s' is already %s of this mod", p, id, C.ARTICLE[el.kind] or el.kind) end
-    local rec = existing or { id = id, badges = {}, applied = {}, miss = 0, edge = {}, edgeSt = {} }
+    local rec = existing or { id = id, badges = {}, applied = {}, miss = 0, edge = {}, edgeSt = {}, faces = {} }
     rec.onSelect, rec.onReset, rec.keys, rec.othersTab, rec.theme = v.onSelect, v.onReset, v.keys, v.othersTab, v.theme
     if not rec.handle then
         rec.handle = newHandle(id)
@@ -1090,6 +1252,7 @@ local function teardown(rec)
     end
     pcall(restoreBadges, rec)
     pcall(restoreEdges, rec)
+    pcall(restoreFaces, rec)
     rec.removed = true
     rec.vbar.removed = true
     recs[rec.id] = nil
