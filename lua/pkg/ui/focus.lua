@@ -1835,7 +1835,7 @@ function F.nav(rec, dir, act, key)
     if dir == F.DIR.left or dir == F.DIR.right then
         local delta = dir == F.DIR.left and -1 or 1
         -- UI design system story 15: a choice drawn as a drop-down (kind dropdown, fromChoice) steps like a choice
-        local ddChoice = el.kind == "dropdown" and el.fromChoice == true
+        local ddChoice = el.kind == "dropdown" and (el.fromChoice == true or el.gamePicker == true) -- story 46: or a game picker's
         if el.kind == "choice" or el.kind == "slider" or ddChoice then
             local w = widgetOf(el)
             if w then

@@ -647,11 +647,25 @@ return function(X)
             return msAfter(1.0), 3
         end)
         step("wt: rowlook arrow check", function()
+            -- UI design system story 46: under nucleus a picker is a drop-down, its arrows collapsed with the picker: the picker reads
+            -- Collapsed, core's drop-down is drawn in its box, and the arrow (which nothing can focus now) keeps the idle colour
             local gs = mod("theme").themes.nucleus.gameScreen
             local _, c = arrowBg(W.pi or 1)
-            check(W.arrowFocused and c ~= nil and near(c.R, gs.arrowHot.r) and near(c.G, gs.arrowHot.g) and near(c.B, gs.arrowHot.b),
-                "ROWARROWHOT a focused picker arrow in the %s tab takes gs.arrowHot (%.2f,%.2f,%.2f), reads %s", tostring(W.pi and W.tabs[W.pi]),
-                gs.arrowHot.r, gs.arrowHot.g, gs.arrowHot.b, c and string.format("%.2f,%.2f,%.2f", c.R, c.G, c.B) or "nothing")
+            local prow, pr
+            if W.pi then prow, pr = rowKind(W.pi, false) end
+            local pctl = prow and findIn(prow, pr.control)
+            local pvis = pctl and try(function() return tonumber(pctl:GetVisibility()) end)
+            local pbox = pctl and try(function() return pctl:GetParent() end)
+            local drawnDd = false
+            for i = 0, (pbox and try(function() return pbox:GetChildrenCount() end) or 0) - 1 do
+                local ch = try(function() return pbox:GetChildAt(i) end)
+                local cn = ch and try(function() return ch:GetClass():GetFName():ToString() end)
+                local rc = cn == mod("common").DROPDOWN_SHORT and absRect(ch)
+                if rc and rc.r > rc.l then drawnDd = true end
+            end
+            check(pvis == 1 and drawnDd and c ~= nil and near(c.R, gs.arrow.r) and near(c.G, gs.arrow.g) and near(c.B, gs.arrow.b),
+                "ROWARROWHOT a picker in the %s tab is a drop-down under nucleus: the picker reads Collapsed (%s), core's drop-down is drawn (%s) and its arrow stays idle, reads %s",
+                tostring(W.pi and W.tabs[W.pi]), tostring(pvis), tostring(drawnDd), c and string.format("%.2f,%.2f,%.2f", c.R, c.G, c.B) or "nothing")
             if W.bi then core().ui.game.worldTabs.select(W.h, W.tabs[W.bi]) end
             return msAfter(0.8), 3
         end)

@@ -627,6 +627,47 @@ return function(X)
             end
         end
         local function labelRule37(name) local t = csFind37(name) return t and try(function() return tonumber(t.ColorAndOpacity.ColorUseRule) end) end
+        -- UI design system story 46: the game's pickers on the first page are drop-downs under nucleus (core's WBP dropdown in the
+        -- picker's box, the real picker collapsed behind it) and the arrows again under nightmare and auto (no drop-down left)
+        local PICKS46 = { "MultipleSelectBox_4", "MultipleSelectBox_13", "MultipleSelectBox_12", "MultipleSelectBox_11" }
+        local function ddOf46(name)
+            local m = csFind37(name)
+            local par = m and try(function() return m:GetParent() end)
+            if not v(par) then return nil, nil end
+            for i = 0, (try(function() return par:GetChildrenCount() end) or 0) - 1 do
+                local c = try(function() return par:GetChildAt(i) end)
+                if v(c) and try(function() return c:GetClass():GetFName():ToString() end) == C().DROPDOWN_SHORT then return c, par end
+            end
+            return nil, par
+        end
+        local function pickCheck46(what, nucleus)
+            local bad = {}
+            for _, n in ipairs(PICKS46) do
+                local m = csFind37(n)
+                local vis = m and try(function() return tonumber(m:GetVisibility()) end)
+                local dd, par = ddOf46(n)
+                local live = dd ~= nil and centerOf(dd) ~= nil
+                if nucleus then
+                    if vis ~= 1 or not live then bad[#bad + 1] = string.format("%s vis=%s dropdown=%s parent=%s", n, tostring(vis), tostring(live), fname(par)) end
+                elseif m == nil or vis == 1 or dd ~= nil then
+                    bad[#bad + 1] = string.format("%s vis=%s dropdown=%s", n, tostring(vis), tostring(dd ~= nil))
+                end
+            end
+            check(#bad == 0, "P46PICK %s: %s (%s)", what, nucleus and "every game picker is a drop-down, its picker collapsed" or "the arrows are back on every picker and no drop-down is left",
+                #bad == 0 and (#PICKS46 .. " pickers") or table.concat(bad, "; "))
+        end
+        -- the visible options of the open list, top to bottom
+        local function optionPoints46()
+            local out = {}
+            for _, w in ipairs(FindAllOf(C().OPTION_SHORT) or {}) do
+                if v(w) then
+                    local x, y = centerOf(w)
+                    if x then out[#out + 1] = { x = x, y = y } end
+                end
+            end
+            table.sort(out, function(a, b) return a.y < b.y end)
+            return out
+        end
         -- the title menu's own page (WidgetSwitcher_0 page 0: START GAME, OPTIONS), as after a click on its BACK from CUSTOMIZE
         local function mainPage37(tag)
             step("p37 " .. tag .. ": main page", function()
@@ -644,7 +685,7 @@ return function(X)
             step("p37 " .. tag .. ": START GAME", function() return clickButton(tag, "Start Game page", "UI_Button_Master") end)
             step("p37 " .. tag .. ": opened", function() return function() return liveOf("CreateServer_C") ~= nil end, 20, "CreateServer_C open" end)
             step("p37 " .. tag .. ": settle", function() return msAfter(3), 6 end)
-            step("p37 " .. tag .. ": nucleus check", function() pageCheck37(tag .. " nucleus", true) P37.rule0 = labelRule37("TextBlock_1") end)
+            step("p37 " .. tag .. ": nucleus check", function() pageCheck37(tag .. " nucleus", true) pickCheck46(tag .. " nucleus", true) P37.rule0 = labelRule37("TextBlock_1") end)
             step("p37 " .. tag .. ": tree", function() tree37(tag .. " nucleus") end)
             shot("cs-page-nucleus")
             -- beside CONFIGURE (the panel of the rows below the fold), then CONFIRM WORLD SETTINGS back to the first page
@@ -655,32 +696,50 @@ return function(X)
             step("p37 " .. tag .. ": configure closed", function() return msAfter(1.5), 4 end)
             step("p37 " .. tag .. ": back on the page", function() pageCheck37(tag .. " nucleus after CONFIGURE", true) end)
             step("p37 " .. tag .. ": live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
-            step("p37 " .. tag .. ": live nightmare check", function() pageCheck37(tag .. " live nightmare", false) end)
+            step("p37 " .. tag .. ": live nightmare check", function() pageCheck37(tag .. " live nightmare", false) pickCheck46(tag .. " live nightmare", false) end)
             step("p37 " .. tag .. ": tree nightmare", function() tree37(tag .. " nightmare") end)
             shot("cs-page-nightmare")
             step("p37 " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
-            step("p37 " .. tag .. ": live nucleus check", function() pageCheck37(tag .. " live nucleus", true) end)
+            step("p37 " .. tag .. ": live nucleus check", function() pageCheck37(tag .. " live nucleus", true) pickCheck46(tag .. " live nucleus", true) end)
             step("p37 " .. tag .. ": live auto", function() setTheme("auto") return msAfter(2.5), 5 end)
-            step("p37 " .. tag .. ": live auto check", function() pageCheck37(tag .. " live auto", false) end)
+            step("p37 " .. tag .. ": live auto check", function() pageCheck37(tag .. " live auto", false) pickCheck46(tag .. " live auto", false) end)
             shot("cs-page-auto")
             step("p37 " .. tag .. ": nucleus again", function() setTheme("nucleus") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": nucleus again check", function() pageCheck37(tag .. " nucleus again", true) end)
-            -- real mouse on a choice: the session type's arrows (the next arrow is the box's "Button", the previous Button_60)
+            -- story 46: real mouse on a choice: the session type's drop-down opens, its next option is clicked and the real picker
+            -- follows (the game's handler ran as for an arrow click), then the first option back
             local function box() return csFind37("MultipleSelectBox_4") end
-            local function arrow(name) local b = box() local r = b and rootOf(b) return r and find(r, name) end
             local function shown() return str37(try(function() return box().SelectedOption end)) end
-            clickWidget37("the session type's next arrow", function() P37.sel0 = shown() return arrow("Button") end)
-            step("p37 " .. tag .. ": next arrow settle", function() return msAfter(0.8), 3 end)
-            step("p37 " .. tag .. ": next arrow check", function()
-                local sel = shown()
-                local col = try(function() local c = arrow("Button").BackgroundColor return { r = c.R, g = c.G, b = c.B, a = c.A } end)
-                local hot = TH().themes.nucleus.gameScreen.arrowHot
-                check(P37.sel0 ~= nil and sel ~= nil and sel ~= P37.sel0, "P37CHOICE a real click on the next arrow changed the session type (%s to %s)", tostring(P37.sel0), tostring(sel))
-                check(sameCol(col, hot), "P37ARROW the arrow under the pointer is in the accent (%s; token %s)", colStr(col and { r = col.r, g = col.g, b = col.b, a = col.a }), colStr(hot))
+            local function selIdx() return try(function() return tonumber(box():GetSelectedIndex()) end) end
+            local function count() return try(function() local n = 0 box().Items:ForEach(function() n = n + 1 end) return n end) end
+            local function openList(label)
+                clickWidget37("the session type's drop-down (" .. label .. ")", function() local d = ddOf46("MultipleSelectBox_4") return d end)
+                step("p37 " .. tag .. ": list settle (" .. label .. ")", function() return msAfter(1.0), 4 end)
+            end
+            step("p37 " .. tag .. ": session type before", function() P37.sel0, P37.idx0, P37.n0 = shown(), selIdx(), count() end)
+            openList("next")
+            step("p37 " .. tag .. ": choose next option", function()
+                local pts = optionPoints46()
+                check(P37.n0 ~= nil and #pts == P37.n0, "P46LIST the open list shows the picker's %s options (%d visible)", tostring(P37.n0), #pts)
+                local p = P37.idx0 and pts[P37.idx0 + 2]
+                if not check(p ~= nil, "P46LIST the option after the current one has a point to click") then return end
+                return request(string.format("click %d %d", p.x, p.y)), 40, "click the next option"
             end)
-            clickWidget37("the session type's previous arrow", function() return arrow("Button_60") end)
-            step("p37 " .. tag .. ": previous arrow check", function()
-                check(shown() == P37.sel0, "P37CHOICE a real click on the previous arrow put the session type back (%s, was %s)", tostring(shown()), tostring(P37.sel0))
+            step("p37 " .. tag .. ": next option settle", function() return msAfter(0.8), 3 end)
+            step("p37 " .. tag .. ": next option check", function()
+                local sel = shown()
+                check(P37.sel0 ~= nil and sel ~= nil and sel ~= P37.sel0 and selIdx() == (P37.idx0 or -9) + 1,
+                    "P46CHOICE a real click on the drop-down's next option changed the real picker (%s to %s)", tostring(P37.sel0), tostring(sel))
+            end)
+            openList("back")
+            step("p37 " .. tag .. ": choose first option back", function()
+                local pts = optionPoints46()
+                local p = P37.idx0 and pts[P37.idx0 + 1]
+                if not check(p ~= nil, "P46LIST the original option has a point to click") then return end
+                return request(string.format("click %d %d", p.x, p.y)), 40, "click the original option"
+            end)
+            step("p37 " .. tag .. ": back option check", function()
+                check(shown() == P37.sel0, "P46CHOICE a real click on the drop-down's original option put the session type back (%s, was %s)", tostring(shown()), tostring(P37.sel0))
                 return msAfter(0.3), 2
             end)
             -- real mouse and keyboard in the session name box: a click, three letters typed, the same three erased

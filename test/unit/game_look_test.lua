@@ -50,6 +50,7 @@ local C = require("nucleus.ui.common")
 local TH = require("nucleus.ui.theme")
 local GL = require("nucleus.ui.game.look")
 local GT = require("nucleus.ui.game.tabs")
+GL._gpEnv = false -- story 46: the picker drop-downs are off in every test but their own block (the end of this file)
 C.valid = function(o) return type(o) == "table" and o.ok == true end
 local realAlive = C.alive
 -- story 6: liveness through KismetSystemLibrary:IsValid in game; here a fake: a widget the game destroyed (dead) is
@@ -1857,6 +1858,197 @@ do
     ok(frameOk(b2.WidgetStyle.Hovered, NT.gameScreen), "story 41: a card that arrives late is styled at the next scan")
     GL.restore(HOST, sl)
     ok(same(b2.WidgetStyle.Hovered, STOCK), "story 41: and put back with the rest")
+    GL._reset()
+end
+
+-- ---------------------------------------------------------------- story 46: the game's pickers as drop-downs
+do
+    -- pure: Items -> options
+    local o1 = GL._pickerOptions({ "Easy", "Normal", "Hard" })
+    ok(o1 and #o1 == 3 and o1[2] == "Normal", "story 46: the options are the picker's Items")
+    ok(GL._pickerOptions({}) == nil and GL._pickerOptions(nil) == nil and GL._pickerOptions("x") == nil, "story 46: no options, or none read, is refused")
+    local many = {}
+    for i = 1, 65 do many[i] = "o" .. i end
+    ok(GL._pickerOptions(many) == nil, "story 46: more than 64 options is refused (the arrows stay)")
+    many[65] = nil
+    ok(GL._pickerOptions(many) ~= nil, "story 46: 64 options are fine (the drop-down scrolls past 12)")
+    ok(GL._pickerOptions({ "a", "" }) == nil and GL._pickerOptions({ "a", ("x"):rep(65) }) == nil and GL._pickerOptions({ "a", "b\nc" }) == nil
+        and GL._pickerOptions({ "a", 5 }) == nil and GL._pickerOptions({ "a", "\xff" }) == nil, "story 46: an empty, long, multi-line, non-text or invalid-UTF-8 option is refused")
+
+    -- the drive: one arrow step per index, no wrap
+    local function accOf(state)
+        return { index = function() return state.i end,
+            next = function() if state.fail then error("boom") end state.i = state.i + 1 state.n = state.n + 1 end,
+            prev = function() state.i = state.i - 1 state.n = state.n + 1 end }
+    end
+    local st = { i = 0, n = 0 }
+    local reached, steps = GL._driveTo({}, 4, accOf(st))
+    ok(reached and steps == 3 and st.i == 3, "story 46: drive: three next steps from the first to the fourth", steps)
+    reached, steps = GL._driveTo({}, 2, accOf(st))
+    ok(reached and steps == 2 and st.i == 1, "story 46: drive: two previous steps back to the second", steps)
+    reached, steps = GL._driveTo({}, 2, accOf(st))
+    ok(reached and steps == 0, "story 46: drive: already there is no step")
+    st = { i = -1, n = 0 }
+    reached = GL._driveTo({}, 1, accOf(st))
+    ok(reached and st.i == 0, "story 46: drive: a picker with no selection takes its first option")
+    st = { i = 0, n = 0, fail = true }
+    reached, steps = GL._driveTo({}, 3, accOf(st))
+    ok(not reached and steps == 1, "story 46: drive: a raising step stops it")
+    ok(GL._driveTo({}, 0, accOf({ i = 0, n = 0 })) == false and GL._driveTo({}, 99, accOf({ i = 0, n = 0 })) == false and GL._driveTo({}, "2", accOf({ i = 0, n = 0 })) == false
+        and GL._driveTo({}, 1.5, accOf({ i = 0, n = 0 })) == false, "story 46: drive: an index out of 1..64 or not an integer is refused")
+    st = { i = 0, n = 0 }
+    local acc2 = accOf(st)
+    acc2.index = function() return nil end
+    ok(GL._driveTo({}, 2, acc2) == false and st.n == 0, "story 46: drive: an unreadable selection stops it before any step")
+
+    -- the overlay on a fake screen
+    local nextName = C.MSB_NEXT_FN:match(":([^:]+)$")
+    local prevName = C.MSB_PREV_FN:match(":([^:]+)$")
+    local ENV = { made = {}, removed = {}, sets = {}, setOpts = {}, enabled = {}, live = {}, slotSets = {} }
+    local seqH = 0
+    local function resetEnv()
+        ENV.made, ENV.removed, ENV.sets, ENV.setOpts, ENV.enabled, ENV.live, ENV.slotSets = {}, {}, {}, {}, {}, {}, {}
+        ENV.failCreate = nil
+    end
+    GL._gpEnv = {
+        create = function(spec)
+            if ENV.failCreate then error("create refused") end
+            seqH = seqH + 1
+            local h = { id = spec.id, spec = spec, index = spec.selected, options = spec.options, n = seqH }
+            ENV.made[#ENV.made + 1] = h
+            return h
+        end,
+        get = function(h) return h.index end,
+        set = function(h, i) h.index = i ENV.sets[#ENV.sets + 1] = i end,
+        setOptions = function(h, opts, i) h.options, h.index = opts, i ENV.setOpts[#ENV.setOpts + 1] = { opts = opts, i = i } end,
+        setEnabled = function(h, v) ENV.enabled[#ENV.enabled + 1] = v end,
+        remove = function(h) ENV.removed[#ENV.removed + 1] = h.id end,
+        live = function(id) return ENV.live[id] end,
+        saveSlot = function() return { size = { SizeRule = 1, Value = 1 }, va = 2 } end,
+        restoreSlot = function(w, v, name) ENV.slotSets[#ENV.slotSets + 1] = { w = w, v = v, name = name } end,
+    }
+    local function pickerScreen(path, parentCls)
+        local s, by = screen(path)
+        local m = by.MultipleSelectBox_6
+        m.itemList, m.sel, m.vis, m.enabled, m.broadcasts = { "Easy", "Normal", "Hard", "Nightmare" }, 1, 0, true, 0
+        m.Items = { ForEach = function(_, f) for i, t in ipairs(m.itemList) do f(i, t) end end }
+        m.GetSelectedIndex = function(self) return self.sel end
+        local function step(self, d)
+            local n = self.sel + d
+            if n < 0 or n >= #self.itemList then return end
+            self.sel = n
+            self.broadcasts = self.broadcasts + 1
+        end
+        m[nextName] = function(self) step(self, 1) end
+        m[prevName] = function(self) step(self, -1) end
+        m.SetSelectedOption = function(self, i) self.sel = i end
+        m.GetVisibility = function(self) return self.vis end
+        m.SetVisibility = function(self, v) self.vis = v end
+        m.GetIsEnabled = function(self) return self.enabled end
+        local box = by.HorizontalBox_53
+        if parentCls then box.cls = parentCls end
+        m.GetParent = function() return box end
+        return s, by, m
+    end
+    local function syncN(s, name, n) for _ = 1, n or 1 do GL.sync(HOST, s, name or "nucleus") end end
+
+    -- made once, in the picker's box after the picker, with its options and selection; the picker collapsed only once it is on screen
+    GL._reset() resetEnv() warns = {}
+    local sP, byP, mP = pickerScreen("/Engine/Transient.CreateServer_C_46a")
+    syncN(sP)
+    local h = ENV.made[1]
+    ok(#ENV.made == 1 and h and h.id == "gp-MultipleSelectBox_6", "story 46: one drop-down for the one picker on the screen", #ENV.made)
+    ok(h and h.spec.place.host == HOST and h.spec.place.container == "HorizontalBox_53" and h.spec.place.after == "MultipleSelectBox_6",
+        "story 46: placed in the picker's box, after the picker")
+    ok(h and #h.options == 4 and h.options[4] == "Nightmare" and h.spec.selected == 2, "story 46: it lists the picker's options and shows its selection (Normal)")
+    ok(mP.vis == 0, "story 46: the picker stays visible while its drop-down is not on screen yet")
+    ENV.live[h.id] = { ok = true, name = "dropdown-widget" }
+    syncN(sP, "nucleus", 5)
+    ok(mP.vis == 1, "story 46: once the drop-down is on screen the picker is collapsed (kept, not removed)", mP.vis)
+    ok(#ENV.slotSets == 1 and ENV.slotSets[1].name == "HorizontalBox_53" and ENV.slotSets[1].v.size.SizeRule == 1, "story 46: the picker's slot values are copied onto the drop-down once")
+    ok(#ENV.made == 1 and #ENV.removed == 0, "story 46: syncing again makes and removes nothing")
+
+    -- a choice in the drop-down drives the real picker like arrow clicks
+    h.spec.onChange(h, 4, "Nightmare")
+    ok(mP.sel == 3 and mP.broadcasts == 2, "story 46: a choice two options on is two next-arrow steps (the game's handler runs each time)", mP.sel .. "/" .. mP.broadcasts)
+    h.spec.onChange(h, 1, "Easy")
+    ok(mP.sel == 0 and mP.broadcasts == 5, "story 46: a choice back to the first is three previous-arrow steps", mP.sel .. "/" .. mP.broadcasts)
+    h.index = 1
+    syncN(sP, "nucleus", 5)
+    ok(#ENV.sets == 0, "story 46: the drop-down and picker agree: nothing is set back")
+
+    -- a change the game made (a preset load) shows in the drop-down; options the game or a mod added follow
+    mP.sel = 2
+    syncN(sP, "nucleus", 5)
+    ok(#ENV.sets == 1 and ENV.sets[1] == 3 and h.index == 3, "story 46: a selection the game changed shows in the drop-down", h.index)
+    mP.itemList[#mP.itemList + 1] = "Bunker"
+    syncN(sP, "nucleus", 5)
+    ok(#ENV.setOpts == 1 and #ENV.setOpts[1].opts == 5 and ENV.setOpts[1].opts[5] == "Bunker" and ENV.setOpts[1].i == 3, "story 46: a map mod added to the picker's Items joins the drop-down", #ENV.setOpts)
+    ok(#ENV.made == 1, "story 46: still one drop-down")
+    mP.enabled = false
+    syncN(sP, "nucleus", 5)
+    ok(#ENV.enabled == 1 and ENV.enabled[1] == false, "story 46: a picker the game disabled disables its drop-down")
+
+    -- a choice after the record went does nothing to a picker
+    local stale = h.spec.onChange
+    -- the restore: the drop-down removed, the picker visible again
+    GL.restore(HOST, sP)
+    ok(#ENV.removed == 1 and ENV.removed[1] == "gp-MultipleSelectBox_6", "story 46: the restore removes the drop-down")
+    ok(mP.vis == 0, "story 46: and shows the picker again")
+    local selBefore = mP.sel
+    stale(h, 1, "Easy")
+    ok(mP.sel == selBefore, "story 46: a late choice from a removed drop-down does not touch the picker")
+
+    -- a theme switch on the open screen: the drop-down goes, the arrows are back
+    GL._reset() resetEnv()
+    local sQ, byQ, mQ = pickerScreen("/Engine/Transient.CreateServer_C_46b")
+    syncN(sQ)
+    ENV.live["gp-MultipleSelectBox_6"] = { ok = true }
+    syncN(sQ, "nucleus", 5)
+    ok(mQ.vis == 1, "story 46: (switch) collapsed under nucleus")
+    syncN(sQ, "nightmare")
+    ok(mQ.vis == 0 and #ENV.removed == 1, "story 46: switching to nightmare removes the drop-down and shows the picker", mQ.vis .. "/" .. #ENV.removed)
+    syncN(sQ, "nightmare", 6)
+    ok(#ENV.made == 1, "story 46: nightmare makes no drop-down")
+    syncN(sQ, "nucleus")
+    ok(#ENV.made == 2, "story 46: and back to nucleus makes it again")
+    -- a new open of the screen: the old record's drop-down goes
+    GL._reset() resetEnv()
+    local sR = pickerScreen("/Engine/Transient.CreateServer_C_46c")
+    syncN(sR)
+    local sR2, _, mR2 = pickerScreen("/Engine/Transient.CreateServer_C_46d")
+    syncN(sR2)
+    ok(#ENV.removed == 1 and #ENV.made == 2, "story 46: a screen that was replaced loses its old drop-down, the new one gets its own", #ENV.removed .. "/" .. #ENV.made)
+
+    -- a picker the drop-down can't be made for keeps its arrows, with one WARN
+    GL._reset() resetEnv() warns = {}
+    local sS, _, mS = pickerScreen("/Engine/Transient.CreateServer_C_46e", "Overlay")
+    syncN(sS, "nucleus", 11)
+    local n = 0
+    for _, m in ipairs(warns) do if m:find("keeps its arrows", 1, true) then n = n + 1 end end
+    ok(#ENV.made == 0 and mS.vis == 0 and n == 1, "story 46: a picker whose parent is no box keeps its arrows, one WARN", #ENV.made .. "/" .. n .. " " .. table.concat(warns, " | "))
+    GL._reset() resetEnv() warns = {}
+    local sT, _, mT = pickerScreen("/Engine/Transient.CreateServer_C_46f")
+    mT.itemList = {}
+    syncN(sT, "nucleus", 6)
+    ok(#ENV.made == 0 and mT.vis == 0, "story 46: a picker with no options yet has no drop-down yet")
+    mT.itemList = { "A", "B" }
+    syncN(sT, "nucleus", 5)
+    ok(#ENV.made == 1, "story 46: it gets one once its options are there")
+    GL._reset() resetEnv() warns = {}
+    ENV.failCreate = true
+    C.forgetWarning("game look gp " .. HOST .. "|MultipleSelectBox_6")
+    local sU, _, mU = pickerScreen("/Engine/Transient.CreateServer_C_46g")
+    syncN(sU, "nucleus", 11)
+    n = 0
+    for _, m in ipairs(warns) do if m:find("keeps its arrows", 1, true) then n = n + 1 end end
+    ok(mU.vis == 0 and n == 1, "story 46: a refused create keeps the arrows, one WARN, not retried every sync", n)
+    GL._reset() resetEnv()
+    -- the overlay off (every other test): nothing made
+    GL._gpEnv = false
+    local sV = pickerScreen("/Engine/Transient.CreateServer_C_46h")
+    syncN(sV)
+    ok(#ENV.made == 0, "story 46: with the overlay off nothing is made")
     GL._reset()
 end
 
