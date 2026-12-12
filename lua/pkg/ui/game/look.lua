@@ -1208,6 +1208,7 @@ end
 local GP_BOXES = { VerticalBox = true, HorizontalBox = true, ScrollBox = true }
 local GP_COLLAPSED = 1 -- ESlateVisibility::Collapsed
 local GP_MAX = 64
+local GP_RETRY = 20
 
 -- The text of an engine string value (a plain string, a FString or the unit tests' fake), or nil.
 local function gpText(v)
@@ -1277,6 +1278,8 @@ function GL._driveTo(m, want, acc)
         local ok = pcall(cur < want - 1 and acc.next or acc.prev, m)
         steps = steps + 1
         if not ok then return false, steps end
+        -- a step that left the index where it was (the end, a game refusing): no more calls
+        if acc.index(m) == cur then return false, steps end
     end
     return acc.index(m) == want - 1, steps
 end
@@ -1386,13 +1389,21 @@ local function gpOne(r, host, env, row, m)
     -- once the drop-down is on screen: the picker's slot values onto it, and the picker out of the way
     local w = env.live(e.id)
     if w then
-        if e.slot and env.restoreSlot and e.slotFor ~= w then
+        -- the drop-down's address, never the object, is kept between ticks
+        local okA, addr = pcall(function() return w:GetAddress() end)
+        if e.slot and env.restoreSlot and okA and e.slotFor ~= addr then
             pcall(env.restoreSlot, w, e.slot, e.box)
-            e.slotFor = w
+            e.slotFor = addr
         end
         local okV, vis = pcall(function() return tonumber(m:GetVisibility()) end)
         if okV and vis and vis ~= GP_COLLAPSED then
-            GL._record(r, { key = ctl .. "#vis", kind = "vis", name = ctl, value = vis })
+            if not e.visRecorded then
+                e.visRecorded = true -- the picker's own visibility, once; a later re-show by the game is only collapsed again
+                GL._record(r, { key = ctl .. "#vis", kind = "vis", name = ctl, value = vis })
+            end
+            -- a picker holding keyboard or pad focus hands it to the drop-down before it goes
+            local okF, hasF = pcall(function() return m:HasFocusedDescendants() end)
+            if okF and hasF == true then pcall(function() C.count(); w.Btn:SetKeyboardFocus() end) end
             try(host, "collapsing the picker", function() C.count(); m:SetVisibility(GP_COLLAPSED) end)
             n = n + 1
         end
@@ -1407,6 +1418,9 @@ function GL._syncPickers(r, host, th, look)
     local env = gpEnv()
     if not env then return 0 end
     r.gp, r.gpOff = r.gp or {}, r.gpOff or {}
+    -- a picker given up on (no parent yet, a refused create) is tried again every GP_RETRY passes; its WARN stays once
+    r.gpPass = (r.gpPass or 0) + 1
+    if r.gpPass % GP_RETRY == 0 then r.gpOff = {} end
     local n = 0
     for _, row in ipairs(C.lookRows(look)) do
         local m = row.control and not r.gpOff[row.control] and widget(r, row.control)
@@ -1422,6 +1436,8 @@ function GL._syncPickers(r, host, th, look)
     end
     return n
 end
+
+GL._gpEnvReal = gpEnv
 
 -- The drop-downs of record r removed (the restore's ops show the pickers again). Never raises.
 function GL._removePickers(r)

@@ -1891,6 +1891,12 @@ do
     st = { i = -1, n = 0 }
     reached = GL._driveTo({}, 1, accOf(st))
     ok(reached and st.i == 0, "story 46: drive: a picker with no selection takes its first option")
+    -- a step that leaves the index where it was (a game refusing it) is the last call
+    st = { i = 0, n = 0 }
+    local stuck = accOf(st)
+    stuck.next = function() st.n = st.n + 1 end
+    reached, steps = GL._driveTo({}, 4, stuck)
+    ok(not reached and steps == 1 and st.n == 1, "story 46: drive: a step that doesn't move the index stops it", steps)
     st = { i = 0, n = 0, fail = true }
     reached, steps = GL._driveTo({}, 3, accOf(st))
     ok(not reached and steps == 1, "story 46: drive: a raising step stops it")
@@ -1910,7 +1916,8 @@ do
         ENV.made, ENV.removed, ENV.sets, ENV.setOpts, ENV.enabled, ENV.live, ENV.slotSets = {}, {}, {}, {}, {}, {}, {}
         ENV.failCreate = nil
     end
-    GL._gpEnv = {
+    local ENV_FAKE
+    ENV_FAKE = {
         create = function(spec)
             if ENV.failCreate then error("create refused") end
             seqH = seqH + 1
@@ -1927,6 +1934,7 @@ do
         saveSlot = function() return { size = { SizeRule = 1, Value = 1 }, va = 2 } end,
         restoreSlot = function(w, v, name) ENV.slotSets[#ENV.slotSets + 1] = { w = w, v = v, name = name } end,
     }
+    GL._gpEnv = ENV_FAKE
     local function pickerScreen(path, parentCls)
         local s, by = screen(path)
         local m = by.MultipleSelectBox_6
@@ -1962,7 +1970,7 @@ do
         "story 46: placed in the picker's box, after the picker")
     ok(h and #h.options == 4 and h.options[4] == "Nightmare" and h.spec.selected == 2, "story 46: it lists the picker's options and shows its selection (Normal)")
     ok(mP.vis == 0, "story 46: the picker stays visible while its drop-down is not on screen yet")
-    ENV.live[h.id] = { ok = true, name = "dropdown-widget" }
+    ENV.live[h.id] = { ok = true, name = "dropdown-widget", GetAddress = function() return 7 end }
     syncN(sP, "nucleus", 5)
     ok(mP.vis == 1, "story 46: once the drop-down is on screen the picker is collapsed (kept, not removed)", mP.vis)
     ok(#ENV.slotSets == 1 and ENV.slotSets[1].name == "HorizontalBox_53" and ENV.slotSets[1].v.size.SizeRule == 1, "story 46: the picker's slot values are copied onto the drop-down once")
@@ -2003,7 +2011,7 @@ do
     GL._reset() resetEnv()
     local sQ, byQ, mQ = pickerScreen("/Engine/Transient.CreateServer_C_46b")
     syncN(sQ)
-    ENV.live["gp-MultipleSelectBox_6"] = { ok = true }
+    ENV.live["gp-MultipleSelectBox_6"] = { ok = true, GetAddress = function() return 8 end }
     syncN(sQ, "nucleus", 5)
     ok(mQ.vis == 1, "story 46: (switch) collapsed under nucleus")
     syncN(sQ, "nightmare")
@@ -2043,6 +2051,28 @@ do
     n = 0
     for _, m in ipairs(warns) do if m:find("keeps its arrows", 1, true) then n = n + 1 end end
     ok(mU.vis == 0 and n == 1, "story 46: a refused create keeps the arrows, one WARN, not retried every sync", n)
+    GL._reset() resetEnv()
+    -- the real environment's mark flags the element (no game needed)
+    do
+        GL._gpEnv = nil
+        local okE, realEnv = pcall(GL._gpEnvReal)
+        C.els["gp-marktest"] = { id = "gp-marktest" }
+        if okE and realEnv then realEnv.mark("gp-marktest") end
+        ok(okE and C.els["gp-marktest"].gamePicker == true, "story 46: the real environment's mark sets el.gamePicker", okE and "" or realEnv)
+        C.els["gp-marktest"] = nil
+        GL._gpEnv = false
+    end
+    -- a picker given up on is tried again after GP_RETRY passes
+    GL._reset() resetEnv() warns = {}
+    GL._gpEnv = ENV_FAKE
+    ENV.failCreate = true
+    C.forgetWarning("game look gp " .. HOST .. "|MultipleSelectBox_6")
+    local sW = pickerScreen("/Engine/Transient.CreateServer_C_46i")
+    syncN(sW, "nucleus", 11)
+    ok(#ENV.made == 0, "story 46: a refused create makes nothing")
+    ENV.failCreate = nil
+    syncN(sW, "nucleus", 100)
+    ok(#ENV.made == 1, "story 46: and the picker is tried again later, once the create works", #ENV.made)
     GL._reset() resetEnv()
     -- the overlay off (every other test): nothing made
     GL._gpEnv = false

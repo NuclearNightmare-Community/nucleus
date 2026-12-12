@@ -679,6 +679,34 @@ return function(X)
                 return msAfter(1.5), 4
             end)
         end
+        -- a pick through a picker's drop-down with the real mouse, read back from the real picker: the drop-down clicked, the option
+        -- of index want(items, cur) (1-based) clicked, then P46<id> compares SelectedOption with it (and notes map/choice's view)
+        local function pickVia46(tag, id, name, label, want)
+            local R = {}
+            clickWidget37("the " .. label .. " drop-down", function() return ddOf46(name) end)
+            step("p37 " .. tag .. ": " .. label .. " list settle", function() return msAfter(1.0), 4 end)
+            step("p37 " .. tag .. ": " .. label .. " choose", function()
+                local m = csFind37(name)
+                R.items = {}
+                try(function() m.Items:ForEach(function(_, e) R.items[#R.items + 1] = str37(e) or str37(try(function() return e:get() end)) or "?" end) end)
+                R.cur = try(function() return tonumber(m:GetSelectedIndex()) end)
+                R.target = want(R.items, R.cur)
+                local pts = optionPoints46()
+                local p = R.target and pts[R.target]
+                if not check(p ~= nil, "P46%s the %s list has a point for option %s of %d (%d visible)", id, label, tostring(R.target), #R.items, #pts) then return end
+                return request(string.format("click %d %d", p.x, p.y)), 40, "click the " .. label .. " option"
+            end)
+            step("p37 " .. tag .. ": " .. label .. " settle", function() return msAfter(0.8), 3 end)
+            step("p37 " .. tag .. ": " .. label .. " check", function()
+                local sel = str37(try(function() return csFind37(name).SelectedOption end))
+                local pk = R.target and R.items[R.target]
+                local seen = try(function() return require(LOW .. ".map.choice")._peek() end)
+                say("P46%s %s: the real picker reads '%s' (option %s of %s); map.choice sees %s", id, label, tostring(sel), tostring(R.target), table.concat(R.items or {}, ","), tostring(seen))
+                check(pk ~= nil and sel == pk, "P46%s a real click on the %s drop-down's option '%s' made the real picker read '%s' (was '%s')", id, label, tostring(pk), tostring(sel), tostring(R.items and R.items[(R.cur or -2) + 1]))
+            end)
+            return R
+        end
+        -- the visible options of the open list, top to bottom
         local function startPageFlow(tag)
             mainPage37(tag)
             step("p37 " .. tag .. ": theme nucleus", function() setTheme("nucleus") return msAfter(1.5), 4 end)
@@ -692,6 +720,9 @@ return function(X)
             clickWidget37("CONFIGURE", function() return csFind37("Button_216") end)
             step("p37 " .. tag .. ": configure settle", function() return msAfter(1.5), 4 end)
             shot("cs-configure-nucleus")
+            -- story 46: a world setting on the Expedition tab through its drop-down (Difficulty: the option after the current one), then back
+            local DIFF = pickVia46(tag, "ROW", "MultipleSelectBox_6", "Difficulty", function(items, cur) return cur and cur + 2 <= #items and cur + 2 or nil end)
+            pickVia46(tag, "ROWBACK", "MultipleSelectBox_6", "Difficulty (back)", function(items) return DIFF.cur and DIFF.cur + 1 or nil end)
             clickWidget37("CONFIRM WORLD SETTINGS", function() return csFind37("Create_3") end)
             step("p37 " .. tag .. ": configure closed", function() return msAfter(1.5), 4 end)
             step("p37 " .. tag .. ": back on the page", function() pageCheck37(tag .. " nucleus after CONFIGURE", true) end)
@@ -741,6 +772,29 @@ return function(X)
             step("p37 " .. tag .. ": back option check", function()
                 check(shown() == P37.sel0, "P46CHOICE a real click on the drop-down's original option put the session type back (%s, was %s)", tostring(shown()), tostring(P37.sel0))
                 return msAfter(0.3), 2
+            end)
+            -- story 46: a real Right key on the focused session-type drop-down moves the real picker one option, Left moves it back
+            step("p37 " .. tag .. ": focus the drop-down", function()
+                local d = ddOf46("MultipleSelectBox_4")
+                local okF = d and try(function() d.Btn:SetKeyboardFocus() return true end)
+                say("P46KEY the session type drop-down focused: %s", tostring(okF))
+                P37.k0 = selIdx()
+                return msAfter(0.5), 3
+            end)
+            step("p37 " .. tag .. ": key RIGHT", function() return request("key RIGHT"), 30, "key RIGHT" end)
+            step("p37 " .. tag .. ": key RIGHT check", function()
+                check(P37.k0 ~= nil and selIdx() == P37.k0 + 1, "P46KEY a real Right key on the focused session-type drop-down moved the real picker one option (%s to %s)", tostring(P37.k0), tostring(selIdx()))
+                return msAfter(0.5), 3
+            end)
+            step("p37 " .. tag .. ": key LEFT", function() return request("key LEFT"), 30, "key LEFT" end)
+            step("p37 " .. tag .. ": key LEFT check", function()
+                check(P37.k0 ~= nil and selIdx() == P37.k0, "P46KEY a real Left key moved the real picker back (%s, was %s)", tostring(selIdx()), tostring(P37.k0))
+                return msAfter(0.3), 2
+            end)
+            -- Bunker when the MAP picker lists it (a map mod installed), else the last option (the themes run installs none)
+            pickVia46(tag, "MAP", "MultipleSelectBox_12", "MAP", function(items)
+                for i, t in ipairs(items) do if t == "Bunker" then return i end end
+                return #items
             end)
             -- real mouse and keyboard in the session name box: a click, three letters typed, the same three erased
             clickWidget37("the session name box", function() return csFind37("EditableText_0") end)

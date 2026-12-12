@@ -6014,6 +6014,30 @@ do
     ok(CH.get(ch1) == 4 and n("a") == 2 and T.tagged("c15a").Value.text == "FOUR", "story 15 pad: Left steps back")
     T.key(win, D.left, INV_ACT)
     ok(CH.get(ch1) == 4 and n("a") == 2, "story 15 pad: a repeat inside 250 ms is one step")
+    -- story 46: a drop-down standing in for a game picker (gamePicker, not fromChoice) steps the same way
+    do
+        local gp = DD.create{ id = "c46g", options = { "A", "B", "C" }, selected = 2, place = { panel = pan }, onChange = rec("g") }
+        C.els["c46g"].gamePicker = true
+        tick()
+        SC.focus(gp)
+        clock = clock + 300000
+        T.key(win, D.right, INV_ACT)
+        ok(n("g") == 1 and got[#got].i == 3 and got[#got].t == "C" and select(1, DD.get(gp)) == 3, "story 46 pad: Right on a game picker's drop-down fires onChange with index 3")
+        clock = clock + 300000
+        T.key(win, D.right, INV_ACT)
+        ok(n("g") == 1 and select(1, DD.get(gp)) == 3, "story 46 pad: Right at the end is ignored (no wrap)")
+        clock = clock + 300000
+        T.key(win, D.left, INV_ACT)
+        ok(n("g") == 2 and got[#got].i == 2 and select(1, DD.get(gp)) == 2, "story 46 pad: Left steps back, onChange with index 2")
+        clock = clock + 300000
+        T.key(win, D.left, INV_ACT)
+        clock = clock + 300000
+        T.key(win, D.left, INV_ACT)
+        ok(n("g") == 3 and select(1, DD.get(gp)) == 1, "story 46 pad: Left at the first option is ignored (no wrap)")
+        DD.remove(gp)
+        tick()
+        SC.focus(ch1)
+    end
     -- live: the setting flips both ways; index, enabled, visibility and the place in the panel stay
     CH.setEnabled(ch2, false)
     CH.set(ch2, 3)
