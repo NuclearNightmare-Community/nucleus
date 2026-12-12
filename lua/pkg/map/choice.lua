@@ -120,6 +120,9 @@ local function tickScreen(key, pickerName)
     if w == nil or not alive(w) then
         pcall(ENV.free, cur.h)
         S[key] = nil
+        -- The end screen's Retry travels while the screen is alive, so a choice left on a screen that closed some other way
+        -- (Return to lobby, a client leaving) is forgotten at once; Create World's is kept for the success hook's window.
+        if key == "endCur" then S.selected = nil end
         return true
     end
     local okP, picker = pcall(function() return w[pickerName] end)

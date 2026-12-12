@@ -421,8 +421,10 @@ do
     eq(#env.rewritten, nrwH, "end screen: a string that isn't a listed name opens nothing")
     -- the Create World screen and the end screen don't disturb each other's slots
     ok(CH._S.endCur ~= nil, "end screen slot held while it lives")
+    ePicker.SelectedOption = "The Bunker"; CH._loopFn() -- noted; then the screen closes without a Retry
     eScreen._dead = true
     eq(CH._loopFn(), true, "the end screen's loop stops when the screen is gone")
+    do local n0 = #env.rewritten preE(nil, nil, {}) eq(#env.rewritten, n0, "end screen: a choice left on a screen that closed is forgotten (not used by a later OpenHostedMap)") end
     ok(CH._S.endCur == nil, "...and its slot is freed")
     notifiedEnd.fn({ GetFullName = function() return "MapSelectButton_C /Game/X.Default__MapSelectButton_C" end })
     ok(CH._S.endCur == nil, "a selector class default object is not followed")
