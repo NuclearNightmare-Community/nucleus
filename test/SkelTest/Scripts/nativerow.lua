@@ -509,6 +509,23 @@ return function(X, GS)
             end)
             settle("help move " .. label, 1.2)
         end
+        -- Story 52: the scroll box keeps its height with the help line (HLGSCROLL) and with a row that has no help
+        -- (HLGSCROLL0), and gets it back when the bar is gone (HLGSCROLL2); the height without the bar is the reference.
+        local function scrollH()
+            local s = screen()
+            local sb = s and rootOf(s) and findIn(rootOf(s), "ScrollBox_54")
+            local r = sb and v(sb) and X.absR(sb)
+            return r and (r.b - r.t) or nil
+        end
+        local function scrollCheck(id, what)
+            local h = scrollH()
+            local ref = S.scrollRef
+            check(h ~= nil and ref ~= nil and h > 0 and math.abs(h - ref) <= 1, "%s the scroll box keeps its height %s (%s px, without the bar %s px)", id, what, h and string.format("%.0f", h) or "?", ref and string.format("%.0f", ref) or "?")
+        end
+        step("nr: help scroll ref", function()
+            S.scrollRef = scrollH()
+            say("HLGSCROLLREF the scroll box without the help line: %s px", S.scrollRef and string.format("%.0f", S.scrollRef) or "?")
+        end)
         step("nr: help create", function()
             local U = core().ui
             S.r4 = U.row.create{ id = "nr-r4", like = "Overlay_28", label = "Opt-in Popup (Skel)", help = "Opt-in popup.", questionMark = true,
@@ -524,6 +541,7 @@ return function(X, GS)
             local r = box and X.absR(box)
             check(r ~= nil and r.b > r.t, "HLGSLOT the line's slot is on the screen %s", r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?")
             geomG("empty")
+            scrollCheck("HLGSCROLL0", "with the help line on and nothing focused (no help row)")
         end)
         shot("nr-help-empty")
         focusBtn(cbBtn, "the one-line row's checkbox")
@@ -531,6 +549,7 @@ return function(X, GS)
             local t = hp().lineText()
             geomG("one")
             check(t == "One line of help.", "HLGKEYS keyboard focus on the row shows its help: %q", tostring(t))
+            scrollCheck("HLGSCROLL", "with the help line showing a focused row's text")
         end)
         step("nr: help pad", function()
             core().ui.debug.device("gamepad")
@@ -591,6 +610,7 @@ return function(X, GS)
         end)
         step("nr: help back check", function()
             local a, d = qVis("nr-r1"), qVis("nr-r4")
+            scrollCheck("HLGSCROLL2", "(the stock height) once the bar is gone")
             check(a == 0 and d == 0, "HLGBACK without the help line the \"?\" is back on rows with help (%s %s Visible = 0)", tostring(a), tostring(d))
             pcall(core().ui.row.remove, S.r4)
         end)
