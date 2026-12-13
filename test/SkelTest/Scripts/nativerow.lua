@@ -606,6 +606,16 @@ return function(X, GS)
         step("nr: help keys", function()
             local t = hp().lineText()
             geomG("one")
+            do -- story 52 diagnostics: what the line's tick sees
+                local parts = {}
+                for _, id in ipairs({ "nr-r1", "nr-r2", "nr-r3", "nr-r4" }) do
+                    local w = rowW(id)
+                    parts[#parts + 1] = id .. (w and string.format(" focusedDesc=%s hovered=%s", tostring(try(function() return w:HasFocusedDescendants() end)), tostring(try(function() return w:IsHovered() end))) or " no widget")
+                end
+                local b = cbBtn()
+                parts[#parts + 1] = "cbBtn" .. (b and string.format(" keyboardFocus=%s anyUserFocus=%s", tostring(try(function() return b:HasKeyboardFocus() end)), tostring(try(function() return b:HasAnyUserFocus() end))) or " none")
+                say("HLGDIAG %s mode=%s", table.concat(parts, "; "), tostring(try(function() return core().ui.debug.mode and core().ui.debug.mode() end)))
+            end
             check(t == "One line of help.", "HLGKEYS keyboard focus on the row shows its help: %q", tostring(t))
             scrollCheck("HLGSCROLL", "with the help line showing a focused row's text")
         end)
