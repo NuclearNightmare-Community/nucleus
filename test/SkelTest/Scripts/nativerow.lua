@@ -601,11 +601,13 @@ return function(X, GS)
         end)
         shot("nr-help-empty")
         -- the last input was the pointer's (the tooltip step), so core's mode is "mouse" and the line follows the pointer's
-        -- row; a real key makes it the keys mode, as a player using the keyboard has it (the focus is set again below)
+        -- row; the keys mode is what a player using the keyboard has (a key on a game screen does not set it: only a
+        -- core window's key handler does), so the test sets it as core's own input hook would
         step("nr: help keys mode", function()
-            return X.request("key DOWN"), 30, "key DOWN"
+            local ok, err = pcall(function() return require(LOWER .. ".ui.focus")._input("keys") end)
+            check(ok and require(LOWER .. ".ui.focus")._mode() == "keys", "HLGMODE core's input mode is keys for the focus checks (%s)", tostring(err))
+            return msAfter(0.6), 2
         end)
-        settle("help keys mode", 1)
         focusBtn(cbBtn, "the one-line row's checkbox")
         step("nr: help keys", function()
             local t = hp().lineText()
