@@ -532,6 +532,16 @@ return function(X, GS)
             end
             local rb = bar and v(bar) and X.absR(bar)
             parts[#parts + 1] = "bar" .. (rb and string.format("=%.0f..%.0f", rb.t, rb.b) or "=?")
+            local function ds(w) local d = w and v(w) and try(function() return w:GetDesiredSize() end) return d and string.format("%.1fx%.1f", d.X, d.Y) or "?" end
+            local box = hp().lineBox()
+            local okp, pad = pcall(function() return box.Slot.Padding end)
+            local hb = bar and v(bar) and prop(bar, "HBox")
+            local vb = bar and v(bar) and prop(bar, "VBox")
+            local layers = hb and try(function() return hb:GetParent() end)
+            local hbp = hb and try(function() local p = hb.Slot.Padding return string.format("%.1f", p.Top) end)
+            local vbp = vb and try(function() local p = vb.Slot.Padding return string.format("%.1f", p.Top) end)
+            parts[#parts + 1] = string.format("desired panel=%s layers=%s line=%s hb=%s vb=%s; pad line.top=%s hb.top=%s vb.top=%s", ds(bar), ds(layers), ds(box), ds(hb), ds(vb),
+                okp and pad and string.format("%.1f", pad.Top) or "?", tostring(hbp), tostring(vbp))
             say("HLGGEOM %s: %s", tag, table.concat(parts, " "))
         end
         local function scrollCheck(id, what)
