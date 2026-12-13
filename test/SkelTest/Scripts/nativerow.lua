@@ -509,8 +509,10 @@ return function(X, GS)
             end)
             settle("help move " .. label, 1.2)
         end
-        -- Story 52: the scroll box keeps its height with the help line (HLGSCROLL) and with a row that has no help
-        -- (HLGSCROLL0), and gets it back when the bar is gone (HLGSCROLL2); the height without the bar is the reference.
+        -- Story 52: the scroll box keeps its height with the help line: the reference is the same bar without the line
+        -- (HLGSCROLLREF; the bar itself takes a little room, the line must take none more), checked with the line on and
+        -- nothing focused (HLGSCROLL0) and on a focused row's text (HLGSCROLL); HLGSCROLL2: the stock height (no bar)
+        -- is back once the bar is gone.
         local function scrollH()
             local s = screen()
             local sb = s and rootOf(s) and findIn(rootOf(s), "ScrollBox_54")
@@ -519,17 +521,25 @@ return function(X, GS)
         end
         local function scrollCheck(id, what)
             local h = scrollH()
-            local ref = S.scrollRef
-            check(h ~= nil and ref ~= nil and h > 0 and math.abs(h - ref) <= 1, "%s the scroll box keeps its height %s (%s px, without the bar %s px)", id, what, h and string.format("%.0f", h) or "?", ref and string.format("%.0f", ref) or "?")
+            local ref = id == "HLGSCROLL2" and S.scrollStock or S.scrollRef
+            check(h ~= nil and ref ~= nil and h > 0 and math.abs(h - ref) <= 1, "%s the scroll box keeps its height %s (%s px, reference %s px)", id, what, h and string.format("%.0f", h) or "?", ref and string.format("%.0f", ref) or "?")
         end
-        step("nr: help scroll ref", function()
-            S.scrollRef = scrollH()
-            say("HLGSCROLLREF the scroll box without the help line: %s px", S.scrollRef and string.format("%.0f", S.scrollRef) or "?")
-        end)
-        step("nr: help create", function()
+        step("nr: help scroll stock", function()
+            S.scrollStock = scrollH()
+            say("HLGSCROLLSTOCK the scroll box with no hint bar of ours: %s px", S.scrollStock and string.format("%.0f", S.scrollStock) or "?")
             local U = core().ui
             S.r4 = U.row.create{ id = "nr-r4", like = "Overlay_28", label = "Opt-in Popup (Skel)", help = "Opt-in popup.", questionMark = true,
                 place = { host = HOST, container = VB, after = "Overlay_28" } }
+            S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end,
+                place = { host = HOST, container = "VerticalBox_1", at = "end" } }
+            return msAfter(2.5), 6
+        end)
+        step("nr: help scroll ref", function()
+            S.scrollRef = scrollH()
+            say("HLGSCROLLREF the scroll box with our hint bar and no help line: %s px", S.scrollRef and string.format("%.0f", S.scrollRef) or "?")
+        end)
+        step("nr: help create", function()
+            local U = core().ui
             S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end, helpLine = true,
                 place = { host = HOST, container = "VerticalBox_1", at = "end" } }
             return msAfter(2.5), 6
@@ -544,6 +554,8 @@ return function(X, GS)
             scrollCheck("HLGSCROLL0", "with the help line on and nothing focused (no help row)")
         end)
         shot("nr-help-empty")
+        -- the pointer rests on a row from the tooltip step; a row that scrolls under it would make the mouse mode win
+        moveTo("off every row before the focus checks", function() return 8, 8 end)
         focusBtn(cbBtn, "the one-line row's checkbox")
         step("nr: help keys", function()
             local t = hp().lineText()
