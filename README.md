@@ -210,6 +210,7 @@ local function onReady(core) core.ui.text.create{ id = "t", text = "hi", host = 
 `nucleus.client`, `nucleus.log`, `nucleus.semver` and `nucleus.modid` are not on `core`: annotate their `require` with `---@type Nucleus.Client` (`Nucleus.Log`, `Nucleus.Semver`, `Nucleus.Modid`). The check `tools/api-docs/check.ps1 -Root lua/pkg -Public api.json` (workspace tools, pinned LuaLS) fails when a public function lacks a parameter or return annotation; `test.ps1` runs it through `test/unit/api_docs_test.ps1` (skipped under `NN_CI=1` without the LuaLS zip).
 
 ## Natives
+
 Registered into every Lua mod's state before its `main.lua` runs (names from `CORE_NAME`):
 
 | Native | Returns | Threads |

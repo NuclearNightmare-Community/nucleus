@@ -176,6 +176,7 @@ local theme = require(BASE .. ".ui.theme")
 local RO = require(BASE .. ".ui.reorder")
 local HL = require(BASE .. ".ui.help") -- UI design system story 50: the help line
 local TABS = require(BASE .. ".ui.tabs") -- core story 55
+---@class Nucleus.Ui.Row
 local RW = require(BASE .. ".ui.row") -- core story 59: the rows' markers
 
 local F = {}
