@@ -4876,9 +4876,11 @@ do
     local gbox, gtext = made.SizeBox, made.TextBlock
     ok(#layers.children == 3 and layers.children[3] == gbox and gbox.ho == thN.height and gbox.maxW == HL.GAME_MAX_DESIRED and gbox.Slot.VerticalAlignment == 1,
         "50 game: the slot is added to the panel's overlay, top aligned, fixed height", tostring(#layers.children))
-    ok(hb.Slot.Padding.Top == thN.height + thN.gap and vb.Slot.Padding.Top == thN.height + thN.gap, "50 game: the hints and the rule layer leave room for the line")
+    ok(hb.Slot.Padding.Top == 0 and vb.Slot.Padding.Top == 0 and gbox.Slot.Padding.Top == -(thN.height + thN.gap),
+        "52 game: the hints and the rule layer keep their padding (the panel's size never grows), the line sits above the panel (negative top padding)")
     HL.attachGame(bar, pw, thg, 20)
-    ok(#layers.children == 3 and hb.Slot.Padding.Top == 20 + thN.height + thN.gap, "50 game: built again: one slot, the rule's own padding kept (ruleExtra)")
+    ok(#layers.children == 3 and hb.Slot.Padding.Top == 20 and vb.Slot.Padding.Top == 0 and gbox.Slot.Padding.Top == -(thN.height + thN.gap),
+        "52 game: built again: one slot, the rule's own padding kept (ruleExtra), no extra room made")
     HL.gameShow(bar, thg, "game help")
     ok(gtext.text == "game help" and gbox.ho == thN.height, "50 game: the text shows, the slot unchanged")
     HL.gameShow(bar, thg, string.rep("long ", 200))

@@ -1416,8 +1416,9 @@ do
     ok(w ~= nil and bar.helpParts ~= nil and HL.lines[CSH] == true and type(HL.tickers[CSH]) == "function",
         "50 game bar: created with a line: its parts, HL.lines and HL.tickers are set")
     local gap = theme.themes.nightmare.help
-    ok(w and w.HBox.Slot.Padding.Top == gap.height + gap.gap and w.VBox.Slot.Padding.Top == gap.height + gap.gap,
-        "50 game bar: the slots leave room for the line", tostring(w and w.HBox.Slot.Padding.Top))
+    local lbox = bar.helpParts and C.deref(bar.helpParts.box)
+    ok(w and w.HBox.Slot.Padding.Top == 0 and w.VBox.Slot.Padding.Top == 0 and lbox and lbox.Slot.Padding.Top == -(gap.height + gap.gap),
+        "52 game bar: the panel keeps its padding (its size never grows), the line sits above it with a negative top padding", tostring(w and w.HBox.Slot.Padding.Top))
     make(false)
     tick()
     w = bar.el and X._liveWidget(bar.el)

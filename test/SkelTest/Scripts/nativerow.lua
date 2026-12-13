@@ -509,10 +509,84 @@ return function(X, GS)
             end)
             settle("help move " .. label, 1.2)
         end
-        step("nr: help create", function()
+        -- Story 52: the scroll box keeps its height with the help line: the reference is the same bar without the line
+        -- (HLGSCROLLREF; the bar itself takes a little room, the line must take none more), checked with the line on and
+        -- nothing focused (HLGSCROLL0) and on a focused row's text (HLGSCROLL); HLGSCROLL2: the stock height (no bar)
+        -- is back once the bar is gone.
+        local function scrollH()
+            local s = screen()
+            local sb = s and rootOf(s) and findIn(rootOf(s), "ScrollBox_54")
+            local r = sb and v(sb) and X.absR(sb)
+            return r and (r.b - r.t) or nil
+        end
+        local function dump0(tag)
+            local s = screen()
+            local root = s and rootOf(s)
+            local el = require(LOWER .. ".ui.common").els["nr-hl"]
+            local bar = el and el.ref and try(function() return core().deref(el.ref) end)
+            local parts = {}
+            for _, n in ipairs({ "ScrollBox_54", "VerticalBox_1", "Create_3" }) do
+                local w = root and findIn(root, n)
+                local r = w and v(w) and X.absR(w)
+                parts[#parts + 1] = n .. (r and string.format("=%.0f..%.0f", r.t, r.b) or "=?")
+            end
+            local rb = bar and v(bar) and X.absR(bar)
+            parts[#parts + 1] = "bar" .. (rb and string.format("=%.0f..%.0f", rb.t, rb.b) or "=?")
+            local function ds(w) local d = w and v(w) and try(function() return w:GetDesiredSize() end) return d and string.format("%.1fx%.1f", d.X, d.Y) or "?" end
+            local box = hp().lineBox()
+            local okp, pad = pcall(function() return box.Slot.Padding end)
+            local hb = bar and v(bar) and prop(bar, "HBox")
+            local vb = bar and v(bar) and prop(bar, "VBox")
+            local layers = hb and try(function() return hb:GetParent() end)
+            local hbp = hb and try(function() local p = hb.Slot.Padding return string.format("%.1f", p.Top) end)
+            local vbp = vb and try(function() local p = vb.Slot.Padding return string.format("%.1f", p.Top) end)
+            parts[#parts + 1] = string.format("desired panel=%s layers=%s line=%s hb=%s vb=%s; pad line.top=%s hb.top=%s vb.top=%s", ds(bar), ds(layers), ds(box), ds(hb), ds(vb),
+                okp and pad and string.format("%.1f", pad.Top) or "?", tostring(hbp), tostring(vbp))
+            say("HLGGEOM %s: %s", tag, table.concat(parts, " "))
+            local f1 = root and findIn(root, "VerticalBox_1")
+            local nch = f1 and v(f1) and try(function() return f1:GetChildrenCount() end) or 0
+            for i = 0, nch - 1 do
+                local ch = try(function() return f1:GetChildAt(i) end)
+                if ch and v(ch) then
+                    local r = X.absR(ch)
+                    local sl = try(function() local sl = ch.Slot return string.format("pad=%.1f/%.1f/%.1f/%.1f size=%s:%.2f va=%s", sl.Padding.Left, sl.Padding.Top, sl.Padding.Right, sl.Padding.Bottom, tostring(sl.Size.SizeRule), sl.Size.Value, tostring(sl.VerticalAlignment)) end)
+                    say("HLGGEOM %s child %d %s rect=%s desired=%s vis=%s %s", tag, i, str(ch), r and string.format("%.0f..%.0f", r.t, r.b) or "?", ds(ch), tostring(try(function() return ch:GetVisibility() end)), tostring(sl))
+                end
+            end
+        end
+        local function dump(tag) local ok, err = pcall(dump0, tag) if not ok then say("HLGGEOM %s: failed: %s", tag, tostring(err)) end end
+        local function scrollCheck(id, what)
+            dump(id)
+            local h = scrollH()
+            local ref = id == "HLGSCROLL2" and S.scrollStock or S.scrollRef
+            check(h ~= nil and ref ~= nil and h > 0 and math.abs(h - ref) <= 1, "%s the scroll box keeps its height %s (%s px, reference %s px)", id, what, h and string.format("%.0f", h) or "?", ref and string.format("%.0f", ref) or "?")
+        end
+        step("nr: help scroll stock", function()
+            S.scrollStock = scrollH()
+            dump("stock")
+            say("HLGSCROLLSTOCK the scroll box with no hint bar of ours: %s px", S.scrollStock and string.format("%.0f", S.scrollStock) or "?")
             local U = core().ui
             S.r4 = U.row.create{ id = "nr-r4", like = "Overlay_28", label = "Opt-in Popup (Skel)", help = "Opt-in popup.", questionMark = true,
                 place = { host = HOST, container = VB, after = "Overlay_28" } }
+            S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end,
+                place = { host = HOST, container = "VerticalBox_1", at = "end" } }
+            return msAfter(2.5), 6
+        end)
+        step("nr: help scroll rebuild", function()
+            -- a bar's first build leaves its slot padding at 0; every later build (a glyph arriving, a theme change) gives
+            -- it the theme's gap: the reference is the same bar built twice, without the line
+            local U = core().ui
+            S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end,
+                place = { host = HOST, container = "VerticalBox_1", at = "end" } }
+            return msAfter(1.5), 4
+        end)
+        step("nr: help scroll ref", function()
+            S.scrollRef = scrollH()
+            say("HLGSCROLLREF the scroll box with our hint bar and no help line: %s px", S.scrollRef and string.format("%.0f", S.scrollRef) or "?")
+            dump("ref")
+        end)
+        step("nr: help create", function()
+            local U = core().ui
             S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end, helpLine = true,
                 place = { host = HOST, container = "VerticalBox_1", at = "end" } }
             return msAfter(2.5), 6
@@ -524,13 +598,23 @@ return function(X, GS)
             local r = box and X.absR(box)
             check(r ~= nil and r.b > r.t, "HLGSLOT the line's slot is on the screen %s", r and string.format("(%.0f,%.0f)-(%.0f,%.0f)", r.l, r.t, r.r, r.b) or "?")
             geomG("empty")
+            scrollCheck("HLGSCROLL0", "with the help line on and nothing focused (no help row)")
         end)
         shot("nr-help-empty")
+        -- the last input was the pointer's (the tooltip step), so core's mode is "mouse" and the line follows the pointer's
+        -- row; the keys mode is what a player using the keyboard has (a key on a game screen does not set it: only a
+        -- core window's key handler does), so the test sets it as core's own input hook would
+        step("nr: help keys mode", function()
+            local ok, err = pcall(function() return require(LOWER .. ".ui.focus")._input("keys") end)
+            check(ok and require(LOWER .. ".ui.focus")._mode() == "keys", "HLGMODE core's input mode is keys for the focus checks (%s)", tostring(err))
+            return msAfter(0.6), 2
+        end)
         focusBtn(cbBtn, "the one-line row's checkbox")
         step("nr: help keys", function()
             local t = hp().lineText()
             geomG("one")
             check(t == "One line of help.", "HLGKEYS keyboard focus on the row shows its help: %q", tostring(t))
+            scrollCheck("HLGSCROLL", "with the help line showing a focused row's text")
         end)
         step("nr: help pad", function()
             core().ui.debug.device("gamepad")
@@ -543,6 +627,8 @@ return function(X, GS)
             check(core().ui.device() == "gamepad" and t == "One line of help.", "HLGPAD with the pad current the line follows the focused row: %q", tostring(t))
             core().ui.debug.device(nil)
         end)
+        -- the pointer has rested on that row since the tooltip step, so it must leave first for the move onto it to be an input
+        moveTo("away from the rows (inside the game window)", function() return 640, 160 end)
         moveTo("onto the long-help row", rowPoint("nr-r1"))
         step("nr: help mouse", function()
             local t = hp().lineText()
@@ -591,6 +677,7 @@ return function(X, GS)
         end)
         step("nr: help back check", function()
             local a, d = qVis("nr-r1"), qVis("nr-r4")
+            scrollCheck("HLGSCROLL2", "(the stock height) once the bar is gone")
             check(a == 0 and d == 0, "HLGBACK without the help line the \"?\" is back on rows with help (%s %s Visible = 0)", tostring(a), tostring(d))
             pcall(core().ui.row.remove, S.r4)
         end)

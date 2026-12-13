@@ -546,7 +546,8 @@ local function buildGame(bar, w)
     -- UI design system story 5: under a frame theme (nucleus) a rule above the hints, as the standard panel's footer
     local okR, errR = pcall(GL.footRule, w, th, th.hints.gap)
     if not okR then C.warnOnce("hint game rule:" .. bar.id, "hint bar '%s': its rule was not drawn: %s", bar.id, firstLine(errR)) end
-    -- UI design system story 50: the help line above the hints (the panel's top padding makes room for it)
+    -- UI design system story 50: the help line above the hints (story 52: it sits above the panel, in the band the game leaves
+    -- there, through a negative top padding on its own slot; the panel's slots keep their padding so its size never grows)
     local gs = th.gameScreen
     local ruleExtra = (gs.frame and okR) and (gs.ruleH + th.hints.gap) or 0
     if bar.helpLine then
