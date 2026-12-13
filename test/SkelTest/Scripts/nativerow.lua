@@ -636,6 +636,8 @@ return function(X, GS)
             check(core().ui.device() == "gamepad" and t == "One line of help.", "HLGPAD with the pad current the line follows the focused row: %q", tostring(t))
             core().ui.debug.device(nil)
         end)
+        -- the pointer has rested on that row since the tooltip step, so it must leave first for the move onto it to be an input
+        moveTo("away from the rows (inside the game window)", function() return 640, 160 end)
         moveTo("onto the long-help row", rowPoint("nr-r1"))
         step("nr: help mouse", function()
             local t = hp().lineText()
