@@ -555,7 +555,7 @@ return function(X, GS)
         end)
         shot("nr-help-empty")
         -- the pointer rests on a row from the tooltip step; a row that scrolls under it would make the mouse mode win
-        moveTo("off every row before the focus checks", function() return 8, 8 end)
+        moveTo("off every row before the focus checks (inside the game window)", function() return 640, 160 end)
         focusBtn(cbBtn, "the one-line row's checkbox")
         step("nr: help keys", function()
             local t = hp().lineText()
