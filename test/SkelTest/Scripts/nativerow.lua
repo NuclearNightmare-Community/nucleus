@@ -600,8 +600,12 @@ return function(X, GS)
             scrollCheck("HLGSCROLL0", "with the help line on and nothing focused (no help row)")
         end)
         shot("nr-help-empty")
-        -- the pointer rests on a row from the tooltip step; a row that scrolls under it would make the mouse mode win
-        moveTo("off every row before the focus checks (inside the game window)", function() return 640, 160 end)
+        -- the last input was the pointer's (the tooltip step), so core's mode is "mouse" and the line follows the pointer's
+        -- row; a real key makes it the keys mode, as a player using the keyboard has it (the focus is set again below)
+        step("nr: help keys mode", function()
+            return X.request("key DOWN"), 30, "key DOWN"
+        end)
+        settle("help keys mode", 1)
         focusBtn(cbBtn, "the one-line row's checkbox")
         step("nr: help keys", function()
             local t = hp().lineText()
