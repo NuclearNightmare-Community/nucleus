@@ -571,6 +571,14 @@ return function(X, GS)
                 place = { host = HOST, container = "VerticalBox_1", at = "end" } }
             return msAfter(2.5), 6
         end)
+        step("nr: help scroll rebuild", function()
+            -- a bar's first build leaves its slot padding at 0; every later build (a glyph arriving, a theme change) gives
+            -- it the theme's gap: the reference is the same bar built twice, without the line
+            local U = core().ui
+            S.hl = U.hints.create{ id = "nr-hl", items = { { key = "a", label = "SELECT" } }, back = function() end,
+                place = { host = HOST, container = "VerticalBox_1", at = "end" } }
+            return msAfter(1.5), 4
+        end)
         step("nr: help scroll ref", function()
             S.scrollRef = scrollH()
             say("HLGSCROLLREF the scroll box with our hint bar and no help line: %s px", S.scrollRef and string.format("%.0f", S.scrollRef) or "?")
