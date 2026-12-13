@@ -519,13 +519,30 @@ return function(X, GS)
             local r = sb and v(sb) and X.absR(sb)
             return r and (r.b - r.t) or nil
         end
+        local function dump(tag)
+            local s = screen()
+            local root = s and rootOf(s)
+            local el = require(LOWER .. ".ui.common").els["nr-hl"]
+            local bar = el and el.ref and try(function() return core().deref(el.ref) end)
+            local parts = {}
+            for _, n in ipairs({ "ScrollBox_54", "VerticalBox_1", "Create_3" }) do
+                local w = root and findIn(root, n)
+                local r = w and v(w) and X.absR(w)
+                parts[#parts + 1] = n .. (r and string.format("=%.0f..%.0f", r.t, r.b) or "=?")
+            end
+            local rb = bar and v(bar) and X.absR(bar)
+            parts[#parts + 1] = "bar" .. (rb and string.format("=%.0f..%.0f", rb.t, rb.b) or "=?")
+            say("HLGGEOM %s: %s", tag, table.concat(parts, " "))
+        end
         local function scrollCheck(id, what)
+            dump(id)
             local h = scrollH()
             local ref = id == "HLGSCROLL2" and S.scrollStock or S.scrollRef
             check(h ~= nil and ref ~= nil and h > 0 and math.abs(h - ref) <= 1, "%s the scroll box keeps its height %s (%s px, reference %s px)", id, what, h and string.format("%.0f", h) or "?", ref and string.format("%.0f", ref) or "?")
         end
         step("nr: help scroll stock", function()
             S.scrollStock = scrollH()
+            dump("stock")
             say("HLGSCROLLSTOCK the scroll box with no hint bar of ours: %s px", S.scrollStock and string.format("%.0f", S.scrollStock) or "?")
             local U = core().ui
             S.r4 = U.row.create{ id = "nr-r4", like = "Overlay_28", label = "Opt-in Popup (Skel)", help = "Opt-in popup.", questionMark = true,
@@ -537,6 +554,7 @@ return function(X, GS)
         step("nr: help scroll ref", function()
             S.scrollRef = scrollH()
             say("HLGSCROLLREF the scroll box with our hint bar and no help line: %s px", S.scrollRef and string.format("%.0f", S.scrollRef) or "?")
+            dump("ref")
         end)
         step("nr: help create", function()
             local U = core().ui
