@@ -543,6 +543,16 @@ return function(X, GS)
             parts[#parts + 1] = string.format("desired panel=%s layers=%s line=%s hb=%s vb=%s; pad line.top=%s hb.top=%s vb.top=%s", ds(bar), ds(layers), ds(box), ds(hb), ds(vb),
                 okp and pad and string.format("%.1f", pad.Top) or "?", tostring(hbp), tostring(vbp))
             say("HLGGEOM %s: %s", tag, table.concat(parts, " "))
+            local f1 = root and findIn(root, "VerticalBox_1")
+            local nch = f1 and v(f1) and try(function() return f1:GetChildrenCount() end) or 0
+            for i = 0, nch - 1 do
+                local ch = try(function() return f1:GetChildAt(i) end)
+                if ch and v(ch) then
+                    local r = X.absR(ch)
+                    local sl = try(function() local sl = ch.Slot return string.format("pad=%.1f/%.1f/%.1f/%.1f size=%s:%.2f va=%s", sl.Padding.Left, sl.Padding.Top, sl.Padding.Right, sl.Padding.Bottom, tostring(sl.Size.SizeRule), sl.Size.Value, tostring(sl.VerticalAlignment)) end)
+                    say("HLGGEOM %s child %d %s rect=%s desired=%s vis=%s %s", tag, i, str(ch), r and string.format("%.0f..%.0f", r.t, r.b) or "?", ds(ch), tostring(try(function() return ch:GetVisibility() end)), tostring(sl))
+                end
+            end
         end
         local function scrollCheck(id, what)
             dump(id)
