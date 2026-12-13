@@ -25,6 +25,10 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 - `mod.json` `game` names V8.3.7 and 27332074 (game update V8.3.7 story 2; the checks are in `### Verified` once they have run). For players: none.
 - Item catalogue copy (`lua/pkg/map/items.lua`) regenerated from the V8.3.7 catalogue (build 27332074): item data unchanged, only the build stamp differs. For players: none.
 
+### Verified
+
+- Checked on V8.3.7 (build 27332074, 2026-12-13; game-update V8.3.7 story 2), all in the VM: skeleton, no-native, no-pak, bad-input, mapmod (with the kit's V8.3.5-cook `DemoMap_P.pak`; Bunker's own pak cannot stand in for the fixture, whose level is DemoMap's), ui and journal pass. soak is host-only and was not run. The engine changelist is unchanged (44394996), so core's Blueprint pak was not re-cooked. Nothing broke on V8.3.7. For players: none.
+
 ## [0.54.0] - 2026-12-11
 
 ### Changed
