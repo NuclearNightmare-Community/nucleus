@@ -306,8 +306,9 @@ end
 -- the panel, and the slots keep the padding the bar has without a line (HBox: ruleExtra, VBox: 0).
 function HL.gameHeight(th) return th.help.height + th.help.gap end
 
--- Builds (once per widget) the line into the panel w of bar and sets the slots' top padding. ruleExtra: the top padding
--- the hints had without a line (the rule and its gap under a frame theme, else 0). Raises.
+-- Builds (once per widget) the line into the panel w of bar, puts its slot above the panel (negative top padding, story 52)
+-- and sets the HBox and VBox slots to the padding the bar has without a line. ruleExtra: the HBox's top padding without a
+-- line (the rule and its gap under a frame theme, else 0). Raises.
 function HL.attachGame(bar, w, th, ruleExtra)
     local ht = th.help
     local hb, vb = w.HBox, w.VBox
@@ -331,7 +332,8 @@ function HL.attachGame(bar, w, th, ruleExtra)
     end
     local total = HL.gameHeight(th)
     -- the slot sits above the panel's top edge, its gap above it (a theme change re-runs this with the new height)
-    pcall(function() C.count(); box.Slot:SetPadding({ Left = 0, Top = -total, Right = 0, Bottom = 0 }) end)
+    local okP, errP = pcall(function() C.count(); box.Slot:SetPadding({ Left = 0, Top = -total, Right = 0, Bottom = 0 }) end)
+    if not okP then C.warnOnce("help game pad " .. tostring(bar.id), "hint bar '%s': its help line could not be placed above the panel (%s)", tostring(bar.id), (tostring(errP):match("^[^\n]*"))) end
     pcall(function() C.count(); hb.Slot:SetPadding({ Left = 0, Top = ruleExtra or 0, Right = 0, Bottom = 0 }) end)
     pcall(function() C.count(); vb.Slot:SetPadding({ Left = 0, Top = 0, Right = 0, Bottom = 0 }) end)
     h.shown = nil
