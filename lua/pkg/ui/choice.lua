@@ -50,6 +50,24 @@ local G = require(BASE .. ".ui.game") -- core story 33: the game choice's hook c
 -- The drop-down module, loaded on first use (dropdown.lua reaches focus.lua, which requires this file).
 local function DDmod() return require(BASE .. ".ui.dropdown") end
 
+---@class Nucleus.Ui.ChoiceOpts
+---@field id string unique per mod
+---@field options string[] 1 to 64 options, each 1 to 64 bytes
+---@field selected integer? initial index (default 1)
+---@field onChange fun(handle: table, index: integer, option: string) called on a change by the player, on the game thread, inside pcall
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field enabled boolean? false: visible, dimmed, ignores input (default true)
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language (not with widget "game")
+---@field widget "core"|"game"? "game" is the game's own picker, on game screens only (default "core")
+
+---@class Nucleus.Ui.ChoiceRangeOpts
+---@field id string? checked when given
+---@field min number first value
+---@field max number last value (not below min)
+---@field step number step between values (greater than 0)
+---@field extra string[]? extra options put before the numbers
+
+---@class Nucleus.Ui.Choice
 local CH = {}
 local MAX_OPTIONS, MAX_OPTION_BYTES = 64, 64
 local FIT_MAX = 12 -- UI design system story 15: at most this many options draw as a drop-down (its list's visible count)
@@ -557,6 +575,11 @@ end
 
 -- ---------------------------------------------------------------- public
 
+---Creates a choice (a picker with arrows), or updates the one with the same id.
+---@param opts Nucleus.Ui.ChoiceOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle choice handle
+---@since 0.10.0
 function CH.create(opts, ...)
     C.enter("choice.create")
     local pre = C.UI .. ".choice.create"
@@ -646,6 +669,12 @@ function CH.create(opts, ...)
     return el.handle
 end
 
+---The selected option.
+---@param h table choice handle
+---@param ... any no further arguments (extra ones raise)
+---@return integer index
+---@return string option
+---@since 0.10.0
 function CH.get(h, ...)
     C.enter("choice.get")
     local el = C.element(h, "choice.get", "choice")
@@ -653,6 +682,11 @@ function CH.get(h, ...)
     return el.index, el.sopts[el.index]
 end
 
+---Selects an option; never calls `onChange`.
+---@param h table choice handle
+---@param index integer 1 to the option count
+---@param ... any no further arguments (extra ones raise)
+---@since 0.10.0
 function CH.set(h, index, ...)
     C.enter("choice.set")
     local el = C.element(h, "choice.set", "choice")
@@ -663,6 +697,10 @@ function CH.set(h, index, ...)
     if el.kind == "gchoice" then gRefresh(el) elseif el.kind == "dropdown" then DDmod()._applyIndex(el) else refresh(el) end
 end
 
+---Enables or disables the choice.
+---@param h table choice handle
+---@param enabled boolean
+---@since 0.10.0
 function CH.setEnabled(h, enabled)
     C.enter("choice.setEnabled")
     local el = C.element(h, "choice.setEnabled", "choice")
@@ -673,6 +711,10 @@ function CH.setEnabled(h, enabled)
     X._hostChanged(C.hostOf(el)) -- core story 27: a disabled focused element hands keyboard focus on
 end
 
+---Shows or hides the choice.
+---@param h table choice handle
+---@param visible boolean
+---@since 0.10.0
 function CH.setVisible(h, visible)
     C.enter("choice.setVisible")
     local el = C.element(h, "choice.setVisible", "choice")
@@ -681,6 +723,9 @@ function CH.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the choice (idempotent).
+---@param h table choice handle
+---@since 0.10.0
 function CH.remove(h)
     C.enter("choice.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -688,12 +733,21 @@ function CH.remove(h)
     X._remove(el)
 end
 
+---Whether the choice is drawn now.
+---@param h table choice handle
+---@return boolean
+---@since 0.10.0
 function CH.isShown(h)
     C.enter("choice.isShown")
     local el = C.element(h, "choice.isShown", "choice")
     return X._shown(el)
 end
 
+---Sets or clears the choice's tooltip (a choice with widget "game" takes none).
+---@param h table choice handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.10.0
 function CH.setTooltip(h, ...)
     -- core story 33: a game choice has no tooltip of its own (its game-style row's "?" has the help)
     local gel = type(h) == "table" and C.handleOf[h] or nil
@@ -730,6 +784,11 @@ local function fmt(v, d)
 end
 CH._fmt = fmt
 
+---Builds the option strings for a numeric range, for `create`'s `options`.
+---@param opts Nucleus.Ui.ChoiceRangeOpts
+---@param ... any no further arguments (extra ones raise)
+---@return string[] options `extra` first, then min to max by step
+---@since 0.10.0
 function CH.range(opts, ...)
     C.enter("choice.range")
     local pre = C.UI .. ".choice.range"

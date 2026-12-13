@@ -81,6 +81,31 @@ local theme = require(BASE .. ".ui.theme")
 local GL = require(BASE .. ".ui.game.look") -- UI design system story 5: the footer's rule on a restyled game screen
 local HL = require(BASE .. ".ui.help") -- UI design system story 50: a game bar's help line
 
+---@class Nucleus.Ui.HintItem
+---@field key "a"|"x"|"y"|"lb"|"rb"|"lbrb"|"dpad"|"kb" the pad glyph shown ("kb": the keyboard chip only)
+---@field label string 1 to 32 bytes
+---@field onClick? fun(handle: table) makes the hint clickable
+---@field disabled? boolean drawn dim, not clickable
+---@field kb? string up to 3 keys joined by "+" ("del", "shift+del", "f5"): shown as key glyphs while the keyboard is current
+
+---@class Nucleus.Ui.HintsPlace
+---@field screen? table a window handle (a window's bar)
+---@field host? string a game screen name (a game bar)
+---@field container? string a game box's widget name (with host)
+---@field at? "end" with host
+
+---@class Nucleus.Ui.HintsGameButton
+---@field gameButton string|fun(screen: userdata): userdata a property name of the game screen, or a resolver of the button
+---@field fallback? fun(handle: table) runs when pressing the game's button fails
+
+---@class Nucleus.Ui.HintsCreateOpts
+---@field id string the bar's id
+---@field place Nucleus.Ui.HintsPlace a window ({ screen }) or a game container ({ host, container, at = "end" })
+---@field items Nucleus.Ui.HintItem[] 0 to 8 items
+---@field back? boolean|fun(handle: table)|Nucleus.Ui.HintsGameButton on a window: show B BACK (default true; needs close = true); on a game screen: a function (or a gameButton table) called on a click of BACK
+---@field helpLine? boolean a game bar's help line
+
+---@class Nucleus.Ui.Hints
 local HI = {}
 HI.MAX_ITEMS = 8
 local LABEL_MAX = 32
@@ -919,6 +944,11 @@ function HI._createGame(opts, id, p)
     return bar.handle
 end
 
+---Creates (or replaces) a key-hint bar (core.ui.hints.create) at the bottom of a window or in a game screen's container.
+---@param opts Nucleus.Ui.HintsCreateOpts
+---@param ... any ignored; extra arguments raise
+---@return table handle
+---@since 0.36.0
 function HI.create(opts, ...)
     C.enter("hints.create")
     local p = pre("create")
@@ -968,6 +998,11 @@ function HI.create(opts, ...)
     return bar.handle
 end
 
+---Replaces a hint bar's items (core.ui.hints.set), under the same rules as create.
+---@param h table the bar handle
+---@param items Nucleus.Ui.HintItem[] 0 to 8 items
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function HI.set(h, ...)
     C.enter("hints.set")
     local bar = barOf(h, "set")
@@ -986,6 +1021,10 @@ function HI.set(h, ...)
     changed(bar)
 end
 
+---Removes a hint bar (core.ui.hints.remove); removing it again does nothing.
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function HI.remove(h, ...)
     C.enter("hints.remove")
     local n = 1 + select("#", ...)

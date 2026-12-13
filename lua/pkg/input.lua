@@ -21,6 +21,7 @@ local modid = require(BASE .. ".modid")
 
 local NAME, LOWER = V.name, V.name:lower()
 local I = {}
+---@class Nucleus.Input
 local API = {}
 I.API = API
 
@@ -203,6 +204,27 @@ local function chainUnload()
     end)
 end
 
+---@class Nucleus.InputControlOpts
+---@field id string the control's id, ^[a-z0-9][a-z0-9-]{0,31}$
+---@field action string the object path of this mod's InputAction (2 to 256 bytes of letters, digits, _ . / -, starting with /)
+---@field label string the row's name, 1 to 48 characters, no control characters
+---@field key string a keyboard or mouse key (slot 0), spelled as Unreal does (LeftAlt)
+---@field gamepad string a gamepad key (slot 1), spelled as Unreal does (Gamepad_FaceButton_Right)
+---@field near? string the mapping name of the game row this one follows (Sprint); nil: the end of General
+
+---One of this mod's controls
+---@class Nucleus.InputControl
+---@field id string the control's id
+---@field label string the row's name
+---@field key string the current keyboard or mouse key
+---@field gamepad string the current gamepad key
+---@field active boolean
+
+---Declares (or, with the same id, re-declares) a control in the game's Controls menu. The action is resolved and the row registered on core's next tick; a later failure is logged by core, not raised. Game thread, after connect; raises on caller bugs.
+---@param opts Nucleus.InputControlOpts the control
+---@return boolean ok always true
+---@since 0.22.0
+---@param ... any ignored; extra arguments raise
 function API.control(opts, ...)
     if not B.bound then fail("control", "called before connect") end
     if select("#", ...) ~= 0 then fail("control", "expected 1 argument (a table), got %d", 1 + select("#", ...)) end
@@ -223,6 +245,11 @@ local function idArg(fn, id, n)
     if why then fail(fn, "%s", why) end
 end
 
+---Releases one of this mod's controls (the row is hidden from the next open; the player's binding stays saved). Game thread, after connect.
+---@param id string the control's id
+---@return boolean released true when released
+---@since 0.22.0
+---@param ... any ignored; extra arguments raise
 function API.release(...)
     local n, id = select("#", ...), ...
     if not B.bound then fail("release", "called before connect") end
@@ -232,6 +259,11 @@ function API.release(...)
     return reply == "true"
 end
 
+---Tells whether a control's action is triggered now (its key is held). Game thread, after connect.
+---@param id string the control's id
+---@return boolean held
+---@since 0.22.0
+---@param ... any ignored; extra arguments raise
 function API.state(...)
     local n, id = select("#", ...), ...
     if not B.bound then fail("state", "called before connect") end
@@ -241,6 +273,10 @@ function API.state(...)
     return reply == "true"
 end
 
+---Lists this mod's controls. Game thread, after connect.
+---@return Nucleus.InputControl[] controls this mod's controls
+---@since 0.22.0
+---@param ... any ignored; extra arguments raise
 function API.list(...)
     if not B.bound then fail("list", "called before connect") end
     if select("#", ...) ~= 0 then fail("list", "takes no arguments") end

@@ -12,6 +12,11 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 
+---@class Nucleus.Ui.SpinnerOpts
+---@field id string unique per mod
+---@field place table? placement intent (see core.ui.place); default top-right
+
+---@class Nucleus.Ui.Spinner
 local SP = {}
 local CREATE_KEYS = { id = true, place = true }
 local S = { applies = 0 }
@@ -47,6 +52,11 @@ X.KIND.spinner = {
 
 local function spin(h, fn) return C.element(h, "spinner." .. fn, "spinner") end
 
+---Creates a busy spinner, or updates the one with the same id.
+---@param opts Nucleus.Ui.SpinnerOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle spinner handle
+---@since 0.41.0
 function SP.create(opts, ...)
     C.enter("spinner.create")
     local p = pre("create")
@@ -72,6 +82,11 @@ function SP.create(opts, ...)
     return el.handle
 end
 
+---Shows or hides the spinner.
+---@param h table spinner handle
+---@param ... any one argument: visible (boolean)
+---@overload fun(h: table, visible: boolean)
+---@since 0.41.0
 function SP.setVisible(h, ...)
     C.enter("spinner.setVisible")
     local el = spin(h, "setVisible")
@@ -81,6 +96,10 @@ function SP.setVisible(h, ...)
     X._setVisible(el, v)
 end
 
+---Removes the spinner (idempotent).
+---@param h table spinner handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function SP.remove(h, ...)
     C.enter("spinner.remove")
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (handle), got %d", pre("remove"), 1 + select("#", ...)) end
@@ -88,6 +107,11 @@ function SP.remove(h, ...)
     X._remove(spin(h, "remove"))
 end
 
+---Whether the spinner is drawn now.
+---@param h table spinner handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function SP.isShown(h, ...)
     C.enter("spinner.isShown")
     local el = spin(h, "isShown")

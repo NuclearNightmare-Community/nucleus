@@ -74,6 +74,21 @@ local G = require(BASE .. ".ui.game")
 local GL = require(BASE .. ".ui.game.look") -- UI design system story 5
 local HL = require(BASE .. ".ui.help") -- UI design system story 50
 
+---@class Nucleus.Ui.GameTabsCreateOpts
+---@field id string the bar's element id
+---@field host string a game screen name ("createServer")
+---@field container string widget name of a VerticalBox of that screen
+---@field tabs Nucleus.Ui.TabItem[] 1 to 8 tabs
+---@field groups table<string, (string|table)[]> tab id (or "none") -> ordered game child names and handles of this mod's elements
+---@field fallback? string the tab for a game child named in no group (default the first tab)
+---@field selected string the tab shown at every open
+---@field onSelect fun(id: string, how: string) runs after a switch the player made ("click", "keys")
+---@field keys? boolean LB/RB and Q/E select (default true)
+---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB
+---@field othersTab? string the tab other mods' rows join when they name none (default the first tab)
+---@field theme? "nightmare"|"nucleus" the screen's theme, one value per host
+
+---@class Nucleus.Ui.GameTabs
 local GT = {}
 -- EUINavigation Up / Down, EUINavigationRule Stop (SlateCore_enums, V8.2.3 dumps)
 local NAV_UP, NAV_DOWN, NAV_STOP = 2, 3, 3
@@ -849,6 +864,11 @@ local function ensurePoller(host)
     G._ticker(host, function() C.pollThemeSetting() end)
 end
 
+---Creates (or replaces) a tab bar over a game screen's own rows (core.ui.game.tabs.create).
+---@param opts Nucleus.Ui.GameTabsCreateOpts
+---@param ... any ignored; extra arguments raise
+---@return table handle
+---@since 0.38.0
 function GT.create(opts, ...)
     C.enter("game.tabs.create")
     local p = pre("create")
@@ -968,6 +988,11 @@ function GT.create(opts, ...)
     return rec.handle
 end
 
+---Shows a tab now without running onSelect (core.ui.game.tabs.select).
+---@param h table the bar handle
+---@param id string an enabled tab's id
+---@param ... any ignored; extra arguments raise
+---@since 0.38.0
 function GT.select(h, ...)
     C.enter("game.tabs.select")
     local rec = recOf(h, "select")
@@ -984,6 +1009,11 @@ function GT.select(h, ...)
     end
 end
 
+---The selected tab's id (core.ui.game.tabs.selected).
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@return string id
+---@since 0.38.0
 function GT.selected(h, ...)
     C.enter("game.tabs.selected")
     local rec = recOf(h, "selected")
@@ -991,6 +1021,12 @@ function GT.selected(h, ...)
     return rec.bar.selected
 end
 
+---Sets or clears a tab's badge text (core.ui.game.tabs.setBadge).
+---@param h table the bar handle
+---@param id string the tab's id
+---@param text? string 0 to 8 bytes; nil or "" shows none
+---@param ... any ignored; extra arguments raise
+---@since 0.38.0
 function GT.setBadge(h, ...)
     C.enter("game.tabs.setBadge")
     local rec = recOf(h, "setBadge")
@@ -1000,6 +1036,11 @@ function GT.setBadge(h, ...)
     if not ok then error(GT._rename(err, "setBadge"), 0) end
 end
 
+---Turns the bar's LB/RB and Q/E keys on or off (core.ui.game.tabs.setKeys).
+---@param h table the bar handle
+---@param on boolean
+---@param ... any ignored; extra arguments raise
+---@since 0.38.0
 function GT.setKeys(h, ...)
     C.enter("game.tabs.setKeys")
     local rec = recOf(h, "setKeys")
@@ -1014,6 +1055,11 @@ end
 -- of a bar made with onReset, as X on the screen does (on the next UI tick: a click's hook can't open a window). false (and
 -- nothing opens) when no custom value shows, or while a window of core is open, a text box types or the Settings overlay is
 -- open (the key loop's drop rules). It raises for a bar without onReset. A hint bar's RESET TAB click calls it.
+---Opens the bar's reset confirm as X does, on the next UI tick (core.ui.game.tabs.askReset); the bar needs onReset.
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@return boolean asked false when no custom value shows or the key loop's drop rules apply (a core window open, a text box typing)
+---@since 0.53.0
 function GT.askReset(h, ...)
     C.enter("game.tabs.askReset")
     local rec = recOf(h, "askReset")
@@ -1052,6 +1098,10 @@ local function restoreBox(rec, s, box)
     if stash then pcall(function() C.count(); stash:RemoveFromParent() end) end
 end
 
+---Removes the bar and puts every game row back in the box in the game's order (core.ui.game.tabs.remove).
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@since 0.38.0
 function GT.remove(h, ...)
     C.enter("game.tabs.remove")
     argc("remove", 1, 1 + select("#", ...), "handle")

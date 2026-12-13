@@ -32,6 +32,7 @@ local BASE = (...):gsub("%.ui%.menu$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
 
+---@class Nucleus.Ui.Menu
 local M = {}
 local MAX_PATHS = 8
 local CONSTRUCT_FN = C.MENU_CLASS .. ":Construct"
@@ -402,6 +403,10 @@ local function addWatcher(fn, internal)
 end
 
 -- ---- public: isOpen, watch, unwatch
+---Whether a title menu of the local player is in the viewport.
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.7.0
 function M.isOpen(...)
     C.enter("menu.isOpen")
     if select("#", ...) > 0 then C.fail("%s.menu.isOpen: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -409,6 +414,11 @@ function M.isOpen(...)
     return pollOpen() ~= nil
 end
 
+---Watches the title menu: `fn` gets the menu widget (nil for `lost`; valid only inside the callback) and an info table.
+---@param fn fun(menu: userdata|nil, info: { event: "opened"|"hidden"|"shown"|"lost", reason: string?, path: string? })
+---@param ... any no further arguments (extra ones raise)
+---@return integer token pass to unwatch
+---@since 0.7.0
 function M.watch(fn, ...)
     C.enter("menu.watch")
     if type(fn) ~= "function" then C.fail("%s.menu.watch: fn must be a function, got %s", C.UI, C.describe(fn)) end
@@ -416,6 +426,10 @@ function M.watch(fn, ...)
     return addWatcher(fn, false)
 end
 
+---Stops a watcher; a token menu.watch never issued raises.
+---@param token integer from watch
+---@param ... any no further arguments (extra ones raise)
+---@since 0.7.0
 function M.unwatch(token, ...)
     C.enter("menu.unwatch")
     if math.type(token) ~= "integer" then C.fail("%s.menu.unwatch: token must be an integer, got %s", C.UI, C.describe(token)) end

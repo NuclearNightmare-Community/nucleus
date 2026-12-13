@@ -58,12 +58,31 @@ local H = require(BASE .. ".ui.hud")
 local J = require(BASE .. ".ui.journal")
 local M = require(BASE .. ".ui.menu")
 local G = require(BASE .. ".ui.game") -- core story 31: the game screens (createServer)
+---@class Nucleus.Ui
 local P = require(BASE .. ".ui.place")
 local A = require(BASE .. ".ui.assets")
 local theme = require(BASE .. ".ui.theme")
 local D = require(BASE .. ".ui.debug")
 local S = require(BASE .. ".ui.strings")
 
+---@class Nucleus.Ui.ElementStyle
+---@field background string|{r:number,g:number,b:number,a:number?}? preset name or colour (each 0..1)
+---@field padding string? padding preset name
+---@field look "game"|"plain"? alias of `theme` (game = nightmare, plain = nucleus); not with `theme`
+---@field theme "nightmare"|"nucleus"? draw the element in this theme
+---@field font string? a text role of the type scale (text only)
+---@field overflow "ellipsis"|"clip"? fit a text to its box (text only)
+---@field minWidth integer? minimum width in canvas units, 0..1024 (text only)
+---@field align "left"|"center"|"right"? justification (text only)
+
+---@class Nucleus.Ui.TextOpts
+---@field id string unique per mod: A-Z a-z 0-9 _ . - ; creating the same id again updates the element
+---@field text (string|number)? the text shown (default empty)
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field style Nucleus.Ui.ElementStyle? look of the text
+---@field wrap number? wrap width in canvas units; fixed for the element's life
+
+---@class Nucleus.Ui.Text
 local X = {}
 
 -- The hosts an element can sit on: poll() -> host object (valid only in this callback) and whether its elements can
@@ -3306,6 +3325,10 @@ end
 
 local CREATE_KEYS = { id = true, text = true, place = true, style = true, wrap = true } -- core story 47: wrap
 
+---Creates a text element, or updates the one with the same id.
+---@param opts Nucleus.Ui.TextOpts
+---@return table handle element handle
+---@since 0.2.0
 function X.create(opts)
     C.enter("text.create")
     if type(opts) ~= "table" then C.fail("%s.text.create: expected a table { id = ..., text = ..., place = ..., style = ... }, got %s", C.UI, C.describe(opts)) end
@@ -3341,6 +3364,11 @@ function X.create(opts)
     return el.handle
 end
 
+---Changes the text shown.
+---@param h table element handle
+---@param text string|number|nil new text (nil: empty)
+---@param ... any no further arguments (extra ones raise)
+---@since 0.2.0
 function X.set(h, text, ...)
     C.enter("text.set")
     local el = C.element(h, "text.set", "text")
@@ -3360,12 +3388,20 @@ function X.set(h, text, ...)
     end
 end
 
+---Replaces the element's style.
+---@param h table element handle
+---@param style Nucleus.Ui.ElementStyle? new style (nil: the default)
+---@since 0.2.0
 function X.setStyle(h, style)
     C.enter("text.setStyle")
     local el = C.element(h, "text.setStyle", "text")
     X._setStyle(el, X.resolveStyle(style))
 end
 
+---Shows or hides the element.
+---@param h table element handle
+---@param visible boolean
+---@since 0.2.0
 function X.setVisible(h, visible)
     C.enter("text.setVisible")
     local el = C.element(h, "text.setVisible", "text")
@@ -3373,6 +3409,9 @@ function X.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the element (idempotent).
+---@param h table element handle
+---@since 0.2.0
 function X.remove(h)
     C.enter("text.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -3380,6 +3419,10 @@ function X.remove(h)
     removeEl(el)
 end
 
+---Whether the element is drawn now.
+---@param h table element handle
+---@return boolean
+---@since 0.2.0
 function X.isShown(h)
     C.enter("text.isShown")
     local el = C.element(h, "text.isShown", "text")
@@ -3399,6 +3442,11 @@ function X._setTooltipOf(kind, h, tip, nargs)
     local w = liveWidget(el)
     if w then applyTooltip(el, w, false) end
 end
+---Sets or clears the text's tooltip.
+---@param h table element handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.8.0
 function X.setTooltip(h, ...) return X._setTooltipOf("text", h, (...), 1 + select("#", ...)) end
 
 -- UI-3: place(handle, intent), any kind. Pending: stores the intent; attach applies it. Live: re-places now. A new
@@ -3406,6 +3454,10 @@ function X.setTooltip(h, ...) return X._setTooltipOf("text", h, (...), 1 + selec
 -- new host now (or when that host next appears). Story 14: { panel = p } moves it into a panel (at the end; already
 -- there: nothing changes), and a host intent takes a child out of its panel.
 local placeImpl -- below
+---Places any element by intent (core.ui.place); a live element moves now, a pending one when it attaches.
+---@param h table the element handle
+---@param intent Nucleus.Ui.PlaceIntent
+---@since 0.2.0
 P.place = function(h, intent)
     C.enter("place")
     local el = C.element(h, "place")
@@ -3491,6 +3543,9 @@ placeImpl = function(el, pl)
     end
 end
 
+---Diagnostic counters of the UI layer.
+---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
+---@since 0.2.0
 function X.stats()
     local n = 0
     for _ in pairs(C.els) do n = n + 1 end
@@ -3504,6 +3559,10 @@ function X.stats()
 end
 
 -- The tag a widget of this mod's element carries (for tests and diagnostics).
+---The widget tag this mod's element `id` carries (for tests and diagnostics).
+---@param id string element id
+---@return string tag
+---@since 0.2.0
 function X.tagOf(id) return tagOf(id) end
 
 -- Story 21: assets.lua reads the cache only inside a hook, and its LoadMap preload also loads core's widget classes

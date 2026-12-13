@@ -25,6 +25,13 @@ local BASE = (...):gsub("%.ui%.game$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
 
+---@class Nucleus.Ui.GameEvent
+---@field event "opened"|"closed"|"lost"
+---@field host string the game screen's name
+---@field path string? the screen's path
+---@field reason string?
+
+---@class Nucleus.Ui.Game
 local G = {}
 local MAX_PATHS = 8
 
@@ -307,6 +314,12 @@ local function checkHost(host, fn)
     end
 end
 
+---Calls fn when a game screen opens, closes or is lost (core.ui.game.watch).
+---@param host string a game screen name ("createServer")
+---@param fn fun(screen: userdata?, info: Nucleus.Ui.GameEvent) screen is valid only until the callback returns and nil for closed and lost; never store it
+---@param ... any ignored; extra arguments raise
+---@return integer token for unwatch
+---@since 0.13.0
 function G.watch(host, fn, ...)
     C.enter("game.watch")
     checkHost(host, "watch")
@@ -315,6 +328,10 @@ function G.watch(host, fn, ...)
     return addWatcher(host, fn, false)
 end
 
+---Removes a watcher game.watch returned (core.ui.game.unwatch); a token it never issued raises.
+---@param token integer
+---@param ... any ignored; extra arguments raise
+---@since 0.13.0
 function G.unwatch(token, ...)
     C.enter("game.unwatch")
     if math.type(token) ~= "integer" then C.fail("%s.game.unwatch: token must be an integer, got %s", C.UI, C.describe(token)) end
@@ -326,6 +343,11 @@ function G.unwatch(token, ...)
     compact()
 end
 
+---Whether the local player has that game screen in the viewport (core.ui.game.isOpen).
+---@param host string a game screen name ("createServer")
+---@param ... any ignored; extra arguments raise
+---@return boolean open
+---@since 0.13.0
 function G.isOpen(host, ...)
     C.enter("game.isOpen")
     checkHost(host, "isOpen")

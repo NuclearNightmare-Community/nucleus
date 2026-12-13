@@ -15,6 +15,7 @@
 -- Arguments are ignored: nothing a caller passes reaches the natives (they take none).
 local V = require((...):gsub("%.restart$", "") .. ".version")
 
+---@class Nucleus.Restart
 local M = {}
 local KEY_MODE, KEY_START = V.name .. "_RestartMode", V.name .. "_RestartStart"
 
@@ -27,6 +28,10 @@ local function call(key)
     return true, a, b
 end
 
+---Tells how the game was launched, so it can be started again the same way. Never raises.
+---@return "steam"|"direct"|nil mode "steam" (a Steam install) or "direct" (a dev copy); nil when it can't restart
+---@return string? reason when nil: "unsupported launch" or "native part missing"
+---@since 0.20.0
 function M.mode()
     local ok, m, why = call(KEY_MODE)
     if not ok then return nil, m end
@@ -34,6 +39,11 @@ function M.mode()
     return nil, type(why) == "string" and why or "unsupported launch"
 end
 
+---Starts core's relaunch helper, which waits for this game to exit and starts it again. It does not quit the game:
+---the caller quits it right after. Never raises.
+---@return boolean|nil ok true when started
+---@return string? reason when nil: "unsupported launch", "helper missing", "already started", "command line too long", "start failed: <code>", "native part missing" or "error: <message>"
+---@since 0.20.0
 function M.start()
     local ok, r, why = call(KEY_START)
     if not ok then return nil, r end

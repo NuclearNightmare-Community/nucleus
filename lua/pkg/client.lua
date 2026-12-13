@@ -75,6 +75,33 @@ local MAX_REQUEST = 4096
 
 local FLOOR = V.floor -- the oldest need this core still serves (mod.json "compat.floor", story 18); nil: no floor
 
+---The core object that connect's onReady receives. Members are typed as the classes of their modules; a member is
+---missing when its module failed to load (the reason is logged).
+---@class Nucleus.Core
+---@field name string core's name ("Nucleus")
+---@field version string core's running version
+---@field log Nucleus.Logger a logger tagged with the connecting mod's name
+---@field clock Nucleus.Clock the monotonic clock
+---@field call fun(op: string, payload?: string|number): boolean, string the channel call (see Nucleus.Client.call)
+---@field ref fun(obj: userdata): integer makes a weak handle (see Nucleus.Ref.ref)
+---@field deref fun(handle: integer|nil): userdata|nil turns a handle back into its object (see Nucleus.Ref.deref)
+---@field free fun(handle: integer|nil) releases a handle (see Nucleus.Ref.free)
+---@field has fun(name: string): boolean tells whether core has a feature
+---@field features fun(): string[] lists core's feature names, sorted
+---@field ui Nucleus.Ui the UI helpers
+---@field settings Nucleus.Settings this mod's settings
+---@field net Nucleus.Net the net state and presence
+---@field fn Nucleus.Fn function interception
+---@field restart Nucleus.Restart relaunching the game
+---@field catalog Nucleus.Catalog the signed mod catalog
+---@field apply Nucleus.Apply staged changes
+---@field pause Nucleus.Pause pausing and enabling mods
+---@field input Nucleus.Input mod controls in the Controls menu
+
+---The UI helpers (core.ui); its modules are documented as Nucleus.Ui.*.
+---@class Nucleus.Ui
+
+---@class Nucleus.Client
 local C = { name = NAME }
 local boundLog -- the connecting mod's logger (deprecation lines are tagged with it); set by connect
 
@@ -99,6 +126,12 @@ end
 
 -- call(op, payload) -> true, payload | false, reply-or-reason. Game thread only. Never raises: bad arguments come
 -- back as false, "err:bad-request ..." without reaching the channel.
+---Calls a channel op on core (core.call). Game thread only; never raises (bad arguments come back as false, "err:bad-request ...").
+---@param op string the op name
+---@param payload? string|number the op's payload (the request is at most 4096 bytes)
+---@return boolean ok true when core answered "ok:"
+---@return string reply the reply without "ok:" when ok; the reply or reason when not
+---@since 0.1.0
 function C.call(op, payload)
     if type(op) ~= "string" then return false, "err:bad-request op must be a string, got " .. type(op) end
     if payload ~= nil and type(payload) ~= "string" and type(payload) ~= "number" then
@@ -183,10 +216,17 @@ end
 -- this mod's api table. has never raises: anything but a known name (non-string, empty, too long, nil) is false.
 local function featureCalls(list)
     local set = featm.set(list)
+    ---Tells whether core has a feature (core.has). Never raises: anything but a known name is false.
+    ---@param name string a feature name such as "ui.text.wrap" (at most 64 bytes)
+    ---@return boolean has true when core has it
+    ---@since 0.5.0
     local function has(name)
         if type(name) ~= "string" or #name == 0 or #name > featm.MAX_NAME then return false end
         return set[name] == true
     end
+    ---Lists core's feature names (core.features).
+    ---@return string[] names a sorted copy
+    ---@since 0.5.0
     local function features()
         local copy = {}
         for i, n in ipairs(list) do copy[i] = n end
@@ -210,6 +250,19 @@ end
 -- A mod whose mod.json scope is "host" gets onReady only once this machine hosts a world (one "CONNECT dormant" line
 -- until then, no timeout); dormant = false gives it onReady at once. Dormancy only delays onReady, once per machine: a
 -- mod that has had it keeps running when this machine later joins another lobby, so it still checks core.net.role().
+---@class Nucleus.ConnectOpts
+---@field mod string the connecting mod's name (its log tag)
+---@field need string the oldest core the mod works with: ">=X.Y.Z" ("^X.Y.Z" and a bare "X.Y.Z" read as ">=")
+---@field onReady? fun(core: Nucleus.Core) called on the game thread, under pcall, once core is ready
+---@field onFail? fun(message: string) called with the one-line reason when the mod can't run
+---@field timeout? number seconds to wait for core (default 60)
+---@field dormant? false pass false to get onReady at once even when mod.json scope is "host" and this machine doesn't host
+
+---Connects a mod to core. Asynchronous: onReady or onFail come later on the game thread. Never raises.
+---@param opts Nucleus.ConnectOpts the connection
+---@return boolean ok true when waiting for core; false when refused at once (the one line is logged and onFail called)
+---@return string? message when false: the reason
+---@since 0.1.0
 function C.connect(opts)
     if type(opts) ~= "table" or type(opts.mod) ~= "string" then
         local msg = string.format("connect{ mod = <string>, need = '>=X.Y.Z' } needs a table with a string mod, got %s%s.",

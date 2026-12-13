@@ -60,6 +60,17 @@ local A = require(BASE .. ".ui.assets")   -- CGS story 23: the dot's texture (co
 local T = require(BASE .. ".ui.tabs")     -- CGS story 23: the reset confirm's count (T._extraCount, T._drawnWidget)
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.GameGridCreateOpts
+---@field id string the grid's id (the same id again replaces it)
+---@field host string a game screen name ("createServer")
+---@field container string widget name of a HorizontalBox of that screen
+---@field rows integer 1 to 8
+---@field gap? integer 0 to 32 canvas units between items (default 4)
+---@field marker? boolean every item gets a custom-value dot
+---@field align? "left"|"center" where the grid block sits in its box (default "left")
+---@field frame? boolean this mod's elements sit in the first game card's frame
+
+---@class Nucleus.Ui.GameGrid
 local GR = {}
 local CREATE_KEYS = { id = true, host = true, container = true, rows = true, gap = true, marker = true,
     align = true, frame = true } -- UI design system story 5
@@ -792,6 +803,11 @@ local function drop(rec)
     X._queueInsert(rec.host, rec.container) -- this mod's elements back in their own places
 end
 
+---Lays a game screen's HorizontalBox out as rows (core.ui.game.grid.create).
+---@param opts Nucleus.Ui.GameGridCreateOpts
+---@param ... any ignored; extra arguments raise
+---@return table handle
+---@since 0.39.0
 function GR.create(opts, ...)
     C.enter("game.grid.create")
     local p = pre("create")
@@ -848,6 +864,10 @@ function GR.create(opts, ...)
     return rec.handle
 end
 
+---Puts every game child back in the box in the game's order (core.ui.game.grid.remove); removing it again does nothing.
+---@param h table the grid handle
+---@param ... any ignored; extra arguments raise
+---@since 0.39.0
 function GR.remove(h, ...)
     C.enter("game.grid.remove")
     local n = 1 + select("#", ...)
@@ -877,6 +897,12 @@ local function needMarker(rec, p)
     if not rec.marker then C.fail("%s: game grid '%s' was created without marker (create it with marker = true)", p, rec.id) end
 end
 
+---Shows or hides item pos's custom-value dot (core.ui.game.grid.setMarker); the grid needs marker = true.
+---@param h table the grid handle
+---@param pos integer 1 to 64, in grid order (game children first, then this mod's elements)
+---@param on boolean
+---@param ... any ignored; extra arguments raise
+---@since 0.41.0
 function GR.setMarker(h, ...)
     C.enter("game.grid.setMarker")
     local p = pre("setMarker")
@@ -893,6 +919,12 @@ function GR.setMarker(h, ...)
     guardedMarks(rec) -- an open screen shows it now (else at the next open)
 end
 
+---Whether item pos's dot is set (core.ui.game.grid.marker); the grid needs marker = true.
+---@param h table the grid handle
+---@param pos integer 1 to 64, in grid order
+---@param ... any ignored; extra arguments raise
+---@return boolean on
+---@since 0.41.0
 function GR.marker(h, ...)
     C.enter("game.grid.marker")
     local p = pre("marker")

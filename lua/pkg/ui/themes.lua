@@ -8,9 +8,15 @@ local BASE = (...):gsub("%.ui%.themes$", "")
 local C = require(BASE .. ".ui.common")
 local TH = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.Theme
 local T = {}
 local LIST = table.concat(TH.names, ", ")
 
+---A deep copy of a theme's tokens (core.ui.theme.get); changing it changes nothing in core.
+---@param name "nightmare"|"nucleus" the theme
+---@param ... any ignored; extra arguments raise
+---@return table tokens
+---@since 0.41.0
 function T.get(name, ...)
     C.enter("theme.get")
     local pre = C.UI .. ".theme.get"
@@ -21,6 +27,10 @@ function T.get(name, ...)
     return TH.deepCopy(TH.themes[name])
 end
 
+---The theme names (core.ui.theme.names), a new list each call.
+---@param ... any ignored; extra arguments raise
+---@return string[] names
+---@since 0.41.0
 function T.names(...)
     C.enter("theme.names")
     if select("#", ...) > 0 then C.fail("%s.theme.names: expected 0 arguments, got %d", C.UI, select("#", ...)) end

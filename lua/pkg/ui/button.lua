@@ -58,6 +58,23 @@ local I = require(BASE .. ".ui.image")
 local St = require(BASE .. ".ui.strings")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.ButtonOpts
+---@field id string unique per mod
+---@field label string? label (up to 64 characters; nil or "" with an icon: icon only)
+---@field onClick fun(handle: table) called on a click, on the game thread, inside pcall
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field style Nucleus.Ui.ElementStyle? look of the button
+---@field enabled boolean? false: visible, dimmed, ignores clicks (default true)
+---@field icon table? image source `{ icon = key }` or `{ game = path }`
+---@field iconSize table? icon size `{ w, h }` (needs `icon`)
+---@field dimmed boolean? draw dimmed
+---@field selected boolean? draw with the selected look
+---@field variant "standard"|"primary"? default standard
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language
+---@field target (string|integer)? bound action: handed to `onClick` as a second argument
+---@field check (fun(target: string|integer): boolean)? refuses a click whose target no longer passes (needs `target`)
+
+---@class Nucleus.Ui.Button
 local B = {}
 local MAX_LABEL = 64
 local DEBOUNCE_US = 250000
@@ -714,6 +731,10 @@ end
 
 -- ---------------------------------------------------------------- public
 
+---Creates a button, or updates the one with the same id.
+---@param opts Nucleus.Ui.ButtonOpts
+---@return table handle button handle
+---@since 0.3.0
 function B.create(opts)
     C.enter("button.create")
     local pre = C.UI .. ".button.create"
@@ -782,6 +803,10 @@ function B.create(opts)
     return el.handle
 end
 
+---Changes the label.
+---@param h table button handle
+---@param label string|number|nil new label (up to 64 characters)
+---@since 0.3.0
 function B.setLabel(h, label)
     C.enter("button.setLabel")
     local el = C.element(h, "button.setLabel", "button")
@@ -805,6 +830,10 @@ function B.setLabel(h, label)
     end
 end
 
+---Enables or disables the button (disabled: dimmed, ignores clicks).
+---@param h table button handle
+---@param enabled boolean
+---@since 0.3.0
 function B.setEnabled(h, enabled)
     C.enter("button.setEnabled")
     local el = C.element(h, "button.setEnabled", "button")
@@ -820,6 +849,11 @@ function B.setEnabled(h, enabled)
 end
 
 -- UI-18: a tab's selected look on or off (no UObject call when unchanged).
+---Turns the selected look on or off.
+---@param h table button handle
+---@param ... any one argument: selected (boolean)
+---@overload fun(h: table, selected: boolean)
+---@since 0.28.0
 function B.setSelected(h, ...)
     C.enter("button.setSelected")
     local el = C.element(h, "button.setSelected", "button")
@@ -837,6 +871,10 @@ function B.setSelected(h, ...)
     end
 end
 
+---Shows or hides the button.
+---@param h table button handle
+---@param visible boolean
+---@since 0.3.0
 function B.setVisible(h, visible)
     C.enter("button.setVisible")
     local el = C.element(h, "button.setVisible", "button")
@@ -844,6 +882,9 @@ function B.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the button (idempotent).
+---@param h table button handle
+---@since 0.3.0
 function B.remove(h)
     C.enter("button.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -851,14 +892,26 @@ function B.remove(h)
     X._remove(el)
 end
 
+---Whether the button is drawn now.
+---@param h table button handle
+---@return boolean
+---@since 0.3.0
 function B.isShown(h)
     C.enter("button.isShown")
     local el = C.element(h, "button.isShown", "button")
     return X._shown(el)
 end
 
+---Sets or clears the button's tooltip.
+---@param h table button handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.8.0
 function B.setTooltip(h, ...) return X._setTooltipOf("button", h, (...), 1 + select("#", ...)) end
 
+---Diagnostic counters of the button hook.
+---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
+---@since 0.3.0
 function B.stats()
     return { clicks = S.clicks, dropped = S.dropped, debounced = S.debounced, ignored = S.ignored, throws = S.throws,
         hooked = S.hooked, hookTries = S.hookTries }

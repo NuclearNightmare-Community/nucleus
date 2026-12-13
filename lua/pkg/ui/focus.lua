@@ -1913,6 +1913,11 @@ end
 -- a window handle (the row that last held focus in it) or a game screen's name (the marker row that last held keyboard focus
 -- there, which the key loop remembers). The row's onReset(handle, "keys") runs when its dot shows; false and nothing else
 -- otherwise. A click on a hint bar's RESET ROW calls it (the click moves focus to the hint, the row is remembered).
+---Runs the focused row's `onReset(handle, "keys")` when its custom-value dot shows (a hint bar's RESET ROW).
+---@param where table|string a window handle, or a game screen's name
+---@param ... any no further arguments (extra ones raise)
+---@return boolean reset whether an `onReset` ran
+---@since 0.56.0
 function RW.resetFocused(where, ...)
     C.enter("row.resetFocused")
     local p = C.UI .. ".row.resetFocused"

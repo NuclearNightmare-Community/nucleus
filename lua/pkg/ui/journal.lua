@@ -25,6 +25,7 @@ local BASE = (...):gsub("%.ui%.journal$", "")
 local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
 
+---@class Nucleus.Ui.Journal
 local J = {}
 local MAX_PATHS = 8
 local REOPEN_TICKS = 4           -- the last closed Journal is re-checked every 4 ticks (2 s)
@@ -187,6 +188,10 @@ end
 
 -- ---- public: find, isOpen
 
+---The local player's Journal while it is in the viewport; valid only until the current game-thread callback returns, never store it.
+---@param ... any no further arguments (extra ones raise)
+---@return userdata? journal the Journal widget, or nil
+---@since 0.3.0
 function J.find(...)
     C.enter("journal.find")
     if select("#", ...) > 0 then C.fail("%s.journal.find: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -195,6 +200,10 @@ function J.find(...)
     return j
 end
 
+---Whether a Journal of the local player is in the viewport.
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.3.0
 function J.isOpen(...)
     C.enter("journal.isOpen")
     if select("#", ...) > 0 then C.fail("%s.journal.isOpen: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -320,6 +329,11 @@ local function addWatcher(fn, internal)
     return w.token
 end
 
+---Watches the Journal: `fn` gets the Journal (nil for `closed` and `lost`) and an info table; `page` is "map" while the map page shows.
+---@param fn fun(journal: userdata|nil, info: { event: "opened"|"closed"|"lost", reason: string?, path: string?, page: string? })
+---@param ... any no further arguments (extra ones raise)
+---@return integer token pass to unwatch
+---@since 0.3.0
 function J.watch(fn, ...)
     C.enter("journal.watch")
     if type(fn) ~= "function" then C.fail("%s.journal.watch: fn must be a function, got %s", C.UI, C.describe(fn)) end
@@ -327,6 +341,10 @@ function J.watch(fn, ...)
     return addWatcher(fn, false)
 end
 
+---Stops a watcher; a token journal.watch never issued raises.
+---@param token integer from watch
+---@param ... any no further arguments (extra ones raise)
+---@since 0.3.0
 function J.unwatch(token, ...)
     C.enter("journal.unwatch")
     if math.type(token) ~= "integer" then C.fail("%s.journal.unwatch: token must be an integer, got %s", C.UI, C.describe(token)) end
@@ -341,6 +359,9 @@ function J.unwatch(token, ...)
     if not any and keepToken then H._release(keepToken); keepToken = nil end
 end
 
+---Diagnostic counters of the Journal host.
+---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
+---@since 0.3.0
 function J.stats()
     return { tracked = #paths, watchers = #watchers, open = S.path ~= nil, openPath = S.path, lastClosed = lastClosed,
         opens = T.opens, closes = T.closes, lost = T.lost, findAllCalls = C.stats.journalFindAllCalls or 0,

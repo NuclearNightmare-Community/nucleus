@@ -19,6 +19,11 @@ local POLL_MS = 500
 -- Replies describe up to 64 settings with every field: larger than a mod.json, so the reader's caps are raised here.
 local REPLY_CAPS = { maxBytes = 262144, maxValues = 16384, maxDepth = 8 }
 
+---A setting's value: a boolean, a number or a string
+---@alias Nucleus.SettingValue boolean|number|string
+
+---@class Nucleus.Settings
+---@field API table the table connect hands out as core.settings
 local M = {}
 
 local B = { bound = false } -- call, log, folder (own; nil when unknown), mod
@@ -224,6 +229,11 @@ local function doSet(fn, folder, key, value)
     return false, (code or "call-failed") .. " " .. q(code and detail or reply)
 end
 
+---Reads one of this mod's own settings (declared in its mod.json). Game thread, after connect; raises on caller bugs.
+---@param key string the setting's key (1 to 64 bytes)
+---@return Nucleus.SettingValue|nil value the current value
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.get(key, ...)
     enter("get")
     if select("#", ...) > 0 then fail("get", "takes 1 argument (key)") end
@@ -233,6 +243,10 @@ function M.get(key, ...)
     return c.values[key]
 end
 
+---Reads all of this mod's own settings. Game thread, after connect; raises on caller bugs.
+---@return table<string, Nucleus.SettingValue> values a copy: key to current value
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.getAll(...)
     enter("getAll")
     if select("#", ...) > 0 then fail("getAll", "takes no arguments") end
@@ -242,6 +256,13 @@ function M.getAll(...)
     return t
 end
 
+---Changes one of this mod's own settings (saved by core). Game thread, after connect; raises on caller bugs (bad key or value).
+---@param key string the setting's key (1 to 64 bytes)
+---@param value Nucleus.SettingValue the new value (a finite number, boolean or string, valid for the setting)
+---@return boolean ok true when saved; false when refused by state
+---@return string? reason when false: "read-only <detail>", "locked <detail>", "write-failed <detail>" or "call-failed <detail>"
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.set(key, value, ...)
     enter("set")
     if select("#", ...) > 0 then fail("set", "takes 2 arguments (key, value)") end
@@ -249,6 +270,14 @@ function M.set(key, value, ...)
     return doSet("set", needFolder("set"), key, value)
 end
 
+---Changes a setting of another mod (used by the Mod Manager). Game thread, after connect; raises on caller bugs.
+---@param folder string the mod's folder under Mods/ ([A-Za-z0-9_-]{1,64})
+---@param key string the setting's key (1 to 64 bytes)
+---@param value Nucleus.SettingValue the new value
+---@return boolean ok true when saved; false when refused by state
+---@return string? reason when false: "read-only <detail>", "locked <detail>", "write-failed <detail>" or "call-failed <detail>"
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.setFor(folder, key, value, ...)
     enter("setFor")
     if select("#", ...) > 0 then fail("setFor", "takes 3 arguments (folder, key, value)") end
@@ -258,6 +287,12 @@ function M.setFor(folder, key, value, ...)
 end
 
 -- describe(folder) -> description | nil, "<code> <detail>" (unknown-mod, no-settings, or core not answering)
+---Describes a mod's declared settings with their current values. Game thread, after connect.
+---@param folder string the mod's folder under Mods/ ([A-Za-z0-9_-]{1,64})
+---@return table|nil description the description (a `settings` list of entries with key, value, readOnly, changeable, ...), or nil with a reason
+---@return string? reason when nil: "<code> <detail>" (unknown-mod, no-settings, or core not answering)
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.describe(folder, ...)
     enter("describe")
     if select("#", ...) > 0 then fail("describe", "takes 1 argument (folder)") end
@@ -270,6 +305,11 @@ function M.describe(folder, ...)
     return plain(desc)
 end
 
+---Calls fn(key, value) for every live setting of this mod whose value changed, whoever changed it (under pcall, on the game thread).
+---@param fn fun(key: string, value: Nucleus.SettingValue|nil) the watcher
+---@return integer token the token for unwatch
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.watch(fn, ...)
     enter("watch")
     if type(fn) ~= "function" then fail("watch", "expected a function, got %s", type(fn)) end
@@ -284,6 +324,11 @@ function M.watch(fn, ...)
     return nextToken
 end
 
+---Removes a watcher.
+---@param token integer the token watch returned
+---@return boolean removed true when a watcher was removed; false when there was none
+---@since 0.9.0
+---@param ... any ignored; extra arguments raise
 function M.unwatch(token, ...)
     enter("unwatch")
     if math.type(token) ~= "integer" then fail("unwatch", "token must be an integer, got %s", math.type(token) or type(token)) end

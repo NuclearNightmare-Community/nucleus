@@ -47,6 +47,16 @@ local POLL_MS = 250
 local MAX_WATCHES = 64
 local MAX_MANIFEST = 65536
 
+---One mod of the host's list
+---@class Nucleus.Net.HostMod
+---@field id string the mod's normalized id
+---@field version string its version
+---@field netCompat? string the oldest version it works with over the network
+---@field scope string SCOPE.BOTH or SCOPE.HOST_PLUS
+
+---@class Nucleus.Net
+---@field SCOPE { BOTH: string, HOST_PLUS: string } the scopes hostMods lists: BOTH = "both", HOST_PLUS = "host-plus" (a constant, since 0.40.0)
+---@field MAX_WATCHES integer most watches one mod can hold
 local M = {}
 M.MAX_WATCHES = MAX_WATCHES
 
@@ -309,6 +319,13 @@ local function startPoll()
 end
 
 -- ---------------------------------------------------------------- the API
+---Publishes an integer on the host for every client to read. Host only (raises on a client); game thread, after connect.
+---@param key string this mod's id, a dot, then the name; only this mod's own id is accepted
+---@param value integer the value (an integer within core's range)
+---@return boolean ok true when published
+---@return string? reason when false: "standalone" or "no-world"
+---@since 0.11.0
+---@param ... any ignored; extra arguments raise
 function M.publish(key, value, ...)
     enter("publish")
     if select("#", ...) > 0 then fail("publish", "takes 2 arguments (key, value)") end
@@ -332,6 +349,14 @@ function M.publish(key, value, ...)
     fail("publish", "%s did not take it: %s", NAME, q(reply))
 end
 
+---Reads a published integer, checked against the reader's own bounds. Game thread, after connect.
+---@param key string a mod id, a dot, then the name
+---@param min integer the smallest value this reader accepts
+---@param max integer the largest value this reader accepts
+---@return integer|nil value the value, or nil with a reason
+---@return string? reason when nil: "absent", "out-of-bounds", "no-state" or "version"
+---@since 0.11.0
+---@param ... any ignored; extra arguments raise
 function M.read(key, min, max, ...)
     enter("read")
     if select("#", ...) > 0 then fail("read", "takes 3 arguments (key, min, max)") end
@@ -340,6 +365,14 @@ function M.read(key, min, max, ...)
     return result(key, lo, hi)
 end
 
+---Watches a published integer: fn(value) or fn(nil, reason) runs at the first poll and whenever the result changes (under pcall, on the game thread, from a 250 ms poll).
+---@param key string a mod id, a dot, then the name
+---@param min integer the smallest value this reader accepts
+---@param max integer the largest value this reader accepts
+---@param fn fun(value: integer|nil, reason: string|nil) called with the value, or nil and "absent", "out-of-bounds", "no-state" or "version"
+---@return integer id the id for unwatch (at most MAX_WATCHES watches)
+---@since 0.11.0
+---@param ... any ignored; extra arguments raise
 function M.watch(key, min, max, fn, ...)
     enter("watch")
     if select("#", ...) > 0 then fail("watch", "takes 4 arguments (key, min, max, fn)") end
@@ -354,6 +387,11 @@ function M.watch(key, min, max, fn, ...)
     return nextId
 end
 
+---Removes a watch made by watch, watchPresence or watchHostMods.
+---@param id integer the id the watch returned
+---@return boolean removed false when there was no such watch
+---@since 0.11.0
+---@param ... any ignored; extra arguments raise
 function M.unwatch(id, ...)
     enter("unwatch")
     if type(id) ~= "number" then fail("unwatch", "id must be a number, got %s", type(id)) end
@@ -376,6 +414,10 @@ function M.unwatch(id, ...)
     return true
 end
 
+---Tells this machine's part in the world. Game thread, after connect.
+---@return "none"|"standalone"|"host"|"client" role
+---@since 0.11.0
+---@param ... any ignored; extra arguments raise
 function M.role(...)
     enter("role")
     if select("#", ...) > 0 then fail("role", "takes no arguments") end
@@ -436,6 +478,13 @@ local function notOnClient(fn, role)
     if role == "client" then fail(fn, "only the host knows presence (this machine is a client)") end
 end
 
+---Tells which version of a mod a player runs. Host and standalone only (raises on a client).
+---@param player userdata|integer a PlayerState object or its integer PlayerId
+---@param modId string a normalized mod id
+---@return string|nil version the player's version of the mod, or nil with a reason
+---@return string? reason when nil: "absent" or "no-world"
+---@since 0.12.0
+---@param ... any ignored; extra arguments raise
 function M.presence(player, modId, ...)
     enter("presence")
     if select("#", ...) > 0 then fail("presence", "takes 2 arguments (player, modId)") end
@@ -450,6 +499,12 @@ function M.presence(player, modId, ...)
     return e.version
 end
 
+---Watches players' versions of a mod. Host and standalone only (raises on a client). The local player is included.
+---@param modId string a normalized mod id
+---@param fn fun(event: "joined"|"changed"|"left", playerId: integer, version: string|nil, previous: string|nil) called under pcall on the game thread
+---@return integer id the id for unwatch
+---@since 0.12.0
+---@param ... any ignored; extra arguments raise
 function M.watchPresence(modId, fn, ...)
     enter("watchPresence")
     if select("#", ...) > 0 then fail("watchPresence", "takes 2 arguments (modId, fn)") end
@@ -464,6 +519,13 @@ function M.watchPresence(modId, fn, ...)
     return nextId
 end
 
+---Tells whether a player's version of a mod works with this machine's (by netCompat). Host and standalone only (raises on a client).
+---@param player userdata|integer a PlayerState object or its integer PlayerId
+---@param modId string a normalized mod id
+---@return boolean ok true when compatible
+---@return string? reason when false: "absent", "incompatible" or "no-world"
+---@since 0.12.0
+---@param ... any ignored; extra arguments raise
 function M.compatible(player, modId, ...)
     enter("compatible")
     if select("#", ...) > 0 then fail("compatible", "takes 2 arguments (player, modId)") end
@@ -487,6 +549,14 @@ local function checkVersionArg(which, v)
 end
 
 -- Pure: reads no core state, so it works anywhere (off the game thread too).
+---Tells whether two versions of a mod work together (pure; any thread; raises on a malformed version).
+---@param aVersion string strict "x.y.z"
+---@param aNetCompat string|nil the oldest version a works with (nil: the default)
+---@param bVersion string strict "x.y.z"
+---@param bNetCompat string|nil the oldest version b works with (nil: the default)
+---@return boolean compatible
+---@since 0.12.0
+---@param ... any ignored; extra arguments raise
 function M.versionsCompatible(aVersion, aNetCompat, bVersion, bNetCompat, ...)
     if select("#", ...) > 0 then fail("versionsCompatible", "takes 4 arguments (aVersion, aNetCompat, bVersion, bNetCompat)") end
     checkVersionArg("aVersion", aVersion)
@@ -501,12 +571,23 @@ end
 -- ---------------------------------------------------------------- the host's mod list (lobby sync story 1)
 M.SCOPE = { BOTH = HM.SCOPE.BOTH, HOST_PLUS = HM.SCOPE.HOST_PLUS }
 
+---Reads the host's list of mods (those with scope both or host-plus). On the host and in standalone it is this machine's own list.
+---@return Nucleus.Net.HostMod[]|nil list fresh items in the host's registration order, or nil with a reason
+---@return string sourceOrReason "self" or "host" with a list; "waiting", "version", "rejected" or "no-world" without
+---@return string? hostCoreVersion the host's core version (with "host", and with "version")
+---@since 0.40.0
+---@param ... any ignored; extra arguments raise
 function M.hostMods(...)
     enter("hostMods")
     if select("#", ...) > 0 then fail("hostMods", "takes no arguments") end
     return hostModsResult()
 end
 
+---Watches the host's mod list: fn gets hostMods' results at the first poll and on each change (under pcall, on the game thread).
+---@param fn fun(list: Nucleus.Net.HostMod[]|nil, sourceOrReason: string, hostCoreVersion: string|nil) the watcher
+---@return integer id the id for unwatch
+---@since 0.40.0
+---@param ... any ignored; extra arguments raise
 function M.watchHostMods(fn, ...)
     enter("watchHostMods")
     if select("#", ...) > 0 then fail("watchHostMods", "takes 1 argument (fn)") end

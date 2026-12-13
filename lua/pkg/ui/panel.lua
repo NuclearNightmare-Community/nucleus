@@ -26,6 +26,14 @@ local C = require(BASE .. ".ui.common")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 
+---@class Nucleus.Ui.PanelOpts
+---@field id string unique per mod
+---@field place table? placement intent on a host (a panel can't go inside a panel); default top-right
+---@field style Nucleus.Ui.ElementStyle? look of the panel
+---@field layout "vertical"|"horizontal"? default vertical
+---@field gap "tight"|"normal"|"loose"? space between children; default tight
+
+---@class Nucleus.Ui.Panel
 local PN = {}
 local LAYOUTS = { vertical = true, horizontal = true }
 local CREATE_KEYS = { id = true, place = true, style = true, layout = true, gap = true }
@@ -50,6 +58,10 @@ local function applyLayout(el)
     X._resized(el)
 end
 
+---Creates a panel (a container for other elements), or updates the one with the same id.
+---@param opts Nucleus.Ui.PanelOpts
+---@return table handle panel handle
+---@since 0.3.0
 function PN.create(opts)
     C.enter("panel.create")
     if type(opts) ~= "table" then C.fail("%s.panel.create: expected a table { id = ..., place = ..., style = ..., layout = ..., gap = ... }, got %s", C.UI, C.describe(opts)) end
@@ -100,12 +112,20 @@ function PN.create(opts)
     return el.handle
 end
 
+---Replaces the panel's style.
+---@param h table panel handle
+---@param style Nucleus.Ui.ElementStyle? new style
+---@since 0.3.0
 function PN.setStyle(h, style)
     C.enter("panel.setStyle")
     local el = C.element(h, "panel.setStyle", "panel")
     X._setStyle(el, X.resolveStyle(style, el.kind)) -- story 21: a list's or a row's own defaults
 end
 
+---Shows or hides the panel and its children.
+---@param h table panel handle
+---@param visible boolean
+---@since 0.3.0
 function PN.setVisible(h, visible)
     C.enter("panel.setVisible")
     local el = C.element(h, "panel.setVisible", "panel")
@@ -113,6 +133,9 @@ function PN.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the panel (idempotent).
+---@param h table panel handle
+---@since 0.3.0
 function PN.remove(h)
     C.enter("panel.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -120,12 +143,21 @@ function PN.remove(h)
     X._remove(el)
 end
 
+---Whether the panel is drawn now.
+---@param h table panel handle
+---@return boolean
+---@since 0.3.0
 function PN.isShown(h)
     C.enter("panel.isShown")
     local el = C.element(h, "panel.isShown", "panel")
     return X._shown(el)
 end
 
+---The panel's children, in order.
+---@param h table panel handle
+---@param ... any no further arguments (extra ones raise)
+---@return table[] handles child handles
+---@since 0.3.0
 function PN.order(h, ...)
     C.enter("panel.order")
     local el = C.element(h, "panel.order", "panel")
@@ -178,6 +210,11 @@ local function applyOrder(el, newList)
 end
 PN._applyOrder = applyOrder
 
+---Reorders the panel's children; `list` holds each child handle exactly once.
+---@param h table panel handle
+---@param list table[] all child handles in the new order
+---@param ... any no further arguments (extra ones raise)
+---@since 0.3.0
 function PN.setOrder(h, list, ...)
     C.enter("panel.setOrder")
     local el = C.element(h, "panel.setOrder", "panel")
@@ -187,6 +224,12 @@ function PN.setOrder(h, list, ...)
     applyOrder(el, order)
 end
 
+---Moves one child to a position.
+---@param h table panel handle
+---@param child table handle of a child of this panel
+---@param index integer new position, 1 to the child count
+---@param ... any no further arguments (extra ones raise)
+---@since 0.3.0
 function PN.move(h, child, index, ...)
     C.enter("panel.move")
     local el = C.element(h, "panel.move", "panel")

@@ -15,6 +15,13 @@ local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.BadgeOpts
+---@field id string unique per mod
+---@field text string 1 to 32 characters on one line (drawn upper case)
+---@field level "neutral"|"info"|"warn"|"error"|"off"? default neutral
+---@field place table? placement intent (see core.ui.place); default top-right
+
+---@class Nucleus.Ui.Badge
 local BG = {}
 BG.MAX_TEXT = 32
 local CREATE_KEYS = { id = true, text = true, level = true, place = true }
@@ -79,6 +86,11 @@ X.KIND.badge = {
 
 local function badge(h, fn) return C.element(h, "badge." .. fn, "badge") end
 
+---Creates a status badge, or updates the one with the same id.
+---@param opts Nucleus.Ui.BadgeOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle badge handle
+---@since 0.41.0
 function BG.create(opts, ...)
     C.enter("badge.create")
     local p = pre("create")
@@ -109,6 +121,11 @@ function BG.create(opts, ...)
     return el.handle
 end
 
+---Changes the text and optionally the level (left out: the level stays).
+---@param h table badge handle
+---@param ... any the text, then an optional level
+---@overload fun(h: table, text: string, level?: "neutral"|"info"|"warn"|"error"|"off")
+---@since 0.41.0
 function BG.set(h, ...)
     C.enter("badge.set")
     local el = badge(h, "set")
@@ -122,6 +139,11 @@ function BG.set(h, ...)
     X._resized(el)
 end
 
+---Shows or hides the badge.
+---@param h table badge handle
+---@param ... any one argument: visible (boolean)
+---@overload fun(h: table, visible: boolean)
+---@since 0.41.0
 function BG.setVisible(h, ...)
     C.enter("badge.setVisible")
     local el = badge(h, "setVisible")
@@ -132,6 +154,10 @@ function BG.setVisible(h, ...)
     X._setVisible(el, v)
 end
 
+---Removes the badge (idempotent).
+---@param h table badge handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function BG.remove(h, ...)
     C.enter("badge.remove")
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (handle), got %d", pre("remove"), 1 + select("#", ...)) end
@@ -139,6 +165,11 @@ function BG.remove(h, ...)
     X._remove(badge(h, "remove"))
 end
 
+---Whether the badge is drawn now.
+---@param h table badge handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function BG.isShown(h, ...)
     C.enter("badge.isShown")
     local el = badge(h, "isShown")
