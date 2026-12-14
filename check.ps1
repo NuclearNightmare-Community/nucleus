@@ -67,7 +67,7 @@ $always = @(
     "!\[$N\] native: FAULT"
     "!\[$N\] native: ERROR"
     "!internal error"
-    "!\[$N\] WARN CHANNEL request failed"
+    "!\[$N\] WARN CHANNEL request failed(?!.*debug-fault-test)"   # core story 65: only the stats case's own test op may fault
     "!\[$T\] .*STEP '.*' threw"
     # UE4SS calling a registry value that is not the callback it queued (the cross-thread ExecuteInGameThread race,
     # lua/pkg/ui/hud.lua), and the old poller's lost-tick watchdog: neither may happen any more.
@@ -1505,6 +1505,16 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'has', 'wrap-status', 'wrap-enable', 'wrap-stage', 'wrap-str', 'wrap-nil', 'wrap-empty', 'wrap-257', 'wrap-hole', 'wrap-path', 'wrap-nul', 'wrap-twice',
                     'wrap-stock', 'wrap-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
 }
+# Core story 65 (core 0.55.0): core.debug.stats (test/SkelTest/Scripts/stats.lua): the native's argument checks, the wrapper's shape and
+# refusals, and the counts moving (a handle, a call, a deliberate fault, a slow tick), in both worlds; the native also off the game
+# thread. The one faulting request logs exactly one CHANNEL request failed WARN per world.
+$statsCaseIds = @('native')
+foreach ($b in '1', 'nil', 'str', 'table', 'true', 'two') { $statsCaseIds += "native-$b" }
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $statsCaseIds) { $badInput += "\[$T\] OK CASE $p\.stats-$id "; $badInput += "\[$T\] OK CASE $p\.off-stats-$id " }
+    foreach ($id in 'has', 'shape', 'fresh', 'arg-1', 'arg-table', 'arg-nils', 'arg-nochange', 'payload', 'handles', 'calls', 'fault', 'slow', 'slow-payload', 'slow-hud') { $badInput += "\[$T\] OK CASE $p\.stats-$id " }
+}
+$badInput += "\[$N\] WARN CHANNEL request failed inside ${N}: err:internal .*debug-fault-test"
 # Core story 55 (core 0.36.0): the pc-* group (test/SkelTest/Scripts/pieces.lua PC.cases): every new function's bad
 # shapes in both worlds.
 foreach ($p in 'menu1', 'match1') {

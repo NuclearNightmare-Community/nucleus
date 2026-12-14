@@ -520,7 +520,7 @@ Step 'lua' {
     }
     New-Item -ItemType Directory -Force (Join-Path $pkg 'types') | Out-Null
     Copy-Item (Join-Path $here 'types\nucleus.d.lua') (Join-Path $pkg 'types')
-    foreach ($f in 'map\items.lua', 'unverified\service.lua', 'unverified\game.lua', 'unverified\prompt.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
+    foreach ($f in 'map\items.lua', 'unverified\service.lua', 'unverified\game.lua', 'unverified\prompt.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'debugstats.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
                 'net\presence.lua', 'net\players.lua', 'net\hostmods.lua', 'types\nucleus.d.lua') {
         if (-not (Test-Path (Join-Path $pkg $f))) { throw "lua step: $f was not staged" }
     }

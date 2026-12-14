@@ -563,8 +563,10 @@ namespace core_native
     {
         std::atomic<uint32_t> g_faults{0};
     }
+    std::atomic<uint64_t> g_native_faults{0};
     void log_fault(const std::string& fn, const char* what, unsigned long code, uint64_t detail)
     {
+        ++g_native_faults;
         const auto n = ++g_faults;
         if (n <= 16 || n % 256 == 0)
         {

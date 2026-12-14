@@ -349,6 +349,9 @@ local function account(pollUs, watchUs, now, event, gc)
     addTiming(T, pollUs, watchUs, event, gc)
     addTiming(TOT, pollUs, watchUs, event, gc)
     local total = pollUs + watchUs
+    -- Core story 65: every slow tick is reported to core's counter (core.debug.stats().slowTicks), before the warning's
+    -- rate limit. A rare event, so one channel call each; never raises, and a core that doesn't know the op ignores it.
+    if total > SLOW_US and C.coreCall then pcall(C.coreCall, "debug-slow") end
     if total > SLOW_US and (T.lastSlowWarn == nil or now - T.lastSlowWarn >= MINUTE_US) then
         T.lastSlowWarn = now
         if C.log then C.log.warn("hud slow tick %d us (poll %d us, watchers %d us; %s)", total, pollUs, watchUs,
@@ -595,6 +598,6 @@ function H._summary()
 end
 
 -- For unit tests only: the pure state machine.
-H._decide, H._S = decide, S
+H._decide, H._S, H._account = decide, S, account
 
 return H

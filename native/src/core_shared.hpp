@@ -123,6 +123,10 @@ namespace core_native
     // (*fault set).
     RC::Unreal::UObject* weak_get(const RC::Unreal::FWeakObjectPtr* weak, unsigned long* fault);
 
+    // Faults caught at a native boundary (a C++ exception in guarded(), an SEH fault in log_fault()), one per fault, for
+    // the debug stats (core story 65). Counts only; never reset.
+    extern std::atomic<uint64_t> g_native_faults;
+
     // One log line per fault (the first 16; then every 256th), so a fault is never silent and never floods the log.
     void log_fault(const std::string& fn, const char* what, unsigned long code, uint64_t detail);
 
@@ -130,7 +134,7 @@ namespace core_native
     // What a body hands back; guarded() pushes it onto the Lua stack after leaving the try block.
     struct Result
     {
-        enum class Kind { None, Integer, Object, Nil, Strings, String, Bool, NilText, Texts, TrueTextInts, TrueTextIntsText } kind = Kind::None;
+        enum class Kind { None, Integer, Object, Nil, Strings, String, Bool, NilText, Texts, TrueTextInts, TrueTextIntsText, TwoIntegers } kind = Kind::None;
         int64_t integer{};
         int64_t integer2{}; // Kind::TrueTextInts: true, text, integer, integer2 (core story 50)
                             // Kind::TrueTextIntsText: the same, then s1 (a static string; core story 58)
@@ -160,11 +164,13 @@ namespace core_native
         }
         catch (const std::exception& e)
         {
+            ++g_native_faults;
             error = std::format("{}: internal error: {}", fn, e.what());
             logf("ERROR {}", error);
         }
         catch (...)
         {
+            ++g_native_faults;
             error = std::format("{}: internal error (unknown C++ exception)", fn);
             logf("ERROR {}", error);
         }
@@ -212,6 +218,10 @@ namespace core_native
             lua.set_integer(r.integer2);
             lua.set_string(r.s1 ? r.s1 : "");
             return 5;
+        case Result::Kind::TwoIntegers:
+            lua.set_integer(r.integer);
+            lua.set_integer(r.integer2);
+            return 2;
         case Result::Kind::Texts:
             for (const auto& t : r.texts) lua.set_string(std::string_view{t});
             return static_cast<int>(r.texts.size());

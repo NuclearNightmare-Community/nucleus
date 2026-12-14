@@ -45,6 +45,7 @@
 ---@field catalog Nucleus.Catalog the signed mod catalog
 ---@field apply Nucleus.Apply staged changes
 ---@field pause Nucleus.Pause pausing and enabling mods
+---@field debug Nucleus.DebugStats read-only debug counts
 ---@field input Nucleus.Input mod controls in the Controls menu
 
 ---@class Nucleus.ConnectOpts
@@ -54,6 +55,13 @@
 ---@field onFail? fun(message: string) called with the one-line reason when the mod can't run
 ---@field timeout? number seconds to wait for core (default 60)
 ---@field dormant? false pass false to get onReady at once even when mod.json scope is "host" and this machine doesn't host
+
+---@class Nucleus.DebugStatsResult
+---@field faults integer faults caught: channel handlers that threw plus the native part's caught faults
+---@field handles integer weak handles alive now (made by Nucleus_Ref, not yet freed)
+---@field calls integer channel requests core has answered (the HUD's slow-tick reports excluded; this read counts)
+---@field slowTicks integer HUD ticks over the 1000 us limit, every one (the warning is rate-limited, this is not)
+---@field nativeMissing? boolean true when the native part lacks the handle count (handles is then 0)
 
 ---One interception rule
 ---@class Nucleus.FnRule
@@ -604,6 +612,16 @@ local _Nucleus_Clock = {}
 ---@since 0.2.0
 ---@return integer micros # microseconds
 function _Nucleus_Clock.micros() end
+
+---@class Nucleus.DebugStats
+local _Nucleus_DebugStats = {}
+
+--- Reads core's debug counts: a fresh table of non-negative integers each call. Takes no arguments; never raises.
+---@since 0.55.0
+---@param ... any no argument is accepted; any argument returns nil, "takes no arguments"
+---@return Nucleus.DebugStatsResult|nil stats # the counts, or nil with a reason
+---@return string? reason # when nil: "takes no arguments", "core is not connected", the channel's reply, or "bad answer"
+function _Nucleus_DebugStats.stats(...) end
 
 ---@class Nucleus.Fn
 local _Nucleus_Fn = {}

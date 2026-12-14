@@ -109,6 +109,8 @@ M.HAND = {
     "ui.screen.title", "ui.place.area", "ui.place.tab", "ui.game.tabs.othersTab", "ui.hints.gameBack", "ui.debug.audit",
     -- game-update V8.3.3 story 50: hints.create{ back = { gameButton } } on a game screen presses the game's own button
     "ui.hints.gameButton",
+    -- core story 65: core.debug.stats (core.debug is a module, so its function's path by hand)
+    "debug.stats",
     -- core story 58 (0.45.0): core.ui.device()'s second value (the pad family; debug.device("gamepad:<family>")) and
     -- Steam's own glyphs for that pad in key-hint bars (Kenney's stay the fallback)
     "ui.device.family", "ui.hints.steamglyphs",
@@ -256,8 +258,9 @@ M.UI = {
 -- story 12 icon, hand-named "catalog.icon").
 -- apply: Mod Manager v2 story 3 (core.apply, a module: status, start, ack).
 -- pause: Mod Manager v2 story 11 (core.pause, a module: stage, enable, status).
+-- debug: core story 65 (core.debug, a module: stats, hand-named "debug.stats").
 M.BASE = { call = "function", ref = "function", deref = "function", free = "function", clock = "module", settings = "module", net = "module", fn = "module",
-    restart = "module", input = "module", catalog = "module", apply = "module", pause = "module" }
+    restart = "module", input = "module", catalog = "module", apply = "module", pause = "module", debug = "module" }
 
 -- buildUi(U) -> ui table, missing: U maps module names to loaded modules. A function missing from its module is left
 -- out (and named in missing), so the generated feature list never claims it.

@@ -682,6 +682,7 @@ local function offThreadCases(phase)
                 SETS.CAT.offThread(P) -- Mod Manager v2 story 2
                 SETS.AP.offThread(P) -- Mod Manager v2 story 3
                 SETS.PA.offThread(P) -- Mod Manager v2 story 11
+                SETS.ST.offThread(P) -- core story 65: the debug-stats native
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.EV.offThread(P) -- core story 57: the evac native
@@ -2221,6 +2222,7 @@ local function badInputCases(phase)
     SETS.CAT.badInput(phase) -- Mod Manager v2 story 2
     SETS.AP.badInput(phase) -- Mod Manager v2 story 3
     SETS.PA.badInput(phase) -- Mod Manager v2 story 11
+    SETS.ST.badInput(phase) -- core story 65: core.debug.stats
     SETS.IMG.cases(phase) -- core story 50
     SETS.PC.cases(phase) -- core story 55
     SETS.EV.cases(phase) -- core story 57
@@ -6553,6 +6555,7 @@ SETS.CAT = dofile(scriptDir .. "\\catalog.lua")({ case = case, E = E, step = ste
 SETS.AP = dofile(scriptDir .. "\\apply.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- Mod Manager v2 story 11: the pause natives' bad-input cases (pause.lua).
 SETS.PA = dofile(scriptDir .. "\\pause.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+SETS.ST = dofile(scriptDir .. "\\stats.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- Core story 44: core.input's bad-input cases and the controls / controls-restart scenarios (controls.lua).
 SETS.CT = dofile(scriptDir .. "\\controls.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, MATCH_MAP = MATCH_MAP, scriptDir = scriptDir })
