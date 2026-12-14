@@ -179,7 +179,7 @@ local function handle(request)
         bump("slowTicks")
         return "ok:"
     end
-    if op == "debug-fault-test" then error("debug-fault-test") end
+    if op == "debug-fault-test" then error("debug-fault-test", 0) end
     -- Mod Manager story 5: the settings service. The payload is everything after "<op>:".
     if op == "settings-get" or op == "settings-set" then
         if not settingsReady then return "err:internal settings service not running" end

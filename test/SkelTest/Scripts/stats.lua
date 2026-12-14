@@ -25,7 +25,7 @@ return function(X)
             E.ret("two integers >= 0", function(r) return r.n == 2 and isCount(r[1]) and isCount(r[2]) end))
         for _, b in ipairs({ { "1", 1 }, { "nil", nil }, { "str", "x" }, { "table", {} }, { "true", true }, { "two", 1, 2 } }) do
             local args = b[1] == "nil" and function() return nil end or function() return table.unpack(b, 2, math.max(#b, 2)) end
-            case(P .. "stats-native-" .. b[1], nD .. "(" .. b[1] .. ")" .. t, function() return Dn(args()) end, E.err(nD .. ": takes no arguments"))
+            case(P .. "stats-native-" .. b[1], nD .. "(" .. b[1] .. ")" .. t, function() return Dn(args()) end, E.err(nD .. ": expected 0 arguments"))
         end
     end
 
