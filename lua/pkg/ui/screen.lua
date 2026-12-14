@@ -399,6 +399,9 @@ local function matchEnter(pc)
     if matchState and matchState.world == world then return end
     local okC, cur = pcall(function() return pc.bShowMouseCursor end)
     cur = okC and cur == true
+    -- the pause menu open under the window has the cursor on itself: the value before is the game's own, off
+    local okP, pause = pcall(G._poll, "pauseMenu")
+    if okP and pause then cur = false end
     if #openZs() > 1 then
         local sw, sc = sharedMatch()
         if sw == world then cur = sc end
