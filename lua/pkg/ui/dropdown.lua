@@ -44,6 +44,17 @@ local St = require(BASE .. ".ui.strings")
 local SC = require(BASE .. ".ui.screen")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.DropdownOpts
+---@field id string unique per mod
+---@field options (string|{ text: string, count: integer? })[] 1 to 64 options; text 1 to 64 characters, count 0..999999
+---@field selected integer? initial index (default 1)
+---@field onChange fun(handle: table, index: integer, text: string) called when the player picks a different option, inside pcall
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field enabled boolean? false: visible, dimmed, ignores input (default true)
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language
+---@field width integer? 96..1024 canvas units (default: the theme's)
+
+---@class Nucleus.Ui.Dropdown
 local DD = {}
 DD.MAX_OPTIONS, DD.MAX_TEXT, DD.MAX_COUNT = 64, 64, 999999
 DD.WIDTH_MIN, DD.WIDTH_MAX = 96, 1024
@@ -580,6 +591,11 @@ local function argc(fn, want, n, what)
     if n ~= want then C.fail("%s: expected %d argument%s (%s), got %d", pre(fn), want, want == 1 and "" or "s", what, n) end
 end
 
+---Creates a drop-down, or updates the one with the same id.
+---@param opts Nucleus.Ui.DropdownOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle drop-down handle
+---@since 0.41.0
 function DD.create(opts, ...)
     C.enter("dropdown.create")
     local p = pre("create")
@@ -619,6 +635,13 @@ function DD.create(opts, ...)
     return el.handle
 end
 
+---The selected option.
+---@param h table drop-down handle
+---@param ... any no further arguments (extra ones raise)
+---@return integer index
+---@return string text
+---@return integer? count the option's count, if it has one
+---@since 0.41.0
 function DD.get(h, ...)
     C.enter("dropdown.get")
     local el = dd(h, "get")
@@ -627,6 +650,11 @@ function DD.get(h, ...)
     return el.index, o.text, o.count
 end
 
+---Selects an option; never calls `onChange`.
+---@param h table drop-down handle
+---@param ... any one argument: the index (1 to the option count)
+---@overload fun(h: table, index: integer)
+---@since 0.41.0
 function DD.set(h, ...)
     C.enter("dropdown.set")
     local el = dd(h, "set")
@@ -639,6 +667,11 @@ function DD.set(h, ...)
     if open == el then bind(el, rec, C.els[DD.LIST_ID .. ":list"]) end
 end
 
+---Replaces the options; the selection stays while in range, else 1 (or `selected`).
+---@param h table drop-down handle
+---@param ... any options (as in create), then an optional selected index
+---@overload fun(h: table, options: (string|{ text: string, count: integer? })[], selected?: integer)
+---@since 0.41.0
 function DD.setOptions(h, ...)
     C.enter("dropdown.setOptions")
     local el = dd(h, "setOptions")
@@ -660,6 +693,11 @@ function DD.setOptions(h, ...)
     end
 end
 
+---Enables or disables the drop-down (disabling closes an open list).
+---@param h table drop-down handle
+---@param ... any one argument: enabled (boolean)
+---@overload fun(h: table, enabled: boolean)
+---@since 0.41.0
 function DD.setEnabled(h, ...)
     C.enter("dropdown.setEnabled")
     local el = dd(h, "setEnabled")
@@ -673,6 +711,11 @@ function DD.setEnabled(h, ...)
     X._hostChanged(C.hostOf(el)) -- core story 27: a disabled focused element hands keyboard focus on
 end
 
+---Shows or hides the drop-down (hiding closes an open list).
+---@param h table drop-down handle
+---@param ... any one argument: visible (boolean)
+---@overload fun(h: table, visible: boolean)
+---@since 0.41.0
 function DD.setVisible(h, ...)
     C.enter("dropdown.setVisible")
     local el = dd(h, "setVisible")
@@ -683,6 +726,10 @@ function DD.setVisible(h, ...)
     X._setVisible(el, v)
 end
 
+---Removes the drop-down (idempotent).
+---@param h table drop-down handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function DD.remove(h, ...)
     C.enter("dropdown.remove")
     argc("remove", 1, 1 + select("#", ...), "handle")
@@ -691,6 +738,11 @@ function DD.remove(h, ...)
     X._remove(el)
 end
 
+---Whether the drop-down is drawn now.
+---@param h table drop-down handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function DD.isShown(h, ...)
     C.enter("dropdown.isShown")
     local el = dd(h, "isShown")
@@ -698,6 +750,11 @@ function DD.isShown(h, ...)
     return X._shown(el)
 end
 
+---Whether its option list is open.
+---@param h table drop-down handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function DD.isOpen(h, ...)
     C.enter("dropdown.isOpen")
     local el = dd(h, "isOpen")
@@ -706,6 +763,10 @@ function DD.isOpen(h, ...)
     return open == el and el.open == true
 end
 
+---Closes its option list if open.
+---@param h table drop-down handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function DD.close(h, ...)
     C.enter("dropdown.close")
     local el = dd(h, "close")

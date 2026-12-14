@@ -15,6 +15,14 @@ local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 
+---@class Nucleus.Ui.ProgressOpts
+---@field id string unique per mod
+---@field value number a bar: 0..1; with `steps`: the integer number of steps done, 0..steps
+---@field steps integer? 2..10: draw that many segments instead of a bar
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field width integer? 32..2048 canvas units (default: the theme's)
+
+---@class Nucleus.Ui.Progress
 local PG = {}
 PG.STEPS_MIN, PG.STEPS_MAX, PG.WIDTH_MIN, PG.WIDTH_MAX = 2, 10, 32, 2048
 local CREATE_KEYS = { id = true, value = true, steps = true, place = true, width = true }
@@ -137,6 +145,11 @@ X.KIND.progress = {
 
 local function prog(h, fn) return C.element(h, "progress." .. fn, "progress") end
 
+---Creates a progress bar or step progress, or updates the one with the same id.
+---@param opts Nucleus.Ui.ProgressOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle progress handle
+---@since 0.41.0
 function PG.create(opts, ...)
     C.enter("progress.create")
     local p = pre("create")
@@ -168,6 +181,11 @@ function PG.create(opts, ...)
     return el.handle
 end
 
+---Sets the progress (0..1 for a bar, steps done for step progress).
+---@param h table progress handle
+---@param ... any one argument: the value
+---@overload fun(h: table, value: number)
+---@since 0.41.0
 function PG.set(h, ...)
     C.enter("progress.set")
     local el = prog(h, "set")
@@ -178,6 +196,11 @@ function PG.set(h, ...)
     draw(el)
 end
 
+---Shows or hides the progress.
+---@param h table progress handle
+---@param ... any one argument: visible (boolean)
+---@overload fun(h: table, visible: boolean)
+---@since 0.41.0
 function PG.setVisible(h, ...)
     C.enter("progress.setVisible")
     local el = prog(h, "setVisible")
@@ -187,6 +210,10 @@ function PG.setVisible(h, ...)
     X._setVisible(el, v)
 end
 
+---Removes the progress (idempotent).
+---@param h table progress handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function PG.remove(h, ...)
     C.enter("progress.remove")
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (handle), got %d", pre("remove"), 1 + select("#", ...)) end
@@ -194,6 +221,11 @@ function PG.remove(h, ...)
     X._remove(prog(h, "remove"))
 end
 
+---Whether the progress is drawn now.
+---@param h table progress handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function PG.isShown(h, ...)
     C.enter("progress.isShown")
     local el = prog(h, "isShown")

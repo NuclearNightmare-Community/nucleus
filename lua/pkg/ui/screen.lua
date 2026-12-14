@@ -118,6 +118,40 @@ local TABS = require(BASE .. ".ui.tabs") -- core story 55
 local theme = require(BASE .. ".ui.theme")
 local D = require(BASE .. ".ui.debug") -- UI design system story 3: the audit requests, read on the window tick
 
+---@class Nucleus.Ui.ScreenActions
+---@field x? fun(window: table) the pad's X (a reset bar's confirm opens instead when the window has one)
+---@field y? fun(window: table) the pad's Y
+---@field lb? fun(window: table) LB and the key Q
+---@field rb? fun(window: table) RB and the key E
+---@field resetRow? fun(window: table) Delete (a window without marker rows)
+---@field resetTab? fun(window: table) Shift+Delete (a window without a reset bar)
+---@field search? fun(window: table) Ctrl+F
+---@field details? fun(window: table) F2
+---@field fulltext? fun(window: table) F1
+
+---@class Nucleus.Ui.ScreenSize
+---@field w integer card width in canvas units, 320 to 3840
+---@field h integer card height in canvas units, 240 to 2160
+
+---@class Nucleus.Ui.ScreenOpenOpts
+---@field id string the window's id (unique among this mod's windows)
+---@field close? boolean core's BACK button, Escape and B close it (default true)
+---@field actions? Nucleus.Ui.ScreenActions pad and keyboard actions; each open sets or replaces them
+---@field size? Nucleus.Ui.ScreenSize a fixed card size (core 0.36.0)
+---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
+---@field over? "createServer" a window over that game screen, opened only while it is (core 0.29.0)
+---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0)
+---@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
+---@field title? string makes the window a standard panel with this title (core 0.41.0)
+---@field eyebrow? string a line above the title (needs title)
+---@field helpLine? boolean a fixed-height help line slot for row help
+
+---@class Nucleus.Ui.ScreenEvent
+---@field event "opened"|"closed"|"lost"
+---@field id string the window's id
+---@field reason string for closed: "close", "api" or "parent"; for opened: "screen.open"
+
+---@class Nucleus.Ui.Screen
 local SC = {}
 SC.MAX_OPEN = 8
 SC.MAX_IDS = 64
@@ -1325,6 +1359,11 @@ local function checkReturnTo(v, over, pre)
     if not isA(v, WIDGET_CLASS) then C.fail("%s: returnTo is not a widget", pre) end
 end
 
+---Opens a full-screen window over the title-screen menu (core.ui.screen.open), or returns the handle of one already open.
+---@param opts Nucleus.Ui.ScreenOpenOpts
+---@param ... any ignored; extra arguments raise
+---@return table window the window handle (for close, isOpen, place = { screen = window })
+---@since 0.7.0
 function SC.open(opts, ...)
     C.enter("screen.open")
     local pre = C.UI .. ".screen.open"
@@ -1481,6 +1520,10 @@ local function windowArg(h, fn)
     return rec
 end
 
+---Closes a window and every window above it (core.ui.screen.close).
+---@param h table the window handle screen.open returned
+---@param ... any ignored; extra arguments raise
+---@since 0.7.0
 function SC.close(h, ...)
     C.enter("screen.close")
     local rec = windowArg(h, "close")
@@ -1488,6 +1531,11 @@ function SC.close(h, ...)
     if rec.open then closeRec(rec, "api") end
 end
 
+---Whether a window is open (core.ui.screen.isOpen).
+---@param h table the window handle screen.open returned
+---@param ... any ignored; extra arguments raise
+---@return boolean open
+---@since 0.7.0
 function SC.isOpen(h, ...)
     C.enter("screen.isOpen")
     local rec = windowArg(h, "isOpen")
@@ -1495,6 +1543,10 @@ function SC.isOpen(h, ...)
     return rec.open == true and widgetOf(rec) ~= nil
 end
 
+---This mod's top open window (core.ui.screen.top).
+---@param ... any ignored; extra arguments raise
+---@return table? window the window handle, or nil when none is open
+---@since 0.7.0
 function SC.top(...)
     C.enter("screen.top")
     if select("#", ...) > 0 then C.fail("%s.screen.top: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -1502,6 +1554,11 @@ function SC.top(...)
     return id and C.windows[id] and C.windows[id].handle or nil
 end
 
+---Calls fn when one of this mod's windows opens, closes or is lost (core.ui.screen.watch).
+---@param fn fun(window: table, info: Nucleus.Ui.ScreenEvent) the callback
+---@param ... any ignored; extra arguments raise
+---@return integer token for unwatch
+---@since 0.7.0
 function SC.watch(fn, ...)
     C.enter("screen.watch")
     if type(fn) ~= "function" then C.fail("%s.screen.watch: fn must be a function, got %s", C.UI, C.describe(fn)) end
@@ -1513,6 +1570,10 @@ function SC.watch(fn, ...)
     return nextToken
 end
 
+---Removes a watcher screen.watch returned (core.ui.screen.unwatch); a token it never issued raises.
+---@param token integer the token screen.watch returned
+---@param ... any ignored; extra arguments raise
+---@since 0.7.0
 function SC.unwatch(token, ...)
     C.enter("screen.unwatch")
     if math.type(token) ~= "integer" then C.fail("%s.screen.unwatch: token must be an integer, got %s", C.UI, C.describe(token)) end
@@ -1524,6 +1585,11 @@ end
 
 -- Core story 55: core.ui.device() -> "gamepad" | "keyboard" (the last-used device, CommonInput's current input type).
 -- Core story 58: "gamepad", family (the first Steam Input pad's family, or nil) | "keyboard".
+---The last-used input device (core.ui.device): "gamepad" with the pad's family, or "keyboard".
+---@param ... any ignored; extra arguments raise
+---@return "gamepad"|"keyboard" device
+---@return string? family xbox, playstation, switch, steamdeck, steam or generic; only while the gamepad is current and Steam Input knows the pad (core 0.45.0)
+---@since 0.36.0
 function SC.device(...)
     C.enter("device")
     if select("#", ...) > 0 then C.fail("%s.device: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -1532,6 +1598,12 @@ end
 -- Core story 55: core.ui.debug.device(nil | "gamepad" | "keyboard"): overrides device() for tests (nil: off). Key hints
 -- swap their glyphs at once. Returns the device now. Core story 58: "gamepad:<family>" (a family of F.FAMILIES) sets the
 -- pad family too; plain "gamepad" overrides it to none (Kenney's glyphs).
+---Overrides device() for tests (core.ui.debug.device); key hints swap their glyphs at once.
+---@param device? string nil (off), "gamepad", "keyboard" or "gamepad:<family>"
+---@param ... any ignored; extra arguments raise
+---@return "gamepad"|"keyboard" device the device now
+---@return string? family the pad family now
+---@since 0.36.0
 function SC.debugDevice(...)
     C.enter("debug.device")
     local n = select("#", ...)
@@ -1546,6 +1618,12 @@ function SC.debugDevice(...)
 end
 
 -- UI-18: core.ui.focus(handle) -> true | nil, reason.
+---Moves focus to an element of this mod on its top open window (core.ui.focus); a row takes its first focusable control.
+---@param h table the element handle
+---@param ... any ignored; extra arguments raise
+---@return boolean|nil ok true, or nil with a reason
+---@return string? reason "not on top window" or "not focusable"
+---@since 0.28.0
 function SC.focus(h, ...)
     C.enter("focus")
     local n = 1 + select("#", ...)

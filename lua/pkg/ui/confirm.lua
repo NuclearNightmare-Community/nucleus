@@ -21,6 +21,16 @@ local C = require(BASE .. ".ui.common")
 local St = require(BASE .. ".ui.strings")
 local SC = require(BASE .. ".ui.screen")
 
+---@class Nucleus.Ui.ConfirmOpts
+---@field title string 1 to 64 characters on one line
+---@field text string 1 to 400 characters (newlines allowed)
+---@field confirm string? confirm button label, 1 to 64 characters (default CONFIRM)
+---@field cancel string? cancel button label, 1 to 64 characters (default CANCEL)
+---@field onConfirm fun() called after the dialog closes on confirm
+---@field onCancel fun()? called after the dialog closes on cancel (button, B/Escape, click outside, or `close`)
+---@field screen table? window handle (screen.open's) to open over and take the theme from
+
+---@class Nucleus.Ui.Confirm
 local CF = {}
 CF.ID = "#confirm"
 CF.MAX_TITLE, CF.MAX_TEXT, CF.MAX_LABEL = 64, 400, 64
@@ -47,6 +57,11 @@ local function run(fn, what)
     end
 end
 
+---Opens a confirm dialog; one at a time per mod (a second open raises).
+---@param opts Nucleus.Ui.ConfirmOpts
+---@param ... any no further arguments (extra ones raise)
+---@return boolean ok always true
+---@since 0.41.0
 function CF.open(opts, ...)
     C.enter("confirm.open")
     local p = pre("open")
@@ -83,12 +98,19 @@ function CF.open(opts, ...)
     return true
 end
 
+---Closes the open confirm as a cancel (`onCancel` runs).
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function CF.close(...)
     C.enter("confirm.close")
     if select("#", ...) > 0 then C.fail("%s: expected 0 arguments, got %d", pre("close"), select("#", ...)) end
     if SC._dialogOpen(CF.ID) then SC._closeById(CF.ID, "close") end
 end
 
+---Whether a confirm dialog is open.
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function CF.isOpen(...)
     C.enter("confirm.isOpen")
     if select("#", ...) > 0 then C.fail("%s: expected 0 arguments, got %d", pre("isOpen"), select("#", ...)) end

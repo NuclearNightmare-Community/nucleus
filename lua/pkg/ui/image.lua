@@ -32,6 +32,20 @@ local FT = require(BASE .. ".ui.filetex")
 local S = require(BASE .. ".ui.strings")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.ImageOpts
+---@field id string unique per mod
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field image table? source: `{ icon = key }`, `{ game = path }`, `{ file = path }` or `{ cache = sha256 }` (file and cache take optional maxBytes, minPx, maxPx)
+---@field size (table|number[])? size `{ w, h }` in canvas units, each 4..512
+---@field style { tint: { r: number, g: number, b: number, a: number? }? }? tint colour, each 0..1
+---@field dimmed boolean? draw dimmed
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language
+
+---@class Nucleus.Ui.ImageChanges
+---@field image (table|false)? new source (false clears it)
+---@field dimmed boolean? dimmed or not
+
+---@class Nucleus.Ui.Image
 local I = {}
 local SIZE_MIN, SIZE_MAX = 4, 512
 local CREATE_KEYS = { id = true, place = true, image = true, size = true, style = true, dimmed = true, tooltip = true }
@@ -334,6 +348,11 @@ end
 
 -- ---------------------------------------------------------------- public
 
+---Creates an image or icon, or updates the one with the same id.
+---@param opts Nucleus.Ui.ImageOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle image handle
+---@since 0.8.0
 function I.create(opts, ...)
     C.enter("image.create")
     local pre = C.UI .. ".image.create"
@@ -372,6 +391,11 @@ function I.create(opts, ...)
     return made.handle
 end
 
+---Changes the image's source or dimming (at least one key).
+---@param h table image handle
+---@param changes Nucleus.Ui.ImageChanges
+---@param ... any no further arguments (extra ones raise)
+---@since 0.8.0
 function I.set(h, changes, ...)
     C.enter("image.set")
     local pre = C.UI .. ".image.set"
@@ -407,6 +431,10 @@ function I.set(h, changes, ...)
     if next(what) then refresh(el, what) end -- nothing changed: no UObject call
 end
 
+---Shows or hides the image.
+---@param h table image handle
+---@param visible boolean
+---@since 0.8.0
 function I.setVisible(h, visible)
     C.enter("image.setVisible")
     local el = C.element(h, "image.setVisible", "image")
@@ -414,6 +442,9 @@ function I.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the image (idempotent).
+---@param h table image handle
+---@since 0.8.0
 function I.remove(h)
     C.enter("image.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -422,6 +453,10 @@ function I.remove(h)
     X._remove(el)
 end
 
+---Whether the image is drawn now.
+---@param h table image handle
+---@return boolean
+---@since 0.8.0
 function I.isShown(h)
     C.enter("image.isShown")
     local el = C.element(h, "image.isShown", "image")
@@ -432,6 +467,12 @@ end
 -- texture waits for the next UI tick), "none" (no source: a spacer), or "failed", reason (a file or cache image that
 -- can't be shown, drawn as the placeholder; or a game texture that can't be loaded and has no fallback icon: "the
 -- texture could not be loaded"; with core's fallback icon shown it is "ok").
+---Whether the image shows its picture: "ok", "pending", "none" (no source) or "failed" with a reason.
+---@param h table image handle
+---@param ... any no further arguments (extra ones raise)
+---@return "ok"|"pending"|"none"|"failed" status
+---@return string? reason why it failed
+---@since 0.33.0
 function I.status(h, ...)
     C.enter("image.status")
     local el = C.element(h, "image.status", "image")
@@ -448,6 +489,11 @@ function I.status(h, ...)
     return "pending"
 end
 
+---Sets or clears the image's tooltip.
+---@param h table image handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.8.0
 function I.setTooltip(h, ...) return X._setTooltipOf("image", h, (...), 1 + select("#", ...)) end
 
 I._later_ = later -- unit tests

@@ -44,6 +44,13 @@ local M = require(BASE .. ".ui.menu")
 local S = require(BASE .. ".ui.strings")
 local A = require(BASE .. ".ui.assets")
 
+---@class Nucleus.Ui.MenuEntryOpts
+---@field id string unique per mod
+---@field label table<string,string> the button's text by language, with an `en` fallback (1 to 64 bytes each)
+---@field onClick fun(handle: table) called on a click, inside pcall
+---@field style ("options"|"primary"|{ preset: string?, textColor: any?, hoverColor: any?, fontSize: integer?, bold: boolean?, italic: boolean? })? look; default "options"
+
+---@class Nucleus.Ui.MenuEntry
 local E = {}
 local FN = "menu.entry"
 local COLUMN, OPTIONS, QUIT, PRIMARY = "VerticalBox_104", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master"
@@ -700,6 +707,11 @@ local function newHandle(id)
     })
 end
 
+---Adds this mod's button to the title-screen menu, directly above QUIT (one per mod).
+---@param opts Nucleus.Ui.MenuEntryOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle menu entry handle
+---@since 0.7.0
 function E.entry(opts, ...)
     C.enter(FN)
     if type(opts) ~= "table" then C.fail("%s: expected a table { id = ..., label = ..., onClick = ..., style = ... }, got %s", pre(), C.describe(opts)) end
@@ -727,6 +739,10 @@ function E.entry(opts, ...)
     return h
 end
 
+---Takes the entry out of the menu (idempotent).
+---@param h table handle that menu.entry returned
+---@param ... any no further arguments (extra ones raise)
+---@since 0.7.0
 function E.removeEntry(h, ...)
     C.enter("menu.removeEntry")
     if select("#", ...) > 0 then C.fail("%s.menu.removeEntry: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end

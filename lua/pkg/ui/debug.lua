@@ -28,6 +28,22 @@ local C = require(BASE .. ".ui.common")
 local H = require(BASE .. ".ui.hud")
 local J = require(BASE .. ".ui.journal")
 
+---@class Nucleus.Ui.AuditOpts
+---@field screen? table a window handle (exactly one of screen and host)
+---@field host? string a game screen name ("createServer"); hud, journal and menu too
+---@field label string 1 to 40 of A-Z a-z 0-9 . _ - , named in the log
+
+---@class Nucleus.Ui.AuditFault
+---@field rule string
+---@field id string
+---@field detail string
+
+---@class Nucleus.Ui.AuditResult
+---@field elements integer how many elements were walked
+---@field faults Nucleus.Ui.AuditFault[]
+---@field edgeLabels? integer
+
+---@class Nucleus.Ui.Debug
 local D = {}
 D.CAP = 2000                   -- widgets visited per check
 D.DELAY_TICKS = 2              -- automatic check: HUD ticks (500 ms each) after an attach or re-place
@@ -292,6 +308,12 @@ end
 
 -- ---------------------------------------------------------------- public
 
+---Lists the drawn widgets whose on-screen rectangle intersects an element's (core.ui.debug.overlaps).
+---@param h table the element handle
+---@param ... any ignored; extra arguments raise
+---@return table[]? list entries { path, class, rect = { l, t, r, b }, element? }; empty when nothing overlaps; nil when it can't check
+---@return table|string info a diagnostic table, or the reason when the first value is nil
+---@since 0.2.0
 function D.overlaps(h, ...)
     C.enter("debug.overlaps")
     local el = C.element(h, "debug.overlaps")
@@ -798,6 +820,11 @@ function D._liveScreen(host)
 end
 
 local AUDIT_KEYS = { screen = true, host = true, label = true }
+---Walks a window's (or a game screen's) elements, logs one line each and each rule fault (core.ui.debug.audit).
+---@param opts Nucleus.Ui.AuditOpts
+---@param ... any ignored; extra arguments raise
+---@return Nucleus.Ui.AuditResult result
+---@since 0.41.0
 function D.audit(opts, ...)
     C.enter("debug.audit")
     local pre = C.UI .. ".debug.audit"

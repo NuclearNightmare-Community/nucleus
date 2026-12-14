@@ -33,6 +33,41 @@
 local BASE = (...):gsub("%.ui%.place$", "")
 local C = require(BASE .. ".ui.common")
 
+---@class Nucleus.Ui.PlaceOffset
+---@field x number
+---@field y number
+
+---@class Nucleus.Ui.PlaceAbsolute
+---@field anchor "top-left"|"top-right"|"bottom-left"|"bottom-right"|"center"
+---@field x number
+---@field y number
+
+---A placement intent: exactly one of corner, near, absolute (or panel, list, row, container, screen+area).
+---@class Nucleus.Ui.PlaceIntent
+---@field host? string "hud", "journal", "menu", "screen" or a game screen ("createServer"); default "hud"
+---@field corner? "top-left"|"top-right"|"bottom-left"|"bottom-right"
+---@field near? string "crosshair" (hud) or a Journal region name
+---@field absolute? Nucleus.Ui.PlaceAbsolute
+---@field gap? string "tight", "normal" or "loose" ("compact" in a list)
+---@field offset? Nucleus.Ui.PlaceOffset
+---@field side? "right"|"left"|"above"|"below" with near
+---@field align? "center"|"start"|"end" with near
+---@field region? string a Journal region, with corner (host "journal")
+---@field inset? string a gap name, with region
+---@field panel? table a panel handle: the element goes inside it
+---@field list? table a list handle: the element goes inside it
+---@field row? table a row handle: the element goes inside it
+---@field fill? number weight 0.1 to 16 inside a row
+---@field screen? table a window handle (host "screen")
+---@field area? "tabs"|"banner" a panel window's top bar or banner area (with screen)
+---@field container? string a game screen box's widget name (host a game screen)
+---@field after? string a game child's name, with container
+---@field before? string a game child's name, with container
+---@field index? integer insert before the game's n-th child, with container
+---@field at? "end" with container
+---@field tab? string a tab id of the container's game tab bar, with container
+
+---@class Nucleus.Ui
 local P = {}
 
 -- Gap names (story 9: tight, normal, loose) on the default theme's space scale (theme.gap: s, l, xxl); an element's
@@ -1256,6 +1291,11 @@ end
 
 -- elements([host]) -> { <name> = <description> } (a fresh table each call): no argument or "hud", the HUD's named
 -- elements (story 9); "journal", the Journal's regions (story 19).
+---The named placement targets of a host (core.ui.elements): the HUD's elements or the Journal's regions.
+---@param host? string "hud" (default), "journal", "menu", "screen" or a game screen
+---@param ... any ignored; extra arguments raise
+---@return table<string, string> elements name -> description (a fresh table; empty for hosts without named elements)
+---@since 0.2.0
 function P.elements(...)
     C.enter("elements")
     local n = select("#", ...)

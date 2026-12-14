@@ -35,6 +35,19 @@ local C = require(BASE .. ".ui.common")
 local P = require(BASE .. ".ui.place")
 local X = require(BASE .. ".ui.text")
 
+---@class Nucleus.Ui.ListOpts
+---@field id string unique per mod
+---@field place table? placement intent on a host with a cursor; default top-right
+---@field size { w: number, h: number }|number[] width and height in canvas units, each 32..4096
+---@field style Nucleus.Ui.ElementStyle? look of the list
+---@field gap "compact"|"tight"|"normal"|"loose"? space between children; default compact
+---@field reorderable boolean? the player can reorder the rows (in a window)
+---@field onReorder fun(list: table, ids: string[])? called after a finished move with every child's id in the new order (needs `reorderable`)
+---@field onFocus fun(list: table, row: table)? called when focus moves into a different row
+---@field side table? handle of a panel on the same window, for Right/Left navigation
+---@field freezeWhenCovered boolean? hold back `onFocus` while another window is above this one
+
+---@class Nucleus.Ui.List
 local L = {}
 local SIZE_MIN, SIZE_MAX = 32, 4096
 local CREATE_KEYS = { id = true, place = true, size = true, style = true, gap = true, reorderable = true, onReorder = true,
@@ -83,6 +96,11 @@ local function validGap(v)
     return v
 end
 
+---Creates a scrolling list, or updates the one with the same id.
+---@param opts Nucleus.Ui.ListOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle list handle
+---@since 0.7.0
 function L.create(opts, ...)
     C.enter("list.create")
     local pre = C.UI .. ".list.create"
@@ -143,6 +161,11 @@ end
 -- Story 25: setFrozen(handle, frozen) holds back the list's onFocus (focus moves are recorded); thawing runs one catch-up
 -- onFocus for the current row when it differs from the last one fired. isFrozen(handle) -> boolean: frozen by
 -- setFrozen, or by freezeWhenCovered while another window is above the list's.
+---Holds back (or releases) the list's `onFocus`; releasing runs one catch-up call.
+---@param h table list handle
+---@param frozen boolean
+---@param ... any no further arguments (extra ones raise)
+---@since 0.52.0
 function L.setFrozen(h, frozen, ...)
     C.enter("list.setFrozen")
     local el = C.element(h, "list.setFrozen", "list")
@@ -156,6 +179,11 @@ function L.setFrozen(h, frozen, ...)
     end
 end
 
+---Whether `onFocus` is held back (by setFrozen or freezeWhenCovered).
+---@param h table list handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean frozen
+---@since 0.52.0
 function L.isFrozen(h, ...)
     C.enter("list.isFrozen")
     local el = C.element(h, "list.isFrozen", "list")
@@ -164,12 +192,20 @@ function L.isFrozen(h, ...)
     return F.listFrozen(el) == true
 end
 
+---Replaces the list's style.
+---@param h table list handle
+---@param style Nucleus.Ui.ElementStyle? new style
+---@since 0.7.0
 function L.setStyle(h, style)
     C.enter("list.setStyle")
     local el = C.element(h, "list.setStyle", "list")
     X._setStyle(el, X.resolveStyle(style, "list"))
 end
 
+---Shows or hides the list.
+---@param h table list handle
+---@param visible boolean
+---@since 0.7.0
 function L.setVisible(h, visible)
     C.enter("list.setVisible")
     local el = C.element(h, "list.setVisible", "list")
@@ -177,6 +213,9 @@ function L.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the list (idempotent).
+---@param h table list handle
+---@since 0.7.0
 function L.remove(h)
     C.enter("list.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -184,6 +223,10 @@ function L.remove(h)
     X._remove(el)
 end
 
+---Whether the list is drawn now.
+---@param h table list handle
+---@return boolean
+---@since 0.7.0
 function L.isShown(h)
     C.enter("list.isShown")
     local el = C.element(h, "list.isShown", "list")

@@ -43,6 +43,19 @@ local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
 
+---@class Nucleus.Ui.TextboxOpts
+---@field id string unique per mod
+---@field text string? initial text (valid UTF-8, no control characters, at most maxChars characters)
+---@field hint string? shown while the box is empty (at most 64 bytes)
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field width number? 64..1024 canvas units (default 320)
+---@field maxChars integer? 1..256 (default 64)
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language
+---@field enabled boolean? false: visible, dimmed, takes no input (default true)
+---@field onChange fun(handle: table, text: string)? called when the text changes by typing or pasting
+---@field onCommit fun(handle: table, text: string)? called on Enter or when the box loses focus
+
+---@class Nucleus.Ui.Textbox
 local TB = {}
 local MIN_W, MAX_W = 64, 1024 -- validation bounds (the default width is the theme's textboxWidth)
 local MAX_CHARS, DEFAULT_CHARS, MAX_HINT = 256, 64, 64
@@ -445,6 +458,11 @@ end
 
 -- ---------------------------------------------------------------- public
 
+---Creates a single-line text box, or updates the one with the same id.
+---@param opts Nucleus.Ui.TextboxOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle text box handle
+---@since 0.25.0
 function TB.create(opts, ...)
     C.enter("textbox.create")
     local pre = C.UI .. ".textbox.create"
@@ -483,6 +501,11 @@ function TB.create(opts, ...)
     return el.handle
 end
 
+---The text in the box.
+---@param h table text box handle
+---@param ... any no further arguments (extra ones raise)
+---@return string text
+---@since 0.25.0
 function TB.get(h, ...)
     C.enter("textbox.get")
     local el = C.element(h, "textbox.get", "textbox")
@@ -490,6 +513,11 @@ function TB.get(h, ...)
     return el.text
 end
 
+---Sets the text; never calls `onChange` or `onCommit`.
+---@param h table text box handle
+---@param ... any one argument: the text
+---@overload fun(h: table, text: string)
+---@since 0.25.0
 function TB.set(h, ...)
     C.enter("textbox.set")
     local el = C.element(h, "textbox.set", "textbox")
@@ -501,6 +529,10 @@ function TB.set(h, ...)
     refresh(el, { text = true })
 end
 
+---Enables or disables the text box.
+---@param h table text box handle
+---@param enabled boolean
+---@since 0.25.0
 function TB.setEnabled(h, enabled)
     C.enter("textbox.setEnabled")
     local el = C.element(h, "textbox.setEnabled", "textbox")
@@ -511,6 +543,10 @@ function TB.setEnabled(h, enabled)
     X._hostChanged(C.hostOf(el)) -- a disabled focused element hands keyboard focus on
 end
 
+---Shows or hides the text box.
+---@param h table text box handle
+---@param visible boolean
+---@since 0.25.0
 function TB.setVisible(h, visible)
     C.enter("textbox.setVisible")
     local el = C.element(h, "textbox.setVisible", "textbox")
@@ -518,6 +554,9 @@ function TB.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the text box (idempotent).
+---@param h table text box handle
+---@since 0.25.0
 function TB.remove(h)
     C.enter("textbox.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -525,12 +564,21 @@ function TB.remove(h)
     X._remove(el)
 end
 
+---Whether the text box is drawn now.
+---@param h table text box handle
+---@return boolean
+---@since 0.25.0
 function TB.isShown(h)
     C.enter("textbox.isShown")
     local el = C.element(h, "textbox.isShown", "textbox")
     return X._shown(el)
 end
 
+---Sets or clears the text box's tooltip.
+---@param h table text box handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.25.0
 function TB.setTooltip(h, ...) return X._setTooltipOf("textbox", h, (...), 1 + select("#", ...)) end
 
 function TB.stats()

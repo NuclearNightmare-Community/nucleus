@@ -58,6 +58,15 @@ local HL = require(BASE .. ".ui.help") -- UI design system story 50
 local GT = require(BASE .. ".ui.game.tabs")
 local A = require(BASE .. ".ui.assets")
 
+---@class Nucleus.Ui.WorldTabsCreateOpts
+---@field id string the bar's id (one per Lua state)
+---@field onSelect? fun(id: string, how: string) runs after the player changed tab ("click", "keys"), never for the open's first tab
+---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB
+---@field keys? boolean LB/RB and Q/E step the game's tab (default true)
+---@field theme? "nightmare"|"nucleus" the screen's theme, one value per host
+---@field othersTab? string "expedition", "crew", "enemies" or "supplies": the tab elements naming none join
+
+---@class Nucleus.Ui.GameWorldTabs
 local WT = {}
 WT.HOST, WT.CONTAINER, WT.BAR = "createServer", "VerticalBox_202", "NNWorldSettingsTabs"
 WT.TABS = { { id = "expedition", label = "EXPEDITION" }, { id = "crew", label = "CREW" },
@@ -1151,6 +1160,11 @@ local function virtualBar(rec)
 end
 WT._virtualBar = virtualBar
 
+---Adopts the game's own World Settings tab bar on Create World (core.ui.game.worldTabs.create).
+---@param opts Nucleus.Ui.WorldTabsCreateOpts
+---@param ... any ignored; extra arguments raise
+---@return table handle
+---@since 0.53.0
 function WT.create(opts, ...)
     C.enter("game.worldTabs.create")
     local p = pre("create")
@@ -1196,6 +1210,11 @@ function WT.create(opts, ...)
     return rec.handle
 end
 
+---Shows one of the game's tabs without running onSelect (core.ui.game.worldTabs.select).
+---@param h table the bar handle
+---@param id "expedition"|"crew"|"enemies"|"supplies"
+---@param ... any ignored; extra arguments raise
+---@since 0.53.0
 function WT.select(h, ...)
     C.enter("game.worldTabs.select")
     local rec = recOf(h, "select")
@@ -1210,6 +1229,11 @@ function WT.select(h, ...)
     end
 end
 
+---The shown tab's id (core.ui.game.worldTabs.selected).
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@return "expedition"|"crew"|"enemies"|"supplies" id
+---@since 0.53.0
 function WT.selected(h, ...)
     C.enter("game.worldTabs.selected")
     local rec = recOf(h, "selected")
@@ -1217,6 +1241,12 @@ function WT.selected(h, ...)
     return rec.vbar.selected
 end
 
+---Sets or clears a short text after a game tab's label (core.ui.game.worldTabs.setBadge).
+---@param h table the bar handle
+---@param id "expedition"|"crew"|"enemies"|"supplies"
+---@param text? string 0 to 8 bytes; nil or "" shows none
+---@param ... any ignored; extra arguments raise
+---@since 0.53.0
 function WT.setBadge(h, ...)
     C.enter("game.worldTabs.setBadge")
     local rec = recOf(h, "setBadge")
@@ -1233,6 +1263,11 @@ function WT.setBadge(h, ...)
     if bar then pcall(applyBadges, rec, bar, false) end
 end
 
+---Turns the bar's LB/RB and Q/E keys on or off (core.ui.game.worldTabs.setKeys).
+---@param h table the bar handle
+---@param on boolean
+---@param ... any ignored; extra arguments raise
+---@since 0.53.0
 function WT.setKeys(h, ...)
     C.enter("game.worldTabs.setKeys")
     local rec = recOf(h, "setKeys")
@@ -1242,6 +1277,11 @@ function WT.setKeys(h, ...)
     rec.keys, rec.vbar.keys = on, on
 end
 
+---Opens core's reset confirm for the shown tab, as X does (core.ui.game.worldTabs.askReset); the bar needs onReset.
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@return boolean asked false when keys are off or no custom value shows
+---@since 0.53.0
 function WT.askReset(h, ...)
     C.enter("game.worldTabs.askReset")
     local rec = recOf(h, "askReset")
@@ -1294,6 +1334,10 @@ local function teardown(rec)
     X._queueInsert(HOST, CONTAINER) -- the elements back in their own places
 end
 
+---Gives the game's tab bar back: elements, labels and theme restored (core.ui.game.worldTabs.remove).
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@since 0.53.0
 function WT.remove(h, ...)
     C.enter("game.worldTabs.remove")
     argc("remove", 1, 1 + select("#", ...), "handle")
@@ -1309,6 +1353,10 @@ function WT._unload()
     stopLoop()
 end
 
+---Diagnostic counters (core.ui.game.worldTabs.stats); not semver API.
+---@param ... any ignored; extra arguments raise
+---@return table<string, any> stats a copy
+---@since 0.53.0
 function WT.stats(...)
     if select("#", ...) > 0 then C.fail("%s: expected 0 arguments, got %d", pre("stats"), select("#", ...)) end
     local out = {}

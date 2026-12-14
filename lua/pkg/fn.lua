@@ -49,6 +49,7 @@ local refm = require(BASE .. ".ref")
 
 local NAME = V.name
 local F = {}
+---@class Nucleus.Fn
 local API = {}
 F.API = API
 
@@ -238,6 +239,21 @@ local function rawList()
     return F._parse(native("_FnList")())
 end
 
+---One interception rule
+---@class Nucleus.FnRule
+---@field id integer the rule's id
+---@field mod string the mod that owns it
+---@field fn string the intercepted function's path
+---@field target string the rule's target as core reports it
+---@field action "skip"|"replace"
+---@field seen integer calls of the function seen
+---@field applied integer calls the rule was applied to
+---@field suspended boolean true while runOriginal holds the rule
+
+---Lists every mod's rules (any thread).
+---@return Nucleus.FnRule[] rules every rule
+---@since 0.18.0
+---@param ... any ignored; extra arguments raise
 function API.list(...)
     if select("#", ...) ~= 0 then fail("list", "expected 0 arguments, got %d", select("#", ...)) end
     local ok, r = pcall(rawList)
@@ -368,6 +384,24 @@ local function checkTip(op, opts)
     return { name = name, threat = th, status = status, text = text }
 end
 
+---A tip for the game's enemy tooltip panel: plain data, usable as intercept's value. Its methods are set and free.
+---@class Nucleus.FnTip
+---@field set fun(self: Nucleus.FnTip, opts: Nucleus.FnTipOpts) merges any of name, threat, status, text (all or nothing); a live panel is written at once (game thread; refuses a freed tip)
+---@field free fun(self: Nucleus.FnTip) frees the tip's handle (a second free does nothing; game thread)
+
+---Fields of the enemy tooltip; for enemyTooltip a key left out starts as "", 2, nil and "", for tip:set it keeps its value.
+---@class Nucleus.FnTipOpts
+---@field name? string the enemy's name, 0 to 128 bytes
+---@field threat? integer 0 to 3 (EDiffculty)
+---@field status? boolean true shows the STATUS line, false hides its text; nil (left out) shows no STATUS line
+---@field text? string 0 to 1024 bytes; "\n" breaks a line
+
+---Makes a tip: plain data in this Lua state (no widget, nothing loaded); pass it as intercept's value for
+---W_ToolTip_EnemySelect_C. Game thread only.
+---@param opts Nucleus.FnTipOpts the tip's fields
+---@return Nucleus.FnTip tip the tip
+---@since 0.31.0
+---@param ... any ignored; extra arguments raise
 function API.enemyTooltip(...)
     local n = select("#", ...)
     if n ~= 1 then fail("enemyTooltip", "expected 1 argument (a table { %s }), got %d", TIP_KEYLIST, n) end
@@ -465,6 +499,18 @@ end
 
 local KEYS = { fn = true, target = true, action = true, value = true, onCall = true }
 
+---@class Nucleus.FnInterceptOpts
+---@field fn string an allowlisted function path
+---@field target? userdata the object to intercept on (nil: any instance)
+---@field action "skip"|"replace" skip: the game's function doesn't run (a function that returns an object returns nil); replace: it doesn't run and returns value
+---@field value? userdata|Nucleus.FnTip the object returned by a replace (a UObject, or a tip from enemyTooltip)
+---@field onCall? fun(obj: userdata) runs on the next frame after each call the rule applied to, under pcall, with the object called on
+
+---Cancels or replaces a game function. The same mod and (fn, target) replace that mod's rule and keep its id. Game thread only; raises "fn.intercept: ...".
+---@param opts Nucleus.FnInterceptOpts the rule
+---@return integer id the rule's id
+---@since 0.18.0
+---@param ... any ignored; extra arguments raise
 function API.intercept(opts, ...)
     if select("#", ...) ~= 0 then fail("intercept", "expected 1 argument (a table), got %d", 1 + select("#", ...)) end
     if type(opts) ~= "table" then fail("intercept", "expected a table { fn, target, action, value, onCall }, got %s", describe(opts)) end
@@ -520,6 +566,11 @@ local function checkId(op, id)
     if math.type(id) ~= "integer" then fail(op, "id must be an integer (one intercept returned), got %s", describe(id)) end
 end
 
+---Releases one of this mod's rules (another mod's rule raises). Game thread only.
+---@param id integer a rule id from intercept
+---@return boolean released true when released; false when there was no such rule
+---@since 0.18.0
+---@param ... any ignored; extra arguments raise
 function API.release(id, ...)
     if select("#", ...) ~= 0 then fail("release", "expected 1 argument (id), got %d", 1 + select("#", ...)) end
     checkId("release", id)
@@ -530,6 +581,12 @@ function API.release(id, ...)
     return r == true
 end
 
+---Suspends a rule, calls f(...) under pcall, resumes the rule, then returns f's results or raises f's error again. The game's function runs for every call f makes. Game thread only.
+---@param id integer a rule id from intercept
+---@param f function the function to call while the rule is suspended
+---@param ... any arguments for f
+---@return any ... f's results
+---@since 0.18.0
 function API.runOriginal(id, f, ...)
     checkId("runOriginal", id)
     if type(f) ~= "function" then fail("runOriginal", "f must be a function, got %s", describe(f)) end

@@ -42,6 +42,20 @@ local CH = require(BASE .. ".ui.choice")
 local St = require(BASE .. ".ui.strings")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.SliderOpts
+---@field id string unique per mod
+---@field min number lowest value (below max)
+---@field max number highest value
+---@field step number step (greater than 0; at most 10000 steps)
+---@field value number? initial value inside min..max (nil: Default)
+---@field defaultValue number? value of Default (default: min)
+---@field hint string? text shown in the empty box while at Default (at most 64 bytes)
+---@field onChange fun(handle: table, value: number|nil) called at the end of a drag or a commit that changes the value, inside pcall
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field enabled boolean? false: visible, dimmed, ignores input (default true)
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language
+
+---@class Nucleus.Ui.Slider
 local SL = {}
 local MAX_STEPS, MAX_HINT = 10000, 64
 local CREATE_KEYS = { id = true, min = true, max = true, step = true, value = true, defaultValue = true, hint = true,
@@ -332,6 +346,11 @@ end
 
 -- ---------------------------------------------------------------- public
 
+---Creates a slider with a number box, or updates the one with the same id.
+---@param opts Nucleus.Ui.SliderOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle slider handle
+---@since 0.10.0
 function SL.create(opts, ...)
     C.enter("slider.create")
     local pre = C.UI .. ".slider.create"
@@ -372,6 +391,11 @@ function SL.create(opts, ...)
     return el.handle
 end
 
+---The value (nil while at Default).
+---@param h table slider handle
+---@param ... any no further arguments (extra ones raise)
+---@return number? value
+---@since 0.10.0
 function SL.get(h, ...)
     C.enter("slider.get")
     local el = C.element(h, "slider.get", "slider")
@@ -379,6 +403,11 @@ function SL.get(h, ...)
     return el.value
 end
 
+---Sets the value (nil: Default); never calls `onChange`.
+---@param h table slider handle
+---@param ... any one argument: the value
+---@overload fun(h: table, value: number|nil)
+---@since 0.10.0
 function SL.set(h, ...)
     C.enter("slider.set")
     local el = C.element(h, "slider.set", "slider")
@@ -391,6 +420,12 @@ function SL.set(h, ...)
     refresh(el, { value = true })
 end
 
+---Changes the value of Default (and optionally the hint); a custom value stays.
+---@param h table slider handle
+---@param defaultValue number inside min..max
+---@param ... any optional hint (string or nil); left out keeps the current one
+---@overload fun(h: table, defaultValue: number, hint?: string|nil)
+---@since 0.10.0
 function SL.setDefault(h, defaultValue, ...)
     C.enter("slider.setDefault")
     local el = C.element(h, "slider.setDefault", "slider")
@@ -405,6 +440,10 @@ function SL.setDefault(h, defaultValue, ...)
     refresh(el, { value = moved, hint = true }) -- a custom value stays where it is
 end
 
+---Enables or disables the slider.
+---@param h table slider handle
+---@param enabled boolean
+---@since 0.10.0
 function SL.setEnabled(h, enabled)
     C.enter("slider.setEnabled")
     local el = C.element(h, "slider.setEnabled", "slider")
@@ -415,6 +454,10 @@ function SL.setEnabled(h, enabled)
     X._hostChanged(C.hostOf(el)) -- core story 27: a disabled focused element hands keyboard focus on
 end
 
+---Shows or hides the slider.
+---@param h table slider handle
+---@param visible boolean
+---@since 0.10.0
 function SL.setVisible(h, visible)
     C.enter("slider.setVisible")
     local el = C.element(h, "slider.setVisible", "slider")
@@ -422,6 +465,9 @@ function SL.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the slider (idempotent).
+---@param h table slider handle
+---@since 0.10.0
 function SL.remove(h)
     C.enter("slider.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -429,12 +475,21 @@ function SL.remove(h)
     X._remove(el)
 end
 
+---Whether the slider is drawn now.
+---@param h table slider handle
+---@return boolean
+---@since 0.10.0
 function SL.isShown(h)
     C.enter("slider.isShown")
     local el = C.element(h, "slider.isShown", "slider")
     return X._shown(el)
 end
 
+---Sets or clears the slider's tooltip.
+---@param h table slider handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.10.0
 function SL.setTooltip(h, ...) return X._setTooltipOf("slider", h, (...), 1 + select("#", ...)) end
 
 function SL.stats()

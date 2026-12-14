@@ -60,6 +60,24 @@ local HL = require(BASE .. ".ui.help") -- UI design system story 50
 local X = require(BASE .. ".ui.text")
 local St = require(BASE .. ".ui.strings")
 
+---@class Nucleus.Ui.RowOpts
+---@field id string unique per mod
+---@field place table? placement intent: `{ list = h }`, `{ panel = h }` or a host intent; default top-right
+---@field style Nucleus.Ui.ElementStyle? look of the row
+---@field gap "compact"|"tight"|"normal"|"loose"? space between children; default tight
+---@field like string? name of a game row on the open game screen: makes a game-style row
+---@field label (string|table<string,string>)? game-style row's label (needs `like`)
+---@field help (string|table<string,string>)? help text shown on the "?" or in the window's help line
+---@field control table? checkbox, choice, slider or button handle placed into the row (needs `like`)
+---@field labelAlign "left"|"center"|"right"? label justification (needs `like`)
+---@field questionMark boolean? keep a game-style row's "?" popup where a help line shows (needs `like`)
+---@field locked boolean? can't be dragged in a reorderable list
+---@field marker boolean? reserve a column for the custom-value dot
+---@field onReset fun(handle: table, how: "click"|"keys", target: string|integer|nil)? called when the dot is clicked or reset by key (needs `marker`)
+---@field target (string|integer)? bound action: handed to `onReset` as a third argument (needs `onReset`)
+---@field check (fun(target: string|integer): boolean)? refuses a reset whose target no longer passes (needs `target`)
+
+---@class Nucleus.Ui.Row
 local R = {}
 local CREATE_KEYS = { id = true, place = true, style = true, gap = true, like = true, label = true, help = true, control = true, locked = true,
     marker = true, onReset = true, labelAlign = true, questionMark = true,
@@ -100,6 +118,11 @@ local function validControl(h, pre)
     return el
 end
 
+---Creates a row (a horizontal container), or updates the one with the same id.
+---@param opts Nucleus.Ui.RowOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle row handle
+---@since 0.7.0
 function R.create(opts, ...)
     C.enter("row.create")
     local pre = C.UI .. ".row.create"
@@ -181,12 +204,20 @@ function R.create(opts, ...)
     return el.handle
 end
 
+---Replaces the row's style.
+---@param h table row handle
+---@param style Nucleus.Ui.ElementStyle? new style
+---@since 0.7.0
 function R.setStyle(h, style)
     C.enter("row.setStyle")
     local el = C.element(h, "row.setStyle", "row")
     X._setStyle(el, X.resolveStyle(style, "row"))
 end
 
+---Shows or hides the row and its children.
+---@param h table row handle
+---@param visible boolean
+---@since 0.7.0
 function R.setVisible(h, visible)
     C.enter("row.setVisible")
     local el = C.element(h, "row.setVisible", "row")
@@ -194,6 +225,9 @@ function R.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the row (idempotent).
+---@param h table row handle
+---@since 0.7.0
 function R.remove(h)
     C.enter("row.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -201,6 +235,10 @@ function R.remove(h)
     X._remove(el)
 end
 
+---Whether the row is drawn now.
+---@param h table row handle
+---@return boolean
+---@since 0.7.0
 function R.isShown(h)
     C.enter("row.isShown")
     local el = C.element(h, "row.isShown", "row")
@@ -216,6 +254,11 @@ local function likeRow(h, fn, nargs, want)
     return el
 end
 
+---Changes a game-style row's label.
+---@param h table row handle
+---@param ... any one argument: the label
+---@overload fun(h: table, label: string|table<string,string>)
+---@since 0.15.0
 function R.setLabel(h, ...)
     local el = likeRow(h, "setLabel", 1 + select("#", ...), 2)
     el.label = St.validateRowLabel((...), C.UI .. ".row.setLabel")
@@ -232,12 +275,22 @@ function R._validAlign(v, pre)
     return v
 end
 
+---Changes a game-style row's label justification (nil: the game row's own).
+---@param h table row handle
+---@param ... any one argument: the alignment
+---@overload fun(h: table, align: "left"|"center"|"right"|nil)
+---@since 0.50.0
 function R.setLabelAlign(h, ...)
     local el = likeRow(h, "setLabelAlign", 1 + select("#", ...), 2)
     el.labelAlign = R._validAlign((...), C.UI .. ".row.setLabelAlign")
     X._likeRefresh(el)
 end
 
+---Changes the row's help text (nil clears it).
+---@param h table row handle
+---@param ... any one argument: the help
+---@overload fun(h: table, help: string|table<string,string>|nil)
+---@since 0.15.0
 function R.setHelp(h, ...)
     local el = likeRow(h, "setHelp", 1 + select("#", ...), 2)
     el.help = St.validateHelp((...), C.UI .. ".row.setHelp")
@@ -246,6 +299,11 @@ function R.setHelp(h, ...)
 end
 
 -- Core story 38: a row that stays in place in a reorderable list. A change cancels a drag or a carry in its list.
+---Locks a row in place in a reorderable list, or unlocks it.
+---@param h table row handle
+---@param ... any one argument: locked (boolean)
+---@overload fun(h: table, locked: boolean)
+---@since 0.16.0
 function R.setLocked(h, ...)
     C.enter("row.setLocked")
     local el = C.element(h, "row.setLocked", "row")
@@ -390,6 +448,11 @@ local function markerRow(h, fn, nargs, want)
     return el
 end
 
+---Shows or hides the custom-value dot (the row needs `marker = true`).
+---@param h table row handle
+---@param ... any one argument: shown (boolean)
+---@overload fun(h: table, shown: boolean)
+---@since 0.37.0
 function R.setMarker(h, ...)
     local el = markerRow(h, "setMarker", 1 + select("#", ...), 2)
     local on = (...)
@@ -399,6 +462,11 @@ function R.setMarker(h, ...)
     R._markerRefresh(el)
 end
 
+---Whether the custom-value dot shows (the row needs `marker = true`).
+---@param h table row handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean shown
+---@since 0.37.0
 function R.marker(h, ...)
     local el = markerRow(h, "marker", 1 + select("#", ...), 1)
     return el.markerOn == true

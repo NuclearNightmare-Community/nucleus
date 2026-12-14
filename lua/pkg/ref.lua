@@ -2,6 +2,7 @@
 -- The natives validate everything themselves; these wrappers only turn a non-object into a clean error.
 local V = require((...):gsub("%.ref$", "") .. ".version")
 
+---@class Nucleus.Ref
 local M = {}
 local NAME = V.name
 
@@ -12,6 +13,10 @@ local function native(suffix)
 end
 
 -- ref(obj) -> handle. obj must be live now (just found or created); game thread only after load.
+---Makes a weak handle for a live UObject; keep the handle, never the object.
+---@param obj userdata a UObject that is alive now (just found or created)
+---@return integer handle the weak handle; raises when obj is not a UObject
+---@since 0.1.0
 function M.ref(obj)
     if type(obj) ~= "userdata" then error("ref: expected a UObject, got " .. type(obj), 2) end
     local ok, addr = pcall(function() return obj:GetAddress() end)
@@ -20,11 +25,18 @@ function M.ref(obj)
 end
 
 -- deref(handle) -> obj or nil. nil once the object is gone, its slot reused, or the handle freed.
+---Turns a weak handle back into its object while it is still alive.
+---@param handle integer|nil a handle from ref (nil gives nil)
+---@return userdata|nil obj the object, or nil once it is gone, its slot reused or the handle freed
+---@since 0.1.0
 function M.deref(handle)
     if handle == nil then return nil end
     return native("_Deref")(handle)
 end
 
+---Releases a weak handle (nil does nothing).
+---@param handle integer|nil a handle from ref
+---@since 0.1.0
 function M.free(handle)
     if handle ~= nil then native("_RefFree")(handle) end
 end

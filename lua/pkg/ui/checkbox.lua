@@ -31,6 +31,19 @@ local B = require(BASE .. ".ui.button")
 local St = require(BASE .. ".ui.strings")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.CheckboxOpts
+---@field id string unique per mod
+---@field checked boolean? initial state (default false)
+---@field onChange fun(handle: table, checked: boolean, target: string|integer|nil) called on a click, on the game thread, inside pcall
+---@field place table? placement intent (see core.ui.place); default top-right
+---@field enabled boolean? false: visible, dimmed, ignores clicks (default true)
+---@field tooltip (string|table<string,string>)? tooltip text or texts by language
+---@field size number? side in canvas units, 16..64 (default: the theme's)
+---@field focusable boolean? false: mouse-only, keys and the pad skip it (default true)
+---@field target (string|integer)? bound action: handed to `onChange` as a third argument
+---@field check (fun(target: string|integer): boolean)? refuses a click whose target no longer passes (needs `target`)
+
+---@class Nucleus.Ui.Checkbox
 local K = {}
 local SIZE_MIN, SIZE_MAX = 16, 64
 local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, enabled = true, tooltip = true, size = true, focusable = true,
@@ -144,6 +157,11 @@ K._keyList = keyList
 
 -- ---------------------------------------------------------------- public
 
+---Creates a checkbox, or updates the one with the same id.
+---@param opts Nucleus.Ui.CheckboxOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle checkbox handle
+---@since 0.10.0
 function K.create(opts, ...)
     C.enter("checkbox.create")
     local pre = C.UI .. ".checkbox.create"
@@ -210,6 +228,11 @@ function K.create(opts, ...)
     return el.handle
 end
 
+---Whether the checkbox is ticked.
+---@param h table checkbox handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean checked
+---@since 0.10.0
 function K.get(h, ...)
     C.enter("checkbox.get")
     local el = C.element(h, "checkbox.get", "checkbox")
@@ -217,6 +240,11 @@ function K.get(h, ...)
     return el.checked
 end
 
+---Ticks or unticks the checkbox; never calls `onChange`.
+---@param h table checkbox handle
+---@param checked boolean
+---@param ... any no further arguments (extra ones raise)
+---@since 0.10.0
 function K.set(h, checked, ...)
     C.enter("checkbox.set")
     local el = C.element(h, "checkbox.set", "checkbox")
@@ -231,6 +259,10 @@ function K.set(h, checked, ...)
     end
 end
 
+---Enables or disables the checkbox.
+---@param h table checkbox handle
+---@param enabled boolean
+---@since 0.10.0
 function K.setEnabled(h, enabled)
     C.enter("checkbox.setEnabled")
     local el = C.element(h, "checkbox.setEnabled", "checkbox")
@@ -249,6 +281,10 @@ function K.setEnabled(h, enabled)
     X._hostChanged(C.hostOf(el)) -- core story 27: a disabled focused element hands keyboard focus on
 end
 
+---Shows or hides the checkbox.
+---@param h table checkbox handle
+---@param visible boolean
+---@since 0.10.0
 function K.setVisible(h, visible)
     C.enter("checkbox.setVisible")
     local el = C.element(h, "checkbox.setVisible", "checkbox")
@@ -256,6 +292,9 @@ function K.setVisible(h, visible)
     X._setVisible(el, visible)
 end
 
+---Removes the checkbox (idempotent).
+---@param h table checkbox handle
+---@since 0.10.0
 function K.remove(h)
     C.enter("checkbox.remove")
     if type(h) == "table" and C.removedHandle[h] then return end -- idempotent
@@ -263,12 +302,21 @@ function K.remove(h)
     X._remove(el)
 end
 
+---Whether the checkbox is drawn now.
+---@param h table checkbox handle
+---@return boolean
+---@since 0.10.0
 function K.isShown(h)
     C.enter("checkbox.isShown")
     local el = C.element(h, "checkbox.isShown", "checkbox")
     return X._shown(el)
 end
 
+---Sets or clears the checkbox's tooltip.
+---@param h table checkbox handle
+---@param ... any the tooltip, one argument: string|table<string,string>|nil
+---@overload fun(h: table, tooltip: string|table<string,string>|nil)
+---@since 0.10.0
 function K.setTooltip(h, ...) return X._setTooltipOf("checkbox", h, (...), 1 + select("#", ...)) end
 
 function K.stats() return { toggles = S.toggles, throws = S.throws, hooked = hookDone } end

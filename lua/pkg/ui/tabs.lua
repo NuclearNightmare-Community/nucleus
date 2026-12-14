@@ -69,6 +69,22 @@ local G = require(BASE .. ".ui.game") -- core story 55: the game screens a keyed
 local RW = require(BASE .. ".ui.row") -- core story 59: the rows' markers
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.TabItem
+---@field id string 1 to 32 of letters, digits, _ . -; unique in the bar
+---@field label string 1 to 32 bytes
+---@field badge? string 0 to 8 bytes shown after the label
+---@field disabled? boolean
+
+---@class Nucleus.Ui.TabsCreateOpts
+---@field id string the bar's element id
+---@field place? Nucleus.Ui.PlaceIntent a host with a cursor or a panel (default the top-left corner)
+---@field tabs Nucleus.Ui.TabItem[] 1 to 8 tabs
+---@field selected string the selected tab's id (an enabled tab)
+---@field onSelect fun(id: string, how: string) runs after a switch; how is "click" or "keys"
+---@field keys? boolean LB/RB and Q/E select (default true)
+---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB in the reset confirm (core 0.37.0)
+
+---@class Nucleus.Ui.Tabs
 local T = {}
 T.MAX_TABS = 8
 local ID_MAX, LABEL_MAX, BADGE_MAX = 32, 32, 8
@@ -1030,6 +1046,11 @@ function T._resetOpen(el)
     return true
 end
 
+---Creates (or replaces) a tab bar (core.ui.tabs.create).
+---@param opts Nucleus.Ui.TabsCreateOpts
+---@param ... any ignored; extra arguments raise
+---@return table handle
+---@since 0.36.0
 function T.create(opts, ...)
     C.enter("tabs.create")
     local p = pre("create")
@@ -1081,6 +1102,11 @@ function T.create(opts, ...)
     return made.handle
 end
 
+---Selects a tab without running onSelect (core.ui.tabs.select).
+---@param h table the bar handle
+---@param id string an enabled tab's id
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function T.select(h, ...)
     C.enter("tabs.select")
     local el = bar(h, "select")
@@ -1093,6 +1119,11 @@ function T.select(h, ...)
     choose(el, id, "api", false)
 end
 
+---The selected tab's id (core.ui.tabs.selected).
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@return string id
+---@since 0.36.0
 function T.selected(h, ...)
     C.enter("tabs.selected")
     local el = bar(h, "selected")
@@ -1100,6 +1131,12 @@ function T.selected(h, ...)
     return el.selected
 end
 
+---Sets or clears a tab's badge text (core.ui.tabs.setBadge).
+---@param h table the bar handle
+---@param id string the tab's id
+---@param text? string 0 to 8 bytes; nil or "" shows none
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function T.setBadge(h, ...)
     C.enter("tabs.setBadge")
     local el = bar(h, "setBadge")
@@ -1116,6 +1153,12 @@ function T.setBadge(h, ...)
     X._resized(el)
 end
 
+---Disables or enables a tab (core.ui.tabs.setDisabled); the selected tab can't be disabled.
+---@param h table the bar handle
+---@param id string the tab's id
+---@param disabled boolean
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function T.setDisabled(h, ...)
     C.enter("tabs.setDisabled")
     local el = bar(h, "setDisabled")
@@ -1137,6 +1180,11 @@ function T.setDisabled(h, ...)
     X._hostChanged(C.hostOf(el)) -- a focused tab that is disabled now hands focus on (focus.lua F.changed)
 end
 
+---Turns the bar's LB/RB and Q/E keys on or off (core.ui.tabs.setKeys).
+---@param h table the bar handle
+---@param on boolean
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function T.setKeys(h, ...)
     C.enter("tabs.setKeys")
     local el = bar(h, "setKeys")
@@ -1149,6 +1197,11 @@ function T.setKeys(h, ...)
 end
 
 -- Core story 59: reset(handle) -> boolean: core's confirm for the selected tab (false: no custom value shows).
+---Opens core's reset confirm for the selected tab (core.ui.tabs.reset); the bar needs onReset.
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@return boolean opened false (and nothing opens) when no custom value shows
+---@since 0.37.0
 function T.reset(h, ...)
     C.enter("tabs.reset")
     local el = bar(h, "reset")
@@ -1157,6 +1210,10 @@ function T.reset(h, ...)
     return T._resetOpen(el)
 end
 
+---Removes a tab bar (core.ui.tabs.remove); removing it again does nothing.
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+---@since 0.36.0
 function T.remove(h, ...)
     C.enter("tabs.remove")
     argc("remove", 1, 1 + select("#", ...), "handle")

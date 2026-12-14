@@ -24,6 +24,7 @@
 --       passed on), "native part missing", "error: <message>".
 local V = require((...):gsub("%.apply$", "") .. ".version")
 
+---@class Nucleus.Apply
 local M = {}
 local KEY_STATUS, KEY_START, KEY_ACK = V.name .. "_ApplyStatus", V.name .. "_ApplyStart", V.name .. "_ApplyAck"
 
@@ -48,6 +49,20 @@ local function text(s)
     return type(s) == "string" and #s <= MAX_TEXT and s or nil
 end
 
+---The state of the staged change and the result of the last apply
+---@class Nucleus.ApplyStatus
+---@field staged "none"|"pending"|"waiting"|"applying"|"interrupted" what is staged and whether a helper waits
+---@field result "none"|"applied"|"failed"|"discarded" the last apply's result
+---@field txn string the result's change id (32 lowercase hex), else the staged one's, else ""
+---@field reason string the result's reason ("locked", "io-error", "target-changed", ...) or ""
+---@field path string the file the result concerns, relative to the game folder, or ""
+---@field attempts integer failed attempts of that change
+---@field changes integer operations in the staged change
+
+---Reads the staged-change status. Never raises.
+---@return Nucleus.ApplyStatus|nil status the status, or nil with a reason
+---@return string? reason when nil: "native part missing", "error: <message>" or "bad answer"
+---@since 0.24.0
 function M.status()
     local ok, staged, result, txn, reason, path, attempts, changes = call(KEY_STATUS)
     if not ok then return nil, staged end
@@ -57,6 +72,10 @@ function M.status()
     return t
 end
 
+---Starts the relaunch helper in apply mode: it waits (no time limit) for this game to exit, then applies. Never raises.
+---@return boolean|nil ok true when started
+---@return string? reason when nil: "nothing staged", "already started", "applying", "helper missing", "command line too long", "start failed: <code>", "native part missing" or "error: <message>"
+---@since 0.24.0
 function M.start()
     local ok, r, why = call(KEY_START)
     if not ok then return nil, r end
@@ -64,6 +83,11 @@ function M.start()
     return nil, type(why) == "string" and why or "start failed: unknown"
 end
 
+---Tells core the result was shown, so it forgets it. Never raises.
+---@param txn string the result's change id (32 lowercase hex digits)
+---@return boolean|nil ok true when forgotten
+---@return string? reason when nil: "no result", "txn mismatch", "delete failed: <code>", "bad txn", "native part missing" or "error: <message>"
+---@since 0.24.0
 function M.ack(txn)
     if type(txn) ~= "string" or #txn ~= 32 or not txn:match("^[0-9a-f]+$") then return nil, "bad txn" end
     local ok, r, why = call(KEY_ACK, txn)
