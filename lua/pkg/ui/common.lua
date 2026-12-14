@@ -219,9 +219,26 @@ C.CREATESERVER_LOOK = {
     cards = { classes = { "EnemySlot_Button_C", "BatSlot_Button1_C" }, button = "Button_48" },
     picker = { class = "MultipleSelectBox_C", value = "TextBlock_55", scale = "ScaleBox_0", arrows = { "Button_60", "Button" } },
 }
+-- Core story 62 (feature ui.game.pauseMenu): the pause menu (UI_NuclearPauseMenu_C: Escape or the pad's Start,
+-- in the lobby and in a match), the second game screen. The game builds it new on every open
+-- (BP_NNFirstPersonPlayerController_C: removes the old one, creates one, AddToViewport(0), UI-only input, keyboard focus on
+-- RESUME after a 0.2 s Delay), so every open is a fresh opened. Its elements go in its root CanvasPanel_21; containers
+-- worth inserting into: VerticalBox_74 (the CONNECTED PERSONNEL list, filled once in Construct) and Overlay_30 (the empty
+-- side panel INVITE FRIENDS fills and clears). It has no look table (restyling its own widgets is the design system's job,
+-- story 7). Its own keys stay the game's (OnKeyDown closes on Escape, BackSpace and Start, and handles every key), so:
+--   menuless  windows over it open where there is no title-screen menu (the base is the pause menu itself)
+--   keys      false: a host that binds keys refuses it (game.tabs.create, a game hint bar), and core's tab-bar and marker
+--             keys (LB / RB / Q / E / Y) never act on it
+--   resume    the widget (a property of the screen) that gets keyboard focus when the last window over it closes
+C.PAUSEMENU_PKG = "/Game/Graphics/MainMenu/UI_NuclearPauseMenu"
+C.PAUSEMENU_SHORT = "UI_NuclearPauseMenu_C"
+C.PAUSEMENU_CLASS = C.PAUSEMENU_PKG .. "." .. C.PAUSEMENU_SHORT
 C.GAME_SCREENS = { createServer = { pkg = C.CREATESERVER_PKG, short = C.CREATESERVER_SHORT, class = C.CREATESERVER_CLASS,
-    look = C.CREATESERVER_LOOK } }
-C.GAME_SCREEN_NAMES = "createServer"        -- the game screens game.watch / game.isOpen take
+    look = C.CREATESERVER_LOOK },
+    pauseMenu = { pkg = C.PAUSEMENU_PKG, short = C.PAUSEMENU_SHORT, class = C.PAUSEMENU_CLASS, menuless = true, keys = false,
+        resume = "UI_Button_Master" } }
+C.GAME_SCREEN_NAMES = "createServer, pauseMenu" -- the game screens game.watch / game.isOpen take
+C.KEYED_SCREEN_NAMES = "createServer"           -- the game screens that take a tab bar or a hint bar (core story 62)
 -- Core story 44 (core 0.22.0): screens game.lua watches for core itself, never public hosts (no placement, no
 -- game.watch): the Settings overlay (SettingsMenu_draggable_C, the widget the title screen's OPTIONS and the pause menu
 -- add to the viewport; its SettingsMenu_C holds the Controls page), for core's input service (input/screen.lua). Keyed
@@ -233,7 +250,7 @@ C.CORE_SCREENS = { settings = { pkg = C.SETTINGS_PKG, short = C.SETTINGS_SHORT, 
 C.WATCHED_SCREENS = {}
 for k, v in pairs(C.GAME_SCREENS) do C.WATCHED_SCREENS[k] = v end
 for k, v in pairs(C.CORE_SCREENS) do C.WATCHED_SCREENS[k] = v end
-C.HOST_NAMES = "createServer, hud, journal, menu, screen" -- the hosts an intent can name (place.lua)
+C.HOST_NAMES = "createServer, hud, journal, menu, pauseMenu, screen" -- the hosts an intent can name (place.lua)
 -- UI design system story 7 (CAP-8): the game screens without an owner that the player's Theme setting reaches, each
 -- with its host table (the shape above). Fonts and sizes there are the game's (V8.2.3 cooked trees). The game's art (the
 -- logo, gradients, crosshairs, progress bars, the Journal's binder, paper, rings and map, the imposter panel) is never in
@@ -297,7 +314,7 @@ C.JOURNAL_LOOK = {
         { "TextBlock_41", "tab" }, { "TextBlock_4", "meta" }, { "TextBlock_86", "meta" }, { "TextBlock", "meta" } },
 }
 -- Every game screen with a host table: host -> { class, look }. Core's own state restyles each (ui/game/look.lua).
--- The pause menu (pauseMenu) joins when core story 62 adds it to C.GAME_SCREENS (its own table then; story 10: with
+-- The pause menu (pauseMenu, core story 62) has no table yet (a later story adds one; story 10: with
 -- buttons = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", byClass = true }, RESUME, OPTIONS and LEAVE, all
 -- Tab; story 11: byClass finds any other UI_Button_Master_C on it, so a patch's new button needs no code change).
 C.LOOK_SCREENS = {}
@@ -340,6 +357,18 @@ function C.windowHost(id) return "screen#" .. id end
 function C.gameHost(host) local k = C.hostKind(host) return k == "menu" or k == "screen" or C.gameScreen(k) end
 -- Core story 31: whether a host is one of the game's own screens (createServer).
 function C.gameScreen(host) return type(host) == "string" and rawget(C.GAME_SCREENS, host) ~= nil end
+-- Core story 62: a game screen that opens where no title-screen menu exists (the pause menu); windows over it take it as
+-- their base instead of the menu.
+function C.menulessScreen(host)
+    local s = type(host) == "string" and rawget(C.GAME_SCREENS, host) or nil
+    return s ~= nil and s.menuless == true
+end
+-- Core story 62: whether core's key handling (tab bars, marker rows, hint bars) may act on a game screen; the pause menu's
+-- keys stay the game's.
+function C.keyedScreen(host)
+    local s = type(host) == "string" and rawget(C.GAME_SCREENS, host) or nil
+    return s ~= nil and s.keys ~= false
+end
 
 -- Story 21: the windows of the screen host in this Lua state (screen.lua fills them; place.lua reads them to validate
 -- an intent's screen = <window handle>). id -> { id, handle, open, ref (the window widget's weak handle), z, ... }.

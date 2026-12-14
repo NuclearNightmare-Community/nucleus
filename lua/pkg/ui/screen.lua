@@ -53,6 +53,16 @@
 -- returnTo-button, screen, menu, or nil). The screen's closed or lost (one internal game watcher per screen and Lua
 -- state) closes this mod's windows over it, reason "parent" (the upper ones' closed first); a lost that comes with the menu's own loss
 -- is left to the menu (event lost). Windows opened without over are unchanged.
+-- Core story 62 (feature ui.screen.overPause): over = "pauseMenu", the game's pause menu (Escape or the pad's
+-- Start, in the lobby and in a match, where no title-screen menu exists). A menuless screen (C.menulessScreen) is the
+-- window's base: the owner (ownerOf), the Create's world context, the input mode and the focus hand-back come from it
+-- (baseNow), the window tick runs on its own ticker (G._ticker, ensureTick) and its closed or lost closes the windows over
+-- it with reason "parent" (also when no title menu exists). The last close hands focus to returnTo, else to the screen's
+-- resume widget (the pause menu's RESUME, UI_Button_Master; stats().returned "resume"), else the screen; when the screen
+-- is gone core touches neither the input mode nor the cursor (the game set game-only and no cursor when it closed it) and
+-- never sets UI-only without a live screen. A window opened from the pause menu's first opened takes keyboard focus back
+-- after the game's own delayed RESUME focus (guardFocus, 250 ms and 700 ms). The game keeps its own Escape, BackSpace and
+-- Start close on the pause menu; a core window over it handles keys and the pad as every window does.
 --
 -- Core story 55 (core 0.36.0, features ui.screen.size, ui.screen.dismiss, ui.device): fixed windows and popups.
 -- * open{ ..., size = { w = 320..3840, h = 240..2160 } } (integers, canvas units): the card's outer size, kept while the
@@ -139,7 +149,7 @@ local D = require(BASE .. ".ui.debug") -- UI design system story 3: the audit re
 ---@field actions? Nucleus.Ui.ScreenActions pad and keyboard actions; each open sets or replaces them
 ---@field size? Nucleus.Ui.ScreenSize a fixed card size (core 0.36.0)
 ---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
----@field over? "createServer" a window over that game screen, opened only while it is (core 0.29.0)
+---@field over? "createServer"|"pauseMenu" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62)
 ---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0)
 ---@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
 ---@field title? string makes the window a standard panel with this title (core 0.41.0)
@@ -228,6 +238,19 @@ local function indexOf(id)
     return nil
 end
 
+-- Core story 62: a window over a game screen that opens with no title-screen menu (the pause menu) has that screen as its
+-- base: its owner, its tick source, its input mode and its focus all come from it instead of the menu.
+local function menuless(over) return over ~= nil and C.menulessScreen(over) end
+-- The widget this state's windows sit over now: the live screen under the first window over a menuless screen, else the
+-- title menu. Valid only in the call. Nil when that base is gone (the owner is then nil: core sets no input mode).
+local function baseNow()
+    for i = #order, 1, -1 do
+        local rec = C.windows[order[i]]
+        if rec and menuless(rec.over) then return (G._poll(rec.over)) end
+    end
+    return (M._poll())
+end
+
 -- The next Z above every window open in any dependent's Lua state (UE4SS shared variables cross Lua states).
 local function nextZ()
     local ok, z = pcall(function() return ModRef:GetSharedVariable(Z_KEY) end)
@@ -287,6 +310,13 @@ local function focusMenu()
     local pc = ownerOf(mm)
     if pc then pcall(function() wbl():SetInputMode_UIOnlyEx(pc, mm, INPUT_DO_NOT_LOCK, true) end) end
     pcall(C.call0, mm, "SetKeyboardFocus")
+end
+
+-- The last stop of a hand-back when the screen is gone: the menu, except over a menuless screen (the pause menu: the game
+-- set the input mode and the cursor when it closed it, and core leaves them).
+local function focusBack(over)
+    if menuless(over) then return end
+    focusMenu()
 end
 
 -- ---------------------------------------------------------------- core story 46: the hand-back over a game screen
@@ -350,7 +380,7 @@ local function handBack(closed, ret)
     local screen = G._poll(closed.over)
     if not screen then
         if ret then pcall(C.free, ret) end
-        focusMenu()
+        focusBack(closed.over)
         return "menu"
     end
     local tr = {}
@@ -365,7 +395,7 @@ local function handBack(closed, ret)
     end
     local function fail(err)
         C.warnOnce("over hand-back " .. id, "window '%s': handing focus back failed: %s; focus went to the menu", id, tostring(err):match("^[^\n]*"))
-        focusMenu()
+        focusBack(over)
         done("menu")
     end
     -- fn on a later game-thread frame (or now without the scheduler), under pcall
@@ -379,7 +409,7 @@ local function handBack(closed, ret)
     local function still()
         if #order > 0 or #openZs() > 0 then tr[#tr + 1] = "a window opened meanwhile" done(nil) return nil end
         local s = G._poll(over)
-        if not s then tr[#tr + 1] = "the screen went meanwhile" focusMenu() done("menu") return nil end
+        if not s then tr[#tr + 1] = "the screen went meanwhile" focusBack(over) done("menu") return nil end
         local target = nil
         if ret then
             local okD, w = pcall(C.deref, ret)
@@ -387,9 +417,31 @@ local function handBack(closed, ret)
         end
         return s, target
     end
+    -- Core story 62: a screen with a resume widget (the pause menu's RESUME) gives focus to it first (read a frame later),
+    -- else to the screen itself.
+    local function resumeOf(s)
+        local nm = C.GAME_SCREENS[over] and C.GAME_SCREENS[over].resume
+        if not nm then return nil end
+        local okR, w = pcall(function() return s[nm] end)
+        return okR and C.valid(w) and w or nil
+    end
     local function toScreen(s)
-        pcall(C.call0, s, "SetKeyboardFocus")
         if ret then C.warnOnce("over return " .. id, "window '%s': returnTo did not take focus; focus went to the %s screen", id, over) end
+        local rw = resumeOf(s)
+        if rw then
+            tr[#tr + 1] = "focus on " .. tostring(C.GAME_SCREENS[over].resume) .. " " .. tostring((pcall(C.call0, rw, "SetKeyboardFocus")))
+            later(function()
+                local s2 = still()
+                if not s2 then return end
+                local rw2 = resumeOf(s2)
+                if rw2 and focusedIn(rw2) then tr[#tr + 1] = "it holds focus" done("resume") return end
+                tr[#tr + 1] = "it took no focus"
+                pcall(C.call0, s2, "SetKeyboardFocus")
+                done("screen")
+            end)
+            return
+        end
+        pcall(C.call0, s, "SetKeyboardFocus")
         done("screen")
     end
     local pc = ownerOf(screen)
@@ -1014,7 +1066,7 @@ local function focusAfterClose(closed, ret)
             else
                 pcall(C.free, owned)
                 C.warnOnce("over hand-back " .. closed.id, "window '%s': handing focus back failed: %s; focus went to the menu", closed.id, tostring(r):match("^[^\n]*"))
-                focusMenu()
+                focusBack(closed.over)
                 returned = "menu"
             end
         else
@@ -1162,6 +1214,45 @@ function SC._liveTheme()
     SC._enforceTop("live theme") -- UI design system story 24
 end
 local watchingMenu = false
+-- The window tick (500 ms, on the game thread), run by the menu's ticker for windows over the title menu and, core story
+-- 62, by a menuless game screen's ticker (G._ticker) for windows over that screen (ensureTick).
+local function windowTick()
+    SC._liveTheme() -- story 11: the Theme setting changed while a window is open
+    pcall(F.thaw) -- story 25: a list whose window is on top again hears its catch-up onFocus
+    if #order > 0 then -- UI design system story 3: a driver's audit request (<core>.ui.audit) for this state's windows
+        local okA, errA = pcall(D.auditPoll, "windows")
+        if not okA then C.warnOnce("audit poll", "reading the audit request failed: %s", firstLine(errA)) end
+        local okD, errD = pcall(D.devicePoll, "windows") -- UI design system story 39: a driver's device request
+        if not okD then C.warnOnce("device poll", "reading the device request failed: %s", firstLine(errD)) end
+    end
+    for i = #order, 1, -1 do
+        local rec = C.windows[order[i]]
+        if rec then
+            local w = widgetOf(rec)
+            if w then
+                X._tickHost(C.windowHost(rec.id), w)
+                if rec.dismiss and SC._ensureBackdropHook then pcall(SC._ensureBackdropHook) end -- core story 55
+                local okH, errH = pcall(HI.tick, rec) -- core story 55: a pending bar, the device read again
+                if not okH then C.warnOnce("hint tick", "window '%s': its hint bar's tick failed: %s", rec.id, tostring(errH):match("^[^\n]*")) end
+                pcall(HL.tick, rec) -- story 50: the help line's font
+                if rec.dirty then pcall(flushWindow, rec) end -- a deferred re-fit that never ran
+                local okR, errR = pcall(refit, rec, false)
+                if not okR then C.warnOnce("refit tick", "window '%s': re-fitting its card failed: %s", rec.id, tostring(errR):match("^[^\n]*")) end
+                if i == #order and isGlobalTop(rec) then
+                    local okF, errF = pcall(F.tick, rec, w)
+                    if not okF then C.warnOnce("focus tick", "window '%s': its focus tick failed: %s", rec.id, tostring(errF):match("^[^\n]*")) end
+                elseif i == #order and (rec.lookId or rec.lookRowId) then
+                    -- core story 28: another mod's window covers this one: no focus look here until it is back
+                    local okB, errB = pcall(F.blur, rec)
+                    if not okB then C.warnOnce("focus blur", "window '%s': clearing its focus look failed: %s", rec.id, tostring(errB):match("^[^\n]*")) end
+                end
+            else
+                closeAndFocus(rec, "its widget is gone", "lost")
+            end
+        end
+    end
+    SC._enforceTop("tick") -- UI design system story 24: the backstop
+end
 local function ensureMenu()
     if watchingMenu then return end
     watchingMenu = true
@@ -1172,43 +1263,34 @@ local function ensureMenu()
         end
     end)
     -- A window widget that is gone while open (another mod removed it): lost.
-    M._ticker(function()
-        SC._liveTheme() -- story 11: the Theme setting changed while a window is open
-        pcall(F.thaw) -- story 25: a list whose window is on top again hears its catch-up onFocus
-        if #order > 0 then -- UI design system story 3: a driver's audit request (<core>.ui.audit) for this state's windows
-            local okA, errA = pcall(D.auditPoll, "windows")
-            if not okA then C.warnOnce("audit poll", "reading the audit request failed: %s", firstLine(errA)) end
-            local okD, errD = pcall(D.devicePoll, "windows") -- UI design system story 39: a driver's device request
-            if not okD then C.warnOnce("device poll", "reading the device request failed: %s", firstLine(errD)) end
-        end
-        for i = #order, 1, -1 do
-            local rec = C.windows[order[i]]
-            if rec then
-                local w = widgetOf(rec)
-                if w then
-                    X._tickHost(C.windowHost(rec.id), w)
-                    if rec.dismiss and SC._ensureBackdropHook then pcall(SC._ensureBackdropHook) end -- core story 55
-                    local okH, errH = pcall(HI.tick, rec) -- core story 55: a pending bar, the device read again
-                    if not okH then C.warnOnce("hint tick", "window '%s': its hint bar's tick failed: %s", rec.id, tostring(errH):match("^[^\n]*")) end
-                    pcall(HL.tick, rec) -- story 50: the help line's font
-                    if rec.dirty then pcall(flushWindow, rec) end -- a deferred re-fit that never ran
-                    local okR, errR = pcall(refit, rec, false)
-                    if not okR then C.warnOnce("refit tick", "window '%s': re-fitting its card failed: %s", rec.id, tostring(errR):match("^[^\n]*")) end
-                    if i == #order and isGlobalTop(rec) then
-                        local okF, errF = pcall(F.tick, rec, w)
-                        if not okF then C.warnOnce("focus tick", "window '%s': its focus tick failed: %s", rec.id, tostring(errF):match("^[^\n]*")) end
-                    elseif i == #order and (rec.lookId or rec.lookRowId) then
-                        -- core story 28: another mod's window covers this one: no focus look here until it is back
-                        local okB, errB = pcall(F.blur, rec)
-                        if not okB then C.warnOnce("focus blur", "window '%s': clearing its focus look failed: %s", rec.id, tostring(errB):match("^[^\n]*")) end
-                    end
-                else
-                    closeAndFocus(rec, "its widget is gone", "lost")
-                end
-            end
-        end
-        SC._enforceTop("tick") -- UI design system story 24: the backstop
-    end)
+    M._ticker(windowTick)
+end
+-- Core story 62: a window over a menuless game screen (the pause menu) has no title menu to tick it: the screen's own
+-- ticker does, one per screen and Lua state, on the poll's ticks while the screen is open.
+local tickingOver = {}
+local function ensureTick(host)
+    if tickingOver[host] then return end
+    local ok, err = pcall(G._ticker, host, function() windowTick() end)
+    if ok then tickingOver[host] = true -- only on success: a later open tries again
+    else C.warnOnce("over tick " .. host, "ticking the windows over the %s screen failed: %s; they won't tick until a later open succeeds", host, tostring(err):match("^[^\n]*")) end
+end
+
+-- Core story 62: the pause menu's Construct focuses RESUME 0.2 s after it is built (and sets UI-only input), which can land
+-- after a window opened from the first `opened`; while the window is still the top one it takes keyboard focus back at 250 ms
+-- and 700 ms (the 500 ms UI tick would leave a gap in which Escape closes the pause menu instead of the window).
+local GUARD_MS = { 250, 700 }
+local function guardFocus(rec)
+    local sched = ExecuteInGameThreadWithDelay
+    if type(sched) ~= "function" or C.offGameThread() then return end
+    local id, z = rec.id, rec.z
+    for _, ms in ipairs(GUARD_MS) do
+        pcall(sched, ms, function()
+            local cur = C.windows[id]
+            if not (cur and cur.open and cur.z == z and order[#order] == id and isGlobalTop(cur)) then return end
+            local w = widgetOf(cur)
+            if w and not focusedIn(w) then focusWindow(cur) end
+        end)
+    end
 end
 
 -- Core story 46: one internal watcher per game screen and Lua state, added at the first open over it. The screen's
@@ -1217,7 +1299,7 @@ end
 local overWatched = {}
 local function closeOver(host, info)
     if info.event ~= "closed" and info.event ~= "lost" then return end
-    if info.event == "lost" and not M._poll() then return end
+    if info.event == "lost" and not menuless(host) and not M._poll() then return end
     local list = {}
     for _, id in ipairs(order) do list[#list + 1] = id end
     for _, id in ipairs(list) do
@@ -1359,7 +1441,7 @@ local function checkReturnTo(v, over, pre)
     if not isA(v, WIDGET_CLASS) then C.fail("%s: returnTo is not a widget", pre) end
 end
 
----Opens a full-screen window over the title-screen menu (core.ui.screen.open), or returns the handle of one already open.
+---Opens a full-screen window over the title-screen menu, or over a game screen (core.ui.screen.open), or returns the handle of one already open.
 ---@param opts Nucleus.Ui.ScreenOpenOpts
 ---@param ... any ignored; extra arguments raise
 ---@return table window the window handle (for close, isOpen, place = { screen = window })
@@ -1414,10 +1496,17 @@ function SC._openWindow(id, o, pre)
     local actions, size, dismiss, over = o.actions, o.size, o.dismiss, o.over
     if M._inHook then C.fail("%s: called inside the menu's Construct", pre) end
     ensureMenu()
-    local mm = M._poll()
-    if not mm then C.fail("%s: the title-screen menu is not open (windows open only over it)", pre) end
-    if over and not G._poll(over) then
-        C.fail("%s: the %s screen is not open (a window over it opens only while it is)", pre, over)
+    -- Core story 62: over a menuless game screen (the pause menu) the base is that screen and no title menu is needed
+    local mm
+    if menuless(over) then
+        mm = G._poll(over)
+        if not mm then C.fail("%s: the %s screen is not open (a window over it opens only while it is)", pre, over) end
+    else
+        mm = M._poll()
+        if not mm then C.fail("%s: the title-screen menu is not open (windows open only over it)", pre) end
+        if over and not G._poll(over) then
+            C.fail("%s: the %s screen is not open (a window over it opens only while it is)", pre, over)
+        end
     end
     local rec = C.windows[id]
     if rec and rec.open then
@@ -1487,6 +1576,7 @@ function SC._openWindow(id, o, pre)
         if okR then rec.returnRef = h end
     end
     if over then ensureOver(over) end
+    if menuless(over) then ensureTick(over) end -- core story 62: after every check that can raise
     for _, oid in ipairs(order) do
         local below = C.windows[oid]
         if below then
@@ -1507,6 +1597,7 @@ function SC._openWindow(id, o, pre)
         C.warnOnce("screen canvas", "window '%s': its widget has no Canvas (is %s's pak current?); its elements stay pending", id, C.NAME)
     end
     focusWindow(rec, true)
+    if menuless(over) then guardFocus(rec) end -- core story 62
     if dismiss then ensureBackdropHook() end -- core story 55 (inside a hook: the UI tick registers it)
     T.opens = T.opens + 1
     if not rec.internal then dispatch(rec, { event = "opened", id = id, reason = "screen.open" }) end -- core story 59
@@ -1651,7 +1742,7 @@ end
 F.init{
     close = function(id, reason) return closeById(id, reason) end,
     windowWidget = function(rec) return widgetOf(rec) end,
-    owner = function() local mm = M._poll() return mm and ownerOf(mm) or nil end,
+    owner = function() local mm = baseNow() return mm and ownerOf(mm) or nil end,
     isTop = function(rec) return order[#order] == rec.id end,
     isGlobalTop = function(rec) return isGlobalTop(rec) end,
     top = function() local id = order[#order] return id and C.windows[id] or nil end,
@@ -1698,7 +1789,7 @@ C.onUse = F.used
 -- Core story 55: the hint bars' window callbacks.
 HI.init{
     windowWidget = function(rec) return widgetOf(rec) end,
-    owner = function() local mm = M._poll() return mm and ownerOf(mm) or nil end,
+    owner = function() local mm = baseNow() return mm and ownerOf(mm) or nil end,
     close = function(id, reason) return closeById(id, reason) end,
     changed = function(rec)
         -- BACK shown or hidden for the bar's B BACK, and the card re-fitted

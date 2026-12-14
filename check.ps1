@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -1295,6 +1295,14 @@ $insCaseIds = @('cont-num', 'cont-empty', 'cont-65', 'cont-path', 'cont-digit', 
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $insCaseIds) { $badInput += "\[$T\] OK CASE $p\.ui-ins-$id " }
 }
+# Core story 62 (the pause menu as a game screen): the pm-* bad-input group (pausemenu.lua) in both worlds and, off the game
+# thread, its three paths.
+$pmCaseIds = @('watch-bad', 'isopen-bad', 'isopen-closed', 'watch-closed', 'unwatch-ok', 'over-closed', 'ret-table', 'ret-num', 'ret-dead', 'ret-cdo',
+               'tabs', 'hints', 'place-near', 'place-region', 'container-num', 'container-missing', 'elements', 'has')
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $pmCaseIds) { $badInput += "\[$T\] OK CASE $p\.pm-$id " }
+    foreach ($id in 'watch', 'isopen', 'over') { $badInput += "\[$T\] OK CASE $p\.off-pm-$id " }
+}
 # Core story 33 (UI-15, core 0.15.0): game-style rows' and the game choice's bad-input group (nativerow.lua), in both worlds.
 $nrCaseIds = @('key', 'like-num', 'like-empty', 'like-65', 'like-space', 'like-digit', 'like-table', 'label-nolike', 'qm-nolike', 'two-nolike', 'qm-num', 'qm-str', 'help-plain-num', 'sethelp-plain-num',
                'label-num', 'label-empty', 'label-65', 'label-nl', 'label-noen', 'label-lang', 'help-num', 'help-513', 'help-9', 'help-de9', 'help-tab',
@@ -1988,6 +1996,48 @@ $gameInsert = $started + @(
     "\[$T\] END result=PASS"
 )
 foreach ($id in $insCaseIds) { $gameInsert += "\[$T\] OK CASE menu1\.ui-ins-$id " }
+# Core story 62: the pause menu as a game screen, one launch written for the VM at 1280x720 (run.ps1 -Scenario pausemenu
+# -Target vm; a local listen map, no session). END result=PASS already means every check the test made passed; these name
+# the ones the acceptance criteria rest on. PMSTOCK: the pause menu with nothing on it has the stock tree's child count and
+# no core widget; PMKEYS: Tab, the arrows and Enter give the same focus sequence with core's elements on it. Lobby and match.
+$pauseMenu = $started + @(
+    "\[$T\] SCENARIO pausemenu "
+    "\[$T\] OK PMNONE "
+    "\[$T\] OK PMSTOCK with nothing on pauseMenu the root has 16 child\(ren\) \(stock 16\) and 0 core widget\(s\) under it"
+    "\[$T\] OK PMSETUP "
+    "\[$T\] OK PMOPENED first 1: "
+    "\[$T\] OK PMKEYS the focus sequence with core's elements on the pause menu equals the stock one "
+    "#3|\[$T\] OK PMOPENED lobby \d: "
+    "#3|\[$T\] OK PMOPENED match \d: "
+    "\[$T\] OK PMCYCLES lobby "
+    "\[$T\] OK PMCYCLES match "
+    "\[$T\] OK PMBACKSPACE lobby "
+    "\[$T\] OK PMBACKSPACE match "
+    "\[$T\] OK PMWFOCUS lobby "
+    "\[$T\] OK PMWFOCUS match "
+    "\[$T\] OK PMWESC lobby "
+    "\[$T\] OK PMWESC match "
+    "\[$T\] OK PMWESC2 lobby "
+    "\[$T\] OK PMWESC2 match "
+    "\[$T\] OK PMPARENT lobby "
+    "\[$T\] OK PMPARENT match "
+    "\[$T\] OK PMGAMEINPUT lobby "
+    "\[$T\] OK PMGAMEINPUT match "
+    "\[$T\] OK PMNOLOST "
+    "\[$T\] PMDONE "
+    # a container missing from the pause menu: hidden, one WARN in the whole run (story 32's behaviour)
+    "#1|\[$T\] WARN ui pauseMenu: container 'Nope_1' is missing"
+    # Poll-first (story 34): no hook on the screen's class.
+    "!Registered script hook .*UI_NuclearPauseMenu_C"
+    "!\[$T\] FAIL "
+    "!\[$T\] WARN (?!$slowWarnOk|ui pauseMenu: container 'Nope_1' )"
+    "!\[$T\] ERROR"
+    "\[$T\] END result=PASS"
+)
+foreach ($p in 'lobby', 'match') {
+    foreach ($id in $pmCaseIds) { $pauseMenu += "\[$T\] OK CASE $p\.pm-$id " }
+    foreach ($id in 'watch', 'isopen', 'over') { $pauseMenu += "\[$T\] OK CASE $p\.off-pm-$id " }
+}
 # Core story 33: game-style rows and the game's picker in the create-server screen's settings list, one launch written
 # for the VM at 1280x720 (run.ps1 -Scenario nativerow -Target vm). END result=PASS already means every check the test
 # made passed; these name the ones the acceptance criteria rest on. No session is made (Create is never clicked).
@@ -2483,6 +2533,7 @@ $expect = @{
     'menu'      = $menuChecks
     'createserver' = $createServer
     'gameinsert' = $gameInsert
+    'pausemenu' = $pauseMenu
     'nativerow' = $nativeRow
     'intercept' = $intercept
     'controls' = $controls

@@ -561,7 +561,7 @@ local function keyedGame()
     for _, el in ipairs(C.order) do
         if el.kind == "tabs" and not el.removed and el.keys and el.visible and (not el.panel or el.panel.visible) then
             local host = C.hostOf(el)
-            if C.gameScreen(host) then return el, host end
+            if C.gameScreen(host) and C.keyedScreen(host) then return el, host end -- core story 62: never the pause menu (its keys stay the game's)
         end
     end
     -- Game update V8.3.3 story 13: a bar the game draws (ui/game/worldtabs.lua) takes the same keys and reset
@@ -669,7 +669,7 @@ local function markerGame()
     for _, el in ipairs(C.order) do
         if el.kind == "row" and not el.removed and el.marker and type(el.onReset) == "function" then
             local host = C.hostOf(el)
-            if C.gameScreen(host) then return el, host end
+            if C.gameScreen(host) and C.keyedScreen(host) then return el, host end -- core story 62: never the pause menu (its keys stay the game's)
         end
     end
     return nil

@@ -880,6 +880,8 @@ function GT.create(opts, ...)
     local id = X._validId(opts.id, "game.tabs.create")
     local host = opts.host
     if not C.gameScreen(host) then C.fail("%s: host must be a game screen (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(host)) end
+    -- core story 62: the pause menu has no tab bar (LB / RB, Q and E would meet its own Escape and Start close)
+    if not C.keyedScreen(host) then C.fail("%s: the %s screen has no tab bar (its keys stay the game's; use a window over it for key-driven UI; screens with a tab bar: %s)", p, host, C.KEYED_SCREEN_NAMES) end
     local container = widgetName(opts.container, "container", p)
     local tabs = T._validTabs(opts.tabs, p)
     local groups = GT._validGroups(opts.groups, tabs, host, container, p)

@@ -889,6 +889,8 @@ function HI._createGame(opts, id, p)
         if not GAME_PLACE[k] then C.fail("%s: place.%s is not allowed in a game container (valid: at, container, host)", p, tostring(k)) end
     end
     if not C.gameScreen(pl.host) then C.fail("%s: place.host must be a game screen (%s), got %s", p, C.GAME_SCREEN_NAMES, C.describe(pl.host)) end
+    -- core story 62: its back would meet the game's own Escape, BackSpace and Start close on the pause menu
+    if not C.keyedScreen(pl.host) then C.fail("%s: place.host '%s' can't hold a hint bar (its back would meet the game's own Escape and Start close; use a window over it for key-driven UI; screens that take one: %s)", p, pl.host, C.KEYED_SCREEN_NAMES) end
     if pl.at ~= nil and pl.at ~= "end" then C.fail("%s: place.at must be 'end', got %s", p, C.describe(pl.at)) end
     local place = P.validate({ host = pl.host, container = pl.container, at = "end" })
     local items = HI._validItems(opts.items, p)

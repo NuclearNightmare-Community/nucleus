@@ -675,6 +675,7 @@ local function offThreadCases(phase)
                 SETS.NET.offThread(P) -- core story 22
                 SETS.PRES.offThread(P) -- core story 23
                 SETS.GAME.offThread(P) -- core story 31
+                SETS.PM.offThread(P) -- core story 62
                 SETS.FN.offThread(P) -- core story 43
                 SETS.CT.offThread(P) -- core story 44
                 SETS.CAT.offThread(P) -- Mod Manager v2 story 2
@@ -1173,9 +1174,9 @@ local function uiCases(phase)
 
     -- UI-3 elements()
     case(P .. "elements-ok", "ui.elements() [control]", f(U.elements), E.ret("{ crosshair = ... }", function(r) return type(r[1]) == "table" and type(r[1].crosshair) == "string" and r[1].mic == nil end))
-    case(P .. "elements-arg", "ui.elements(1)", f(U.elements, 1), E.err(UI .. ".elements: unknown host 1 (valid: createServer, hud, journal, menu, screen)"))
+    case(P .. "elements-arg", "ui.elements(1)", f(U.elements, 1), E.err(UI .. ".elements: unknown host 1 (valid: createServer, hud, journal, menu, pauseMenu, screen)"))
     -- story 19: elements(host)
-    case(P .. "elements-bogus", "ui.elements('bogus')", f(U.elements, "bogus"), E.err(UI .. ".elements: unknown host 'bogus' (valid: createServer, hud, journal, menu, screen)"))
+    case(P .. "elements-bogus", "ui.elements('bogus')", f(U.elements, "bogus"), E.err(UI .. ".elements: unknown host 'bogus' (valid: createServer, hud, journal, menu, pauseMenu, screen)"))
     case(P .. "elements-two", "ui.elements('hud', 2)", f(U.elements, "hud", 2), E.err(UI .. ".elements: expected 0 or 1 arguments, got 2"))
     case(P .. "elements-hud", "ui.elements('hud') [control]", f(U.elements, "hud"), E.ret("{ crosshair = ... }", function(r) return type(r[1]) == "table" and type(r[1].crosshair) == "string" and r[1].map == nil end))
     case(P .. "elements-journal", "ui.elements('journal') [control]", f(U.elements, "journal"), E.ret("the nine journal regions", function(r)
@@ -1298,8 +1299,8 @@ local function uiCases(phase)
     pc_("corner-num", "{ corner = 1 }", { corner = 1 }, E.err(PL .. "unknown corner 1"))
     pc_("gap-bad", "{ corner, gap = 'huge' }", { corner = "top-left", gap = "huge" }, E.err(PL .. "unknown gap 'huge' (valid: tight, normal, loose)"))
     pc_("gap-num", "{ corner, gap = 16 }", { corner = "top-left", gap = 16 }, E.err(PL .. "unknown gap 16"))
-    pc_("host", "{ host = 'Journal', corner }", { host = "Journal", corner = "top-left" }, E.err(PL .. "unknown host 'Journal' (valid: createServer, hud, journal, menu, screen)"))
-    pc_("host-num", "{ host = 5, corner }", { host = 5, corner = "top-left" }, E.err(PL .. "unknown host 5 (valid: createServer, hud, journal, menu, screen)"))
+    pc_("host", "{ host = 'Journal', corner }", { host = "Journal", corner = "top-left" }, E.err(PL .. "unknown host 'Journal' (valid: createServer, hud, journal, menu, pauseMenu, screen)"))
+    pc_("host-num", "{ host = 5, corner }", { host = 5, corner = "top-left" }, E.err(PL .. "unknown host 5 (valid: createServer, hud, journal, menu, pauseMenu, screen)"))
     pc_("host-journal-near", "{ host = 'journal', near = 'crosshair' }", { host = "journal", near = "crosshair" }, E.err(PL .. "unknown near region 'crosshair' (valid: ammo, binder, cover, map, map-header, match, page-left, page-right, tasks)"))
     -- story 19: journal regions (the I/O matrix's error rows)
     local RN = "(valid: ammo, binder, cover, map, map-header, match, page-left, page-right, tasks)"
@@ -2228,6 +2229,7 @@ local function badInputCases(phase)
     SETS.MM.cases(phase) -- map mods v1 story 2
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
+    SETS.PM.cases(phase) -- core story 62
     SETS.GG.cases(phase) -- CGS story 22
     SETS.WTB.cases(phase) -- game update V8.3.3 story 13
     SETS.TH.cases(phase) -- UI design system story 1: themes
@@ -5146,7 +5148,7 @@ local function buildMenu()
             ccase("ch-sel-7", "ui.choice.create{ selected = 7 } [6 options]", ch({ selected = 7 }), E.err(HC .. "selected must be an integer from 1 to 6, got 7"))
             ccase("ch-sel-0", "ui.choice.create{ selected = 0 }", ch({ selected = 0 }), E.err(HC .. "selected must be an integer from 1 to 6, got 0"))
             ccase("ch-onchange", "ui.choice.create{ no onChange }", ch({ onChange = false }), E.err(HC .. "onChange must be a function, got nil"))
-            ccase("ch-game", "ui.choice.create{ widget = 'game' } [off a game screen]", ch({ widget = "game" }), E.err(HC .. "widget 'game' needs a game screen host (createServer), got '"))
+            ccase("ch-game", "ui.choice.create{ widget = 'game' } [off a game screen]", ch({ widget = "game" }), E.err(HC .. "widget 'game' needs a game screen host (createServer, pauseMenu), got '"))
             ccase("ch-widget", "ui.choice.create{ widget = 'fancy' }", ch({ widget = "fancy" }), E.err(HC .. "unknown widget 'fancy' (valid: core)"))
             ccase("ch-hud", "ui.choice.create{ place = <hud corner> }", ch({ place = HUD }), E.err(HC .. "choices need a host with a cursor (journal, menu, screen)"))
             ccase("ch-enabled", "ui.choice.create{ enabled = 'no' }", ch({ enabled = "no" }), E.err(HC .. "enabled must be a boolean or nil, got 'no'"))
@@ -6527,6 +6529,11 @@ SETS.GAME = dofile(scriptDir .. "\\gamescreen.lua")({ case = case, E = E, step =
 -- Core story 32: the game-container bad-input cases and the gameinsert scenario (gameinsert.lua; gamescreen.lua's helpers).
 SETS.INS = dofile(scriptDir .. "\\gameinsert.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, worldName = worldName, taggedIn = taggedIn, tagOfWidget = tagOfWidget }, SETS.GAME)
+-- Core story 62: the pause menu as a game screen and a window over it (pausemenu.lua; gamescreen.lua's helpers): the pm-*
+-- bad-input cases and the pausemenu scenario.
+SETS.PM = dofile(scriptDir .. "\\pausemenu.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver,
+    MATCH_MAP = MATCH_MAP, taggedIn = taggedIn }, SETS.GAME)
 -- Core story 33: the game-style rows' bad-input cases and the nativerow scenario (nativerow.lua; gamescreen.lua's helpers).
 SETS.NR = dofile(scriptDir .. "\\nativerow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
@@ -6990,6 +6997,10 @@ client.connect{
             core.log.debugEnabled = true
             profile(true)
             SETS.GAME.build()
+        elseif SCENARIO == "pausemenu" then
+            -- Core story 62: the pause menu as a game screen (lobby and match), and windows over it
+            core.log.debugEnabled = true
+            SETS.PM.build()
         elseif SCENARIO == "mapmod" then
             SETS.MM.build() -- map mods v1 story 2: a map mod in Create World's MAP choice, hosted through it
         elseif SCENARIO == "items" then

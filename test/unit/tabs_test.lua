@@ -157,6 +157,19 @@ do
     local okV = C.valid
     C.valid = function(o) return type(o) == "table" and o.__alive == true end
     ok(T._keyedGame() == el, "game keys: a keyed bar on createServer is found")
+    -- core story 62: a keyed bar (or a marker row with onReset) placed on the pause menu never takes LB / RB / Q / E / Y there
+    do
+        local pmEl = { kind = "tabs", id = "gkpm", keys = true, visible = true, removed = false, items = {}, selected = "a",
+            tabs = { { id = "a" } }, place = { host = "pauseMenu" } }
+        el.keys = false
+        C.order[#C.order + 1] = pmEl
+        ok(T._keyedGame() == nil, "game keys: a keyed bar on the pause menu is not found (its keys stay the game's)")
+        local mrow = { kind = "row", id = "gkmr", marker = true, onReset = function() end, removed = false, place = { host = "pauseMenu" } }
+        C.order[#C.order + 1] = mrow
+        ok(T._markerGame() == nil, "game keys: a marker row on the pause menu is not found")
+        table.remove(C.order); table.remove(C.order)
+        el.keys = true
+    end
     T._gkTick() -- the baseline
     counts.n = 2; T._gkTick()
     ok(table.concat(sel, ",") == "c:keys,a:keys" and el.selected == "a", "game keys: two E presses: c, then a (wrap; the disabled b skipped)", table.concat(sel, ","))

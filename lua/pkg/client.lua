@@ -44,7 +44,7 @@ local uiOk, uiErr = pcall(function()
              checkbox = require(BASE .. ".ui.checkbox"), choice = require(BASE .. ".ui.choice"), slider = require(BASE .. ".ui.slider"),
              -- Mod Manager v2 story 4 (core 0.25.0): the single-line text box
              textbox = require(BASE .. ".ui.textbox"),
-             -- core story 31 (core 0.13.0): the game screens as hosts (createServer)
+             -- core story 31 (core 0.13.0): the game screens as hosts (createServer; story 62: pauseMenu)
              game = require(BASE .. ".ui.game"),
              -- core story 55 (core 0.36.0): tab bars and key-hint bars
              tabs = require(BASE .. ".ui.tabs"), hints = require(BASE .. ".ui.hints"),

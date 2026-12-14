@@ -142,7 +142,8 @@ local base = function(o)
 end
 raises(create(5), P .. ": expected a table", "create(5)")
 raises(create(base({ bogus = 1 })), P .. ": unknown key 'bogus' (valid: container, fallback, groups, host, id, keys, onReset, onSelect, othersTab, selected, tabs, theme)", "create: an unknown key")
-raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer), got 'menu'", "create: a host that isn't a game screen")
+raises(create(base({ host = "menu" })), P .. ": host must be a game screen (createServer, pauseMenu), got 'menu'", "create: a host that isn't a game screen")
+raises(create(base({ host = "pauseMenu" })), P .. ": the pauseMenu screen has no tab bar (its keys stay the game's; use a window over it for key-driven UI; screens with a tab bar: createServer)", "create: the pause menu has no tab bar (core story 62)")
 raises(create(base({ container = "bad name" })), P .. ": container must be a game widget's name", "create: a bad container name")
 local nine = {}
 for i = 1, 9 do nine[i] = { id = "k" .. i, label = "K" } end

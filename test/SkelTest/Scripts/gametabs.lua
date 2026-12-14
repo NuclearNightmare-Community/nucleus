@@ -43,7 +43,7 @@ return function(X)
                 E.err(GC .. "groups has an unknown key 'lobby' (valid: match, enemies, survival, world, none)"))
             case(P .. "gt-twice", "game.tabs.create{ a name in two groups }", gt({ groups = { match = { "Overlay_28" }, world = { "Overlay_28" } } }),
                 E.err(GC .. "groups.world[1] 'Overlay_28' is listed twice (also in groups.match[1])"))
-            case(P .. "gt-host", "game.tabs.create{ host = 'menu' }", gt({ host = "menu" }), E.err(GC .. "host must be a game screen (createServer), got 'menu'"))
+            case(P .. "gt-host", "game.tabs.create{ host = 'menu' }", gt({ host = "menu" }), E.err(GC .. "host must be a game screen (createServer, pauseMenu), got 'menu'"))
             case(P .. "gt-fallback", "game.tabs.create{ fallback = 'x' }", gt({ fallback = "x" }), E.err(GC .. "fallback must be one of the tab ids, got 'x'"))
             case(P .. "gt-onselect", "game.tabs.create{ onSelect = 5 }", gt({ onSelect = 5 }), E.err(GC .. "onSelect must be a function, got 5"))
             -- UI design system story 5: theme (a known name, a string; one value per screen)
@@ -111,7 +111,7 @@ return function(X)
             case(P .. "gt-hints-at", "hints.create{ game container, at = 'start' }", f(UI.hints.create, { id = "gth", place = { host = "createServer", container = "VerticalBox_1", at = "start" }, items = {}, back = fn }),
                 E.err(HC .. "place.at must be 'end', got 'start'"))
             case(P .. "gt-hints-host", "hints.create{ container on the menu }", f(UI.hints.create, { id = "gth", place = { host = "menu", container = "VerticalBox_1" }, items = {}, back = fn }),
-                E.err(HC .. "place.host must be a game screen (createServer), got 'menu'"))
+                E.err(HC .. "place.host must be a game screen (createServer, pauseMenu), got 'menu'"))
             case(P .. "gt-hints-key", "hints.create{ game container, corner }", f(UI.hints.create, { id = "gth", place = { host = "createServer", container = "VerticalBox_1", corner = "top-left" }, items = {}, back = fn }),
                 E.err(HC .. "place.corner is not allowed in a game container (valid: at, container, host)"))
             case(P .. "gt-hints-none-made", "text.create{ id = 'gth' } after the refused creates [the id is free]", function()
