@@ -588,16 +588,16 @@ do
 end
 
 -- ---- bad input (the I/O matrix's error rows)
-raises(function() G.watch("nope", function() end) end, GP .. "watch: unknown game screen 'nope' (valid: createServer)", "watch: unknown host")
-raises(function() G.watch(1, function() end) end, GP .. "watch: unknown game screen 1 (valid: createServer)", "watch: a number host")
-raises(function() G.watch(nil, function() end) end, GP .. "watch: unknown game screen nil (valid: createServer)", "watch: nil host")
+raises(function() G.watch("nope", function() end) end, GP .. "watch: unknown game screen 'nope' (valid: createServer, pauseMenu)", "watch: unknown host")
+raises(function() G.watch(1, function() end) end, GP .. "watch: unknown game screen 1 (valid: createServer, pauseMenu)", "watch: a number host")
+raises(function() G.watch(nil, function() end) end, GP .. "watch: unknown game screen nil (valid: createServer, pauseMenu)", "watch: nil host")
 raises(function() G.watch("CreateServer", function() end) end, GP .. "watch: unknown game screen 'CreateServer'", "watch: host names are case-sensitive")
 raises(function() G.watch("menu", function() end) end, GP .. "watch: unknown game screen 'menu'", "watch: menu is not a game screen")
-raises(function() G.isOpen("menu") end, GP .. "isOpen: unknown game screen 'menu' (valid: createServer)", "isOpen: menu")
+raises(function() G.isOpen("menu") end, GP .. "isOpen: unknown game screen 'menu' (valid: createServer, pauseMenu)", "isOpen: menu")
 raises(function() G.isOpen() end, GP .. "isOpen: unknown game screen nil", "isOpen: no host")
 -- core story 44: core's internal Settings host is no public game screen
-raises(function() G.watch("settings", function() end) end, GP .. "watch: unknown game screen 'settings' (valid: createServer)", "watch: settings is core's own host")
-raises(function() G.isOpen("settings") end, GP .. "isOpen: unknown game screen 'settings' (valid: createServer)", "isOpen: settings is core's own host")
+raises(function() G.watch("settings", function() end) end, GP .. "watch: unknown game screen 'settings' (valid: createServer, pauseMenu)", "watch: settings is core's own host")
+raises(function() G.isOpen("settings") end, GP .. "isOpen: unknown game screen 'settings' (valid: createServer, pauseMenu)", "isOpen: settings is core's own host")
 raises(function() G.isOpen(CSH, 1) end, GP .. "isOpen: expected 1 argument (host), got 2", "isOpen: two arguments")
 raises(function() G.watch(CSH, 5) end, GP .. "watch: fn must be a function, got 5", "watch: fn 5")
 raises(function() G.watch(CSH) end, GP .. "watch: fn must be a function, got nil", "watch: no fn")
@@ -611,7 +611,7 @@ raises(function() G.unwatch(1, 2) end, GP .. "unwatch: expected 1 argument (toke
 -- placement: near is refused like on menu/screen; elements("createServer") names nothing
 raises(function() X.create{ id = "bad", place = { host = CSH, near = "crosshair" } } end, "nucleus.ui.place: near is not available on host 'createServer' (corner or absolute)", "place: near on createServer")
 raises(function() X.create{ id = "bad", place = { host = CSH, corner = "top-left", region = "map" } } end, "region is not available on host 'createServer'", "place: region on createServer")
-raises(function() X.create{ id = "bad", place = { host = "moon", corner = "top-left" } } end, "unknown host 'moon' (valid: createServer, hud, journal, menu, screen)", "place: unknown host names createServer")
+raises(function() X.create{ id = "bad", place = { host = "moon", corner = "top-left" } } end, "unknown host 'moon' (valid: createServer, hud, journal, menu, pauseMenu, screen)", "place: unknown host names createServer")
 ok(next(P.elements(CSH)) == nil, "elements('createServer'): no named elements")
 ok(C.els.bad == nil, "the refused calls created nothing")
 
@@ -932,7 +932,7 @@ function T.overTests()
     -- ---- bad input at the title menu (no create-server screen): the texts, in the contract's order, nothing made
     raises(function() SC.open{ id = "ov", modal = true } end, SW .. "unknown key 'modal' (valid: actions, close, dismiss, eyebrow, helpLine, id, over, returnTo, size, theme, title)", "over: unknown key lists over and returnTo")
     for _, bad in ipairs({ { 1, "1" }, { "menu", "'menu'" }, { "pause", "'pause'" }, { "settings", "'settings'" } }) do
-        raises(function() SC.open{ id = "ov", over = bad[1] } end, SW .. "over must be a game screen name or nil (valid: createServer), got " .. bad[2], "over: bad over " .. bad[2])
+        raises(function() SC.open{ id = "ov", over = bad[1] } end, SW .. "over must be a game screen name or nil (valid: createServer, pauseMenu), got " .. bad[2], "over: bad over " .. bad[2])
     end
     raises(function() SC.open{ id = "ov", over = CSH } end, SW .. "the createServer screen is not open (a window over it opens only while it is)", "over: host not open")
     raises(function() SC.open{ id = "ov", returnTo = c1 } end, SW .. "returnTo needs over (a window over a game screen)", "returnTo: no over")
@@ -1195,6 +1195,202 @@ function T.screenW(id)
     return nil
 end
 T.overTests()
+
+-- ---------------------------------------------------------------- core story 62: the pause menu as a game screen
+-- UI_NuclearPauseMenu_C: root CanvasPanel_21, RESUME (UI_Button_Master) a property, no title-screen menu around (a lobby or a
+-- match). The checks: the registry, the refusals, the watcher, a window over it (owner, tick, focus hand-back, the delayed
+-- RESUME focus) and its closed or lost. The in-game proof is run.ps1 -Scenario pausemenu.
+cls("/Game/Graphics/MainMenu/UI_NuclearPauseMenu.UI_NuclearPauseMenu_C")
+F.pms = {}
+function T.newPM(n)
+    local path = "/Engine/Transient.GameEngine_1:GameInstance_1.UI_NuclearPauseMenu_C_" .. n
+    local s = widget("UI_NuclearPauseMenu_C", path)
+    s.__name = "UI_NuclearPauseMenu_C_" .. n
+    s.inViewport = true
+    local root = newCanvas(path .. ".WidgetTree.CanvasPanel_21")
+    s.WidgetTree = { RootWidget = root }
+    s.canvas = root
+    s.VerticalBox_74 = newBox("VerticalBox", path .. ".WidgetTree.VerticalBox_74", false)
+    local rs = widget("UI_Button_Master_C", path .. ".WidgetTree.UI_Button_Master", 44)
+    s.UI_Button_Master = rs
+    function rs:SetKeyboardFocus() if self.takesFocus ~= false then F.focus = self end end
+    function rs:HasKeyboardFocus() return F.focus == self end
+    function s:IsInViewport() return self.inViewport end
+    function s:GetOwningPlayer() return nil end
+    function s:GetWorld() return WORLD end
+    function s:RemoveFromParent() self.inViewport = false end
+    function s:SetKeyboardFocus() F.focus = self end
+    F.pms[#F.pms + 1] = s
+    for _, nt in ipairs(F.notify) do if nt.cls:find("UI_NuclearPauseMenu_C", 1, true) then nt.fn(s) end end
+    return s
+end
+do
+    local base = FindAllOf
+    FindAllOf = function(c)
+        if c == "UI_NuclearPauseMenu_C" then
+            F.findAll = F.findAll + 1
+            local out = {}
+            for _, s in ipairs(F.pms) do if s.__alive then out[#out + 1] = s end end
+            return out
+        end
+        return base(c)
+    end
+end
+function T.pauseTests()
+    local PM = "pauseMenu"
+    local SW = "nucleus.ui.screen.open: "
+    local HI = require("nucleus.ui.hints")
+    local FE = require("nucleus.features")
+    -- ---- the registry
+    ok(C.gameScreen(PM) and C.menulessScreen(PM) and not C.keyedScreen(PM), "pause: registry: a game screen, menuless, no core keys")
+    ok(not C.menulessScreen("createServer") and C.keyedScreen("createServer") and not C.menulessScreen("menu") and not C.menulessScreen(nil), "pause: registry: createServer is not menuless")
+    ok(C.GAME_SCREEN_NAMES == "createServer, pauseMenu" and C.KEYED_SCREEN_NAMES == "createServer", "pause: the valid-name texts")
+    ok(FE.set(FE.declared())["ui.game.pauseMenu"] and FE.set(FE.declared())["ui.screen.overPause"], "pause: features ui.game.pauseMenu and ui.screen.overPause")
+    -- the title-screen menu is gone (a lobby or a match): nothing to open over
+    for _, m in ipairs(F.menus) do m.inViewport = false end
+    for _, s in ipairs(F.screens) do s.inViewport = false end
+    tick(); tick()
+    ok(M.isOpen() == false and G.isOpen(PM) == false, "pause: setup: no menu, no pause menu")
+    -- ---- closed: the clean errors
+    raises(function() SC.open{ id = "pw", over = PM } end, SW .. "the pauseMenu screen is not open (a window over it opens only while it is)", "pause: over while closed")
+    raises(function() SC.open{ id = "pw", over = PM, returnTo = 5 } end, SW .. "returnTo must be a widget or nil, got 5", "pause: returnTo not a widget (closed)")
+    raises(function() SC.open{ id = "pw", over = PM, returnTo = {} } end, SW .. "returnTo must be a widget or nil, got table", "pause: returnTo a table (closed)")
+    raises(function() SC.open{ id = "pw" } end, SW .. "the title-screen menu is not open (windows open only over it)", "pause: a plain window outside the title screen still refuses")
+    raises(function() SC.open{ id = "pw", over = "createServer" } end, SW .. "the title-screen menu is not open (windows open only over it)", "pause: over createServer without a menu still refuses")
+    ok(C.windows.pw == nil and #SC._order() == 0, "pause: bad input made no record")
+    -- ---- the hosts that bind keys refuse it
+    raises(function() HI.create{ id = "hp", place = { host = PM, container = "VerticalBox_74", at = "end" }, items = { { key = "a", label = "X" } }, back = function() end } end,
+        "nucleus.ui.hints.create: place.host 'pauseMenu' can't hold a hint bar (its back would meet the game's own Escape and Start close; use a window over it for key-driven UI; screens that take one: createServer)", "pause: a game hint bar refuses pauseMenu")
+    -- ---- the watcher and the elements
+    local wt = G.watch(PM, T.watcher("PM"))
+    local tx = X.create{ id = "pmt", text = "ON PAUSE", place = { host = PM, corner = "top-right" } }
+    local pm = T.newPM(1)
+    ok(G.isOpen(PM) == true, "pause: isOpen once the pause menu is in the viewport")
+    tick(); tick()
+    ok(T.evs("PM") == "opened" and T.ev.PM[1].host == PM and rawequal(T.ev.PM[1].screen, pm), "pause: opened once, with the screen", T.evs("PM"))
+    ok(T.inCanvas(pm, "pmt") ~= nil and T.countIn(pm, "pmt") == 1, "pause: the element is in its root canvas, once")
+    ok(hookCount("UI_NuclearPause") == 0, "pause: no hook on the pause menu's class")
+    -- ---- a window over it, with returnTo
+    local events = {}
+    local wsc = SC.watch(function(h, info) events[#events + 1] = { id = info.id, event = info.event, reason = info.reason } end)
+    local function lastEvent() return events[#events] or {} end
+    local resume = pm.UI_Button_Master
+    local isUObject, cref = C.isUObject, C.ref
+    C.isUObject = function(v) return type(v) == "table" and v.__addr ~= nil end
+    C.ref = function(o) if type(o) ~= "table" or not o.__alive then error("ref: address is not a live UObject", 0) end return ref(o) end
+    cls("/Script/UMG.Widget", "Widget"); cls("/Script/UMG.UserWidget", "UserWidget")
+    function resume:IsA(c) return c ~= nil and (c.__isClass == "Widget" or c.__isClass == "UserWidget") end
+    -- the window ticker: not registered by a refused open, and a raising G._ticker leaves no flag (the next open tries again)
+    do
+        local realTicker, regs, boom = G._ticker, 0, true
+        G._ticker = function(h, f) if boom then error("ticker boom", 0) end regs = regs + 1 return realTicker(h, f) end
+        raises(function() SC.open{ id = "pwv", over = PM, returnTo = 5 } end, SW .. "returnTo must be a widget or nil, got 5", "pause: a refused open")
+        ok(regs == 0, "pause: a refused open registers no ticker")
+        local Wb = SC.open{ id = "pwb", over = PM }
+        ok(SC.isOpen(Wb) and regs == 0 and countLogs("WARN ticking the windows over the pauseMenu screen failed: ticker boom") == 1, "pause: a raising G._ticker: the open still works, one WARN, nothing registered")
+        SC.close(Wb)
+        boom = false
+        local Wc = SC.open{ id = "pwb", over = PM }
+        ok(regs == 1, "pause: the next open registers the ticker (the flag was not set by the failure)", regs)
+        SC.close(Wc)
+        Wc = SC.open{ id = "pwb", over = PM }
+        ok(regs == 1, "pause: and only once", regs)
+        SC.close(Wc)
+        G._ticker = realTicker
+    end
+    local modes = #F.inputModes
+    local W = SC.open{ id = "pw", over = PM, returnTo = resume }
+    local rec = C.windows.pw
+    ok(SC.isOpen(W) and rec.over == PM and rec.returnRef ~= nil and handles[rec.returnRef] == resume, "pause: a window opens over it with no title menu; returnTo is a weak handle")
+    ok(M.isOpen() == false, "pause: still no title menu")
+    local top = F.inputModes[#F.inputModes]
+    ok(#F.inputModes > modes and top and top.w ~= nil, "pause: the window took the input mode (UI-only) while the pause menu is live")
+    ok(rawequal(SC.open{ id = "pw", over = PM }, W), "pause: an open id returns its handle")
+    -- Escape / B / BACK: reason close, the pause menu stays open, focus on returnTo
+    F.focus = nil
+    SC._closeById("pw", "close")
+    ok(lastEvent().event == "closed" and lastEvent().reason == "close" and G.isOpen(PM) == true, "pause: Escape closes the window (reason close), the pause menu stays")
+    ok(F.focus == resume and SC.stats().returned == "returnTo", "pause: focus on returnTo", tostring(SC.stats().returned))
+    ok(F.inputModes[#F.inputModes].w == pm, "pause: input mode UI-only on the pause menu itself")
+    -- no returnTo: RESUME
+    local W2 = SC.open{ id = "pw2", over = PM }
+    F.focus = nil
+    SC.close(W2)
+    ok(lastEvent().reason == "api" and F.focus == resume and SC.stats().returned == "resume", "pause: no returnTo: focus on RESUME", tostring(SC.stats().returned))
+    ok(countLogs("window 'pw2': returnTo") == 0, "pause: no returnTo, no WARN")
+    -- RESUME can't take focus: the pause menu itself
+    resume.takesFocus = false
+    local W3 = SC.open{ id = "pw3", over = PM }
+    F.focus = nil
+    SC.close(W3)
+    ok(F.focus == pm and SC.stats().returned == "screen", "pause: RESUME can't take focus: the pause menu", tostring(SC.stats().returned))
+    resume.takesFocus = nil
+    -- returnTo that can't take focus: RESUME, one WARN
+    local oth = obj({ __class = "Widget" }, "/Engine/Transient.Other_62")
+    function oth:IsA(c) return c ~= nil and c.__isClass == "Widget" end
+    function oth:SetKeyboardFocus() end
+    function oth:HasKeyboardFocus() return false end
+    local W4 = SC.open{ id = "pw4", over = PM, returnTo = oth }
+    F.focus = nil
+    SC.close(W4)
+    ok(F.focus == resume and SC.stats().returned == "resume" and countLogs("WARN window 'pw4': returnTo did not take focus; focus went to the pauseMenu screen") == 1,
+        "pause: returnTo without focus: RESUME and one WARN", tostring(SC.stats().returned))
+    -- ---- the tick runs without the title menu: a window whose widget is gone is lost
+    local W5 = SC.open{ id = "pw5", over = PM }
+    local w5 = T.screenW("pw5")
+    kill(w5)
+    tick(); tick()
+    ok(not SC.isOpen(W5) and lastEvent().id == "pw5" and lastEvent().event == "lost", "pause: the window tick runs on the pause menu's ticker (no title menu)", lastEvent().event)
+    -- ---- the pause menu closing closes the windows over it (parent); core touches no input mode and no focus
+    local W6 = SC.open{ id = "pw6", over = PM, returnTo = resume }
+    local W7 = SC.open{ id = "pw7", over = PM }
+    local nModes = #F.inputModes
+    F.focus = "game"
+    pm:RemoveFromParent()
+    tick(); tick()
+    ok(not SC.isOpen(W6) and not SC.isOpen(W7) and lastEvent().event == "closed" and lastEvent().reason == "parent", "pause: the pause menu closing closes the windows (parent)", lastEvent().reason)
+    ok(#F.inputModes == nModes and F.focus == "game", "pause: no input mode and no focus set once the pause menu is gone", #F.inputModes - nModes)
+    ok(C.windows.pw6.returnRef == nil and #SC._openZs() == 0, "pause: the handles and Z freed")
+    ok(T.evs("PM") == "opened,closed", "pause: watcher: closed", T.evs("PM"))
+    -- ---- reopen: a fresh opened with new widgets, the element again; a lost closes the windows too
+    local pm2 = T.newPM(2)
+    tick(); tick()
+    ok(T.evs("PM") == "opened,closed,opened" and T.countIn(pm2, "pmt") == 1, "pause: reopen: opened again, a new widget in the new screen, no duplicates", T.evs("PM"))
+    local W8 = SC.open{ id = "pw8", over = PM }
+    kill(pm2)
+    tick(); tick()
+    ok(not SC.isOpen(W8) and lastEvent().reason == "parent", "pause: a lost pause menu closes the window (parent)", lastEvent().reason)
+    -- ---- the delayed RESUME focus: the window takes focus back at 250 ms and 700 ms while it is the top one
+    local pm3 = T.newPM(3)
+    tick(); tick()
+    local sched = {}
+    local oldSched = ExecuteInGameThreadWithDelay
+    ExecuteInGameThreadWithDelay = function(ms, f) sched[#sched + 1] = { ms = ms, f = f } end
+    local W9 = SC.open{ id = "pw9", over = PM }
+    local run = {}
+    for _, e in ipairs(sched) do if e.ms == 250 or e.ms == 700 then run[#run + 1] = e end end
+    ok(#run == 2, "pause: two focus checks scheduled (250 ms, 700 ms)", #run)
+    local w9 = T.screenW("pw9")
+    w9.HasKeyboardFocus = function() return false end -- the game's RESUME focus took it
+    local n1 = #F.inputModes
+    for _, e in ipairs(run) do e.f() end
+    ok(#F.inputModes > n1, "pause: the window took focus back after the game's delayed RESUME focus")
+    w9.HasKeyboardFocus = function() return true end
+    local n2 = #F.inputModes
+    for _, e in ipairs(run) do e.f() end
+    ok(#F.inputModes == n2, "pause: a window that holds focus is left alone")
+    SC.close(W9)
+    local n3 = #F.inputModes
+    for _, e in ipairs(run) do e.f() end
+    ok(#F.inputModes == n3, "pause: a closed window's checks do nothing")
+    ExecuteInGameThreadWithDelay = oldSched
+    -- ---- a window over createServer is unchanged: it still needs the title menu
+    raises(function() SC.open{ id = "pwx", over = "createServer" } end, SW .. "the title-screen menu is not open (windows open only over it)", "pause: createServer windows unchanged")
+    SC.unwatch(wsc)
+    G.unwatch(wt)
+    C.isUObject, C.ref = isUObject, cref
+end
+T.pauseTests()
 
 print(string.format("game_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

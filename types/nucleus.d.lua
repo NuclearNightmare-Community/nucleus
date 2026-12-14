@@ -427,7 +427,7 @@
 ---@field actions? Nucleus.Ui.ScreenActions pad and keyboard actions; each open sets or replaces them
 ---@field size? Nucleus.Ui.ScreenSize a fixed card size (core 0.36.0)
 ---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
----@field over? "createServer" a window over that game screen, opened only while it is (core 0.29.0)
+---@field over? "createServer"|"pauseMenu" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62)
 ---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0)
 ---@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
 ---@field title? string makes the window a standard panel with this title (core 0.41.0)
@@ -2044,7 +2044,7 @@ function _Nucleus_Ui.focus(h, ...) end
 ---@return boolean open
 function _Nucleus_Ui_Screen.isOpen(h, ...) end
 
---- Opens a full-screen window over the title-screen menu (core.ui.screen.open), or returns the handle of one already open.
+--- Opens a full-screen window over the title-screen menu, or over a game screen (core.ui.screen.open), or returns the handle of one already open.
 ---@since 0.7.0
 ---@param opts Nucleus.Ui.ScreenOpenOpts
 ---@param ... any ignored; extra arguments raise

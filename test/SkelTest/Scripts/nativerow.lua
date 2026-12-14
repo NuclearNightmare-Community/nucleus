@@ -70,9 +70,9 @@ return function(X, GS)
                 { "help-de9", "help.de of 9 lines", { like = "Overlay_28", help = { en = "a", de = "1\n2\n3\n4\n5\n6\n7\n8\n9" } }, "help.de has 9 lines, at most 8" },
                 { "help-tab", "help with a tab", { like = "Overlay_28", help = "a\tb" }, "help has the control byte 0x09 at byte 2" },
                 { "help-noen", "help = { de = 'x' }", { like = "Overlay_28", help = { de = "x" } }, "help needs an en string (the fallback)" },
-                { "host-menu", "like on host menu", { like = "Overlay_28", place = { host = "menu", corner = "top-left" } }, "like needs a game screen host (createServer), got 'menu'" },
-                { "host-journal", "like on host journal", { like = "Overlay_28", place = { host = "journal", corner = "top-left" } }, "like needs a game screen host (createServer), got 'journal'" },
-                { "host-hud", "like with no place (hud)", { like = "Overlay_28", place = false }, "like needs a game screen host (createServer), got 'hud'" },
+                { "host-menu", "like on host menu", { like = "Overlay_28", place = { host = "menu", corner = "top-left" } }, "like needs a game screen host (createServer, pauseMenu), got 'menu'" },
+                { "host-journal", "like on host journal", { like = "Overlay_28", place = { host = "journal", corner = "top-left" } }, "like needs a game screen host (createServer, pauseMenu), got 'journal'" },
+                { "host-hud", "like with no place (hud)", { like = "Overlay_28", place = false }, "like needs a game screen host (createServer, pauseMenu), got 'hud'" },
                 { "ctl-num", "control = 5", { like = "Overlay_28", control = 5 }, "control must be a checkbox, choice, slider, text box or button handle, got 5" },
                 { "ctl-forged", "control = {}", { like = "Overlay_28", control = {} }, "control is not an element handle of this mod" },
             }
@@ -115,7 +115,7 @@ return function(X, GS)
                     case(P .. "setalign-none", "ui.row.setLabelAlign(h)", f(U.row.setLabelAlign, lr), E.err(SA .. "expected 2 arguments (handle, labelAlign), got 1"))
                     case(P .. "setalign-forged", "ui.row.setLabelAlign({}, 'left')", f(U.row.setLabelAlign, {}, "left"), E.err(SA .. "not a row handle"))
                     case(P .. "sethelp-forged", "ui.row.setHelp({}, 'X')", f(U.row.setHelp, {}, "X"), E.err(SH .. "not a row handle"))
-                    case(P .. "place-menu", "ui.place(<like row>, { host = 'menu', corner })", f(U.place, lr, { host = "menu", corner = "top-left" }), E.err(LOWER .. ".ui.place: like needs a game screen host (createServer), got 'menu'"))
+                    case(P .. "place-menu", "ui.place(<like row>, { host = 'menu', corner })", f(U.place, lr, { host = "menu", corner = "top-left" }), E.err(LOWER .. ".ui.place: like needs a game screen host (createServer, pauseMenu), got 'menu'"))
                     case(P .. "place-list", "ui.place(<like row>, { list = <list> })", f(U.place, lr, { list = lst }), E.err(LOWER .. ".ui.place: a row with like can't go inside a panel, list or row"))
                     case(P .. "same-id", "ui.row.create{ id = <like row's>, no like }", mk({ id = "gnr-like" }), E.err(RC .. "id 'gnr-like' is already a row with like; remove it first"))
                     -- the controls: valid calls on the pending row
@@ -133,8 +133,8 @@ return function(X, GS)
                 -- the game choice
                 local function ch(o) o.id = o.id or "gnr-ch"; o.options = o.options or OPTS; o.onChange = o.onChange or nop return function() return U.choice.create(o) end end
                 local cs = {
-                    { "gc-menu", "widget 'game' on host menu", { widget = "game", place = { host = "menu", corner = "top-left" } }, "widget 'game' needs a game screen host (createServer), got 'menu'" },
-                    { "gc-hud", "widget 'game' on the hud", { widget = "game", place = { corner = "top-left" } }, "widget 'game' needs a game screen host (createServer), got 'hud'" },
+                    { "gc-menu", "widget 'game' on host menu", { widget = "game", place = { host = "menu", corner = "top-left" } }, "widget 'game' needs a game screen host (createServer, pauseMenu), got 'menu'" },
+                    { "gc-hud", "widget 'game' on the hud", { widget = "game", place = { corner = "top-left" } }, "widget 'game' needs a game screen host (createServer, pauseMenu), got 'hud'" },
                     { "gc-tooltip", "widget 'game' with a tooltip", { widget = "game", tooltip = "x", place = { host = HOST, corner = "top-left" } }, "tooltip is not available with widget 'game'" },
                     { "gc-dup", "widget 'game' with options A, B, A", { widget = "game", options = { "A", "B", "A" }, place = { host = HOST, corner = "top-left" } }, "options[3] 'A' repeats options[1] (widget 'game' needs distinct options" },
                     { "gc-widget", "widget = 'fancy'", { widget = "fancy", place = { host = HOST, corner = "top-left" } }, "unknown widget 'fancy' (valid: core)" },
@@ -145,18 +145,18 @@ return function(X, GS)
                 if check(okJ and okG, "CASE %ssetup a journal list and a game choice (%s)", P, firstLine(okJ and (okG and "" or gc) or jl)) then
                     local function f(fn, ...) local a = table.pack(...) return function() return fn(table.unpack(a, 1, a.n)) end end
                     case(P .. "gc-list", "ui.choice.create{ widget = 'game', place = { list = <journal list> } }", ch({ widget = "game", place = { list = jl } }),
-                        E.err(CC .. "widget 'game' needs a game screen host (createServer), got 'journal'"))
+                        E.err(CC .. "widget 'game' needs a game screen host (createServer, pauseMenu), got 'journal'"))
                     case(P .. "gc-settooltip", "ui.choice.setTooltip(<game choice>, 'x')", f(U.choice.setTooltip, gc, "x"),
                         E.err(LOWER .. ".ui.choice.setTooltip: choice 'gnr-gc' has widget 'game', which takes no tooltip"))
                     case(P .. "gc-settooltip-nil", "ui.choice.setTooltip(<game choice>, nil)", f(U.choice.setTooltip, gc, nil), E.none)
                     case(P .. "gc-sameid", "ui.choice.create{ id = <game choice's>, widget = 'core' }", ch({ id = "gnr-gc", place = { host = HOST, corner = "top-left" } }),
                         E.err(CC .. "id 'gnr-gc' is already a choice with widget 'game'"))
                     case(P .. "gc-place-menu", "ui.place(<game choice>, { host = 'menu', corner })", f(U.place, gc, { host = "menu", corner = "top-left" }),
-                        E.err(LOWER .. ".ui.place: widget 'game' needs a game screen host (createServer), got 'menu'"))
+                        E.err(LOWER .. ".ui.place: widget 'game' needs a game screen host (createServer, pauseMenu), got 'menu'"))
                     local okJR, jr = pcall(U.row.create, { id = "gnr-jrow", place = { list = jl } })
                     if okJR then
                         case(P .. "gc-place-row", "ui.place(<game choice>, { row = <journal row> })", f(U.place, gc, { row = jr }),
-                            E.err(LOWER .. ".ui.place: widget 'game' needs a game screen host (createServer), got 'journal'"))
+                            E.err(LOWER .. ".ui.place: widget 'game' needs a game screen host (createServer, pauseMenu), got 'journal'"))
                         pcall(U.row.remove, jr)
                     end
                     case(P .. "gc-get", "ui.choice.get(<game choice>)", f(U.choice.get, gc), E.ret("1, 'Default'", function(r) return r[1] == 1 and r[2] == "Default" end))

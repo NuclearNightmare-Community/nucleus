@@ -15,7 +15,7 @@
   For scenario bad-input it also installs core's test-only C++ part (test/SkelNative, built by build.ps1 as
   build/native-out/test/main.dll, never packaged) as Mods/<name>SkelNative: the forced missing struct member case.
   -Scenario breaks one part on purpose: skeleton (all parts), no-native (no dlls/main.dll), no-pak (no LogicMods pak);
-  bad-input, ui, journal, menu, createserver (core story 31), gameinsert (core story 32), nativerow (core story 33), intercept
+  bad-input, ui, journal, menu, createserver (core story 31), gameinsert (core story 32), pausemenu (core story 62), nativerow (core story 33), intercept
   (core story 43, with the second test dependent), controls and controls-restart (core story 44), image (core story 50), soak and manual install all parts like skeleton. The scenario goes to the test dependent's Scripts/scenario.txt.
   mapmod (map mods v1 story 2) also installs the fixture map mod: Mods/DemoMap/mod.json (test/SkelTest/fixture, with a
   map block), the map kit's build/paks/DemoMap_P.pak in the base Content/Paks and a "DemoMap : 1" line above Keybinds;
@@ -41,7 +41,7 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,

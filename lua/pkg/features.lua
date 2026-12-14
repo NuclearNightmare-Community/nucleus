@@ -47,6 +47,8 @@ M.HAND = {
     -- core story 31 (0.13.0, UI-13): the game screens as hosts; createServer is the first (ui.game itself, a new
     -- module, is listed by the rule; this names the host, so a later screen adds its own name)
     "ui.game.createServer",
+    -- core story 62: the pause menu as the second game screen, and a window over it (no title-screen menu there)
+    "ui.game.pauseMenu", "ui.screen.overPause",
     -- core story 32 (0.14.0, UI-14): an intent inside a game container (container, after, before, index, at)
     "ui.place.container",
     -- core story 33 (0.15.0, UI-15): game-style rows (row.create's like, label, help, control; ui.row is a module, so

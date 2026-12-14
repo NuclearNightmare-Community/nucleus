@@ -916,9 +916,9 @@ do
     bad({ id = "bx", like = "Overlay_28", help = { en = "a", de = "1\n2\n3\n4\n5\n6\n7\n8\n9" }, place = IN }, "help.de has 9 lines, at most 8", "help.de 9 lines")
     bad({ id = "bx", like = "Overlay_28", help = "a\tb", place = IN }, "help has the control byte 0x09 at byte 2", "help with a tab")
     bad({ id = "bx", like = "Overlay_28", help = { de = "x" }, place = IN }, "help needs an en string (the fallback)", "help table without en")
-    bad({ id = "bx", like = "Overlay_28", place = { host = "menu", corner = "top-left" } }, "like needs a game screen host (createServer), got 'menu'", "like on the menu")
-    bad({ id = "bx", like = "Overlay_28", place = { host = "journal", corner = "top-left" } }, "like needs a game screen host (createServer), got 'journal'", "like on the journal")
-    bad({ id = "bx", like = "Overlay_28" }, "like needs a game screen host (createServer), got 'hud'", "like with no place (hud)")
+    bad({ id = "bx", like = "Overlay_28", place = { host = "menu", corner = "top-left" } }, "like needs a game screen host (createServer, pauseMenu), got 'menu'", "like on the menu")
+    bad({ id = "bx", like = "Overlay_28", place = { host = "journal", corner = "top-left" } }, "like needs a game screen host (createServer, pauseMenu), got 'journal'", "like on the journal")
+    bad({ id = "bx", like = "Overlay_28" }, "like needs a game screen host (createServer, pauseMenu), got 'hud'", "like with no place (hud)")
     local lst = LS.create{ id = "bl.list", place = { host = CSH, corner = "top-left" }, size = { w = 300, h = 200 } }
     bad({ id = "bx", like = "Overlay_28", place = { list = lst } }, "a row with like can't go inside a panel, list or row", "like inside a core list")
     local PN = require("nucleus.ui.panel")
@@ -957,7 +957,7 @@ do
     bad({ id = "bx", like = "Overlay_28", labelAlign = "top", place = IN }, "labelAlign must be 'left', 'center' or 'right' (or nil), got 'top'", "19 bad input: create labelAlign a wrong word")
     bad({ id = "bx", labelAlign = "left", place = IN }, "labelAlign needs like = <game row name>", "19 bad input: labelAlign without like")
     -- moving a game-style row off its game screen, or into a core container
-    raises(function() P.place(lr, { host = "menu", corner = "top-left" }) end, "nucleus.ui.place: like needs a game screen host (createServer), got 'menu'", "bad input: place a like row on the menu")
+    raises(function() P.place(lr, { host = "menu", corner = "top-left" }) end, "nucleus.ui.place: like needs a game screen host (createServer, pauseMenu), got 'menu'", "bad input: place a like row on the menu")
     raises(function() P.place(lr, { list = lst }) end, "nucleus.ui.place: a row with like can't go inside a panel, list or row", "bad input: place a like row in a list")
     raises(function() RS.create{ id = "bl.like", place = IN } end, "id 'bl.like' is already a row with like; remove it first", "bad input: the same id without like")
     RS.remove(lr); RS.remove(plain)
@@ -969,10 +969,10 @@ do
         o.id = o.id or "bc"
         raises(function() CH.create(o) end, CC .. text, "bad input: " .. name)
     end
-    cbad({ widget = "game", place = { host = "menu", corner = "top-left" } }, "widget 'game' needs a game screen host (createServer), got 'menu'", "game choice on the menu")
-    cbad({ widget = "game", place = { corner = "top-left" } }, "widget 'game' needs a game screen host (createServer), got 'hud'", "game choice on the hud")
+    cbad({ widget = "game", place = { host = "menu", corner = "top-left" } }, "widget 'game' needs a game screen host (createServer, pauseMenu), got 'menu'", "game choice on the menu")
+    cbad({ widget = "game", place = { corner = "top-left" } }, "widget 'game' needs a game screen host (createServer, pauseMenu), got 'hud'", "game choice on the hud")
     local sl = LS.create{ id = "bl.slist", place = { host = "journal", corner = "top-left" }, size = { w = 300, h = 200 } }
-    cbad({ widget = "game", place = { list = sl } }, "widget 'game' needs a game screen host (createServer), got 'journal'", "game choice in a list on the journal")
+    cbad({ widget = "game", place = { list = sl } }, "widget 'game' needs a game screen host (createServer, pauseMenu), got 'journal'", "game choice in a list on the journal")
     cbad({ widget = "game", tooltip = "x", place = { host = CSH, corner = "top-left" } }, "tooltip is not available with widget 'game'", "game choice with a tooltip")
     cbad({ widget = "game", options = { "A", "B", "A" }, place = { host = CSH, corner = "top-left" } }, "options[3] 'A' repeats options[1] (widget 'game' needs distinct options", "game choice with duplicate options")
     cbad({ widget = "fancy", place = { host = CSH, corner = "top-left" } }, "unknown widget 'fancy' (valid: core)", "an unknown widget keeps its text")
@@ -981,9 +981,9 @@ do
     ok(pcall(CH.setTooltip, gc, nil), "setTooltip(nil) on a game choice: nothing to clear, no error")
     raises(function() CH.create{ id = "bl.gc", options = OPTS, onChange = function() end, place = { host = CSH, corner = "top-left" } } end,
         CC .. "id 'bl.gc' is already a choice with widget 'game'", "bad input: the same id as a core choice")
-    raises(function() P.place(gc, { host = "menu", corner = "top-left" }) end, "nucleus.ui.place: widget 'game' needs a game screen host (createServer), got 'menu'", "bad input: place a game choice on the menu")
+    raises(function() P.place(gc, { host = "menu", corner = "top-left" }) end, "nucleus.ui.place: widget 'game' needs a game screen host (createServer, pauseMenu), got 'menu'", "bad input: place a game choice on the menu")
     local mrow = RS.create{ id = "bl.mrow", place = { list = sl } }
-    raises(function() P.place(gc, { row = mrow }) end, "nucleus.ui.place: widget 'game' needs a game screen host (createServer), got 'journal'", "bad input: place a game choice into a row on the journal")
+    raises(function() P.place(gc, { row = mrow }) end, "nucleus.ui.place: widget 'game' needs a game screen host (createServer, pauseMenu), got 'journal'", "bad input: place a game choice into a row on the journal")
     ok(tostring(gc) == "choice 'bl.gc'" and CH.get(gc) == 1, "a game choice's handle is a choice's (tostring, get)")
     raises(function() CK.get(gc) end, "not a checkbox handle ('bl.gc' is a choice)", "a game choice named as a choice in errors")
     CH.remove(gc)

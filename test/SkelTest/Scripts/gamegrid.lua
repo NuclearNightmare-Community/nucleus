@@ -40,7 +40,7 @@ return function(X)
             case(P .. "gg-rowsfrac", "game.grid.create{ rows = 1.5 }", gg({ rows = 1.5 }), E.err(GC .. "rows must be an integer 1 to 8, got 1.5"))
             case(P .. "gg-gapneg", "game.grid.create{ gap = -1 }", gg({ gap = -1 }), E.err(GC .. "gap must be a number 0 to 32 (canvas units) or nil, got -1"))
             case(P .. "gg-gapbig", "game.grid.create{ gap = 33 }", gg({ gap = 33 }), E.err(GC .. "gap must be a number 0 to 32 (canvas units) or nil, got 33"))
-            case(P .. "gg-host", "game.grid.create{ host = 'hud' }", gg({ host = "hud" }), E.err(GC .. "host must be a game screen (createServer), got 'hud'"))
+            case(P .. "gg-host", "game.grid.create{ host = 'hud' }", gg({ host = "hud" }), E.err(GC .. "host must be a game screen (createServer, pauseMenu), got 'hud'"))
             case(P .. "gg-name", "game.grid.create{ container = 'a b' }", gg({ container = "a b" }), E.err(GC .. "container must be a game widget's name"))
             case(P .. "gg-id", "game.grid.create{ id = 5 }", gg({ id = 5 }), E.err(GC .. "id must be a string, got 5"))
             if phase:find("^menu") then

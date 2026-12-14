@@ -162,7 +162,9 @@ local want = {
     "ui.game.grid", -- CGS story 22 (0.39.0): a module, by the rule
     "ui.game.grid.align", -- UI design system story 5: game.grid.create{ align, frame }
     "ui.game.grid.marker", -- CGS story 23 (0.41.0)
-    "ui.game.isOpen", "ui.game.keys", "ui.game.tabs",
+    "ui.game.isOpen", "ui.game.keys",
+    "ui.game.pauseMenu", -- core story 62: the pause menu as a game screen, by hand
+    "ui.game.tabs",
     "ui.game.tabs.othersTab", -- UI design system story 3: game.tabs.create{ othersTab }
     "ui.game.tabs.reset", -- CGS story 23 (0.41.0)
     "ui.game.tabs.theme", -- UI design system story 5: game.tabs.create{ theme }
@@ -208,6 +210,7 @@ local want = {
     -- core story 27 (0.12.0): the window card, keys and focus
     "ui.screen.focus",
     "ui.screen.over", -- core story 46
+    "ui.screen.overPause", -- core story 62: a window over the pause menu, by hand
     "ui.screen.panel",
     "ui.screen.size", -- core story 55
     "ui.screen.theme", -- UI design system story 1 (0.41.0): screen.open{ theme }, by hand
