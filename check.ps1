@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -1303,6 +1303,12 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $pmCaseIds) { $badInput += "\[$T\] OK CASE $p\.pm-$id " }
     foreach ($id in 'watch', 'isopen', 'over') { $badInput += "\[$T\] OK CASE $p\.off-pm-$id " }
 }
+# Core story 64 (windows in a match): the wm-* bad-input group (winmatch.lua), the same cases in both worlds and, off the game thread, its one path.
+$wmCaseIds = @('over-case', 'over-num', 'over-pause', 'ret-noover', 'ret-table', 'ret-num', 'ret-cdo', 'watch', 'isopen', 'place', 'tabs', 'has')
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $wmCaseIds) { $badInput += "\[$T\] OK CASE $p\.wm-$id " }
+    $badInput += "\[$T\] OK CASE $p\.off-wm-over "
+}
 # Core story 33 (UI-15, core 0.15.0): game-style rows' and the game choice's bad-input group (nativerow.lua), in both worlds.
 $nrCaseIds = @('key', 'like-num', 'like-empty', 'like-65', 'like-space', 'like-digit', 'like-table', 'label-nolike', 'qm-nolike', 'two-nolike', 'qm-num', 'qm-str', 'help-plain-num', 'sethelp-plain-num',
                'label-num', 'label-empty', 'label-65', 'label-nl', 'label-noen', 'label-lang', 'help-num', 'help-513', 'help-9', 'help-de9', 'help-tab',
@@ -2038,6 +2044,40 @@ foreach ($p in 'lobby', 'match') {
     foreach ($id in $pmCaseIds) { $pauseMenu += "\[$T\] OK CASE $p\.pm-$id " }
     foreach ($id in 'watch', 'isopen', 'over') { $pauseMenu += "\[$T\] OK CASE $p\.off-pm-$id " }
 }
+# Core story 64: windows over the HUD in the lobby and in a match, one launch written for the VM at 1280x720 (run.ps1
+# -Scenario winmatch -Target vm; a local listen map, no session). END result=PASS already means every check the test made
+# passed; these name the ones the acceptance criteria rest on, lobby and match. WMPARENT: the lobby's window closed once with
+# reason parent when the match loaded.
+$winMatch = $started + @(
+    "\[$T\] SCENARIO winmatch "
+    "\[$T\] OK WMMENU "
+    "\[$T\] OK WMOPEN lobby "
+    "\[$T\] OK WMOPEN match "
+    "\[$T\] OK WMESC lobby "
+    "\[$T\] OK WMESC match "
+    "\[$T\] OK WMGAME lobby "
+    "\[$T\] OK WMGAME match "
+    "\[$T\] OK WMRET lobby "
+    "\[$T\] OK WMRET match "
+    "\[$T\] OK WMPAUSEOPEN lobby "
+    "\[$T\] OK WMPAUSEOPEN match "
+    "\[$T\] OK WMPAUSE lobby "
+    "\[$T\] OK WMPAUSE match "
+    "\[$T\] OK WMPAUSE2 lobby "
+    "\[$T\] OK WMPAUSE2 match "
+    "\[$T\] OK WMPARENTOPEN "
+    "\[$T\] OK WMPARENT "
+    "\[$T\] OK WMPARENTCURSOR "
+    "\[$T\] WMDONE "
+    "!\[$T\] FAIL "
+    "!\[$T\] WARN (?!$slowWarnOk)"
+    "!\[$T\] ERROR"
+    "\[$T\] END result=PASS"
+)
+foreach ($p in 'lobby', 'match') {
+    foreach ($id in $wmCaseIds) { $winMatch += "\[$T\] OK CASE $p\.wm-$id " }
+    $winMatch += "\[$T\] OK CASE $p\.off-wm-over "
+}
 # Core story 33: game-style rows and the game's picker in the create-server screen's settings list, one launch written
 # for the VM at 1280x720 (run.ps1 -Scenario nativerow -Target vm). END result=PASS already means every check the test
 # made passed; these name the ones the acceptance criteria rest on. No session is made (Create is never clicked).
@@ -2534,6 +2574,7 @@ $expect = @{
     'createserver' = $createServer
     'gameinsert' = $gameInsert
     'pausemenu' = $pauseMenu
+    'winmatch' = $winMatch
     'nativerow' = $nativeRow
     'intercept' = $intercept
     'controls' = $controls

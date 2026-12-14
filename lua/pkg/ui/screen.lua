@@ -64,6 +64,17 @@
 -- after the game's own delayed RESUME focus (guardFocus, 250 ms and 700 ms). The game keeps its own Escape, BackSpace and
 -- Start close on the pause menu; a core window over it handles keys and the pad as every window does.
 --
+-- Core story 64 (feature ui.screen.overMatch): over = "match" is a free-standing window over the HUD where no title-screen
+-- menu exists (the lobby and a match). It is not a game screen (game.watch, isOpen, place hosts, game.tabs and hints don't
+-- take it). It opens only with no title-screen menu and a live local player controller, which is its base (owner, Create's
+-- world context, focus input mode: SC._localPc, baseNow). While any window over the match is open the mouse cursor is on
+-- and input is UI-only (the focus path); the cursor's value before is remembered (shared across Lua states) and, when the
+-- last window anywhere closes on the same map, given back with game-only input, unless the pause menu is open (it set its
+-- own input). A map change (a LoadMap post-hook per Lua state; the match tick checks the controller's world, the
+-- controller and a title-screen menu as a backstop) closes the windows with reason "parent" and touches neither input mode
+-- nor cursor. returnTo is accepted and ignored at close (no screen to hand back to). The tick is its own
+-- LoopInGameThreadWithDelay (500 ms), ended when no window over the match is open here.
+--
 -- Core story 55 (core 0.36.0, features ui.screen.size, ui.screen.dismiss, ui.device): fixed windows and popups.
 -- * open{ ..., size = { w = 320..3840, h = 240..2160 } } (integers, canvas units): the card's outer size, kept while the
 --   window is open (content changes, re-fits and the 500 ms tick never resize or move it). A viewport less
@@ -149,8 +160,8 @@ local D = require(BASE .. ".ui.debug") -- UI design system story 3: the audit re
 ---@field actions? Nucleus.Ui.ScreenActions pad and keyboard actions; each open sets or replaces them
 ---@field size? Nucleus.Ui.ScreenSize a fixed card size (core 0.36.0)
 ---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
----@field over? "createServer"|"pauseMenu" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62)
----@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0)
+---@field over? "createServer"|"pauseMenu"|"match" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62); "match" (core story 64): a window over the HUD in the lobby and in a match (no title-screen menu, a local player), cursor and UI-only input on while it is open, closed with reason "parent" at a map change
+---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0; ignored over "match")
 ---@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
 ---@field title? string makes the window a standard panel with this title (core 0.41.0)
 ---@field eyebrow? string a line above the title (needs title)
@@ -241,12 +252,62 @@ end
 -- Core story 62: a window over a game screen that opens with no title-screen menu (the pause menu) has that screen as its
 -- base: its owner, its tick source, its input mode and its focus all come from it instead of the menu.
 local function menuless(over) return over ~= nil and C.menulessScreen(over) end
+
+-- Core story 64 (feature ui.screen.overMatch): over = "match" is a window whose base is the local player controller (the
+-- lobby and a match, where no title-screen menu exists), not a game screen.
+function SC._isMatch(over) return over ~= nil and over == C.MATCH_OVER end
+local isMatch = SC._isMatch
+-- The local player's controller now (valid only in the call), or nil. FindAllOf, each one proven alive.
+-- Found once and kept as a weak handle (a focus move asks for it every time); a gone one is found again.
+local pcRef = nil
+local function dropPc() if pcRef then pcall(C.free, pcRef) pcRef = nil end end
+function SC._localPc()
+    if pcRef then
+        local okD, p = pcall(C.deref, pcRef)
+        if okD and p and C.alive(p) then return p end
+        dropPc()
+    end
+    local ok, list = pcall(FindAllOf, "PlayerController")
+    if not (ok and type(list) == "table") then return nil end
+    for _, c in ipairs(list) do
+        if C.alive(c) then
+            local okL, isLocal = pcall(C.call0, c, "IsLocalController")
+            if okL and isLocal == true then
+                local okR, h = pcall(C.ref, c)
+                if okR then pcRef = h end
+                return c
+            end
+        end
+    end
+    return nil
+end
+-- The controller's world, by full name (never a kept object): a map change gives another name.
+local function worldNameOf(pc)
+    local ok, n = pcall(function() return pc:GetWorld():GetFullName() end)
+    return ok and type(n) == "string" and n or nil
+end
+-- What this state's windows over the match changed: { world, cursor } (the cursor's value before the first window of any
+-- dependent opened; MATCH_KEY shares "world|cursor" across Lua states, so the last close anywhere gives it back). Nil
+-- while no window over the match is open here.
+local MATCH_KEY = C.LOWER .. ".ui.matchCursor"
+local matchState = nil
+local function sharedMatch()
+    local ok, v = pcall(function() return ModRef:GetSharedVariable(MATCH_KEY) end)
+    if not (ok and type(v) == "string") then return nil end
+    local world, cur = v:match("^(.*)|([01])$")
+    if not world then return nil end
+    return world, cur == "1"
+end
+local function setSharedMatch(world, cursor)
+    pcall(function() ModRef:SetSharedVariable(MATCH_KEY, world and (world .. "|" .. (cursor and "1" or "0")) or "") end)
+end
 -- The widget this state's windows sit over now: the live screen under the first window over a menuless screen, else the
 -- title menu. Valid only in the call. Nil when that base is gone (the owner is then nil: core sets no input mode).
 local function baseNow()
     for i = #order, 1, -1 do
         local rec = C.windows[order[i]]
         if rec and menuless(rec.over) then return (G._poll(rec.over)) end
+        if rec and SC._isMatch(rec.over) then return SC._localPc() end -- core story 64
     end
     return (M._poll())
 end
@@ -315,8 +376,74 @@ end
 -- The last stop of a hand-back when the screen is gone: the menu, except over a menuless screen (the pause menu: the game
 -- set the input mode and the cursor when it closed it, and core leaves them).
 local function focusBack(over)
-    if menuless(over) then return end
+    if menuless(over) or isMatch(over) then return end
     focusMenu()
+end
+
+-- ---------------------------------------------------------------- core story 64: windows over the match
+
+local function hasMatchWindow()
+    for _, id in ipairs(order) do
+        local r = C.windows[id]
+        if r and r.open and isMatch(r.over) then return true end
+    end
+    return false
+end
+
+-- A window over the match opened (its z is already in the shared list): the first one of any dependent turns the mouse
+-- cursor on and remembers its value from before (the window's own focus path sets the UI-only input mode). With another
+-- dependent's window already open in this world, that one's remembered value stands.
+local function matchEnter(pc)
+    local world = worldNameOf(pc)
+    if not world then return end
+    if matchState and matchState.world == world then return end
+    local okC, cur = pcall(function() return pc.bShowMouseCursor end)
+    cur = okC and cur == true
+    -- the pause menu open under the window has the cursor on itself: the value before is the game's own, off
+    local okP, pause = pcall(G._poll, "pauseMenu")
+    if okP and pause then cur = false end
+    if #openZs() > 1 then
+        local sw, sc = sharedMatch()
+        if sw == world then cur = sc end
+    end
+    setSharedMatch(world, cur)
+    local okR, h = pcall(C.ref, pc)
+    matchState = { world = world, cursor = cur, ref = okR and h or nil }
+    local okS, errS = pcall(function() pc.bShowMouseCursor = true end)
+    if not okS then C.warnOnce("match cursor", "showing the mouse cursor for a window over the match failed: %s", tostring(errS):match("^[^\n]*")) end
+end
+
+-- The last window anywhere closed on the same map: the cursor back to what it was and game-only input, unless the pause
+-- menu is open (it set its own UI-only input, and core leaves it).
+local function matchLeave(st)
+    setSharedMatch(nil)
+    local pc = SC._localPc()
+    if not pc or worldNameOf(pc) ~= st.world then return end -- another map: the game set its own state
+    local okP, pause = pcall(G._poll, "pauseMenu")
+    if okP and pause then
+        -- the window's keyboard focus went with it: the pause menu gets it back (UI-only input on the pause menu itself, its
+        -- RESUME focused), as the game set it up, so its own Escape close works again; the cursor stays as the game has it
+        pcall(function() wbl():SetInputMode_UIOnlyEx(pc, pause, INPUT_DO_NOT_LOCK, true) end)
+        local nm = C.GAME_SCREENS.pauseMenu.resume
+        local okR, rw = pcall(function() return pause[nm] end)
+        if okR and C.valid(rw) then pcall(C.call0, rw, "SetKeyboardFocus") else pcall(C.call0, pause, "SetKeyboardFocus") end
+        return
+    end
+    pcall(function() pc.bShowMouseCursor = st.cursor end)
+    local okG = pcall(function() wbl():SetInputMode_GameOnly(pc, true) end)
+    if not okG then pcall(function() wbl():SetInputMode_GameOnly(pc) end) end
+end
+
+-- A window over the match closed (any reason). No window over the match left here: with no window open anywhere it gives
+-- the cursor and the input mode back; otherwise another dependent's window still needs them and its close does it.
+local function matchClosed()
+    if hasMatchWindow() then return end
+    local st = matchState
+    matchState = nil
+    if not st then return end
+    if st.ref then pcall(C.free, st.ref) end
+    if #openZs() == 0 then pcall(matchLeave, st) end
+    if #order == 0 then dropPc() end
 end
 
 -- ---------------------------------------------------------------- core story 46: the hand-back over a game screen
@@ -1038,6 +1165,7 @@ local function closeOne(rec, reason, event)
     if rec.returnRef then pcall(C.free, rec.returnRef) end -- core story 46: freed at every close (a hand-back took it first)
     rec.returnRef = nil
     removeOpenZ(rec.z)
+    if isMatch(rec.over) then pcall(matchClosed) end -- core story 64: the cursor and input back with the last window
     if event == "lost" then T.lost = T.lost + 1 else T.closes = T.closes + 1 end
     if not rec.internal then dispatch(rec, { event = event or "closed", id = rec.id, reason = reason }) end -- core story 59: core's own windows aren't the dependent's
 end
@@ -1055,7 +1183,9 @@ local function focusAfterClose(closed, ret)
     SC._enforceTop("close") -- UI design system story 24: this state's windows against the shared Z list
     if top and isGlobalTop(top) then focusWindow(top) returned = "window"
     elseif not top and #openZs() == 0 then
-        if closed and closed.over then
+        if closed and isMatch(closed.over) then
+            returned = "match" -- core story 64: no screen to hand back to; closeOne gave the cursor and input back
+        elseif closed and closed.over then
             T.returned = nil
             local owned = ret
             ret = nil -- handBack frees it (now, or after its later frame)
@@ -1313,6 +1443,80 @@ local function closeOver(host, info)
         end
     end
 end
+-- Core story 64: a window over the match closes with reason "parent" at a map change, and core touches neither the input
+-- mode nor the cursor (the game set them for the new map). Two sources, one effect: a LoadMap post-hook (one per Lua
+-- state) and, as a backstop, the match tick (the controller's world changed, the controller is gone, or a title-screen
+-- menu is up).
+local function closeMatchWindows()
+    if matchState and matchState.ref then pcall(C.free, matchState.ref) end
+    matchState = nil
+    setSharedMatch(nil)
+    dropPc()
+    local list = {}
+    for _, id in ipairs(order) do
+        local rec = C.windows[id]
+        if rec and rec.open and isMatch(rec.over) then list[#list + 1] = rec end
+    end
+    for _, rec in ipairs(list) do
+        if rec.open then
+            local ok, err = pcall(closeRec, rec, "parent")
+            if not ok then
+                C.warnOnce("match close " .. rec.id, "window '%s': closing it with the map change failed: %s", rec.id, tostring(err):match("^[^\n]*"))
+                if rec.open then pcall(closeOne, rec, "parent") end -- never left half-closed
+            end
+        end
+    end
+    return #list
+end
+SC._closeMatchWindows = closeMatchWindows
+local matchHooked, tickingMatch = false, false
+local function ensureMatchHook()
+    if matchHooked or M._inHook or C.inDispatch > 0 then return end -- not inside a hook or a callback: the tick covers it
+    if type(RegisterLoadMapPostHook) ~= "function" then return end
+    local ok, err = pcall(RegisterLoadMapPostHook, function()
+        local okC, errC = pcall(closeMatchWindows)
+        if not okC then C.warnOnce("match loadmap", "closing the windows over the match at a map change failed: %s", tostring(errC):match("^[^\n]*")) end
+    end)
+    if ok then matchHooked = true
+    else C.warnOnce("match hook", "RegisterLoadMapPostHook failed (%s); windows over the match close with a map change on the next tick", tostring(err):match("^[^\n]*")) end
+end
+-- The match tick: ends (true) when no window over the match is open here.
+local function matchTick()
+    if not hasMatchWindow() then tickingMatch = false return true end
+    local pc = SC._localPc()
+    local now = pc and worldNameOf(pc) or nil
+    -- the controller the windows opened under is gone (a reload of the same map keeps the world's name), or the world changed
+    local same = true
+    if matchState and matchState.ref then
+        local okD, old = pcall(C.deref, matchState.ref)
+        same = okD and old ~= nil and C.alive(old)
+    end
+    if M._poll() or not now or not same or (matchState and matchState.world ~= now) then
+        closeMatchWindows()
+        tickingMatch = false
+        return true
+    end
+    windowTick()
+    return false
+end
+SC._matchTick = matchTick
+local function ensureMatchTick()
+    if tickingMatch then return end
+    if type(LoopInGameThreadWithDelay) ~= "function" then return end
+    local ok, err = pcall(LoopInGameThreadWithDelay, 500, function()
+        local okT, r = pcall(matchTick)
+        if not okT then
+            C.warnOnce("match tick", "the tick of the windows over the match failed: %s", tostring(r):match("^[^\n]*"))
+            local okH, has = pcall(hasMatchWindow)
+            if not (okH and has) then tickingMatch = false return true end
+            return false
+        end
+        return r == true
+    end)
+    if ok then tickingMatch = true
+    else C.warnOnce("match tick start", "ticking the windows over the match failed: %s; they won't tick until a later open succeeds", tostring(err):match("^[^\n]*")) end
+end
+
 local function ensureOver(host)
     if overWatched[host] then return end
     local ok, err = pcall(G._watch, host, function(_, info)
@@ -1426,8 +1630,8 @@ end
 -- a fresh open takes its own). Raises.
 local function validOver(v, pre)
     if v == nil then return nil end
-    if not C.gameScreen(v) then
-        C.fail("%s: over must be a game screen name or nil (valid: %s), got %s", pre, C.GAME_SCREEN_NAMES, C.describe(v))
+    if not (C.gameScreen(v) or isMatch(v)) then -- core story 64: "match" too (a window over the HUD, not a game screen)
+        C.fail("%s: over must be a game screen name or nil (valid: %s), got %s", pre, C.OVER_NAMES, C.describe(v))
     end
     return v
 end
@@ -1498,7 +1702,13 @@ function SC._openWindow(id, o, pre)
     ensureMenu()
     -- Core story 62: over a menuless game screen (the pause menu) the base is that screen and no title menu is needed
     local mm
-    if menuless(over) then
+    if isMatch(over) then
+        -- Core story 64: the lobby and a match: no title-screen menu, a live local player controller
+        if M._poll() then mm = nil else mm = SC._localPc() end
+        if not mm then
+            C.fail("%s: the match is not open (a window over it opens only in the lobby or in a match: no title-screen menu, a local player)", pre)
+        end
+    elseif menuless(over) then
         mm = G._poll(over)
         if not mm then C.fail("%s: the %s screen is not open (a window over it opens only while it is)", pre, over) end
     else
@@ -1575,7 +1785,11 @@ function SC._openWindow(id, o, pre)
         local okR, h = pcall(C.ref, o.returnTo)
         if okR then rec.returnRef = h end
     end
-    if over then ensureOver(over) end
+    if isMatch(over) then
+        matchEnter(mm) -- core story 64: the cursor on (its value before remembered); the focus below sets UI-only input
+        ensureMatchHook()
+        ensureMatchTick()
+    elseif over then ensureOver(over) end
     if menuless(over) then ensureTick(over) end -- core story 62: after every check that can raise
     for _, oid in ipairs(order) do
         local below = C.windows[oid]

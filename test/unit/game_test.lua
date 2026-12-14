@@ -932,7 +932,7 @@ function T.overTests()
     -- ---- bad input at the title menu (no create-server screen): the texts, in the contract's order, nothing made
     raises(function() SC.open{ id = "ov", modal = true } end, SW .. "unknown key 'modal' (valid: actions, close, dismiss, eyebrow, helpLine, id, over, returnTo, size, theme, title)", "over: unknown key lists over and returnTo")
     for _, bad in ipairs({ { 1, "1" }, { "menu", "'menu'" }, { "pause", "'pause'" }, { "settings", "'settings'" } }) do
-        raises(function() SC.open{ id = "ov", over = bad[1] } end, SW .. "over must be a game screen name or nil (valid: createServer, pauseMenu), got " .. bad[2], "over: bad over " .. bad[2])
+        raises(function() SC.open{ id = "ov", over = bad[1] } end, SW .. "over must be a game screen name or nil (valid: createServer, pauseMenu, match), got " .. bad[2], "over: bad over " .. bad[2])
     end
     raises(function() SC.open{ id = "ov", over = CSH } end, SW .. "the createServer screen is not open (a window over it opens only while it is)", "over: host not open")
     raises(function() SC.open{ id = "ov", returnTo = c1 } end, SW .. "returnTo needs over (a window over a game screen)", "returnTo: no over")
@@ -1237,6 +1237,191 @@ do
     end
 end
 function T.pauseTests()
+
+-- ---------------------------------------------------------------- core story 64: windows over the match
+-- over = "match": the base is the local player controller (no title-screen menu, no game screen). The checks: the clean
+-- errors, the cursor and input mode while a window is open and their restore, the map change (the LoadMap hook and the
+-- tick's backstop), the pause menu under it, windows of another dependent. The in-game proof is run.ps1 -Scenario winmatch.
+function T.matchTests()
+    local SW = "nucleus.ui.screen.open: "
+    local FE = require("nucleus.features")
+    local realAlive = C.alive
+    C.alive = function(o) return type(o) == "table" and o.__alive == true end
+    local isUObject, cref = C.isUObject, C.ref
+    C.isUObject = function(v) return type(v) == "table" and v.__addr ~= nil end
+    C.ref = function(o) if type(o) ~= "table" or not o.__alive then error("ref: address is not a live UObject", 0) end return ref(o) end
+    local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
+    F.gameOnly = {}
+    WBL.SetInputMode_GameOnly = function(_, pc, consume) F.gameOnly[#F.gameOnly + 1] = { pc = pc, consume = consume } end
+    local worldA = obj({}, "/Game/Maps/Lobby.Lobby")
+    local worldB = obj({}, "/Game/Maps/Tower.Tower")
+    local mpc = obj({ bShowMouseCursor = false, world = worldA }, "/Game/Maps/Lobby.Lobby:PersistentLevel.PC_9")
+    function mpc:IsLocalController() return true end
+    function mpc:GetWorld() return self.world end
+    local noPc = false
+    local baseFind = FindAllOf
+    FindAllOf = function(c)
+        if c == "PlayerController" then return (noPc or not mpc.__alive) and {} or { mpc } end
+        return baseFind(c)
+    end
+    -- the registry and the names
+    ok(C.MATCH_OVER == "match" and C.OVER_NAMES == "createServer, pauseMenu, match", "match: the names")
+    ok(not C.gameScreen("match") and C.GAME_SCREEN_NAMES == "createServer, pauseMenu", "match: not a game screen, the game screens' valid-name text is unchanged")
+    ok(FE.set(FE.declared())["ui.screen.overMatch"] == true, "match: feature ui.screen.overMatch")
+    raises(function() G.watch("match", function() end) end, "unknown game screen 'match' (valid: createServer, pauseMenu)", "match: game.watch refuses it")
+    raises(function() G.isOpen("match") end, "unknown game screen 'match' (valid: createServer, pauseMenu)", "match: game.isOpen refuses it")
+    raises(function() X.create{ id = "mt", text = "x", place = { host = "match", corner = "top-left" } } end, "unknown host 'match' (valid: createServer, hud, journal, menu, pauseMenu, screen)", "match: place hosts refuse it")
+    -- no menu, no pause menu
+    for _, m in ipairs(F.menus) do m.inViewport = false end
+    for _, s in ipairs(F.screens) do s.inViewport = false end
+    for _, s in ipairs(F.pms) do s.inViewport = false end
+    tick(); tick()
+    ok(M.isOpen() == false and G.isOpen("pauseMenu") == false, "match: setup: no menu, no pause menu")
+    -- bad values
+    local VALID = "(valid: createServer, pauseMenu, match), got "
+    raises(function() SC.open{ id = "mw", over = "Match" } end, SW .. "over must be a game screen name or nil " .. VALID .. "'Match'", "match: over = 'Match'")
+    raises(function() SC.open{ id = "mw", over = 5 } end, SW .. "over must be a game screen name or nil " .. VALID .. "5", "match: over = 5")
+    raises(function() SC.open{ id = "mw", over = "pause" } end, SW .. "over must be a game screen name or nil " .. VALID .. "'pause'", "match: over = 'pause'")
+    raises(function() SC.open{ id = "mw", returnTo = {} } end, SW .. "returnTo needs over", "match: returnTo needs over")
+    raises(function() SC.open{ id = "mw", over = "match", returnTo = 5 } end, SW .. "returnTo must be a widget or nil, got 5", "match: a non-widget returnTo still raises")
+    -- not open: no local player, then a title-screen menu
+    local NOTOPEN = SW .. "the match is not open (a window over it opens only in the lobby or in a match: no title-screen menu, a local player)"
+    noPc = true
+    raises(function() SC.open{ id = "mw", over = "match" } end, NOTOPEN, "match: no local player controller")
+    noPc = false
+    local menu = build(90)
+    tick()
+    raises(function() SC.open{ id = "mw", over = "match" } end, NOTOPEN, "match: a title-screen menu is up")
+    menu.inViewport = false
+    tick(); tick()
+    ok(C.windows.mw == nil and #SC._order() == 0 and mpc.bShowMouseCursor == false, "match: refused opens made no record and no cursor change")
+    -- events
+    local events = {}
+    local wsc = SC.watch(function(h, info) events[#events + 1] = { id = info.id, event = info.event, reason = info.reason } end)
+    local function lastEvent() return events[#events] or {} end
+    -- ---- open: cursor on, UI-only input, hook and tick registered once
+    local loadMaps0, modes0, loops0 = #F.loadMap, #F.inputModes, #F.loops
+    local W = SC.open{ id = "mw", over = "match" }
+    local rec = C.windows.mw
+    ok(SC.isOpen(W) and rec.over == "match" and rec.returnRef == nil, "match: a window opens with no title menu, no pause menu and no returnTo")
+    ok(mpc.bShowMouseCursor == true, "match: the cursor is on while a window is open")
+    ok(#F.inputModes > modes0, "match: the window took the UI-only input mode through the focus path")
+    ok(#F.loadMap == loadMaps0 + 1 and #F.loops == loops0 + 1, "match: one LoadMap hook and one ticker", (#F.loadMap - loadMaps0) .. "/" .. (#F.loops - loops0))
+    ok(rawequal(SC.open{ id = "mw", over = "match" }, W), "match: an open id returns its handle")
+    local W2 = SC.open{ id = "mw2", over = "match" }
+    ok(#F.loadMap == loadMaps0 + 1 and #F.loops == loops0 + 1, "match: a second window adds no hook and no ticker")
+    ok(#F.gameOnly == 0, "match: nothing set game-only while open")
+    -- ---- returnTo is accepted and ignored at close
+    local rt = widget("Widget", "/Engine/Transient.Obj_rt")
+    cls("/Script/UMG.Widget", "Widget")
+    function rt:IsA(c) return c ~= nil and c.__isClass == "Widget" end
+    local nF = 0
+    function rt:SetKeyboardFocus() nF = nF + 1 end
+    SC.close(W2)
+    ok(not SC.isOpen(W2) and lastEvent().reason == "api" and mpc.bShowMouseCursor == true and #F.gameOnly == 0, "match: the lower window still open: the cursor stays, nothing restored")
+    local W3 = SC.open{ id = "mw3", over = "match", returnTo = rt }
+    ok(C.windows.mw3.returnRef ~= nil, "match: returnTo accepted (a weak handle)")
+    SC.close(W3)
+    ok(nF == 0 and C.windows.mw3.returnRef == nil, "match: returnTo ignored at close (no screen to hand back to), the handle freed")
+    -- ---- Escape closes the last window: cursor and input back
+    SC._closeById("mw", "close")
+    ok(lastEvent().event == "closed" and lastEvent().id == "mw" and lastEvent().reason == "close", "match: the last window closes with reason close", lastEvent().reason)
+    ok(mpc.bShowMouseCursor == false, "match: the cursor is restored to what it was before (off)")
+    ok(#F.gameOnly == 1 and F.gameOnly[1].pc == mpc, "match: game-only input restored once")
+    ok(#SC._openZs() == 0 and #SC._order() == 0, "match: Z and order empty")
+    -- the ticker ends once no window is open
+    ok(F.loops[loops0 + 1]() == true, "match: the ticker ends when no window is open here")
+    -- ---- a cursor that was on stays on
+    mpc.bShowMouseCursor = true
+    local Wc = SC.open{ id = "mwc", over = "match" }
+    SC.close(Wc)
+    ok(mpc.bShowMouseCursor == true and #F.gameOnly == 2, "match: a cursor that was on before is restored on")
+    -- ---- the tick runs the window tick without a menu: a window whose widget is gone is lost
+    mpc.bShowMouseCursor = false
+    local W5 = SC.open{ id = "mw5", over = "match" }
+    kill(T.screenW("mw5"))
+    tick(); tick()
+    ok(not SC.isOpen(W5) and lastEvent().id == "mw5" and lastEvent().event == "lost", "match: the match tick runs the window tick (a gone widget is lost)", lastEvent().event)
+    ok(mpc.bShowMouseCursor == false and #F.gameOnly == 3, "match: a lost last window gives the cursor and input back")
+    -- ---- map change: the LoadMap hook closes every window (parent), touching neither input mode nor cursor
+    local W6 = SC.open{ id = "mw6", over = "match" }
+    local W7 = SC.open{ id = "mw7", over = "match" }
+    ok(mpc.bShowMouseCursor == true, "match: setup: cursor on")
+    local modes1, go1 = #F.inputModes, #F.gameOnly
+    mpc.bShowMouseCursor = false -- the game set the new map's state
+    mpc.world = worldB
+    F.loadMap[#F.loadMap](nil, worldB)
+    ok(not SC.isOpen(W6) and not SC.isOpen(W7) and lastEvent().event == "closed" and lastEvent().reason == "parent", "match: a map change closes the windows with reason parent", lastEvent().reason)
+    ok(#F.inputModes == modes1 and #F.gameOnly == go1 and mpc.bShowMouseCursor == false, "match: the map change touches neither input mode nor cursor")
+    ok(#SC._openZs() == 0 and #SC._order() == 0 and C.windows.mw6.returnRef == nil, "match: Z, order and handles freed")
+    -- the next open on the new map starts a fresh state (the cursor value read again)
+    local W8 = SC.open{ id = "mw8", over = "match" }
+    SC.close(W8)
+    ok(mpc.bShowMouseCursor == false and #F.gameOnly == go1 + 1, "match: a new map: opened and closed as the first time")
+    -- ---- the backstop: no hook run, the controller's world changed under an open window
+    local W9 = SC.open{ id = "mw9", over = "match" }
+    local go2 = #F.gameOnly
+    mpc.world = worldA
+    mpc.bShowMouseCursor = false
+    tick(); tick()
+    ok(not SC.isOpen(W9) and lastEvent().reason == "parent", "match: the tick closes a window whose controller's world changed (parent)", lastEvent().reason)
+    ok(#F.gameOnly == go2 and mpc.bShowMouseCursor == false, "match: and restores nothing")
+    -- the controller gone
+    local W10 = SC.open{ id = "mw10", over = "match" }
+    local go3 = #F.gameOnly
+    kill(mpc)
+    tick(); tick()
+    ok(not SC.isOpen(W10) and lastEvent().reason == "parent" and #F.gameOnly == go3, "match: a gone controller closes the window (parent), nothing restored")
+    mpc.__alive, F.objects[mpc.__path] = true, mpc
+    -- a controller replaced under the same world name (the same map reloaded) closes it too
+    local W12 = SC.open{ id = "mw12", over = "match" }
+    kill(mpc)
+    mpc = obj({ bShowMouseCursor = false, world = worldA }, "/Game/Maps/Lobby.Lobby:PersistentLevel.PC_10")
+    function mpc:IsLocalController() return true end
+    function mpc:GetWorld() return self.world end
+    local go4 = #F.gameOnly
+    tick(); tick()
+    ok(not SC.isOpen(W12) and lastEvent().reason == "parent" and #F.gameOnly == go4, "match: a replaced controller under the same world name closes the window (parent), nothing restored", lastEvent().reason)
+    -- a title-screen menu appearing closes it too
+    local W11 = SC.open{ id = "mw11", over = "match" }
+    local menu2 = build(91)
+    tick(); tick()
+    ok(not SC.isOpen(W11) and lastEvent().reason == "parent", "match: a title-screen menu coming up closes the window (parent)", lastEvent().reason)
+    menu2.inViewport = false
+    tick(); tick()
+    mpc.bShowMouseCursor = false
+    -- ---- the pause menu under it: closing the last window leaves the pause menu's input as the game set it
+    local pm = T.newPM(50)
+    tick(); tick()
+    local Wp = SC.open{ id = "mwp", over = "match" }
+    ok(SC.isOpen(Wp) and C.windows.mwp.over == "match", "match: a window opens with the pause menu open (its parent is the map)")
+    local goP, modesP = #F.gameOnly, #F.inputModes
+    F.focus = nil
+    SC.close(Wp)
+    ok(#F.gameOnly == goP and G.isOpen("pauseMenu") == true, "match: the last close with the pause menu open sets no game-only input")
+    ok(#F.inputModes == modesP + 1 and F.inputModes[#F.inputModes].w == pm and F.focus == pm.UI_Button_Master, "match: the pause menu gets UI-only input and RESUME's focus back (its own Escape works again)")
+    pm:RemoveFromParent()
+    tick(); tick()
+    -- the pause menu closing does not close a match window
+    local Wq = SC.open{ id = "mwq", over = "match" }
+    local pm2 = T.newPM(51)
+    tick(); tick()
+    pm2:RemoveFromParent()
+    tick(); tick()
+    ok(SC.isOpen(Wq), "match: the pause menu closing does not close a window over the match")
+    SC.close(Wq)
+    -- a refused open registers nothing
+    local lm = #F.loadMap
+    raises(function() SC.open{ id = "mwz", over = "match", returnTo = 5 } end, SW .. "returnTo must be a widget or nil, got 5", "match: a refused open")
+    ok(#F.loadMap == lm, "match: a refused open registers no hook")
+    -- ---- windows without over, or over a game screen, are unchanged
+    raises(function() SC.open{ id = "mwx" } end, SW .. "the title-screen menu is not open (windows open only over it)", "match: a plain window outside the title screen still refuses")
+    raises(function() SC.open{ id = "mwx", over = "createServer" } end, SW .. "the title-screen menu is not open (windows open only over it)", "match: over createServer without a menu still refuses")
+    SC.unwatch(wsc)
+    FindAllOf = baseFind
+    C.alive, C.isUObject, C.ref = realAlive, isUObject, cref
+end
+T.matchTests()
     local PM = "pauseMenu"
     local SW = "nucleus.ui.screen.open: "
     local HI = require("nucleus.ui.hints")

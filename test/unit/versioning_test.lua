@@ -210,6 +210,7 @@ local want = {
     -- core story 27 (0.12.0): the window card, keys and focus
     "ui.screen.focus",
     "ui.screen.over", -- core story 46
+    "ui.screen.overMatch", -- core story 64: a window over the HUD in the lobby and in a match, by hand
     "ui.screen.overPause", -- core story 62: a window over the pause menu, by hand
     "ui.screen.panel",
     "ui.screen.size", -- core story 55

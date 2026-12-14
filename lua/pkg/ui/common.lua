@@ -238,7 +238,12 @@ C.GAME_SCREENS = { createServer = { pkg = C.CREATESERVER_PKG, short = C.CREATESE
     pauseMenu = { pkg = C.PAUSEMENU_PKG, short = C.PAUSEMENU_SHORT, class = C.PAUSEMENU_CLASS, menuless = true, keys = false,
         resume = "UI_Button_Master" } }
 C.GAME_SCREEN_NAMES = "createServer, pauseMenu" -- the game screens game.watch / game.isOpen take
-C.KEYED_SCREEN_NAMES = "createServer"           -- the game screens that take a tab bar or a hint bar (core story 62)
+-- Core story 64 (feature ui.screen.overMatch): screen.open's over also takes "match": a window whose base is the local
+-- player controller (the lobby and a match, where no title-screen menu exists). It is not a game screen: game.watch,
+-- isOpen, place hosts, game.tabs and hints do not take it.
+C.MATCH_OVER = "match"
+C.OVER_NAMES = C.GAME_SCREEN_NAMES .. ", " .. C.MATCH_OVER -- the names screen.open's over takes
+C.KEYED_SCREEN_NAMES = "createServer"          -- the game screens that take a tab bar or a hint bar (core story 62)
 -- Core story 44 (core 0.22.0): screens game.lua watches for core itself, never public hosts (no placement, no
 -- game.watch): the Settings overlay (SettingsMenu_draggable_C, the widget the title screen's OPTIONS and the pause menu
 -- add to the viewport; its SettingsMenu_C holds the Controls page), for core's input service (input/screen.lua). Keyed
