@@ -1303,15 +1303,12 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $pmCaseIds) { $badInput += "\[$T\] OK CASE $p\.pm-$id " }
     foreach ($id in 'watch', 'isopen', 'over') { $badInput += "\[$T\] OK CASE $p\.off-pm-$id " }
 }
-# Core story 64 (windows in a match): the wm-* bad-input group (winmatch.lua): the same cases in both worlds, except notopen (the
-# title menu's) and open-ctl (the match's); and, off the game thread, its one path.
+# Core story 64 (windows in a match): the wm-* bad-input group (winmatch.lua), the same cases in both worlds and, off the game thread, its one path.
 $wmCaseIds = @('over-case', 'over-num', 'over-pause', 'ret-noover', 'ret-table', 'ret-num', 'ret-cdo', 'watch', 'isopen', 'place', 'tabs', 'has')
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $wmCaseIds) { $badInput += "\[$T\] OK CASE $p\.wm-$id " }
     $badInput += "\[$T\] OK CASE $p\.off-wm-over "
 }
-$badInput += "\[$T\] OK CASE menu1\.wm-notopen "
-$badInput += "\[$T\] OK CASE match1\.wm-open-ctl "
 # Core story 33 (UI-15, core 0.15.0): game-style rows' and the game choice's bad-input group (nativerow.lua), in both worlds.
 $nrCaseIds = @('key', 'like-num', 'like-empty', 'like-65', 'like-space', 'like-digit', 'like-table', 'label-nolike', 'qm-nolike', 'two-nolike', 'qm-num', 'qm-str', 'help-plain-num', 'sethelp-plain-num',
                'label-num', 'label-empty', 'label-65', 'label-nl', 'label-noen', 'label-lang', 'help-num', 'help-513', 'help-9', 'help-de9', 'help-tab',
@@ -2070,6 +2067,7 @@ $winMatch = $started + @(
     "\[$T\] OK WMPAUSE2 match "
     "\[$T\] OK WMPARENTOPEN "
     "\[$T\] OK WMPARENT "
+    "\[$T\] OK WMPARENTCURSOR "
     "\[$T\] WMDONE "
     "!\[$T\] FAIL "
     "!\[$T\] WARN (?!$slowWarnOk)"

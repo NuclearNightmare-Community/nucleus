@@ -404,7 +404,8 @@ local function matchEnter(pc)
         if sw == world then cur = sc end
     end
     setSharedMatch(world, cur)
-    matchState = { world = world, cursor = cur }
+    local okR, h = pcall(C.ref, pc)
+    matchState = { world = world, cursor = cur, ref = okR and h or nil }
     local okS, errS = pcall(function() pc.bShowMouseCursor = true end)
     if not okS then C.warnOnce("match cursor", "showing the mouse cursor for a window over the match failed: %s", tostring(errS):match("^[^\n]*")) end
 end
@@ -416,7 +417,15 @@ local function matchLeave(st)
     local pc = SC._localPc()
     if not pc or worldNameOf(pc) ~= st.world then return end -- another map: the game set its own state
     local okP, pause = pcall(G._poll, "pauseMenu")
-    if okP and pause then return end
+    if okP and pause then
+        -- the window's keyboard focus went with it: the pause menu gets it back (UI-only input on the pause menu itself, its
+        -- RESUME focused), as the game set it up, so its own Escape close works again; the cursor stays as the game has it
+        pcall(function() wbl():SetInputMode_UIOnlyEx(pc, pause, INPUT_DO_NOT_LOCK, true) end)
+        local nm = C.GAME_SCREENS.pauseMenu.resume
+        local okR, rw = pcall(function() return pause[nm] end)
+        if okR and C.valid(rw) then pcall(C.call0, rw, "SetKeyboardFocus") else pcall(C.call0, pause, "SetKeyboardFocus") end
+        return
+    end
     pcall(function() pc.bShowMouseCursor = st.cursor end)
     local okG = pcall(function() wbl():SetInputMode_GameOnly(pc, true) end)
     if not okG then pcall(function() wbl():SetInputMode_GameOnly(pc) end) end
@@ -429,6 +438,7 @@ local function matchClosed()
     local st = matchState
     matchState = nil
     if not st then return end
+    if st.ref then pcall(C.free, st.ref) end
     if #openZs() == 0 then pcall(matchLeave, st) end
     if #order == 0 then dropPc() end
 end
@@ -1435,6 +1445,7 @@ end
 -- state) and, as a backstop, the match tick (the controller's world changed, the controller is gone, or a title-screen
 -- menu is up).
 local function closeMatchWindows()
+    if matchState and matchState.ref then pcall(C.free, matchState.ref) end
     matchState = nil
     setSharedMatch(nil)
     dropPc()
@@ -1471,7 +1482,13 @@ local function matchTick()
     if not hasMatchWindow() then tickingMatch = false return true end
     local pc = SC._localPc()
     local now = pc and worldNameOf(pc) or nil
-    if M._poll() or not now or (matchState and matchState.world ~= now) then
+    -- the controller the windows opened under is gone (a reload of the same map keeps the world's name), or the world changed
+    local same = true
+    if matchState and matchState.ref then
+        local okD, old = pcall(C.deref, matchState.ref)
+        same = okD and old ~= nil and C.alive(old)
+    end
+    if M._poll() or not now or not same or (matchState and matchState.world ~= now) then
         closeMatchWindows()
         tickingMatch = false
         return true

@@ -1373,6 +1373,15 @@ function T.matchTests()
     tick(); tick()
     ok(not SC.isOpen(W10) and lastEvent().reason == "parent" and #F.gameOnly == go3, "match: a gone controller closes the window (parent), nothing restored")
     mpc.__alive, F.objects[mpc.__path] = true, mpc
+    -- a controller replaced under the same world name (the same map reloaded) closes it too
+    local W12 = SC.open{ id = "mw12", over = "match" }
+    kill(mpc)
+    mpc = obj({ bShowMouseCursor = false, world = worldA }, "/Game/Maps/Lobby.Lobby:PersistentLevel.PC_10")
+    function mpc:IsLocalController() return true end
+    function mpc:GetWorld() return self.world end
+    local go4 = #F.gameOnly
+    tick(); tick()
+    ok(not SC.isOpen(W12) and lastEvent().reason == "parent" and #F.gameOnly == go4, "match: a replaced controller under the same world name closes the window (parent), nothing restored", lastEvent().reason)
     -- a title-screen menu appearing closes it too
     local W11 = SC.open{ id = "mw11", over = "match" }
     local menu2 = build(91)
@@ -1386,9 +1395,11 @@ function T.matchTests()
     tick(); tick()
     local Wp = SC.open{ id = "mwp", over = "match" }
     ok(SC.isOpen(Wp) and C.windows.mwp.over == "match", "match: a window opens with the pause menu open (its parent is the map)")
-    local goP = #F.gameOnly
+    local goP, modesP = #F.gameOnly, #F.inputModes
+    F.focus = nil
     SC.close(Wp)
     ok(#F.gameOnly == goP and G.isOpen("pauseMenu") == true, "match: the last close with the pause menu open sets no game-only input")
+    ok(#F.inputModes == modesP + 1 and F.inputModes[#F.inputModes].w == pm and F.focus == pm.UI_Button_Master, "match: the pause menu gets UI-only input and RESUME's focus back (its own Escape works again)")
     pm:RemoveFromParent()
     tick(); tick()
     -- the pause menu closing does not close a match window

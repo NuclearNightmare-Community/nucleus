@@ -52,18 +52,8 @@ return function(X, GS)
                 E.err("unknown host 'match' (valid: createServer, hud, journal, menu, pauseMenu, screen)"))
             case(P .. "tabs", "game.tabs.create{ host = 'match' }", f(U.game.tabs.create, { id = "wmtabs", host = OVER, container = "VerticalBox_74", tabs = { { id = "a", label = "A" } },
                 groups = { a = { "Overlay_28" } }, selected = "a", onSelect = nop }), E.err("host must be a game screen (createServer, pauseMenu), got 'match'"))
-            if phase:match("^menu") then
-                -- a title-screen menu is up: nothing to open over
-                case(P .. "notopen", "ui.screen.open{ over = 'match' } [title menu open]", f(open, { id = "wmx", over = OVER }),
-                    E.err(SO .. "the match is not open (a window over it opens only in the lobby or in a match: no title-screen menu, a local player)"))
-            else
-                -- a match: opens and closes cleanly (control)
-                case(P .. "open-ctl", "ui.screen.open{ over = 'match' } then screen.close [match; control]", function()
-                    local h = open{ id = "wmctl", over = OVER }
-                    U.screen.close(h)
-                    return true
-                end, E.ret("true", function(r) return r[1] == true end))
-            end
+            -- (no case opens a window here: with a title-screen menu up it is refused, WMMENU in the scenario; without one it opens, and
+            -- an element left in a bad-input world would fail ui.text.stats's control)
             case(P .. "has", "core.has('ui.screen.overMatch')", function() return core().has("ui.screen.overMatch") end, E.ret("true", function(r) return r[1] == true end))
         end)
     end
@@ -224,20 +214,26 @@ return function(X, GS)
         WM.cases("lobby")
         WM.offThreadStep("lobby")
         suite("lobby")
-        -- a map change with a window open: the lobby ends and the match loads
-        openWindow("parent", false)
-        settle("parent open", 1)
-        step("wm: parent open check", function() S.p0 = nClosed("WM") check(wopen() and cursor() == true, "WMPARENTOPEN a window over the match is open in the lobby before the map change") end)
+        -- the lobby ends and the match starts on the same map (no map change): the suite again, in the match
         X.lobbyOver("wm")
-        step("match: closed by the map change", function() return function() return nClosed("WM") > S.p0 end, 60, "the window closed with the map change" end)
         step("match: settle", function() return msAfter(12), 16, "the match character" end)
-        step("wm: parent check", function()
-            check(nClosed("WM") == S.p0 + 1 and last().reason == "parent" and not wopen() and cursor() == false,
-                "WMPARENT the lobby's window closed once with reason %s at the map change (closes=%d), nothing left open, cursor %s", tostring(last().reason), nClosed("WM") - S.p0, tostring(cursor()))
-        end)
         WM.cases("match")
         WM.offThreadStep("match")
         suite("match")
+        -- a map change with a window open: the map is opened again (travel); the window closes once, reason parent
+        openWindow("parent", false)
+        settle("parent open", 1)
+        step("wm: parent open check", function() S.p0 = nClosed("WM") check(wopen() and cursor() == true, "WMPARENTOPEN a window over the match is open before the map change") end)
+        X.travel("parent", X.MATCH_MAP, "listen")
+        step("wm: closed by the map change", function() return function() return nClosed("WM") > S.p0 end, 90, "the window closed with the map change" end)
+        settle("parent new map", 6)
+        step("wm: parent check", function()
+            check(nClosed("WM") == S.p0 + 1 and last().reason == "parent" and not wopen(),
+                "WMPARENT the window closed once with reason %s at the map change (closes=%d) and nothing is left open", tostring(last().reason), nClosed("WM") - S.p0)
+        end)
+        step("wm: parent state", function()
+            check(cursor() == false, "WMPARENTCURSOR the new map's cursor is as the game set it (off), core left it alone (%s)", tostring(cursor()))
+        end)
         step("wm: done", function()
             ui().screen.unwatch(S.wtok)
             say("WMDONE lobby and match suites finished")
