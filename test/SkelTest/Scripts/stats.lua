@@ -81,11 +81,37 @@ return function(X)
         end, isTrue)
     end
 
+    -- The real path: hud.lua's account() on a tick over its limit, through the bind connect made (common.coreCall).
+    local function hudCases(P)
+        case(P .. "stats-slow-payload", "debug-slow with a payload is refused, bumps nothing and counts as a call", function()
+            local core = X.core()
+            local a = core.debug.stats()
+            local ok, reply = core.call("debug-slow", "x")
+            local b = core.debug.stats()
+            return ok == false and tostring(reply):find("^err:bad%-request debug%-slow takes no payload") ~= nil
+                and b.slowTicks == a.slowTicks and b.calls == a.calls + 2, tostring(reply)
+        end, isTrue)
+        case(P .. "stats-slow-hud", "two hud account() ticks over the limit in one minute: slowTicks +2", function()
+            local core = X.core()
+            local lo = CORE:lower()
+            local okH, H = pcall(require, lo .. ".ui.hud")
+            local okC, CM = pcall(require, lo .. ".ui.common")
+            if not (okH and okC and type(H._account) == "function" and type(CM.coreCall) == "function") then return false, "hud._account or common.coreCall missing" end
+            local a = core.debug.stats()
+            local now = core.clock.micros()
+            H._account(5000, 0, now, false, false)
+            H._account(5000, 0, now + 1000, false, false)
+            local b = core.debug.stats()
+            return b.slowTicks == a.slowTicks + 2, string.format("%d -> %d", a.slowTicks, b.slowTicks)
+        end, isTrue)
+    end
+
     function ST.badInput(phase)
         local P = phase .. "."
         step(phase .. ": stats cases", function()
             argCases(P)
             wrapperCases(P)
+            hudCases(P)
         end)
     end
 

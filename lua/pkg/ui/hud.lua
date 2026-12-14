@@ -598,6 +598,6 @@ function H._summary()
 end
 
 -- For unit tests only: the pure state machine.
-H._decide, H._S = decide, S
+H._decide, H._S, H._account = decide, S, account
 
 return H

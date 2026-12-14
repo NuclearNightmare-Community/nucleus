@@ -298,7 +298,9 @@ raises(function() PN.create{ id = "p" } end, "nucleus.ui: panel.create called be
 raises(function() PN.move({}, {}, 1) end, "nucleus.ui: panel.move called before connect", "before connect: panel.move")
 raises(function() require("nucleus.ui.button").create{ id = "b" } end, "nucleus.ui: button.create called before connect", "before connect: button.create")
 
-C.bind{ mod = "TestMod", log = logger(), ref = ref, deref = deref, free = free, micros = micros }
+local coreCalls = {}
+C.bind{ mod = "TestMod", log = logger(), ref = ref, deref = deref, free = free, micros = micros,
+    call = function(op) coreCalls[#coreCalls + 1] = op return true, "" end }
 
 -- ---------------------------------------------------------------- off the game thread
 offThread = true
@@ -711,6 +713,20 @@ ok(countLogs("^DEBUG hud tick n=") >= 1, "timing: minute summary at debug level"
 H._summary()
 ok(countLogs("hud tick summary n=") == 1, "timing: unload summary")
 ok(countLogs("^DEBUG hud tick n=.* steady n=%d+ avg [%d%.]+ max %d+ us %(max %d+ us without a Lua GC step; %d+ tick%(s%) with one%), events n=%d+") >= 1, "timing: steady and event ticks apart")
+
+-- core story 65: every tick over SLOW_US is reported to core (debug-slow), twice within a minute gives two reports and
+-- at most one WARN; a tick under the limit reports nothing
+do
+    local calls0, warns0 = #coreCalls, countLogs("^WARN hud slow tick")
+    local t0 = clock + 10 * 1000000
+    H._account(5000, 0, t0, false, false)
+    H._account(5000, 0, t0 + 1000, false, false)
+    H._account(10, 0, t0 + 2000, false, false)
+    local slow = 0
+    for i = calls0 + 1, #coreCalls do if coreCalls[i] == "debug-slow" then slow = slow + 1 end end
+    ok(slow == 2 and #coreCalls == calls0 + 2, "story 65: two slow ticks in a minute send two debug-slow reports", slow)
+    ok(countLogs("^WARN hud slow tick") - warns0 <= 1, "story 65: the slow-tick WARN stays rate-limited")
+end
 
 -- steady state: canvas membership (GetParent) is checked once per 10 ticks, not per element per tick. The pending
 -- element (pak missing above) goes first: its retry every RETRY_TICKS checks membership too, on a tick that depends

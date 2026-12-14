@@ -174,7 +174,11 @@ local function handle(request)
         if #request > #op then return "err:bad-request debug-stats takes no payload" end
         return statsReply()
     end
-    if op == "debug-slow" then bump("slowTicks") return "ok:" end
+    if op == "debug-slow" then
+        if #request > #op then return "err:bad-request debug-slow takes no payload" end
+        bump("slowTicks")
+        return "ok:"
+    end
     if op == "debug-fault-test" then error("debug-fault-test") end
     -- Mod Manager story 5: the settings service. The payload is everything after "<op>:".
     if op == "settings-get" or op == "settings-set" then
