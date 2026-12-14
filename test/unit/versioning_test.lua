@@ -108,7 +108,9 @@ local want = {
     -- Mod Manager v2 story 2 (0.23.0): core.catalog, a module (refresh, download, poll)
     "catalog",
     "catalog.icon", -- Mod Manager v2 story 12 (0.33.0)
-    "clock", "deref",
+    "clock",
+    -- core story 65: core.debug, a module, and debug.stats by hand
+    "debug", "debug.stats", "deref",
     -- core story 43 (0.18.0): core.fn, a module, its entry point hand-named
     "fn", "fn.enemyTooltip",
     "fn.enemyTooltip.optionalStatus", -- core story 60 (0.38.0)

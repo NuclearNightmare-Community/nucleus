@@ -118,6 +118,25 @@ local function worldName()
     return ok and name or nil
 end
 
+-- core.debug.stats (core story 65): counts only, kept in this one table. calls: channel requests that reached the hook
+-- (the debug-slow reports from HUD ticks excluded); faults: channel handlers that threw (the native part's own caught
+-- faults are added when read); slowTicks: HUD ticks over the limit, reported by each dependent's HUD through debug-slow.
+local COUNTS = { calls = 0, faults = 0, slowTicks = 0 }
+local MAX_COUNT = 9007199254740991 -- 2^53-1: a count stays an exact integer in any float round trip
+local function bump(k) if COUNTS[k] < MAX_COUNT then COUNTS[k] = COUNTS[k] + 1 end end
+-- "faults=<n> handles=<n> calls=<n> slowTicks=<n>[ nativeMissing=1]", no allocation beyond the reply string.
+local function statsReply()
+    local handles, nativeFaults, missing = 0, 0, " nativeMissing=1"
+    local fn = _G[NAME .. "_DebugStats"]
+    if type(fn) == "function" then
+        local ok, h, f = pcall(fn)
+        if ok and math.type(h) == "integer" and math.type(f) == "integer" and h >= 0 and f >= 0 then
+            handles, nativeFaults, missing = h, f, ""
+        end
+    end
+    return string.format("ok:faults=%d handles=%d calls=%d slowTicks=%d%s", math.min(COUNTS.faults + nativeFaults, MAX_COUNT), handles, COUNTS.calls, COUNTS.slowTicks, missing)
+end
+
 -- The request as a Lua string, or the raw value when it is not one (handle() then replies err:bad-request).
 local function str(v)
     if type(v) == "string" then return v end
@@ -149,6 +168,14 @@ local function handle(request)
     -- Test-only, deprecated in favour of "version" (story 18 AC 8; deprecate.lua): answered like it, and the client logs
     -- one DEPRECATED line per dependent. Not public API.
     if op == "deprecated-test" then return "ok:" .. V.version end
+    -- Core story 65: read-only counts (no payload), a HUD tick over its limit reported by a dependent, and a test-only op
+    -- that throws so the fault count can be checked (not public API).
+    if op == "debug-stats" then
+        if #request > #op then return "err:bad-request debug-stats takes no payload" end
+        return statsReply()
+    end
+    if op == "debug-slow" then bump("slowTicks") return "ok:" end
+    if op == "debug-fault-test" then error("debug-fault-test") end
     -- Mod Manager story 5: the settings service. The payload is everything after "<op>:".
     if op == "settings-get" or op == "settings-set" then
         if not settingsReady then return "err:internal settings service not running" end
@@ -202,8 +229,13 @@ local function hookChannel(reason)
     -- Blueprint functions get post-hooks only; the return value replaces <Core>_Call's ReturnValue. Everything,
     -- reading the parameter included, runs under pcall: no error may escape a hook callback.
     local ok, err = pcall(RegisterHook, CALL_FN, function(_, request)
-        local okH, reply = pcall(function() return handle(str(request:get())) end)
+        local okH, reply = pcall(function()
+            local req = str(request:get())
+            if req ~= "debug-slow" then bump("calls") end
+            return handle(req)
+        end)
         if not okH then
+            bump("faults")
             reply = "err:internal " .. quote(reply)
             log.warn("CHANNEL request failed inside %s: %s", NAME, reply)
         end

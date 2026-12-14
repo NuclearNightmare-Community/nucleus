@@ -79,6 +79,7 @@ namespace
     const std::string g_fn_deref = std::string{CORE_NAME} + "_Deref";
     const std::string g_fn_free = std::string{CORE_NAME} + "_RefFree";
     const std::string g_fn_clock = std::string{CORE_NAME} + "_ClockMicros";
+    const std::string g_fn_stats = std::string{CORE_NAME} + "_DebugStats";
 
     // Exactly one integer argument (Lua integer subtype; floats and numeric strings are refused, never coerced).
     auto one_integer(const Lua& lua, const std::string& fn, const char* name) -> int64_t
@@ -282,6 +283,23 @@ namespace
             return Result{};
         });
     }
+
+    // <Core>_DebugStats() -> handles, faults (core story 65): the live weak handles and the faults caught at a native
+    // boundary. Counts only; takes the store's mutex for one size() call and touches no UObject.
+    int l_debug_stats(const Lua& lua)
+    {
+        return guarded(lua, g_fn_stats, [&] {
+            require_args(lua, g_fn_stats, 0, "");
+            Result r;
+            r.kind = Result::Kind::TwoIntegers;
+            {
+                std::lock_guard guard{g_weak_mutex};
+                r.integer = static_cast<int64_t>(g_weak.size());
+            }
+            r.integer2 = static_cast<int64_t>(g_native_faults.load());
+            return r;
+        });
+    }
 } // namespace
 
 // Function interception (intercept.cpp) takes its target and value objects as handles from this table.
@@ -332,6 +350,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(g_fn_ref.c_str(), &l_ref);
                 lua.register_function(g_fn_deref.c_str(), &l_deref);
                 lua.register_function(g_fn_free.c_str(), &l_ref_free);
+                lua.register_function(g_fn_stats.c_str(), &l_debug_stats); // core story 65
                 lua.register_function(objectives::g_fn_set.c_str(), &objectives::l_set_objectives);
                 lua.register_function(objectives::g_fn_describe.c_str(), &objectives::l_describe_objectives);
                 lua.register_function(objectives::g_fn_traitor.c_str(), &objectives::l_set_traitor_task_state);

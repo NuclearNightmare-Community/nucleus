@@ -31,6 +31,15 @@
       "exclude": []
     },
     {
+      "module": "nucleus.debugstats",
+      "class": "Nucleus.DebugStats",
+      "file": "debugstats.lua",
+      "path": "debug",
+      "exclude": [
+        "bind"
+      ]
+    },
+    {
       "module": "nucleus.fn",
       "class": "Nucleus.Fn",
       "file": "fn.lua",

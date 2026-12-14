@@ -359,6 +359,7 @@ C.mod = nil      -- the dependent's name as passed to connect{ mod = ... }
 C.modTag = nil   -- the same, restricted to tag-safe characters
 C.log = nil      -- the dependent's logger (log.new(mod)), shared with core.log
 C.ref, C.deref, C.free, C.micros = nil, nil, nil, nil
+C.coreCall = nil -- core story 65: the channel call, for the slow-tick report (hud.lua)
 C.folder = nil   -- core story 50: the dependent's folder under Mods/ (its { file = ... } images), nil when unknown
 
 -- Counters for tests and diagnostics (stats() in hud and text return copies).
@@ -371,6 +372,7 @@ function C.bind(api)
     C.modTag = (C.mod:gsub("[^%w_%.%-]", "_"))
     C.log = api.log
     C.ref, C.deref, C.free, C.micros = api.ref, api.deref, api.free, api.micros
+    C.coreCall = type(api.call) == "function" and api.call or nil
     -- Core story 50: Mods/<folder>, found at connect (net.client findOwn); only a plain folder name is kept.
     local f = api.folder
     C.folder = (type(f) == "string" and #f <= 64 and f:find("^[A-Za-z0-9_%-]+$")) and f or nil
