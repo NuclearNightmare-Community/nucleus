@@ -49,6 +49,8 @@ M.HAND = {
     "ui.game.createServer",
     -- core story 62: the pause menu as the second game screen, and a window over it (no title-screen menu there)
     "ui.game.pauseMenu", "ui.screen.overPause",
+    -- core story 64: a free-standing window over the HUD in the lobby and in a match (over = "match")
+    "ui.screen.overMatch",
     -- core story 32 (0.14.0, UI-14): an intent inside a game container (container, after, before, index, at)
     "ui.place.container",
     -- core story 33 (0.15.0, UI-15): game-style rows (row.create's like, label, help, control; ui.row is a module, so

@@ -427,8 +427,8 @@
 ---@field actions? Nucleus.Ui.ScreenActions pad and keyboard actions; each open sets or replaces them
 ---@field size? Nucleus.Ui.ScreenSize a fixed card size (core 0.36.0)
 ---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
----@field over? "createServer"|"pauseMenu" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62)
----@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0)
+---@field over? "createServer"|"pauseMenu"|"match" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62); "match" (core story 64): a window over the HUD in the lobby and in a match (no title-screen menu, a local player), cursor and UI-only input on while it is open, closed with reason "parent" at a map change
+---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0; ignored over "match")
 ---@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
 ---@field title? string makes the window a standard panel with this title (core 0.41.0)
 ---@field eyebrow? string a line above the title (needs title)

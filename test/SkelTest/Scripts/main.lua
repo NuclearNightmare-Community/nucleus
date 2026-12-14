@@ -676,6 +676,7 @@ local function offThreadCases(phase)
                 SETS.PRES.offThread(P) -- core story 23
                 SETS.GAME.offThread(P) -- core story 31
                 SETS.PM.offThread(P) -- core story 62
+                SETS.WM.offThread(P) -- core story 64
                 SETS.FN.offThread(P) -- core story 43
                 SETS.CT.offThread(P) -- core story 44
                 SETS.CAT.offThread(P) -- Mod Manager v2 story 2
@@ -2230,6 +2231,7 @@ local function badInputCases(phase)
     SETS.MK.cases(phase) -- core story 59
     SETS.GT.cases(phase) -- core story 60
     SETS.PM.cases(phase) -- core story 62
+    SETS.WM.cases(phase) -- core story 64
     SETS.GG.cases(phase) -- CGS story 22
     SETS.WTB.cases(phase) -- game update V8.3.3 story 13
     SETS.TH.cases(phase) -- UI design system story 1: themes
@@ -6534,6 +6536,10 @@ SETS.INS = dofile(scriptDir .. "\\gameinsert.lua")({ case = case, E = E, step = 
 SETS.PM = dofile(scriptDir .. "\\pausemenu.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver,
     MATCH_MAP = MATCH_MAP, taggedIn = taggedIn }, SETS.GAME)
+-- Core story 64: windows over the match (winmatch.lua; gamescreen.lua's helpers): the wm-* bad-input cases and the winmatch scenario.
+SETS.WM = dofile(scriptDir .. "\\winmatch.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver,
+    MATCH_MAP = MATCH_MAP }, SETS.GAME)
 -- Core story 33: the game-style rows' bad-input cases and the nativerow scenario (nativerow.lua; gamescreen.lua's helpers).
 SETS.NR = dofile(scriptDir .. "\\nativerow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
@@ -7001,6 +7007,10 @@ client.connect{
             -- Core story 62: the pause menu as a game screen (lobby and match), and windows over it
             core.log.debugEnabled = true
             SETS.PM.build()
+        elseif SCENARIO == "winmatch" then
+            -- Core story 64: windows over the HUD in the lobby and in a match (screen.open{ over = "match" })
+            core.log.debugEnabled = true
+            SETS.WM.build()
         elseif SCENARIO == "mapmod" then
             SETS.MM.build() -- map mods v1 story 2: a map mod in Create World's MAP choice, hosted through it
         elseif SCENARIO == "items" then
