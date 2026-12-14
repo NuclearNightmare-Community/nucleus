@@ -22,6 +22,15 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 - Map mods in the end screen's Next Location (map service story 24). The game's end screens create one `MapSelectButton_C` (a selector holding the four stock maps, preselected to the current one); `lua/pkg/map/choice.lua` now follows it like Create World's MAP choice (`NotifyOnNewObject`, weak handle, 250 ms loop, registered again at each map load until the class exists) and adds each installed map mod's name after the stock four (`MAPCHOICE the end screen's Next Location: <n> map mod(s) added after the stock maps`). The host's Retry runs the game's `TempReplaySystem`, which calls the same native `OpenHostedMap` that Create World's travel does; its existing pre-hook swaps in the chosen map mod's level (a name matched exactly against the local list, nothing from another player), so the game's own travel opens it with the party kept and the map setup runs as on a first start. A stock choice, and a screen with no map mod installed, are untouched. A client without the map mod is in Create World's case (the host travels the party; the join check tells the client why it can't load the level). The `mapmod` scenario ends with two end screens (`MMEND*`): a stock choice travels unrewritten, then the fixture map is chosen from the stock map's end screen and lands with its setup done; unit cases in `map_mods_test.lua`. For players: after a match on any map the host can pick an installed map such as Bunker under Next Location and press Retry to play it with the lobby.
 
+### Changed
+
+- `mod.json` `game` names V8.3.7 and 27332074 (game update V8.3.7 story 2; the checks are in `### Verified` once they have run). For players: none.
+- Item catalogue copy (`lua/pkg/map/items.lua`) regenerated from the V8.3.7 catalogue (build 27332074): item data unchanged, only the build stamp differs. For players: none.
+
+### Verified
+
+- Checked on V8.3.7 (build 27332074, 2026-12-13; game-update V8.3.7 story 2), all in the VM: skeleton, no-native, no-pak, bad-input, mapmod (with the kit's V8.3.5-cook `DemoMap_P.pak`; Bunker's own pak cannot stand in for the fixture, whose level is DemoMap's), ui and journal pass. soak is host-only and was not run. The engine changelist is unchanged (44394996), so core's Blueprint pak was not re-cooked. Nothing broke on V8.3.7. For players: none.
+
 ## [0.54.0] - 2026-12-11
 
 ### Changed
