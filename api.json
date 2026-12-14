@@ -1,0 +1,438 @@
+{
+  "name": "Nucleus",
+  "modules": [
+    {
+      "module": "nucleus.apply",
+      "class": "Nucleus.Apply",
+      "file": "apply.lua",
+      "path": "apply",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.catalog",
+      "class": "Nucleus.Catalog",
+      "file": "catalog.lua",
+      "path": "catalog",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.client",
+      "class": "Nucleus.Client",
+      "file": "client.lua",
+      "path": "client",
+      "exclude": [],
+      "core": false
+    },
+    {
+      "module": "nucleus.clock",
+      "class": "Nucleus.Clock",
+      "file": "clock.lua",
+      "path": "clock",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.fn",
+      "class": "Nucleus.Fn",
+      "file": "fn.lua",
+      "path": "fn",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.input",
+      "class": "Nucleus.Input",
+      "file": "input.lua",
+      "path": "input",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.log",
+      "class": "Nucleus.Log",
+      "file": "log.lua",
+      "path": "log",
+      "exclude": [],
+      "core": false
+    },
+    {
+      "module": "nucleus.logger",
+      "class": "Nucleus.Logger",
+      "file": "log.lua",
+      "path": "log",
+      "exclude": [],
+      "core": false
+    },
+    {
+      "module": "nucleus.modid",
+      "class": "Nucleus.Modid",
+      "file": "modid.lua",
+      "path": "modid",
+      "exclude": [],
+      "core": false
+    },
+    {
+      "module": "nucleus.net",
+      "class": "Nucleus.Net",
+      "file": "net/client.lua",
+      "path": "net",
+      "exclude": [
+        "findOwn",
+        "ownManifest",
+        "ownId",
+        "bind"
+      ]
+    },
+    {
+      "module": "nucleus.pause",
+      "class": "Nucleus.Pause",
+      "file": "pause.lua",
+      "path": "pause",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ref",
+      "class": "Nucleus.Ref",
+      "file": "ref.lua",
+      "path": "",
+      "exclude": [],
+      "core": false
+    },
+    {
+      "module": "nucleus.restart",
+      "class": "Nucleus.Restart",
+      "file": "restart.lua",
+      "path": "restart",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.semver",
+      "class": "Nucleus.Semver",
+      "file": "semver.lua",
+      "path": "semver",
+      "exclude": [],
+      "core": false
+    },
+    {
+      "module": "nucleus.settings",
+      "class": "Nucleus.Settings",
+      "file": "settings/client.lua",
+      "path": "settings",
+      "exclude": [
+        "findFolder",
+        "bind"
+      ]
+    },
+    {
+      "module": "nucleus.ui",
+      "class": "Nucleus.Ui",
+      "file": "ui/place.lua",
+      "path": "ui",
+      "exclude": [
+        "absolute",
+        "apply",
+        "applyVisibility",
+        "inRegion",
+        "insertOrder",
+        "journalCtx",
+        "journalReset",
+        "mapOuter",
+        "mapRect",
+        "near",
+        "nearRegion",
+        "rectKey",
+        "region",
+        "restack",
+        "sameInsert",
+        "settle",
+        "stack",
+        "tick",
+        "union",
+        "validate",
+        "validRect",
+        "wantedVisibility"
+      ]
+    },
+    {
+      "module": "nucleus.ui.badge",
+      "class": "Nucleus.Ui.Badge",
+      "file": "ui/badge.lua",
+      "path": "ui.badge",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.button",
+      "class": "Nucleus.Ui.Button",
+      "file": "ui/button.lua",
+      "path": "ui.button",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.checkbox",
+      "class": "Nucleus.Ui.Checkbox",
+      "file": "ui/checkbox.lua",
+      "path": "ui.checkbox",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.choice",
+      "class": "Nucleus.Ui.Choice",
+      "file": "ui/choice.lua",
+      "path": "ui.choice",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.confirm",
+      "class": "Nucleus.Ui.Confirm",
+      "file": "ui/confirm.lua",
+      "path": "ui.confirm",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.debug",
+      "class": "Nucleus.Ui.Debug",
+      "file": "ui/debug.lua",
+      "path": "ui.debug",
+      "exclude": [
+        "auditPoll",
+        "devicePoll",
+        "hasArea",
+        "intersects",
+        "isFull",
+        "rectStr",
+        "schedule",
+        "sortHits",
+        "walk"
+      ]
+    },
+    {
+      "module": "nucleus.ui.dropdown",
+      "class": "Nucleus.Ui.Dropdown",
+      "file": "ui/dropdown.lua",
+      "path": "ui.dropdown",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.filterline",
+      "class": "Nucleus.Ui.Filterline",
+      "file": "ui/filterline.lua",
+      "path": "ui.filterline",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.game",
+      "class": "Nucleus.Ui.Game",
+      "file": "ui/game.lua",
+      "path": "ui.game",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.game.grid",
+      "class": "Nucleus.Ui.GameGrid",
+      "file": "ui/game/grid.lua",
+      "path": "ui.game.grid",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.game.tabs",
+      "class": "Nucleus.Ui.GameTabs",
+      "file": "ui/game/tabs.lua",
+      "path": "ui.game.tabs",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.game.worldtabs",
+      "class": "Nucleus.Ui.GameWorldTabs",
+      "file": "ui/game/worldtabs.lua",
+      "path": "ui.game.worldTabs",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.hints",
+      "class": "Nucleus.Ui.Hints",
+      "file": "ui/hints.lua",
+      "path": "ui.hints",
+      "exclude": [
+        "attach",
+        "detach",
+        "heightOf",
+        "init",
+        "panelDefault",
+        "retheme",
+        "showsBack",
+        "stats",
+        "tick"
+      ]
+    },
+    {
+      "module": "nucleus.ui.hud",
+      "class": "Nucleus.Ui.Hud",
+      "file": "ui/hud.lua",
+      "path": "ui.hud",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.image",
+      "class": "Nucleus.Ui.Image",
+      "file": "ui/image.lua",
+      "path": "ui.image",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.journal",
+      "class": "Nucleus.Ui.Journal",
+      "file": "ui/journal.lua",
+      "path": "ui.journal",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.list",
+      "class": "Nucleus.Ui.List",
+      "file": "ui/list.lua",
+      "path": "ui.list",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.menu",
+      "class": "Nucleus.Ui.Menu",
+      "file": "ui/menu.lua",
+      "path": "ui.menu",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.menu.entry",
+      "class": "Nucleus.Ui.MenuEntry",
+      "file": "ui/entry.lua",
+      "path": "ui.menu",
+      "exclude": [
+        "resolveStyle",
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.notice",
+      "class": "Nucleus.Ui.Notice",
+      "file": "ui/notice.lua",
+      "path": "ui.notice",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.panel",
+      "class": "Nucleus.Ui.Panel",
+      "file": "ui/panel.lua",
+      "path": "ui.panel",
+      "exclude": []
+    },
+    {
+      "module": "nucleus.ui.progress",
+      "class": "Nucleus.Ui.Progress",
+      "file": "ui/progress.lua",
+      "path": "ui.progress",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.row",
+      "class": "Nucleus.Ui.Row",
+      "file": "ui/row.lua",
+      "path": "ui.row",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.screen",
+      "class": "Nucleus.Ui.Screen",
+      "file": "ui/screen.lua",
+      "path": "ui.screen",
+      "exclude": [
+        "stats"
+      ],
+      "alias": {
+        "focus": "ui.focus",
+        "device": "ui.device",
+        "debugDevice": "ui.debug.device"
+      }
+    },
+    {
+      "module": "nucleus.ui.slider",
+      "class": "Nucleus.Ui.Slider",
+      "file": "ui/slider.lua",
+      "path": "ui.slider",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.spinner",
+      "class": "Nucleus.Ui.Spinner",
+      "file": "ui/spinner.lua",
+      "path": "ui.spinner",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.tabs",
+      "class": "Nucleus.Ui.Tabs",
+      "file": "ui/tabs.lua",
+      "path": "ui.tabs",
+      "exclude": [
+        "chooseItem",
+        "count",
+        "focusable",
+        "focusLook",
+        "itemOf",
+        "keyed",
+        "keyedAny",
+        "line",
+        "resetAny",
+        "resetBar",
+        "stats",
+        "stepKeys"
+      ]
+    },
+    {
+      "module": "nucleus.ui.text",
+      "class": "Nucleus.Ui.Text",
+      "file": "ui/text.lua",
+      "path": "ui.text",
+      "exclude": [
+        "resolveStyle",
+        "checkHost"
+      ]
+    },
+    {
+      "module": "nucleus.ui.textbox",
+      "class": "Nucleus.Ui.Textbox",
+      "file": "ui/textbox.lua",
+      "path": "ui.textbox",
+      "exclude": [
+        "stats"
+      ]
+    },
+    {
+      "module": "nucleus.ui.theme",
+      "class": "Nucleus.Ui.Theme",
+      "file": "ui/themes.lua",
+      "path": "ui.theme",
+      "exclude": []
+    }
+  ]
+}

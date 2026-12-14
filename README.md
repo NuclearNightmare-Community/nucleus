@@ -190,6 +190,25 @@ Core only ever adds: no public API (natives, `nucleus.*` modules, channel ops, `
 - **0.2.0**: `core.ui` (see "UI helpers").
 - **0.1.0**: the walking skeleton (natives, channel, `connect`, `log`, `ref`, `semver`).
 
+## API reference and editor support (API docs story 2)
+
+Every function a dependent reaches through the `core` object (`core.ui`, `core.settings`, `core.net`, `core.fn`, `core.input`, `core.restart`, `core.catalog`, `core.apply`, `core.pause`) and the modules it can `require` (`nucleus.client`, `nucleus.log`, `nucleus.semver`, `nucleus.modid`) carries LuaLS annotations in `lua/pkg`: a one-line description, `---@param` for every parameter, `---@return`, and `---@since <core version>`. `api.json` lists the modules (class, source file, where the module sits on `core`, and the helper functions that are not public). `types/nucleus.d.lua` is generated from the annotations (`pwsh types/generate.ps1`; `-Check` says whether it is current) and ships in the package as `Mods/Nucleus/Scripts/nucleus/types/nucleus.d.lua`, next to the Lua modules.
+
+To get completions and parameter help in VS Code, install the Lua extension (sumneko.lua, the Lua Language Server) and add the definitions folder to the mod's `.luarc.json`:
+
+```json
+{ "workspace.library": ["C:/path/to/game/NuclearNightmare/Binaries/Win64/ue4ss/Mods/Nucleus/Scripts/nucleus/types"] }
+```
+
+Then type the `core` that `onReady` gets, and the editor knows `core.ui.text.create`, `core.settings.get` and the rest:
+
+```lua
+---@param core Nucleus.Core
+local function onReady(core) core.ui.text.create{ id = "t", text = "hi", host = "menu" } end
+```
+
+`nucleus.client`, `nucleus.log`, `nucleus.semver` and `nucleus.modid` are not on `core`: annotate their `require` with `---@type Nucleus.Client` (`Nucleus.Log`, `Nucleus.Semver`, `Nucleus.Modid`). The check `tools/api-docs/check.ps1 -Root lua/pkg -Public api.json` (workspace tools, pinned LuaLS) fails when a public function lacks a parameter or return annotation; `test.ps1` runs it through `test/unit/api_docs_test.ps1` (skipped under `NN_CI=1` without the LuaLS zip).
+
 ## Natives
 
 Registered into every Lua mod's state before its `main.lua` runs (names from `CORE_NAME`):

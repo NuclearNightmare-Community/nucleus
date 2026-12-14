@@ -23,6 +23,7 @@
 --       it lists are off); staged: the change waiting for the restart ("other": an install, update or uninstall).
 local V = require((...):gsub("%.pause$", "") .. ".version")
 
+---@class Nucleus.Pause
 local M = {}
 local KEY_STAGE, KEY_ENABLE, KEY_STATUS = V.name .. "_PauseStage", V.name .. "_PauseEnable", V.name .. "_PauseStatus"
 
@@ -73,6 +74,14 @@ local function checkNames(names)
     return list
 end
 
+---@class Nucleus.PauseStaged
+---@field mods integer how many mods the pause turns off
+
+---Stages DISABLE MODS for the named mods, applied after the game exits (start core.apply afterwards). Never raises.
+---@param names string[] 1 to 256 mod folder names ([A-Za-z][A-Za-z0-9_-]{0,63}, none twice; never core or the Mod Manager)
+---@return Nucleus.PauseStaged|nil staged how many mods it pauses, or nil with a reason
+---@return string? reason when nil: "bad names: <why>", "changes staged", "already paused", "nothing to pause", "file conflict", "too many", "native part missing", "error: <message>", "bad answer", ...
+---@since 0.34.0
 function M.stage(names)
     local list, why = checkNames(names)
     if not list then return nil, why end
@@ -83,6 +92,14 @@ function M.stage(names)
     return nil, reason(r, w)
 end
 
+---@class Nucleus.PauseEnabled
+---@field mods integer how many mods ENABLE MODS turns back on
+---@field missing integer recorded files or mod folders that are gone
+
+---Stages ENABLE MODS, the exact inverse of the recorded pause, applied after the game exits. Never raises.
+---@return Nucleus.PauseEnabled|nil enabled the counts, or nil with a reason
+---@return string? reason when nil: "not paused", "record unreadable", "changes staged", "native part missing", "error: <message>", "bad answer", ...
+---@since 0.34.0
 function M.enable()
     local ok, r, w = call(KEY_ENABLE)
     if not ok then return nil, r end
@@ -91,6 +108,16 @@ function M.enable()
     return nil, reason(r, w)
 end
 
+---@class Nucleus.PauseStatus
+---@field paused boolean the pause record exists (the mods it lists are off)
+---@field count integer how many mods it lists
+---@field mods string[] their folder names
+---@field staged "none"|"pause"|"enable"|"other" the change waiting for the restart ("other": an install, update or uninstall)
+
+---Reads the pause state. Never raises.
+---@return Nucleus.PauseStatus|nil status the state, or nil with a reason
+---@return string? reason when nil: "native part missing", "error: <message>" or "bad answer"
+---@since 0.34.0
 function M.status()
     local ok, paused, n, mods, staged = call(KEY_STATUS)
     if not ok then return nil, paused end

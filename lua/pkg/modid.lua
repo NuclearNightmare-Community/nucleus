@@ -13,6 +13,11 @@
 -- The rule: at most M.MAX bytes; lowercase (ASCII letters only); strip one leading "github.com/"; refuse "://" or a
 -- leading "www.", another host (a "/" left with a "." before it), a bare id (no dot); then "<owner>.<mod>", each part
 -- [a-z0-9-]+.
+---@class Nucleus.Modid
+---@field MAX integer longest id, in bytes
+---@field MAX_BARE integer longest legacy bare id
+---@field PREFIX string the "github.com/" prefix that normalize strips
+---@field ERR table<string, string> the refusal messages by kind
 local M = {}
 
 M.MAX = 200
@@ -32,6 +37,11 @@ M.ERR = {
 
 local function lowerAscii(c) return string.char(c:byte() + 32) end
 
+---Normalizes a mod id to "<owner>.<mod>" (lowercase, one leading "github.com/" stripped). Never raises.
+---@param id any the id to normalize
+---@return string|nil id the normalized id, or nil when refused
+---@return string? message why it was refused (never echoes the input)
+---@since 0.1.0
 function M.normalize(id)
     if type(id) ~= "string" then return nil, M.ERR.type end
     if #id == 0 then return nil, M.ERR.empty end
@@ -46,11 +56,20 @@ function M.normalize(id)
     return s
 end
 
+---The id core's net state uses: normalize(id), or a legacy bare id [a-z0-9-]{1,64} (lowercased).
+---@param id any the id
+---@return string|nil id the net id, or nil when refused
+---@return string? message why it was refused
+---@since 0.12.0
 function M.netId(id)
     if type(id) == "string" and #id >= 1 and #id <= M.MAX_BARE and id:match("^[A-Za-z0-9%-]+$") then return (id:gsub("[A-Z]", lowerAscii)) end
     return M.normalize(id)
 end
 
+---True when id is already in net-id form (netId(id) == id).
+---@param id any the id
+---@return boolean ok
+---@since 0.12.0
 function M.isNetId(id)
     if type(id) ~= "string" then return false end
     return M.netId(id) == id

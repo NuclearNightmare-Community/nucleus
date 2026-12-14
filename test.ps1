@@ -3,6 +3,7 @@
   Runs Nucleus's unit tests, no game needed: every test/unit/*_test.lua (core's pure modules and its UI, map, net,
   settings and restart code against stubbed UE4SS and game objects) and every test/unit/*_test.ps1 (build.ps1's package refusal, run.ps1's run
   guard), and (core story 57) native/test/evac.tests.ps1 over the evac geometry's console test build and (core story 58) native/test/padglyph.tests.ps1 over the pad glyph code's and (core story 63) native/test/weakserial.tests.ps1 over the weak pointers' decision logic's and (V8.3.6 story 14) native/test/minimap.tests.ps1 over the minimap lookup scan and row checks. The other C++ tests, the Blueprint cook and the in-game scenarios are not unit tests (README.md).
+  (API docs story 2) test/unit/api_docs_test.ps1 runs the workspace's tools/api-docs/check.ps1 over api.json and types/generate.ps1 -Check (skips under NN_CI=1 without the LuaLS zip).
   Lua: the first of lua, lua5.4, lua54, lua5.3, texlua (MiKTeX's texlua.exe is Lua 5.3) found on PATH; -Lua picks one.
 .EXAMPLE
   ./test.ps1

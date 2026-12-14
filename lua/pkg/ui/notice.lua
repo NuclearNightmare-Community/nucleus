@@ -33,6 +33,24 @@ local A = require(BASE .. ".ui.assets")
 local B = require(BASE .. ".ui.button")
 local theme = require(BASE .. ".ui.theme")
 
+---@class Nucleus.Ui.NoticeAction
+---@field label string 1 to 32 bytes
+---@field onClick fun(handle: table) called on a click
+
+---@class Nucleus.Ui.NoticeOpts
+---@field id string unique per mod
+---@field place table? placement intent on a host with a cursor or in a panel; default top-left
+---@field level "info"|"warn"|"error"? default info
+---@field text string? one line, 0 to 160 bytes of UTF-8 (default empty)
+---@field action Nucleus.Ui.NoticeAction? a button at the notice's right
+---@field width integer? 160..3840 canvas units (default: hug the content)
+
+---@class Nucleus.Ui.NoticeChanges
+---@field level "info"|"warn"|"error"?
+---@field text string?
+---@field action (Nucleus.Ui.NoticeAction|false)? false removes the button
+
+---@class Nucleus.Ui.Notice
 local N = {}
 N.TEXT_MAX, N.LABEL_MAX = 160, 32
 N.WIDTH_MIN, N.WIDTH_MAX = 160, 3840
@@ -280,6 +298,11 @@ local function argc(fn, want, n, what)
     if n ~= want then C.fail("%s: expected %d argument%s (%s), got %d", pre(fn), want, want == 1 and "" or "s", what, n) end
 end
 
+---Creates a notice bar (a status line of fixed height), or updates the one with the same id.
+---@param opts Nucleus.Ui.NoticeOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle notice handle
+---@since 0.37.0
 function N.create(opts, ...)
     C.enter("notice.create")
     local p = pre("create")
@@ -318,6 +341,11 @@ function N.create(opts, ...)
     return el.handle
 end
 
+---Changes level, text and/or action (only the keys given; an empty table raises).
+---@param h table notice handle
+---@param ... any one argument: the changes
+---@overload fun(h: table, changes: Nucleus.Ui.NoticeChanges)
+---@since 0.37.0
 function N.set(h, ...)
     C.enter("notice.set")
     local el = notice(h, "set")
@@ -342,6 +370,11 @@ function N.set(h, ...)
     X._resized(el)
 end
 
+---Shows or hides the notice (hidden: collapsed).
+---@param h table notice handle
+---@param ... any one argument: visible (boolean)
+---@overload fun(h: table, visible: boolean)
+---@since 0.37.0
 function N.setVisible(h, ...)
     C.enter("notice.setVisible")
     local el = notice(h, "setVisible")
@@ -351,6 +384,10 @@ function N.setVisible(h, ...)
     X._setVisible(el, v)
 end
 
+---Removes the notice (idempotent).
+---@param h table notice handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.37.0
 function N.remove(h, ...)
     C.enter("notice.remove")
     argc("remove", 1, 1 + select("#", ...), "handle")
@@ -359,6 +396,11 @@ function N.remove(h, ...)
     X._remove(el)
 end
 
+---Whether the notice is drawn now.
+---@param h table notice handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.37.0
 function N.isShown(h, ...)
     C.enter("notice.isShown")
     local el = notice(h, "isShown")

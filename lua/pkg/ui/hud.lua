@@ -28,6 +28,7 @@
 local BASE = (...):gsub("%.ui%.hud$", "")
 local C = require(BASE .. ".ui.common")
 
+---@class Nucleus.Ui.Hud
 local H = {}
 local TICK_MS = 500
 local MAX_PATHS = 16
@@ -217,6 +218,10 @@ end
 
 -- ---- public: find, isVisible
 
+---The live in-viewport HUD of the local player; valid only until the current game-thread callback returns, never store it.
+---@param ... any no further arguments (extra ones raise)
+---@return userdata? hud the HUD widget, or nil
+---@since 0.2.0
 function H.find(...)
     C.enter("hud.find")
     if select("#", ...) > 0 then C.fail("%s.hud.find: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -225,6 +230,10 @@ function H.find(...)
     return hud
 end
 
+---Whether the live HUD exists and is drawn.
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.2.0
 function H.isVisible(...)
     C.enter("hud.isVisible")
     if select("#", ...) > 0 then C.fail("%s.hud.isVisible: expected 0 arguments, got %d", C.UI, select("#", ...)) end
@@ -507,6 +516,11 @@ local function addWatcher(fn, internal)
     return w.token
 end
 
+---Watches the HUD: `fn` gets the HUD (nil for `lost`) and an info table on attach, show, hide and loss.
+---@param fn fun(hud: userdata|nil, info: { event: "attached"|"shown"|"hidden"|"lost", reason: string?, path: string?, visible: boolean? })
+---@param ... any no further arguments (extra ones raise)
+---@return integer token pass to unwatch
+---@since 0.2.0
 function H.watch(fn, ...)
     C.enter("hud.watch")
     if type(fn) ~= "function" then C.fail("%s.hud.watch: fn must be a function, got %s", C.UI, C.describe(fn)) end
@@ -514,6 +528,10 @@ function H.watch(fn, ...)
     return addWatcher(fn, false)
 end
 
+---Stops a watcher.
+---@param token integer from watch
+---@param ... any no further arguments (extra ones raise)
+---@since 0.2.0
 function H.unwatch(token, ...)
     C.enter("hud.unwatch")
     if math.type(token) ~= "integer" then C.fail("%s.hud.unwatch: token must be an integer, got %s", C.UI, C.describe(token)) end
@@ -528,6 +546,9 @@ function H.unwatch(token, ...)
     if not any and next(keeps) == nil then stopPoller() end
 end
 
+---Diagnostic counters of the HUD poller.
+---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
+---@since 0.2.0
 function H.stats()
     return {
         findAllCalls = C.stats.findAllCalls, tracked = #paths, watchers = #watchers, running = S.running,

@@ -176,6 +176,7 @@ local theme = require(BASE .. ".ui.theme")
 local RO = require(BASE .. ".ui.reorder")
 local HL = require(BASE .. ".ui.help") -- UI design system story 50: the help line
 local TABS = require(BASE .. ".ui.tabs") -- core story 55
+---@class Nucleus.Ui.Row
 local RW = require(BASE .. ".ui.row") -- core story 59: the rows' markers
 
 local F = {}
@@ -1913,6 +1914,11 @@ end
 -- a window handle (the row that last held focus in it) or a game screen's name (the marker row that last held keyboard focus
 -- there, which the key loop remembers). The row's onReset(handle, "keys") runs when its dot shows; false and nothing else
 -- otherwise. A click on a hint bar's RESET ROW calls it (the click moves focus to the hint, the row is remembered).
+---Runs the focused row's `onReset(handle, "keys")` when its custom-value dot shows (a hint bar's RESET ROW).
+---@param where table|string a window handle, or a game screen's name
+---@param ... any no further arguments (extra ones raise)
+---@return boolean reset whether an `onReset` ran
+---@since 0.56.0
 function RW.resetFocused(where, ...)
     C.enter("row.resetFocused")
     local p = C.UI .. ".row.resetFocused"

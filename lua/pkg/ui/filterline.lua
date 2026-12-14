@@ -29,6 +29,20 @@ local B = require(BASE .. ".ui.button")
 local F = require(BASE .. ".ui.focus")
 local St = require(BASE .. ".ui.strings")
 
+---@class Nucleus.Ui.FilterlineOpts
+---@field id string unique per mod
+---@field place table? placement intent on a host or in a panel; default top-left
+---@field shown integer items shown, 0..999999 (not above total)
+---@field total integer items in all, 0..999999
+---@field filters string[]? active filters, up to 64, each 1 to 64 characters (first 8 as plates, the rest as +N)
+---@field onClear fun(handle: table)? called when the player presses CLEAR
+
+---@class Nucleus.Ui.FilterlineChanges
+---@field shown integer?
+---@field total integer?
+---@field filters string[]?
+
+---@class Nucleus.Ui.Filterline
 local FL = {}
 FL.MAX_NUMBER, FL.MAX_FILTERS, FL.PLATES, FL.MAX_TEXT = 999999, 64, 8, 64
 local CREATE_KEYS = { id = true, place = true, shown = true, total = true, filters = true, onClear = true }
@@ -248,6 +262,11 @@ local function argc(fn, want, n, what)
     if n ~= want then C.fail("%s: expected %d argument%s (%s), got %d", pre(fn), want, want == 1 and "" or "s", what, n) end
 end
 
+---Creates the active-filter line (SHOWING n OF m, filter plates, CLEAR), or updates the one with the same id.
+---@param opts Nucleus.Ui.FilterlineOpts
+---@param ... any no further arguments (extra ones raise)
+---@return table handle filter line handle
+---@since 0.41.0
 function FL.create(opts, ...)
     C.enter("filterline.create")
     local p = pre("create")
@@ -287,6 +306,11 @@ function FL.create(opts, ...)
     return el.handle
 end
 
+---Changes shown, total and/or filters (only the keys given; an empty table raises).
+---@param h table filter line handle
+---@param ... any one argument: the changes
+---@overload fun(h: table, changes: Nucleus.Ui.FilterlineChanges)
+---@since 0.41.0
 function FL.set(h, ...)
     C.enter("filterline.set")
     local el = line(h, "set")
@@ -308,6 +332,11 @@ function FL.set(h, ...)
     X._resized(el)
 end
 
+---Shows or hides the line.
+---@param h table filter line handle
+---@param ... any one argument: visible (boolean)
+---@overload fun(h: table, visible: boolean)
+---@since 0.41.0
 function FL.setVisible(h, ...)
     C.enter("filterline.setVisible")
     local el = line(h, "setVisible")
@@ -317,6 +346,10 @@ function FL.setVisible(h, ...)
     X._setVisible(el, v)
 end
 
+---Removes the line (idempotent).
+---@param h table filter line handle
+---@param ... any no further arguments (extra ones raise)
+---@since 0.41.0
 function FL.remove(h, ...)
     C.enter("filterline.remove")
     argc("remove", 1, 1 + select("#", ...), "handle")
@@ -325,6 +358,11 @@ function FL.remove(h, ...)
     X._remove(el)
 end
 
+---Whether the line is drawn now.
+---@param h table filter line handle
+---@param ... any no further arguments (extra ones raise)
+---@return boolean
+---@since 0.41.0
 function FL.isShown(h, ...)
     C.enter("filterline.isShown")
     local el = line(h, "isShown")
