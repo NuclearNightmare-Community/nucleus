@@ -17,7 +17,7 @@
 -- shown = ..., total = ... }).
 --
 -- Look (theme.filterline): nightmare Medium 20 in the game's text colour with ExtraBold numbers, worn-strip plates (0.72)
--- and the game's button; nucleus 16 with white numbers, #2c3034 plates and the flat button with its accent frame.
+-- and the game's button; Polar Night 16 with white numbers, #2c3034 plates and the flat button with its accent frame.
 -- The widget is WBP_<Core>FilterLine (common.lua); Lua draws its texts and plates through the UMG widgets' own functions
 -- and the plates' brush through SetPlates.
 local BASE = (...):gsub("%.ui%.filterline$", "")

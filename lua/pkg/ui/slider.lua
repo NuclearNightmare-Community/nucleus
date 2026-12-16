@@ -155,7 +155,7 @@ local function applyRange(el, w)
 end
 
 -- The look (UI design system story 1): the bar and handle copied from the game's Settings slider in the game look;
--- the number in the theme's value role on the worn strip (nightmare) or on its flat control colour (nucleus), its
+-- the number in the theme's value role on the worn strip (nightmare) or on its flat control colour (Polar Night), its
 -- colour through the box's content tint (X._boxTint); the values the widget bakes in where the theme's differ.
 local function setBoxFont(w, font, size) C.count(); w:SetBoxLook(font, size) end
 local function look(el, w)

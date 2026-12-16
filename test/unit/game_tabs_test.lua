@@ -158,13 +158,13 @@ raises(create(base({ keys = "yes" })), P .. ": keys must be a boolean or nil, go
 raises(create(base({ onReset = 5 })), P .. ": onReset must be a function or nil, got 5", "create: onReset not a function (CGS story 23)")
 raises(create(base({ onReset = true })), P .. ": onReset must be a function or nil, got boolean", "create: onReset true (CGS story 23)")
 -- UI design system story 5: theme
-raises(create(base({ theme = "bogus" })), P .. ": theme must be one of nightmare, nucleus or nil, got 'bogus'", "create: theme not a known name")
-raises(create(base({ theme = 5 })), P .. ": theme must be one of nightmare, nucleus or nil, got 5", "create: theme a number")
-raises(create(base({ theme = true })), P .. ": theme must be one of nightmare, nucleus or nil, got boolean", "create: theme a boolean")
+raises(create(base({ theme = "bogus" })), P .. ": theme must be one of nightmare, polar-night or nil, got 'bogus'", "create: theme not a known name")
+raises(create(base({ theme = 5 })), P .. ": theme must be one of nightmare, polar-night or nil, got 5", "create: theme a number")
+raises(create(base({ theme = true })), P .. ": theme must be one of nightmare, polar-night or nil, got boolean", "create: theme a boolean")
 do
     local prev = ModRef.GetSharedVariable
     ModRef.GetSharedVariable = function(_, k) if k == C.hostThemeKey(HOST) then return "nightmare OtherMod" end return nil end
-    raises(create(base({ theme = "nucleus" })), P .. ": createServer's theme is already 'nightmare', named by OtherMod", "create: another mod owns the screen with another theme")
+    raises(create(base({ theme = "polar-night" })), P .. ": createServer's theme is already 'nightmare', named by OtherMod", "create: another mod owns the screen with another theme")
     ModRef.GetSharedVariable = prev
 end
 -- a container of another class (the screen class loaded: its widget tree template answers)
@@ -302,7 +302,7 @@ do
     m, i, t = GT._otherTab("nucleus:Bad:x")
     ok(m == "Bad" and t == nil, "otherTab: a malformed tab value names none")
     ok(select(3, GT._otherTab("nucleus:Long:x")) == nil, "otherTab: a 33-byte value names none")
-    ok(GT._otherTab("other:Waypoints:wp") == nil and GT._otherTab(("nucleus:" .. string.rep("a", 300))) == nil and GT._otherTab(5) == nil,
+    ok(GT._otherTab("other:Waypoints:wp") == nil and GT._otherTab(("polar-night:" .. string.rep("a", 300))) == nil and GT._otherTab(5) == nil,
         "otherTab: another prefix, an overlong tag, a non-string: nothing")
     ok(select(3, GT._otherTab("nucleus:None:y")) == nil, "otherTab: no variable published: no tab")
     ModRef.GetSharedVariable = oldGet
@@ -550,9 +550,9 @@ do
     G._poll = function() return nil end -- no screen open
     TEMPLATE.loaded = false
     local okC, h = pcall(GT.create, { id = "gtt", host = HOST, container = BOX, tabs = { { id = "match", label = "MATCH" } },
-        groups = {}, selected = "match", onSelect = function() end, theme = "nucleus" })
+        groups = {}, selected = "match", onSelect = function() end, theme = "polar-night" })
     ok(okC, "theme: a valid create", h)
-    ok(vars[C.hostThemeKey(HOST)] == "nucleus " .. C.modTag and C.ownTheme[HOST] == "nucleus", "theme: create publishes '<theme> <mod tag>' and owns the host", vars[C.hostThemeKey(HOST)])
+    ok(vars[C.hostThemeKey(HOST)] == "polar-night " .. C.modTag and C.ownTheme[HOST] == "polar-night", "theme: create publishes '<theme> <mod tag>' and owns the host", vars[C.hostThemeKey(HOST)])
     if okC then GT.remove(h) end
     ok(vars[C.hostThemeKey(HOST)] == "" and C.ownTheme[HOST] == nil, "theme: removing the last bar clears it to '' and gives up the host", vars[C.hostThemeKey(HOST)])
     -- story 6: the owner's state never applies or restores the game's widgets (core's own state does)
@@ -563,7 +563,7 @@ do
     GL.restore = function(...) applied = applied + 1 return prevRestore(...) end
     TEMPLATE.loaded = false
     local okC2, h2 = pcall(GT.create, { id = "gtt2", host = HOST, container = BOX, tabs = { { id = "match", label = "MATCH" } },
-        groups = {}, selected = "match", onSelect = function() end, theme = "nucleus" })
+        groups = {}, selected = "match", onSelect = function() end, theme = "polar-night" })
     ok(okC2, "story 6: a second create", h2)
     GT._look({ host = HOST }, { ok = true }, nil)
     if okC2 then GT.remove(h2) end

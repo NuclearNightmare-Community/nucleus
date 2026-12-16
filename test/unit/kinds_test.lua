@@ -87,7 +87,7 @@ local o = DD._validOptions({ "A", { text = "B", count = 0 }, { text = "C" } }, "
 ok(#o == 3 and o[1].text == "A" and o[1].count == nil and o[2].count == 0 and o[3].text == "C", "dd: options normalized to { text, count }")
 ok(DD._countText({ count = 14 }) == "14" and DD._countText({}) == "", "dd: the count shown")
 -- the list: under the control, above near the bottom, 12 shown (it scrolls past)
-local lt = theme.themes.nucleus.dropdown.list
+local lt = theme.themes["polar-night"].dropdown.list
 local w, h = DD._listSize(15, 260, lt)
 ok(w == 260 - 2 * lt.pad and h == 12 * lt.optionH, "dd: 15 options show 12 (the list scrolls past), the control's width", w .. "x" .. h)
 w, h = DD._listSize(3, 260, lt)
@@ -149,7 +149,7 @@ bad(function() BG.create{ id = "b", text = "A\nB" } end, BC .. "text has a contr
 ok(BG._validText(CYR:rep(32), "p") == CYR:rep(32), "badge: 32 Cyrillic characters (64 bytes) accepted")
 bad(function() BG.create{ id = "b", text = ("B"):rep(129) } end, BC .. "text must be a string of 1 to 32 characters, got 129 bytes (at most 128)", "badge: over the byte bound")
 ok(BG._validLevel(nil, "p") == "neutral", "badge: the default level is neutral")
-for _, th in ipairs({ "nightmare", "nucleus" }) do
+for _, th in ipairs({ "nightmare", "polar-night" }) do
     for _, lv in ipairs({ "neutral", "info", "warn", "error", "off" }) do
         local el = { text = "ok", level = lv, style = { theme = th } }
         local b, look, t = BG._lookOf(el)

@@ -3977,7 +3977,7 @@ namespace
 	 *   SetFocusLook(Focused: Bool)          Background's content tint (theme text -> hover colour) on or off
 	 *   SetUnderline(R, G, B, A, Height: Float)   UI design system story 3: Image "Underline" (Frame -> Overlay "Layers" ->
 	 *                                        [Background, Underline], bottom, full width; Collapsed by default): its colour
-	 *                                        and height, shown while A > 0 (a nucleus text box's focus look)
+	 *                                        and height, shown while A > 0 (a Polar Night text box's focus look)
 	 * UI design system story 8 (CAP-1; the defaults unchanged). The first two read and write only their parameters, so
 	 * core's Lua calls them on the class default object for the game's own text boxes too:
 	 *   StyleBoxText(Target: EditableText, TR, TG, TB, TA, CR, CG, CB, CA, SR, SG, SB, SA: Float)   Target's style with
@@ -5858,14 +5858,14 @@ namespace
 
 /**
  * UI design system story 10: core's own CommonUI style classes for the game's menu buttons (UI_Button_Master_C) in the
- * nucleus look, under /Game/Mods/<Core>/UI/MenuButton/. Per slot F (Primary, Secondary, Tab: the game's
+ * Polar Night look, under /Game/Mods/<Core>/UI/MenuButton/. Per slot F (Primary, Secondary, Tab: the game's
  * BP_NNRemasterMenu<F> each mirrors):
  *   BP_<Core>MenuText_F_{Normal,Active,Disabled}  UCommonTextStyle; no drop shadow
  *   BP_<Core>MenuStyle_F and BP_<Core>MenuStyle_F_Focus  UCommonButtonStyle; every brush (the single-material one too) a
  *       RoundedBox with no resource and outline radius 0, bSingleMaterial false; text styles: normal Normal (the Focus
  *       variant: Active), normal hovered, selected and selected hovered Active, disabled Disabled
  * Only these defaults are baked. At runtime core's native <Core>_MenuStyle copies the game style's layout, sounds and font
- * into these default objects and writes the nucleus colours (theme tokens), so nothing of the game's is cooked in and no
+ * into these default objects and writes the Polar Night colours (theme tokens), so nothing of the game's is cooked in and no
  * game default object is ever touched. Logs the 15 class paths (the native's allowlist); false on a failure.
  */
 static bool BuildMenuStyles(const FString& Dir, const FString& Core)

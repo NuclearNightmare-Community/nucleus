@@ -55,7 +55,7 @@ local function ok(cond, name, detail)
     if cond then pass = pass + 1 else failN = failN + 1; print("FAIL " .. name .. (detail ~= nil and (" -- " .. tostring(detail)) or "")) end
 end
 local function setting(v) shared[C.THEME_KEY] = v end
-local NT = TH.themes.nucleus
+local NT = TH.themes["polar-night"]
 
 -- ---------------------------------------------------------------- pure classifiers
 ok(RS._isWorn("/Game/M/M_NN_WornPanel.M_NN_WornPanel") and RS._isWorn("/Game/M/M_NN_WornStrip_Inst.X") and not RS._isWorn("/Game/T/Some_Texture.X"), "isWorn: the worn materials only")
@@ -154,7 +154,7 @@ end
 local function isFlat(c, col) return c and math.abs(c.R - col.r) < 1e-6 and math.abs(c.G - col.g) < 1e-6 and math.abs(c.B - col.b) < 1e-6 end
 
 -- ---------------------------------------------------------------- the emotes page under Nucleus
-setting("nucleus")
+setting("polar-night")
 RS._reset()
 local started = RS.start()
 ok(started == true and type(notifyCb) == "function", "start: notices every user widget")
@@ -162,15 +162,15 @@ local w1, p1 = window()
 notifyCb(w1)
 ok(RS._S.known[C.pathOf(w1)] == true, "noticed: the path is kept")
 RS.tick()
-ok(p1.border.res == nil and isFlat(p1.border.BrushColor, NT.gameScreen.panel), "nucleus: a worn border flat in the panel colour")
-ok(p1.art.res == p1.artM and p1.art.BrushColor.R == 1, "nucleus: a border with another material is left (art)")
-ok(p1.rule.Brush.ResourceObject == nil and isFlat(p1.rule.ColorAndOpacity, NT.gameScreen.rule), "nucleus: a thin worn image is a rule")
-ok(p1.fill.Brush.ResourceObject == nil and isFlat(p1.fill.ColorAndOpacity, NT.gameScreen.panel), "nucleus: a big worn image is a panel fill")
-ok(p1.artImg.Brush.ResourceObject == p1.artM and p1.artImg.ColorAndOpacity.R == 1, "nucleus: an art image is left")
-ok(p1.btn.flat ~= nil and #p1.btn.flat == 53, "nucleus: a strip button in core's button style (StyleFlat's 53 arguments)", p1.btn.flat and #p1.btn.flat)
+ok(p1.border.res == nil and isFlat(p1.border.BrushColor, NT.gameScreen.panel), "polar-night: a worn border flat in the panel colour")
+ok(p1.art.res == p1.artM and p1.art.BrushColor.R == 1, "polar-night: a border with another material is left (art)")
+ok(p1.rule.Brush.ResourceObject == nil and isFlat(p1.rule.ColorAndOpacity, NT.gameScreen.rule), "polar-night: a thin worn image is a rule")
+ok(p1.fill.Brush.ResourceObject == nil and isFlat(p1.fill.ColorAndOpacity, NT.gameScreen.panel), "polar-night: a big worn image is a panel fill")
+ok(p1.artImg.Brush.ResourceObject == p1.artM and p1.artImg.ColorAndOpacity.R == 1, "polar-night: an art image is left")
+ok(p1.btn.flat ~= nil and #p1.btn.flat == 53, "polar-night: a strip button in core's button style (StyleFlat's 53 arguments)", p1.btn.flat and #p1.btn.flat)
 local function textRole(size) return NT.type[RS._roleFor(size, NT.type)].color end
-ok(isFlat(p1.title.ColorAndOpacity.SpecifiedColor, textRole(40)) and isFlat(p1.body.ColorAndOpacity.SpecifiedColor, textRole(16)) and isFlat(p1.label.ColorAndOpacity.SpecifiedColor, textRole(22)), "nucleus: AlumniSans text in its role's colour")
-ok(p1.title.Font.Size == 40 and p1.legacy.ColorAndOpacity.SpecifiedColor.R == 0.5, "nucleus: size untouched; a non-AlumniSans font keeps its colour")
+ok(isFlat(p1.title.ColorAndOpacity.SpecifiedColor, textRole(40)) and isFlat(p1.body.ColorAndOpacity.SpecifiedColor, textRole(16)) and isFlat(p1.label.ColorAndOpacity.SpecifiedColor, textRole(22)), "polar-night: AlumniSans text in its role's colour")
+ok(p1.title.Font.Size == 40 and p1.legacy.ColorAndOpacity.SpecifiedColor.R == 0.5, "polar-night: size untouched; a non-AlumniSans font keeps its colour")
 
 -- Auto: everything back
 setting("auto")
@@ -181,9 +181,9 @@ ok(p1.btn.copiedFrom ~= nil and p1.btn.flat == nil, "auto: the button's style co
 ok(p1.title.ColorAndOpacity.SpecifiedColor.R == 0.9 and p1.body.ColorAndOpacity.SpecifiedColor.R == 0.7 and p1.label.ColorAndOpacity.SpecifiedColor.R == 0.8, "auto: the text colours back")
 -- back to Nucleus: seeded again from FindAllOf, styled again
 ALL = { w1 }
-setting("nucleus")
+setting("polar-night")
 RS.tick()
-ok(p1.border.res == nil and p1.btn.flat ~= nil, "nucleus again: seeded and restyled live")
+ok(p1.border.res == nil and p1.btn.flat ~= nil, "polar-night again: seeded and restyled live")
 -- Nightmare: nothing walked, everything back
 setting("nightmare")
 RS.tick()
@@ -193,14 +193,14 @@ local wN, pN = window()
 notifyCb(wN)
 RS.tick()
 ok(pN.border.res == pN.panelM and pN.btn.flat == nil, "nightmare: a new window is left alone")
-setting("nucleus")
+setting("polar-night")
 RS.tick()
-ok(pN.border.res == nil, "nucleus: that window is styled once the theme turns")
+ok(pN.border.res == nil, "polar-night: that window is styled once the theme turns")
 RS.stop()
 ok(pN.border.res == pN.panelM and p1.border.res == p1.panelM, "stop: every window back at unload")
 
 -- ---------------------------------------------------------------- exclusions
-RS._reset() ALL = {} setting("nucleus")
+RS._reset() ALL = {} setting("polar-night")
 RS.start()
 local kept = {}
 for _, cp in ipairs({ "/Game/Mods/Waypoints/ModActor.ModActor_C", "/Game/Graphics/Journal/MapWidget.MapWidget_C", "/Game/Graphics/Interact/SnowcatFuel.SnowcatFuel_C",
@@ -225,7 +225,7 @@ ok(RS._S.styled[C.pathOf(we)] == nil and RS._S.known[C.pathOf(we)] == nil, "no w
 RS.stop()
 
 -- ---------------------------------------------------------------- a gone widget, a late child, no archetype, the cap, a fault
-RS._reset() ALL = {} setting("nucleus")
+RS._reset() ALL = {} setting("polar-night")
 RS.start()
 local wg, pg = window()
 notifyCb(wg)
@@ -247,7 +247,7 @@ setting("auto")
 local okR = pcall(RS.tick)
 ok(okR and late.res == nil, "restore of a gone window: skipped, no raise")
 -- no archetype
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 warns = {}
 C.forgetWarning("game restyle archetype /Game/Graphics/Clothing/UI_Emote_Menu.UI_Emote_Menu_C|Button_0")
 local wa, pa = window(nil, { noArch = true })
@@ -259,7 +259,7 @@ for _, m in ipairs(warns) do if m:find("has no archetype", 1, true) then archWar
 ok(pa.btn.flat == nil and archWarns == 1 and pa.border.res == nil, "no archetype: the button unstyled with one WARN, the rest styled", table.concat(warns, " | "))
 RS.stop()
 -- a fault in a set: restored what was recorded, never raises
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 warns = {}
 local wf, pf = window()
 pf.border.SetBrushColor = function() error("boom") end
@@ -272,7 +272,7 @@ RS._reset() ALL = {} setting("auto") RS.start()
 for i = 1, 4200 do RS._notice("/Engine/Transient.Cap_" .. i) end
 ok(#RS._S.order == 4096 and RS._S.known["/Engine/Transient.Cap_4200"] and not RS._S.known["/Engine/Transient.Cap_1"], "cap: 4096 paths, the oldest dropped")
 -- a styled one is restored before it is dropped
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 local wk, pk = window()
 notifyCb(wk)
 RS.tick()
@@ -285,18 +285,18 @@ RS._reset()
 -- ---------------------------------------------------------------- review patches (story 13)
 -- an Image with an unset size (0 x 0) is a panel, not a rule
 ok(RS._imageKind(0, 0) == "panel" and RS._imageKind(-1, 4) == "panel" and RS._imageKind(0, 300) == "panel", "imageKind: an unset or negative size is a panel")
--- under Auto nothing drains the queue, so nothing is queued; a switch to nucleus seeds the live widgets again
+-- under Auto nothing drains the queue, so nothing is queued; a switch to polar-night seeds the live widgets again
 RS._reset() ALL = {} setting("auto") RS.start()
 local wq, pq = window()
 ALL[1] = wq
 for i = 1, 40 do RS._notice("/Engine/Transient.Q_" .. i) end
 RS.tick()
 ok(#RS._S.queue == 0, "auto: nothing is queued", #RS._S.queue)
-setting("nucleus")
+setting("polar-night")
 for _ = 1, 15 do RS.tick() end -- four paths a tick
-ok(pq.border.res == nil, "switch to nucleus: the live widget is seeded and styled")
+ok(pq.border.res == nil, "switch to polar-night: the live widget is seeded and styled")
 -- the wiring in look.lua: core's tick, the restore at stopCore
-RS._reset() ALL = {} setting("nucleus")
+RS._reset() ALL = {} setting("polar-night")
 local startedOk = GL.startCore({ log = C.log, ref = C.ref, deref = C.deref, free = C.free, micros = function() return 0 end })
 local wc, pc = window()
 RS._notice(C.pathOf(wc)) -- (startCore's host screens replaced notifyCb)
@@ -305,7 +305,7 @@ ok(startedOk and pc.border.res == nil, "core's tick runs the restyler")
 local nBack = GL.stopCore()
 ok(pc.border.res == pc.panelM and (tonumber(nBack) or 0) > 0, "stopCore: the window back, its properties counted", nBack)
 -- a border whose material is gone stays flat with one WARN; the other recorded properties still come back
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 local wg, pg = window()
 notifyCb(wg)
 RS.tick()
@@ -316,7 +316,7 @@ RS.tick()
 ok(pg.rule.Brush.ResourceObject == pg.stripM and pg.border.res == nil and #warns >= 1, "restore: a missing material warns, the other pieces are back", table.concat(warns, " | "))
 RS.stop()
 -- a window with a UI_Button_Master_C found by class (story 11's rule): a foreign style class is skipped with one WARN
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 local wm, pm, rootM = window()
 local master = W("UI_Button_Master_C_1", "UI_Button_Master_C", {}, { Style = { GetFName = function() return { ToString = function() return "Some_Foreign_Style_C" end } end, ok = true }, HasFocusedDescendants = function() return false end })
 rootM.kids[#rootM.kids + 1] = master
@@ -334,7 +334,7 @@ RS._reset()
 -- loads with them; none is a window anyone sees. They are refused, so they can't push the menu's live pages out of the list.
 ok(RS._notice("/Game/Graphics/Clothing/UI_Emote_Menu.UI_Emote_Menu_C:WidgetTree.MultipleSelectBox") == false
     and RS._notice("/Game/Graphics/MainMenu/MainMenu.MainMenu_C:WidgetTree.UI_Emote_Menu") == false, "story 35 notice: a class's archetype object (under /Game/) is refused")
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 local nBefore = RS._S.noticed
 RS._notice("/Game/Graphics/MainMenu/ClothingMenuNew.ClothingMenuNew_C:WidgetTree.WB_ColorWheel_Example_3")
 ok(RS._S.noticed == nBefore and #RS._S.order == 0 and #RS._S.queue == 0, "story 35 notice: a refused archetype is not recorded or queued")
@@ -347,12 +347,12 @@ notifyCb(wp)
 for i = 1, 800 do RS._notice("/Engine/Transient.Flood_" .. i) end
 for i = 1, 400 do RS._notice("/Game/Graphics/MainMenu/Tmpl.Tmpl_C:WidgetTree.Flood_" .. i) end
 ok(RS._S.known[C.pathOf(wp)] == true, "story 35 flood: the page made first is still on the list after 1200 more paths")
-setting("nucleus") -- the saved setting arrives after the menu is built
+setting("polar-night") -- the saved setting arrives after the menu is built
 for _ = 1, 30 do RS.tick() end
 ok(pp.border.res == nil and isFlat(pp.border.BrushColor, NT.gameScreen.panel) and pp.btn.flat ~= nil, "story 35 flood: the page takes the theme within 30 ticks")
 -- the tick works at least four paths and goes on within a time budget (5 ms): with a clock that moves 1 ms per read the
 -- first tick handles a few, and the whole backlog is gone after a few ticks; a real clock (about no time) takes all
-RS.stop() RS._reset() ALL = {} setting("nucleus") RS.start()
+RS.stop() RS._reset() ALL = {} setting("polar-night") RS.start()
 RS.tick()
 for i = 1, 120 do RS._notice("/Engine/Transient.Back_" .. i) end
 local realClock, nowT = os.clock, 0
@@ -366,7 +366,7 @@ ok(#RS._S.queue == 0, "story 35 backlog: a fast tick works the whole backlog off
 RS.stop()
 -- a class whose instances are not windows (no worn piece) three times is skipped unseen: its fourth instance is not even
 -- walked, and the seed doesn't keep its widgets
-RS._reset() ALL = {} setting("nucleus") RS.start()
+RS._reset() ALL = {} setting("polar-night") RS.start()
 local emptyCls = "/Game/Graphics/Notice/W_Notice.W_Notice_C"
 local ws = {}
 for i = 1, 5 do ws[i] = window(emptyCls, { empty = true }) end
@@ -382,7 +382,7 @@ RS.tick()
 ok(walked == 0 and RS._S.known[C.pathOf(ws[4])] == nil, "story 35 class skip: a fourth instance is dropped unwalked", walked)
 ALL = { ws[5] }
 local before = #RS._S.order
-setting("auto") RS.tick() setting("nucleus") RS.tick()
+setting("auto") RS.tick() setting("polar-night") RS.tick()
 ok(RS._S.known[C.pathOf(ws[5])] == nil, "story 35 class skip: the seed leaves a skipped class's widget out")
 -- a window of another class is still handled
 local wOk, pOk = window()

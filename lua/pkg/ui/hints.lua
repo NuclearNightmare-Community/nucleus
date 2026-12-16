@@ -568,7 +568,7 @@ local function buildGame(bar, w)
     B._ensureHook()
     pcall(function() C.count(); box:SetVisibility(C.VIS.SelfHitTestInvisible) end)
     pcall(function() C.count(); w.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
-    -- UI design system story 5: under a frame theme (nucleus) a rule above the hints, as the standard panel's footer
+    -- UI design system story 5: under a frame theme (Polar Night) a rule above the hints, as the standard panel's footer
     local okR, errR = pcall(GL.footRule, w, th, th.hints.gap)
     if not okR then C.warnOnce("hint game rule:" .. bar.id, "hint bar '%s': its rule was not drawn: %s", bar.id, firstLine(errR)) end
     -- UI design system story 50: the help line above the hints (story 52: it sits above the panel, in the band the game leaves

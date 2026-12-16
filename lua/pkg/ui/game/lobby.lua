@@ -4,7 +4,7 @@
 -- in MainMenu_C with no WidgetTree. The Shipping exe exports no Slate symbol, UE4SS has no SWidget headers, and the
 -- host's Slate content layout is not in any dump, so a native restyle would write engine memory with no verified
 -- layout (docs/cpp-mods.md): refused. This module takes the other way in, which touches no engine memory: under a frame
--- theme (nucleus) the host is collapsed (SetVisibility, a UFunction) and three of the game's own UI_Button_Master_C
+-- theme (Polar Night) the host is collapsed (SetVisibility, a UFunction) and three of the game's own UI_Button_Master_C
 -- widgets, copied from START GAME the way core's menu entries are (entry.lua), stand in its box. They are styled by
 -- look.lua's button pipeline like every other menu button and call the game's own UNNPartySubsystem
 -- (CreateMenuParty, InviteFriends, LeaveParty: the reflected, argument-free functions the native buttons map to; the

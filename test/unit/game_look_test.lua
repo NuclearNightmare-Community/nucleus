@@ -128,9 +128,9 @@ end
 -- ---------------------------------------------------------------- the host theme
 ok(KEY == "nucleus.ui.hosttheme.createServer", "the shared key", KEY)
 local function parse(v) return table.pack(C.parseHostTheme(v)) end
-ok(parse("nucleus CustomGameSettings")[1] == "nucleus" and parse("nucleus CustomGameSettings")[2] == "CustomGameSettings", "parse: theme and owner")
+ok(parse("polar-night CustomGameSettings")[1] == "polar-night" and parse("polar-night CustomGameSettings")[2] == "CustomGameSettings", "parse: theme and owner")
 ok(parse("none Mod")[1] == false and parse("none Mod")[2] == "Mod", "parse: an owner with no theme")
-for _, bad in ipairs({ "", "nucleus", "bogus Mod", "nucleus Mod extra", "nucleus ../x", 5, string.rep("a", 120) .. " M" }) do
+for _, bad in ipairs({ "", "polar-night", "bogus Mod", "polar-night Mod extra", "polar-night ../x", 5, string.rep("a", 120) .. " M" }) do
     ok(parse(bad)[1] == nil, "parse: malformed " .. tostring(bad):sub(1, 20) .. " is no owner")
 end
 
@@ -142,39 +142,39 @@ local function fresh() C.hostThemes = {} C.ownTheme = {} end
 setting("auto") owner(nil) fresh()
 ok(C.themeNameOf(el()) == "nightmare", "Auto, no owner: the game's look (nightmare)")
 ok(C.themeNameOfHost(HOST) == "nightmare", "Auto, no owner: the host's own pieces nightmare")
-owner("nucleus CustomGameSettings") fresh()
-ok(C.themeNameOf(el()) == "nucleus", "Auto, owner nucleus: an unpinned element (another mod's row) is nucleus")
-ok(C.themeNameOf(el({ theme = "nightmare" })) == "nightmare", "Auto, owner nucleus: a pinned row keeps its own theme")
-ok(C.themeNameOfHost(HOST) == "nucleus", "Auto, owner nucleus: the host's pieces nucleus")
+owner("polar-night CustomGameSettings") fresh()
+ok(C.themeNameOf(el()) == "polar-night", "Auto, owner polar-night: an unpinned element (another mod's row) is polar-night")
+ok(C.themeNameOf(el({ theme = "nightmare" })) == "nightmare", "Auto, owner polar-night: a pinned row keeps its own theme")
+ok(C.themeNameOfHost(HOST) == "polar-night", "Auto, owner polar-night: the host's pieces polar-night")
 setting("nightmare") fresh()
-ok(C.themeNameOf(el()) == "nightmare" and C.themeNameOf(el({ theme = "nucleus" })) == "nightmare", "setting Nightmare beats the owner's theme and a pin")
+ok(C.themeNameOf(el()) == "nightmare" and C.themeNameOf(el({ theme = "polar-night" })) == "nightmare", "setting Nightmare beats the owner's theme and a pin")
 ok(C.themeNameOfHost(HOST) == "nightmare", "setting Nightmare: the host's pieces nightmare")
-setting("nucleus") owner(nil) fresh()
-ok(C.themeNameOf(el()) == "nucleus" and C.themeNameOf(el({ theme = "nightmare" })) == "nucleus", "setting Nucleus, no owner: every element nucleus, pinned too")
-ok(C.themeNameOfHost(HOST) == "nucleus", "setting Nucleus, no owner: the host's pieces nucleus")
+setting("polar-night") owner(nil) fresh()
+ok(C.themeNameOf(el()) == "polar-night" and C.themeNameOf(el({ theme = "nightmare" })) == "polar-night", "setting Nucleus, no owner: every element polar-night, pinned too")
+ok(C.themeNameOfHost(HOST) == "polar-night", "setting Nucleus, no owner: the host's pieces polar-night")
 -- story 7: the title menu, the HUD and the Journal take the setting as of their open too, over a pin (no owner there)
 for _, h in ipairs({ "menu", "hud", "journal" }) do
-    ok(C.themeNameOf(el({}, h)) == "nucleus" and C.themeNameOf(el({ theme = "nightmare" }, h)) == "nucleus",
-        "story 7: setting Nucleus on " .. h .. ": every element nucleus, pinned nightmare included")
+    ok(C.themeNameOf(el({}, h)) == "polar-night" and C.themeNameOf(el({ theme = "nightmare" }, h)) == "polar-night",
+        "story 7: setting Nucleus on " .. h .. ": every element polar-night, pinned nightmare included")
 end
 ok(C.themeNameOf(el({}, "screen#w1")) == "nightmare", "story 7: a window host is not a screen with a host table (its own rules)")
--- story 7, matrix row 3: setting Nightmare there beats an element pinned nucleus (read at each host's next open)
+-- story 7, matrix row 3: setting Nightmare there beats an element pinned polar-night (read at each host's next open)
 setting("nightmare")
 for _, h in ipairs({ "menu", "hud", "journal" }) do
     C.refreshHostTheme(h)
-    ok(C.themeNameOf(el({}, h)) == "nightmare" and C.themeNameOf(el({ theme = "nucleus" }, h)) == "nightmare",
-        "story 7: setting Nightmare on " .. h .. ": every element nightmare, pinned nucleus included")
+    ok(C.themeNameOf(el({}, h)) == "nightmare" and C.themeNameOf(el({ theme = "polar-night" }, h)) == "nightmare",
+        "story 7: setting Nightmare on " .. h .. ": every element nightmare, pinned polar-night included")
 end
-setting("nucleus")
+setting("polar-night")
 for _, h in ipairs({ "menu", "hud", "journal" }) do C.refreshHostTheme(h) end
 -- read at the open: a later change waits for the next open (refreshHostTheme)
 setting("nightmare")
-ok(C.themeNameOf(el()) == "nucleus", "a setting change applies at the next open, not before")
+ok(C.themeNameOf(el()) == "polar-night", "a setting change applies at the next open, not before")
 C.refreshHostTheme(HOST)
 ok(C.themeNameOf(el()) == "nightmare", "... and at the next open it does")
 setting("auto") owner(nil) fresh()
-C.ownTheme[HOST] = "nucleus"
-ok(C.themeNameOfHost(HOST) == "nucleus" and C.hostThemeOf(HOST).owned == true, "this state's own bar's theme (no shared read)")
+C.ownTheme[HOST] = "polar-night"
+ok(C.themeNameOfHost(HOST) == "polar-night" and C.hostThemeOf(HOST).owned == true, "this state's own bar's theme (no shared read)")
 C.ownTheme[HOST] = false
 fresh()
 C.ownTheme[HOST] = false
@@ -197,7 +197,7 @@ for _, r in ipairs(look.rows) do
 end
 ok(dup == nil, "host table: every row names its row, title, strip and control once", dup)
 local roles = {}
-for _, t in ipairs(look.texts) do roles[t[1]] = t[2] ok(TH.themes.nucleus.type[t[2]] ~= nil, "host table: text role " .. t[2] .. " is a theme role") end
+for _, t in ipairs(look.texts) do roles[t[1]] = t[2] ok(TH.themes["polar-night"].type[t[2]] ~= nil, "host table: text role " .. t[2] .. " is a theme role") end
 ok(roles.NN_ScreenEyebrow == "eyebrow" and roles.TextBlock_74 == "windowTitle", "host table: the eyebrow and the title")
 ok(look.picker.value == "TextBlock_55" and look.picker.arrows[1] == "Button_60" and look.picker.arrows[2] == "Button" and look.picker.scale == "ScaleBox_0",
     "host table: the picker's value, scale and arrows")
@@ -212,29 +212,29 @@ for _, n in ipairs(gameChildren) do if not listed[n] and n ~= "Overlay_10" and n
 ok(#missingRows == 0, "host table: every option row of VerticalBox_202 is listed", table.concat(missingRows, ","))
 
 -- ---------------------------------------------------------------- the theme tokens
-ok(TH.themes.nightmare.gameScreen.frame == false and TH.themes.nucleus.gameScreen.frame == true, "gameScreen.frame: nightmare off (today's look), nucleus on")
-local ngs = TH.themes.nucleus.gameScreen
-ok(ngs.ruleH == 1 and ngs.tabBar == 78 and ngs.strip.a == 0 and ngs.rowFocus.a == 1 and ngs.panel.a == 1, "nucleus gameScreen: rule 1, bar 78, no strip, a solid band, an opaque panel")
-ok(ngs.arrowHot.r == TH.themes.nucleus.color.accent.r and ngs.rule.r == TH.themes.nucleus.color.divider.r, "nucleus gameScreen: the arrows' hot look is the accent, the rule the divider")
+ok(TH.themes.nightmare.gameScreen.frame == false and TH.themes["polar-night"].gameScreen.frame == true, "gameScreen.frame: nightmare off (today's look), polar-night on")
+local ngs = TH.themes["polar-night"].gameScreen
+ok(ngs.ruleH == 1 and ngs.tabBar == 78 and ngs.strip.a == 0 and ngs.rowFocus.a == 1 and ngs.panel.a == 1, "polar-night gameScreen: rule 1, bar 78, no strip, a solid band, an opaque panel")
+ok(ngs.arrowHot.r == TH.themes["polar-night"].color.accent.r and ngs.rule.r == TH.themes["polar-night"].color.divider.r, "polar-night gameScreen: the arrows' hot look is the accent, the rule the divider")
 
 -- ---------------------------------------------------------------- game.tabs.create's theme
 local P = "nucleus.ui.game.tabs.create"
-ok(GT._validTheme(nil, P) == nil and GT._validTheme("nucleus", P) == "nucleus", "theme: nil or a theme name")
-raises(function() GT._validTheme("bogus", P) end, P .. ": theme must be one of nightmare, nucleus or nil, got 'bogus'", "theme: an unknown name")
-raises(function() GT._validTheme(5, P) end, P .. ": theme must be one of nightmare, nucleus or nil, got 5", "theme: a number")
-raises(function() GT._validTheme({}, P) end, P .. ": theme must be one of nightmare, nucleus or nil, got table", "theme: a table")
+ok(GT._validTheme(nil, P) == nil and GT._validTheme("polar-night", P) == "polar-night", "theme: nil or a theme name")
+raises(function() GT._validTheme("bogus", P) end, P .. ": theme must be one of nightmare, polar-night or nil, got 'bogus'", "theme: an unknown name")
+raises(function() GT._validTheme(5, P) end, P .. ": theme must be one of nightmare, polar-night or nil, got 5", "theme: a number")
+raises(function() GT._validTheme({}, P) end, P .. ": theme must be one of nightmare, polar-night or nil, got table", "theme: a table")
 fresh()
-ok(GT._themeConflict(HOST, "nucleus", 0, nil, nil, "Test") == nil, "theme: the first owner")
-C.ownTheme[HOST] = "nucleus"
-ok(GT._themeConflict(HOST, "nucleus", 1, "nucleus", "Test", "Test") == nil, "theme: the same theme again is fine")
-local why = GT._themeConflict(HOST, "nightmare", 1, "nucleus", "Test", "Test")
-ok(why and why:find("theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer", 1, true), "theme: set twice with different values", why)
-ok(GT._themeConflict(HOST, nil, 1, "nucleus", "Test", "Test") ~= nil, "theme: nucleus then none is a second value")
+ok(GT._themeConflict(HOST, "polar-night", 0, nil, nil, "Test") == nil, "theme: the first owner")
+C.ownTheme[HOST] = "polar-night"
+ok(GT._themeConflict(HOST, "polar-night", 1, "polar-night", "Test", "Test") == nil, "theme: the same theme again is fine")
+local why = GT._themeConflict(HOST, "nightmare", 1, "polar-night", "Test", "Test")
+ok(why and why:find("theme 'nightmare' differs from the theme 'polar-night' this mod already named for createServer", 1, true), "theme: set twice with different values", why)
+ok(GT._themeConflict(HOST, nil, 1, "polar-night", "Test", "Test") ~= nil, "theme: polar-night then none is a second value")
 fresh()
-why = GT._themeConflict(HOST, "nightmare", 0, "nucleus", "OtherMod", "Test")
-ok(why and why:find("createServer's theme is already 'nucleus', named by OtherMod", 1, true), "theme: another mod owns the host with another theme", why)
-ok(GT._themeConflict(HOST, "nucleus", 0, "nucleus", "OtherMod", "Test") == nil, "theme: another owner with the same theme is fine")
-ok(GT._themeConflict(HOST, "nightmare", 0, "nucleus", "Test", "Test") == nil, "theme: a stale value of this very mod (a reload) is replaced")
+why = GT._themeConflict(HOST, "nightmare", 0, "polar-night", "OtherMod", "Test")
+ok(why and why:find("createServer's theme is already 'polar-night', named by OtherMod", 1, true), "theme: another mod owns the host with another theme", why)
+ok(GT._themeConflict(HOST, "polar-night", 0, "polar-night", "OtherMod", "Test") == nil, "theme: another owner with the same theme is fine")
+ok(GT._themeConflict(HOST, "nightmare", 0, "polar-night", "Test", "Test") == nil, "theme: a stale value of this very mod (a reload) is replaced")
 
 -- ---------------------------------------------------------------- pure helpers
 ok(GL._faceOf("AlumniSans-Medium_Font") == "Medium" and GL._faceOf("AlumniSans-ExtraBold_Font") == "ExtraBold", "font face from the asset name")
@@ -357,30 +357,30 @@ end
 local s1, w1 = screen("/Engine/Transient.CreateServer_C_1")
 warns = {}
 GL._reset()
-local r1 = GL.sync(HOST, s1, "nucleus")
-local NT = TH.themes.nucleus
-ok(r1 and r1.theme == "nucleus" and r1.frame == true, "sync nucleus: a frame record")
-ok(w1.Image_264.res == nil and math.abs(w1.Image_264.ColorAndOpacity.R - NT.color.panel.r) < 1e-6, "nucleus: the panel's worn material off, the flat panel colour on")
-ok(w1.TextBlock_74.Font.Size == NT.type.windowTitle.size and w1.TextBlock_74.Font.LetterSpacing == NT.type.windowTitle.tracking, "nucleus: the title in windowTitle (size, tracking)")
-ok(w1.NN_ScreenEyebrow.Font.Size == NT.type.eyebrow.size, "nucleus: the eyebrow in eyebrow", w1.NN_ScreenEyebrow.Font.Size)
-ok(w1.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and w1.TextBlock_8.Font.Size == NT.type.rowTitle.size, "nucleus: a row title in rowTitle (SemiBold)")
-ok(w1.TextBlock_55.Font.Size <= w1.TextBlock_8.Font.Size, "nucleus: a value never larger than its title (R1)")
-ok(w1.ScaleBox_0.StretchDirection == 1, "nucleus: the picker's ScaleBox only scales down")
-ok(w1.Image_23.res == nil and w1.Image_23.ColorAndOpacity.A == 0, "nucleus: the row's worn strip off")
-ok(math.abs(w1.Button_60.BackgroundColor.R - NT.gameScreen.arrow.r) < 1e-6, "nucleus: the arrows in the idle arrow colour")
+local r1 = GL.sync(HOST, s1, "polar-night")
+local NT = TH.themes["polar-night"]
+ok(r1 and r1.theme == "polar-night" and r1.frame == true, "sync polar-night: a frame record")
+ok(w1.Image_264.res == nil and math.abs(w1.Image_264.ColorAndOpacity.R - NT.color.panel.r) < 1e-6, "polar-night: the panel's worn material off, the flat panel colour on")
+ok(w1.TextBlock_74.Font.Size == NT.type.windowTitle.size and w1.TextBlock_74.Font.LetterSpacing == NT.type.windowTitle.tracking, "polar-night: the title in windowTitle (size, tracking)")
+ok(w1.NN_ScreenEyebrow.Font.Size == NT.type.eyebrow.size, "polar-night: the eyebrow in eyebrow", w1.NN_ScreenEyebrow.Font.Size)
+ok(w1.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and w1.TextBlock_8.Font.Size == NT.type.rowTitle.size, "polar-night: a row title in rowTitle (SemiBold)")
+ok(w1.TextBlock_55.Font.Size <= w1.TextBlock_8.Font.Size, "polar-night: a value never larger than its title (R1)")
+ok(w1.ScaleBox_0.StretchDirection == 1, "polar-night: the picker's ScaleBox only scales down")
+ok(w1.Image_23.res == nil and w1.Image_23.ColorAndOpacity.A == 0, "polar-night: the row's worn strip off")
+ok(math.abs(w1.Button_60.BackgroundColor.R - NT.gameScreen.arrow.r) < 1e-6, "polar-night: the arrows in the idle arrow colour")
 ok(w1.ScrollBox_54.Slot.Padding.Bottom == 170 + 16 + NT.gameScreen.footerGap, "every theme: the body's bottom fitted above the footer", w1.ScrollBox_54.Slot.Padding.Bottom)
-ok(GL.styled(HOST, s1) == "nucleus", "styled: the audit's styled host")
+ok(GL.styled(HOST, s1) == "polar-night", "styled: the audit's styled host")
 local PN = NT.panel
 ok(w1.NN_ScreenEyebrow.Slot.Position.Y == PN.titleTop and w1.TextBlock_74.Slot.Position.Y == PN.titleTop + 20 + PN.eyebrowGap
-    and w1.TextBlock_74.Slot.Position.X == 88, "nucleus: the eyebrow at panel.titleTop, the title eyebrowGap under it, each at its own left",
+    and w1.TextBlock_74.Slot.Position.X == 88, "polar-night: the eyebrow at panel.titleTop, the title eyebrowGap under it, each at its own left",
     w1.TextBlock_74.Slot.Position.Y)
 local n1 = #r1.saved
-GL.sync(HOST, s1, "nucleus")
+GL.sync(HOST, s1, "polar-night")
 ok(#GL._R[HOST].saved == n1, "sync again: nothing recorded twice")
 -- story 68 (CWAUDIT): a picker value the game drew back in its own font (28, its colour) is styled again within FIT_EVERY syncs
 w1.TextBlock_55.Font.Size = 28
 w1.TextBlock_55.ColorAndOpacity.SpecifiedColor = { R = 0.863, G = 0.863, B = 0.831, A = 1 }
-for _ = 1, 5 do GL.sync(HOST, s1, "nucleus") end
+for _ = 1, 5 do GL.sync(HOST, s1, "polar-night") end
 ok(w1.TextBlock_55.Font.Size == NT.type.value.size and math.abs(w1.TextBlock_55.ColorAndOpacity.SpecifiedColor.R - NT.type.value.color.r) < 1e-6,
     "story 68: a picker value back at the game's font 28 is styled again (size and colour)", w1.TextBlock_55.Font.Size)
 ok(#GL._R[HOST].saved == n1, "story 68: the second styling records nothing again")
@@ -402,11 +402,11 @@ local s12, w12 = screen("/Engine/Transient.CreateServer_C_68")
 local v12 = w12.TextBlock_55
 local font12, col12 = v12.Font, v12.ColorAndOpacity
 v12.Font = nil
-GL.sync(HOST, s12, "nucleus")
+GL.sync(HOST, s12, "polar-night")
 ok(v12.Font == nil, "story 68: a value whose font can't be read is left alone at the apply")
 v12.Font = { Size = 28, LetterSpacing = 0, FontObject = font12.FontObject }
 v12.ColorAndOpacity = { SpecifiedColor = { R = 0.863, G = 0.863, B = 0.831, A = 1 } }
-for _ = 1, 5 do GL.sync(HOST, s12, "nucleus") end
+for _ = 1, 5 do GL.sync(HOST, s12, "polar-night") end
 ok(v12.Font.Size == NT.type.value.size and math.abs(v12.ColorAndOpacity.SpecifiedColor.R - NT.type.value.color.r) < 1e-6,
     "story 68: a never-styled picker value at font 28 is styled within the sync cadence", v12.Font.Size)
 GL.restore(HOST, s12)
@@ -419,14 +419,14 @@ ok(r2 and r2.frame == false and w2.Image_264.res == w2.Image_264.origRes and w2.
 ok(w2.ScrollBox_54.Slot.Padding.Bottom == 170 + 16 + TH.themes.nightmare.gameScreen.footerGap, "nightmare: the footer fit still applies")
 ok(GL.styled(HOST, s2) == nil, "nightmare: not a styled host (the audit stays as before)")
 -- a theme change on the same open: the old look back first, then the new one
-GL.sync(HOST, s2, "nucleus")
-ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and GL.styled(HOST, s2) == "nucleus", "nightmare -> nucleus on the same open")
+GL.sync(HOST, s2, "polar-night")
+ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font" and GL.styled(HOST, s2) == "polar-night", "nightmare -> polar-night on the same open")
 GL.sync(HOST, s2, "nightmare")
-ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font" and w2.Image_23.ColorAndOpacity.A == 0.72, "nucleus -> nightmare: the game's look back")
+ok(w2.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font" and w2.Image_23.ColorAndOpacity.A == 0.72, "polar-night -> nightmare: the game's look back")
 -- story 14: the pinned tab bar (a WBP_<Core>Panel among the panel's children): the body's top padding is the bar's height
 -- plus the theme's gameBarGap above the game's own top, the bar sits at the body's left, right and top, and the restore
 -- puts the padding back; without a pinned bar the top stays the game's.
-for _, nm in ipairs({ "nightmare", "nucleus" }) do
+for _, nm in ipairs({ "nightmare", "polar-night" }) do
     GL._reset()
     local sp, wp = screen("/Engine/Transient.CreateServer_C_P" .. nm)
     local bar = W("Bar", C.PANEL_SHORT, {}, { ForceLayoutPrepass = function() end, GetDesiredSize = function() return { X = 1200, Y = 78 } end })
@@ -446,14 +446,14 @@ end
 GL._reset()
 -- a new open: a new record (the old screen's widgets are not touched)
 local s3, w3 = screen("/Engine/Transient.CreateServer_C_3")
-GL.sync(HOST, s3, "nucleus")
+GL.sync(HOST, s3, "polar-night")
 ok(GL._R[HOST].path == C.pathOf(s3) and w3.TextBlock_8.Font.Size == NT.type.rowTitle.size and w2.TextBlock_8.Font.FontObject.name == "AlumniSans-Medium_Font", "a new open: its own record")
 -- a missing widget: skipped with one WARN, the rest styled
 GL._reset()
 local s4, w4 = screen("/Engine/Transient.CreateServer_C_4")
 w4.TextBlock_74.name = "Renamed_74"
 warns = {}
-GL.sync(HOST, s4, "nucleus")
+GL.sync(HOST, s4, "polar-night")
 local missingWarn = 0
 for _, m in ipairs(warns) do if m:find("'TextBlock_74' is not on the open screen", 1, true) then missingWarn = missingWarn + 1 end end
 ok(missingWarn == 1 and w4.TextBlock_8.Font.FontObject.name == "AlumniSans-SemiBold_Font", "a missing widget: one WARN, the rest styled", table.concat(warns, " | "))
@@ -463,21 +463,21 @@ local function fontName(tb) local f = tb.Font.FontObject return f.name or f:GetF
 do
     GL._reset()
     local s4b, w4b = screen("/Engine/Transient.CreateServer_C_4b")
-    GL.sync(HOST, s4b, "nucleus") -- as if core had styled it in this state
-    C.ownTheme[HOST] = "nucleus"
-    shared[KEY] = "nucleus Test"
+    GL.sync(HOST, s4b, "polar-night") -- as if core had styled it in this state
+    C.ownTheme[HOST] = "polar-night"
+    shared[KEY] = "polar-night Test"
     GL.disown(HOST, s4b)
     ok(shared[KEY] == "" and C.ownTheme[HOST] == nil and fontName(w4b.TextBlock_8) == "AlumniSans-SemiBold_Font" and GL._R[HOST] ~= nil,
         "disown: the value cleared, no restore in the owner's state")
-    C.ownTheme[HOST] = "nucleus"
-    shared[KEY] = "nucleus OtherMod"
+    C.ownTheme[HOST] = "polar-night"
+    shared[KEY] = "polar-night OtherMod"
     GL.disown(HOST)
-    ok(shared[KEY] == "nucleus OtherMod", "disown: another mod's value is left")
+    ok(shared[KEY] == "polar-night OtherMod", "disown: another mod's value is left")
     -- the owner unloads with the screen open (client.lua's OnUnload chain): its value cleared, nothing set
     GL._reset()
     local s5, w5 = screen("/Engine/Transient.CreateServer_C_5")
-    C.ownTheme[HOST] = "nucleus"
-    shared[KEY] = "nucleus Test"
+    C.ownTheme[HOST] = "polar-night"
+    shared[KEY] = "polar-night Test"
     GL._unload()
     ok(shared[KEY] == "" and C.ownTheme[HOST] == nil and GL._R[HOST] == nil and w5.TextBlock_74.Font.Size == 40,
         "unload: the shared value cleared, the owner's state records and sets nothing")
@@ -487,7 +487,7 @@ end
 do
     GL._reset()
     local s6, w6 = screen("/Engine/Transient.CreateServer_C_6")
-    GL.sync(HOST, s6, "nucleus")
+    GL.sync(HOST, s6, "polar-night")
     w6.Image_23.origRes.ok = false -- its own material gone: the panel / strip key's asset instead
     local prevGet = helpers.GetAsset
     helpers.GetAsset = function() return nil end -- and the theme key's can't load either for Image_264
@@ -504,7 +504,7 @@ end
 do
     GL._reset()
     local s7, w7 = screen("/Engine/Transient.CreateServer_C_7")
-    GL.sync(HOST, s7, "nucleus")
+    GL.sync(HOST, s7, "polar-night")
     w7.Image_23.origRes.ok = false
     GL.restore(HOST, s7)
     ok(w7.Image_23.res ~= nil and w7.Image_23.res ~= w7.Image_23.origRes and w7.Image_23.ColorAndOpacity.A == 0.72, "restore, its own material gone: the theme key's material and the colour")
@@ -522,7 +522,7 @@ do
     local body = w8.VerticalBox_202
     body.kids[#body.kids + 1] = coreRow
     body.HasFocusedDescendants = function() return focus ~= nil end
-    GL.sync(HOST, s8, "nucleus")
+    GL.sync(HOST, s8, "polar-night")
     GL.focusTick(HOST, s8)
     ok(math.abs(w8.Image_23.ColorAndOpacity.A - NT.gameScreen.strip.a) < 1e-6, "focus tick, game mode: a core row focused, no game strip on")
     focus = "game"
@@ -536,7 +536,7 @@ do
     -- owner mode (the owner's key tick): only its own rows through rowLook, from the host's resolved theme, no record
     GL._reset()
     C.hostThemes = {} C.ownTheme = {}
-    setting("auto") GL.own(HOST, "nucleus")
+    setting("auto") GL.own(HOST, "polar-night")
     local before = w8.Image_23.ColorAndOpacity.A
     local calls = {}
     local rowLook = function(w, on) calls[#calls + 1] = { w = w, on = on } return w == coreRow end
@@ -555,7 +555,7 @@ do
     GT._look({ host = HOST }, s8, nil)
     ok(GL._R[HOST] == nil, "game.tabs' look in the owner's state: no sync (bar frame only)")
     -- the audit and the Up rule in the owner's state: styled from the host's resolved theme, the widgets by a walk
-    ok(GL.styled(HOST, s8) == "nucleus", "styled in the owner's state: the resolved theme (no record)")
+    ok(GL.styled(HOST, s8) == "polar-night", "styled in the owner's state: the resolved theme (no record)")
     local list, titles, panel = GL.auditTexts(HOST, s8, function() return true end)
     local roles2 = {}
     for _, g in ipairs(list or {}) do roles2[g.role] = (roles2[g.role] or 0) + 1 end
@@ -591,7 +591,7 @@ do
     body.HasFocusedDescendants = function() return focus ~= nil end
     local hover = false
     wg.Button_60.IsHovered = function() return hover end
-    GL.sync(HOST, sg, "nucleus")
+    GL.sync(HOST, sg, "polar-night")
     local gs = NT.gameScreen
     GL.focusTick(HOST, sg)
     ok(math.abs(wg.Button_60.BackgroundColor.R - gs.arrow.r) < 1e-6, "grouped: the arrow idle with no pointer")
@@ -628,10 +628,10 @@ end
 
 -- core's own state (GL._coreTick), the single applier: matrix rows 1-6
 ok(GL._wanted(nil, nil) == nil, "wanted: Auto, no owner: nothing")
-ok(GL._wanted("nucleus", nil) == "nucleus" and select(2, GL._wanted("nucleus", nil)) == false, "wanted: forced, no owner: the setting, no fit")
-ok(GL._wanted(nil, "nucleus") == "nucleus" and select(2, GL._wanted(nil, "nucleus")) == true, "wanted: owner nucleus, Auto: its theme, the fit")
+ok(GL._wanted("polar-night", nil) == "polar-night" and select(2, GL._wanted("polar-night", nil)) == false, "wanted: forced, no owner: the setting, no fit")
+ok(GL._wanted(nil, "polar-night") == "polar-night" and select(2, GL._wanted(nil, "polar-night")) == true, "wanted: owner polar-night, Auto: its theme, the fit")
 ok(GL._wanted(nil, false) == "nightmare" and select(2, GL._wanted(nil, false)) == true, "wanted: an owner that named none: nightmare, the fit")
-ok(GL._wanted("nightmare", "nucleus") == "nightmare", "wanted: the setting beats the owner's theme")
+ok(GL._wanted("nightmare", "polar-night") == "nightmare", "wanted: the setting beats the owner's theme")
 do
     GL._reset()
     local s9, w9 = screen("/Engine/Transient.CreateServer_C_9")
@@ -647,14 +647,14 @@ do
     GL._coreTick()
     ok(GL._R[HOST] == nil and w9.ScrollBox_54.Slot.Padding.Bottom == 154, "core tick, Auto, no owner: nothing recorded, the padding unchanged")
     -- a malformed shared value is no owner
-    owner("nucleus ../../x")
+    owner("polar-night ../../x")
     GL._coreTick()
     ok(GL._R[HOST] == nil, "core tick, a malformed owner value: no owner (nothing applied, no raise)")
-    -- row 1: an owner (nucleus), Auto: core applies the look and the fit
-    owner("nucleus CustomGameSettings")
+    -- row 1: an owner (polar-night), Auto: core applies the look and the fit
+    owner("polar-night CustomGameSettings")
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == FIT
-        and GL._R[HOST].fit == true, "core tick, owner nucleus, Auto: core's state styles the screen and fits the body", w9.ScrollBox_54.Slot.Padding.Bottom)
+    ok(GL.styled(HOST, s9) == "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == FIT
+        and GL._R[HOST].fit == true, "core tick, owner polar-night, Auto: core's state styles the screen and fits the body", w9.ScrollBox_54.Slot.Padding.Bottom)
     local n = #GL._R[HOST].saved
     for _ = 1, 6 do GL._coreTick() end
     ok(#GL._R[HOST].saved == n and GL._R[HOST].fitN == 7, "core tick: nothing recorded twice; the fit re-measured at most every 5 ticks")
@@ -671,14 +671,14 @@ do
     GL._coreTick()
     ok(GL._R[HOST] == nil and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
         and w9.Image_264.res == w9.Image_264.origRes, "core tick, the owner leaves (Auto): every property back, the padding too")
-    -- row 3: forced Nucleus at the open, an owner: the setting with the fit; the owner leaves: still nucleus, no fit
-    st.path = nil setting("nucleus") owner("nightmare CustomGameSettings")
+    -- row 3: forced Nucleus at the open, an owner: the setting with the fit; the owner leaves: still polar-night, no fit
+    st.path = nil setting("polar-night") owner("nightmare CustomGameSettings")
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus" and w9.ScrollBox_54.Slot.Padding.Bottom == FIT, "core tick, forced Nucleus beats the owner's nightmare, with the fit")
+    ok(GL.styled(HOST, s9) == "polar-night" and w9.ScrollBox_54.Slot.Padding.Bottom == FIT, "core tick, forced Nucleus beats the owner's nightmare, with the fit")
     owner(nil)
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
-        and GL._R[HOST].fit == false, "core tick, the owner leaves (forced): the screen stays nucleus and loses only the fit")
+    ok(GL.styled(HOST, s9) == "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
+        and GL._R[HOST].fit == false, "core tick, the owner leaves (forced): the screen stays polar-night and loses only the fit")
     -- row 4: forced, no owner (CSTHEME): as story 5
     ok(w9.Image_23.ColorAndOpacity.A == 0, "core tick, forced and no owner: the strips off")
     -- story 11 (CAP-8): a setting change while the screen is open applies live, both ways, without a new open
@@ -689,19 +689,19 @@ do
         "core tick, story 11: the setting back to Auto while open: the game's look back at once")
     GL._coreTick()
     ok(GL.stats().liveChanges == lc + 1, "core tick, story 11: an unchanged setting is no change")
-    setting("nucleus")
+    setting("polar-night")
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and GL.stats().liveChanges == lc + 2,
+    ok(GL.styled(HOST, s9) == "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and GL.stats().liveChanges == lc + 2,
         "core tick, story 11: the setting to Nucleus while open: styled at once")
     setting("nightmare")
     GL._coreTick()
-    ok(GL.styled(HOST, s9) ~= "nucleus" and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, story 11: the setting to Nightmare while open: the look comes off")
+    ok(GL.styled(HOST, s9) ~= "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-Medium_Font", "core tick, story 11: the setting to Nightmare while open: the look comes off")
     -- row 6: a freed widget (the game destroyed it, GC not yet): neither set nor restored
     st.path = nil setting("auto") owner(nil)
     GL._coreTick()
     ok(GL._R[HOST] == nil, "core tick: next open on Auto with no owner, the look restored")
     w9.TextBlock_74.dead = true
-    owner("nucleus CustomGameSettings")
+    owner("polar-night CustomGameSettings")
     GL._coreTick()
     ok(w9.TextBlock_74.Font.Size == 40 and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font", "a freed widget: not set (the rest styled)")
     w9.TextBlock_74.dead = false
@@ -713,9 +713,9 @@ do
     ok(w9.TextBlock_8.Font.Size == tb8 and GL._R[HOST] == nil and w9.Image_23.ColorAndOpacity.A == 0.72, "a freed widget: not restored (the rest restored)")
     w9.TextBlock_8.dead = false
     -- row 5: core unloads with the screen styled: the game's look back, the loop stops
-    st.path = nil setting("nucleus")
+    st.path = nil setting("polar-night")
     GL._coreTick()
-    ok(GL.styled(HOST, s9) == "nucleus", "stopCore: styled first")
+    ok(GL.styled(HOST, s9) == "polar-night", "stopCore: styled first")
     -- the screen alive but out of the viewport (its record kept): stopCore still restores it through its weak handle
     s9.IsInViewport = function() return false end
     GL._coreTick()
@@ -744,7 +744,7 @@ do
         local bad = nil
         for _, t in ipairs(spec.look.texts or {}) do
             if not (type(t[1]) == "string" and t[1]:match("^[A-Za-z_][A-Za-z0-9_]*$")) then bad = "name " .. tostring(t[1]) end
-            if not (TH.themes.nucleus.type[t[2]] and TH.themes.nightmare.type[t[2]]) then bad = "role " .. tostring(t[2]) end
+            if not (TH.themes["polar-night"].type[t[2]] and TH.themes.nightmare.type[t[2]]) then bad = "role " .. tostring(t[2]) end
             if t[1]:find("Button", 1, true) then bad = "a button " .. t[1] end
         end
         ok(bad == nil, "story 7: " .. h .. "'s texts are names with theme roles, no button", bad)
@@ -763,7 +763,7 @@ do
     ok(sn.MapWidget and k == 1, "story 7: an inner look walks the screen for its inner widget only")
 
     -- a fake title menu: texts, a worn backing (its material), a divider (no material), a game button left alone
-    local NT7, MENU = TH.themes.nucleus, "menu"
+    local NT7, MENU = TH.themes["polar-night"], "menu"
     local function menuScreen(path)
         local divider = IMG("NN_MenuDivider", 0.3)
         divider.res, divider.origRes, divider.Brush.ResourceObject = nil, nil, nil
@@ -785,10 +785,10 @@ do
     GL._reset()
     local sm, wm = menuScreen("/Engine/Transient.MainMenu_C_1")
     warns = {}
-    local rm = GL.sync(MENU, sm, "nucleus", true)
+    local rm = GL.sync(MENU, sm, "polar-night", true)
     ok(rm and rm.frame == true and rm.fit == false, "story 7 menu: a frame record, no fit")
     ok(fontName(wm.NN_MenuContext) == "AlumniSans-" .. NT7.type.eyebrow.font .. "_Font" and wm.NN_MenuContext.Font.Size == NT7.type.eyebrow.size
-        and math.abs(wm.NN_MenuContext.ColorAndOpacity.SpecifiedColor.R - NT7.type.eyebrow.color.r) < 1e-6, "story 7 menu: NN_MenuContext in nucleus's eyebrow (MENUTHEME)")
+        and math.abs(wm.NN_MenuContext.ColorAndOpacity.SpecifiedColor.R - NT7.type.eyebrow.color.r) < 1e-6, "story 7 menu: NN_MenuContext in polar-night's eyebrow (MENUTHEME)")
     ok(wm.NN_ModeHeader.Font.Size == NT7.type.windowTitle.size and wm.NN_MainFooter.Font.Size == NT7.type.caption.size and wm.NN_ModeSubline.Font.Size == NT7.type.meta.size,
         "story 7 menu: the title, caption and meta roles")
     ok(wm.NN_FieldNavigationBacking.res == nil and math.abs(wm.NN_FieldNavigationBacking.ColorAndOpacity.R - NT7.gameScreen.panel.r) < 1e-6,
@@ -813,7 +813,7 @@ do
         local bad = { ok = false }
         wmI.NN_MenuDivider.Brush.ResourceObject, wmI.NN_MenuDivider.res = bad, bad
         warns = {}
-        GL.sync(MENU, smI, "nucleus", true)
+        GL.sync(MENU, smI, "polar-night", true)
         GL.restore(MENU, smI)
         ok(wmI.NN_MenuDivider.res == nil and wmI.NN_MenuDivider.ColorAndOpacity.A == 0.3 and #warns == 0,
             "story 7 menu: a divider whose brush resource is an invalid wrapper gets its colour back, no WARN", table.concat(warns, " | "))
@@ -845,7 +845,7 @@ do
     end
     local sj, wj = journalScreen("/Engine/Transient.Journal_C_1")
     warns = {}
-    local rj = GL.sync(JOURNAL, sj, "nucleus", true)
+    local rj = GL.sync(JOURNAL, sj, "polar-night", true)
     ok(wj.TextBlock_2.Font.Size == NT7.type.tab.size and fontName(wj.TextBlock_2) == "AlumniSans-" .. NT7.type.tab.font .. "_Font"
         and wj.TextBlock_86.Font.Size == NT7.type.meta.size, "story 7 journal: the inner MapWidget's texts in tab and meta (JTHEME)")
     ok(rj.refs["MapWidget/TextBlock_2"] ~= nil and rj.refs.TextBlock_2 == nil, "story 7 journal: an inner part kept as MapWidget/<name>")
@@ -860,8 +860,8 @@ do
     GL._reset()
     local sj2, wj2 = journalScreen("/Engine/Transient.Journal_C_2", "TextBlock_9")
     warns = {}
-    GL.sync(JOURNAL, sj2, "nucleus", true)
-    GL.sync(JOURNAL, sj2, "nucleus", true)
+    GL.sync(JOURNAL, sj2, "polar-night", true)
+    GL.sync(JOURNAL, sj2, "polar-night", true)
     local nw = 0
     for _, m in ipairs(warns) do if m:find("game look journal: 'MapWidget/TextBlock_9' is not on the open screen", 1, true) then nw = nw + 1 end end
     ok(nw == 1 and #warns == 1 and wj2.TextBlock_2.Font.Size == NT7.type.tab.size, "story 7 journal: a missing name, one WARN, the rest styled", table.concat(warns, " | "))
@@ -870,14 +870,14 @@ do
     local sj3, wj3 = journalScreen("/Engine/Transient.Journal_C_3")
     wj3.MapWidget.name = "MapWidget_Renamed"
     warns = {}
-    GL.sync(JOURNAL, sj3, "nucleus", true)
+    GL.sync(JOURNAL, sj3, "polar-night", true)
     nw = 0
     for _, m in ipairs(warns) do if m:find("game look journal: 'MapWidget' is not on the open screen", 1, true) then nw = nw + 1 end end
     ok(nw == 1 and #warns == 1 and wj3.TextBlock_2.Font.Size == 19, "story 7 journal: the inner widget missing, one WARN, nothing styled", table.concat(warns, " | "))
     -- the audit's texts (no card, no title block)
     GL._reset()
     local sj4 = journalScreen("/Engine/Transient.Journal_C_4")
-    GL.sync(JOURNAL, sj4, "nucleus", true)
+    GL.sync(JOURNAL, sj4, "polar-night", true)
     local list, titles, panel = GL.auditTexts(JOURNAL, sj4, function() return true end)
     ok(list and #list == #C.JOURNAL_LOOK.texts and #titles == 0 and panel == nil and list[1].id == "MapWidget/TextBlock_2",
         "story 7 journal: the audit's texts, no title block, no card")
@@ -902,9 +902,9 @@ do
     ok(GL._R.menu == nil and GL._R.journal == nil and fontName(wmA.NN_MenuContext) == "AlumniSans-SemiBold_Font" and wjA.TextBlock_2.Font.Size == 19,
         "story 7 core tick, Auto: nothing recorded on the menu or the Journal (the game's look)")
     -- story 11 (supersedes story 7's "waits for the next open"): the change applies to the open screens at once
-    setting("nucleus")
+    setting("polar-night")
     GL._coreTick()
-    ok(GL._R.menu ~= nil and GL._R.journal ~= nil and GL._R.menu.theme == "nucleus", "story 11 core tick: a change while open applies to every open screen")
+    ok(GL._R.menu ~= nil and GL._R.journal ~= nil and GL._R.menu.theme == "polar-night", "story 11 core tick: a change while open applies to every open screen")
     alive.j = false
     GL._coreTick()
     local sjB, wjB = journalScreen("/Engine/Transient.Journal_C_11")
@@ -927,7 +927,7 @@ do
     GL._coreTick()
     ok(GL._R.journal == nil and wjB.TextBlock_2.Font.Size == before, "story 7 core tick: a gone Journal's record dropped, nothing set on its widgets")
     -- the menu reopened (a return to the title) with Nucleus; then core unloads with it and a Journal styled
-    setting("nucleus")
+    setting("polar-night")
     alive.m = false
     GL._coreTick()
     local smB, wmB = menuScreen("/Engine/Transient.MainMenu_C_11")
@@ -941,7 +941,7 @@ do
     stJ.paths[#stJ.paths + 1] = PJC
     stJ.refs[PJC] = sjC
     GL._coreTick()
-    ok(GL.styled(MENU, smB) == "nucleus" and GL.styled(JOURNAL, sjC) == "nucleus" and wmB.NN_FieldNavigationBacking.res == nil,
+    ok(GL.styled(MENU, smB) == "polar-night" and GL.styled(JOURNAL, sjC) == "polar-night" and wmB.NN_FieldNavigationBacking.res == nil,
         "story 7 core tick: the next menu and Journal opens styled")
     CancelDelayedAction = function() end
     local back = GL.stopCore()
@@ -968,7 +968,7 @@ do
     local sn = GL._screenNames(look)
     ok(sn.Create_1 and sn.TextBlock_32 and sn.Create_3 and sn.TextBlock_12 and sn.Create_2 and sn.Create_4 and sn.Button and sn.EditableText,
         "story 8 screenNames: the buttons, their labels and the box are looked for")
-    local NT8, NM8 = TH.themes.nucleus, TH.themes.nightmare
+    local NT8, NM8 = TH.themes["polar-night"], TH.themes.nightmare
     -- core's classes' default objects (fakes): what each CoreGen function did, per target
     local calls = {}
     local BCDO = { ok = true }
@@ -1020,37 +1020,37 @@ do
     local function near8(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
     local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
 
-    -- nucleus: every button and the box drawn as core's, recorded as archetypes
+    -- polar-night: every button and the box drawn as core's, recorded as archetypes
     GL._reset()
     local s9, w9 = screen8("/Engine/Transient.CreateServer_C_80")
     warns, calls = {}, {}
-    local r9 = GL.sync(HOST, s9, "nucleus")
+    local r9 = GL.sync(HOST, s9, "polar-night")
     local S8, P8 = NT8.buttonStyle.standard, NT8.buttonStyle.primary
     for _, n in ipairs({ "Create_1", "Create_2", "Create_4" }) do
         local f = w9[n].flat
         ok(f and #f == 53 and near8(f[1], S8.normal.face.r) and near8(f[5], S8.normal.outline.r) and f[9] == 1 and near8(f[10], S8.normal.label.r)
-            and near8(f[18], S8.hover.outline.r) and f[22] == 2 and f[53] == 1, "story 8 nucleus: " .. n .. " drawn standard (StyleFlat: surface, divider 1; hover the accent 2; shift 1)")
+            and near8(f[18], S8.hover.outline.r) and f[22] == 2 and f[53] == 1, "story 8 polar-night: " .. n .. " drawn standard (StyleFlat: surface, divider 1; hover the accent 2; shift 1)")
     end
     local f3 = w9.Create_3.flat
-    ok(f3 and near8(f3[1], P8.normal.face.r) and f3[8] == 0 and near8(f3[10], NT8.color.primaryInk.r), "story 8 nucleus: CONFIRM (Create_3) drawn primary, primaryInk")
+    ok(f3 and near8(f3[1], P8.normal.face.r) and f3[8] == 0 and near8(f3[10], NT8.color.primaryInk.r), "story 8 polar-night: CONFIRM (Create_3) drawn primary, primaryInk")
     ok(w9.Create_2.flat ~= nil and w9.Create_4.flat ~= nil, "story 8 hidden page: UPDATE and DELETE styled though page 1 isn't shown")
     for _, n in ipairs({ "TextBlock_32", "TextBlock_35", "TextBlock_36", "TextBlock_12" }) do
         ok(w9[n].fg == true and w9[n].Font.Size == NT8.type.button.size and fontName(w9[n]) == "AlumniSans-" .. NT8.type.button.font .. "_Font",
-            "story 8 nucleus: " .. n .. " in the button role, its colour the style's foreground")
+            "story 8 polar-night: " .. n .. " in the button role, its colour the style's foreground")
     end
     local fr = w9.Frame.flat
     local TS = NT8.textboxStyle
     ok(fr and near8(fr[4], 0) and near8(fr[5], TS.frame.outline.r) and fr[9] == 1 and near8(fr[18], TS.frame.outline.r) and fr[22] == 1
-        and near8(fr[44], TS.frameDisabled.outline.r) and fr[53] == 0, "story 8 nucleus: the box's frame Button: no fill, divider 1, no hover look, disabled the separator")
+        and near8(fr[44], TS.frameDisabled.outline.r) and fr[53] == 0, "story 8 polar-night: the box's frame Button: no fill, divider 1, no hover look, disabled the separator")
     local bt = w9.EditableText.boxText
     ok(bt and near8(bt[1], TS.hintInk.r) and near8(bt[3], TS.hintInk.b) and near8(bt[5], TS.caret.r) and near8(bt[12], TS.selection.a),
-        "story 8 nucleus: the empty box's text in hintInk (the placeholder's colour at the engine's 0.35), white caret, the accent selection")
-    ok(w9.TextBlock_34.Font.Size == NT8.type.value.size and fontName(w9.TextBlock_34) == "AlumniSans-" .. NT8.type.value.font .. "_Font", "story 8 nucleus: the preset name in the value role")
+        "story 8 polar-night: the empty box's text in hintInk (the placeholder's colour at the engine's 0.35), white caret, the accent selection")
+    ok(w9.TextBlock_34.Font.Size == NT8.type.value.size and fontName(w9.TextBlock_34) == "AlumniSans-" .. NT8.type.value.font .. "_Font", "story 8 polar-night: the preset name in the value role")
     local recs = {}
     for _, op in ipairs(r9.saved) do if op.kind == "bstyle" or op.kind == "tstyle" then recs[op.name] = op end end
     ok(recs.Create_1 and recs.Create_1.archetype == C.CREATESERVER_CLASS .. ":WidgetTree.Create_1" and recs.Create_3 and recs.Button and recs.Button.kind == "bstyle"
         and recs.EditableText and recs.EditableText.kind == "tstyle", "story 8 records: each button, the frame and the text recorded as their archetypes' paths")
-    ok(count("game look") == 0, "story 8 nucleus: no game look WARN", table.concat(warns, " | "))
+    ok(count("game look") == 0, "story 8 polar-night: no game look WARN", table.concat(warns, " | "))
 
     -- the focus tick: a focused button and the box in their focused state, back when focus leaves; the hint swap
     w9.Create_1.HasKeyboardFocus = function() return true end
@@ -1106,12 +1106,12 @@ do
     C.forgetWarning("game look archetype " .. HOST .. "|Create_4")
     local s11, w11 = screen8("/Engine/Transient.CreateServer_C_82")
     warns = {}
-    local r11 = GL.sync(HOST, s11, "nucleus")
+    local r11 = GL.sync(HOST, s11, "polar-night")
     local rec4 = false
     for _, op in ipairs(r11.saved) do if op.key == "Create_4#style" then rec4 = true end end
     ok(count("'Create_4' has no archetype") == 1 and w11.Create_4.flat == nil and w11.TextBlock_36.fg == nil and not rec4 and w11.Create_2.flat ~= nil,
         "story 8 no archetype: one WARN, that button not styled or recorded, the rest styled", table.concat(warns, " | "))
-    GL.sync(HOST, s11, "nucleus")
+    GL.sync(HOST, s11, "polar-night")
     ok(count("'Create_4' has no archetype") == 1, "story 8 no archetype: the WARN once")
     OBJ[C.CREATESERVER_CLASS .. ":WidgetTree.Create_4"] = ARCH.Create_4
     GL.restore(HOST, s11)
@@ -1122,7 +1122,7 @@ do
     w12.Create_2.name = "Renamed_2"
     C.forgetWarning("game look missing " .. HOST .. "|Create_2")
     warns = {}
-    GL.sync(HOST, s12, "nucleus")
+    GL.sync(HOST, s12, "polar-night")
     ok(count("'Create_2' is not on the open screen") == 1 and w12.Create_2.flat == nil and w12.Create_1.flat ~= nil and w12.EditableText.boxText ~= nil,
         "story 8 missing name: one WARN, the rest styled", table.concat(warns, " | "))
     -- core's class missing: one WARN, nothing styled
@@ -1131,14 +1131,14 @@ do
     C.forgetWarning("game look class button")
     local s13, w13 = screen8("/Engine/Transient.CreateServer_C_84")
     warns = {}
-    GL.sync(HOST, s13, "nucleus")
+    GL.sync(HOST, s13, "polar-night")
     ok(count("button class could not be loaded") == 1 and w13.Create_1.flat == nil and w13.EditableText.boxText == nil, "story 8 core's class missing: one WARN, the game's buttons keep their look",
         table.concat(warns, " | "))
     OBJ[BCDO_PATH] = BCDO
     GL._reset()
     -- the audit: the buttons' labels in the button role
     local s14 = screen8("/Engine/Transient.CreateServer_C_85")
-    GL.sync(HOST, s14, "nucleus")
+    GL.sync(HOST, s14, "polar-night")
     local out = GL.auditTexts(HOST, s14, function() return true end)
     local roles8 = {}
     for _, t in ipairs(out or {}) do roles8[t.id] = t.role end
@@ -1222,32 +1222,32 @@ do
     GL._reset()
     local s37, w37, p37 = page37("/Engine/Transient.CreateServer_C_90")
     warns, calls = {}, {}
-    local r37 = GL.sync(HOST, s37, "nucleus")
-    ok(w37.Border_2147476556.res == nil and near8(w37.Border_2147476556.BrushColor.R, NT8.color.panel.r), "story 37 nucleus: the first page's worn panel off, the flat panel colour on")
+    local r37 = GL.sync(HOST, s37, "polar-night")
+    ok(w37.Border_2147476556.res == nil and near8(w37.Border_2147476556.BrushColor.R, NT8.color.panel.r), "story 37 polar-night: the first page's worn panel off, the flat panel colour on")
     for _, n in ipairs({ "TextBlock_3", "TextBlock_72", "TextBlock_37", "TextBlock_31", "TextBlock_6" }) do
-        ok(w37[n].Font.Size == NT8.type.rowTitle.size and fontName(w37[n]) == "AlumniSans-" .. NT8.type.rowTitle.font .. "_Font", "story 37 nucleus: " .. n .. " in rowTitle")
+        ok(w37[n].Font.Size == NT8.type.rowTitle.size and fontName(w37[n]) == "AlumniSans-" .. NT8.type.rowTitle.font .. "_Font", "story 37 polar-night: " .. n .. " in rowTitle")
     end
     for _, n in ipairs({ "NNStartSessionType", "NNStartMode", "NNStartMap", "NNStartPreset" }) do
-        ok(w37[n].WidgetStyle.Normal.DrawAs == 0 and w37[n].WidgetStyle.Hovered.DrawAs == 0 and w37[n].WidgetStyle.Pressed.DrawAs == 0, "story 37 nucleus: " .. n .. " the worn strip off (NoDrawType; Normal and the worn Hovered, Pressed already nothing)")
+        ok(w37[n].WidgetStyle.Normal.DrawAs == 0 and w37[n].WidgetStyle.Hovered.DrawAs == 0 and w37[n].WidgetStyle.Pressed.DrawAs == 0, "story 37 polar-night: " .. n .. " the worn strip off (NoDrawType; Normal and the worn Hovered, Pressed already nothing)")
     end
     for k, p in pairs(p37) do
         ok(p.value.Font.Size == NT8.type.value.size and p.box.StretchDirection == 1 and near8(p.up.BackgroundColor.R, NT8.gameScreen.arrow.r) and near8(p.down.BackgroundColor.R, NT8.gameScreen.arrow.r),
-            "story 37 nucleus: picker " .. k .. " value, scale and arrows")
+            "story 37 polar-night: picker " .. k .. " value, scale and arrows")
     end
     ok(w37.Back.flat and w37.Create.flat and near8(w37.Create.flat[1], P8.normal.face.r) and near8(w37.Back.flat[1], S8.normal.face.r),
-        "story 37 nucleus: BACK standard, CONFIRM primary")
+        "story 37 polar-night: BACK standard, CONFIRM primary")
     ok(w37.Button_216.flat and near8(w37.Button_216.flat[4], 0) and near8(w37.Button_216.flat[5], TS.frame.outline.r) and w37.Button_216.flat[53] == 0
         and w37.TextBlock_219.fg == nil and w37.TextBlock_219.Font.Size == NT8.type.button.size,
-        "story 37 nucleus: CONFIGURE drawn as a frame (no fill, so its label below it shows), its label in the button role with its own colour")
+        "story 37 polar-night: CONFIGURE drawn as a frame (no fill, so its label below it shows), its label in the button role with its own colour")
     w37.Button_216.IsHovered = function() return true end
     GL.focusTick(HOST, s37)
     ok(near8(w37.Button_216.flat[5], TS.frameFocused.outline.r), "story 37 hover: CONFIGURE's frame takes the accent under the pointer")
     w37.Button_216.IsHovered = function() return false end
     GL.focusTick(HOST, s37)
-    ok(w37.TextBlock_219.fg == nil and w37.TextBlock_1.fg and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK's label in the button role, the style's foreground")
-    ok(w37.TextBlock.fg and w37.TextBlock_1.fg and w37.TextBlock.Font.Size == NT8.type.button.size and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 nucleus: BACK and CONFIRM labels in the button role, the style's foreground")
-    ok(w37.Button_136.flat ~= nil and w37.EditableText_0.boxText ~= nil and near8(w37.EditableText_0.boxText[1], TS.hintInk.r), "story 37 nucleus: the session name box (frame and text)")
-    ok(count("game look") == 0, "story 37 nucleus: no game look WARN", table.concat(warns, " | "))
+    ok(w37.TextBlock_219.fg == nil and w37.TextBlock_1.fg and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 polar-night: BACK's label in the button role, the style's foreground")
+    ok(w37.TextBlock.fg and w37.TextBlock_1.fg and w37.TextBlock.Font.Size == NT8.type.button.size and w37.TextBlock_1.Font.Size == NT8.type.button.size, "story 37 polar-night: BACK and CONFIRM labels in the button role, the style's foreground")
+    ok(w37.Button_136.flat ~= nil and w37.EditableText_0.boxText ~= nil and near8(w37.EditableText_0.boxText[1], TS.hintInk.r), "story 37 polar-night: the session name box (frame and text)")
+    ok(count("game look") == 0, "story 37 polar-night: no game look WARN", table.concat(warns, " | "))
     -- the pointer on BACK: the game's hover handler recoloured its label; the tick draws the focused state and puts the foreground rule back
     w37.TextBlock_1.fg = false
     w37.Back.IsHovered = function() return true end
@@ -1291,13 +1291,13 @@ do
     w39.NNStartSurface.name = "Renamed_Surface"
     C.forgetWarning("game look missing " .. HOST .. "|NNStartSurface")
     warns = {}
-    GL.sync(HOST, s39, "nucleus")
+    GL.sync(HOST, s39, "polar-night")
     ok(count("'NNStartSurface' is not on the open screen") == 1 and w39.Back.flat ~= nil and w39.NNStartSessionType.WidgetStyle.Normal.DrawAs == 0, "story 37 missing name: one WARN, the rest styled", table.concat(warns, " | "))
     GL.restore(HOST, s39)
     -- a page widget freed mid-pass: skipped, no error
     GL._reset()
     local s40, w40 = page37("/Engine/Transient.CreateServer_C_93")
-    GL.sync(HOST, s40, "nucleus")
+    GL.sync(HOST, s40, "polar-night")
     w40.Back.ok = false
     w40.NNStartSessionType.ok = false
     local okT = pcall(GL.focusTick, HOST, s40)
@@ -1308,12 +1308,12 @@ do
     local function scaled(w) w.RenderTransform = { Scale = { X = 1.014, Y = 1.014 } } w.SetRenderScale = function(self, sc) self.RenderTransform.Scale = { X = sc.X, Y = sc.Y } end end
     local CH = { "NNStartSessionType", "NNStartMode", "NNStartMap", "NNStartPreset" }
     local s48, w48 = page37("/Engine/Transient.CreateServer_C_94")
-    GL.sync(HOST, s48, "nucleus")
+    GL.sync(HOST, s48, "polar-night")
     for _, n in ipairs(CH) do scaled(w48[n]) end
     GL.focusTick(HOST, s48)
     local still = true
     for _, n in ipairs(CH) do still = still and w48[n].RenderTransform.Scale.X == 1 and w48[n].RenderTransform.Scale.Y == 1 end
-    ok(still, "story 48 nucleus: a scaled choice is back at scale 1 after the tick")
+    ok(still, "story 48 polar-night: a scaled choice is back at scale 1 after the tick")
     w48.NNStartMode.RenderTransform.Scale = { X = 1.0001, Y = 1 }
     w48.NNStartMode.SetRenderScale = function() error("must not be called within 0.0005 of 1") end
     ok(pcall(GL.focusTick, HOST, s48), "story 48: a scale within 0.0005 of 1 is left alone")
@@ -1332,12 +1332,12 @@ end
 
 -- ---------------------------------------------------------------- UI design system story 10: the menu's own buttons
 -- The title menu's eleven UI_Button_Master_C and core's entries in VerticalBox_104 on core's CommonUI style classes under a
--- frame theme (nucleus): the slots filled through <Core>_MenuStyle from the theme's buttonStyle.standard, SetStyle then
+-- frame theme (polar-night): the slots filled through <Core>_MenuStyle from the theme's buttonStyle.standard, SetStyle then
 -- BP_OnUnhovered, each recorded as its original class; the focus variant on a change of key focus; an entry added after
 -- the styling; Auto and nightmare changing nothing; the restore (a theme change, stopCore); a missing name and an unknown
 -- style class one WARN each. No hook is registered and the BFL_UI colour events are never called.
 do
-    local NT, MENU = TH.themes.nucleus, "menu"
+    local NT, MENU = TH.themes["polar-night"], "menu"
     local BS = NT.buttonStyle.standard
     local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
     local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
@@ -1388,21 +1388,21 @@ do
     RegisterHook = function(...) hooks = hooks + 1 return prevHook(...) end
 
     GL.scanEvery = 1 -- story 11: the tree is looked at on every call here; the throttle has its own test below
-    -- row 1: forced nucleus
+    -- row 1: forced polar-night
     GL._reset()
     MS.calls = {}
     local s1, w1 = menu10("/Engine/Transient.MainMenu_C_100")
     warns = {}
-    local r1 = GL.sync(MENU, s1, "nucleus", true)
+    local r1 = GL.sync(MENU, s1, "polar-night", true)
     local allOn, unhovAfter = true, true
     for _, n in ipairs(NAMES) do
         local want = ours(GAME_STYLE_OF[n] or "Secondary", false)
         allOn = allOn and styleOf(w1[n]) == want
         unhovAfter = unhovAfter and w1[n].unhov >= 1 and w1[n].unhovAfter == w1[n].Style
     end
-    ok(allOn, "story 10 nucleus: every listed button on its slot's class (Primary: START/JOIN, Tab: ONLINE/LAN, Secondary: the rest)")
-    ok(unhovAfter, "story 10 nucleus: BP_OnUnhovered after each SetStyle (the label for the live state)")
-    ok(styleOf(w1.Entry) == ours("Secondary", false), "story 10 nucleus: core's entry in the column styled too (mods name nothing)")
+    ok(allOn, "story 10 polar-night: every listed button on its slot's class (Primary: START/JOIN, Tab: ONLINE/LAN, Secondary: the rest)")
+    ok(unhovAfter, "story 10 polar-night: BP_OnUnhovered after each SetStyle (the label for the live state)")
+    ok(styleOf(w1.Entry) == ours("Secondary", false), "story 10 polar-night: core's entry in the column styled too (mods name nothing)")
     local recs = {}
     for _, op in ipairs(r1.saved) do if op.kind == "mstyle" then recs[op.name] = op end end
     local _, _, gPrim = C.gameMenuStyleClass("Primary")
@@ -1441,7 +1441,7 @@ do
     local bad = 0
     for _, w in pairs(w1) do if type(w) == "table" and w.bad then bad = bad + w.bad end end
     ok(bad == 0 and hooks == 0, "story 10: no OnUnhovered / On Hovered call and no hook registered (clicks, focus order and sounds untouched)", bad .. " " .. hooks)
-    ok(count("game look") == 0, "story 10 nucleus: no game look WARN", table.concat(warns, " | "))
+    ok(count("game look") == 0, "story 10 polar-night: no game look WARN", table.concat(warns, " | "))
     local list = GL.auditTexts(MENU, s1, function() return true end)
     local labels = 0
     for _, t in ipairs(list or {}) do if t.role == "button" then labels = labels + 1 end end
@@ -1468,7 +1468,7 @@ do
     late.Style = w1.UI_Button_Master_2.Style -- entry.lua copies OPTIONS's Style (core's class now)
     table.insert(w1.Column.kids, 5, late)
     ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == true, "story 10 entry: the column's growth is seen")
-    GL.sync(MENU, s1, "nucleus", true)
+    GL.sync(MENU, s1, "polar-night", true)
     local lrec
     for _, op in ipairs(GL._R[MENU].saved) do if op.name == late.name then lrec = op end end
     ok(lrec and lrec.orig == gSec and styleOf(late) == ours("Secondary", false) and late.unhov >= 1,
@@ -1480,7 +1480,7 @@ do
     local setsF = w1.UI_Button_Master_2.sets
     local late2 = GBTN("UI_Button_Master_C_2147482003", "Secondary")
     table.insert(w1.Column.kids, 5, late2)
-    GL.sync(MENU, s1, "nucleus", true)
+    GL.sync(MENU, s1, "polar-night", true)
     GL.focusTick(MENU, s1)
     ok(styleOf(w1.UI_Button_Master_2) == ours("Secondary", true) and w1.UI_Button_Master_2.sets == setsF and styleOf(late2) == ours("Secondary", false),
         "story 10 entry: added while OPTIONS holds focus, OPTIONS keeps its focus variant (no SetStyle), the entry styled", w1.UI_Button_Master_2.sets - setsF)
@@ -1500,7 +1500,7 @@ do
         "story 30 focus: a detached button gets no SetStyle and leaves the focus list and the record", late2.sets - sets30)
     local late3 = GBTN("UI_Button_Master_C_2147482004", "Secondary")
     table.insert(w1.Column.kids, 5, late3)
-    GL.sync(MENU, s1, "nucleus", true)
+    GL.sync(MENU, s1, "polar-night", true)
     for i, k in ipairs(w1.Column.kids) do if k == late2 then table.remove(w1.Column.kids, i) break end end
     ok(listed(late3.name) and GL._R[MENU].refs[late3.name] ~= nil, "story 30 forget: a stand-in styled and listed first")
     local nF = GL._forget({ late3.name, 42 })
@@ -1528,7 +1528,7 @@ do
     -- core's entry in NN_SecondaryActions styled as on V8.2.3; an entry added there later is the column's growth
     GL._reset()
     local s6, w6 = menu10("/Engine/Transient.MainMenu_C_106", { wrap = true })
-    GL.sync(MENU, s6, "nucleus", true)
+    GL.sync(MENU, s6, "polar-night", true)
     local allOn6 = true
     for _, n in ipairs(NAMES) do allOn6 = allOn6 and styleOf(w6[n]) == ours(GAME_STYLE_OF[n] or "Secondary", false) end
     ok(allOn6 and styleOf(w6.Entry) == ours("Secondary", false), "V8.3 grouped column: every listed button and the nested entry styled")
@@ -1537,7 +1537,7 @@ do
     late6.Style = w6.UI_Button_Master_2.Style
     table.insert(w6.NN_SecondaryActions.kids, 3, late6)
     ok(GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == true, "V8.3 grouped column: an entry added in the nested box is seen")
-    GL.sync(MENU, s6, "nucleus", true)
+    GL.sync(MENU, s6, "polar-night", true)
     ok(styleOf(late6) == ours("Secondary", false) and GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false,
         "V8.3 grouped column: the late entry styled on the next sync, the count taken again")
 
@@ -1546,15 +1546,15 @@ do
     GL._reset()
     GL.scanEvery = 3
     local s7, w7 = menu10("/Engine/Transient.MainMenu_C_107")
-    GL.sync(MENU, s7, "nucleus", true)
+    GL.sync(MENU, s7, "polar-night", true)
     local lobby = GBTN("UI_Button_Master_C_2147482010", "Secondary")
     local alien = GBTN("UI_Button_Master_C_2147482011", "Secondary")
     alien.Style = styleClass("/Game/Other/BP_Other", "BP_Other_C")
     table.insert(w7.CanvasPanel_5.kids, W("VerticalBox_Lobby", "VerticalBox", { W("Border_Lobby", "Border", { lobby, alien }) }))
-    GL.sync(MENU, s7, "nucleus", true)
-    GL.sync(MENU, s7, "nucleus", true)
+    GL.sync(MENU, s7, "polar-night", true)
+    GL.sync(MENU, s7, "polar-night", true)
     ok(styleOf(lobby) == "BP_NNRemasterMenuSecondary_C", "story 11 throttle: a changed tree is not looked at between scans")
-    GL.sync(MENU, s7, "nucleus", true)
+    GL.sync(MENU, s7, "polar-night", true)
     ok(styleOf(lobby) == ours("Secondary", false) and styleOf(alien) == "BP_Other_C",
         "story 11 by class: the scan sees the new branch; its button styled, a foreign style class skipped", tostring(styleOf(lobby)) .. " / " .. tostring(styleOf(alien)))
     GL.scanEvery = 1
@@ -1569,8 +1569,8 @@ do
         C.onThemeSetting(function() error("boom") end)
         C.onThemeSetting(function(now) seen[#seen + 1] = now or "auto" end)
         C._settingSeen = "auto"
-        setting("nucleus")
-        ok(C.pollThemeSetting() == true and seen[1] == "nucleus", "story 11 pollThemeSetting: a change reaches every listener, a faulty one caught")
+        setting("polar-night")
+        ok(C.pollThemeSetting() == true and seen[1] == "polar-night", "story 11 pollThemeSetting: a change reaches every listener, a faulty one caught")
         ok(C.pollThemeSetting() == false and #seen == 1, "story 11 pollThemeSetting: no change, no call")
         C.themeListeners, C._settingSeen = keep, was
         setting("auto")
@@ -1586,10 +1586,10 @@ do
     local P3 = C.pathOf(s3)
     GL._core.screens = { menu = { paths = { P3 }, refs = { [P3] = s3 }, path = nil, forced = nil } }
     C.hostThemes = {} C.ownTheme = {}
-    setting("nucleus")
+    setting("polar-night")
     shared[C.hostThemeKey("menu")] = nil
     GL._coreTick()
-    ok(styleOf(w3.UI_Button_Master_6) == ours("Secondary", false) and styleOf(w3.UI_Button_Master_7) == ours("Tab", false), "story 10 core tick: forced nucleus styles the menu")
+    ok(styleOf(w3.UI_Button_Master_6) == ours("Secondary", false) and styleOf(w3.UI_Button_Master_7) == ours("Tab", false), "story 10 core tick: forced polar-night styles the menu")
     -- a widget gone (destroyed) is neither set nor restored
     w3.UI_Button_Master_89.dead = true
     local s89 = w3.UI_Button_Master_89.sets
@@ -1610,7 +1610,7 @@ do
     -- detached mstyle button untouched (no SetStyle, no BP_OnUnhovered); the attached ones go back
     GL._reset()
     local sC, wC = menu10("/Engine/Transient.MainMenu_C_130")
-    GL.sync(MENU, sC, "nucleus", true)
+    GL.sync(MENU, sC, "polar-night", true)
     local det = wC.UI_Button_Master_2
     ok(styleOf(det) == ours("Secondary", false), "story 30 (c): OPTIONS styled first")
     det.detached = true
@@ -1675,7 +1675,7 @@ do
         local PA = C.pathOf(sA)
         GL._core.screens = { menu = { paths = { PA }, refs = { [PA] = sA }, path = nil, forced = nil } }
         C.hostThemes = {} C.ownTheme = {}
-        setting("nucleus")
+        setting("polar-night")
         shared[C.hostThemeKey("menu")] = nil
         GL._coreTick()
         GL._coreTick()
@@ -1712,8 +1712,8 @@ do
     C.forgetWarning("game look missing " .. MENU .. "|UI_Button_Master_8")
     C.forgetWarning("game look menu style " .. MENU .. "|BP_ButtonStyle-Home_C")
     warns = {}
-    GL.sync(MENU, s4, "nucleus", true)
-    GL.sync(MENU, s4, "nucleus", true)
+    GL.sync(MENU, s4, "polar-night", true)
+    GL.sync(MENU, s4, "polar-night", true)
     ok(count("'UI_Button_Master_8' is not on the open screen") == 1 and count("BP_ButtonStyle-Home_C, which " .. C.NAME .. " has no slot for") == 1 and #warns == 2,
         "story 10 game patch: a missing name and an unknown style class, one WARN each", table.concat(warns, " | "))
     ok(styleOf(w4.UI_Button_Master_5) == "BP_ButtonStyle-Home_C" and w4.UI_Button_Master_5.sets == 0 and styleOf(w4.UI_Button_Master_2) == ours("Secondary", false),
@@ -1726,7 +1726,7 @@ do
     _G[C.NAME .. "_MenuStyle"] = nil
     C.forgetWarning("game look menustyle native")
     warns = {}
-    local r5 = GL.sync(MENU, s5, "nucleus", true)
+    local r5 = GL.sync(MENU, s5, "polar-night", true)
     local m5 = 0
     for _, op in ipairs(r5.saved) do if op.kind == "mstyle" then m5 = m5 + 1 end end
     ok(count("_MenuStyle is missing") == 1 and m5 == 0 and styleOf(w5.UI_Button_Master_2) == "BP_NNRemasterMenuSecondary_C",
@@ -1778,34 +1778,34 @@ do
     ok(NT.gameScreen.accent and near8(NT.gameScreen.accent.r, NT.color.accent.r) and NT.gameScreen.frameW == NT.buttonStyle.standard.hover.outlineW and NT.gameScreen.frameW == 2,
         "story 41 theme: the card frame is the accent at the 2-unit hover frame width")
     local STOCK = brush(0, 0)
-    -- nucleus: Hovered and Pressed become an outline-only accent frame; Normal, the icon and the fill are untouched
+    -- polar-night: Hovered and Pressed become an outline-only accent frame; Normal, the icon and the fill are untouched
     GL._reset()
     local sc, ws, cs = withCards("/Engine/Transient.CreateServer_C_41a", 3)
     warns = {}
-    local rc = GL.sync(HOST, sc, "nucleus")
+    local rc = GL.sync(HOST, sc, "polar-night")
     local allFrame, normalKept, iconKept = true, true, true
     for _, c in ipairs(cs) do
         allFrame = allFrame and frameOk(c.btn.WidgetStyle.Hovered, NT.gameScreen) and frameOk(c.btn.WidgetStyle.Pressed, NT.gameScreen)
         normalKept = normalKept and same(c.btn.WidgetStyle.Normal, STOCK)
         iconKept = iconKept and c.icon.ColorAndOpacity.A == 1 and c.icon.res == c.icon.origRes
     end
-    ok(allFrame, "story 41 nucleus: every card's Hovered and Pressed brush is the accent outline (rounded box, fill alpha 0, 2 units)")
-    ok(normalKept and iconKept, "story 41 nucleus: the Normal brush and the icon are as the game has them (never filled)")
-    ok(count("game look") == 0, "story 41 nucleus: no WARN", table.concat(warns, " | "))
+    ok(allFrame, "story 41 polar-night: every card's Hovered and Pressed brush is the accent outline (rounded box, fill alpha 0, 2 units)")
+    ok(normalKept and iconKept, "story 41 polar-night: the Normal brush and the icon are as the game has them (never filled)")
+    ok(count("game look") == 0, "story 41 polar-night: no WARN", table.concat(warns, " | "))
     local nOps = 0
     for _, op in ipairs(rc.saved) do if op.kind == "cardhover" then nOps = nOps + 1 end end
-    ok(nOps == 3, "story 41 nucleus: one recorded op per card", nOps)
-    GL.sync(HOST, sc, "nucleus")
+    ok(nOps == 3, "story 41 polar-night: one recorded op per card", nOps)
+    GL.sync(HOST, sc, "polar-night")
     local nOps2 = 0
     for _, op in ipairs(GL._R[HOST].saved) do if op.kind == "cardhover" then nOps2 = nOps2 + 1 end end
     ok(nOps2 == 3, "story 41: syncing again records nothing twice")
-    -- live change nucleus -> nightmare: the first-open values back
+    -- live change polar-night -> nightmare: the first-open values back
     GL.sync(HOST, sc, "nightmare")
     local back = true
     for _, c in ipairs(cs) do back = back and same(c.btn.WidgetStyle.Hovered, STOCK) and same(c.btn.WidgetStyle.Pressed, STOCK) end
     ok(back, "story 41 live change to nightmare: the brushes equal their first-open values")
-    GL.sync(HOST, sc, "nucleus")
-    ok(frameOk(cs[1].btn.WidgetStyle.Hovered, NT.gameScreen), "story 41 live change back to nucleus: the frame again")
+    GL.sync(HOST, sc, "polar-night")
+    ok(frameOk(cs[1].btn.WidgetStyle.Hovered, NT.gameScreen), "story 41 live change back to polar-night: the frame again")
     local nBack = GL.restore(HOST, sc)
     ok(same(cs[2].btn.WidgetStyle.Hovered, STOCK) and same(cs[2].btn.WidgetStyle.Pressed, STOCK) and nBack > 0, "story 41 restore: the brushes equal the first-open values")
     -- nightmare: nothing recorded or set
@@ -1818,26 +1818,26 @@ do
     -- a card freed before the restore is skipped, the others restored
     GL._reset()
     local sg, wg, cg = withCards("/Engine/Transient.CreateServer_C_41c", 3)
-    GL.sync(HOST, sg, "nucleus")
+    GL.sync(HOST, sg, "polar-night")
     cg[2].btn.ok = false
     GL.restore(HOST, sg)
     ok(same(cg[1].btn.WidgetStyle.Hovered, STOCK) and same(cg[3].btn.WidgetStyle.Pressed, STOCK), "story 41 restore: a freed card is skipped, the others restored")
     -- a card freed while the screen stays open: the next syncs skip it (no write, no error), the others are kept
     GL._reset()
     local sf, wf, cf = withCards("/Engine/Transient.CreateServer_C_41i", 2)
-    GL.sync(HOST, sf, "nucleus")
+    GL.sync(HOST, sf, "polar-night")
     cf[1].btn.ok = false
     cf[2].btn.WidgetStyle.Hovered = brush(2, 0)
-    local okF = pcall(GL.sync, HOST, sf, "nucleus")
-    okF = okF and pcall(GL.sync, HOST, sf, "nucleus")
+    local okF = pcall(GL.sync, HOST, sf, "polar-night")
+    okF = okF and pcall(GL.sync, HOST, sf, "polar-night")
     ok(okF and frameOk(cf[2].btn.WidgetStyle.Hovered, NT.gameScreen), "story 41: a card freed mid-open is skipped by the keeper, the other is kept")
     -- a card without its button: one WARN, the others styled
     GL._reset()
     local sm, wm, cm = withCards("/Engine/Transient.CreateServer_C_41d", 3)
     cm[1].btn.name = "Renamed_48"
     warns = {}
-    GL.sync(HOST, sm, "nucleus")
-    GL.sync(HOST, sm, "nucleus")
+    GL.sync(HOST, sm, "polar-night")
+    GL.sync(HOST, sm, "polar-night")
     ok(count("EnemySlot_Button_1' has no 'Button_48'") == 1 and same(cm[1].btn.WidgetStyle.Hovered, STOCK) and frameOk(cm[2].btn.WidgetStyle.Hovered, NT.gameScreen)
         and frameOk(cm[3].btn.WidgetStyle.Pressed, NT.gameScreen), "story 41 missing button: one WARN, the other cards styled", table.concat(warns, " | "))
     GL.restore(HOST, sm)
@@ -1847,7 +1847,7 @@ do
     cb[1].btn.WidgetStyle.Hovered.OutlineSettings = nil
     C.forgetWarning("game look " .. HOST .. "|card EnemySlot_Button_1")
     warns = {}
-    GL.sync(HOST, sb, "nucleus")
+    GL.sync(HOST, sb, "polar-night")
     ok(count("brush could not be read") == 1 and cb[1].btn.WidgetStyle.Pressed.DrawAs == 0 and frameOk(cb[2].btn.WidgetStyle.Hovered, NT.gameScreen),
         "story 41 bad brush: that card untouched with one WARN, the other styled", table.concat(warns, " | "))
     GL.restore(HOST, sb)
@@ -1856,17 +1856,17 @@ do
     local sw, ww, cw = withCards("/Engine/Transient.CreateServer_C_41f", 1)
     cw[1].btn.WidgetStyle.Hovered = setmetatable({}, { __index = brush(0, 0), __newindex = function() error("read-only") end })
     warns = {}
-    GL.sync(HOST, sw, "nucleus")
+    GL.sync(HOST, sw, "polar-night")
     ok(count("styling the card EnemySlot_Button_1 failed") == 1 and ww.TextBlock_8.Font.Size == NT.type.rowTitle.size, "story 41 failing write: one WARN, the rest of the screen styled", table.concat(warns, " | "))
     GL._reset()
     -- the game puts a card's style back at a hover change: the next sync writes the frame again, and the restore still gives the
     -- first-open values (the record is never made twice)
     GL._reset()
     local sk, wk, ck = withCards("/Engine/Transient.CreateServer_C_41h", 2)
-    GL.sync(HOST, sk, "nucleus")
+    GL.sync(HOST, sk, "polar-night")
     ck[1].btn.WidgetStyle.Hovered = brush(2, 0) -- the game's hover: its own Border
     ck[2].btn.WidgetStyle.Pressed = brush(0, 0)
-    GL.sync(HOST, sk, "nucleus")
+    GL.sync(HOST, sk, "polar-night")
     ok(frameOk(ck[1].btn.WidgetStyle.Hovered, NT.gameScreen) and frameOk(ck[2].btn.WidgetStyle.Pressed, NT.gameScreen) and frameOk(ck[2].btn.WidgetStyle.Hovered, NT.gameScreen),
         "story 41: a brush the game put back is the frame again at the next sync")
     local kOps = 0
@@ -1877,12 +1877,12 @@ do
     GL._reset()
     -- a card that arrives after the first styling is styled at the next scan, and put back with the rest
     local sl, wl = withCards("/Engine/Transient.CreateServer_C_41g", 1)
-    GL.sync(HOST, sl, "nucleus")
+    GL.sync(HOST, sl, "polar-night")
     local c2, b2 = card("EnemySlot_Button_Late", "EnemySlot_Button_C")
     wl.VerticalBox_202.kids[#wl.VerticalBox_202.kids + 1] = c2
     local prevScan = GL.scanEvery
     GL.scanEvery = 1
-    GL.sync(HOST, sl, "nucleus")
+    GL.sync(HOST, sl, "polar-night")
     GL.scanEvery = prevScan
     ok(frameOk(b2.WidgetStyle.Hovered, NT.gameScreen), "story 41: a card that arrives late is styled at the next scan")
     GL.restore(HOST, sl)
@@ -1987,7 +1987,7 @@ do
         m.GetParent = function() return box end
         return s, by, m
     end
-    local function syncN(s, name, n) for _ = 1, n or 1 do GL.sync(HOST, s, name or "nucleus") end end
+    local function syncN(s, name, n) for _ = 1, n or 1 do GL.sync(HOST, s, name or "polar-night") end end
 
     -- made once, in the picker's box after the picker, with its options and selection; the picker collapsed only once it is on screen
     GL._reset() resetEnv() warns = {}
@@ -2000,7 +2000,7 @@ do
     ok(h and #h.options == 4 and h.options[4] == "Nightmare" and h.spec.selected == 2, "story 46: it lists the picker's options and shows its selection (Normal)")
     ok(mP.vis == 0, "story 46: the picker stays visible while its drop-down is not on screen yet")
     ENV.live[h.id] = { ok = true, name = "dropdown-widget", GetAddress = function() return 7 end }
-    syncN(sP, "nucleus", 5)
+    syncN(sP, "polar-night", 5)
     ok(mP.vis == 1, "story 46: once the drop-down is on screen the picker is collapsed (kept, not removed)", mP.vis)
     ok(#ENV.slotSets == 1 and ENV.slotSets[1].name == "HorizontalBox_53" and ENV.slotSets[1].v.size.SizeRule == 1, "story 46: the picker's slot values are copied onto the drop-down once")
     ok(#ENV.made == 1 and #ENV.removed == 0, "story 46: syncing again makes and removes nothing")
@@ -2011,19 +2011,19 @@ do
     h.spec.onChange(h, 1, "Easy")
     ok(mP.sel == 0 and mP.broadcasts == 5, "story 46: a choice back to the first is three previous-arrow steps", mP.sel .. "/" .. mP.broadcasts)
     h.index = 1
-    syncN(sP, "nucleus", 5)
+    syncN(sP, "polar-night", 5)
     ok(#ENV.sets == 0, "story 46: the drop-down and picker agree: nothing is set back")
 
     -- a change the game made (a preset load) shows in the drop-down; options the game or a mod added follow
     mP.sel = 2
-    syncN(sP, "nucleus", 5)
+    syncN(sP, "polar-night", 5)
     ok(#ENV.sets == 1 and ENV.sets[1] == 3 and h.index == 3, "story 46: a selection the game changed shows in the drop-down", h.index)
     mP.itemList[#mP.itemList + 1] = "Bunker"
-    syncN(sP, "nucleus", 5)
+    syncN(sP, "polar-night", 5)
     ok(#ENV.setOpts == 1 and #ENV.setOpts[1].opts == 5 and ENV.setOpts[1].opts[5] == "Bunker" and ENV.setOpts[1].i == 3, "story 46: a map mod added to the picker's Items joins the drop-down", #ENV.setOpts)
     ok(#ENV.made == 1, "story 46: still one drop-down")
     mP.enabled = false
-    syncN(sP, "nucleus", 5)
+    syncN(sP, "polar-night", 5)
     ok(#ENV.enabled == 1 and ENV.enabled[1] == false, "story 46: a picker the game disabled disables its drop-down")
 
     -- a choice after the record went does nothing to a picker
@@ -2041,14 +2041,14 @@ do
     local sQ, byQ, mQ = pickerScreen("/Engine/Transient.CreateServer_C_46b")
     syncN(sQ)
     ENV.live["gp-MultipleSelectBox_6"] = { ok = true, GetAddress = function() return 8 end }
-    syncN(sQ, "nucleus", 5)
-    ok(mQ.vis == 1, "story 46: (switch) collapsed under nucleus")
+    syncN(sQ, "polar-night", 5)
+    ok(mQ.vis == 1, "story 46: (switch) collapsed under polar-night")
     syncN(sQ, "nightmare")
     ok(mQ.vis == 0 and #ENV.removed == 1, "story 46: switching to nightmare removes the drop-down and shows the picker", mQ.vis .. "/" .. #ENV.removed)
     syncN(sQ, "nightmare", 6)
     ok(#ENV.made == 1, "story 46: nightmare makes no drop-down")
-    syncN(sQ, "nucleus")
-    ok(#ENV.made == 2, "story 46: and back to nucleus makes it again")
+    syncN(sQ, "polar-night")
+    ok(#ENV.made == 2, "story 46: and back to polar-night makes it again")
     -- a new open of the screen: the old record's drop-down goes
     GL._reset() resetEnv()
     local sR = pickerScreen("/Engine/Transient.CreateServer_C_46c")
@@ -2060,23 +2060,23 @@ do
     -- a picker the drop-down can't be made for keeps its arrows, with one WARN
     GL._reset() resetEnv() warns = {}
     local sS, _, mS = pickerScreen("/Engine/Transient.CreateServer_C_46e", "Overlay")
-    syncN(sS, "nucleus", 11)
+    syncN(sS, "polar-night", 11)
     local n = 0
     for _, m in ipairs(warns) do if m:find("keeps its arrows", 1, true) then n = n + 1 end end
     ok(#ENV.made == 0 and mS.vis == 0 and n == 1, "story 46: a picker whose parent is no box keeps its arrows, one WARN", #ENV.made .. "/" .. n .. " " .. table.concat(warns, " | "))
     GL._reset() resetEnv() warns = {}
     local sT, _, mT = pickerScreen("/Engine/Transient.CreateServer_C_46f")
     mT.itemList = {}
-    syncN(sT, "nucleus", 6)
+    syncN(sT, "polar-night", 6)
     ok(#ENV.made == 0 and mT.vis == 0, "story 46: a picker with no options yet has no drop-down yet")
     mT.itemList = { "A", "B" }
-    syncN(sT, "nucleus", 5)
+    syncN(sT, "polar-night", 5)
     ok(#ENV.made == 1, "story 46: it gets one once its options are there")
     GL._reset() resetEnv() warns = {}
     ENV.failCreate = true
     C.forgetWarning("game look gp " .. HOST .. "|MultipleSelectBox_6")
     local sU, _, mU = pickerScreen("/Engine/Transient.CreateServer_C_46g")
-    syncN(sU, "nucleus", 11)
+    syncN(sU, "polar-night", 11)
     n = 0
     for _, m in ipairs(warns) do if m:find("keeps its arrows", 1, true) then n = n + 1 end end
     ok(mU.vis == 0 and n == 1, "story 46: a refused create keeps the arrows, one WARN, not retried every sync", n)
@@ -2097,10 +2097,10 @@ do
     ENV.failCreate = true
     C.forgetWarning("game look gp " .. HOST .. "|MultipleSelectBox_6")
     local sW = pickerScreen("/Engine/Transient.CreateServer_C_46i")
-    syncN(sW, "nucleus", 11)
+    syncN(sW, "polar-night", 11)
     ok(#ENV.made == 0, "story 46: a refused create makes nothing")
     ENV.failCreate = nil
-    syncN(sW, "nucleus", 100)
+    syncN(sW, "polar-night", 100)
     ok(#ENV.made == 1, "story 46: and the picker is tried again later, once the create works", #ENV.made)
     GL._reset() resetEnv()
     -- the overlay off (every other test): nothing made

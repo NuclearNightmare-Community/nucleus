@@ -976,18 +976,18 @@ local mtw = widgetTagged("mt")
 ok(mtw and mtw.font and mtw.font.__asset == "AlumniSans-Medium_Font", "plain switch: the menu text starts in the game look (nightmare)")
 X.setStyle(mtext, { look = "plain" })
 do
-    local nb = C.TH.themes.nucleus.type.body
+    local nb = C.TH.themes["polar-night"].type.body
     ok(mtw.font.__asset == "AlumniSans-" .. nb.font .. "_Font" and mtw.size == nb.size and mtw.color[1] == nb.color.r and mtw.color[4] == 1 and mtw.color[5] == 0,
-        "plain switch: plain is nucleus: its body role (Alumni Sans Regular 18, #cfd6dc), no shadow")
+        "plain switch: plain is polar-night: its body role (Alumni Sans Regular 18, #cfd6dc), no shadow")
 end
 local gb = B.create{ id = "gb", label = "G", place = { screen = WT, corner = "bottom-left" }, onClick = function() end }
 local gbw = widgetTagged("gb")
 ok(gbw and gbw.mats ~= nil, "plain switch: the window button starts in the game look")
 X._setStyle(C.handleOf[gb], X.resolveStyle({ look = "plain" }, "button"))
 do
-    local nr = C.TH.themes.nucleus.type.button
+    local nr = C.TH.themes["polar-night"].type.button
     ok(gbw.labelLook[1].__asset == "AlumniSans-" .. nr.font .. "_Font" and gbw.labelLook[2] == nr.size and gbw.labelLook[3] == nr.color.r and gbw.labelLook[11] == 0 and gbw.colors ~= nil,
-        "plain switch: plain is nucleus: the button role's label (SemiBold 20, #cfd6dc), no shadow, flat colours")
+        "plain switch: plain is polar-night: the button role's label (SemiBold 20, #cfd6dc), no shadow, flat colours")
 end
 SC.close(WT)
 X.setStyle(mtext, nil) -- back to the host default (game) for the asset-missing case below

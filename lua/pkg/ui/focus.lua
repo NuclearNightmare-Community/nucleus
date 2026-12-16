@@ -140,9 +140,9 @@
 --   column; on the row's own background, a list row's first control and a layout row nothing. In mouse mode the UI
 --   tick also follows the pointer between the controls of the focused line (a row's OnMouseEnter fires once).
 -- * The focused-row band is drawn only on a list's rows and on a grip row, never on a layout row, panel or window.
--- * A text box in a theme whose textbox.underline shows (nucleus) shows focus as that underline on its bottom edge
+-- * A text box in a theme whose textbox.underline shows (Polar Night) shows focus as that underline on its bottom edge
 --   (WBP_<Core>Textbox SetUnderline) in both input modes, never a chip; nightmare keeps story 1's selection look.
---   UI design system story 8: no theme shows the underline now (alpha 0): in nucleus a text box and a button drawn by
+--   UI design system story 8: no theme shows the underline now (alpha 0): in Polar Night a text box and a button drawn by
 --   StyleFlat show focus as their own focused state, the 2-unit accent frame (lookOf "frame").
 -- * In a panel window (screen.open's title) every focus move but a hover scrolls the element into the body's view
 --   (WBP_<Core>Screen ScrollIntoView), after a list's own scroll.
@@ -408,7 +408,7 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 --           in the theme's selectionTint) as its background, through the chip's material path (no chip padding, no
 --           ink: its focus look colours the value), then its focus look
 --   "face"  a dimmed button or a faceless game-look icon-only one (story 28): the focus face, then its focus look
---   "frame" UI design system story 8: in a theme with control frames (nucleus), a button drawn by StyleFlat or a text
+--   "frame" UI design system story 8: in a theme with control frames (Polar Night), a button drawn by StyleFlat or a text
 --           box, in both input modes: its own focused state (the 2-unit accent frame: B._focusFrame, TB._focusFrame),
 --           never the chip or the underline, and no SetFocusLook
 --   "hover" anything else focused: its focus look (story 27's hover look) only
@@ -418,7 +418,7 @@ local function lookOf(el, on)
     if not on then return "off" end
     -- (a text box only once it is framed: an old pak without SetFrame keeps story 1's look and its SetFocusLook)
     if ((el.kind == "textbox" and el.framed) or (el.kind == "button" and el.flatOn)) and C.themeOf(el).controlFrames then return "frame" end
-    -- UI design system story 3 (CAP-3, MM note 5): a text box in a theme with a visible underline (nucleus) shows focus
+    -- UI design system story 3 (CAP-3, MM note 5): a text box in a theme with a visible underline (Polar Night) shows focus
     -- as that underline on its bottom edge and never fills (no chip), in both input modes
     if el.kind == "textbox" and C.themeOf(el).textbox.underline.a > 0 then return "underline" end
     -- UI design system story 1: no chip in a theme whose chip is alpha 0 (nightmare: the control's own focus look, the
@@ -632,7 +632,7 @@ end
 -- alive inside core's key or click handling, control dispatch or a Construct hook; or it failed) the plain selection in
 -- rowTint. row.selBg records which ("strong" | "plain" | "solid"), so the UI tick upgrades a plain one (hookDepth:
 -- above). UI design system story 1: the band is a Nucleus addition: a theme whose band is alpha 0 (nightmare) shows
--- none (the row keeps its own background; only the focused control shows the selection), a flat theme (nucleus) draws
+-- none (the row keeps its own background; only the focused control shows the selection), a flat theme (Polar Night) draws
 -- it as its solid focusRowSolid. A grip row focused itself (self) in such a theme shows the game's selection material
 -- at selectionTint as its background (the plain look below), as a focused control does; a row that only holds the
 -- focused control keeps no band.

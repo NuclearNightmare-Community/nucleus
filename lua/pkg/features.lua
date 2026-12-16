@@ -101,7 +101,7 @@ M.HAND = {
     -- is drawn) and game.grid.create{ marker } with game.grid.setMarker / game.grid.marker (ui.game.tabs and
     -- ui.game.grid are modules, so by hand)
     "ui.game.tabs.reset", "ui.game.grid.marker",
-    -- UI design system story 1: screen.open{ theme } and any element's style.theme (nightmare | nucleus; look stays its alias)
+    -- UI design system story 1: screen.open{ theme } and any element's style.theme (nightmare | Polar Night; look stays its alias)
     "ui.screen.theme", "ui.style.theme",
     -- UI design system story 3: screen.open{ title, eyebrow } (the standard panel), place's area (tabs, banner) and tab (a
     -- named game tab), game.tabs.create's othersTab, ESC / B running a game hint bar's back, and debug.audit (ui.debug
@@ -121,7 +121,7 @@ M.HAND = {
     -- player's Theme setting on game screens) and game.grid.create's align and frame
     "ui.game.tabs.theme", "ui.game.grid.align",
     -- UI design system story 8: button.create{ variant = "standard" | "primary" } (every state of a button and a text box
-    -- from theme tokens; core restyles Create World's own buttons and preset box under nucleus)
+    -- from theme tokens; core restyles Create World's own buttons and preset box under Polar Night)
     "ui.button.variant",
     -- UI design system story 9: the new kinds (each a module: the rule lists ui.dropdown ... ui.confirm themselves, so
     -- every function's path by hand) and every element's tooltip in its theme's tooltip widget (ui.tooltip.themed)

@@ -162,7 +162,7 @@ local D = require(BASE .. ".ui.debug") -- UI design system story 3: the audit re
 ---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
 ---@field over? "createServer"|"pauseMenu"|"match" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62); "match" (core story 64): a window over the HUD in the lobby and in a match (no title-screen menu, a local player), cursor and UI-only input on while it is open, closed with reason "parent" at a map change
 ---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0; ignored over "match")
----@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
+---@field theme? "nightmare"|"polar-night" the window's theme (core 0.41.0)
 ---@field title? string makes the window a standard panel with this title (core 0.41.0)
 ---@field eyebrow? string a line above the title (needs title)
 ---@field helpLine? boolean a fixed-height help line slot for row help
@@ -2017,11 +2017,11 @@ HI.init{
 -- ---------------------------------------------------------------- UI design system story 9: the confirm dialog
 -- One dialog layout for core's confirms (core.ui.confirm's "#confirm" and the tab reset's "#reset", core story 59): an
 -- internal window (stack, backdrop, B / Escape and dismiss = "outside" closing it with reason "close") in exactly one
--- theme, its card that theme's confirm card (theme.confirm: nightmare W_MainFrame_C's worn panel and scrim, nucleus
+-- theme, its card that theme's confirm card (theme.confirm: nightmare W_MainFrame_C's worn panel and scrim, Polar Night
 -- the flat card in its frame), holding core's own elements directly on the window, as the tab reset confirm had them
 -- (drivers find them by tag in the window's tree): "<id>:title" and "<id>:body" (wrapped at theme.confirm.wrap, both
 -- that wide and aligned as the theme says) stacked at the card's top left, and "<id>:btns" (a row: "<id>:cancel",
--- "<id>:ok") at its bottom right, or bottom left moved to the centre once measured; made once per id and kept; nucleus
+-- "<id>:ok") at its bottom right, or bottom left moved to the centre once measured; made once per id and kept; Polar Night
 -- adds the key hints ENTER CHOOSE, ESC CANCEL (a core bar). spec:
 --   { title, body, ok, cancel (texts), focus ("ok" | "cancel": the button focused at the open), theme (its name),
 --     over, returnTo (as screen.open's), onOk(), onCancel() (one of them runs once, after the close and the focus

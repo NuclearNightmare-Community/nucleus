@@ -137,7 +137,7 @@ end
 -- ---- install, state, click, remove
 build()
 ok(tick(false) == false and host.vis == 0, "nightmare: nothing touched")
-ok(tick(true) == true, "nucleus: the first tick installs and reports a change")
+ok(tick(true) == true, "polar-night: the first tick installs and reports a change")
 ok(host.vis == L.COLLAPSED, "install: the native host is collapsed")
 ok(#box.kids == 5, "install: three stand-ins joined the box", #box.kids)
 local names = L._rec().names

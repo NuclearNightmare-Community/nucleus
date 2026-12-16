@@ -6,7 +6,7 @@
 -- to 10) it is that many segments: value the integer number of done steps (0 to steps), each done segment filled. width
 -- is an integer from 32 to 2048 canvas units (default theme.progress.width); the height is the theme's. Look
 -- (theme.progress): nightmare the HUD's hp_bar track (its tint) and the fill flat in the game's light text colour (Design
--- Notes decision 1; hp_bar_fill is red, so it is off), 12 high, segments 4 apart; nucleus flat, 7 high, #2a2d30 under #eaeeed, segments 3 apart. A texture
+-- Notes decision 1; hp_bar_fill is red, so it is off), 12 high, segments 4 apart; Polar Night flat, 7 high, #2a2d30 under #eaeeed, segments 3 apart. A texture
 -- that can't be loaded: the flat colours (assets.lua's one WARN). place: any host or container, as text. The widget is
 -- WBP_<Core>Progress (SizeBox "Frame" -> [ProgressBar "Bar", HorizontalBox "Steps" -> Image "Seg0".."Seg9"]).
 local BASE = (...):gsub("%.ui%.progress$", "")

@@ -106,13 +106,13 @@ raises(create(base({ id = "bad id" })), "has characters outside", "create: a bad
 raises(create(base({ onSelect = 5 })), P .. "create: onSelect must be a function or nil, got 5", "create: onSelect a number")
 raises(create(base({ onReset = "x" })), P .. "create: onReset must be a function or nil, got 'x'", "create: onReset a string")
 raises(create(base({ keys = "yes" })), P .. "create: keys must be a boolean or nil, got 'yes'", "create: keys a string")
-raises(create(base({ theme = "bogus" })), P .. "create: theme must be one of nightmare, nucleus or nil, got 'bogus'", "create: theme unknown")
+raises(create(base({ theme = "bogus" })), P .. "create: theme must be one of nightmare, polar-night or nil, got 'bogus'", "create: theme unknown")
 raises(create(base({ othersTab = "moon" })), P .. "create: othersTab must be one of expedition, crew, enemies, supplies or nil, got 'moon'", "create: othersTab unknown")
 raises(create(base({ othersTab = 5 })), P .. "create: othersTab must be one of expedition, crew, enemies, supplies or nil, got 5", "create: othersTab a number")
 do
     local prev = vars[C.hostThemeKey(HOST)]
     vars[C.hostThemeKey(HOST)] = "nightmare OtherMod"
-    raises(create(base({ theme = "nucleus" })), P .. "create: createServer's theme is already 'nightmare', named by OtherMod", "create: another mod owns the screen with another theme")
+    raises(create(base({ theme = "polar-night" })), P .. "create: createServer's theme is already 'nightmare', named by OtherMod", "create: another mod owns the screen with another theme")
     vars[C.hostThemeKey(HOST)] = prev
 end
 do
@@ -213,14 +213,14 @@ buildScreen("open1")
 -- ---------------------------------------------------------------- a live bar
 local sel = {}
 local resets = {}
-local h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
+local h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "polar-night" }))
 ok(type(h) == "table" and tostring(h) == "game world tab bar 'wt'", "create: a handle")
 ok(T._virtual.wt ~= nil and T._virtual.wt.virtual == true and #T._virtual.wt.tabs == 4, "create: the bar is registered with the key loop as a virtual bar of four tabs")
 ok(X._boxManagers[HOST .. "|" .. BOX] ~= nil, "create: the container has a manager")
-ok(C.ownTheme[HOST] == "nucleus" and vars[C.hostThemeKey(HOST)] == "nucleus Test", "create: the theme is owned and published")
+ok(C.ownTheme[HOST] == "polar-night" and vars[C.hostThemeKey(HOST)] == "polar-night Test", "create: the theme is owned and published")
 ok(#loops == 1, "create: the poll loop started")
 raises(create(base({ id = "other" })), P .. "create: this mod already has game world tab bar 'wt' (one per Lua state)", "create: a second bar in this state")
-raises(create(base({ theme = "nightmare" })), "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer", "create again: another theme")
+raises(create(base({ theme = "nightmare" })), "theme 'nightmare' differs from the theme 'polar-night' this mod already named for createServer", "create again: another theme")
 ok(WT.selected(h) == "expedition", "selected: expedition before any poll")
 
 -- the first poll of an open follows the game without onSelect
@@ -367,7 +367,7 @@ do
     ok(late.parent == groups[2], "boxTick: a late joiner is moved to its tab")
     -- othersTab: an element naming nothing joins it
     X._boxManagers[HOST .. "|" .. BOX] = nil
-    local h2c = WT.create(base({ othersTab = "enemies", onSelect = function() end, theme = "nucleus" }))
+    local h2c = WT.create(base({ othersTab = "enemies", onSelect = function() end, theme = "polar-night" }))
     ok(h2c == h, "create again with the same id updates the bar (same handle)")
     WT._arrange(WT._recs.wt, screen, box)
     ok(wC.parent == groups[3] and wD.parent == groups[3], "othersTab: the elements naming no tab, or an unknown one, join Enemies")
@@ -375,7 +375,7 @@ do
     C.els.a, C.els.b, C.els.c, C.els.d = nil
     for i = #C.order, 1, -1 do if C.order[i].id == "a" or C.order[i].id == "b" or C.order[i].id == "c" or C.order[i].id == "d" then table.remove(C.order, i) end end
     X._boxManagers[HOST .. "|" .. BOX] = WT._manager(WT._recs.wt)
-    WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
+    WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "polar-night" }))
 end
 
 -- ---------------------------------------------------------------- badges on the game's tab labels
@@ -416,7 +416,7 @@ do
     ok(labels[2].text == "Crew", "badge: removed")
     WT.setBadge(h, "crew", "3")
     -- create again with the same id: the badges stay on the bar record
-    WT.create(base({ onSelect = fn, theme = "nucleus" }))
+    WT.create(base({ onSelect = fn, theme = "polar-night" }))
     ok(T._virtual.wt.tabs[2].badge == "3" and WT._recs.wt.badges.crew == "3", "create again: the new virtual bar keeps the badges", T._virtual.wt.tabs[2].badge)
     -- the mod's unload does what remove does
     WT._unload()
@@ -424,7 +424,7 @@ do
         "unload: the labels are back, the virtual bar, the box manager and the theme are gone", labels[2].text)
     -- recreate for the rest
     WT._reset()
-    h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "nucleus" }))
+    h = WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "polar-night" }))
 end
 
 -- ---------------------------------------------------------------- reset: the confirm with its count
@@ -737,12 +737,12 @@ do
     C.found = function(p) return reg[p] end
     local setFonts = {}
     GL._setFont = function(tb, face) setFonts[#setFonts + 1] = face; tb.Font = { FontObject = { ok = true }, Size = 22, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Default" end } }; return true end
-    local themeName = "nucleus"
+    local themeName = "polar-night"
     C.themeNameOfHost = function() return themeName end
     local TT = { hover = { r = 0.1, g = 0.2, b = 0.3, a = 0.6 }, pressed = { r = 0.1, g = 0.2, b = 0.3, a = 1 }, idle = { r = 0.6, g = 0.6, b = 0.6, a = 1 },
         hot = { r = 0.9, g = 0.9, b = 0.9, a = 1 }, selected = { r = 1, g = 1, b = 1, a = 1 }, underline = { r = 0.8, g = 0.1, b = 0.1, a = 1 }, underlineH = 2,
         font = { font = "SemiBold", size = 22, tracking = 0 } }
-    C.TH.themes = { nucleus = { gameScreen = { frame = true, tab = TT } }, nightmare = { gameScreen = { frame = false, tab = TT } } }
+    C.TH.themes = { ["polar-night"] = { gameScreen = { frame = true, tab = TT } }, nightmare = { gameScreen = { frame = false, tab = TT } } }
     local rec = { id = "wt47", faces = {}, removed = false }
     local function near(a, b) return math.abs(a - b) < 1e-3 end
     ok(WT._inkOf(TT, true, true) == TT.selected and WT._inkOf(TT, false, true) == TT.hot and WT._inkOf(TT, false, false) == TT.idle, "story 47 inkOf: selected, then hot, then idle")
@@ -752,27 +752,27 @@ do
     WT._keepFaces(rec, bar)
     ok(next(rec.faces) == nil and bar.Tabs[1].WidgetStyle.Normal.DrawAs == 1 and bar.Tabs[1].WidgetStyle.Normal.ResourceObject == strip and bar.Markers[1].ColorAndOpacity.G == 1,
         "story 47 nightmare: no tab brush, label or marker is written")
-    -- nucleus: flat
-    themeName = "nucleus"
+    -- polar-night: flat
+    themeName = "polar-night"
     WT._keepFaces(rec, bar)
     local t1 = bar.Tabs[1].WidgetStyle
-    ok(t1.Normal.DrawAs == 0, "story 47 nucleus: Normal clear (nothing drawn)", t1.Normal.DrawAs)
-    ok(t1.Hovered.DrawAs == 1 and not (t1.Hovered.ResourceObject and t1.Hovered.ResourceObject.ok) and near(t1.Hovered.TintColor.SpecifiedColor.A, 0.6) and near(t1.Hovered.TintColor.SpecifiedColor.B, 0.3), "story 47 nucleus: Hovered a flat plate tint, its image off")
-    ok(t1.Pressed.DrawAs == 1 and near(t1.Pressed.TintColor.SpecifiedColor.A, 1), "story 47 nucleus: Pressed the plate")
-    ok(near(bar.Tabs[2].WidgetStyle.Hovered.TintColor.SpecifiedColor.R, 0.1), "story 47 nucleus: every tab")
+    ok(t1.Normal.DrawAs == 0, "story 47 polar-night: Normal clear (nothing drawn)", t1.Normal.DrawAs)
+    ok(t1.Hovered.DrawAs == 1 and not (t1.Hovered.ResourceObject and t1.Hovered.ResourceObject.ok) and near(t1.Hovered.TintColor.SpecifiedColor.A, 0.6) and near(t1.Hovered.TintColor.SpecifiedColor.B, 0.3), "story 47 polar-night: Hovered a flat plate tint, its image off")
+    ok(t1.Pressed.DrawAs == 1 and near(t1.Pressed.TintColor.SpecifiedColor.A, 1), "story 47 polar-night: Pressed the plate")
+    ok(near(bar.Tabs[2].WidgetStyle.Hovered.TintColor.SpecifiedColor.R, 0.1), "story 47 polar-night: every tab")
     local l1, l2 = reg["lbl1"], reg["lbl2"]
-    ok(near(l2.ColorAndOpacity.SpecifiedColor.R, 1) and near(l1.ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 nucleus: the shown tab's label selected ink, the others idle", l1.ColorAndOpacity.SpecifiedColor.R)
-    ok(#setFonts == nTabs and setFonts[1] == "SemiBold", "story 47 nucleus: the tab role's font, once per label")
+    ok(near(l2.ColorAndOpacity.SpecifiedColor.R, 1) and near(l1.ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 polar-night: the shown tab's label selected ink, the others idle", l1.ColorAndOpacity.SpecifiedColor.R)
+    ok(#setFonts == nTabs and setFonts[1] == "SemiBold", "story 47 polar-night: the tab role's font, once per label")
     bar.Tabs[1].hov = true
     WT._keepFaces(rec, bar)
-    ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.9) and #setFonts == nTabs, "story 47 nucleus: a hovered label hot, the font not set again")
+    ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.9) and #setFonts == nTabs, "story 47 polar-night: a hovered label hot, the font not set again")
     local m1 = bar.Markers[1]
     ok(m1.Brush.ResourceObject.ok == false and near(m1.ColorAndOpacity.R, 0.8) and m1.Slot.VerticalAlignment == 3 and m1.Slot.HorizontalAlignment == 0 and m1.Brush.ImageSize.Y == 2,
-        "story 47 nucleus: the marker an accent underline at the bottom edge", m1.Brush.ImageSize.Y)
+        "story 47 polar-night: the marker an accent underline at the bottom edge", m1.Brush.ImageSize.Y)
     -- a brush the game gave its image back: cleared again, never an empty brush
     bar.Tabs[1].WidgetStyle.Normal.DrawAs, bar.Tabs[1].WidgetStyle.Normal.ResourceObject = 1, strip
     WT._keepFaces(rec, bar)
-    ok(bar.Tabs[1].WidgetStyle.Normal.DrawAs == 0, "story 47 nucleus: a face the game redrew is cleared again")
+    ok(bar.Tabs[1].WidgetStyle.Normal.DrawAs == 0, "story 47 polar-night: a face the game redrew is cleared again")
     -- the theme goes back to the game's own: everything as it was
     themeName = "nightmare"
     WT._keepFaces(rec, bar)
@@ -782,21 +782,21 @@ do
     ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.5) and l1.Font.FontObject == reg["font1"] and l1.Font.Size == 20, "story 47 switch: the label's colour and font are back")
     ok(m1.Brush.ResourceObject == strip and near(m1.ColorAndOpacity.G, 1) and m1.Slot.VerticalAlignment == 0 and m1.Brush.ImageSize.Y == 8, "story 47 switch: the marker is back")
     -- the shown tab moves (Crew -> Enemies): the inks swap; a focused unselected tab is hot
-    themeName = "nucleus"
+    themeName = "polar-night"
     WT._keepFaces(rec, bar)
     bar.Groups[2].GetVisibility = function() return 1 end
     bar.Groups[3].GetVisibility = function() return 0 end
     bar.Tabs[1].hov = false
     WT._keepFaces(rec, bar)
-    ok(near(reg["lbl3"].ColorAndOpacity.SpecifiedColor.R, 1) and near(reg["lbl2"].ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 nucleus: the shown tab moved: its label is selected, the old one idle")
+    ok(near(reg["lbl3"].ColorAndOpacity.SpecifiedColor.R, 1) and near(reg["lbl2"].ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 polar-night: the shown tab moved: its label is selected, the old one idle")
     bar.Tabs[4].HasKeyboardFocus = function() return true end
     WT._keepFaces(rec, bar)
-    ok(near(reg["lbl4"].ColorAndOpacity.SpecifiedColor.R, 0.9), "story 47 nucleus: a keyboard-focused unselected tab is hot")
+    ok(near(reg["lbl4"].ColorAndOpacity.SpecifiedColor.R, 0.9), "story 47 polar-night: a keyboard-focused unselected tab is hot")
     -- the game writes a label colour and a marker colour again: the next pass draws them back
     reg["lbl1"].ColorAndOpacity = { SpecifiedColor = { R = 0.2, G = 0.2, B = 0.2, A = 1 } }
     bar.Markers[3].ColorAndOpacity = { R = 1, G = 1, B = 1, A = 1 }
     WT._keepFaces(rec, bar)
-    ok(near(reg["lbl1"].ColorAndOpacity.SpecifiedColor.R, 0.6) and near(bar.Markers[3].ColorAndOpacity.R, 0.8), "story 47 nucleus: a label or marker the game redrew is drawn in the theme's look again")
+    ok(near(reg["lbl1"].ColorAndOpacity.SpecifiedColor.R, 0.6) and near(bar.Markers[3].ColorAndOpacity.R, 0.8), "story 47 polar-night: a label or marker the game redrew is drawn in the theme's look again")
     -- the screen closes: the records go and nothing is looked up or written
     local founds = 0
     local fx = C.found

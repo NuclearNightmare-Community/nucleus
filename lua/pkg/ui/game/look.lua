@@ -18,7 +18,7 @@
 -- that unloads or removes its bar only clears its shared value; core's next tick puts the screen back to the look it
 -- has without the owner. Core's own unload (GL.stopCore) restores the open screen and stops the loop.
 --
--- What a theme with gameScreen.frame (nucleus) changes, by widget name from the host table, each recorded first. On
+-- What a theme with gameScreen.frame (Polar Night) changes, by widget name from the host table, each recorded first. On
 -- every screen: its texts in their type roles, its panels flat in gameScreen.panel and its rules in the divider colour
 -- (gameScreen.rule). Create World also has, from its own table keys:
 --   the CONFIGURE panel's worn background off and a flat gameScreen.panel instead; the eyebrow and title in the theme's
@@ -41,7 +41,7 @@
 -- mods name none). A CommonUI button draws every brush and label colour of every state from its Style class's default
 -- object, so under a frame theme each takes core's own style class for its game style class's slot (C.MENU_STYLE_SLOTS):
 -- SetStyle(<core's class>), then BP_OnUnhovered, whose label pass reads the live state (hovered, selected, disabled).
--- The game's own hover, select and disable paths then draw the nucleus look; nothing runs per frame and no game function
+-- The game's own hover, select and disable paths then draw the Polar Night look; nothing runs per frame and no game function
 -- is hooked or replaced. Core's classes are filled first by the native <Core>_MenuStyle (the game style's layout, sounds
 -- and font; the theme's buttonStyle.standard colours: selected and key focus take hover's) at every styled open, and a
 -- focus variant again before it is set (an unreferenced class can be collected and loaded again with CoreGen's bare
@@ -1199,7 +1199,7 @@ local function restoreOp(r, host, op)
 end
 
 -- ---------------------------------------------------------------- story 46: the game's pickers as drop-downs
--- Under a frame theme (nucleus) each game picker (MultipleSelectBox_C) on the screen is collapsed (kept, not removed) and
+-- Under a frame theme (Polar Night) each game picker (MultipleSelectBox_C) on the screen is collapsed (kept, not removed) and
 -- a core drop-down (ui/dropdown.lua) is drawn next to it, in the picker's parent box and with its slot values: it lists
 -- the picker's own Items (map mods too: map/choice.lua adds them later, so the options follow Items) and, on a choice,
 -- drives the real picker the way arrow clicks do (the bound next / previous handlers, one per index, so the game's
@@ -1559,7 +1559,7 @@ function GL.sync(host, s, name, noFit)
     return r
 end
 
--- The theme host's open screen s is drawn in with its frame (nucleus), or nil: the audit's "styled host" and the
+-- The theme host's open screen s is drawn in with its frame (Polar Night), or nil: the audit's "styled host" and the
 -- owner's Up rule. This state's own record when it holds one for s (core's); else the host's resolved theme
 -- (C.themeNameOfHost: the setting, else the owner's, else nightmare), which is what core's state applies.
 function GL.styled(host, s)

@@ -93,7 +93,7 @@ if SCENARIO == "bad-input" then
     try("pre-panel-move", "ui.panel.move({}, {}, 1) [before connect]", "panel", "move", {}, {}, 1)
     try("pre-button-create", "ui.button.create{ id = 'early' } [before connect]", "button", "create", { id = "early" })
     -- UI design system story 1: core.ui.theme (ui/themes.lua)
-    try("pre-th-get", "ui.theme.get('nucleus') [before connect]", "themes", "get", "nucleus")
+    try("pre-th-get", "ui.theme.get('polar-night') [before connect]", "themes", "get", "polar-night")
     try("pre-th-names", "ui.theme.names() [before connect]", "themes", "names")
 end
 -- Core story 31: the game-screen functions before connect (bad-input and createserver; reported by gamescreen.lua).
@@ -1009,7 +1009,7 @@ local function mmCases(P, f)
     local ST = UI .. ".text: "
     mcase("mm-look-bad", "ui.text.create{ style = { look = 'shiny' } }", f(T.create, { id = "bm2", style = { look = "shiny" } }), E.err(ST .. "unknown look 'shiny' (valid: game, plain)"))
     mcase("mm-font-bad", "ui.text.create{ style = { look = 'game', font = 'huge' } }", f(T.create, { id = "bm2", style = { look = "game", font = "huge" } }), E.err(ST .. "unknown font 'huge' (valid: title, heading, body, small, or a role: body, button, caption, eyebrow, keyHint, meta, rowTitle, tab, value, windowTitle)"))
-    -- UI design system story 1: every theme has the type scale, so a font with look plain (nucleus) is allowed
+    -- UI design system story 1: every theme has the type scale, so a font with look plain (polar-night) is allowed
     mcase("mm-font-plain", "ui.text.create{ style = { look = 'plain', font = 'title' } } [allowed]", function()
         local h = T.create{ id = "bm2", style = { look = "plain", font = "title" } }
         T.remove(h)
@@ -1990,7 +1990,7 @@ local function versionCases(phase)
             case(P .. "preloadtheme-none", "assets.preloadTheme()", pre(), isFalse)
             case(P .. "preloadtheme-num", "assets.preloadTheme(5)", pre(5), isFalse)
             case(P .. "preloadtheme-table", "assets.preloadTheme({})", pre({}), isFalse)
-            case(P .. "preloadtheme-string", "assets.preloadTheme('nucleus')", pre("nucleus"), isFalse)
+            case(P .. "preloadtheme-string", "assets.preloadTheme('polar-night')", pre("polar-night"), isFalse)
         end
     end
     case(P .. "ver-has-bool", "core.has(true)", has(true), isFalse)
@@ -2074,7 +2074,7 @@ function SETS.cases(phase)
     case(P .. "set-describe-nil", "settings.describe(nil)", f(ST.describe)(nil), E.err(FN .. "describe: folder must be a string, got nil"))
     case(P .. "set-describe-unknown", "settings.describe('NoSuchModXyz')", f(ST.describe)("NoSuchModXyz"),
         E.ret("nil, 'unknown-mod ...'", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^unknown%-mod ") ~= nil end))
-    -- UI design system story 1: core declares one setting of its own, theme (auto, nightmare, nucleus)
+    -- UI design system story 1: core declares one setting of its own, theme (auto, nightmare, polar-night)
     case(P .. "set-describe-core", "settings.describe('" .. CORE .. "') [its Theme, Unverified and Forget settings]", f(ST.describe)(CORE),
         E.ret("three settings: theme (default auto), unverified (default ask), forget (default false)", function(r) local d = r[1] return type(d) == "table" and type(d.settings) == "table" and #d.settings == 3
             and d.settings[1].key == "theme" and d.settings[1].default == "auto" and d.settings[2].key == "unverified" and d.settings[2].default == "ask"
@@ -6060,10 +6060,10 @@ local function buildMenu()
             check(#liveAll(SCREEN_SHORT) == 0, "KBEND every window closed")
             return msAfter(0.8), 3
         end)
-        -- UI design system story 1 (review loop 1): the same kind of rows in a nucleus window, focused with keys: the
+        -- UI design system story 1 (review loop 1): the same kind of rows in a polar-night window, focused with keys: the
         -- focused row's solid rowFocus band and the focused gear's accent chip are drawn (nightmare draws neither, above).
-        step("kb: nucleus rows", function()
-            KB.MN = UI.screen.open{ id = "KBN", close = true, theme = "nucleus" }
+        step("kb: polar-night rows", function()
+            KB.MN = UI.screen.open{ id = "KBN", close = true, theme = "polar-night" }
             UI.text.create{ id = "kbn.h", text = "MANAGE MODS", place = { screen = KB.MN, corner = "top-left" }, style = { font = "title" } }
             local L = UI.list.create{ id = "kbn.list", place = { screen = KB.MN, corner = "top-left" }, size = { w = 720, h = 300 } }
             for i = 1, 3 do
@@ -6078,27 +6078,27 @@ local function buildMenu()
                 local _, c = screenWith("kbn.h")
                 return childTagged(prop(childTagged(c, "kbn.list"), "VBox"), "kbn.r" .. i)
             end
-            local NU = require(LO .. ".ui.theme").themes.nucleus
+            local NU = require(LO .. ".ui.theme").themes["polar-night"]
             local near = function(a, b) return type(a) == "number" and math.abs(a - b) < 0.01 end
             local function is(c, want) return c ~= nil and near(c.R, want.r) and near(c.G, want.g) and near(c.B, want.b) end
             local rs, ro = row(sel), row(other)
             local bs = try(function() return rs.Background.BrushColor end)
             local bo = try(function() return ro.Background.BrushColor end)
             check(is(bs, NU.color.rowFocus) and not is(bo, NU.color.rowFocus),
-                "KLOOK nucleus row: the focused row kbn.r%d shows the solid rowFocus band (%s), kbn.r%d not (%s)", sel, col(bs), other, col(bo))
+                "KLOOK polar-night row: the focused row kbn.r%d shows the solid rowFocus band (%s), kbn.r%d not (%s)", sel, col(bs), other, col(bo))
             local gs = childTagged(prop(rs, "HBox"), "kbn.g" .. sel)
             local go = childTagged(prop(ro, "HBox"), "kbn.g" .. other)
             local fs = try(function() return gs.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor end)
             local fo = try(function() return go.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor end)
             check(is(fs, NU.color.accent) and not is(fo, NU.color.accent),
-                "KLOOK nucleus chip: the focused gear kbn.g%d shows the accent chip (%s), kbn.g%d not (%s)", sel, col(fs), other, col(fo))
+                "KLOOK polar-night chip: the focused gear kbn.g%d shows the accent chip (%s), kbn.g%d not (%s)", sel, col(fs), other, col(fo))
         end
-        kkey("DOWN", "nucleus down", function()
+        kkey("DOWN", "polar-night down", function()
             kfocus("KBN", "kbn.g2")
             KB.nuLook(2, 1)
         end)
-        shot("kb-nucleus-rows")
-        step("kb: nucleus close", function()
+        shot("kb-polar-night-rows")
+        step("kb: polar-night close", function()
             UI.screen.close(KB.MN)
             check(#liveAll(SCREEN_SHORT) == 0, "KBNEND every window closed")
             return msAfter(0.8), 3
@@ -6693,17 +6693,17 @@ SETS.UV = function()
         return after(3), 6, "the peer's connect to notice"
     end)
     -- the same prompt under the other theme (the confirm follows the Theme setting): <Core>UvAsk is asked about once
-    -- the theme is nucleus; Enter keeps it off
-    step("uv: nucleus theme prompt", function()
-        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"theme","value":"nucleus"}')
-        check(ok, "UV theme=nucleus ok=%s %s", tostring(ok), ok and "" or tostring(r))
+    -- the theme is polar-night; Enter keeps it off
+    step("uv: polar-night theme prompt", function()
+        local ok, r = core.call("settings-set", '{"mod":"' .. CORE .. '","key":"theme","value":"polar-night"}')
+        check(ok, "UV theme=polar-night ok=%s %s", tostring(ok), ok and "" or tostring(r))
         local okC, reply = core.call("unverified-check", UV.ask)
         check(okC and reply:sub(1, 5) == "wait ", "UV a second mod waits for its own prompt: %s", tostring(reply))
         return after(4), 8, "the second prompt to show"
     end)
-    step("uv: nucleus prompt shot", function() return request("shot uv-ask-nucleus"), 30, "screenshot uv-ask-nucleus" end)
-    step("uv: nucleus prompt answer", function() return request("key ENTER"), 20, "Enter served" end)
-    step("uv: nucleus prompt held", function()
+    step("uv: polar-night prompt shot", function() return request("shot uv-ask-polar-night"), 30, "screenshot uv-ask-polar-night" end)
+    step("uv: polar-night prompt answer", function() return request("key ENTER"), 20, "Enter served" end)
+    step("uv: polar-night prompt held", function()
         return function() return state(UV.ask):sub(1, 22) == "unverified hold ask yo" end, 15, "the second mod held back"
     end)
     step("uv: theme back", function()

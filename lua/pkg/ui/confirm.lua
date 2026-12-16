@@ -14,7 +14,7 @@
 -- button; B or Escape and a click outside cancel. onConfirm or onCancel runs once, after the close and focus's return,
 -- on the game thread through C.callDependent (a throw logs one WARN). Look (theme.confirm): nightmare W_MainFrame_C's
 -- worn-panel card on its scrim, the title ExtraBold 36 and the body SemiBold 22 centred, a centred row of the game's
--- buttons; nucleus the flat card in its frame, title Bold 25 and body 18 left, story 8's standard buttons at the right,
+-- buttons; Polar Night the flat card in its frame, title Bold 25 and body 18 left, story 8's standard buttons at the right,
 -- and the key hints ENTER CHOOSE, ESC CANCEL. No danger variant (Design Notes decision 5).
 local BASE = (...):gsub("%.ui%.confirm$", "")
 local C = require(BASE .. ".ui.common")

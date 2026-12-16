@@ -470,7 +470,7 @@ return function(X, GS)
         shot("nr-set")
         -- UI design system story 50: the help line over World Settings (a game bar with helpLine = true; rows r1..r3 and an
         -- opt-in r4). Checks HLGQ (no "?" by default, the opt-in keeps its), HLGKEYS, HLGPAD, HLGMOUSE, HLGLONG, HLGSTILL
-        -- and HLGBACK ("?" back once the bar is gone); shots nr-help-nightmare and nr-help-nucleus.
+        -- and HLGBACK ("?" back once the bar is gone); shots nr-help-nightmare and nr-help-polar-night.
         local HLK = LOWER .. ".ui.theme"
         local function hp() return X.HP() end
         local function geomG(label)
@@ -658,17 +658,17 @@ return function(X, GS)
         moveTo("onto the one-line row (for the shots: the mouse mode shows the pointer's row)", rowPoint("nr-r2"))
         shot("nr-help-nightmare")
         step("nr: help theme", function()
-            ModRef:SetSharedVariable(HLK, "nucleus")
+            ModRef:SetSharedVariable(HLK, "polar-night")
             return msAfter(3), 8
         end)
         step("nr: help theme check", function()
             local t = hp().lineText()
             local box = hp().lineBox()
             local r = box and X.absR(box)
-            say("HLGTHEME nucleus: the line shows %q, slot height %s (nucleus help.height %s)", tostring(t), r and string.format("%.0f", r.b - r.t) or "?", tostring(require(LOWER .. ".ui.theme").themes.nucleus.help.height))
-            check(t == "One line of help.", "HLGTHEME2 under the nucleus setting the line still shows the focused row's help: %q", tostring(t))
+            say("HLGTHEME polar-night: the line shows %q, slot height %s (polar-night help.height %s)", tostring(t), r and string.format("%.0f", r.b - r.t) or "?", tostring(require(LOWER .. ".ui.theme").themes.nucleus.help.height))
+            check(t == "One line of help.", "HLGTHEME2 under the polar-night setting the line still shows the focused row's help: %q", tostring(t))
         end)
-        shot("nr-help-nucleus")
+        shot("nr-help-polar-night")
         step("nr: help remove", function()
             ModRef:SetSharedVariable(HLK, "auto")
             local U = core().ui

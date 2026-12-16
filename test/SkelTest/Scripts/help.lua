@@ -6,7 +6,7 @@
 --             ends in an ellipsis, in two lines at most), HLWNONE (a row without help: an empty line), HLWPAD (with the pad as
 --             the current device the line follows focus the same), HLWMOUSE (a real pointer move onto a row shows its help,
 --             off every row: empty), HLWSTILL (Inner's and the hint bar's rectangles and the slot's are equal in every state:
---             no layout jump); shots hl-win-nightmare and hl-win-nucleus (the Theme setting switched live).
+--             no layout jump); shots hl-win-nightmare and hl-win-polar-night (the Theme setting switched live).
 --   game(S, h)  steps for nativerow.lua's Create World pass (World Settings open): h = its helpers; see there.
 -- Never keeps a UObject across steps: widgets are found again each time.
 return function(X)
@@ -189,18 +189,18 @@ return function(X)
         end)
         move("back onto the first row (for the shots: the mouse mode shows the pointer's row)", btnPoint("hlw.b1"))
         shot("hl-win-nightmare")
-        step("help: theme nucleus", function()
-            ModRef:SetSharedVariable(LOW .. ".ui.theme", "nucleus")
+        step("help: theme polar-night", function()
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", "polar-night")
             return msAfter(2.5), 6
         end)
-        step("help: nucleus check", function()
+        step("help: polar-night check", function()
             local t = HP.lineText()
             local box = HP.lineBox()
             local h = box and absR(box)
-            local want = require(LOW .. ".ui.theme").themes.nucleus.help.height
-            check(t == HP.SHORT and h and math.abs((h.b - h.t) / HP.scale() - want) <= 1.5, "HLWTHEME nucleus: the line shows %q in a slot %s high (nucleus help.height %s)", tostring(t), rs(h), tostring(want))
+            local want = require(LOW .. ".ui.theme").themes["polar-night"].help.height
+            check(t == HP.SHORT and h and math.abs((h.b - h.t) / HP.scale() - want) <= 1.5, "HLWTHEME polar-night: the line shows %q in a slot %s high (polar-night help.height %s)", tostring(t), rs(h), tostring(want))
         end)
-        shot("hl-win-nucleus")
+        shot("hl-win-polar-night")
         -- the real pointer moves left the input mode on "mouse"; the scenarios after this one (themes) read key-focus looks
         key("DOWN", "a real key: back to the keys mode before the window closes")
         step("help: close", function()

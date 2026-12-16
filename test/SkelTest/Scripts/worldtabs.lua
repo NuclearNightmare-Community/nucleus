@@ -49,20 +49,20 @@ return function(X)
             case(P .. "wt-onselect-num", "game.worldTabs.create{ onSelect = 5 }", wt({ onSelect = 5 }), E.err(WC .. "onSelect must be a function or nil, got 5"))
             case(P .. "wt-onreset-str", "game.worldTabs.create{ onReset = 'x' }", wt({ onReset = "x" }), E.err(WC .. "onReset must be a function or nil, got 'x'"))
             case(P .. "wt-keys-str", "game.worldTabs.create{ keys = 'yes' }", wt({ keys = "yes" }), E.err(WC .. "keys must be a boolean or nil, got 'yes'"))
-            case(P .. "wt-theme-bad", "game.worldTabs.create{ theme = 'bogus' }", wt({ theme = "bogus" }), E.err(WC .. "theme must be one of nightmare, nucleus or nil, got 'bogus'"))
-            case(P .. "wt-theme-num", "game.worldTabs.create{ theme = 5 }", wt({ theme = 5 }), E.err(WC .. "theme must be one of nightmare, nucleus or nil, got 5"))
-            case(P .. "wt-theme-table", "game.worldTabs.create{ theme = {} }", wt({ theme = {} }), E.err(WC .. "theme must be one of nightmare, nucleus or nil, got table"))
+            case(P .. "wt-theme-bad", "game.worldTabs.create{ theme = 'bogus' }", wt({ theme = "bogus" }), E.err(WC .. "theme must be one of nightmare, polar-night or nil, got 'bogus'"))
+            case(P .. "wt-theme-num", "game.worldTabs.create{ theme = 5 }", wt({ theme = 5 }), E.err(WC .. "theme must be one of nightmare, polar-night or nil, got 5"))
+            case(P .. "wt-theme-table", "game.worldTabs.create{ theme = {} }", wt({ theme = {} }), E.err(WC .. "theme must be one of nightmare, polar-night or nil, got table"))
             case(P .. "wt-others-bad", "game.worldTabs.create{ othersTab = 'moon' }", wt({ othersTab = "moon" }),
                 E.err(WC .. "othersTab must be one of expedition, crew, enemies, supplies or nil, got 'moon'"))
             case(P .. "wt-others-num", "game.worldTabs.create{ othersTab = 5 }", wt({ othersTab = 5 }),
                 E.err(WC .. "othersTab must be one of expedition, crew, enemies, supplies or nil, got 5"))
-            case(P .. "wt-theme-twice", "game.worldTabs.create{ theme = 'nucleus' } then { theme = 'nightmare' } [the second raises; the first removed]", function()
-                local h = W.create({ id = "wtx", onSelect = fn, theme = "nucleus" })
+            case(P .. "wt-theme-twice", "game.worldTabs.create{ theme = 'polar-night' } then { theme = 'nightmare' } [the second raises; the first removed]", function()
+                local h = W.create({ id = "wtx", onSelect = fn, theme = "polar-night" })
                 local ok2, err = pcall(W.create, { id = "wtx", onSelect = fn, theme = "nightmare" })
                 W.remove(h)
                 if ok2 then return "no error" end
                 return tostring(err)
-            end, raisesWith(WC .. "theme 'nightmare' differs from the theme 'nucleus' this mod already named for createServer"))
+            end, raisesWith(WC .. "theme 'nightmare' differs from the theme 'polar-night' this mod already named for createServer"))
             case(P .. "wt-second", "game.worldTabs.create twice with two ids [one bar per Lua state; the first removed]", function()
                 local h = W.create({ id = "wtx", onSelect = fn })
                 local ok2, err = pcall(W.create, { id = "wty", onSelect = fn })
@@ -194,7 +194,7 @@ return function(X)
 
     -- ---------------------------------------------------------------- the createserver scenario's WORLDTABS block
     -- On the VM at 1280x720, appended to gamescreen.lua's build after its last open (H.n, the next open's number): one bar
-    -- (theme nucleus, onSelect, onReset) with a text placed in each of the four tabs, one with no tab and a marker row on Crew,
+    -- (theme polar-night, onSelect, onReset) with a text placed in each of the four tabs, one with no tab and a marker row on Crew,
     -- a badge on Enemies, made before the screen opens. Open Create World, CONFIGURE, then:
     --   WTPLACED   each text's widget is a child of its own Groups[i] (and of no other), the one with no tab a child of
     --              VerticalBox_202, only Expedition's group drawn
@@ -204,11 +204,11 @@ return function(X)
     --   WTRESET    one custom value on Crew: askReset opens core's confirm over the screen saying 1 CUSTOM VALUE; Escape closes it
     --              with no callback; the confirm again and a real click on RESET TAB runs onReset(h, 'crew') once; Enemies: false
     --   WTKEYS     real E and Q presses: the game's tab steps with wrap and onSelect('<id>', 'keys')
-    --   WTTHEME    the Theme setting on Auto with the bar's owner named nucleus: Create World drawn in the Nucleus look, no core
-    --              tab widget on the screen; shot wt-nucleus
+    --   WTTHEME    the Theme setting on Auto with the bar's owner named polar-night: Create World drawn in the Nucleus look, no core
+    --              tab widget on the screen; shot wt-polar-night
     --   WTTABFLAT  (story 47) the four game tabs flat in the Nucleus tab look: Normal clear, Hovered and Pressed a Box with no image in the
     --              theme's plate tints, the labels in the tab role's inks, the shown tab's marker the accent underline; shots
-    --              wt-tabhover-nucleus (a tab hovered) and, with the game's own look, wt-stock (WTTABLOOK: the worn strip stays)
+    --              wt-tabhover-polar-night (a tab hovered) and, with the game's own look, wt-stock (WTTABLOOK: the worn strip stays)
     --   WTREMOVE   remove puts a badge's label back and the elements back in VerticalBox_202; the owner is cleared
     --   (game update V8.3.3 story 15, one left edge: marker rows on Expedition, Crew and Enemies; after each tab's click)
     --   WTEDGE     per tab: the left of each game label read from the live geometry against the marker row's label (game rows that
@@ -480,7 +480,7 @@ return function(X)
 
         step("wt: setup", function()
             local U = core().ui
-            W.h = U.game.worldTabs.create{ id = "wtb", theme = "nucleus",
+            W.h = U.game.worldTabs.create{ id = "wtb", theme = "polar-night",
                 onSelect = function(id, how) W.ev[#W.ev + 1] = id .. ":" .. how say("WTSELECT %s %s", id, how) end,
                 onReset = function(_, id) W.resets[#W.resets + 1] = id say("WTONRESET %s", id) end }
             for _, id in ipairs(W.tabs) do
@@ -515,11 +515,11 @@ return function(X)
         end
         step("wt: configure settle", function() return msAfter(2.0), 6 end)
         step("wt: placed", function()
-            W.look = { nucleus = {} }
-            for i = 2, 4 do W.look.nucleus[i] = tabLook(i) print(string.format("WTLOOK nucleus tab %d: %s", i, W.look.nucleus[i])) end
+            W.look = { ["polar-night"] = {} }
+            for i = 2, 4 do W.look["polar-night"][i] = tabLook(i) print(string.format("WTLOOK polar-night tab %d: %s", i, W.look["polar-night"][i])) end
             -- story 47: every tab flat in the Nucleus tab look: no worn image on a drawn brush, no white (a drawn brush is a Box with
             -- no image and the theme's tint), the labels in the tab role's inks, the shown tab's marker the accent underline
-            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            local tt = mod("theme").themes["polar-night"].gameScreen.tab
             local flat = {}
             for i = 1, 4 do
                 local f = tabFace(i)
@@ -541,11 +541,11 @@ return function(X)
                         flat[#flat + 1] = "tab 1 marker " .. (m and string.format("%.2f,%.2f,%.2f align %s h %s", m.r, m.g, m.b, tostring(m.va), tostring(m.h)) or "none")
                     end
                 end
-                print(string.format("WTFLAT nucleus tab %d: N %s H %s,%s P %s label %s", i, tostring(n.draw), tostring(h.draw), tostring(h.image), tostring(p.draw), f.label and string.format("%.2f", f.label.r) or "?"))
+                print(string.format("WTFLAT polar-night tab %d: N %s H %s,%s P %s label %s", i, tostring(n.draw), tostring(h.draw), tostring(h.image), tostring(p.draw), f.label and string.format("%.2f", f.label.r) or "?"))
             end
             check(#flat == 0, "WTTABFLAT the four tabs draw flat in the Nucleus tab look (clear, plate tint on hover and press, tab-role inks, the shown tab's accent underline)%s", #flat > 0 and (": " .. table.concat(flat, "; ")) or "")
-            pickerValue("nucleus")
-            presetValue("nucleus")
+            pickerValue("polar-night")
+            presetValue("polar-night")
             local bad = {}
             if not bar() then bad[#bad + 1] = "no bar" end
             for i, id in ipairs(W.tabs) do
@@ -607,7 +607,7 @@ return function(X)
             end)
             -- story 47: this tab shown: its label the selected ink, its marker the accent underline, the others' labels idle
             step("wt: tab look " .. id, function()
-                local tt = mod("theme").themes.nucleus.gameScreen.tab
+                local tt = mod("theme").themes["polar-night"].gameScreen.tab
                 local bad = {}
                 for i = 1, 4 do
                     local f = tabFace(i)
@@ -693,7 +693,7 @@ return function(X)
         step("wt: keys Q", function()
             check(shownList() == "supplies" and W.ev[#W.ev] == "supplies:keys", "WTKEYSQ Q on Expedition wraps to Supplies (shown %s, last %s)", shownList(), tostring(W.ev[#W.ev]))
         end)
-        -- the theme: Auto, the bar's owner names nucleus: Create World in the Nucleus look, no core tab widget drawn
+        -- the theme: Auto, the bar's owner names polar-night: Create World in the Nucleus look, no core tab widget drawn
         step("wt: theme", function()
             local r = rootOf(H.screen())
             local bg, title = r and findIn(r, "Image_264"), r and findIn(r, "TextBlock_8")
@@ -702,11 +702,11 @@ return function(X)
             local coreTabs = 0
             for _, w in ipairs(FindAllOf("WBP_" .. CORE .. "Tab_C") or {}) do if v(w) and try(function() return w:IsInViewport() end) ~= false then coreTabs = coreTabs + 1 end end
             check(bg ~= nil and not (res and try(function() return res:IsValid() end)) and face == "AlumniSans-SemiBold_Font" and coreTabs == 0,
-                "WTTHEME Theme setting on Auto, the bar's owner nucleus: Create World restyled (panel %s, Difficulty's title %s), %d core tab widget(s) on the screen",
+                "WTTHEME Theme setting on Auto, the bar's owner polar-night: Create World restyled (panel %s, Difficulty's title %s), %d core tab widget(s) on the screen",
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
         end)
-        H.shot("wt-nucleus")
-        -- story 47: one unselected tab hovered (Enemies): its label hot and the Hovered face drawn; shot wt-tabhover-nucleus
+        H.shot("wt-polar-night")
+        -- story 47: one unselected tab hovered (Enemies): its label hot and the Hovered face drawn; shot wt-tabhover-polar-night
         step("wt: tab hover", function()
             local b = bar()
             local t = b and try(function() return b.Tabs[3] end)
@@ -716,12 +716,12 @@ return function(X)
         end)
         step("wt: tab hover settle", function() return msAfter(0.6), 3 end)
         step("wt: tab hover check", function()
-            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            local tt = mod("theme").themes["polar-night"].gameScreen.tab
             local f = tabFace(3)
             check(f.label ~= nil and near(f.label.r, tt.hot.r) and near(f.label.g, tt.hot.g) and near(f.label.b, tt.hot.b),
                 "WTTABHOVER the hovered unselected tab's label is the hot ink (%s)", f.label and string.format("%.2f,%.2f,%.2f", f.label.r, f.label.g, f.label.b) or "none")
         end)
-        H.shot("wt-tabhover-nucleus")
+        H.shot("wt-tabhover-polar-night")
         step("wt: tab hover away", function() return X.request("move 4 4"), 40, "move away" end)
         -- story 53 (V8.3.3: the rows sit in the tab groups, one level inside VerticalBox_202): a focused picker arrow takes the
         -- accent and goes idle when the focus moves on; a focused check box row's strip takes rowFocus and goes idle again
@@ -736,9 +736,9 @@ return function(X)
             return msAfter(1.0), 3
         end)
         step("wt: rowlook arrow check", function()
-            -- UI design system story 46: under nucleus a picker is a drop-down, its arrows collapsed with the picker: the picker reads
+            -- UI design system story 46: under polar-night a picker is a drop-down, its arrows collapsed with the picker: the picker reads
             -- Collapsed, core's drop-down is drawn in its box, and the arrow (which nothing can focus now) keeps the idle colour
-            local gs = mod("theme").themes.nucleus.gameScreen
+            local gs = mod("theme").themes["polar-night"].gameScreen
             local _, c = arrowBg(W.pi or 1)
             local prow, pr
             if W.pi then prow, pr = rowKind(W.pi, false) end
@@ -753,7 +753,7 @@ return function(X)
                 if rc and rc.r > rc.l then drawnDd = true end
             end
             check(pvis == 1 and drawnDd and c ~= nil and near(c.R, gs.arrow.r) and near(c.G, gs.arrow.g) and near(c.B, gs.arrow.b),
-                "ROWARROWHOT a picker in the %s tab is a drop-down under nucleus: the picker reads Collapsed (%s), core's drop-down is drawn (%s) and its arrow stays idle, reads %s",
+                "ROWARROWHOT a picker in the %s tab is a drop-down under polar-night: the picker reads Collapsed (%s), core's drop-down is drawn (%s) and its arrow stays idle, reads %s",
                 tostring(W.pi and W.tabs[W.pi]), tostring(pvis), tostring(drawnDd), c and string.format("%.2f,%.2f,%.2f", c.R, c.G, c.B) or "nothing")
             if W.bi then core().ui.game.worldTabs.select(W.h, W.tabs[W.bi]) end
             return msAfter(0.8), 3
@@ -765,7 +765,7 @@ return function(X)
             return msAfter(1.0), 3
         end)
         step("wt: rowlook band check", function()
-            local gs = mod("theme").themes.nucleus.gameScreen
+            local gs = mod("theme").themes["polar-night"].gameScreen
             local c = W.bi and stripOf(W.bi)
             check(W.boxFocused and c ~= nil and near(c.A, gs.rowFocus.a) and near(c.R, gs.rowFocus.r) and (gs.rowFocus.a == 0 or c.A > 0),
                 "ROWBANDFOCUS the focused check box row's strip in the %s tab takes gs.rowFocus (alpha %.2f), reads %s", tostring(W.bi and W.tabs[W.bi]),
@@ -776,7 +776,7 @@ return function(X)
                     c2 and string.format("%.2f,%.2f,%.2f", c2.R, c2.G, c2.B) or "nothing")
             end
         end)
-        H.shot("wt-rowfocus-nucleus")
+        H.shot("wt-rowfocus-polar-night")
         -- the picker and the check box are in different tabs: show the picker's tab and read its arrow there (never a check that
         -- passes without a read), then back to the check box's tab
         step("wt: rowlook arrow idle tab", function()
@@ -785,7 +785,7 @@ return function(X)
         end)
         step("wt: rowlook arrow idle read", function()
             if not (W.pi and W.bi and W.pi ~= W.bi) then return end
-            local gs = mod("theme").themes.nucleus.gameScreen
+            local gs = mod("theme").themes["polar-night"].gameScreen
             local _, c2 = arrowBg(W.pi)
             check(c2 ~= nil and near(c2.R, gs.arrow.r) and near(c2.G, gs.arrow.g), "ROWARROWIDLE the arrow is idle again once the focus moved to the check box in another tab (%s)",
                 c2 and string.format("%.2f,%.2f,%.2f", c2.R, c2.G, c2.B) or "nothing")
@@ -797,7 +797,7 @@ return function(X)
             return msAfter(1.0), 3
         end)
         step("wt: rowlook band idle", function()
-            local gs = mod("theme").themes.nucleus.gameScreen
+            local gs = mod("theme").themes["polar-night"].gameScreen
             local c = W.bi and stripOf(W.bi)
             check(c ~= nil and near(c.A, gs.strip.a), "ROWBANDIDLE the strip is idle again once the focus left the row (alpha %s)", c and string.format("%.2f", c.A) or "nothing")
         end)
@@ -853,7 +853,7 @@ return function(X)
             -- story 47: the game's own look (the Theme setting nightmare) keeps the worn strip on every tab face, and the Nucleus
             -- look read above does not: no worn image on any drawn tab brush there
             local bad = {}
-            local tt = mod("theme").themes.nucleus.gameScreen.tab
+            local tt = mod("theme").themes["polar-night"].gameScreen.tab
             for i = 2, 4 do -- the shown tab (Expedition) draws no face at all in the game: its brushes are NoDrawType
                 local f = tabFace(i)
                 local nS, hS = f.states.Normal, f.states.Hovered
@@ -869,7 +869,7 @@ return function(X)
         step("wt: stock picker", function() pickerValue("stock") presetValue("stock") end)
         H.shot("wt-stock")
         -- story 53: a check box row focused in the game's own look (no frame record, so no Nucleus band): the reference for the
-        -- nucleus shot wt-rowfocus-nucleus
+        -- polar-night shot wt-rowfocus-polar-night
         step("wt: stock rowfocus", function()
             local okF = false
             for i = 1, 4 do

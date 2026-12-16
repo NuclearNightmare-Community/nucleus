@@ -59,8 +59,8 @@
 -- mod) names the screen's theme once: one value per host (a create again with another theme raises, and so does a
 -- host another mod already owns with another theme). Every element on the screen that names no style.theme draws in it
 -- (other mods' rows too: the name is published in the shared variable <core>.ui.hosttheme.<host>), unless the player's
--- Theme setting is Nightmare or Nucleus, which wins (read at each open). Under a theme whose gameScreen.frame is on
--- (nucleus) the screen is restyled in place from core's host table (ui/game/look.lua): the bar centred in a
+-- Theme setting is Nightmare or Polar Night, which wins (read at each open). Under a theme whose gameScreen.frame is on
+-- (Polar Night) the screen is restyled in place from core's host table (ui/game/look.lua): the bar centred in a
 -- panel.tabBar-high strip with a rule under it, the panel's flat background, the screen's texts on the type scale, the
 -- rows' arrows and focus look; with an owner the body's bottom is fitted above the footer under every theme. Story 6:
 -- core's own Lua state applies and restores every change to the game's widgets; this mod's state only publishes the
@@ -86,7 +86,7 @@ local HL = require(BASE .. ".ui.help") -- UI design system story 50
 ---@field keys? boolean LB/RB and Q/E select (default true)
 ---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB
 ---@field othersTab? string the tab other mods' rows join when they name none (default the first tab)
----@field theme? "nightmare"|"nucleus" the screen's theme, one value per host
+---@field theme? "nightmare"|"polar-night" the screen's theme, one value per host
 
 ---@class Nucleus.Ui.GameTabs
 local GT = {}

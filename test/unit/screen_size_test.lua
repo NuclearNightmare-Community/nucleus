@@ -77,7 +77,7 @@ local _ = W
 -- ---------------------------------------------------------------- UI design system story 3: the standard panel
 -- SC._panelLayout(vw, vh, theme, size, hasEyebrow, parts): the title block at (72, 42), the card centred across, its
 -- top the title block's bottom + 30, a short screen shrinking the card (bottomMargin kept), never over the title.
-for _, tn in ipairs({ "nightmare", "nucleus" }) do
+for _, tn in ipairs({ "nightmare", "polar-night" }) do
     local th = theme.themes[tn]
     local pt = th.panel
     ok(pt.titleLeft == 72 and pt.titleTop == 42 and pt.titleGap == 30 and pt.w == 1500 and pt.h == 876 and pt.tabBar == 78

@@ -403,13 +403,13 @@ local theme = require("nucleus.ui.theme")
 local T = {}                     -- this file's own helpers and state (the main chunk is near Lua's 200-locals limit)
 -- UI design system story 1: nightmare (the default) draws none of the Nucleus additions (the focused-row band and the
 -- focus chip are alpha 0, the chip pad 0). The blocks of core stories 28-42 below prove those code paths in the game
--- look, so they run with nightmare's additions visible: the band as before, the chip in the nucleus accent with its
+-- look, so they run with nightmare's additions visible: the band as before, the chip in the polar-night accent with its
 -- derived ink (the token values). The theme blocks at the end put nightmare back and prove each theme.
 T.NM = theme.themes.nightmare
 T.saved = {}
 for k, v in pairs(T.NM) do T.saved[k] = v end
 do
-    local NU = theme.themes.nucleus
+    local NU = theme.themes["polar-night"]
     local function cp(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
     T.NM.focusRowTint = { r = 1, g = 1, b = 1, a = 1 }
     T.NM.focusRowColors = { CinematicBaseColor = { r = 0.10, g = 0.012, b = 0.006, a = 1 }, CinematicWearColor = { r = 0.16, g = 0.02, b = 0.01, a = 1 } }
@@ -1120,7 +1120,7 @@ do
     T.key(wr, D.down, INV_ACT)
     local r5 = T.tagged("r28r5")
     ok(r5.mat == nil and r5.bg and T.near(r5.bg[1], 0.2) and T.near(r5.bg[4], 0.5), "story 28 explicit row: its own colour after (solid + colour)")
-    ok(T.agree("r28g6") and C.els["r28r6"].selBg == "solid", "story 28 plain (nucleus) row: its solid rowFocus band while focused")
+    ok(T.agree("r28g6") and C.els["r28r6"].selBg == "solid", "story 28 plain (polar-night) row: its solid rowFocus band while focused")
     -- To BACK: no row highlighted; BACK has its own look
     local facesBefore = FO.stats().faces
     T.key(wr, D.down, INV_ACT)
@@ -1201,12 +1201,12 @@ do
         and T.near(d7.content[1], g.text.r) and T.near(d7.content[5], g.textHover.r), "story 28 dimmed game button focused: the undimmed face (selection on hover, game text / hover colours)")
     T.fire(T.CLICK, p8)
     ok(T.agree("r28p8") and p8.colors and not same4(p8.colors, 1, 5) and p8.focusLook == true
-        and T.near(p8.content[1], theme.themes.nucleus.buttonFont.color.r) and T.near(p8.content[5], theme.themes.nucleus.color.accentInk.r) and T.near(p8.content[8], 1),
-        "story 28 dimmed plain (nucleus) button focused: its hover colour, its button role's colour and the accent's ink")
+        and T.near(p8.content[1], theme.themes["polar-night"].buttonFont.color.r) and T.near(p8.content[5], theme.themes["polar-night"].color.accentInk.r) and T.near(p8.content[8], 1),
+        "story 28 dimmed plain (polar-night) button focused: its hover colour, its button role's colour and the accent's ink")
     ok(d7.mats[2] == T.STRIP and d7.focusLook == false and T.near(d7.content[1], T.DIM.r) and T.near(d7.content[5], T.DIM.r),
         "story 28 dimmed game button unfocused: its own dimmed look back (hover = normal, dim colours)")
     T.fire(T.CLICK, T.tagged("r28g1"))
-    ok(T.agree("r28g1") and same4(p8.colors, 1, 5) and p8.focusLook == false and T.near(p8.content[1], theme.themes.nucleus.dimmed.r) and T.near(p8.content[5], theme.themes.nucleus.dimmed.r),
+    ok(T.agree("r28g1") and same4(p8.colors, 1, 5) and p8.focusLook == false and T.near(p8.content[1], theme.themes["polar-night"].dimmed.r) and T.near(p8.content[5], theme.themes["polar-night"].dimmed.r),
         "story 28 dimmed plain button unfocused: its own dimmed look back (hover = normal, dim colours)")
     -- Another mod's window on top (the shared Z registry): this window's tick clears its look; back once it is gone
     F.focus = T.tagged("r28g1").Btn
@@ -1749,13 +1749,13 @@ do
     local op = T.tagged("r39off").Background.pad
     ok((op == nil or (op[1] == 0 and op[2] == 0)) and select(2, X._rowPad(C.els["r39off"])) == 0, "story 39 a row outside a list: no extra padding")
     local function padIs(id, p, py) py = py or p local q = T.tagged(id).Background.pad return q ~= nil and q[1] == p and q[2] == py and q[3] == p and q[4] == py end
-    T.NUX = theme.themes.nucleus.listRowPadX -- UI design system story 1: plain is nucleus, on its own space scale
-    T.NUY = theme.themes.nucleus.listRowPadY -- story 14: nucleus rows are tighter in Y (rowPadY)
-    ok(padIs("r39p0", T.NUX, T.NUY) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight, T.NUY + theme.themes.nucleus.padding.tight), "story 39 plain (nucleus) list rows: style padding plus listRowPadX / Y on the first build",
+    T.NUX = theme.themes["polar-night"].listRowPadX -- UI design system story 1: plain is polar-night, on its own space scale
+    T.NUY = theme.themes["polar-night"].listRowPadY -- story 14: polar-night rows are tighter in Y (rowPadY)
+    ok(padIs("r39p0", T.NUX, T.NUY) and padIs("r39p4", T.NUX + theme.themes["polar-night"].padding.tight, T.NUY + theme.themes["polar-night"].padding.tight), "story 39 plain (polar-night) list rows: style padding plus listRowPadX / Y on the first build",
         table.concat(T.tagged("r39p0").Background.pad or {}, ",") .. " / " .. table.concat(T.tagged("r39p4").Background.pad or {}, ","))
     X._backgroundStyle(C.els["r39p0"], T.tagged("r39p0"), false)
     X._backgroundStyle(C.els["r39p4"], T.tagged("r39p4"), false)
-    ok(padIs("r39p0", T.NUX, T.NUY) and padIs("r39p4", T.NUX + theme.themes.nucleus.padding.tight, T.NUY + theme.themes.nucleus.padding.tight) and T.tagged("r39p4").mat == nil, "story 39 plain (nucleus) list rows: the same after a re-style (solid background)")
+    ok(padIs("r39p0", T.NUX, T.NUY) and padIs("r39p4", T.NUX + theme.themes["polar-night"].padding.tight, T.NUY + theme.themes["polar-night"].padding.tight) and T.tagged("r39p4").mat == nil, "story 39 plain (polar-night) list rows: the same after a re-style (solid background)")
     -- Keys on a row: the window opens (keys mode) on r1's checkbox: the chip (its own instance, not the band's), the ink, scaled
     local cw = T.tagged("r39c1")
     local mid = T.chipMid("r39c1")
@@ -1765,14 +1765,14 @@ do
         "story 39 open: an unnamed transient instance of its own, in focusChipTint")
     local cbase = mid and mid.params.CinematicWearColor
     ok(cbase and T.near(cbase.R, g.focusChipColors.CinematicWearColor.r), "story 39 open: the chip's wear colour is the theme's")
-    -- Story 41, UI design system story 1: one chip colour, the nucleus accent #d0443a in linear, drives the instance's
+    -- Story 41, UI design system story 1: one chip colour, the polar-night accent #6dd5ed in linear, drives the instance's
     -- base and wear and the solid chip
     do
         local function lin(c) c = c / 255; return c <= 0.04045 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4 end
         local function isCol(c, k) return c ~= nil and T.near(c.R or c.r, k.r) and T.near(c.G or c.g, k.g) and T.near(c.B or c.b, k.b) and T.near(c.A or c.a, k.a) end
         local k = g.focusChipColor
-        ok(math.abs(k.r - lin(0xd0)) < 1e-3 and math.abs(k.g - lin(0x44)) < 1e-3 and math.abs(k.b - lin(0x3a)) < 1e-3 and k.a == 1,
-            "story 41 focusChipColor is the accent #d0443a in linear", string.format("%.4f %.4f %.4f", k.r, k.g, k.b))
+        ok(math.abs(k.r - lin(0x6d)) < 1e-3 and math.abs(k.g - lin(0xd5)) < 1e-3 and math.abs(k.b - lin(0xed)) < 1e-3 and k.a == 1,
+            "story 41 focusChipColor is the accent #6dd5ed in linear", string.format("%.4f %.4f %.4f", k.r, k.g, k.b))
         ok(mid and isCol(mid.params.CinematicBaseColor, k) and isCol(mid.params.CinematicWearColor, k), "story 41 the chip instance's base and wear are focusChipColor")
         ok(isCol(g.focusChipColors.CinematicBaseColor, k) and isCol(g.focusChipColors.CinematicWearColor, k) and isCol(g.focusChipSolid, k),
             "story 41 the theme's chip colours and solid chip derive from focusChipColor")
@@ -3532,9 +3532,9 @@ do
     ok(#SC._order() == n0 and C.windows["S55X"] == nil, "55 bad shapes: no window opened")
 
     -- tabs: three, the middle disabled, in a window with a list row
-    -- UI design system story 1: in nucleus (the tab underline is a Nucleus addition, alpha 0 in nightmare)
-    T.TT = theme.themes.nucleus.tabs
-    local WT = SC.open{ id = "T55", theme = "nucleus" }
+    -- UI design system story 1: in polar-night (the tab underline is a Nucleus addition, alpha 0 in nightmare)
+    T.TT = theme.themes["polar-night"].tabs
+    local WT = SC.open{ id = "T55", theme = "polar-night" }
     local tw = T.screenOf("T55")
     local sel = {}
     local tabs = TABS.create{ id = "t55", place = { screen = WT, corner = "top-left" },
@@ -3549,7 +3549,7 @@ do
         pw and #pw.HBox.children)
     local l1, l2, l3 = T.tabLook("#tab:t55:one"), T.tabLook("#tab:t55:two"), T.tabLook("#tab:t55:three")
     ok(l1 and l1.plate and T.colorIs(l1.text, T.TT.selected), "55 tabs: the selected tab has the plate and white text")
-    ok(l2 and not l2.plate and not l2.line and T.colorIs(l2.text, theme.themes.nucleus.dimmed) and T.tagged("#tab:t55:two").enabled == false, "55 tabs: the disabled tab is dim and disabled")
+    ok(l2 and not l2.plate and not l2.line and T.colorIs(l2.text, theme.themes["polar-night"].dimmed) and T.tagged("#tab:t55:two").enabled == false, "55 tabs: the disabled tab is dim and disabled")
     ok(l3 and not l3.plate and not l3.line and T.colorIs(l3.text, T.TT.idle) and T.tagged("#tab:t55:three").badge == "(2)", "55 tabs: the idle tab is dim text, its badge set")
     ok(T.tagged("#tab:t55:one").Plate.pad and T.tagged("#tab:t55:one").Plate.pad.Left == T.TT.padX and T.tagged("#tab:t55:three").Slot.Padding.Left == T.TT.gap
         and T.tagged("#tab:t55:one").Slot.Padding.Left == 0, "55 tabs: the plate padding and the gap between tabs")
@@ -3690,7 +3690,7 @@ do
     -- UI design system story 28: a hint bar built with its label font uncached keeps the plain colours and sets fontMiss; the
     -- UI tick loads the font and builds it again with the label look; a build that finds the font cached clears the flag
     do
-        local hf = theme.themes.nucleus.hints.font.font
+        local hf = theme.themes["polar-night"].hints.font.font
         local fs = require("nucleus.ui.assets").SPEC["font:" .. hf]
         local fpath = fs.pkg .. "." .. fs.name
         local fo = F.objects[fpath]
@@ -3913,7 +3913,7 @@ do
     T.fire("Nucleus_OnClicked", backW)
     ok(closed[#closed] == "T55:close" and not SC.isOpen(WT), "55 HINTBACK: a click on B BACK closes the window, reason close", closed[#closed])
     -- reopen: the bar is built again into the new widget
-    WT = SC.open{ id = "T55", theme = "nucleus" }
+    WT = SC.open{ id = "T55", theme = "polar-night" }
     tw = T.screenOf("T55")
     ok(#tw.HintLeft.children == 1 and #tw.HintRight.children == 1 and C.els["#close:T55"].visible == false, "55 hints: a reopened window gets its bar again")
     HI.remove(hb)
@@ -4325,12 +4325,12 @@ end
 
 -- ---------------------------------------------------------------- UI design system story 1: the focus looks per theme
 -- nightmare (the default): keyboard and pad focus is the control's own focus look (the game's selection material on a
--- game button), no band, no chip, no underline, no red. nucleus: the solid accent chip with its ink, the solid
+-- game button), no band, no chip, no underline, no red. polar-night: the solid accent chip with its ink, the solid
 -- rowFocus band. The window's theme reaches every element; the player setting beats it.
 do
     T.restoreNightmare()
     FO._noChip = false
-    local NU, NMt = theme.themes.nucleus, theme.themes.nightmare
+    local NU, NMt = theme.themes["polar-night"], theme.themes.nightmare
     local function build(id, th)
         local W = SC.open{ id = id, theme = th }
         local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
@@ -4352,18 +4352,18 @@ do
     ok(b1.faceTints and T.near(b1.faceTints[4], 0.72) and T.near(b1.faceTints[8], 1.0) and T.near(b1.faceTints[12], 0.82),
         "theme nightmare: the button's faces per state: normal 0.72, hover 1.0, pressed 0.82 (SetFaceTints)")
     SC.close(W1)
-    local W2 = build("TH2", "nucleus")
+    local W2 = build("TH2", "polar-night")
     local b2, r2 = T.tagged("TH2b"), T.tagged("TH2r")
     local a, ink = NU.color.accent, NU.color.accentInk
     -- UI design system story 8: no chip on a flat button: its focused state (StyleFlat with the focused state as normal)
     local fs = NU.buttonStyle.standard.focused
     ok(T.agree("TH2b") and C.els["TH2b"].chipOn == nil and C.els["TH2b"].frameOn == true and FO._lookOf(C.els["TH2b"], true) == "frame"
         and b2.flat and T.near(b2.flat[1], fs.face.r) and T.near(b2.flat[5], a.r) and b2.flat[9] == 2 and T.near(b2.flat[10], fs.label.r),
-        "story 8 theme nucleus, keys: the focused button shows its focused state (plate, the 2-unit accent frame), no chip")
-    ok(b2.labelFg == true and b2.focusLook ~= true and ink ~= nil, "story 8 theme nucleus: its label in the style's foreground; no SetFocusLook")
-    ok(C.els["TH2r"].selBg == "solid" and r2.bg and T.near(r2.bg[1], NU.color.rowFocus.r), "theme nucleus, keys: the focused row's solid rowFocus band")
-    ok(b2.labelLook and b2.labelLook[1].__asset == "AlumniSans-SemiBold_Font" and b2.labelLook[2] == 20, "theme nucleus: the button role's SemiBold 20 label")
-    ok(T.tagged("TH2c").icon and T.tagged("TH2c").icon[2] == NU.checkboxSize, "theme nucleus: the checkbox at the theme's size")
+        "story 8 theme polar-night, keys: the focused button shows its focused state (plate, the 2-unit accent frame), no chip")
+    ok(b2.labelFg == true and b2.focusLook ~= true and ink ~= nil, "story 8 theme polar-night: its label in the style's foreground; no SetFocusLook")
+    ok(C.els["TH2r"].selBg == "solid" and r2.bg and T.near(r2.bg[1], NU.color.rowFocus.r), "theme polar-night, keys: the focused row's solid rowFocus band")
+    ok(b2.labelLook and b2.labelLook[1].__asset == "AlumniSans-SemiBold_Font" and b2.labelLook[2] == 20, "theme polar-night: the button role's SemiBold 20 label")
+    ok(T.tagged("TH2c").icon and T.tagged("TH2c").icon[2] == NU.checkboxSize, "theme polar-night: the checkbox at the theme's size")
     SC.close(W2)
     -- UI design system story 28: a button's label and a text's font and size at the first draw (fonts preloaded when the
     -- window opens) equal the ones after a restyle, in both themes. Buttons and texts have no cached-only font lookup
@@ -4376,7 +4376,7 @@ do
         ok(src ~= "" and not src:find("font:[^%)]-, true%)"),
             "story 28: " .. file .. ".lua has no cached-only font lookup")
     end
-    for _, th in ipairs({ "nightmare", "nucleus" }) do
+    for _, th in ipairs({ "nightmare", "polar-night" }) do
         local id = "F28" .. th
         local W = SC.open{ id = th == "nightmare" and "TH1" or "TH2", theme = th } -- the ids of the blocks above (a mod has at most 64)
         local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 300 } }
@@ -4396,19 +4396,19 @@ do
         ok(tw.font == tf and tw.size == ts, "story 28 " .. th .. ": the text's font and size equal after a restyle")
         SC.close(W)
     end
-    -- the player setting: nucleus beats a window asking for nightmare
+    -- the player setting: polar-night beats a window asking for nightmare
     local shared = ModRef.GetSharedVariable
-    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end
+    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "polar-night" end return shared(self, k) end
     local W3 = build("TH3", "nightmare")
-    ok(C.windows["TH3"].forcedTheme == "nucleus" and C.els["TH3b"].frameOn == true and C.els["TH3r"].selBg == "solid",
-        "theme setting nucleus: a window asking for nightmare opens as nucleus")
-    do -- story 16: nucleus draws core's flat icons (dim unticked, accent ticked); a click keeps working
+    ok(C.windows["TH3"].forcedTheme == "polar-night" and C.els["TH3b"].frameOn == true and C.els["TH3r"].selBg == "solid",
+        "theme setting polar-night: a window asking for nightmare opens as polar-night")
+    do -- story 16: polar-night draws core's flat icons (dim unticked, accent ticked); a click keeps working
         local w = T.tagged("TH3c")
         ok(w.icon and w.icon[1] and w.icon[1].__asset == "T_CheckboxOff" and T.near(w.content[1], NU.checkboxTints.off.r),
-            "story 16 nucleus checkbox: core's flat unticked icon, the dim tint", w.icon and w.icon[1] and w.icon[1].__asset)
+            "story 16 polar-night checkbox: core's flat unticked icon, the dim tint", w.icon and w.icon[1] and w.icon[1].__asset)
         T.fire(T.CLICK, w)
         ok(C.els["TH3c"].checked == true and w.icon[1].__asset == "T_CheckboxOn" and T.near(w.content[3], NU.checkboxTints.on.b),
-            "story 16 nucleus checkbox click: core's flat ticked icon in the accent")
+            "story 16 polar-night checkbox click: core's flat ticked icon in the accent")
     end
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nightmare" end return shared(self, k) end
     tick()
@@ -4425,13 +4425,13 @@ do
     ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "auto" end return shared(self, k) end
     tick()
     ok(C.windows["TH3"].forcedTheme == nil and X._themeOf(C.els["TH3b"]).name == "nightmare", "story 11 theme setting back to Auto: the window's own theme (nightmare)")
-    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared(self, k) end
+    ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "polar-night" end return shared(self, k) end
     tick()
-    ok(C.windows["TH3"].forcedTheme == "nucleus" and X._themeOf(C.els["TH3b"]).name == "nucleus", "story 11 theme setting to nucleus again: the window follows")
+    ok(C.windows["TH3"].forcedTheme == "polar-night" and X._themeOf(C.els["TH3b"]).name == "polar-night", "story 11 theme setting to polar-night again: the window follows")
     do
         local w = T.tagged("TH3c")
         ok(w.icon[1].__asset == "T_CheckboxOn" and T.near(w.content[1], NU.checkboxTints.on.r) and C.els["TH3c"].checked == true,
-            "story 16 checkbox, theme changed live back to nucleus: core's ticked icon again, state kept", w.icon[1].__asset)
+            "story 16 checkbox, theme changed live back to polar-night: core's ticked icon again, state kept", w.icon[1].__asset)
     end
     SC.close(W3)
     ModRef.GetSharedVariable = shared
@@ -4468,18 +4468,18 @@ do
     SC.close(W)
     FO._noChip = true
 end
--- nucleus (next to TH2c): a checkbox re-created with the same id, first size = 40 then no size, goes back to the
+-- polar-night (next to TH2c): a checkbox re-created with the same id, first size = 40 then no size, goes back to the
 -- theme's checkboxSize 28 (icon and box) with a resize
 do
     T.restoreNightmare()
-    local NU = theme.themes.nucleus
-    local W = SC.open{ id = "CKR", theme = "nucleus" }
+    local NU = theme.themes["polar-night"]
+    local W = SC.open{ id = "CKR", theme = "polar-night" }
     local L = LS.create{ id = "ckrl", place = { screen = W, corner = "top-left" }, size = { 600, 200 } }
     local r = RS.create{ id = "ckrr", place = { list = L } }
     CK.create{ id = "ckrc", size = 40, place = { row = r }, onChange = T.rec("ckrc") }
     tick()
     local w = T.tagged("ckrc")
-    ok(w.icon and w.icon[2] == 40 and w.icon[3] == 40 and w.Box.wo == 40, "nucleus checkbox size = 40: icon and box 40")
+    ok(w.icon and w.icon[2] == 40 and w.icon[3] == 40 and w.Box.wo == 40, "polar-night checkbox size = 40: icon and box 40")
     local resized, real = 0, X._resized
     X._resized = function(el, ...) if el.id == "ckrc" then resized = resized + 1 end return real(el, ...) end
     CK.create{ id = "ckrc", place = { row = r }, onChange = T.rec("ckrc") }
@@ -4487,33 +4487,33 @@ do
     tick()
     w = T.tagged("ckrc")
     ok(NU.checkboxSize == 28 and w.icon[2] == 28 and w.icon[3] == 28 and w.Box.wo == 28 and w.Box.ho == 28,
-        "nucleus checkbox re-created with no size: back to the theme's 28 (icon and box)", w.icon[2], w.Box.wo)
-    ok(resized == 1 and C.els["ckrc"].iconSize.w == 28, "nucleus checkbox re-created with no size: one resize", resized)
+        "polar-night checkbox re-created with no size: back to the theme's 28 (icon and box)", w.icon[2], w.Box.wo)
+    ok(resized == 1 and C.els["ckrc"].iconSize.w == 28, "polar-night checkbox re-created with no size: one resize", resized)
     SC.close(W)
 end
--- nucleus: a selected (UI-18) button's face is the accent, so its label is the accent's ink while selected (4.5:1);
+-- polar-night: a selected (UI-18) button's face is the accent, so its label is the accent's ink while selected (4.5:1);
 -- unselected, its own colours again
 do
     T.restoreNightmare()
-    local NU = theme.themes.nucleus
-    local W = SC.open{ id = "SLN", theme = "nucleus" }
+    local NU = theme.themes["polar-night"]
+    local W = SC.open{ id = "SLN", theme = "polar-night" }
     local L = LS.create{ id = "slnl", place = { screen = W, corner = "top-left" }, size = { 600, 200 } }
     local r = RS.create{ id = "slnr", place = { list = L } }
     local b = B.create{ id = "slnb", label = "TAB", place = { row = r }, selected = true, onClick = function() end }
     tick()
     local w, k, a = T.tagged("slnb"), NU.color.accentInk, NU.color.accent
-    ok(w.colors and T.near(w.colors[1], a.r) and T.near(w.colors[2], a.g), "nucleus selected button: the accent face")
+    ok(w.colors and T.near(w.colors[1], a.r) and T.near(w.colors[2], a.g), "polar-night selected button: the accent face")
     ok(w.content and T.near(w.content[1], k.r) and T.near(w.content[2], k.g) and T.near(w.content[3], k.b) and T.near(w.content[5], k.r),
-        "nucleus selected button: its label in the accent's ink")
-    ok(theme.contrast(a, k) >= 4.5, "nucleus selected button: ink on the accent at least 4.5:1", theme.contrast(a, k))
+        "polar-night selected button: its label in the accent's ink")
+    ok(theme.contrast(a, k) >= 4.5, "polar-night selected button: ink on the accent at least 4.5:1", theme.contrast(a, k))
     B.setSelected(b, false)
     local n = NU.buttonFont.color
-    ok(T.near(w.content[1], n.r) and T.near(w.content[2], n.g), "nucleus selected button: unselected, its own label colour again")
+    ok(T.near(w.content[1], n.r) and T.near(w.content[2], n.g), "polar-night selected button: unselected, its own label colour again")
     SC.close(W)
 end
 
 -- ---------------------------------------------------------------- UI design system story 1, review loop 1
--- A nucleus slider's and text box's typed text (unfocused, focused) and its reset in nightmare; a nucleus choice's
+-- A polar-night slider's and text box's typed text (unfocused, focused) and its reset in nightmare; a polar-night choice's
 -- arrows (SetArrowTints, an old pak's fallback) on both switches; gap names on each theme's space scale; nightmare's
 -- keyboard and pad focus on a choice, slider or text box: the game's selection material at selectionTint, no chip.
 do
@@ -4521,7 +4521,7 @@ do
     FO._noChip = false
     X._resetSetters()
     C.forgetWarning("theme setters")
-    local NU, NMt = theme.themes.nucleus, theme.themes.nightmare
+    local NU, NMt = theme.themes["polar-night"], theme.themes.nightmare
     local TBm = require("nucleus.ui.textbox")
     local base = theme.coreGen.boxText
     local function tintIs(t, c)
@@ -4550,7 +4550,7 @@ do
         return w
     end
     local function build(id)
-        local W = SC.open{ id = id, theme = "nucleus" }
+        local W = SC.open{ id = id, theme = "polar-night" }
         local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 600, 400 } }
         X.create{ id = id .. "pg", text = "corner", place = { screen = W, corner = "bottom-right", gap = "normal" } }
         local r1 = RS.create{ id = id .. "r1", place = { list = L }, gap = "normal" }
@@ -4566,27 +4566,27 @@ do
     FO._input("mouse")
     local W = build("TV")
     local sw, tw, cw = T.tagged("TVsl"), T.tagged("TVtb"), T.tagged("TVch")
-    -- UI design system story 8: a nucleus text box's text is coloured by its style (StyleBoxText; empty: hintInk), its
+    -- UI design system story 8: a polar-night text box's text is coloured by its style (StyleBoxText; empty: hintInk), its
     -- content tint white
     local function white(t) return t ~= nil and T.near(t.R, 1) and T.near(t.G, 1) and T.near(t.B, 1) and T.near(t.A, 1) end
     local hi = NU.textboxStyle.hintInk
     ok(tintIs(sw.Background.tint, NU.controlText) and white(tw.Background.tint) and tw.boxText and T.near(tw.boxText[1], hi.r) and T.near(tw.boxText[3], hi.b),
-        "review 1 nucleus: a slider's typed text in the value colour; story 8: an empty text box's text in hintInk, its tint white")
+        "review 1 polar-night: a slider's typed text in the value colour; story 8: an empty text box's text in hintInk, its tint white")
     ok(arrowsAre(cw.arrowTints, NU.arrowHover, NU.arrowPressed) and cw.Prev.bgc == nil,
-        "review 1 nucleus: the choice's arrows through SetArrowTints, hover and pressed each its own (accent 0.35 / 0.6)")
-    ok(C.els["TVr1"].gapUnits == 24, "review 1 nucleus: gap normal is 24 units (space l)", tostring(C.els["TVr1"].gapUnits))
+        "review 1 polar-night: the choice's arrows through SetArrowTints, hover and pressed each its own (accent 0.35 / 0.6)")
+    ok(C.els["TVr1"].gapUnits == 24, "review 1 polar-night: gap normal is 24 units (space l)", tostring(C.els["TVr1"].gapUnits))
     ok(C.els["TVpg"].place.gapUnits == 24,
-        "review 3 nucleus: a corner placement's gap normal is 24 units", tostring(C.els["TVpg"].place.gapUnits))
-    ok(FO.focusOn(C.els["TVsl"]) and tintIs(sw.Background.tint, NU.textHover), "review 1 nucleus, mouse: the focused slider's number in the hover colour")
+        "review 3 polar-night: a corner placement's gap normal is 24 units", tostring(C.els["TVpg"].place.gapUnits))
+    ok(FO.focusOn(C.els["TVsl"]) and tintIs(sw.Background.tint, NU.textHover), "review 1 polar-night, mouse: the focused slider's number in the hover colour")
     local ff = NU.textboxStyle.frameFocused
     ok(FO.focusOn(C.els["TVtb"]) and C.els["TVtb"].frameOn == true and tw.frame and T.near(tw.frame[5], ff.outline.r) and tw.frame[9] == ff.outlineW
         and tintIs(sw.Background.tint, NU.controlText),
-        "review 1 nucleus, mouse: story 8: the focused text box shows its focused frame; the slider's back to the value colour")
+        "review 1 polar-night, mouse: story 8: the focused text box shows its focused frame; the slider's back to the value colour")
     FO._input("keys")
     FO.focusOn(C.els["TVsl"])
     tick()
     local ink = NU.focusChipInk
-    ok(C.els["TVsl"].chipOn ~= nil and tintIs(sw.Background.tint, ink), "review 1 nucleus, keys: the chipped slider's number in the chip's ink")
+    ok(C.els["TVsl"].chipOn ~= nil and tintIs(sw.Background.tint, ink), "review 1 polar-night, keys: the chipped slider's number in the chip's ink")
     FO.focusOn(C.els["TVb"])
     SC.close(W)
     -- the same window in nightmare: the generator's own tints (white off), the arrows back to 0.10 / 0.18, gap 16
@@ -4595,7 +4595,7 @@ do
     sw, tw, cw = T.tagged("TVsl"), T.tagged("TVtb"), T.tagged("TVch")
     local g = theme.coreGen
     ok(not tintIs(sw.Background.tint or { R = 0, G = 0, B = 0, A = 0 }, NU.controlText) and not tintIs(tw.Background.tint or { R = 0, G = 0, B = 0, A = 0 }, NU.controlText),
-        "review 1 nightmare reopen: the typed text is no longer nucleus's value colour")
+        "review 1 nightmare reopen: the typed text is no longer polar-night's value colour")
     ok(arrowsAre(cw.arrowTints, g.arrowHover, g.arrowPressed) or cw.arrowTints == nil, "review 1 nightmare reopen: the arrows at the generator's 0.10 / 0.18 (or untouched on a fresh widget)")
     ok(C.els["TVr1"].gapUnits == 16, "review 1 nightmare reopen: gap normal is 16 units", tostring(C.els["TVr1"].gapUnits))
     ok(C.els["TVpg"].place.gapUnits == 16,
@@ -4624,7 +4624,7 @@ do
     X._resetSetters()
     C.forgetWarning("theme setters")
     local w0 = countLogs("theme setter SetArrowTints failed")
-    local W2 = SC.open{ id = "TV2", theme = "nucleus" }
+    local W2 = SC.open{ id = "TV2", theme = "polar-night" }
     CH.create{ id = "TV2ch", options = { "A", "B" }, selected = 1, place = { screen = W2, corner = "top-left" }, onChange = T.rec("TV2ch") }
     CH.create{ id = "TV2ch2", options = { "A", "B" }, selected = 1, place = { screen = W2, corner = "top-right" }, onChange = T.rec("TV2ch2") }
     tick()
@@ -4634,7 +4634,7 @@ do
     SC.close(W2)
     noArrowTints = false
     -- review loop 1: a nightmare button with its own background hovers in the button role's hot colour (not the
-    -- alpha-0 accent's near-black ink); a nucleus one in the accent's ink
+    -- alpha-0 accent's near-black ink); a polar-night one in the accent's ink
     local W3 = SC.open{ id = "TV3" }
     B.create{ id = "TV3b", label = "GO", style = { background = "dark" }, place = { screen = W3, corner = "top-left" }, onClick = T.rec("TV3b") }
     tick()
@@ -4643,9 +4643,9 @@ do
         "review 1 nightmare: a button with its own background hovers in buttonFont.hot")
     ok(b3.labelLook and T.near(b3.labelLook[7], NMt.buttonFont.hot.r), "review 1 nightmare: its flat label's hover colour is buttonFont.hot too")
     SC.close(W3)
-    -- review loop 1: a chipped checkbox (nucleus, keys) toggled shows its new tint at once (on: the accent)
+    -- review loop 1: a chipped checkbox (polar-night, keys) toggled shows its new tint at once (on: the accent)
     FO._input("keys")
-    local W4 = SC.open{ id = "TV4", theme = "nucleus" }
+    local W4 = SC.open{ id = "TV4", theme = "polar-night" }
     local L4 = LS.create{ id = "TV4l", place = { screen = W4, corner = "top-left" }, size = { 600, 300 } }
     local r4 = RS.create{ id = "TV4r", place = { list = L4 } }
     CK.create{ id = "TV4c", place = { row = r4 }, onChange = T.rec("TV4c") }
@@ -4653,10 +4653,10 @@ do
     FO.focusOn(C.els["TV4c"])
     tick()
     local c4 = T.tagged("TV4c")
-    ok(C.els["TV4c"].chipOn ~= nil and C.els["TV4c"].colorKey == "focus", "review 1 nucleus checkbox: chipped")
+    ok(C.els["TV4c"].chipOn ~= nil and C.els["TV4c"].colorKey == "focus", "review 1 polar-night checkbox: chipped")
     T.fire(T.CLICK, c4)
     ok(CK.get(C.els["TV4c"].handle) == true and c4.content and T.near(c4.content[1], NU.color.accent.r) and T.near(c4.content[2], NU.color.accent.g),
-        "review 1 nucleus checkbox: ticked while chipped, its icon at once in the on tint (the accent)")
+        "review 1 polar-night checkbox: ticked while chipped, its icon at once in the on tint (the accent)")
     SC.close(W4)
     FO._input("mouse")
     WBL.Create = baseCreate
@@ -4665,28 +4665,28 @@ do
 end
 
 -- ---------------------------------------------------------------- UI design system story 1, review loop 2
--- An identical setStyle in a nucleus window is no change (its theme units compared, not nightmare's); an upper-case
--- role's text (title) shows upper case, body its own case; a tab bar's reset confirm in a nucleus window is nucleus.
+-- An identical setStyle in a polar-night window is no change (its theme units compared, not nightmare's); an upper-case
+-- role's text (title) shows upper case, body its own case; a tab bar's reset confirm in a polar-night window is Polar Night.
 do
     T.restoreNightmare()
     local TABS = require("nucleus.ui.tabs")
-    local W = SC.open{ id = "RL2", theme = "nucleus" }
+    local W = SC.open{ id = "RL2", theme = "polar-night" }
     local h = X.create{ id = "rl2t", text = "hello There", place = { screen = W, corner = "top-left" }, style = { background = "dim", padding = "normal" } }
     tick()
     local el = C.els["rl2t"]
-    ok(el.style.pad == theme.themes.nucleus.padding.normal, "review 2: the text's padding in nucleus units", tostring(el.style.pad))
+    ok(el.style.pad == theme.themes["polar-night"].padding.normal, "review 2: the text's padding in polar-night units", tostring(el.style.pad))
     X.setStyle(h, { background = "dim", padding = "normal" })
     local n0 = C.stats.uobjectCalls
     X.setStyle(h, { background = "dim", padding = "normal" })
-    ok(C.stats.uobjectCalls == n0, "review 2: the same setStyle again in a nucleus window makes no UObject call (no restyle)")
-    -- X._cased: the eyebrow role draws upper case, body its own case (story 18: nucleus's title and caption roles draw as written)
+    ok(C.stats.uobjectCalls == n0, "review 2: the same setStyle again in a polar-night window makes no UObject call (no restyle)")
+    -- X._cased: the eyebrow role draws upper case, body its own case (story 18: polar-night's title and caption roles draw as written)
     X.setStyle(h, { font = "eyebrow" })
     tick()
     local w = T.tagged("rl2t")
     ok(w and w.text == "HELLO THERE", "review 2: style.font eyebrow shows the text upper case", tostring(w and w.text))
     X.setStyle(h, { font = "title" })
     tick()
-    ok(w.text == "hello There", "story 18: style.font title in a nucleus window shows the text as written", tostring(w.text))
+    ok(w.text == "hello There", "story 18: style.font title in a polar-night window shows the text as written", tostring(w.text))
     X.setStyle(h, { font = "body" })
     tick()
     ok(w.text == "hello There", "review 2: back to body, the text in its own case", tostring(w.text))
@@ -4699,11 +4699,11 @@ do
     tick()
     RS.setMarker(r, true)
     TABS.reset(bar)
-    ok(C.windows["#reset"] and C.windows["#reset"].open and C.windows["#reset"].theme == "nucleus",
-        "review 2: a bar in a nucleus window opens its #reset confirm in nucleus", tostring(C.windows["#reset"] and C.windows["#reset"].theme))
+    ok(C.windows["#reset"] and C.windows["#reset"].open and C.windows["#reset"].theme == "polar-night",
+        "review 2: a bar in a polar-night window opens its #reset confirm in polar-night", tostring(C.windows["#reset"] and C.windows["#reset"].theme))
     if C.windows["#reset"] and C.windows["#reset"].open then SC.close(C.windows["#reset"].handle) end
     SC.close(W)
-    -- a nucleus window's key-hint bar: HI.heightOf is the bar (40) plus nucleus's gap (12), and the HintBox slot's top
+    -- a polar-night window's key-hint bar: HI.heightOf is the bar (40) plus polar-night's gap (12), and the HintBox slot's top
     -- padding is that gap (CoreGen bakes 8)
     local HI = require("nucleus.ui.hints")
     local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
@@ -4715,13 +4715,13 @@ do
         end
         return w
     end
-    local WH = SC.open{ id = "RL2H", theme = "nucleus" }
+    local WH = SC.open{ id = "RL2H", theme = "polar-night" }
     HI.create{ id = "rl2h", place = { screen = WH }, items = { { key = "a", label = "SELECT" } } }
     tick()
-    local NUh = theme.themes.nucleus.hints
+    local NUh = theme.themes["polar-night"].hints
     local sw = T.screenOf("RL2H")
-    ok(NUh.height == 40 and NUh.gap == 12 and HI.heightOf(C.windows["RL2H"]) == 52, "review 2: a nucleus window's hint bar takes 40 + 12", tostring(HI.heightOf(C.windows["RL2H"])))
-    ok(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2] == 12, "review 2: the HintBox slot's top padding is nucleus's 12",
+    ok(NUh.height == 40 and NUh.gap == 12 and HI.heightOf(C.windows["RL2H"]) == 52, "review 2: a polar-night window's hint bar takes 40 + 12", tostring(HI.heightOf(C.windows["RL2H"])))
+    ok(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2] == 12, "review 2: the HintBox slot's top padding is polar-night's 12",
         tostring(sw and sw.HintBox.Slot.pad and sw.HintBox.Slot.pad[2]))
     SC.close(WH)
     WBL.Create = baseCreate
@@ -4778,7 +4778,7 @@ do
         return w
     end
     local thN = theme.themes.nightmare.help
-    ok(thN.height == 2 * thN.lineH and thN.lines == 2 and theme.themes.nucleus.help.height == 2 * theme.themes.nucleus.help.lineH,
+    ok(thN.height == 2 * thN.lineH and thN.lines == 2 and theme.themes["polar-night"].help.height == 2 * theme.themes["polar-night"].help.lineH,
         "50 theme: both themes have a help slot of two lines")
 
     FO._input("keys")
@@ -4951,7 +4951,7 @@ end
 -- ---------------------------------------------------------------- UI design system story 2 (CAP-7)
 -- One window with a list (a row with a button, a checkbox and a choice), a tab bar: in nightmare the Settings
 -- scrollbar, the worn-panel card, 9-slice strips, the texture arrows collapsed at the ends, the click sound; reopened
--- in nucleus: the flat card (SetCardSolid), the glyphs (SetArrowGlyphs) dimmed at the ends, its own scrollbar, the same
+-- in polar-night: the flat card (SetCardSolid), the glyphs (SetArrowGlyphs) dimmed at the ends, its own scrollbar, the same
 -- sound; an old pak without the story 2 setters keeps today's look with one WARN.
 do
     T.restoreNightmare()
@@ -4960,7 +4960,7 @@ do
     C.forgetWarning("theme setters")
     local CB = require("nucleus.ui.checkbox")
     local TABS = require("nucleus.ui.tabs")
-    local NM, NU = theme.themes.nightmare, theme.themes.nucleus
+    local NM, NU = theme.themes.nightmare, theme.themes["polar-night"]
     local PANEL = F.assets["/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel1.M_NN_WornPanel1"]
     local LEFT = F.assets["/Game/Graphics/MainMenu/Components/textures/arrow_left.arrow_left"]
     local RIGHT = F.assets["/Game/Graphics/MainMenu/Components/textures/arrow_right.arrow_right"]
@@ -5046,25 +5046,25 @@ do
     X.KIND.button.style(C.els["S2b"], bw, false)
     ok(bw.soundCalls == n0, "story 2: a re-style in the same theme sets no sound again (SetSounds keeps it through every face)")
     SC.close(W)
-    -- the same window reopened in nucleus: every look its own
-    SC.open{ id = "TV", theme = "nucleus" }
+    -- the same window reopened in polar-night: every look its own
+    SC.open{ id = "TV", theme = "polar-night" }
     tick()
     tick()
     sw = T.screenOf("TV")
     lw, rw, bw, cw = T.tagged("S2l"), T.tagged("S2r"), T.tagged("S2b"), T.tagged("S2ch")
     local pc = NU.color.panel
     ok(sw.cardSolid and T.near(sw.cardSolid[1], pc.r) and T.near(sw.cardSolid[4], pc.a) and sw.cardBox == nil and C.windows["TV"].cardLook == "solid",
-        "story 2 nucleus reopen: SetCardSolid, the flat panel colour")
+        "story 2 polar-night reopen: SetCardSolid, the flat panel colour")
     ok(cw.arrowsDrawn == "glyph" and (cw.glyphCalls or 0) >= 1 and cw.endMode == false and C.els["S2ch"].arrowsDrawn == "glyph",
-        "story 2 nucleus reopen: SetArrowGlyphs, SetEndMode(false)")
+        "story 2 polar-night reopen: SetArrowGlyphs, SetEndMode(false)")
     CH.set(chh, 1)
-    ok(cw.arrows[1] == false and cw.prevVis == "Visible", "story 2 nucleus: at index 1 the left arrow is dimmed, not collapsed")
+    ok(cw.arrows[1] == false and cw.prevVis == "Visible", "story 2 polar-night: at index 1 the left arrow is dimmed, not collapsed")
     local u = NU.scroll
     sl = lw.scrollLook
     ok(sl and sl[4] == 0 and T.near(sl[5], u.thumb.r) and T.near(sl[13], NU.color.accent.r) and sl[20] == 0 and sl[22] == 4 and sl[23] == 0,
-        "story 2 nucleus: a flat 4-unit thumb (divider, dragged the accent), no track, no outline, no end images")
-    ok(rw.box == nil, "story 2 nucleus reopen: no Box (the flat row)")
-    ok(bw.sounds and bw.sounds[1] == CLICK, "story 2 nucleus: the same pressed sound")
+        "story 2 polar-night: a flat 4-unit thumb (divider, dragged the accent), no track, no outline, no end images")
+    ok(rw.box == nil, "story 2 polar-night reopen: no Box (the flat row)")
+    ok(bw.sounds and bw.sounds[1] == CLICK, "story 2 polar-night: the same pressed sound")
     SC.close(C.windows["TV"].handle)
     -- an old pak: one WARN for the theme setters, today's look (SetBackgroundMaterial, SetMaterials, the card's colour)
     old = true
@@ -5142,7 +5142,7 @@ do
     local HI = require("nucleus.ui.hints")
     local NO = require("nucleus.ui.notice")
     local TBm = require("nucleus.ui.textbox")
-    local NU = theme.themes.nucleus
+    local NU = theme.themes["polar-night"]
     local WBL = F.objects["/Script/UMG.Default__WidgetBlueprintLibrary"]
     local baseCreate = WBL.Create
     WBL.Create = function(self, world, c, owner)
@@ -5177,8 +5177,8 @@ do
     local closed = {}
     local wt = SC.watch(function(_, info) if info.event == "closed" then closed[#closed + 1] = info.id .. ":" .. tostring(info.reason) end end)
     T.vp = { w = 1920, h = 1080, scale = 1 }
-    -- a nucleus panel with an eyebrow
-    local W = SC.open{ id = "TV", theme = "nucleus", title = "Mods", eyebrow = "Nucleus" }
+    -- a polar-night panel with an eyebrow
+    local W = SC.open{ id = "TV", theme = "polar-night", title = "Mods", eyebrow = "Nucleus" }
     tick()
     local sw = T.screenOf("TV")
     local rec = C.windows["TV"]
@@ -5379,7 +5379,7 @@ do
     closed = {}
     ok(T.key(sw, INV_DIR, A.back) and #closed == 1 and closed[1] == "TV:close", "story 3 ESC: Back closes the panel (reason close)", table.concat(closed, ","))
     -- close = false: no B BACK and Escape does nothing
-    local W2 = SC.open{ id = "TV2", theme = "nucleus", title = "Mods", close = false }
+    local W2 = SC.open{ id = "TV2", theme = "polar-night", title = "Mods", close = false }
     tick()
     local sw2 = T.screenOf("TV2")
     closed = {}
@@ -5421,12 +5421,12 @@ do
     ok(ModRef:GetSharedVariable(X._gameTabKey("TestMod", "p3gt")) == "", "story 3 named tab: cleared at remove")
     -- UI design system story 4: a window above a panel collapses the panel's title block; on top again, it shows
     local VIS = C.VIS
-    local WM = SC.open{ id = "TV", theme = "nucleus", title = "Mod Manager", eyebrow = "Field" }
+    local WM = SC.open{ id = "TV", theme = "polar-night", title = "Mod Manager", eyebrow = "Field" }
     tick()
     local swm, recm = T.screenOf("TV"), C.windows["TV"]
     local top0 = swm.cardTop and swm.cardTop[1]
     ok(swm.TitleBlock.vis == VIS.HitTestInvisible and not recm.titleHidden, "story 4 title: the panel alone shows its title block")
-    local WC = SC.open{ id = "TV2", theme = "nucleus", title = "Waypoints", eyebrow = "Configure", size = { w = 900, h = 660 } }
+    local WC = SC.open{ id = "TV2", theme = "polar-night", title = "Waypoints", eyebrow = "Configure", size = { w = 900, h = 660 } }
     tick()
     local swc = T.screenOf("TV2")
     ok(swm.TitleBlock.vis == VIS.Collapsed and recm.titleHidden == true, "story 4 title: a panel opened above collapses the lower panel's title block")
@@ -5443,7 +5443,7 @@ do
     tick()
     ok(swm.TitleBlock.vis == VIS.HitTestInvisible and not recm.titleHidden, "story 4 title: the upper panel closed, the lower title block shows again")
     -- a plain window above (a confirm) hides it too; closing that window by Back shows it again
-    local WP = SC.open{ id = "TV3", theme = "nucleus" }
+    local WP = SC.open{ id = "TV3", theme = "polar-night" }
     tick()
     ok(swm.TitleBlock.vis == VIS.Collapsed, "story 4 title: a plain window above collapses it too")
     T.key(T.screenOf("TV3"), INV_DIR, A.back)
@@ -5460,7 +5460,7 @@ end
 -- stale box) and audits one inside it (debug.lua collectEl's clip, through D._auditWindow on the fake engine).
 do
     local D = require("nucleus.ui.debug")
-    local W = SC.open{ id = "TV", theme = "nucleus" }
+    local W = SC.open{ id = "TV", theme = "polar-night" }
     local lst = LS.create{ id = "clipL", place = { screen = W, corner = "top-left" }, size = { 600, 50 } }
     local r1 = RS.create{ id = "clipIn", place = { list = lst } }
     local r2 = RS.create{ id = "clipOut", place = { list = lst } }
@@ -5484,7 +5484,7 @@ do
 end
 
 -- ---------------------------------------------------------------- UI design system story 8: core's button and text box states
--- nucleus: every button state through StyleFlat (standard and primary; disabled its own state, no fade), focus its
+-- polar-night: every button state through StyleFlat (standard and primary; disabled its own state, no fade), focus its
 -- focused state (no chip), the label in the style's foreground; the text box's frames (normal, focused, disabled), its
 -- text in hintInk while empty and the value colour with text, never a chip or an underline. nightmare: the strip at
 -- 0.20 when disabled, no fade; primary is standard.
@@ -5493,7 +5493,7 @@ do
     T.restoreNightmare()
     FO._noChip = false
     FO._input("keys")
-    local NU, NMt = theme.themes.nucleus, theme.themes.nightmare
+    local NU, NMt = theme.themes["polar-night"], theme.themes.nightmare
     local CHG8 = "WBP_NucleusTextbox_C:Nucleus_OnTextboxChanged"
     local function build8(id, th)
         local W = SC.open{ id = "TV", theme = th }
@@ -5508,7 +5508,7 @@ do
         tick()
         return W
     end
-    local W = build8("S8", "nucleus")
+    local W = build8("S8", "polar-night")
     local ws, wp, wd, wt, wx = T.tagged("S8s"), T.tagged("S8p"), T.tagged("S8d"), T.tagged("S8t"), T.tagged("S8x")
     local S, P = NU.buttonStyle.standard, NU.buttonStyle.primary
     local n = T.near
@@ -5516,39 +5516,39 @@ do
         and n(ws.flat[10], S.normal.label.r) and n(ws.flat[14], S.hover.face.r) and n(ws.flat[18], S.hover.outline.r) and ws.flat[22] == 2
         and n(ws.flat[27], S.pressed.face.r) and ws.flat[35] == 2 and n(ws.flat[40], S.disabled.face.r) and n(ws.flat[44], S.disabled.outline.r)
         and n(ws.flat[49], S.disabled.label.r) and ws.flat[53] == 1,
-        "story 8 nucleus button: every state from the token table (normal, hover, pressed 1 lower, disabled)")
-    ok(ws.labelFg == true and ws.labelLook and ws.labelLook[2] == NU.type.button.size, "story 8 nucleus button: the button role's label in the style's foreground")
+        "story 8 polar-night button: every state from the token table (normal, hover, pressed 1 lower, disabled)")
+    ok(ws.labelFg == true and ws.labelLook and ws.labelLook[2] == NU.type.button.size, "story 8 polar-night button: the button role's label in the style's foreground")
     ok(wp.flat and n(wp.flat[1], P.normal.face.r) and wp.flat[8] == 0 and n(wp.flat[10], NU.color.primaryInk.r) and n(wp.flat[14], P.hover.face.r),
-        "story 8 nucleus primary: the light face, primaryInk, no outline until hovered")
+        "story 8 polar-night primary: the light face, primaryInk, no outline until hovered")
     ok(wd.enabled == false and (wd.opacity == nil or wd.opacity == 1) and wd.flat and n(wd.flat[40], S.disabled.face.r),
-        "story 8 nucleus disabled: its own disabled state, no fade", tostring(wd.opacity))
+        "story 8 polar-night disabled: its own disabled state, no fade", tostring(wd.opacity))
     -- key focus: the focused state, no chip; back to normal when focus moves on
     ok(FO.focusOn(C.els.S8s) and C.els.S8s.frameOn == true and C.els.S8s.chipOn == nil and n(ws.flat[1], S.focused.face.r) and ws.flat[9] == 2,
-        "story 8 nucleus, keys: the focused button shows its focused state (= hover), no chip")
+        "story 8 polar-night, keys: the focused button shows its focused state (= hover), no chip")
     ok(FO.focusOn(C.els.S8p) and C.els.S8s.frameOn == nil and n(ws.flat[1], S.normal.face.r) and n(wp.flat[1], P.focused.face.r) and wp.flat[9] == 2,
-        "story 8 nucleus, keys: focus moves on, SAVE's normal state back, CONFIRM's focused state")
+        "story 8 polar-night, keys: focus moves on, SAVE's normal state back, CONFIRM's focused state")
     FO._input("mouse")
-    ok(FO.focusOn(C.els.S8s) and C.els.S8s.frameOn == true and ws.focusLook ~= true, "story 8 nucleus, mouse: the focused state too, no SetFocusLook")
+    ok(FO.focusOn(C.els.S8s) and C.els.S8s.frameOn == true and ws.focusLook ~= true, "story 8 polar-night, mouse: the focused state too, no SetFocusLook")
     FO._input("keys")
     -- the text box: empty (hintInk), focused (accent frame), typed (value colour), unfocused, disabled
     local TS = NU.textboxStyle
     ok(wt.frame and n(wt.frame[5], TS.frame.outline.r) and wt.frame[9] == 1 and wt.frame[4] == 0 and wt.boxText and n(wt.boxText[1], TS.hintInk.r)
         and n(wt.boxText[5], TS.caret.r) and n(wt.boxText[9], TS.selection.r) and n(wt.boxText[12], TS.selection.a),
-        "story 8 nucleus text box, empty: the divider frame, no fill, its text in hintInk, a white caret, the accent selection at 0.40")
+        "story 8 polar-night text box, empty: the divider frame, no fill, its text in hintInk, a white caret, the accent selection at 0.40")
     ok(FO.focusOn(C.els.S8t) and C.els.S8t.chipOn == nil and C.els.S8t.underOn == nil and n(wt.frame[5], TS.frameFocused.outline.r) and wt.frame[9] == 1,
-        "story 8 nucleus text box, focused: the accent frame (1 unit, as idle), no chip, no underline")
+        "story 8 polar-night text box, focused: the accent frame (1 unit, as idle), no chip, no underline")
     wt.text = "ABC"; fireHook(CHG8, wt)
-    ok(TBm.get(C.els.S8t.handle) == "ABC" and n(wt.boxText[1], TS.text.r) and n(wt.boxText[2], TS.text.g), "story 8 nucleus text box, typed: its text in the value colour")
+    ok(TBm.get(C.els.S8t.handle) == "ABC" and n(wt.boxText[1], TS.text.r) and n(wt.boxText[2], TS.text.g), "story 8 polar-night text box, typed: its text in the value colour")
     wt.text = ""; fireHook(CHG8, wt)
-    ok(n(wt.boxText[1], TS.hintInk.r), "story 8 nucleus text box, emptied: hintInk again (the placeholder colour)")
+    ok(n(wt.boxText[1], TS.hintInk.r), "story 8 polar-night text box, emptied: hintInk again (the placeholder colour)")
     TBm.set(C.els.S8t.handle, "SET")
-    ok(n(wt.boxText[1], TS.text.r), "story 8 nucleus text box, set: the value colour")
+    ok(n(wt.boxText[1], TS.text.r), "story 8 polar-night text box, set: the value colour")
     FO.focusOn(C.els.S8s)
-    ok(C.els.S8t.frameOn == nil and n(wt.frame[5], TS.frame.outline.r) and wt.frame[9] == 1, "story 8 nucleus text box, unfocused: the divider frame back")
+    ok(C.els.S8t.frameOn == nil and n(wt.frame[5], TS.frame.outline.r) and wt.frame[9] == 1, "story 8 polar-night text box, unfocused: the divider frame back")
     ok(wx.frame and n(wx.frame[5], TS.frameDisabled.outline.r) and wx.boxText and n(wx.boxText[1], TS.disabled.r) and (wx.opacity == nil or wx.opacity == 1),
-        "story 8 nucleus text box, disabled: the separator frame, the disabled text colour, no fade")
+        "story 8 polar-night text box, disabled: the separator frame, the disabled text colour, no fade")
     TBm.setEnabled(C.els.S8x.handle, true)
-    ok(n(wx.frame[5], TS.frame.outline.r) and n(wx.boxText[1], TS.hintInk.r), "story 8 nucleus text box, enabled again: the normal frame, hintInk")
+    ok(n(wx.frame[5], TS.frame.outline.r) and n(wx.boxText[1], TS.hintInk.r), "story 8 polar-night text box, enabled again: the normal frame, hintInk")
     -- (a) a flat button selected: story 15's selected face, its label out of the foreground rule, in the accent's ink
     B.setSelected(C.els.S8s.handle, true)
     local ink = NU.color.accentInk
@@ -5565,7 +5565,7 @@ do
     ok(wt.boxCopied == tmpl and et.framed == nil and et.lookKey ~= "frame", "story 8 (b) re-styled to nightmare: CopyBoxStyle from WidgetTree.Box, unframed")
     et.style.theme = nil
     X.KIND.textbox.style(et, wt)
-    ok(et.framed == true, "story 8 (b) back to nucleus: framed again")
+    ok(et.framed == true, "story 8 (b) back to polar-night: framed again")
     -- (c) the same id again, standard -> primary: StyleFlat's arguments carry primary's faces
     B.create{ id = "S8s", label = "SAVE", variant = "primary", place = { row = C.els.S8r1.handle }, onClick = T.rec("S8s") }
     ok(C.els.S8s.variant == "primary" and n(ws.flat[1], P.normal.face.r) and n(ws.flat[10], NU.color.primaryInk.r),
@@ -5584,7 +5584,7 @@ do
     X._resetSetters()
     C.forgetWarning("theme setters")
     local w0 = countLogs("the theme setter ")
-    local W3 = SC.open{ id = "TV", theme = "nucleus" }
+    local W3 = SC.open{ id = "TV", theme = "polar-night" }
     B.create{ id = "S8o", label = "OLD", place = { screen = W3, corner = "top-left" }, onClick = T.rec("S8o") }
     TBm.create{ id = "S8ot", place = { screen = W3, corner = "top-right" } }
     tick()
@@ -5618,14 +5618,14 @@ end
 -- ---------------------------------------------------------------- UI design system story 9: the new kinds on the fake engine
 -- The drop-down's I/O matrix (mouse, pad, outside, setOptions while open, the list's place and flip), the filter line and
 -- NavKey 5 (R / the right stick pressed), the confirm dialog (theme, focus on CANCEL, one at a time, onCancel after the
--- close) and the themed tooltip (nightmare W_ToolTip3_C, nucleus core's widget, a missing class: plain text, one WARN).
+-- close) and the themed tooltip (nightmare W_ToolTip3_C, polar-night core's widget, a missing class: plain text, one WARN).
 -- The in-game proof is the menu scenario's kinds steps (test/SkelTest/Scripts/kinds.lua).
 do
     local DD = require("nucleus.ui.dropdown")
     local FL = require("nucleus.ui.filterline")
     local CF = require("nucleus.ui.confirm")
     local TT = require("nucleus.ui.tooltip")
-    local NU9 = theme.themes.nucleus
+    local NU9 = theme.themes["polar-night"]
     FO._noChip = false
     local function text9(o)
         o = o or T.inner(3)
@@ -5729,7 +5729,7 @@ do
     obj({ SetTextPropertyByName = function(_, t, n, v) t[n] = v end }, "/Script/Engine.Default__KismetSystemLibrary")
     local DDCLICK, OPTCLICK = "WBP_NucleusDropdown_C:Nucleus_OnDropdownClicked", "WBP_NucleusOption_C:Nucleus_OnOptionClicked"
     local changes = {}
-    local W = SC.open{ id = "D9", theme = "nucleus" }
+    local W = SC.open{ id = "D9", theme = "polar-night" }
     local ws = T.screenOf("D9")
     local opts = {}
     for i = 1, 15 do opts[i] = { text = "OPTION " .. i, count = i == 4 and 0 or i * 3 } end
@@ -5740,17 +5740,17 @@ do
     local dw = T.tagged("d9")
     ok(dw and dw.Value.text == "OPTION 1" and dw.Count.text == "3" and dw.Box.wo == NU9.dropdown.width and dw.Box.ho == NU9.dropdown.height
         and dw.flat ~= nil and dw.Chevron.tex and dw.Chevron.tex.__asset == "T_Chevron" and dw.Chevron.angle == 0,
-        "story 9 dd closed (nucleus): the current text and count, its size, StyleFlat, core's chevron")
+        "story 9 dd closed (polar-night): the current text and count, its size, StyleFlat, core's chevron")
     ok(#C.els["#dd:list"].children >= 15, "story 9 dd: the list's options made at create (they attach when it opens)", #C.els["#dd:list"].children)
     -- DDMOUSE: a click opens the list under the control; a click on option 6 chooses it, onChange once
     T.fire(DDCLICK, dw)
     local rec = C.windows["#dd"]
     local lw = T.screenOf("#dd")
-    ok(rec and rec.open and DD.isOpen(dd) and C.themeOfWindow(rec).name == "nucleus", "story 9 DDMOUSE: a click opens the list (nucleus, its control's theme)")
+    ok(rec and rec.open and DD.isOpen(dd) and C.themeOfWindow(rec).name == "polar-night", "story 9 DDMOUSE: a click opens the list (polar-night, its control's theme)")
     ok(rec.at and rec.at.x == 100 and rec.at.y == 134 + NU9.dropdown.list.gap and lw.Card.Slot.h == 1 and lw.Card.Slot.v == 1
         and lw.Card.Slot.pad.Left == 100, "story 9 dd: the list's card placed under the control (top left aligned, padding at its place)", rec.at and (rec.at.x .. "," .. rec.at.y))
     ok(lw.cardFlat and T.near(lw.cardFlat[1], NU9.dropdown.list.fill.r) and T.near(lw.cardFlat[5], NU9.dropdown.list.outline.r) and lw.cardFlat[9] == 1
-        and lw.backdrop and lw.backdrop[4] == 0, "story 9 dd: the nucleus list card (#1d2023 in a 1-unit divider frame), no scrim")
+        and lw.backdrop and lw.backdrop[4] == 0, "story 9 dd: the polar-night list card (#1d2023 in a 1-unit divider frame), no scrim")
     local lst = C.els["#dd:list"]
     ok(lst.size.h == 12 * NU9.dropdown.list.optionH and lst.size.w == 260 - 2 * NU9.dropdown.list.pad, "story 9 dd: 12 options shown, it scrolls past (the control's width)", lst.size.h)
     ok(SC.stats().focus == "#dd:o1" and dw.flat ~= nil, "story 9 dd: focus on the current option", SC.stats().focus)
@@ -5999,7 +5999,7 @@ do
         "story 9 CONFIRM: open")
     local crec = C.windows["#confirm"]
     local cw9 = T.screenOf("#confirm")
-    ok(crec.open and C.themeOfWindow(crec).name == "nucleus" and SC.stats().focus == "#confirm:cancel" and F.focus == T.tagged("#confirm:cancel").Btn,
+    ok(crec.open and C.themeOfWindow(crec).name == "polar-night" and SC.stats().focus == "#confirm:cancel" and F.focus == T.tagged("#confirm:cancel").Btn,
         "story 9 CONFIRM: in the window's theme, CANCEL focused (keyboard focus too)", SC.stats().focus)
     ok(C.els["#confirm:title"].text == "DELETE THIS PRESET?" and T.tagged("#confirm:ok").label == "DELETE" and T.tagged("#confirm:cancel").label == "CANCEL"
         and cw9.cardFlat and T.near(cw9.cardFlat[1], NU9.confirm.fill.r) and C.els["#confirm:btns"].place.corner == "bottom-right"
@@ -6008,7 +6008,7 @@ do
         local HI9 = require("nucleus.ui.hints")
         local cbar = HI9._byWindow["#confirm"]
         ok(cbar and cbar.core and cbar.items[1].key == "a" and cbar.items[1].label == "CHOOSE" and cbar.back == true and cbar.backKey == "cancel"
-            and require("nucleus.ui.strings").core("cancel") == "CANCEL", "story 9 confirm nucleus: its key hints A CHOOSE, B CANCEL")
+            and require("nucleus.ui.strings").core("cancel") == "CANCEL", "story 9 confirm polar-night: its key hints A CHOOSE, B CANCEL")
     end
     raises(function() CF.open{ title = "AGAIN", text = "TWO.", onConfirm = function() end } end, "nucleus.ui.confirm.open: a confirm is already open", "story 9 confirm twice: refused")
     ok(C.els["#confirm:title"].text == "DELETE THIS PRESET?", "story 9 confirm twice: the first unchanged")
@@ -6038,7 +6038,7 @@ do
     ok(C.themeOfWindow(rec9).name == "nightmare" and row9.place.corner == "bottom-left" and rec9.card and rw9
         and math.abs(row9.place.offset.x - math.max(0, (rec9.card.w - rw9.wd) / 2)) < 1e-6 and T.screenOf("#confirm").cardBox ~= nil,
         "story 9 confirm nightmare: the worn panel card, the button row centred", row9.place.offset.x)
-    ok(require("nucleus.ui.hints")._byWindow["#confirm"] == nil, "story 9 confirm nightmare: no key hints (the nucleus confirm's bar dropped at this reopen)")
+    ok(require("nucleus.ui.hints")._byWindow["#confirm"] == nil, "story 9 confirm nightmare: no key hints (the polar-night confirm's bar dropped at this reopen)")
     CF.close()
     SC.close(Wn9)
 
@@ -6067,9 +6067,9 @@ do
     do
         -- no screen: the player setting's theme, else nightmare; a click outside cancels (onCancel once, after the close)
         local shared9 = ModRef.GetSharedVariable
-        ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "nucleus" end return shared9(self, k) end
-        ok(CF.open{ title = "T", text = "B", onConfirm = function() end } == true and C.themeOfWindow(C.windows["#confirm"]).name == "nucleus",
-            "story 9 confirm without screen, setting nucleus: a nucleus confirm")
+        ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "polar-night" end return shared9(self, k) end
+        ok(CF.open{ title = "T", text = "B", onConfirm = function() end } == true and C.themeOfWindow(C.windows["#confirm"]).name == "polar-night",
+            "story 9 confirm without screen, setting polar-night: a polar-night confirm")
         CF.close()
         ModRef.GetSharedVariable = function(self, k) if k == "nucleus.ui.theme" then return "auto" end return shared9(self, k) end
         local outs = {}
@@ -6089,9 +6089,9 @@ do
         tick()
         return Wt, T.tagged(id .. ".b")
     end
-    local Wn, bn = tipBtn("TP9n", "nucleus")
+    local Wn, bn = tipBtn("TP9n", "polar-night")
     ok(bn.Btn.tipWidget and bn.Btn.tipWidget.__class == "WBP_NucleusTooltip_C" and bn.Btn.tipWidget.Text.text == "A TIP."
-        and bn.Btn.tipWidget.Frame.max == NU9.tooltip.maxWidth, "story 9 TIPLOOK nucleus: core's tooltip widget, the text, its max width")
+        and bn.Btn.tipWidget.Frame.max == NU9.tooltip.maxWidth, "story 9 TIPLOOK polar-night: core's tooltip widget, the text, its max width")
     local firstTip = bn.Btn.tipWidget
     B.setTooltip(T.btnHandle9, nil)
     ok(bn.Btn.tipWidget == nil and bn.Btn.tip == "", "story 9 tooltip: setTooltip(h, nil) clears the themed widget and the text")
@@ -6137,7 +6137,7 @@ do
         end
         return create9b(self, world, c, owner)
     end
-    for _, th in ipairs({ "nucleus", "nightmare" }) do
+    for _, th in ipairs({ "polar-night", "nightmare" }) do
         local TH = theme.themes[th]
         local Wk = SC.open{ id = "D9", theme = th }
         local bh = BG9.create{ id = "b9", text = "LIVE", level = "info", place = { screen = Wk, corner = "top-left" } }
@@ -6179,7 +6179,7 @@ do
 end
 
 -- ---------------------------------------------------------------- UI design system story 15: choices as drop-downs
--- The matrix rows with fake widgets: a choice in a nucleus window draws as a drop-down (get / set / onChange as before),
+-- The matrix rows with fake widgets: a choice in a polar-night window draws as a drop-down (get / set / onChange as before),
 -- 13 options and a nightmare window stay arrows, the Theme setting flips the widget both ways (index, enabled, visibility
 -- and the place in a panel kept), a re-create with more options swaps back, Left / Right steps (no wrap, once, debounced),
 -- a choice handle is refused by dropdown.* and a drop-down's id by dropdown.create. No new public entry point (no
@@ -6198,7 +6198,7 @@ do
     local five = { "ONE", "TWO", "THREE", "FOUR", "FIVE" }
     local many = {}
     for i = 1, 13 do many[i] = "M" .. i end
-    local Wn = SC.open{ id = "D9", theme = "nucleus" }
+    local Wn = SC.open{ id = "D9", theme = "polar-night" }
     local win = T.screenOf("D9")
     local pan = PN.create{ id = "c15p", place = { screen = Wn, corner = "top-left" }, layout = "vertical" }
     local ch1 = CH.create{ id = "c15a", options = five, selected = 2, place = { panel = pan }, onChange = rec("a") }
@@ -6206,7 +6206,7 @@ do
     local ch3 = CH.create{ id = "c15c", options = five, place = { panel = pan }, onChange = rec("c") }
     tick(); tick()
     ok(kindOf("c15a") == "dropdown" and C.els["c15a"].fromChoice == true and cls("c15a") == "WBP_NucleusDropdown_C",
-        "story 15 create: 5 options in a nucleus window draw as a drop-down")
+        "story 15 create: 5 options in a polar-night window draw as a drop-down")
     local i, t = CH.get(ch1)
     ok(i == 2 and t == "TWO" and type(t) == "string" and T.tagged("c15a").Value.text == "TWO", "story 15 get: index and the option string, as a choice returns them")
     CH.set(ch1, 4)
@@ -6277,12 +6277,12 @@ do
         "story 15 live (nightmare): the arrows again, the index kept")
     ok(C.els["c15b"].enabled == false and CH.get(ch2) == 3 and C.els["c15c"].visible == false and order() == "c15a|c15b|c15c",
         "story 15 live (nightmare): enabled, visibility and the order in the panel kept", order())
-    setting("nucleus")
+    setting("polar-night")
     tick()
     ok(kindOf("c15a") == "dropdown" and cls("c15a") == "WBP_NucleusDropdown_C" and CH.get(ch1) == 4 and T.tagged("c15a").Value.text == "FOUR",
-        "story 15 live (nucleus): the drop-down again, the index kept and shown")
+        "story 15 live (polar-night): the drop-down again, the index kept and shown")
     ok(C.els["c15b"].enabled == false and T.tagged("c15b").Btn.enabled == false and C.els["c15c"].visible == false and order() == "c15a|c15b|c15c",
-        "story 15 live (nucleus): a disabled one stays disabled, a hidden one hidden, the order kept")
+        "story 15 live (polar-night): a disabled one stays disabled, a hidden one hidden, the order kept")
     ok(boxOrder() == before and n("a") == 2 and n("b") == 0, "story 15 live: the panel's widgets in their order, no onChange from a swap", boxOrder() .. " vs " .. before)
     -- a re-created choice with the same id and more options swaps back
     local ch1b = CH.create{ id = "c15a", options = many, selected = 13, place = { panel = pan }, onChange = rec("a2") }
@@ -6294,7 +6294,7 @@ do
     tick()
     ok(kindOf("c15a") == "dropdown" and select(2, CH.get(ch1)) == "Q" and T.tagged("c15a").Value.text == "Q" and order() == "c15a|c15b|c15c",
         "story 15 re-create: fewer options swap to a drop-down again")
-    -- a choice with 13 options made new in a nucleus window stays arrows; 12 is a drop-down
+    -- a choice with 13 options made new in a polar-night window stays arrows; 12 is a drop-down
     local twelve = {}
     for k = 1, 12 do twelve[k] = "T" .. k end
     CH.create{ id = "c15m", options = many, place = { screen = Wn, corner = "top-left" }, onChange = rec("m") }
@@ -6353,7 +6353,7 @@ do
     local savedNoChip = FO._noChip
     FO._noChip = false
     FO._input("keys")
-    local W29 = SC.open{ id = "CKR", theme = "nucleus" } -- the chip is drawn in nucleus (alpha 0 in nightmare)
+    local W29 = SC.open{ id = "CKR", theme = "polar-night" } -- the chip is drawn in polar-night (alpha 0 in nightmare)
     local wk29 = T.screenOf("CKR")
     local L29 = LS.create{ id = "k29l", place = { screen = W29, corner = "top-left" }, size = { 600, 400 } }
     local r29a = RS.create{ id = "k29ra", place = { list = L29 } }
@@ -6610,7 +6610,7 @@ do
     onlyTop("TIU", { "TIL" }, "after a live retheme")
     -- a retheme while a third window (a popup) is above both, the player's setting changing back
     local P3 = SC.open{ id = "TIP" }
-    th.playerTheme = function() return "nucleus" end
+    th.playerTheme = function() return "polar-night" end
     SC._liveTheme()
     th.playerTheme = prevPlayer
     onlyTop("TIP", { "TIL", "TIU" }, "a live retheme with a popup above")
