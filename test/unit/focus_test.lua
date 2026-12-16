@@ -6907,5 +6907,31 @@ do
     SC.close(W4)
     ok(FO.stats().faults == faults0, "39: no fault in the focus path", FO.stats().faults - faults0)
 end
+-- design language v1 story 1: B._chip on a polar-night checkbox. Hover is the accent's ink on the accent face, which the chip's
+-- dark IconBack is not, so the chipped icon keeps its normal colour hovered, and its pressed colour is the on / off tint.
+do
+    local NU = theme.themes["polar-night"]
+    for _, checked in ipairs({ true, false }) do
+        local style = X.resolveStyle(nil, "button")
+        style.theme = "polar-night"
+        X._respaceStyle(NU, style)
+        local el = { kind = "checkbox", id = "chipcb", label = "", style = style, enabled = true, dimmed = false, checked = checked, icon = NU.checkboxOn }
+        local rec = {}
+        local w = { Btn = {}, Content = {} }
+        function w:SetColors(...) rec.colors = { ... } end
+        function w:SetContentColors(...) rec.content = { ... } end
+        function w:SetPressedColor(use, r, g, b, a) rec.pressed = { use, r, g, b, a } end
+        function w:SetIconBack(...) rec.back = { ... } end
+        local okC, errC = pcall(B._chip, el, w, nil, 0)
+        local tag = checked and "ticked" or "unticked"
+        ok(okC and el.chipOn == "solid", "story 1 chip (" .. tag .. " polar-night checkbox): drawn", tostring(errC))
+        local n = checked and NU.checkboxTints.on or NU.checkboxTints.off
+        local c = rec.content or {}
+        ok(T.colIs(c, 1, n) and T.colIs(c, 5, n), "story 1 chip (" .. tag .. "): SetContentColors hover equals normal (the box's own colour)")
+        local pr = rec.pressed or {}
+        ok(pr[1] == true and T.colIs(pr, 2, n), "story 1 chip (" .. tag .. "): SetPressedColor gets the " .. (checked and "on" or "off") .. " tint, not the accent ink")
+    end
+end
+
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

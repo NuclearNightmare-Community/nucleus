@@ -9,11 +9,11 @@
   Exit code 1 when any check fails; otherwise prints "All checks passed."
   Core's name, the test dependent's name (<name>SkelTest) and the version come from mod.json.
 .EXAMPLE
-  ./check.ps1 -Log C:\...\nuclear-nightmare\dumps\v8.1.2-build26193463\polar-night\skeleton.log -Scenario skeleton
+  ./check.ps1 -Log C:\...\nuclear-nightmare\dumps\v8.1.2-build26193463\nucleus\skeleton.log -Scenario skeleton
   ./check.ps1 -Instance C:\...\nuclear-nightmare\game-instances\v8.1.2-build26193463 -Scenario bad-input
   ./check.ps1 -Log C:\...\my-hand-test.log -Scenario manual
   ./check.ps1 -Instance C:\...\nuclear-nightmare\game-instances\v8.1.2-build26193463 -Scenario ui
-  ./check.ps1 -Log C:\...\nuclear-nightmare\dumps\v8.1.2-build26193463\polar-night\ui.vm.log -Scenario ui -Target vm
+  ./check.ps1 -Log C:\...\nuclear-nightmare\dumps\v8.1.2-build26193463\nucleus\ui.vm.log -Scenario ui -Target vm
 .NOTES
   -Target vm (a log from run.ps1 -Target vm): the VM's game shares the CPU with the host, so the one timing assertion
   inside a functional scenario, ui's "no steady-state hud tick over 1 ms" (hud slow tick ... steady state), is a soft
@@ -1174,7 +1174,7 @@ $menuChecks += @(
     "!\[$T\] WARN .*(its state style failed|its focused state failed|its text colour failed|placeholder can't be drawn)"
 )
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
-                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
+                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-nucleus', 'setting-long', 'has', 'open-nucleus', 'style-nucleus', 'get-nucleus') {
     $menuChecks += "\[$T\] OK CASE pieces\.th-$id "
 }
 # UI design system story 3: the standard panel (test/SkelTest/Scripts/panel.lua PN.steps), after story 1's steps: a
@@ -1656,7 +1656,7 @@ $badInput += "!\[$N\] native: WARN weak pointers: "
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
-                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
+                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-nucleus', 'setting-long', 'has', 'open-nucleus', 'style-nucleus', 'get-nucleus') {
         $badInput += "\[$T\] OK CASE $p\.th-$id "
     }
     foreach ($id in 'get', 'names') { $badInput += "\[$T\] OK CASE $p\.off-th-$id " }

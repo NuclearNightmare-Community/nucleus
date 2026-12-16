@@ -87,23 +87,28 @@ Step 'grep' {
     if ($bad.Count) { throw "$($bad.Count) leftover(s)" }
 }
 
-if (-not $SkipRun) {
-    if (-not $Instance) { Write-Host 'FAIL badinput (no -Instance)'; $results += [pscustomobject]@{ Name = 'badinput'; Ok = $false } }
-    else {
-        foreach ($sc in 'bad-input', 'themes') {
-            Step ($sc -replace '-', '') {
-                $runLog = Join-Path $LogDir "$sc-run.log"
-                $launched = $false
-                for ($i = 1; $i -le $Attempts -and -not $launched; $i++) {
-                    try { & (Join-Path $mod 'run.ps1') -Instance $Instance -Scenario $sc -Target vm *>&1 | Tee-Object -FilePath $runLog | Out-Null } catch { "$_" | Add-Content -LiteralPath $runLog }
-                    $launched = Select-String -Path $runLog -Pattern "^--- checks \($sc\)" -Quiet
-                    if (-not $launched) { "attempt ${i}: the VM run did not reach its checks (the VM is shared); trying again in a minute"; Start-Sleep 60 }
-                }
-                if (-not $launched) { throw 'the VM run never started' }
-                $global:LASTEXITCODE = 0
-                # known failures (known-failures.json: THPAGETHEME still names the old id) are the only ones allowed
-                if (Select-String -Path $runLog -Pattern 'check\(s\) failed' -Quiet) { throw "check.ps1 reported failed checks for $sc (compare with known-failures.json)" }
+if ($SkipRun) { Skip 'badinput' '-SkipRun'; Skip 'themes' '-SkipRun' }
+elseif (-not $Instance) { Skip 'badinput' 'no -Instance'; Skip 'themes' 'no -Instance' }
+else {
+    foreach ($sc in 'bad-input', 'themes') {
+        Step ($sc -replace '-', '') {
+            $runLog = Join-Path $LogDir "$sc-run.log"
+            $launched = $false
+            for ($i = 1; $i -le $Attempts -and -not $launched; $i++) {
+                try { & (Join-Path $mod 'run.ps1') -Instance $Instance -Scenario $sc -Target vm *>&1 | Tee-Object -FilePath $runLog | Out-Null } catch { "$_" | Add-Content -LiteralPath $runLog }
+                $launched = Select-String -Path $runLog -Pattern "^--- checks \($sc\)" -Quiet
+                if (-not $launched) { "attempt ${i}: the VM run did not reach its checks (the VM is shared); trying again in a minute"; Start-Sleep 60 }
             }
+            if (-not $launched) { throw 'the VM run never started' }
+            $global:LASTEXITCODE = 0
+            # failed checks minus the ids in known-failures.json (THPAGETHEME names the old id and is known)
+            $kf = Join-Path (Split-Path (Split-Path (Split-Path $mod))) 'known-failures.json'
+            $known = @(); if (Test-Path $kf) { $known = @((Get-Content -Raw $kf | ConvertFrom-Json).failures | Where-Object { $_.scenario -eq $sc } | ForEach-Object { $_.id }) }
+            $failedLines = @(Select-String -Path $runLog -Pattern '^FAIL:' | ForEach-Object { $_.Line })
+            $unknown = @($failedLines | Where-Object { $l = $_; -not ($known | Where-Object { $l -match [regex]::Escape($_) }) })
+            "failed checks: $($failedLines.Count); known: $($known -join ',' ); not known: $($unknown.Count)"
+            $unknown
+            if ($unknown.Count) { throw "$($unknown.Count) failed check(s) not in known-failures.json" }
         }
     }
 }

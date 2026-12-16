@@ -46,7 +46,7 @@ if (-not $SkipRun) {
     }
     Step 'emotes' {
         $inst = (Resolve-Path $Instance).Path
-        $log = Join-Path (Split-Path (Split-Path $inst)) "dumps\$(Split-Path $inst -Leaf)\polar-night\themes.vm.log"
+        $log = Join-Path (Split-Path (Split-Path $inst)) "dumps\$(Split-Path $inst -Leaf)\nucleus\themes.vm.log"
         $lines = Select-String -Path $log -Pattern 'THPAGE' | ForEach-Object { $_.Line }
         $lines | Select-Object -Last 60
         $ok = ($lines | Where-Object { $_ -match '\] OK THPAGE(THEME|LIVE)?' }).Count

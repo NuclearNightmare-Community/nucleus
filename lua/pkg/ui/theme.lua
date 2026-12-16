@@ -650,7 +650,10 @@ local function build(d)
     t.checkboxSize = d.checkboxSize
     t.checkboxOn, t.checkboxOff = d.checkboxOn, d.checkboxOff
     t.checkboxTints = {}
-    for k, c in pairs(d.checkboxTints) do t.checkboxTints[k] = type(c) == "string" and copy(col[c]) or copy(c) end
+    for k, c in pairs(d.checkboxTints) do
+        if type(c) == "string" and not col[c] then error("theme " .. d.name .. ": checkboxTints." .. k .. " names no colour '" .. c .. "'", 0) end
+        t.checkboxTints[k] = type(c) == "string" and copy(col[c]) or copy(c)
+    end
     -- the game look's (non-flat) and the flat look's control colours
     local ty = d.type
     t.textFonts = {}
