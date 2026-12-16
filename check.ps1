@@ -2275,8 +2275,8 @@ $themes = $started + @(
     "\[$T\] OK MENUPIN "
     # UI design system story 24: only the top window takes input, after a live Theme change both ways (real mouse)
     "#4|\[$T\] OK TOPINPUT (opened|after nightmare|after polar-night|end): the lower window reads HitTestInvisible and the upper Visible"
-    "#3|\[$T\] OK TOPINPUT (centre|corner) after n\w+: the lower button is not hovered"
-    "#2|\[$T\] OK TOPINPUT centre after n\w+: no click reached the lower button"
+    "#3|\[$T\] OK TOPINPUT (centre|corner) after (n\w+|polar-night): the lower button is not hovered"
+    "#2|\[$T\] OK TOPINPUT centre after (n\w+|polar-night): no click reached the lower button"
     "\[$T\] OK TOPINPUT corner after polar-night: no click reached the lower button"
     "\[$T\] OK TOPINPUT the upper window still takes its own click"
     "!\[$T\] FAIL TOPINPUT"

@@ -79,7 +79,8 @@ return function(X)
             case(P .. "th-setting-nucleus", "the shared Theme setting 'nucleus' [the retired id: auto, one WARN]", function()
                 local prev = ModRef:GetSharedVariable(KEY)
                 ModRef:SetSharedVariable(KEY, "nucleus")
-                mod("common").forgetWarning("theme setting") -- the WARN is once per key; 'dark' above used it
+                -- the WARN is once per key and 'dark' above used it: free it for this case, once per run (a second phase is silent, as 'dark' is)
+                if not TH.nucleusWarn then mod("common").forgetWarning("theme setting") TH.nucleusWarn = true end
                 local okP, got = pcall(mod("common").playerTheme)
                 ModRef:SetSharedVariable(KEY, type(prev) == "string" and prev or "auto")
                 return okP, got
