@@ -602,21 +602,27 @@ return function(X)
         step("themes: pn setup", function()
             local ui = core().ui
             ui.checkbox.set(S.h.checkbox, true)
-            S.pn = {}
+            S.pn = { rows = {}, gears = {} }
             S.pn.err = ui.notice.create{ id = "th.noticeErr", place = { screen = S.W, absolute = { anchor = "top-left", x = 0, y = 480 } }, level = "error", text = "AN ERROR", width = 600 }
-            S.pn.row = ui.row.create{ id = "th.list.rb", place = { list = S.h.list } }
-            S.pn.btn = ui.button.create{ id = "th.list.bt", label = "GO", place = { row = S.pn.row }, onClick = function() end }
-            ui.focus(S.pn.btn)
+            for i = 1, 2 do
+                S.pn.rows[i] = ui.row.create{ id = "th.list.rb" .. i, place = { list = S.h.list } }
+                S.pn.gears[i] = ui.button.create{ id = "th.list.bg" .. i, icon = { icon = "gear" }, iconSize = 28, dimmed = true, place = { row = S.pn.rows[i] }, onClick = function() end }
+            end
+            core().ui.focus(S.pn.gears[1])
             return msAfter(1.0), 3
         end)
+        -- the focus chip and the row band are the keys mode's look: a real DOWN moves the focus to the second gear
+        step("themes: pn key down", function() return request("key DOWN"), 20, "DOWN served" end)
+        step("themes: pn settle", function() return msAfter(0.8), 3 end)
         step("themes: pn read focus row", function()
             local T = core().ui.theme.get("polar-night")
-            local rw, bw = widget("th.list.rb"), widget("th.list.bt")
-            local band = try(function() return col(rw.Background.BrushColor) end)
-            local chip = try(function() return col(bw.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end)
-            check(colNear(band, T.color.rowFocus) and colNear(chip, T.color.accent),
-                "PNFOCUSROW polar-night: the focused row shows the rowFocus band (%s, want %s) and the cyan focus chip (%s, want the theme's accent %s)",
-                fmt(band), fmt(T.color.rowFocus), fmt(chip), fmt(T.color.accent))
+            local r2, r1, g2 = widget("th.list.rb2"), widget("th.list.rb1"), widget("th.list.bg2")
+            local band = try(function() return col(r2.Background.BrushColor) end)
+            local other = try(function() return col(r1.Background.BrushColor) end)
+            local chip = try(function() return col(g2.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end)
+            check(colNear(band, T.color.rowFocus) and not colNear(other, T.color.rowFocus) and colNear(chip, T.color.accent),
+                "PNFOCUSROW polar-night: the focused row shows the rowFocus band (%s, want %s; the other row %s) and the cyan focus chip (%s, want the theme's accent %s)",
+                fmt(band), fmt(T.color.rowFocus), fmt(other), fmt(chip), fmt(T.color.accent))
             check(T.color.accent.b > T.color.accent.r and T.color.accent.g > T.color.accent.r, "PNACCENT the theme's accent is cyan (%s)", fmt(T.color.accent))
         end)
         step("themes: shot pn focus row", function() return request("shot pn-focus-row"), 30, "screenshot pn-focus-row" end)
@@ -627,10 +633,13 @@ return function(X)
                 "PNTICK polar-night: a ticked box is drawn in the accent (%s, want %s)", fmt(tick), fmt(T.color.accent))
         end)
         step("themes: shot pn tick", function() return request("shot pn-tick"), 30, "screenshot pn-tick" end)
-        step("themes: pn focus tabs", function()
-            core().ui.focus(S.h.tabs)
-            return msAfter(0.8), 3
+        -- the current tab: the button below the tab bar takes focus, a real UP moves it to the bar (the selected tab's underline)
+        step("themes: pn focus button", function()
+            core().ui.focus(S.h.button)
+            return msAfter(0.6), 3
         end)
+        step("themes: pn key up", function() return request("key UP"), 20, "UP served" end)
+        step("themes: pn settle tab", function() return msAfter(0.8), 3 end)
         step("themes: pn read tab", function()
             local T = core().ui.theme.get("polar-night")
             local w = liveTab("th.tabs", "a")
@@ -650,9 +659,9 @@ return function(X)
         step("themes: shot pn banner", function() return request("shot pn-banner"), 30, "screenshot pn-banner" end)
         step("themes: pn cleanup", function()
             local ui = core().ui
+            ui.checkbox.set(S.h.checkbox, false) -- the switch check below reads it unticked
             pcall(ui.notice.remove, S.pn.err)
-            pcall(ui.button.remove, S.pn.btn)
-            pcall(ui.row.remove, S.pn.row)
+            for i = 1, 2 do pcall(ui.button.remove, S.pn.gears[i]) pcall(ui.row.remove, S.pn.rows[i]) end
             S.pn = nil
         end)
         step("themes: reopen nightmare", function()
