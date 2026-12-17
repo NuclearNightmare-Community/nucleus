@@ -72,16 +72,18 @@ local function element(name, kind, fields, style)
     return el
 end
 -- the PressedTextColor B._pressedColor gives the widget (nil: none, the press keeps the hover colour)
-local function pressedColor(el)
+local function pressedColor(el, chipped)
     local got
-    B._pressedColor(el, { SetPressedColor = function(_, use, r, g, b, a) if use then got = { r = r, g = g, b = b, a = a } end end })
+    B._pressedColor(el, { SetPressedColor = function(_, use, r, g, b, a) if use then got = { r = r, g = g, b = b, a = a } end end }, chipped)
     return got
 end
 -- the content colour WBP_<Core>Button draws in each state (story 29's rule)
-local function content(el, state, n, h)
+-- chipped (a flat checkbox, B._chip): the icon sits on IconBack, so it keeps its normal colour hovered and pressed
+local function content(el, state, n, h, chipped)
     if state == "normal" then return n end
+    if chipped then n, h = n, n end
     if state == "hovered" then return h end
-    return pressedColor(el) or h
+    return pressedColor(el, chipped) or h
 end
 local STATES = { "normal", "hovered", "pressed" }
 
@@ -101,7 +103,7 @@ for _, name in ipairs(theme.names) do
                     local face = chipped and th.focusChipBack or faces[state]
                     local what = string.format("checkbox %s, %s, %s%s", checked and "ticked" or "unticked", state,
                         chipped and "chipped" or "not chipped", dimmed and ", dimmed" or "")
-                    check(th, what, content(el, state, n, h), face)
+                    check(th, what, content(el, state, n, h, chipped and th.flat), face)
                 end
             end
         end
@@ -129,16 +131,46 @@ for _, name in ipairs(theme.names) do
     end
 end
 
--- The rule itself, where it bit (story 29): nucleus's ticked box on its hover face. Drawn in the normal colour (the
+-- The rule itself, where it bit (story 29): polar-night's ticked box on its hover face. Drawn in the normal colour (the
 -- accent, which SetContentColors drew while hovered before the fix) it is invisible; in the hover colour it reads.
 do
-    local th = theme.themes.nucleus
-    local el = element("nucleus", "checkbox", { checked = true, icon = th.checkboxOn })
+    local th = theme.themes["polar-night"]
+    local el = element("polar-night", "checkbox", { checked = true, icon = th.checkboxOn })
     local _, n, h = B._ownColors(el)
     local _, fh = B._faceColors(el)
     local under = over(fh, ground(th))
-    ok(theme.contrast(over(n, under), under) < 1.5, "nucleus: the tick in its normal colour on the hover face is invisible (the bug)")
-    ok(theme.contrast(over(h, under), under) >= MIN, "nucleus: the tick in its hover colour on the hover face reads")
+    ok(theme.contrast(over(n, under), under) < 1.5, "polar-night: the tick in its normal colour on the hover face is invisible (the bug)")
+    ok(theme.contrast(over(h, under), under) >= MIN, "polar-night: the tick in its hover colour on the hover face reads")
+end
+
+-- design language v1 CAP-2: Polar Night's cyan accent, its ink and the control-frame role
+do
+    local th = theme.themes["polar-night"]
+    local c = th.color
+    local function atLeast(what, a, b, min)
+        local r = theme.contrast(a, b)
+        ok(r >= min, what, string.format("%.2f:1 (at least %.1f:1 wanted)", r, min))
+    end
+    -- the accent (focus, ticks, current tab, frames) reads 3:1 on every face it sits on
+    for _, face in ipairs({ "panel", "surface", "plate", "rowFocus", "sunken" }) do
+        atLeast("polar-night: the cyan accent on " .. face, c.accent, c[face], 3.0)
+    end
+    atLeast("polar-night: accent-ink on the accent (text 4.5:1)", c.accentInk, c.accent, 4.5)
+    -- an input's frame: control-frame on the faces it is drawn on is 3:1 or more ...
+    atLeast("polar-night: control-frame on panel", c["control-frame"], c.panel, 3.0)
+    atLeast("polar-night: control-frame on surface", c["control-frame"], c.surface, 3.0)
+    -- ... but only 2.54:1 on plate and the focused row band, where the frame is drawn in strong instead
+    ok(theme.contrast(c["control-frame"], c.plate) < 3.0, "polar-night: control-frame on plate is under 3:1 (the reason for the strong frame there)")
+    for _, face in ipairs({ "plate", "rowFocus" }) do
+        atLeast("polar-night: an input's strong frame on " .. face, c.strong, c[face], 3.0)
+    end
+    local ob = th.textboxStyle.frameOnBand.outline
+    ok(math.abs(ob.r - c.strong.r) < 1e-6 and math.abs(ob.g - c.strong.g) < 1e-6 and math.abs(ob.b - c.strong.b) < 1e-6, "polar-night: the text box's frame on a plate or the focus band is strong")
+    local fr = th.textboxStyle.frame.outline
+    ok(math.abs(fr.r - c["control-frame"].r) < 1e-6 and th.buttonStyle.standard.normal.outline.r == fr.r, "polar-night: the text box and standard button frames are control-frame")
+    -- the error banner stays red
+    local e = c.banner.error
+    ok(e.border.r > e.border.g and e.border.r > e.border.b and e.ink.r > e.ink.b, "polar-night: the error banner is still red")
 end
 
 print(string.format("contrast_test: %d passed, %d failed", pass, failN))

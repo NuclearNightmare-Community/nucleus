@@ -25,7 +25,7 @@
 -- types directly. Typing and committing move the window's focus model to the field without moving keyboard focus.
 -- Search needs a keyboard: there is no gamepad virtual keyboard.
 --
--- UI design system story 8 (CAP-1): in a theme with control frames (nucleus) the box is drawn from its textboxStyle:
+-- UI design system story 8 (CAP-1): in a theme with control frames (Polar Night) the box is drawn from its textboxStyle:
 -- WBP_<Core>Textbox SetFrame (no fill, the 1-unit divider frame; focused, the 2-unit accent; disabled, the separator)
 -- and StyleBoxText on its EditableText (the text in the value colour, a white caret, the selection the accent at 0.40).
 -- While the box is empty its text colour is hintInk, so the engine's hint (the text colour at 0.35) is the placeholder
@@ -167,7 +167,7 @@ local function applyWidth(el, w)
 end
 
 -- The look (UI design system story 1): the theme's value role on the worn strip (nightmare) or on its flat control
--- colour (nucleus), the typed text's colour through the box's content tint (X._boxTint); the values the widget bakes
+-- colour (Polar Night), the typed text's colour through the box's content tint (X._boxTint); the values the widget bakes
 -- in where the theme's differ.
 local function setBoxFont(w, font, size) C.count(); w:SetBoxLook(font, size) end
 -- UI design system story 8: the framed look (a theme with control frames): the frame, the value role's font, the content

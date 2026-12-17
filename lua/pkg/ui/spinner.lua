@@ -4,7 +4,7 @@
 --
 -- A CircularThrobber (WBP_<Core>Spinner: SizeBox "Frame" -> CircularThrobber "Throbber") in the theme's spinner table:
 -- nightmare the menus' (docs/game-ui-components.md 3.15: 25 pieces, period 5.946 s, black RoundedBox pieces outlined 1
--- white, corner radius 3), nucleus 8 flat #eaeeed dots, period 1.2 s, 25 across (Design Notes decision 2). Its size is
+-- white, corner radius 3), Polar Night 8 flat #eaeeed dots, period 1.2 s, 25 across (Design Notes decision 2). Its size is
 -- the throbber's: twice its radius. place: any host or container, as text. It spins while shown (Slate animates it).
 local BASE = (...):gsub("%.ui%.spinner$", "")
 local C = require(BASE .. ".ui.common")

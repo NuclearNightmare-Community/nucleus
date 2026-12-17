@@ -56,7 +56,7 @@ end
 local function reset() A._reset() loaded = {} missing = {} getAssets = 0 end
 
 -- ---------------------------------------------------------------- A.preloadTheme
-for _, name in ipairs({ "nightmare", "nucleus" }) do
+for _, name in ipairs({ "nightmare", "polar-night" }) do
     reset()
     local th = theme.themes[name]
     ok(A.preloadTheme(th) == true, name .. ": preloadTheme returns true outside a hook")
@@ -89,18 +89,18 @@ ok(A.preloadTheme({ fonts = { [1] = true }, sound = { pressed = 7, hovered = fal
 -- inside a hook: a no-op returning false
 reset()
 A.setHookCheck(function() return true end)
-ok(A.preloadTheme(theme.themes.nucleus) == false and getAssets == 0, "inside a hook: false, nothing loaded")
+ok(A.preloadTheme(theme.themes["polar-night"]) == false and getAssets == 0, "inside a hook: false, nothing loaded")
 ok(A.preloadThemes() == false and getAssets == 0, "preloadThemes inside a hook: false, nothing loaded")
 A.setHookCheck(function() return false end)
 C.inDispatch = 1
-ok(A.preloadTheme(theme.themes.nucleus) == false and getAssets == 0, "inside core's dispatch: false, nothing loaded")
+ok(A.preloadTheme(theme.themes["polar-night"]) == false and getAssets == 0, "inside core's dispatch: false, nothing loaded")
 C.inDispatch = 0
 
 -- a font that can't be loaded: no raise, the rest loads
 reset()
 local f1 = A.SPEC["font:Medium"]
 missing[f1.pkg .. "." .. f1.name] = true
-ok(pcall(A.preloadTheme, theme.themes.nucleus) and loaded["/Engine/EngineFonts/Roboto.Roboto"] == 1, "a missing font: no raise, the others still load")
+ok(pcall(A.preloadTheme, theme.themes["polar-night"]) and loaded["/Engine/EngineFonts/Roboto.Roboto"] == 1, "a missing font: no raise, the others still load")
 
 -- ---------------------------------------------------------------- a tab bar whose font was not cached
 X._liveWidget = function(el) return el.widget end -- the tick redraws on the element's live widget
@@ -119,7 +119,7 @@ local function fakeBar(id, themeName)
     el.widget = w
     return el, w
 end
-for _, name in ipairs({ "nightmare", "nucleus" }) do
+for _, name in ipairs({ "nightmare", "polar-night" }) do
     local tt = theme.themes[name]
     -- drawn inside a hook with nothing cached: no font yet, a redraw scheduled; the next tick (outside) draws it
     reset()
@@ -147,8 +147,8 @@ for _, name in ipairs({ "nightmare", "nucleus" }) do
 end
 -- a font that can't be loaded: bounded retries, no loop
 reset()
-for _, f in pairs(theme.themes.nucleus.fonts) do missing[f.pkg .. "." .. f.name] = true end
-local el3, w3 = fakeBar("tb3", "nucleus")
+for _, f in pairs(theme.themes["polar-night"].fonts) do missing[f.pkg .. "." .. f.name] = true end
+local el3, w3 = fakeBar("tb3", "polar-night")
 T._restyle(el3)
 for _ = 1, 10 do I._flushLater() end
 ok(w3.font == nil and I._laterKeep() == nil and el3.assetTries == 3, "an unloadable font: three redraws, then it stops", tostring(el3.assetTries))

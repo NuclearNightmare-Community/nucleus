@@ -15,7 +15,7 @@
 --                       with the tick profiler on, until one whole one-minute hud tick window lies in it (CSMATCH lines
 --                       around it, judged by check.ps1); then menu2 and one more open (opened) and Back.
 --                       UI design system story 8: on that open (the Theme setting on Nucleus) CSBTN reads Create World's
---                       four buttons and the preset box back against core's nucleus tokens (UPDATE and DELETE on the
+--                       four buttons and the preset box back against core's polar-night tokens (UPDATE and DELETE on the
 --                       hidden page included), SAVE WORLD PRESET key-focused (shot cs-states); then one more open on Auto
 --                       with an owner published (CSBTNOWNER styled), the owner cleared on that open: core restores them
 --                       from their archetypes (CSBTNRESTORE), and Back.
@@ -211,7 +211,7 @@ return function(X)
                 E.ret("true, true", function(r) return r[1] == true and r[2] == true end))
             -- UI design system story 5: another mod's published owner theme is untrusted shared state: a malformed or
             -- unknown value counts as no owner (nothing raises; an element on the screen still creates)
-            for _, bad in ipairs({ "bogus Mod", "../x y z", string.rep("n", 200), "nucleus" }) do
+            for _, bad in ipairs({ "bogus Mod", "../x y z", string.rep("n", 200), "polar-night" }) do
                 case(P .. "hosttheme-bad-" .. #bad, "a malformed owner theme " .. ("%q"):format(bad:sub(1, 16)) .. " then text.create on createServer [no owner; created]", function()
                     local key = LOWER .. ".ui.hosttheme." .. HOST
                     local prev = ModRef:GetSharedVariable(key)
@@ -522,10 +522,10 @@ return function(X)
         -- UI design system story 5 (CAP-8): the player's Theme setting on Nucleus with no owner (no mod's game tab bar
         -- here): core's own Lua state restyles Create World itself when it opens. The setting is core's shared variable,
         -- read at the open; it goes back to auto before Back.
-        step("menu2: theme nucleus", function()
+        step("menu2: theme polar-night", function()
             S.themeWas = ModRef:GetSharedVariable(LOWER .. ".ui.theme")
-            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "nucleus")
-            say("CSTHEME set nucleus (was %s)", tostring(S.themeWas))
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "polar-night")
+            say("CSTHEME set polar-night (was %s)", tostring(S.themeWas))
         end)
         openOnce("menu2", OPENS + 3)
         step("menu2: theme settle", function() return msAfter(1.5), 4 end)
@@ -546,8 +546,8 @@ return function(X)
         step("menu2: buttons check", function()
             local s = screen()
             local r = s and rootOf(s)
-            local bad = r and csLook(r, core().ui.theme.get("nucleus"), nil) or { "no screen" }
-            check(#bad == 0, "CSBTN SAVE WORLD PRESET, UPDATE, DELETE (hidden page) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's nucleus tokens%s",
+            local bad = r and csLook(r, core().ui.theme.get("polar-night"), nil) or { "no screen" }
+            check(#bad == 0, "CSBTN SAVE WORLD PRESET, UPDATE, DELETE (hidden page) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's polar-night tokens%s",
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
         -- the CONFIGURE panel open (its footer holds the presets row and CONFIRM WORLD SETTINGS), SAVE key-focused
@@ -564,7 +564,7 @@ return function(X)
             local r = s and rootOf(s)
             local save = r and findIn(r, "Create_1")
             local has = save and try(function() return save:HasKeyboardFocus() end) == true
-            local bad = r and csLook(r, core().ui.theme.get("nucleus"), "Create_1") or { "no screen" }
+            local bad = r and csLook(r, core().ui.theme.get("polar-night"), "Create_1") or { "no screen" }
             check(has and #bad == 0, "CSBTNFOCUS SAVE WORLD PRESET key-focused (%s) shows the focused state (the accent frame)%s", tostring(has),
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
@@ -634,10 +634,10 @@ return function(X)
         -- UI design system story 8: Auto with an owner (a published host theme, as a mod's game tab bar publishes it): the
         -- open is styled; the owner leaves on that open: core restores every button and the box from its archetype.
         local OWNER_KEY = LOWER .. ".ui.hosttheme." .. HOST
-        step("menu2: owner nucleus", function()
+        step("menu2: owner polar-night", function()
             S.themeWas = ModRef:GetSharedVariable(LOWER .. ".ui.theme")
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", "auto")
-            ModRef:SetSharedVariable(OWNER_KEY, "nucleus SkelTestOwner")
+            ModRef:SetSharedVariable(OWNER_KEY, "polar-night SkelTestOwner")
             S.closed3 = count("closed")
         end)
         openOnce("menu2", OPENS + 4)
@@ -645,8 +645,8 @@ return function(X)
         step("menu2: owner check", function()
             local s = screen()
             local r = s and rootOf(s)
-            local bad = r and csLook(r, core().ui.theme.get("nucleus"), nil) or { "no screen" }
-            check(#bad == 0, "CSBTNOWNER Auto with an owner on nucleus: the buttons and the box drawn as core's%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            local bad = r and csLook(r, core().ui.theme.get("polar-night"), nil) or { "no screen" }
+            check(#bad == 0, "CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             ModRef:SetSharedVariable(OWNER_KEY, "")
             return msAfter(1.0), 3
         end)

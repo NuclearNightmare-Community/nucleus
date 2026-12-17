@@ -15,7 +15,7 @@
 --
 -- The closed control is WBP_<Core>Dropdown (common.lua): the current option's text, its count (when it has one) and a
 -- chevron, in the theme's dropdown table (theme.lua): nightmare the game's worn strip with the selection material on
--- hover, focus and while open (StyleBox), the selector's arrow_right turned down; nucleus story 8's flat face with the
+-- hover, focus and while open (StyleBox), the selector's arrow_right turned down; Polar Night story 8's flat face with the
 -- 2-unit accent frame on hover, focus and while open (StyleFlat), core's chevron (up while open).
 --
 -- The open list is core's internal window "#dd" (one per Lua state: one list open at a time): a list of internal option
@@ -28,8 +28,8 @@
 --           A or Enter chooses and closes; B or Escape closes; focus goes back to the control (the window's remembered
 --           element)
 -- An empty option (count 0) is dimmed and can still be chosen. The current option shows the tick (and, nightmare, an
--- outline; nucleus, the plate behind it); the focused one the theme's focus look (nightmare the selection material,
--- nucleus the rowFocus band with an accent bar at its left).
+-- outline; Polar Night, the plate behind it); the focused one the theme's focus look (nightmare the selection material,
+-- Polar Night the rowFocus band with an accent bar at its left).
 --
 -- Dispatch: each Lua state post-hooks <Core>_OnDropdownClicked and <Core>_OnOptionClicked once, by full path, from the UI
 -- poll (story 15's pattern). A click is this mod's own (its tag), on the element's live widget, enabled and visible, not a
@@ -166,7 +166,7 @@ local function setRole(tb, r, color)
 end
 
 -- The control's face in its theme: nightmare the strip / selection material (StyleBox; focused or open: the selection
--- material as its normal face), nucleus StyleFlat in buttonStyle.standard's states (focused or open: the focused
+-- material as its normal face), Polar Night StyleFlat in buttonStyle.standard's states (focused or open: the focused
 -- state). False while a material isn't cached (the next UI tick draws it).
 local laterFace -- below
 local function face(el, w, hot)
@@ -327,7 +327,7 @@ local function optionLook(o, w, fresh)
     end
     C.count(); img:SetVisibility(cur and tick and VIS.HitTestInvisible or VIS.Hidden)
     pcall(function() C.count(); w.Label.Slot:SetPadding({ Left = lt.tickGap, Top = 0, Right = 0, Bottom = 0 }) end)
-    -- the band: the focus band when focused (nucleus), else the current option's band; the accent bar when focused
+    -- the band: the focus band when focused (Polar Night), else the current option's band; the accent bar when focused
     local band = (foc and lt.focus.band.a > 0) and lt.focus.band or (cur and lt.current.band or lt.focus.band)
     if not (foc or cur) then band = { r = band.r, g = band.g, b = band.b, a = 0 } end
     C.count(); w.Band:SetColorAndOpacity(rgba(band))
@@ -339,7 +339,7 @@ local function optionLook(o, w, fresh)
     X._setter("SetOutline", function()
         C.count(); w:SetOutline(ol.r, ol.g, ol.b, 0, ol.r, ol.g, ol.b, cur and ol.a or 0, lt.current.outlineW)
     end)
-    -- the face: nightmare's focused option is the selection material, else no face; nucleus no face (the band draws it)
+    -- the face: nightmare's focused option is the selection material, else no face; Polar Night no face (the band draws it)
     local sel = lt.focus.face == "selection" and A.get("mat:selection") or nil
     local bs = th.buttonStyle.standard
     local clear = { r = th.white.r, g = th.white.g, b = th.white.b, a = 0 }
@@ -784,7 +784,7 @@ DD._S, DD._open, DD._bind, DD._optEl = S, DD._open, bind, optEl
 
 -- ---------------------------------------------------------------- UI design system story 15: a choice drawn as a drop-down
 -- choice.lua swaps a choice's element to kind "dropdown" (el.fromChoice = true; el.sopts keeps the choice's canonical
--- strings) in a nucleus window. The element keeps the choice's handle, and these internal entry points (never public,
+-- strings) in a Polar Night window. The element keeps the choice's handle, and these internal entry points (never public,
 -- so no bad-input cases) run on a validated element: the options as { text } tables, a redraw after a create with the
 -- same id, a set, a setEnabled, and a pad / key step.
 function DD._optionsOf(sopts)

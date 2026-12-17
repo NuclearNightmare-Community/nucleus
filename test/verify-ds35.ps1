@@ -8,7 +8,7 @@
     themes    run.ps1 -Scenario themes -Target vm: the VM game is busy now and then (other runs share it), so a run that
               could not start is tried again after a minute, up to -Attempts times; a run that started is judged as it ended
     emotes    the themes log's THPAGE lines: every one OK (the real click opened the page, no worn material left in
-              nucleus, the game's back in nightmare, both ways live, the back button, the page opened again), none FAIL,
+              polar-night, the game's back in nightmare, both ways live, the back button, the page opened again), none FAIL,
               and the scenario's END line PASS
   -Instance is the main checkout's game-instances/<copy> (an absolute path).
 #>

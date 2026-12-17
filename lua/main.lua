@@ -74,7 +74,7 @@ local settingsRev = math.tointeger(ModRef:GetSharedVariable(REV_KEY)) or 0
 ModRef:SetSharedVariable(REV_KEY, settingsRev)
 local settingsReady = false
 -- <core>.ui.theme (UI design system story 1, CAP-8, add-only): the player's Theme setting, core's own "theme" setting
--- ("auto" | "nightmare" | "nucleus"; mod.json). Published at start and after every settings write; every mod's core.ui
+-- ("auto" | "nightmare" | "polar-night"; mod.json). Published at start and after every settings write; every mod's core.ui
 -- reads it when one of its windows opens (common.lua C.playerTheme; anything else there counts as auto, with one WARN).
 -- The settings store already refuses a bad stored value (one WARN, the default auto).
 local THEME_KEY = LOWER .. ".ui.theme"

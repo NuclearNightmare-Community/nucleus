@@ -63,7 +63,7 @@ local A = require(BASE .. ".ui.assets")
 ---@field onSelect? fun(id: string, how: string) runs after the player changed tab ("click", "keys"), never for the open's first tab
 ---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB
 ---@field keys? boolean LB/RB and Q/E step the game's tab (default true)
----@field theme? "nightmare"|"nucleus" the screen's theme, one value per host
+---@field theme? "nightmare"|"polar-night" the screen's theme, one value per host
 ---@field othersTab? string "expedition", "crew", "enemies" or "supplies": the tab elements naming none join
 
 ---@class Nucleus.Ui.GameWorldTabs
@@ -601,7 +601,7 @@ end
 
 -- ---------------------------------------------------------------- the selection poll
 
--- Story 47: the game's tab faces under a frame theme (nucleus) drawn as Mod Manager's tabs. V8.3.3's tabs draw their face as a Box
+-- Story 47: the game's tab faces under a frame theme (Polar Night) drawn as Mod Manager's tabs. V8.3.3's tabs draw their face as a Box
 -- brush of the worn strip (M_NN_WornStrip); the screen's flat strips left those brushes without an image, and a Box with no image is
 -- drawn as a white box (VM, game update story 28), which that story answered by putting the strip back. Now each of the three
 -- states' brush is a flat tint of the theme (gameScreen.tab: Normal clear, Hovered and Pressed a plate tint; its image off), each

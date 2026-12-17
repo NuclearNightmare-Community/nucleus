@@ -1,6 +1,6 @@
 -- Unit tests for UI design system story 1 (core's themes, lua/pkg/ui/theme.lua), no engine:
---   * both themes (nightmare, nucleus) have identical key sets, every level deep
---   * nucleus matches the approved mockups' tokens (Design Notes), nightmare the game measurements, and nightmare's
+--   * both themes (nightmare, polar-night) have identical key sets, every level deep
+--   * polar-night matches the approved mockups' tokens (Design Notes), nightmare the game measurements, and nightmare's
 --     Nucleus additions (the focused-row band, the focus chip, the tab underline, the drag line) are alpha 0
 --   * the resolution order: the player setting (CAP-8), an element's style.theme, its window's, the default; the game
 --     screens' rows ignore the setting; a bad shared setting is auto with one WARN
@@ -50,7 +50,7 @@ local function hexIs(col, hex, a)
 end
 local function rgbIs(col, r, g, b, a) return col ~= nil and near(col.r, r) and near(col.g, g) and near(col.b, b) and near(col.a, a or 1) end
 
-local NM, NU = TH.themes.nightmare, TH.themes.nucleus
+local NM, NU = TH.themes.nightmare, TH.themes["polar-night"]
 
 -- ---------------------------------------------------------------- identical key sets
 local function keysOf(t, prefix, out, stack)
@@ -69,7 +69,7 @@ end
 do
     local a, b = keysOf(NM, "", {}), keysOf(NU, "", {})
     local missing = {}
-    for k, ty in pairs(a) do if b[k] ~= ty then missing[#missing + 1] = "nucleus" .. k end end
+    for k, ty in pairs(a) do if b[k] ~= ty then missing[#missing + 1] = "polar-night" .. k end end
     for k, ty in pairs(b) do if a[k] ~= ty then missing[#missing + 1] = "nightmare" .. k end end
     table.sort(missing)
     ok(#missing == 0, "keys: both themes have identical key sets (and value types) at every level", table.concat(missing, ", "))
@@ -96,53 +96,56 @@ do
     end
 end
 
--- ---------------------------------------------------------------- nucleus: the mockups (Design Notes)
+-- ---------------------------------------------------------------- polar-night: the mockups (Design Notes)
 do
     local T = NU.type
     local function roleIs(r, font, size, hex, case)
         local x = T[r]
         return x.font == font and x.size == size and hexIs(x.color, hex) and x.case == (case or "none")
     end
-    ok(roleIs("windowTitle", "ExtraBold", 40, "#eaeeed", "none") and T.windowTitle.tracking > 0, "nucleus windowTitle: ExtraBold 40 #eaeeed, as written (Title Case, story 18), tracked")
-    ok(roleIs("eyebrow", "Regular", 15, "#b9c6d6", "upper"), "nucleus eyebrow: Regular 15 #b9c6d6, upper")
-    ok(roleIs("tab", "SemiBold", 22, "#9aa3ab") and hexIs(T.tab.hot, "#eaeeed") and hexIs(T.tab.selected, "#ffffff"), "nucleus tab: SemiBold 22, idle / hot / selected")
-    ok(roleIs("rowTitle", "SemiBold", 22, "#eaeeed"), "nucleus rowTitle: SemiBold 22 #eaeeed")
-    ok(roleIs("value", "Medium", 22, "#ffffff"), "nucleus value: Medium 22 #ffffff")
-    ok(roleIs("body", "Regular", 18, "#cfd6dc"), "nucleus body: Regular 18 #cfd6dc")
-    ok(roleIs("meta", "Regular", 16, "#9aa3ab"), "nucleus meta: Regular 16 #9aa3ab")
-    ok(roleIs("caption", "Regular", 15, "#9aa3ab", "none"), "nucleus caption: Regular 15 #9aa3ab, as written (Title Case, story 18)")
-    ok(roleIs("button", "SemiBold", 20, "#cfd6dc") and hexIs(T.button.hot, "#ffffff"), "nucleus button: SemiBold 20 #cfd6dc, focused #ffffff (the drawn 20, not the stale 16)")
-    ok(roleIs("keyHint", "SemiBold", 16, "#cfd6dc"), "nucleus keyHint: SemiBold 16 #cfd6dc")
+    ok(roleIs("windowTitle", "ExtraBold", 40, "#eaeeed", "none") and T.windowTitle.tracking > 0, "polar-night windowTitle: ExtraBold 40 #eaeeed, as written (Title Case, story 18), tracked")
+    ok(roleIs("eyebrow", "Regular", 15, "#b9c6d6", "upper"), "polar-night eyebrow: Regular 15 #b9c6d6, upper")
+    ok(roleIs("tab", "SemiBold", 22, "#9aa3ab") and hexIs(T.tab.hot, "#eaeeed") and hexIs(T.tab.selected, "#ffffff"), "polar-night tab: SemiBold 22, idle / hot / selected")
+    ok(roleIs("rowTitle", "SemiBold", 22, "#eaeeed"), "polar-night rowTitle: SemiBold 22 #eaeeed")
+    ok(roleIs("value", "Medium", 22, "#ffffff"), "polar-night value: Medium 22 #ffffff")
+    ok(roleIs("body", "Regular", 18, "#cfd6dc"), "polar-night body: Regular 18 #cfd6dc")
+    ok(roleIs("meta", "Regular", 16, "#9aa3ab"), "polar-night meta: Regular 16 #9aa3ab")
+    ok(roleIs("caption", "Regular", 15, "#9aa3ab", "none"), "polar-night caption: Regular 15 #9aa3ab, as written (Title Case, story 18)")
+    ok(roleIs("button", "SemiBold", 20, "#cfd6dc") and hexIs(T.button.hot, "#ffffff"), "polar-night button: SemiBold 20 #cfd6dc, focused #ffffff (the drawn 20, not the stale 16)")
+    ok(roleIs("keyHint", "SemiBold", 16, "#cfd6dc"), "polar-night keyHint: SemiBold 16 #cfd6dc")
     local c = NU.color
     ok(hexIs(c.panel, "#17191b") and hexIs(c.surface, "#1d2023") and hexIs(c.plate, "#2c3034") and hexIs(c.rowFocus, "#22262a"),
-        "nucleus colours: panel (opaque), surface, plate, rowFocus")
-    ok(hexIs(c.divider, "#3a3f44") and hexIs(c.separator, "#23262a") and hexIs(c.placeholder, "#858d95"), "nucleus colours: divider, separator, placeholder")
-    ok(hexIs(c.custom, "#e8b84a") and hexIs(c.ok, "#6fd06f") and hexIs(c.error, "#f08070"), "nucleus colours: custom, ok, error")
-    ok(hexIs(c.accent, "#d0443a") and rgbIs(c.accentInk, 1, 1, 1), "nucleus accent #d0443a, its ink white")
+        "polar-night colours: panel (opaque), surface, plate, rowFocus")
+    ok(hexIs(c.divider, "#3a3f44") and hexIs(c.separator, "#23262a") and hexIs(c.placeholder, "#858d95"), "polar-night colours: divider, separator, placeholder")
+    ok(hexIs(c.custom, "#e8b84a") and hexIs(c.ok, "#6fd06f") and hexIs(c.error, "#f08070"), "polar-night colours: custom, ok, error")
+    ok(hexIs(c.accent, "#6dd5ed") and hexIs(c.accentInk, "#101418"), "polar-night accent #6dd5ed (cyan), its ink #101418")
+    ok(hexIs(c["control-frame"], "#666d74") and not hexIs(c.accent, "#d0443a"), "polar-night control-frame #666d74; no red accent")
     local b = c.banner
-    ok(hexIs(b.info.bg, "#1d3550") and hexIs(b.info.border, "#2f5a85") and hexIs(b.info.ink, "#cfe2f6"), "nucleus banner info")
-    ok(hexIs(b.warn.bg, "#3b2f14") and hexIs(b.warn.border, "#7a6124") and hexIs(b.warn.ink, "#f3dfa8"), "nucleus banner warn")
-    ok(hexIs(b.paused.bg, "#3b2f14") and hexIs(b.paused.border, "#7a6124") and hexIs(b.paused.ink, "#f3dfa8"), "nucleus banner paused (as warn)")
-    ok(hexIs(b.error.bg, "#3d1a17") and hexIs(b.error.border, "#8a3b33") and hexIs(b.error.ink, "#f6c7c0"), "nucleus banner error")
-    -- story 14: row spacing tokens; nightmare keeps the game's values (4 / 4), nucleus is tighter
+    ok(hexIs(b.info.bg, "#1d3550") and hexIs(b.info.border, "#2f5a85") and hexIs(b.info.ink, "#cfe2f6"), "polar-night banner info")
+    ok(hexIs(b.warn.bg, "#3b2f14") and hexIs(b.warn.border, "#7a6124") and hexIs(b.warn.ink, "#f3dfa8"), "polar-night banner warn")
+    ok(hexIs(b.paused.bg, "#3b2f14") and hexIs(b.paused.border, "#7a6124") and hexIs(b.paused.ink, "#f3dfa8"), "polar-night banner paused (as warn)")
+    ok(hexIs(b.error.bg, "#3d1a17") and hexIs(b.error.border, "#8a3b33") and hexIs(b.error.ink, "#f6c7c0"), "polar-night banner error")
+    -- story 14: row spacing tokens; nightmare keeps the game's values (4 / 4), polar-night is tighter
     ok(NM.rowPadY == 4 and NM.rowGap == 4 and NM.listRowPadY == 4 and NM.listRowPadX == 4 and NM.gridGap == 4 and NM.gameBarGap == 4,
         "rows: nightmare's row padding and gaps are the old values (4 each)")
     ok(NU.rowPadY < NM.rowPadY * 1.5 and NU.rowPadY < NU.space.xs and NU.rowGap < NU.space.xs and NU.listRowPadY == NU.rowPadY and NU.gridGap == NU.rowGap,
-        "rows: nucleus's row padding and gap are smaller than its xs and feed listRowPadY / gridGap", NU.rowPadY .. "/" .. NU.rowGap)
+        "rows: polar-night's row padding and gap are smaller than its xs and feed listRowPadY / gridGap", NU.rowPadY .. "/" .. NU.rowGap)
     ok(NU.textboxStyle.frame.outlineW == NU.textboxStyle.frameFocused.outlineW and NU.textboxStyle.frame.outlineW == NU.textboxStyle.frameDisabled.outlineW,
         "text box: the frame is one width in normal, focused (hover) and disabled")
     local s = NU.space
-    ok(s.xs == 6 and s.s == 12 and s.m == 18 and s.l == 24 and s.xl == 33 and s.xxl == 48, "nucleus space: mockup 4 8 12 16 22 32 x 1.5")
-    ok(NU.focus.underline == 2 and NU.tabs.underlineH == 2 and NU.flat == true, "nucleus focus: a 2-unit underline; flat")
+    ok(s.xs == 6 and s.s == 12 and s.m == 18 and s.l == 24 and s.xl == 33 and s.xxl == 48, "polar-night space: mockup 4 8 12 16 22 32 x 1.5")
+    ok(NU.focus.underline == 2 and NU.tabs.underlineH == 2 and NU.flat == true, "polar-night focus: a 2-unit underline; flat")
     -- every use of the accent
-    ok(hexIs(NU.tabs.underline, "#d0443a") and hexIs(NU.focusChipSolid, "#d0443a") and hexIs(NU.focusChipColors.CinematicBaseColor, "#d0443a")
-        and hexIs(NU.accent, "#d0443a") and hexIs(NU.buttonHover, "#d0443a") and hexIs(NU.hover.color, "#d0443a"),
-        "nucleus: the tab underline, the focus chip, the drag line and hover are the accent")
-    ok(rgbIs(NU.focusChipInk, 1, 1, 1), "nucleus: what is drawn on the accent is white")
-    ok(hexIs(NU.checkboxTints.on, "#d0443a") and hexIs(NU.checkboxTints.onHover, "#d0443a") and NU.checkboxTints.on ~= NU.color.accent,
-        "nucleus: a ticked checkbox (an on state) is the accent (its own copy)")
-    ok(near(NU.arrowPressed.r, NU.color.accent.r) and NU.arrowPressed.a == 0.6 and NU.arrowHover.a == 0.35, "nucleus: the choice arrows' hover 0.35 and pressed 0.6 accent")
-    ok(NU.window.background.a == 1 and hexIs(NU.window.background, "#17191b"), "nucleus window: a flat opaque #17191b panel")
+    ok(hexIs(NU.tabs.underline, "#6dd5ed") and hexIs(NU.focusChipSolid, "#6dd5ed") and hexIs(NU.focusChipColors.CinematicBaseColor, "#6dd5ed")
+        and hexIs(NU.accent, "#6dd5ed") and hexIs(NU.buttonHover, "#6dd5ed") and hexIs(NU.hover.color, "#6dd5ed"),
+        "polar-night: the tab underline, the focus chip, the drag line and hover are the accent")
+    ok(hexIs(NU.focusChipInk, "#101418"), "polar-night: what is drawn on the accent is #101418")
+    ok(hexIs(NU.checkboxTints.on, "#6dd5ed") and hexIs(NU.checkboxTints.onHover, "#6dd5ed") and NU.checkboxTints.on ~= NU.color.accent,
+        "polar-night: a ticked checkbox (an on state) is the accent (its own copy)")
+    ok(hexIs(NU.checkboxTints.off, "#666d74") and hexIs(NU.checkboxTints.onPressed, "#101418") and hexIs(NU.checkboxTints.offHover, "#101418") and hexIs(NU.checkboxTints.offPressed, "#101418"),
+        "polar-night: an unticked box is the control frame, its hover and pressed icons the accent's ink")
+    ok(near(NU.arrowPressed.r, NU.color.accent.r) and NU.arrowPressed.a == 0.6 and NU.arrowHover.a == 0.35, "polar-night: the choice arrows' hover 0.35 and pressed 0.6 accent")
+    ok(NU.window.background.a == 1 and hexIs(NU.window.background, "#17191b"), "polar-night window: a flat opaque #17191b panel")
 end
 
 -- ---------------------------------------------------------------- nightmare: the game measurements
@@ -156,11 +159,11 @@ do
     ok(near(NM.buttonTint.a, 0.72) and near(NM.rowTint.a, 0.72), "nightmare: M_NN_WornStrip at 0.72 on buttons and rows (3.3)")
     ok(NM.checkboxSize == 22 and rgbIs(NM.checkboxTints.on, 0.88, 0.95, 0.93) and rgbIs(NM.checkboxTints.offHover, 0.88, 0.95, 0.93)
         and rgbIs(NM.checkboxTints.off, 0.55, 0.62, 0.62, 0.8), "nightmare checkbox: 22 with the Settings menu's tints (3.7)")
-    -- story 16: the checkbox look is two theme tokens: nightmare the game's textures, nucleus core's flat icons
+    -- story 16: the checkbox look is two theme tokens: nightmare the game's textures, polar-night core's flat icons
     ok(NM.checkboxOn.game and NM.checkboxOff.game and not NM.checkboxOn.icon and TH.checkboxOn == NM.checkboxOn and TH.checkboxOff == NM.checkboxOff,
         "story 16 nightmare checkbox: the game's ticked / unticked textures (M.checkboxOn / Off stay nightmare's)")
     ok(NU.checkboxOn.icon == "checkbox-on" and NU.checkboxOff.icon == "checkbox-off" and not NU.checkboxOn.game
-        and TH.icons["checkbox-on"] and TH.icons["checkbox-off"], "story 16 nucleus checkbox: core's flat checkbox-on / checkbox-off icons")
+        and TH.icons["checkbox-on"] and TH.icons["checkbox-off"], "story 16 polar-night checkbox: core's flat checkbox-on / checkbox-off icons")
     ok(NM.hover.material == "selection" and near(NM.hover.color.a, 1.0) and near(NM.pressed.color.a, 0.82),
         "nightmare hover / pressed: M_NN_CinematicSelection at 1.0 / 0.82 (3.3)")
     ok(NM.flat == false, "nightmare: the game look (materials)")
@@ -203,22 +206,22 @@ do
     for _, cc in ipairs({ NM.carrySolid, NM.carryRowColors.CinematicBaseColor, NM.carryRowColors.CinematicWearColor }) do
         ok(rgbIs(cc, 0.91, 0.94, 0.94, 1) and math.abs(cc.r - cc.g) < 0.05, "nightmare carry: the game's strong text colour (0.91, 0.94, 0.94), no red")
     end
-    -- nucleus: the flat look, its own scrollbar, the same pressed sound
+    -- polar-night: the flat look, its own scrollbar, the same pressed sound
     local u = NU.scroll
     ok(u.track.a == 0 and hexIs(u.thumb, "#3a3f44") and u.thumbHover.r == NU.color.dim.r and u.thumbDrag.r == NU.color.accent.r
         and u.thumbDrag.g == NU.color.accent.g and u.outline.a == 0 and u.thickness == 4 and u.slotA == 0,
-        "nucleus scroll: no track, a flat 4-unit thumb in divider / dim / accent, no outline, no end images")
+        "polar-night scroll: no track, a flat 4-unit thumb in divider / dim / accent, no outline, no end images")
     ok(NU.window.material.on == false and NU.brush.strip.on == false and NU.brush.selection.on == false and NU.brush.panel.on == false,
-        "nucleus: the flat card and flat strips (no Box)")
+        "polar-night: the flat card and flat strips (no Box)")
     ok(NU.choice.arrows == "glyph" and NU.choice.ends == "dim" and NU.choice.valuePad.l == 0 and NU.choice.valuePad.r == 0,
-        "nucleus choice: the < > glyphs dimmed at the ends, no value padding (story 1's look)")
-    ok(NU.sound.pressed == "pressed" and NU.sound.hovered == false, "nucleus sound: the same pressed sound, no hovered sound")
-    ok(hexIs(NU.carrySolid, "#2c3034"), "nucleus carry: the plate, as story 1")
+        "polar-night choice: the < > glyphs dimmed at the ends, no value padding (story 1's look)")
+    ok(NU.sound.pressed == "pressed" and NU.sound.hovered == false, "polar-night sound: the same pressed sound, no hovered sound")
+    ok(hexIs(NU.carrySolid, "#2c3034"), "polar-night carry: the plate, as story 1")
     -- what the widgets draw before the story 2 setters
     local g = TH.coreGen
     ok(g.choiceArrows == "glyph" and g.choiceEnds == "dim" and g.choiceValuePad.l == 0, "coreGen: the choice's glyphs, dimmed ends, no value padding")
     -- an accent swap recolours the dragged thumb (it names the accent)
-    ok(NU.scroll.thumbDrag.r == NU.color.accent.r, "nucleus scroll: the dragged thumb is the accent")
+    ok(NU.scroll.thumbDrag.r == NU.color.accent.r, "polar-night scroll: the dragged thumb is the accent")
 end
 
 -- ---------------------------------------------------------------- the fixed sizes stay (stories 55 and 59)
@@ -233,16 +236,16 @@ ok(TH.textFonts.title == NM.type.windowTitle and TH.textFonts.heading == NM.type
     and TH.textFonts.small == NM.type.meta, "compat: style.font's names map to roles")
 do
     local b = TH.focusChipColors.CinematicBaseColor
-    ok(b and hexIs(b, "#d0443a") and b.a == 1 and type(b.r) == "number", "compat: theme.focusChipColors.CinematicBaseColor is the nucleus accent { r, g, b, a }")
+    ok(b and hexIs(b, "#6dd5ed") and b.a == 1 and type(b.r) == "number", "compat: theme.focusChipColors.CinematicBaseColor is the polar-night accent { r, g, b, a }")
     local g = TH.game.focusChipColors.CinematicBaseColor
-    ok(g and hexIs(g, "#d0443a"), "compat: theme.game.focusChipColors.CinematicBaseColor (Mod Manager's driver) is the accent too")
+    ok(g and hexIs(g, "#6dd5ed"), "compat: theme.game.focusChipColors.CinematicBaseColor (Mod Manager's driver) is the accent too")
 end
-ok(TH.lookAlias.game == "nightmare" and TH.lookAlias.plain == "nucleus", "compat: look game = nightmare, plain = nucleus")
+ok(TH.lookAlias.game == "nightmare" and TH.lookAlias.plain == "polar-night", "compat: look game = nightmare, plain = polar-night")
 
 -- ---------------------------------------------------------------- the accent's ink
 do
     local ink, ratio, good = TH.ink(TH.srgb("#d0443a"))
-    ok(rgbIs(ink, 1, 1, 1) and ratio >= 4.5 and good, "ink(#d0443a): white, at least 4.5:1", string.format("%.2f", ratio))
+    ok(rgbIs(ink, 1, 1, 1) and ratio >= 4.5 and good, "ink(#d0443a, the old red): white, at least 4.5:1", string.format("%.2f", ratio))
     ink, ratio, good = TH.ink(TH.srgb("#6dd5ed"))
     ok(hexIs(ink, "#101418") and ratio >= 4.5 and good, "ink(#6dd5ed): #101418 (white reads poorly on the light blue)", string.format("%.2f", ratio))
     ink, ratio, good = TH.ink(TH.srgb("#777777"))
@@ -257,29 +260,29 @@ do
     local src = f:read("a")
     f:close()
     local n
-    src, n = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#6dd5ed")')
-    ok(n == 1, "swap: nucleus's accent is one value in theme.lua (N_ACCENT)", n)
+    src, n = src:gsub('local N_ACCENT = srgb%("#6dd5ed"%)', 'local N_ACCENT = srgb("#d0443a")')
+    ok(n == 1, "swap: polar-night's accent is one value in theme.lua (N_ACCENT)", n)
     local T2 = assert(load(src, "=theme-swapped"))()
-    local U = T2.themes.nucleus
-    ok(hexIs(U.color.accent, "#6dd5ed"), "swap: the accent token")
-    ok(hexIs(U.focusChipColors.CinematicBaseColor, "#6dd5ed") and hexIs(U.focusChipColors.CinematicWearColor, "#6dd5ed")
-        and hexIs(U.focusChipSolid, "#6dd5ed") and hexIs(U.focusChipColor, "#6dd5ed"), "swap: the focus chip (focusChipColors, solid) recoloured")
-    ok(hexIs(T2.focusChipColors.CinematicBaseColor, "#6dd5ed") and hexIs(T2.game.focusChipColors.CinematicBaseColor, "#6dd5ed"),
+    local U = T2.themes["polar-night"]
+    ok(hexIs(U.color.accent, "#d0443a"), "swap: the accent token")
+    ok(hexIs(U.focusChipColors.CinematicBaseColor, "#d0443a") and hexIs(U.focusChipColors.CinematicWearColor, "#d0443a")
+        and hexIs(U.focusChipSolid, "#d0443a") and hexIs(U.focusChipColor, "#d0443a"), "swap: the focus chip (focusChipColors, solid) recoloured")
+    ok(hexIs(T2.focusChipColors.CinematicBaseColor, "#d0443a") and hexIs(T2.game.focusChipColors.CinematicBaseColor, "#d0443a"),
         "swap: theme.focusChipColors (Mod Manager's driver) recoloured")
-    ok(hexIs(U.tabs.underline, "#6dd5ed"), "swap: the tab underline recoloured")
-    ok(hexIs(U.accent, "#6dd5ed") and hexIs(U.buttonHover, "#6dd5ed") and hexIs(U.buttonPressed, "#6dd5ed") and hexIs(U.hover.color, "#6dd5ed"),
+    ok(hexIs(U.tabs.underline, "#d0443a"), "swap: the tab underline recoloured")
+    ok(hexIs(U.accent, "#d0443a") and hexIs(U.buttonHover, "#d0443a") and hexIs(U.buttonPressed, "#d0443a") and hexIs(U.hover.color, "#d0443a"),
         "swap: the drag line, hover and pressed recoloured")
     ok(near(U.arrowHover.r, U.color.accent.r) and near(U.hints.hover.r, U.color.accent.r), "swap: the choice arrows' and the key hints' hover recoloured")
-    ok(near(U.arrowPressed.r, U.color.accent.r) and hexIs(U.checkboxTints.on, "#6dd5ed") and hexIs(U.checkboxTints.onHover, "#6dd5ed"),
+    ok(near(U.arrowPressed.r, U.color.accent.r) and hexIs(U.checkboxTints.on, "#d0443a") and hexIs(U.checkboxTints.onHover, "#d0443a"),
         "swap: the arrows' pressed brush and a ticked checkbox recoloured")
-    ok(hexIs(U.focusChipInk, "#101418") and hexIs(U.color.accentInk, "#101418"), "swap: the ink follows (#101418 on the light blue)")
-    ok(not hexIs(U.color.rowFocus, "#6dd5ed") and hexIs(U.color.rowFocus, "#22262a"), "swap: rowFocus is its own token (the focused row's band, #22262a)")
+    ok(rgbIs(U.focusChipInk, 1, 1, 1) and rgbIs(U.color.accentInk, 1, 1, 1), "swap: the ink follows (white on red #d0443a)")
+    ok(not hexIs(U.color.rowFocus, "#d0443a") and hexIs(U.color.rowFocus, "#22262a"), "swap: rowFocus is its own token (the focused row's band, #22262a)")
 end
 
 -- ---------------------------------------------------------------- srgb and resolve
 ok(hexIs(TH.srgb("#d0443a"), "#d0443a") and near(TH.srgb("#d0443a").r, 0.6308), "srgb: #d0443a -> (0.6308, 0.0578, 0.0423)")
 raises(function() TH.srgb("d0443a") end, "theme.srgb: not a #rrggbb colour", "srgb: a malformed hex raises")
-ok(TH.resolve(nil) == NM and TH.resolve("nucleus") == NU, "resolve: nil is the default (nightmare)")
+ok(TH.resolve(nil) == NM and TH.resolve("polar-night") == NU, "resolve: nil is the default (nightmare)")
 raises(function() TH.resolve("dark") end, "unknown theme dark", "resolve: an unknown name raises")
 ok(TH.roleOf(NU, "title") == NU.type.windowTitle and TH.roleOf(NU, "value") == NU.type.value and TH.roleOf(NU, "huge") == nil, "roleOf: an alias, a role, nothing")
 
@@ -296,59 +299,63 @@ local inW = { kind = "text", style = {}, place = { host = "screen#W" } }
 local inN = { kind = "text", style = {}, place = { host = "screen#N" } }
 local hud = { kind = "text", style = {}, place = { host = "hud" } }
 local game = { kind = "row", style = {}, place = { host = "createServer" } }
-local own = { kind = "text", style = { theme = "nucleus" }, place = { host = "screen#W" } }
-local row = { kind = "row", style = { theme = "nucleus" }, place = { host = "screen#W" }, children = {} }
+local own = { kind = "text", style = { theme = "polar-night" }, place = { host = "screen#W" } }
+local row = { kind = "row", style = { theme = "polar-night" }, place = { host = "screen#W" }, children = {} }
 local inRow = { kind = "text", style = {}, panel = row, place = { inPanel = true } }
 local sib = { kind = "text", style = {}, place = { host = "screen#W" } }
 ok(C.themeNameOf(inN) == "nightmare" and C.themeNameOf(hud) == "nightmare" and C.themeNameOf(game) == "nightmare",
     "resolve: no theme anywhere is nightmare, on every host")
 ok(C.themeNameOf(inW) == "nightmare", "resolve: the window's theme")
-C.windows.W.theme = "nucleus"
-ok(C.themeNameOf(inW) == "nucleus" and C.themeOf(inW) == NU, "resolve: screen.open{ theme = 'nucleus' }: its elements are nucleus")
+C.windows.W.theme = "polar-night"
+ok(C.themeNameOf(inW) == "polar-night" and C.themeOf(inW) == NU, "resolve: screen.open{ theme = 'polar-night' }: its elements are polar-night")
 C.windows.W.theme = "nightmare"
-ok(C.themeNameOf(own) == "nucleus" and C.themeNameOf(sib) == "nightmare", "resolve: an element's style.theme in a nightmare window; its sibling stays")
-ok(C.themeNameOf(inRow) == "nucleus", "resolve: a container's style.theme reaches what it holds")
+ok(C.themeNameOf(own) == "polar-night" and C.themeNameOf(sib) == "nightmare", "resolve: an element's style.theme in a nightmare window; its sibling stays")
+ok(C.themeNameOf(inRow) == "polar-night", "resolve: a container's style.theme reaches what it holds")
 -- the player setting (CAP-8): read at each window's open (screen.lua stores it as the window's forcedTheme)
-SHARED["nucleus.ui.theme"] = "nucleus"
-ok(C.playerTheme() == "nucleus", "setting: nucleus")
+SHARED["nucleus.ui.theme"] = "polar-night"
+ok(C.playerTheme() == "polar-night", "setting: polar-night")
 C.windows.W.forcedTheme = C.playerTheme()
-ok(C.themeNameOf(inW) == "nucleus" and C.themeNameOf(sib) == "nucleus", "setting nucleus: a window asking for nightmare opens as nucleus")
+ok(C.themeNameOf(inW) == "polar-night" and C.themeNameOf(sib) == "polar-night", "setting polar-night: a window asking for nightmare opens as polar-night")
 C.windows.W.forcedTheme = "nightmare"
 ok(C.themeNameOf(own) == "nightmare", "setting nightmare: it beats an element's own style.theme too (player setting first)")
 -- CAP-8 (amended 2026-11-25): the setting applies on game screens too, read when the screen opens
 C.hostThemes = {}
-C.refreshHostTheme("createServer") -- the open, with the setting on nucleus
-ok(C.themeNameOf(game) == "nucleus", "setting nucleus: a game screen's row takes it (read at the screen's open)")
+C.refreshHostTheme("createServer") -- the open, with the setting on polar-night
+ok(C.themeNameOf(game) == "polar-night", "setting polar-night: a game screen's row takes it (read at the screen's open)")
 SHARED["nucleus.ui.theme"] = "auto"
 C.hostThemes = {}
 C.refreshHostTheme("createServer")
 ok(C.themeNameOf(game) == "nightmare", "setting auto, no owner: a game screen's row keeps the game's look")
-SHARED["nucleus.ui.theme"] = "nucleus"
+SHARED["nucleus.ui.theme"] = "polar-night"
 C.hostThemes = {}
 -- UI design system story 7: the HUD, the Journal and the title menu take it too (read at the host's open), over a pin
-ok(C.themeNameOf(hud) == "nucleus", "setting nucleus: a HUD element takes it (story 7)")
+ok(C.themeNameOf(hud) == "polar-night", "setting polar-night: a HUD element takes it (story 7)")
 local pinnedHud = { kind = "text", style = { theme = "nightmare" }, place = { host = "hud" } }
-ok(C.themeNameOf(pinnedHud) == "nucleus", "setting nucleus: it beats a HUD element's pinned style.theme (story 7)")
+ok(C.themeNameOf(pinnedHud) == "polar-night", "setting polar-night: it beats a HUD element's pinned style.theme (story 7)")
 SHARED["nucleus.ui.theme"] = "auto"
 C.refreshHostTheme("hud")
 ok(C.themeNameOf(hud) == "nightmare" and C.themeNameOf(pinnedHud) == "nightmare", "setting auto at the HUD's open: elements resolve as before")
-local pinnedNucleus = { kind = "text", style = { theme = "nucleus" }, place = { host = "hud" } }
-ok(C.themeNameOf(pinnedNucleus) == "nucleus", "setting auto: a pinned nucleus HUD element keeps its pin")
-SHARED["nucleus.ui.theme"] = "nucleus"
+local pinnedNucleus = { kind = "text", style = { theme = "polar-night" }, place = { host = "hud" } }
+ok(C.themeNameOf(pinnedNucleus) == "polar-night", "setting auto: a pinned polar-night HUD element keeps its pin")
+SHARED["nucleus.ui.theme"] = "polar-night"
 C.hostThemes = {}
 -- a change while open: the window keeps what it opened with
-C.windows.W.forcedTheme = "nucleus"
+C.windows.W.forcedTheme = "polar-night"
 SHARED["nucleus.ui.theme"] = "nightmare"
-ok(C.themeNameOf(inW) == "nucleus", "setting changed while open: the open window keeps its look until reopened")
+ok(C.themeNameOf(inW) == "polar-night", "setting changed while open: the open window keeps its look until reopened")
 ok(C.playerTheme() == "nightmare", "setting changed: the next open reads the new value")
 SHARED["nucleus.ui.theme"] = "auto"
 ok(C.playerTheme() == nil, "setting auto: no override")
 SHARED["nucleus.ui.theme"] = nil
 ok(C.playerTheme() == nil, "setting not published yet: auto")
 SHARED["nucleus.ui.theme"] = "dark"
-ok(C.playerTheme() == nil and warns("the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto") == 1, "setting 'dark': auto, one WARN")
+ok(C.playerTheme() == nil and warns("the Theme setting 'dark' is not one of auto, nightmare, polar-night; using auto") == 1, "setting 'dark': auto, one WARN")
+-- design language CAP-1: the old id is no theme (no alias): a saved Theme of nucleus falls back to Auto with the one WARN
+C.forgetWarning("theme setting")
+SHARED["nucleus.ui.theme"] = "nucleus"
+ok(C.playerTheme() == nil and warns("the Theme setting 'nucleus' is not one of auto, nightmare, polar-night; using auto") == 1, "setting 'nucleus' (the old id): auto, one WARN")
 SHARED["nucleus.ui.theme"] = 7
-ok(C.playerTheme() == nil and C.playerTheme() == nil and warns("the Theme setting") == 1, "setting 7 (not a string): auto, no second WARN")
+ok(C.playerTheme() == nil and C.playerTheme() == nil and warns("the Theme setting 7") == 0 and warns("the Theme setting") == 2, "setting 7 (not a string): auto, no second WARN")
 SHARED["nucleus.ui.theme"] = nil
 C.windows.W, C.windows.N = nil, nil
 
@@ -360,11 +367,11 @@ do
     local src = f:read("a")
     f:close()
     local n
-    src, n = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#777777")')
+    src, n = src:gsub('local N_ACCENT = srgb%("#6dd5ed"%)', 'local N_ACCENT = srgb("#777777")')
     local T3 = assert(load(src, "=theme-grey"))()
     local hits = 0
-    for _, p in ipairs(T3.problems) do if p:find("theme nucleus: no ink reaches 4.5:1", 1, true) then hits = hits + 1 end end
-    ok(n == 1 and #T3.problems == 1 and hits == 1, "grey accent: one 'theme nucleus: no ink reaches 4.5:1' problem", table.concat(T3.problems, "; "))
+    for _, p in ipairs(T3.problems) do if p:find("theme polar-night: no ink reaches 4.5:1", 1, true) then hits = hits + 1 end end
+    ok(n == 1 and #T3.problems == 1 and hits == 1, "grey accent: one 'theme polar-night: no ink reaches 4.5:1' problem", table.concat(T3.problems, "; "))
     local savedTH, savedC = package.loaded["nucleus.ui.theme"], package.loaded["nucleus.ui.common"]
     package.loaded["nucleus.ui.theme"], package.loaded["nucleus.ui.common"] = T3, nil
     local C3 = require("nucleus.ui.common")
@@ -377,50 +384,54 @@ do
     local el = { kind = "text", style = {}, place = { host = "hud" } }
     local a, b = C3.themeOf(el), C3.themeOf(el)
     local w = 0
-    for _, l in ipairs(L3.lines) do if l:find("^WARN ") and l:find("theme nucleus: no ink reaches 4.5:1", 1, true) then w = w + 1 end end
+    for _, l in ipairs(L3.lines) do if l:find("^WARN ") and l:find("theme polar-night: no ink reaches 4.5:1", 1, true) then w = w + 1 end end
     ok(C3 ~= C and a == T3.themes.nightmare and b == a and w == 1, "grey accent: themeOf logs it as exactly one WARN across two calls", w)
 end
-ok(C.themeOfWindow(nil) == NM and C.themeOfWindow({ theme = "nucleus" }) == NU and C.themeOfWindow({ theme = "nightmare", forcedTheme = "nucleus" }) == NU,
+ok(C.themeOfWindow(nil) == NM and C.themeOfWindow({ theme = "polar-night" }) == NU and C.themeOfWindow({ theme = "nightmare", forcedTheme = "polar-night" }) == NU,
     "themeOfWindow: the default, its theme, the setting first")
 
 -- ---------------------------------------------------------------- style.theme and look (text.lua's resolveStyle)
 local X = require("nucleus.ui.text")
 do
-    local s = X.resolveStyle({ theme = "nucleus" })
-    ok(s.theme == "nucleus", "style.theme: kept")
+    local s = X.resolveStyle({ theme = "polar-night" })
+    ok(s.theme == "polar-night", "style.theme: kept")
     s = X.resolveStyle({ look = "plain" })
-    ok(s.theme == "nucleus" and s.look == "plain", "style.look plain: the same as theme = 'nucleus'")
+    ok(s.theme == "polar-night" and s.look == "plain", "style.look plain: the same as theme = 'polar-night'")
     s = X.resolveStyle({ look = "game" })
     ok(s.theme == "nightmare", "style.look game: nightmare")
     raises(function() X.resolveStyle({ theme = "nightmare", look = "plain" }) end, "nucleus.ui.text: style.theme and style.look are exclusive", "style: both keys refused")
-    raises(function() X.resolveStyle({ theme = "dark" }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got 'dark'", "style.theme: unknown")
-    raises(function() X.resolveStyle({ theme = 5 }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got 5", "style.theme: a number")
-    raises(function() X.resolveStyle({ theme = {} }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got table", "style.theme: a table")
-    raises(function() X.resolveStyle({ theme = true }) end, "nucleus.ui.text: theme must be one of nightmare, nucleus, got boolean", "style.theme: a boolean")
+    raises(function() X.resolveStyle({ theme = "dark" }) end, "nucleus.ui.text: theme must be one of nightmare, polar-night, got 'dark'", "style.theme: unknown")
+    raises(function() X.resolveStyle({ theme = "nucleus" }) end, "nucleus.ui.text: theme must be one of nightmare, polar-night, got 'nucleus'", "style.theme: the old id nucleus is unknown")
+    raises(function() X.resolveStyle({ theme = 5 }) end, "nucleus.ui.text: theme must be one of nightmare, polar-night, got 5", "style.theme: a number")
+    raises(function() X.resolveStyle({ theme = {} }) end, "nucleus.ui.text: theme must be one of nightmare, polar-night, got table", "style.theme: a table")
+    raises(function() X.resolveStyle({ theme = true }) end, "nucleus.ui.text: theme must be one of nightmare, polar-night, got boolean", "style.theme: a boolean")
     raises(function() X.resolveStyle({ theme = string.rep("x", 300) }) end, "got '" .. string.rep("x", 32) .. "'...", "style.theme: a 300-character string, cut in the message")
 end
-ok(pcall(X.resolveStyle, { theme = "nucleus" }, "button") and pcall(X.resolveStyle, { theme = "nightmare" }, "panel"), "style.theme: on any kind")
-ok(pcall(X.resolveStyle, { font = "windowTitle" }) and pcall(X.resolveStyle, { font = "eyebrow", theme = "nucleus" }), "style.font: a role name")
+ok(pcall(X.resolveStyle, { theme = "polar-night" }, "button") and pcall(X.resolveStyle, { theme = "nightmare" }, "panel"), "style.theme: on any kind")
+ok(pcall(X.resolveStyle, { font = "windowTitle" }) and pcall(X.resolveStyle, { font = "eyebrow", theme = "polar-night" }), "style.font: a role name")
 ok(pcall(X.resolveStyle, { look = "plain", font = "title" }), "style.font with look plain: allowed (both themes have the type scale)")
 
 -- ---------------------------------------------------------------- core.ui.theme
 local TS = require("nucleus.ui.themes")
 do
-    local copy = TS.get("nucleus")
-    ok(copy ~= NU and copy.color ~= NU.color and hexIs(copy.color.accent, "#d0443a"), "theme.get: a deep copy")
+    local copy = TS.get("polar-night")
+    ok(copy ~= NU and copy.color ~= NU.color and hexIs(copy.color.accent, "#6dd5ed"), "theme.get: a deep copy")
     copy.color.accent.r = 0
     copy.type.body.size = 99
-    ok(hexIs(NU.color.accent, "#d0443a") and NU.type.body.size == 18, "theme.get: changing the copy changes nothing")
+    ok(hexIs(NU.color.accent, "#6dd5ed") and NU.type.body.size == 18, "theme.get: changing the copy changes nothing")
     ok(TS.get("nightmare").name == "nightmare", "theme.get: nightmare")
     local names = TS.names()
-    ok(#names == 2 and names[1] == "nightmare" and names[2] == "nucleus", "theme.names: nightmare, nucleus")
+    ok(#names == 2 and names[1] == "nightmare" and names[2] == "polar-night", "theme.names: nightmare, polar-night")
     names[1] = "x"
     ok(TS.names()[1] == "nightmare", "theme.names: a new list each call")
-    local G = "nucleus.ui.theme.get: name must be one of nightmare, nucleus, got "
+    local G = "nucleus.ui.theme.get: name must be one of nightmare, polar-night, got "
     raises(function() TS.get(nil) end, G .. "nil", "theme.get(nil)")
     raises(function() TS.get(7) end, G .. "7", "theme.get(7)")
     raises(function() TS.get("x") end, G .. "'x'", "theme.get('x')")
-    raises(function() TS.get("nucleus", 1) end, "nucleus.ui.theme.get: expected 1 argument (name), got 2", "theme.get: two arguments")
+    raises(function() TS.get("nucleus") end, G .. "'nucleus'", "theme.get('nucleus'): the old id is unknown")
+    raises(function() TH.resolve("nucleus") end, "unknown theme nucleus", "resolve: the old id raises")
+    ok(TH.themes.nucleus == nil and TH.names[1] == "nightmare" and TH.names[2] == "polar-night" and #TH.names == 2, "no theme named nucleus (no alias)")
+    raises(function() TS.get("polar-night", 1) end, "nucleus.ui.theme.get: expected 1 argument (name), got 2", "theme.get: two arguments")
     raises(function() TS.names(1) end, "nucleus.ui.theme.names: expected 0 arguments, got 1", "theme.names: an argument")
 end
 
@@ -592,7 +603,7 @@ end
 
 -- ---------------------------------------------------------------- UI design system story 3: the panel and text box tokens
 do
-    local NM, NU = TH.themes.nightmare, TH.themes.nucleus
+    local NM, NU = TH.themes.nightmare, TH.themes["polar-night"]
     for _, th in ipairs({ NM, NU }) do
         local p = th.panel
         ok(p.titleLeft == 72 and p.titleTop == 42 and p.titleGap == 30 and p.w == 1500 and p.h == 876 and p.tabBar == 78 and p.rule == 1
@@ -610,14 +621,14 @@ do
     for _, k in ipairs({ "titleLeft", "titleTop", "titleGap", "w", "h", "tabBar", "rule", "bottomMargin" }) do
         ok(NM.panel[k] == NU.panel[k], "panel: " .. k .. " is the same in both themes")
     end
-    -- UI design system story 8: nucleus's text box focus is its accent frame, so its underline is alpha 0 too
-    ok(NU.textbox.underline.r == NU.color.accent.r and NU.textbox.underline.a == 0, "story 8 nucleus: the text box underline is alpha 0 (the frame is its focus)")
+    -- UI design system story 8: polar-night's text box focus is its accent frame, so its underline is alpha 0 too
+    ok(NU.textbox.underline.r == NU.color.accent.r and NU.textbox.underline.a == 0, "story 8 polar-night: the text box underline is alpha 0 (the frame is its focus)")
     ok(NM.textbox.underline.a == 0, "nightmare: no underline (alpha 0: its focus is the game's selection material)")
 end
 
 -- ---------------------------------------------------------------- UI design system story 8: button and text box styles
 do
-    local NM, NU = TH.themes.nightmare, TH.themes.nucleus
+    local NM, NU = TH.themes.nightmare, TH.themes["polar-night"]
     local STATES = { "normal", "hover", "pressed", "focused", "disabled" }
     for _, th in ipairs({ NM, NU }) do
         for _, v in ipairs({ "standard", "primary" }) do
@@ -638,46 +649,47 @@ do
             ok(type(th.color[k]) == "table" and type(th.color[k].r) == "number", th.name .. " color." .. k)
         end
     end
-    -- nucleus: the Design Notes' table (board DS_ButtonsTextbox)
+    -- polar-night: the Design Notes' table (board DS_ButtonsTextbox)
     local S, P = NU.buttonStyle.standard, NU.buttonStyle.primary
     local function st(s, face, outlineHex, w, labelHex, shift)
         return hexIs(s.face, face) and (outlineHex and hexIs(s.outline, outlineHex) or s.outline.a == 0) and s.outlineW == w
             and hexIs(s.label, labelHex) and s.shift == (shift or 0) and s.material == "none"
     end
-    ok(st(S.normal, "#1d2023", "#3a3f44", 1, "#cfd6dc"), "nucleus standard normal: surface, divider 1, #cfd6dc")
-    ok(st(S.hover, "#2c3034", "#d0443a", 2, "#ffffff") and st(S.focused, "#2c3034", "#d0443a", 2, "#ffffff"), "nucleus standard hover = focused: plate, accent 2, #ffffff")
-    ok(st(S.pressed, "#141618", "#d0443a", 2, "#ffffff", 1), "nucleus standard pressed: sunken, accent 2, 1 unit lower")
-    ok(st(S.disabled, "#141618", "#23262a", 1, "#6b737a"), "nucleus standard disabled: sunken, separator 1, #6b737a")
-    ok(st(P.normal, "#eaeeed", nil, 0, "#101418"), "nucleus primary normal: #eaeeed, no outline, primaryInk #101418")
-    ok(st(P.hover, "#ffffff", "#d0443a", 2, "#101418") and st(P.focused, "#ffffff", "#d0443a", 2, "#101418"), "nucleus primary hover = focused: #ffffff, accent 2")
-    ok(st(P.pressed, "#cfd6dc", "#d0443a", 2, "#101418", 1), "nucleus primary pressed: #cfd6dc, accent 2, 1 lower")
-    ok(st(P.disabled, "#3a3f44", nil, 0, "#858d95"), "nucleus primary disabled: divider, no outline, placeholder")
-    ok(NU.controlFrames == true and NM.controlFrames == false, "controlFrames: nucleus on (the focused frame shows), nightmare off")
+    ok(st(S.normal, "#1d2023", "#666d74", 1, "#cfd6dc"), "polar-night standard normal: surface, control-frame 1, #cfd6dc")
+    ok(st(S.hover, "#2c3034", "#6dd5ed", 2, "#ffffff") and st(S.focused, "#2c3034", "#6dd5ed", 2, "#ffffff"), "polar-night standard hover = focused: plate, accent 2, #ffffff")
+    ok(st(S.pressed, "#141618", "#6dd5ed", 2, "#ffffff", 1), "polar-night standard pressed: sunken, accent 2, 1 unit lower")
+    ok(st(S.disabled, "#141618", "#23262a", 1, "#6b737a"), "polar-night standard disabled: sunken, separator 1, #6b737a")
+    ok(st(P.normal, "#eaeeed", nil, 0, "#101418"), "polar-night primary normal: #eaeeed, no outline, primaryInk #101418")
+    ok(st(P.hover, "#ffffff", "#6dd5ed", 2, "#101418") and st(P.focused, "#ffffff", "#6dd5ed", 2, "#101418"), "polar-night primary hover = focused: #ffffff, accent 2")
+    ok(st(P.pressed, "#cfd6dc", "#6dd5ed", 2, "#101418", 1), "polar-night primary pressed: #cfd6dc, accent 2, 1 lower")
+    ok(st(P.disabled, "#3a3f44", nil, 0, "#858d95"), "polar-night primary disabled: divider, no outline, placeholder")
+    ok(NU.controlFrames == true and NM.controlFrames == false, "controlFrames: polar-night on (the focused frame shows), nightmare off")
     -- primaryInk: at least 4.5:1 on the primary face, the token round trips through TH.ink
     local ink, ratio = TH.ink(NU.color.primary)
     ok(hexIs(NU.color.primaryInk, "#101418") and ratio >= 4.5 and TH.contrast(NU.color.primaryInk, NU.color.primary) >= 4.5,
-        "nucleus primaryInk: #101418, at least 4.5:1 on #eaeeed", string.format("%.2f", ratio))
+        "polar-night primaryInk: #101418, at least 4.5:1 on #eaeeed", string.format("%.2f", ratio))
     ok(hexIs(ink, "#101418"), "primaryInk round trip: TH.ink(primary) is the token")
     for _, k in ipairs({ "hover", "pressed" }) do
-        ok(TH.contrast(P[k].label, P[k].face) >= 4.5, "nucleus primary " .. k .. ": its ink at least 4.5:1 on its face")
+        ok(TH.contrast(P[k].label, P[k].face) >= 4.5, "polar-night primary " .. k .. ": its ink at least 4.5:1 on its face")
     end
     -- hintInk: at the engine's 0.35 over the panel it draws the placeholder
     ok(TH.HINT_ALPHA == 0.35, "HINT_ALPHA: the engine's hint alpha (SlateEditableTextLayout.cpp:3579)")
     local h, pn, ph = NU.color.hintInk, NU.color.panel, NU.color.placeholder
     local back = { r = h.r * 0.35 + pn.r * 0.65, g = h.g * 0.35 + pn.g * 0.65, b = h.b * 0.35 + pn.b * 0.65 }
     ok(math.abs(back.r - ph.r) < 0.001 and math.abs(back.g - ph.g) < 0.001 and math.abs(back.b - ph.b) < 0.001,
-        "nucleus hintInk round trip: hintInk at 0.35 over the panel is the placeholder #858d95")
+        "polar-night hintInk round trip: hintInk at 0.35 over the panel is the placeholder #858d95")
     ok(NU.textboxStyle.hint == "derived" and NM.textboxStyle.hint == "text" and rgbIs(NM.textboxStyle.hintInk, 0.82, 0.85, 0.84),
-        "hint: nucleus derived; nightmare the engine's own (hintInk is its text colour)")
+        "hint: polar-night derived; nightmare the engine's own (hintInk is its text colour)")
     local clamped, good = TH.hintOf(TH.srgb("#ffffff"), TH.srgb("#000000"))
     ok(good == false and clamped.r == 1, "hintOf: a placeholder out of reach is clamped and reported")
     -- the text box tokens (Design Notes)
     local T = NU.textboxStyle
-    ok(T.frame.fill.a == 0 and hexIs(T.frame.outline, "#3a3f44") and T.frame.outlineW == 1, "nucleus text box frame: no fill, divider 1")
-    ok(T.frameFocused.fill.a == 0 and hexIs(T.frameFocused.outline, "#d0443a") and T.frameFocused.outlineW == 1 and T.frame.outlineW == T.frameFocused.outlineW and T.frameDisabled.outlineW == T.frame.outlineW, "nucleus text box focused: accent, the same 1-unit width as normal and disabled (story 14: hover changes colour only)")
-    ok(hexIs(T.frameDisabled.outline, "#23262a") and T.frameDisabled.outlineW == 1, "nucleus text box disabled: separator 1")
-    ok(hexIs(T.text, "#ffffff") and hexIs(T.caret, "#ffffff") and hexIs(T.disabled, "#6b737a") and hexIs(T.selection, "#d0443a", 0.40),
-        "nucleus text box: value #ffffff, caret #ffffff, disabled #6b737a, selection the accent at 0.40")
+    ok(T.frame.fill.a == 0 and hexIs(T.frame.outline, "#666d74") and T.frame.outlineW == 1, "polar-night text box frame: no fill, control-frame 1")
+    ok(T.frameOnBand.fill.a == 0 and hexIs(T.frameOnBand.outline, "#eaeeed") and T.frameOnBand.outlineW == 1, "polar-night text box frame on plate or the focused row band: strong (control-frame is 2.54:1 there)")
+    ok(T.frameFocused.fill.a == 0 and hexIs(T.frameFocused.outline, "#6dd5ed") and T.frameFocused.outlineW == 1 and T.frame.outlineW == T.frameFocused.outlineW and T.frameDisabled.outlineW == T.frame.outlineW, "polar-night text box focused: accent, the same 1-unit width as normal and disabled (story 14: hover changes colour only)")
+    ok(hexIs(T.frameDisabled.outline, "#23262a") and T.frameDisabled.outlineW == 1, "polar-night text box disabled: separator 1")
+    ok(hexIs(T.text, "#ffffff") and hexIs(T.caret, "#ffffff") and hexIs(T.disabled, "#6b737a") and hexIs(T.selection, "#6dd5ed", 0.40),
+        "polar-night text box: value #ffffff, caret #ffffff, disabled #6b737a, selection the accent at 0.40")
     -- nightmare: the game's measured values (3.3), primary = standard; the text box as built
     local N = NM.buttonStyle.standard
     ok(N.normal.material == "strip" and near(N.normal.face.a, 0.72) and N.hover.material == "selection" and near(N.hover.face.a, 1.0)
@@ -695,18 +707,18 @@ do
         "story 8: the moved literals (textboxWidth, textboxPad, disabledOpacity) keep their values")
     ok(rgbIs(NM.button, 0.10, 0.10, 0.10, 0.85) and rgbIs(NM.buttonHover, 0.24, 0.24, 0.24, 0.90) and rgbIs(NM.buttonPressed, 0.04, 0.04, 0.04, 0.95),
         "story 8: nightmare's plain faces moved into its tokens, unchanged")
-    ok(hexIs(NU.button, "#1d2023") and hexIs(NU.buttonHover, "#d0443a") and hexIs(NU.buttonPressed, "#d0443a"), "story 8: nucleus's plain faces unchanged")
+    ok(hexIs(NU.button, "#1d2023") and hexIs(NU.buttonHover, "#6dd5ed") and hexIs(NU.buttonPressed, "#6dd5ed"), "story 8: polar-night's plain faces unchanged")
 end
 -- an accent swap recolours the frames and the selection (the theme's source with the one hex swapped)
 do
     local f = io.open(ROOT .. "/lua/pkg/ui/theme.lua", "rb")
     local src = f:read("a")
     f:close()
-    src = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#6dd5ed")')
-    local U = assert(load(src, "=theme-swapped8"))().themes.nucleus
-    ok(hexIs(U.buttonStyle.standard.hover.outline, "#6dd5ed") and hexIs(U.buttonStyle.standard.focused.outline, "#6dd5ed")
-        and hexIs(U.buttonStyle.primary.pressed.outline, "#6dd5ed"), "story 8 swap: the buttons' hover, focus and pressed frames recoloured")
-    ok(hexIs(U.textboxStyle.frameFocused.outline, "#6dd5ed") and hexIs(U.textboxStyle.selection, "#6dd5ed", 0.40),
+    src = src:gsub('local N_ACCENT = srgb%("#6dd5ed"%)', 'local N_ACCENT = srgb("#d0443a")')
+    local U = assert(load(src, "=theme-swapped8"))().themes["polar-night"]
+    ok(hexIs(U.buttonStyle.standard.hover.outline, "#d0443a") and hexIs(U.buttonStyle.standard.focused.outline, "#d0443a")
+        and hexIs(U.buttonStyle.primary.pressed.outline, "#d0443a"), "story 8 swap: the buttons' hover, focus and pressed frames recoloured")
+    ok(hexIs(U.textboxStyle.frameFocused.outline, "#d0443a") and hexIs(U.textboxStyle.selection, "#d0443a", 0.40),
         "story 8 swap: the text box's focused frame and its selection (at 0.40) recoloured")
 end
 
@@ -723,34 +735,34 @@ do
     ok(type(NM.color.track) == "table" and type(NU.color.fill) == "table", "story 9: color.track and color.fill")
     ok(TH.WORN_PANEL.name == "M_NN_WornPanel" and TH.HP_BAR.name == "hp_bar" and TH.HP_BAR_FILL.name == "hp_bar_fill"
         and NM.materials.wornPanel.pkg == "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornPanel", "story 9: the game's assets by path (worn panel, hp_bar, hp_bar_fill)")
-    ok(NU.font.Bold.pkg == "/Game/Fonts/Remaster/AlumniSans-Bold_Font", "story 9: the Bold face (the nucleus confirm's title)")
-    -- nucleus: the Design Notes table (game units = mockup px x 1.125; hex)
+    ok(NU.font.Bold.pkg == "/Game/Fonts/Remaster/AlumniSans-Bold_Font", "story 9: the Bold face (the polar-night confirm's title)")
+    -- polar-night: the Design Notes table (game units = mockup px x 1.125; hex)
     local d, l = NU.dropdown, NU.dropdown.list
     ok(d.height == 34 and d.value.size == 18 and hexIs(d.value.color, "#eaeeed") and hexIs(d.count.color, "#9aa3ab") and hexIs(d.chevron.tint, "#cfd6dc")
-        and d.face == "flat" and d.chevron.art == "chevron", "story 9 nucleus drop-down: 34 high, value 18 #eaeeed, count #9aa3ab, core's chevron #cfd6dc, story 8's flat face")
+        and d.face == "flat" and d.chevron.art == "chevron", "story 9 polar-night drop-down: 34 high, value 18 #eaeeed, count #9aa3ab, core's chevron #cfd6dc, story 8's flat face")
     ok(hexIs(l.fill, "#1d2023") and hexIs(l.outline, "#3a3f44") and l.outlineW == 1 and l.optionH == 28 and l.label.size == 17
-        and hexIs(l.current.band, "#2c3034") and hexIs(l.current.ink, "#ffffff") and hexIs(l.focus.band, "#22262a") and hexIs(l.focus.bar, "#d0443a")
+        and hexIs(l.current.band, "#2c3034") and hexIs(l.current.ink, "#ffffff") and hexIs(l.focus.band, "#22262a") and hexIs(l.focus.bar, "#6dd5ed")
         and l.focus.barW == 2 and hexIs(l.empty, "#6b737a") and l.visible == 12 and l.backdrop.a == 0,
-        "story 9 nucleus list: #1d2023 in a 1-unit divider, 28-high options in 17, current on #2c3034, focus #22262a + 2-unit accent bar, empty #6b737a, 12 shown, no scrim")
+        "story 9 polar-night list: #1d2023 in a 1-unit divider, 28-high options in 17, current on #2c3034, focus #22262a + 2-unit accent bar, empty #6b737a, 12 shown, no scrim")
     ok(NU.filterline.font.size == 16 and hexIs(NU.filterline.font.color, "#cfd6dc") and hexIs(NU.filterline.number.color, "#ffffff")
-        and hexIs(NU.filterline.plate.fill, "#2c3034"), "story 9 nucleus filter line: 16 #cfd6dc, white numbers, #2c3034 plates")
+        and hexIs(NU.filterline.plate.fill, "#2c3034"), "story 9 polar-night filter line: 16 #cfd6dc, white numbers, #2c3034 plates")
     local B = NU.badge.levels
     ok(hexIs(B.neutral.ink, "#cfd6dc") and hexIs(B.neutral.border, "#5a6168") and hexIs(B.neutral.fill, "#1d2023")
         and hexIs(B.warn.ink, "#f3dfa8") and hexIs(B.warn.border, "#7a6124") and hexIs(B.warn.fill, "#3b2f14")
         and hexIs(B.error.ink, "#f6c7c0") and hexIs(B.error.border, "#8a3b33") and hexIs(B.error.fill, "#3d1a17")
         and hexIs(B.info.ink, "#cfe2f6") and hexIs(B.info.border, "#2f5a85") and hexIs(B.info.fill, "#1d3550")
-        and hexIs(B.off.ink, "#9aa3ab") and hexIs(B.off.border, "#3a3f44") and B.off.fill.a == 0, "story 9 nucleus badges: the draft table")
+        and hexIs(B.off.ink, "#9aa3ab") and hexIs(B.off.border, "#3a3f44") and B.off.fill.a == 0, "story 9 polar-night badges: the draft table")
     ok(NU.tooltip.widget == "core" and hexIs(NU.tooltip.fill, "#1d2023") and hexIs(NU.tooltip.outline, "#3a3f44") and NU.tooltip.padX == 11 and NU.tooltip.padY == 9
-        and NU.tooltip.maxWidth == 281 and NU.tooltip.font.size == 17 and hexIs(NU.tooltip.font.color, "#cfd6dc"), "story 9 nucleus tooltip: #1d2023, divider 1, 11/9, max 281, 17 #cfd6dc")
+        and NU.tooltip.maxWidth == 281 and NU.tooltip.font.size == 17 and hexIs(NU.tooltip.font.color, "#cfd6dc"), "story 9 polar-night tooltip: #1d2023, divider 1, 11/9, max 281, 17 #cfd6dc")
     ok(NU.progress.height == 7 and hexIs(NU.progress.track, "#2a2d30") and hexIs(NU.progress.fill, "#eaeeed") and NU.progress.segGap == 3 and not NU.progress.trackTexture
         and not NU.progress.fillTexture,
-        "story 9 nucleus progress: 7 high, #2a2d30 under #eaeeed, segments 3 apart")
+        "story 9 polar-night progress: 7 high, #2a2d30 under #eaeeed, segments 3 apart")
     ok(NU.spinner.pieces == 8 and near(NU.spinner.period, 1.2) and hexIs(NU.spinner.tint, "#eaeeed") and NU.spinner.radius * 2 == 25 and NU.spinner.round,
-        "story 9 nucleus spinner: 8 flat dots, period 1.2, #eaeeed, 25 across")
+        "story 9 polar-night spinner: 8 flat dots, period 1.2, #eaeeed, 25 across")
     local cf = NU.confirm
     ok(hexIs(cf.fill, "#17191b") and hexIs(cf.outline, "#3a3f44") and cf.padX == 18 and cf.padY == 16 and cf.title.font == "Bold" and cf.title.size == 25
         and cf.align == "left" and cf.body.size == 18 and hexIs(cf.body.color, "#cfd6dc") and cf.buttons == "right" and cf.hints,
-        "story 9 nucleus confirm: #17191b in a divider frame, 18/16, title Bold 25 left, body 18 #cfd6dc, buttons right, key hints")
+        "story 9 polar-night confirm: #17191b in a divider frame, 18/16, title Bold 25 left, body 18 #cfd6dc, buttons right, key hints")
     -- nightmare: the game's looks (docs/game-ui-components.md), derived where the game has none
     local nd, nl = NM.dropdown, NM.dropdown.list
     ok(nd.face == "strip" and nd.value.font == "Medium" and nd.value.size == 22 and rgbIs(nd.value.color, 0.82, 0.85, 0.84) and nd.count.size == 20
@@ -775,7 +787,7 @@ do
     ok(#miss == 0, "story 9: every ink on its fill reaches 4.5:1", table.concat(miss, "; "))
     for _, lv in ipairs({ "neutral", "info", "warn", "error" }) do
         local b = NU.badge.levels[lv]
-        ok(TH.contrast(b.ink, b.fill) >= 4.5, "story 9: the nucleus " .. lv .. " badge's ink on its fill >= 4.5:1", string.format("%.2f", TH.contrast(b.ink, b.fill)))
+        ok(TH.contrast(b.ink, b.fill) >= 4.5, "story 9: the polar-night " .. lv .. " badge's ink on its fill >= 4.5:1", string.format("%.2f", TH.contrast(b.ink, b.fill)))
     end
     ok(TH.contrast(NU.dropdown.list.current.ink, NU.dropdown.list.current.band) >= 4.5 and TH.contrast(NU.tooltip.font.color, NU.tooltip.fill) >= 4.5,
         "story 9: the current option's ink on its plate and the tooltip's text on its card >= 4.5:1")
@@ -785,20 +797,20 @@ do
     local f = io.open(ROOT .. "/lua/pkg/ui/theme.lua", "rb")
     local src = f:read("a")
     f:close()
-    src = src:gsub('local N_ACCENT = srgb%("#d0443a"%)', 'local N_ACCENT = srgb("#6dd5ed")')
+    src = src:gsub('local N_ACCENT = srgb%("#6dd5ed"%)', 'local N_ACCENT = srgb("#d0443a")')
     local T2 = assert(load(src, "=theme-swapped9"))()
-    local U = T2.themes.nucleus
-    ok(hexIs(U.dropdown.list.focus.bar, "#6dd5ed"), "story 9 swap: the open list's focus bar recoloured")
+    local U = T2.themes["polar-night"]
+    ok(hexIs(U.dropdown.list.focus.bar, "#d0443a"), "story 9 swap: the open list's focus bar recoloured")
     local args = T2.flatArgs(U.buttonStyle.standard, true)
     -- the focused normal state's outline is args 5..8 (face 1..4, outline 5..8, width 9)
-    ok(hexIs({ r = args[5], g = args[6], b = args[7], a = args[8] }, "#6dd5ed") and args[9] == 2, "story 9 swap: the drop-down's focus (and open) frame recoloured, 2 units")
+    ok(hexIs({ r = args[5], g = args[6], b = args[7], a = args[8] }, "#d0443a") and args[9] == 2, "story 9 swap: the drop-down's focus (and open) frame recoloured, 2 units")
 end
 
 -- story 47: the game's World Settings tabs' look
 do
-    local nt, mt = TH.themes.nucleus.gameScreen.tab, TH.themes.nightmare.gameScreen
+    local nt, mt = TH.themes["polar-night"].gameScreen.tab, TH.themes.nightmare.gameScreen
     ok(type(nt) == "table" and nt.hover and nt.pressed and nt.idle and nt.hot and nt.selected and nt.underline and nt.underlineH > 0 and nt.font and nt.font.font and nt.font.size,
-        "story 47: nucleus's gameScreen.tab has the faces, inks, underline and font")
+        "story 47: polar-night's gameScreen.tab has the faces, inks, underline and font")
     ok(nt.hover.a > 0 and nt.hover.a < 1 and nt.pressed.a == 1 and mt.frame == false, "story 47: hover is a translucent plate, pressed the plate; nightmare has no frame (tabs not written)")
 end
 

@@ -273,14 +273,14 @@
 ---@field keys? boolean LB/RB and Q/E select (default true)
 ---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB
 ---@field othersTab? string the tab other mods' rows join when they name none (default the first tab)
----@field theme? "nightmare"|"nucleus" the screen's theme, one value per host
+---@field theme? "nightmare"|"polar-night" the screen's theme, one value per host
 
 ---@class Nucleus.Ui.WorldTabsCreateOpts
 ---@field id string the bar's id (one per Lua state)
 ---@field onSelect? fun(id: string, how: string) runs after the player changed tab ("click", "keys"), never for the open's first tab
 ---@field onReset? fun(handle: table, tabId: string) runs after RESET TAB
 ---@field keys? boolean LB/RB and Q/E step the game's tab (default true)
----@field theme? "nightmare"|"nucleus" the screen's theme, one value per host
+---@field theme? "nightmare"|"polar-night" the screen's theme, one value per host
 ---@field othersTab? string "expedition", "crew", "enemies" or "supplies": the tab elements naming none join
 
 ---@class Nucleus.Ui.HintItem
@@ -437,7 +437,7 @@
 ---@field dismiss? "outside" a click outside closes it (needs close = true; core 0.36.0)
 ---@field over? "createServer"|"pauseMenu"|"match" a window over that game screen, opened only while it is (core 0.29.0; pauseMenu: core story 62); "match" (core story 64): a window over the HUD in the lobby and in a match (no title-screen menu, a local player), cursor and UI-only input on while it is open, closed with reason "parent" at a map change
 ---@field returnTo? userdata a widget that gets keyboard focus back at the close (needs over; core 0.29.0; ignored over "match")
----@field theme? "nightmare"|"nucleus" the window's theme (core 0.41.0)
+---@field theme? "nightmare"|"polar-night" the window's theme (core 0.41.0)
 ---@field title? string makes the window a standard panel with this title (core 0.41.0)
 ---@field eyebrow? string a line above the title (needs title)
 ---@field helpLine? boolean a fixed-height help line slot for row help
@@ -482,8 +482,8 @@
 ---@class Nucleus.Ui.ElementStyle
 ---@field background string|{r:number,g:number,b:number,a:number?}? preset name or colour (each 0..1)
 ---@field padding string? padding preset name
----@field look "game"|"plain"? alias of `theme` (game = nightmare, plain = nucleus); not with `theme`
----@field theme "nightmare"|"nucleus"? draw the element in this theme
+---@field look "game"|"plain"? alias of `theme` (game = nightmare, plain = Polar Night); not with `theme`
+---@field theme "nightmare"|"polar-night"? draw the element in this theme
 ---@field font string? a text role of the type scale (text only)
 ---@field overflow "ellipsis"|"clip"? fit a text to its box (text only)
 ---@field minWidth integer? minimum width in canvas units, 0..1024 (text only)
@@ -2348,10 +2348,10 @@ local _Nucleus_Ui_Theme = {}
 --- ```lua
 --- name:
 ---     | "nightmare"
----     | "nucleus"
+---     | "polar-night"
 --- ```
 ---@since 0.41.0
----@param name "nightmare"|"nucleus" the theme
+---@param name "nightmare"|"polar-night" the theme
 ---@param ... any ignored; extra arguments raise
 ---@return table tokens
 function _Nucleus_Ui_Theme.get(name, ...) end

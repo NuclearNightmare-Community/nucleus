@@ -4,7 +4,7 @@
 --   set(handle, text[, level])     setVisible(handle, visible)     remove(handle)     isShown(handle) -> boolean
 --
 -- text is 1 to 32 characters of plain UTF-8 on one line (shown in the theme's badge role: upper case); level defaults to
--- neutral. The look per level is theme.badge.levels[level] = { ink, border, fill }: nucleus the board's table (a fill in
+-- neutral. The look per level is theme.badge.levels[level] = { ink, border, fill }: Polar Night the board's table (a fill in
 -- a 1-unit frame), nightmare derived from the game's banner inks (no fill, a 1-unit outline in the ink; the game has no
 -- badge: Design Notes decision 3). place: any host or container, as text. The widget is WBP_<Core>Badge (Border
 -- "Background" -> TextBlock "Text"; its brush through SetBadgeLook).

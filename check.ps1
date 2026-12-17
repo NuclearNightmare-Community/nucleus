@@ -967,10 +967,10 @@ $menuChecks = $started + @(
     "\[$T\] OK KLOOK face off: the unfocused gear kbm\.g4 has no face "
     "\[$T\] OK KHOVER the band followed the mouse \(hooked true, hovers [1-9]"
     "\[$T\] OK KBEND every window closed"
-    # UI design system story 1 (review loop 1): window KBN in nucleus, focused with keys: the band and the chip drawn.
+    # UI design system story 1 (review loop 1): window KBN in polar-night, focused with keys: the band and the chip drawn.
     "\[$T\] OK KFOCUS KBN kbn\.g2 "
-    "\[$T\] OK KLOOK nucleus row: the focused row kbn\.r2 shows the solid rowFocus band "
-    "\[$T\] OK KLOOK nucleus chip: the focused gear kbn\.g2 shows the accent chip "
+    "\[$T\] OK KLOOK polar-night row: the focused row kbn\.r2 shows the solid rowFocus band "
+    "\[$T\] OK KLOOK polar-night chip: the focused gear kbn\.g2 shows the accent chip "
     "\[$T\] OK KBNEND every window closed"
     # Core story 55: windows pcf and pcb log their expected card WARNs (checked below), so they are left out here.
     "!\[$T\] WARN (?!window 'pcf': 'pcf\.t\d+' reaches past the card's inner box |window 'pcb': its size \(3840 x 2160\) is larger than the viewport allows; ).*(window key|focus look|focus face|focus highlight|restoring its own|focus window|focus tick|focusing it failed|focused row|keyboard focus|input mode|clicked element|card|re-fit|BACK button|NavHandled|window rows|hover handling|focus chip|list row)"
@@ -1126,17 +1126,23 @@ foreach ($id in 'notice-notable', 'notice-level', 'row-onreset-nomarker', 'tabs-
     $menuChecks += "\[$T\] OK CASE pieces\.pc-$id "
 }
 # UI design system story 1: the theme switch (test/SkelTest/Scripts/themes.lua TH.steps), after story 59's steps: one
-# window with one element of each kind read back in nucleus, then nightmare, then nucleus forced by the player setting;
+# window with one element of each kind read back in polar-night, then nightmare, then polar-night forced by the player setting;
 # every kind changed and matched its theme's tokens (review loop 1: every field read, the slider's and text box's
 # typed-text tint too, and the window card's colour); the th-* cases again; one WARN for the bad shared setting.
 $menuChecks += @(
     "\[$T\] OK THEMEPUBLISHED the shared Theme setting auto equals core's described value auto"   # review loop 2: publishTheme at start
-    "\[$T\] THEMESW nucleus text "
+    "\[$T\] THEMESW polar-night text "
     "\[$T\] THEMESW nightmare list "
-    "\[$T\] OK THEMEFORCED nucleus \(asked nightmare; setting nucleus, via settings\)"   # review loop 1: a real settings write
+    "\[$T\] OK THEMEFORCED polar-night \(asked nightmare; setting polar-night, via settings\)"   # review loop 1: a real settings write
     "\[$T\] OK THEMEKEEP "
-    "\[$T\] THEMESW nucleus card "
+    "\[$T\] THEMESW polar-night card "
     "\[$T\] OK THEMESWITCH every kind changed and matches its theme's tokens \(16 kinds\)$"   # UI design system story 9: 11 + the five placed new kinds
+    # Design language v1 story 1 (CAP-2): Polar Night's cyan where you are and what is on, read back against core's theme; red only on the error banner
+    "\[$T\] OK PNFOCUSROW polar-night: the focused row shows the rowFocus band "
+    "\[$T\] OK PNACCENT the theme's accent is cyan "
+    "\[$T\] OK PNTICK polar-night: a ticked box is drawn in the accent "
+    "\[$T\] OK PNTAB polar-night: the current tab's underline is the accent "
+    "\[$T\] OK PNBANNER polar-night: the error banner stays red "
     # UI design system story 27 (bound actions across Lua states): SkelPeer's button with a target and a check reading a
     # shared flag: its handler ran once (check true, the target handed over), and a false check, then a raising one, refused
     # the click with one core WARN each and no handler run
@@ -1150,31 +1156,32 @@ $menuChecks += @(
     "#1|\[$Peer\] WARN button 'peer\.bound': action refused for target 'peer-target' \(target is gone\)"
     "#1|\[$Peer\] WARN button 'peer\.bound': action refused for target 'peer-target' \(check raised: .*peer check raised on purpose"
     "#2|\[$Peer\] WARN button 'peer\.bound': action refused "
-    # UI design system story 2 (CAP-7): the fidelity looks read back from the widgets, per theme (nucleus first, its
+    # UI design system story 2 (CAP-7): the fidelity looks read back from the widgets, per theme (polar-night first, its
     # reopen after nightmare too), and the game's Settings opened for the side-by-side shot
     "\[$T\] FIDELITY nightmare thickness=5(\.0+)? .*card=M_NN_WornPanel1/Box button=Box/.* row=Box/.* arrows=arrow_left,arrow_right left=Collapsed sound=mouse_click_pressed,mouse_click_pressed,mouse_click_pressed$"
-    "#2|\[$T\] OK FIDELITY nucleus the flat card and faces, the choice as a drop-down, its own scrollbar, the pressed sound$"
+    "#2|\[$T\] OK FIDELITY polar-night the flat card and faces, the choice as a drop-down, its own scrollbar, the pressed sound$"
     "\[$T\] OK FIDELITY nightmare Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound$"
     "\[$T\] OK THSETTINGS the game's Settings opened for the side-by-side shot"
-    "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
-    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z]+: no ink reaches|per-state tints|the theme setter [A-Za-z]+ failed|the selection look failed)"
+    "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, polar-night; using auto"
+    "#1|\[$T\] WARN the Theme setting 'nucleus' is not one of auto, nightmare, polar-night; using auto"
+    "!\[$T\] WARN .*(its theme's look failed|its theme's sizes were not applied|theme [a-z-]+: no ink reaches|per-state tints|the theme setter [A-Za-z]+ failed|the selection look failed)"
     # UI design system story 8 (CAP-1): the states window per theme (TH.statesSteps), every button and text box style read
     # back against the theme's buttonStyle and textboxStyle; shots th-states-<theme> and th-states-<theme>-box
-    "\[$T\] OK BTNLOOK nucleus standard and primary normal, key-focused and disabled read back as the theme's buttonStyle$"
+    "\[$T\] OK BTNLOOK polar-night standard and primary normal, key-focused and disabled read back as the theme's buttonStyle$"
     "\[$T\] OK BTNLOOK nightmare standard and primary normal, key-focused and disabled read back as the theme's buttonStyle$"
-    "\[$T\] OK BOXLOOK nucleus empty \(placeholder\), typed and focused, selected, disabled read back as the theme's textboxStyle$"
+    "\[$T\] OK BOXLOOK polar-night empty \(placeholder\), typed and focused, selected, disabled read back as the theme's textboxStyle$"
     "\[$T\] OK BOXLOOK nightmare empty \(placeholder\), typed and focused, selected, disabled read back as the theme's textboxStyle$"
     "!\[$T\] WARN .*(its state style failed|its focused state failed|its text colour failed|placeholder can't be drawn)"
 )
 foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
-                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
+                'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-nucleus', 'setting-long', 'has', 'open-nucleus', 'style-nucleus', 'get-nucleus') {
     $menuChecks += "\[$T\] OK CASE pieces\.th-$id "
 }
 # UI design system story 3: the standard panel (test/SkelTest/Scripts/panel.lua PN.steps), after story 1's steps: a
-# nucleus panel, then the same window reopened in nightmare, each matrix row a logged check in both themes; the audit on
+# polar-night panel, then the same window reopened in nightmare, each matrix row a logged check in both themes; the audit on
 # the good fixture (0 faults) and on the broken one (R1 to R7 each); the pn-* cases with the window ones; one WARN for
 # the malformed audit request, no clip or clamp WARN for a panel, no WARN of the new paths.
-foreach ($th in 'nucleus', 'nightmare') {
+foreach ($th in 'polar-night', 'nightmare') {
     $menuChecks += @(
         "\[$T\] OK PANELGAP $th "
         "\[$T\] OK TABCENTER $th "
@@ -1209,7 +1216,7 @@ foreach ($id in 'title-num', 'title-empty', 'title-long', 'title-noen', 'eyebrow
 # click outside, the filter line and CLEAR on R, the confirm dialog, the themed tooltip; the kd-* cases with the window
 # ones; shots th-dd-open-<theme>, th-confirm-<theme>, th-tip-<theme> (and themes.lua's th-kinds-<theme>); no WARN of
 # the new paths.
-foreach ($th in 'nucleus', 'nightmare') {
+foreach ($th in 'polar-night', 'nightmare') {
     $menuChecks += @(
         "\[$T\] OK DDMOUSE $th opened true under true, option 6 chosen \(6 OPTION 6\), closed shows 'OPTION 6', onChange 1 "
         "\[$T\] OK DDPAD $th Enter opened \(focus #dd:o6\), Down x2, Enter chose 8 \(onChange 2\); Enter, Escape: no change \(8\), focus back on kd9\.dd"
@@ -1649,12 +1656,13 @@ $badInput += "!\[$N\] native: WARN weak pointers: "
 # shared Theme setting, in both worlds, and core.ui.theme off the game thread; one WARN for the bad setting.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'open-unknown', 'open-num', 'open-table', 'open-bool', 'open-long', 'style-unknown', 'style-num', 'style-long', 'style-both',
-                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-long', 'has') {
+                    'none-made', 'get-nil', 'get-num', 'get-x', 'get-two', 'names-arg', 'get-copy', 'names', 'setting-bad', 'setting-nucleus', 'setting-long', 'has', 'open-nucleus', 'style-nucleus', 'get-nucleus') {
         $badInput += "\[$T\] OK CASE $p\.th-$id "
     }
     foreach ($id in 'get', 'names') { $badInput += "\[$T\] OK CASE $p\.off-th-$id " }
 }
-$badInput += "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, nucleus; using auto"
+$badInput += "#1|\[$T\] WARN the Theme setting 'dark' is not one of auto, nightmare, polar-night; using auto"
+$badInput += "#1|\[$T\] WARN the Theme setting 'nucleus' is not one of auto, nightmare, polar-night; using auto"
 # UI design system story 9 (kinds.lua KD.cases): every new entry point's bad input (types, ranges, sizes, unknown keys,
 # handles: each refused with its exact message, nothing created), in both worlds, and each off the game thread.
 foreach ($p in 'menu1', 'match1') {
@@ -1906,7 +1914,7 @@ $createServer = $started + @(
     # UI design system story 8: Create World's buttons and preset box as core's (UPDATE and DELETE on the hidden page
     # too), SAVE key-focused in its focused state (shot cs-states); then Auto with an owner styled, and restored from
     # the archetypes when the owner leaves on that open
-    "\[$T\] OK CSBTN SAVE WORLD PRESET, UPDATE, DELETE \(hidden page\) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's nucleus tokens$"
+    "\[$T\] OK CSBTN SAVE WORLD PRESET, UPDATE, DELETE \(hidden page\) standard, CONFIRM WORLD SETTINGS primary and the preset box read back as core's polar-night tokens$"
     # Game-update V8.3.3 story 50: a game bar's back presses the game's own button (gamescreen.lua GBBACK)
     "\[$T\] OK GBBACK the probe bar is created on the open screen$"
     "\[$T\] OK GBBACK a click on the bar's BACK pressed Create_3: the screen draws in full "
@@ -1914,7 +1922,7 @@ $createServer = $started + @(
     "\[$T\] OK CSBTNFOCUS SAVE WORLD PRESET key-focused \(true\) shows the focused state \(the accent frame\)$"
     "\[$T\] OK CSMENU2 closed "
     "\[$T\] OK CSOPENED 14 menu2: "
-    "\[$T\] OK CSBTNOWNER Auto with an owner on nucleus: the buttons and the box drawn as core's$"
+    "\[$T\] OK CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's$"
     "\[$T\] OK CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype \(the worn strip, the labels' own colours\)$"
     # Game update V8.3.3 story 13: the game's own World Settings tab bar adopted (worldtabs.lua WT.steps)
     "\[$T\] OK WTSETUP "
@@ -2258,7 +2266,7 @@ $presenceClient = $started + @(
 )
 # UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua). With the
 # setting on Nucleus core's own state restyles each at its next open (MENUTHEME, HUDTHEME, JTHEME) and the elements
-# there resolve nucleus, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
+# there resolve polar-night, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
 # (JAUTO). Every th-* audit has no fault, the shots are taken, and no game look piece is missing or failing. The pause
 # menu's PTHEME waits for core story 62 (its skip line). Story 10 adds the menu buttons' lines (below).
 $themes = $started + @(
@@ -2266,10 +2274,10 @@ $themes = $started + @(
     "\[$T\] OK MENUTHEME "
     "\[$T\] OK MENUPIN "
     # UI design system story 24: only the top window takes input, after a live Theme change both ways (real mouse)
-    "#4|\[$T\] OK TOPINPUT (opened|after nightmare|after nucleus|end): the lower window reads HitTestInvisible and the upper Visible"
-    "#3|\[$T\] OK TOPINPUT (centre|corner) after n\w+: the lower button is not hovered"
-    "#2|\[$T\] OK TOPINPUT centre after n\w+: no click reached the lower button"
-    "\[$T\] OK TOPINPUT corner after nucleus: no click reached the lower button"
+    "#4|\[$T\] OK TOPINPUT (opened|after nightmare|after polar-night|end): the lower window reads HitTestInvisible and the upper Visible"
+    "#3|\[$T\] OK TOPINPUT (centre|corner) after (n\w+|polar-night): the lower button is not hovered"
+    "#2|\[$T\] OK TOPINPUT centre after (n\w+|polar-night): no click reached the lower button"
+    "\[$T\] OK TOPINPUT corner after polar-night: no click reached the lower button"
     "\[$T\] OK TOPINPUT the upper window still takes its own click"
     "!\[$T\] FAIL TOPINPUT"
     "!\[$T\] TOPINPUT lower (centre|corner) clicked"
@@ -2307,11 +2315,11 @@ $themes = $started + @(
     "\[$T\] OK MENUBTNRESTORE OPTIONS's label "
     "!\[$N\] native: REFUSED $($N)_MenuStyle"
     "!\[$N\] native: FAULT .*$($N)_MenuStyle"
-    # UI design system story 46: the game's own pickers on Create World's first page are core drop-downs under nucleus (each
+    # UI design system story 46: the game's own pickers on Create World's first page are core drop-downs under polar-night (each
     # picker collapsed behind one) and the arrows again, with no drop-down left, under nightmare and auto (P46PICK, at the
     # open, after each live change); a real click opens the session type's list, which holds the picker's options (P46LIST),
     # a real click on the next option changes the real picker, and one on the first brings it back (P46CHOICE)
-    "#2|\[$T\] OK P46PICK menu1 (nucleus|live nucleus): every game picker is a drop-down, its picker collapsed "
+    "#2|\[$T\] OK P46PICK menu1 (polar-night|live polar-night): every game picker is a drop-down, its picker collapsed "
     "#2|\[$T\] OK P46PICK menu1 live (nightmare|auto): the arrows are back on every picker and no drop-down is left "
     "#1|\[$T\] OK P46LIST the open list shows the picker's \d+ options "
     "#2|\[$T\] OK P46CHOICE a real click on the drop-down's "
@@ -2324,10 +2332,10 @@ $themes = $started + @(
     "\[$T\] OK P46ROWBACK a real click on the Difficulty \(back\) drop-down's option "
     "!\[$T\] FAIL P46"
     # UI design system story 48: nothing on Create World's first page moves when the pointer or key focus lands on a group
-    # (HVSTILL: the five groups' pieces keep their rectangles and render transforms) under nucleus; under nightmare the
+    # (HVSTILL: the five groups' pieces keep their rectangles and render transforms) under polar-night; under nightmare the
     # game's own hover scale is only reported
-    "#5|\[$T\] OK HVSTILL menu1 nucleus [a-z ]+: nothing moves on hover "
-    "#5|\[$T\] OK HVSTILL menu1 nucleus [a-z ]+: nothing moves on keyboard focus "
+    "#5|\[$T\] OK HVSTILL menu1 polar-night [a-z ]+: nothing moves on hover "
+    "#5|\[$T\] OK HVSTILL menu1 polar-night [a-z ]+: nothing moves on keyboard focus "
     "#10|\[$T\] OK HVSTILL menu1 nightmare [a-z ]+: the game's own (hover|focus look), reported only "
     "!\[$T\] FAIL HVSTILL"
     "!\] WARN game look"
@@ -2337,7 +2345,7 @@ $themes = $started + @(
 # change, CREATE LOBBY, INVITE FRIENDS (Steam's dialog shot and closed), CLOSE LOBBY, then the SkelTest entry's window;
 # in the VM (which stages Mod Manager) also Mod Manager's real MANAGE MODS, its window open and closed again. A click
 # that missed and needed the Lua fallback fails.
-foreach ($th in 'nightmare', 'nucleus') {
+foreach ($th in 'nightmare', 'polar-night') {
     $themes += @(
         "\[$T\] LOBBYMM $th the live change "
         "\[$T\] OK LOBBYMM $th no Mod Manager window is open before the lobby-button click"
@@ -2532,7 +2540,7 @@ $unverified = $started + @(
     "\[$T\] OK UV peer under ask, not answered: "
     "\[$T\] OK UV the shown prompt is still unanswered: "
     "\[$T\] OK UV held: "
-    "\[$T\] OK UV theme=nucleus ok=true"
+    "\[$T\] OK UV theme=polar-night ok=true"
     "\[$T\] OK UV a second mod waits for its own prompt: "
     "\[$T\] OK UV theme=auto ok=true"
     "\[$T\] OK UV the answered mod is held before the reset: "

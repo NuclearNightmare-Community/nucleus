@@ -68,8 +68,8 @@ local S = require(BASE .. ".ui.strings")
 ---@class Nucleus.Ui.ElementStyle
 ---@field background string|{r:number,g:number,b:number,a:number?}? preset name or colour (each 0..1)
 ---@field padding string? padding preset name
----@field look "game"|"plain"? alias of `theme` (game = nightmare, plain = nucleus); not with `theme`
----@field theme "nightmare"|"nucleus"? draw the element in this theme
+---@field look "game"|"plain"? alias of `theme` (game = nightmare, plain = Polar Night); not with `theme`
+---@field theme "nightmare"|"polar-night"? draw the element in this theme
 ---@field font string? a text role of the type scale (text only)
 ---@field overflow "ellipsis"|"clip"? fit a text to its box (text only)
 ---@field minWidth integer? minimum width in canvas units, 0..1024 (text only)
@@ -191,7 +191,7 @@ end
 
 -- Story 21: the look an element is drawn in. UI design system story 1: the look follows the element's resolved theme
 -- (C.themeOf: the player setting, its own style.theme, its window's, the default): "game" for a theme drawn with the
--- game's materials (nightmare), "plain" for a flat one (nucleus). X._themeOf(el) -> the theme's tokens.
+-- game's materials (nightmare), "plain" for a flat one (Polar Night). X._themeOf(el) -> the theme's tokens.
 local function lookOf(el)
     return C.themeOf(el).flat and "plain" or "game"
 end
@@ -662,7 +662,7 @@ X.LEAF_KINDS = { dropdown = true, ddoption = true, filterline = true, badge = tr
 local EXTRA_CLASS = { screen = { pkg = C.SCREEN_PKG, short = C.SCREEN_SHORT },
     lift = { pkg = C.LIFT_PKG, short = C.LIFT_SHORT }, -- core story 38: a dragged row's lifted copy
     tab = { pkg = C.TAB_PKG, short = C.TAB_SHORT }, -- core story 55: one tab of a tab bar (tabs.lua builds them)
-    tooltip = { pkg = C.TOOLTIP_PKG, short = C.TOOLTIP_SHORT } } -- UI design system story 9: the nucleus tooltip widget
+    tooltip = { pkg = C.TOOLTIP_PKG, short = C.TOOLTIP_SHORT } } -- UI design system story 9: the Polar Night tooltip widget
 
 -- Mod Manager story 4: a checkbox is a button widget, so two kinds share one class. A widget's class names a kind (the
 -- first of them, in a fixed order) only to read its tag; whether it belongs to an element compares classes (sameClass).
@@ -745,8 +745,8 @@ end
 -- Resolves a style to { r, g, b, a, pad } (colour 0..1, padding in canvas units). kind (default "text") picks the
 -- error prefix and the defaults: text has no box, a panel is dim with normal padding (story 14), a button is the
 -- theme's face with its hover and pressed colours (story 15).
--- UI design system story 1: style.theme ("nightmare" | "nucleus") draws the element (and what it holds) in that theme;
--- story 21's style.look stays as its alias (game = nightmare, plain = nucleus), never both. Padding names and a
+-- UI design system story 1: style.theme ("nightmare" | "polar-night") draws the element (and what it holds) in that theme;
+-- story 21's style.look stays as its alias (game = nightmare, plain = Polar Night), never both. Padding names and a
 -- button's default face are the element's theme's (X._respace, on every attach: col.padName, col.autoFace).
 local LOOKS = { game = true, plain = true }
 local STYLE_KEYS = { background = true, padding = true, look = true, font = true, overflow = true,
@@ -754,7 +754,7 @@ local STYLE_KEYS = { background = true, padding = true, look = true, font = true
     theme = true } -- UI design system story 1
 local OVERFLOWS = { ellipsis = true, clip = true }
 X.THEME_LIST = table.concat(theme.names, ", ")
--- A theme name (screen.open's theme, style.theme) or a clean error "<pre>: theme must be one of nightmare, nucleus, got
+-- A theme name (screen.open's theme, style.theme) or a clean error "<pre>: theme must be one of nightmare, polar-night, got
 -- <value>" (the value cut to 32 characters).
 function X._validTheme(v, pre, what)
     if type(v) ~= "string" or theme.themes[v] == nil then
@@ -2553,7 +2553,7 @@ local function likeSource(el, s)
     return gameRowParts(src)
 end
 
--- UI design system story 5 (CAP-6): a game-style row on a game screen restyled in a frame theme (nucleus) looks like
+-- UI design system story 5 (CAP-6): a game-style row on a game screen restyled in a frame theme (Polar Night) looks like
 -- the game's rows there (ui/game/look.lua): its label in the rowTitle role and no worn strip (a solid, transparent
 -- background, with the copied padding kept); el.likeBand marks it. Under nightmare the copy stands.
 function X._likeTheme(el, w, parts)
@@ -3284,7 +3284,7 @@ function X._setStyle(el, s)
     -- core story 47: a wrapped text has no overflow (a multi-line ellipsis is unverified)
     if el.wrap and s.overflow ~= nil then C.fail("%s.text: style key overflow can't be used with wrap", C.UI) end
     -- the new style in the element's theme units first (as X._respace has put el.style's), so an identical style in a
-    -- nucleus window is no change (s is a fresh resolved copy)
+    -- Polar Night window is no change (s is a fresh resolved copy)
     local prev = el.style
     el.style = s
     local okT, th = pcall(C.themeOf, el)

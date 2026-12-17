@@ -4,12 +4,12 @@
 --                  (unknown, exclusive with look), ui.theme.get / names, and an invalid shared Theme setting (auto, one
 --                  WARN); with phase "pieces" (the menu scenario, where windows open) also the window-open cases
 --   steps()        the menu scenario's switch check: one window holding one element of each kind (text, button, tabs,
---                  hints, notice, slider, choice, textbox, checkbox, list) and the window's card opened with nucleus,
+--                  hints, notice, slider, choice, textbox, checkbox, list) and the window's card opened with polar-night,
 --                  every element's read-back font size, text colour and background logged (THEMESW; review loop 1:
 --                  every field judged, the slider's and text box's typed-text tint too), closed, reopened with nightmare, logged
---                  again; then the player's Theme setting nucleus (core's own setting, through core.settings.setFor) and
---                  the window opened asking for nightmare (THEMEFORCED nucleus), the setting put back to auto; then
---                  THEMESWITCH: every kind's values changed and match its theme's tokens. Shots th-nucleus, th-nightmare.
+--                  again; then the player's Theme setting polar-night (core's own setting, through core.settings.setFor) and
+--                  the window opened asking for nightmare (THEMEFORCED polar-night), the setting put back to auto; then
+--                  THEMESWITCH: every kind's values changed and match its theme's tokens. Shots th-polar-night, th-nightmare.
 --                  UI design system story 8: then a states window per theme (standard and primary buttons normal,
 --                  key-focused and disabled; text boxes empty, typed and focused, selected (its style), disabled), each
 --                  style read back against the theme's buttonStyle and textboxStyle: BTNLOOK <theme>, BOXLOOK <theme>.
@@ -33,8 +33,12 @@ return function(X)
         step(phase .. ": theme cases", function()
             local UI = core().ui
             local SO, TX, TG = LOW .. ".ui.screen.open: ", LOW .. ".ui.text: ", LOW .. ".ui.theme.get: "
-            local MUST = "theme must be one of nightmare, nucleus, got "
+            local MUST = "theme must be one of nightmare, polar-night, got "
             case(P .. "th-open-unknown", "screen.open{ theme = 'dark' }", f(UI.screen.open, { id = "thx", theme = "dark" }), E.err(SO .. MUST .. "'dark'"))
+            -- design language v1 story 1: the old id nucleus is an unknown theme like any other (no alias)
+            case(P .. "th-open-nucleus", "screen.open{ theme = 'nucleus' } [the retired id]", f(UI.screen.open, { id = "thx", theme = "nucleus" }), E.err(SO .. MUST .. "'nucleus'"))
+            case(P .. "th-style-nucleus", "text.create{ style = { theme = 'nucleus' } } [the retired id]", f(UI.text.create, { id = "thx", style = { theme = "nucleus" } }), E.err(TX .. MUST .. "'nucleus'"))
+            case(P .. "th-get-nucleus", "theme.get('nucleus') [the retired id]", f(UI.theme.get, "nucleus"), E.err(TG .. "name must be one of nightmare, polar-night, got 'nucleus'"))
             case(P .. "th-open-num", "screen.open{ theme = 5 }", f(UI.screen.open, { id = "thx", theme = 5 }), E.err(SO .. MUST .. "5"))
             case(P .. "th-open-table", "screen.open{ theme = {} }", f(UI.screen.open, { id = "thx", theme = {} }), E.err(SO .. MUST .. "table"))
             case(P .. "th-open-bool", "screen.open{ theme = true }", f(UI.screen.open, { id = "thx", theme = true }), E.err(SO .. MUST .. "boolean"))
@@ -51,17 +55,18 @@ return function(X)
                 UI.text.remove(h)
                 return true
             end, E.ret("true", function(r) return r[1] == true end))
-            case(P .. "th-get-nil", "theme.get(nil)", f(UI.theme.get, nil), E.err(TG .. "name must be one of nightmare, nucleus, got nil"))
-            case(P .. "th-get-num", "theme.get(7)", f(UI.theme.get, 7), E.err(TG .. "name must be one of nightmare, nucleus, got 7"))
-            case(P .. "th-get-x", "theme.get('x')", f(UI.theme.get, "x"), E.err(TG .. "name must be one of nightmare, nucleus, got 'x'"))
-            case(P .. "th-get-two", "theme.get('nucleus', 1)", f(UI.theme.get, "nucleus", 1), E.err(TG .. "expected 1 argument (name), got 2"))
+            case(P .. "th-get-nil", "theme.get(nil)", f(UI.theme.get, nil), E.err(TG .. "name must be one of nightmare, polar-night, got nil"))
+            case(P .. "th-get-num", "theme.get(7)", f(UI.theme.get, 7), E.err(TG .. "name must be one of nightmare, polar-night, got 7"))
+            case(P .. "th-get-x", "theme.get('x')", f(UI.theme.get, "x"), E.err(TG .. "name must be one of nightmare, polar-night, got 'x'"))
+            case(P .. "th-get-two", "theme.get('polar-night', 1)", f(UI.theme.get, "polar-night", 1), E.err(TG .. "expected 1 argument (name), got 2"))
             case(P .. "th-names-arg", "theme.names(1)", f(UI.theme.names, 1), E.err(LOW .. ".ui.theme.names: expected 0 arguments, got 1"))
-            case(P .. "th-get-copy", "theme.get('nucleus'): a deep copy", function()
-                local a = UI.theme.get("nucleus")
+            case(P .. "th-get-copy", "theme.get('polar-night'): a deep copy", function()
+                local a = UI.theme.get("polar-night")
+                local before = a.color.accent.r -- the accent from core's theme, never a literal
                 a.color.accent.r = 0
-                return UI.theme.get("nucleus").color.accent.r
-            end, E.ret("the accent unchanged", function(r) return type(r[1]) == "number" and math.abs(r[1] - 0.6308) < 0.001 end))
-            case(P .. "th-names", "theme.names()", f(UI.theme.names), E.ret("{ nightmare, nucleus }", function(r) return type(r[1]) == "table" and r[1][1] == "nightmare" and r[1][2] == "nucleus" end))
+                return UI.theme.get("polar-night").color.accent.r == before and before > 0
+            end, E.ret("the accent unchanged", function(r) return r[1] == true end))
+            case(P .. "th-names", "theme.names()", f(UI.theme.names), E.ret("{ nightmare, polar-night }", function(r) return type(r[1]) == "table" and r[1][1] == "nightmare" and r[1][2] == "polar-night" end))
             -- a bad stored setting (here: the shared variable core publishes) is auto, with one WARN
             case(P .. "th-setting-bad", "the shared Theme setting 'dark' [auto, one WARN]", function()
                 local prev = ModRef:GetSharedVariable(KEY)
@@ -71,6 +76,15 @@ return function(X)
                 return okP, got
             end, E.ret("true, nil (auto)", function(r) return r[1] == true and r[2] == nil end))
             -- (a string only: the pinned UE4SS stops the game when a shared variable changes type, seen in the VM)
+            case(P .. "th-setting-nucleus", "the shared Theme setting 'nucleus' [the retired id: auto, one WARN]", function()
+                local prev = ModRef:GetSharedVariable(KEY)
+                ModRef:SetSharedVariable(KEY, "nucleus")
+                -- the WARN is once per key and 'dark' above used it: free it for this case, once per run (a second phase is silent, as 'dark' is)
+                if not TH.nucleusWarn then mod("common").forgetWarning("theme setting") TH.nucleusWarn = true end
+                local okP, got = pcall(mod("common").playerTheme)
+                ModRef:SetSharedVariable(KEY, type(prev) == "string" and prev or "auto")
+                return okP, got
+            end, E.ret("true, nil (auto)", function(r) return r[1] == true and r[2] == nil end))
             case(P .. "th-setting-long", "the shared Theme setting, 300 characters [auto]", function()
                 local prev = ModRef:GetSharedVariable(KEY)
                 ModRef:SetSharedVariable(KEY, ("z"):rep(300))
@@ -88,7 +102,7 @@ return function(X)
     -- off the game thread (inside main.lua's LoopAsync block)
     function TH.offThread(P)
         local UI = core().ui
-        case(P .. "off-th-get", "theme.get('nucleus') [off thread]", f(UI.theme.get, "nucleus"), E.err(LOW .. ".ui.theme.get called off the game thread"))
+        case(P .. "off-th-get", "theme.get('polar-night') [off thread]", f(UI.theme.get, "polar-night"), E.err(LOW .. ".ui.theme.get called off the game thread"))
         case(P .. "off-th-names", "theme.names() [off thread]", f(UI.theme.names), E.err(LOW .. ".ui.theme.names called off the game thread"))
     end
 
@@ -124,7 +138,7 @@ return function(X)
         end
         return nil, 0
     end
-    -- Game-update V8.3.3 story 19: a choice is drawn as a drop-down (WBP_<Core>Dropdown: Value, Btn) in a nucleus window
+    -- Game-update V8.3.3 story 19: a choice is drawn as a drop-down (WBP_<Core>Dropdown: Value, Btn) in a polar-night window
     -- (UI design system story 15) and as the real choice (Background, Prev, Next, Value) in a nightmare one: read what is drawn.
     local function isDropdown(w) return w ~= nil and try(function() return w:GetFullName():find("Dropdown", 1, true) ~= nil end) == true end
     -- What one kind shows now: font size, text colour, background (each read from the widget; "lua" when only core's
@@ -203,7 +217,7 @@ return function(X)
             r.want = { size = T.type.body.size, color = T.type.body.color, bg = T.background.dim }
         elseif kind == "dropdown" then
             -- UI design system story 9: the closed drop-down's value (its role) and its face (the standard button's normal
-            -- state: nucleus the flat surface, nightmare the strip's white at 0.72)
+            -- state: polar-night the flat surface, nightmare the strip's white at 0.72)
             local w = widget("th.dropdown")
             r.size, r.color = try(function() return fontOf(w.Value) end), try(function() return textCol(w.Value) end)
             r.bg = try(function() return col(w.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end)
@@ -328,9 +342,9 @@ return function(X)
         else
             want(f.card == "none", "flat card")
             want(f.btnDraw ~= "Box" and f.rowDraw ~= "Box", "flat faces")
-            want(f.dd, "the choice drawn as a drop-down") -- UI design system story 15: a nucleus window's choice
+            want(f.dd, "the choice drawn as a drop-down") -- UI design system story 15: a polar-night window's choice
         end
-        check(#bad == 0, "FIDELITY %s %s%s", game and "nightmare" or "nucleus",
+        check(#bad == 0, "FIDELITY %s %s%s", game and "nightmare" or "polar-night",
             game and "Box brushes, the worn panel, the Settings scrollbar, texture arrows collapsed at the ends, the pressed sound"
                 or "the flat card and faces, the choice as a drop-down, its own scrollbar, the pressed sound",
             #bad > 0 and (": not " .. table.concat(bad, ", ")) or "")
@@ -440,7 +454,7 @@ return function(X)
         return #bad == 0, table.concat(bad, "; ")
     end
     function TH.statesSteps()
-        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+        for _, theme in ipairs({ "polar-night", "nightmare" }) do
             step("themes: states " .. theme, function()
                 S.SW = buildStates(theme)
                 return msAfter(1.5), 4
@@ -574,13 +588,80 @@ return function(X)
                 tostring(shared), tostring(want))
         end)
         TH.cases("pieces")
-        step("themes: open nucleus", function()
-            S.W = build("nucleus")
+        step("themes: open polar-night", function()
+            S.W = build("polar-night")
             return msAfter(1.5), 4
         end)
-        step("themes: read nucleus", function() logRun("nucleus", "nucleus"); fidelity("nucleus", "nucleus") end)
-        step("themes: shot nucleus", function() return request("shot th-nucleus"), 30, "screenshot th-nucleus" end)
-        step("themes: shot kinds nucleus", function() return request("shot th-kinds-nucleus"), 30, "screenshot th-kinds-nucleus" end) -- story 9
+        step("themes: read polar-night", function() logRun("polar-night", "polar-night"); fidelity("polar-night", "polar-night") end)
+        step("themes: shot polar-night", function() return request("shot th-polar-night"), 30, "screenshot th-polar-night" end)
+        step("themes: shot kinds polar-night", function() return request("shot th-kinds-polar-night"), 30, "screenshot th-kinds-polar-night" end) -- story 9
+        -- Design language v1 story 1 (CAP-2): Polar Night's accent is cyan where you are and what is on: a focused row (its
+        -- solid band and the focus chip), a ticked box and the current tab (its underline while the bar has focus), and red is
+        -- only the error banner. Every colour is read back from the widget against core's theme (never a literal); the shots
+        -- pn-focus-row, pn-tick, pn-tab and pn-banner are opened by the story's reviewer against the pre-change red shots.
+        step("themes: pn setup", function()
+            local ui = core().ui
+            ui.checkbox.set(S.h.checkbox, true)
+            S.pn = { rows = {}, gears = {} }
+            S.pn.err = ui.notice.create{ id = "th.noticeErr", place = { screen = S.W, absolute = { anchor = "top-left", x = 0, y = 480 } }, level = "error", text = "AN ERROR", width = 600 }
+            for i = 1, 2 do
+                S.pn.rows[i] = ui.row.create{ id = "th.list.rb" .. i, place = { list = S.h.list } }
+                S.pn.gears[i] = ui.button.create{ id = "th.list.bg" .. i, icon = { icon = "gear" }, iconSize = 28, dimmed = true, place = { row = S.pn.rows[i] }, onClick = function() end }
+            end
+            core().ui.focus(S.pn.gears[1])
+            return msAfter(1.0), 3
+        end)
+        -- the focus chip and the row band are the keys mode's look: a real DOWN moves the focus to the second gear
+        step("themes: pn key down", function() return request("key DOWN"), 20, "DOWN served" end)
+        step("themes: pn settle", function() return msAfter(0.8), 3 end)
+        step("themes: pn read focus row", function()
+            local T = core().ui.theme.get("polar-night")
+            local r2, r1, g2 = widget("th.list.rb2"), widget("th.list.rb1"), widget("th.list.bg2")
+            local band = try(function() return col(r2.Background.BrushColor) end)
+            local other = try(function() return col(r1.Background.BrushColor) end)
+            local chip = try(function() return col(g2.Btn.WidgetStyle.Normal.TintColor.SpecifiedColor) end)
+            check(colNear(band, T.color.rowFocus) and not colNear(other, T.color.rowFocus) and colNear(chip, T.color.accent),
+                "PNFOCUSROW polar-night: the focused row shows the rowFocus band (%s, want %s; the other row %s) and the cyan focus chip (%s, want the theme's accent %s)",
+                fmt(band), fmt(T.color.rowFocus), fmt(other), fmt(chip), fmt(T.color.accent))
+            check(T.color.accent.b > T.color.accent.r and T.color.accent.g > T.color.accent.r, "PNACCENT the theme's accent is cyan (%s)", fmt(T.color.accent))
+        end)
+        step("themes: shot pn focus row", function() return request("shot pn-focus-row"), 30, "screenshot pn-focus-row" end)
+        step("themes: pn read tick", function()
+            local T = core().ui.theme.get("polar-night")
+            local tick = try(function() return col(widget("th.checkbox").Icon.ColorAndOpacity) end)
+            check(colNear(tick, T.checkboxTints.on) and colNear(T.checkboxTints.on, T.color.accent),
+                "PNTICK polar-night: a ticked box is drawn in the accent (%s, want %s)", fmt(tick), fmt(T.color.accent))
+        end)
+        step("themes: shot pn tick", function() return request("shot pn-tick"), 30, "screenshot pn-tick" end)
+        -- the current tab: the tab bar's line comes first and the two gear rows are the only list lines, so Up, Up from the second
+        -- gear reaches the bar; its focused tab (the selected one, ONE) draws the accent underline
+        step("themes: pn key up 1", function() return request("key UP"), 20, "UP served" end)
+        step("themes: pn key up 2", function() return request("key UP"), 20, "UP served" end)
+        step("themes: pn settle tab", function() return msAfter(0.8), 3 end)
+        step("themes: pn read tab", function()
+            local T = core().ui.theme.get("polar-night")
+            local w = liveTab("th.tabs", "a")
+            local u = try(function() return col(w.Underline.ColorAndOpacity) end)
+            check(colNear(u, T.color.accent) and u and u.a > 0.9, "PNTAB polar-night: the current tab's underline is the accent (%s, want %s; focus %s)", fmt(u), fmt(T.color.accent), tostring(mod("screen").stats().focus))
+        end)
+        step("themes: shot pn tab", function() return request("shot pn-tab"), 30, "screenshot pn-tab" end)
+        step("themes: pn read banner", function()
+            local T = core().ui.theme.get("polar-night")
+            local w = widget("th.noticeErr")
+            local bg = try(function() return col(w.Background.BrushColor) end)
+            local ink = try(function() local c = w.Text.ColorAndOpacity.SpecifiedColor return col(c) end)
+            local lv = T.notice.levels.error
+            check(colNear(bg, lv.bg) and colNear(ink, lv.ink) and lv.bg.r > lv.bg.b and lv.ink.r > lv.ink.b,
+                "PNBANNER polar-night: the error banner stays red (face %s, want %s; ink %s, want %s)", fmt(bg), fmt(lv.bg), fmt(ink), fmt(lv.ink))
+        end)
+        step("themes: shot pn banner", function() return request("shot pn-banner"), 30, "screenshot pn-banner" end)
+        step("themes: pn cleanup", function()
+            local ui = core().ui
+            ui.checkbox.set(S.h.checkbox, false) -- the switch check below reads it unticked
+            pcall(ui.notice.remove, S.pn.err)
+            for i = 1, 2 do pcall(ui.button.remove, S.pn.gears[i]) pcall(ui.row.remove, S.pn.rows[i]) end
+            S.pn = nil
+        end)
         step("themes: reopen nightmare", function()
             core().ui.screen.close(S.W)
             S.W = core().ui.screen.open{ id = "th", size = { w = 1100, h = 620 }, theme = "nightmare" }
@@ -636,13 +717,13 @@ return function(X)
                 ModRef:SetSharedVariable(FLAG, 0)
             end)
         end
-        -- the player's Theme setting: nucleus, through core's own settings (core publishes it), then a window asking for
-        -- nightmare opens as nucleus; put back to auto
-        step("themes: setting nucleus", function()
+        -- the player's Theme setting: polar-night, through core's own settings (core publishes it), then a window asking for
+        -- nightmare opens as polar-night; put back to auto
+        step("themes: setting polar-night", function()
             pcall(core().ui.screen.close, S.W)
-            local ok, err = pcall(core().settings.setFor, CORE, "theme", "nucleus")
+            local ok, err = pcall(core().settings.setFor, CORE, "theme", "polar-night")
             S.setOk = ok and err ~= false
-            if not S.setOk then say("THEMESET setFor failed (%s); the shared variable instead", tostring(err)) ModRef:SetSharedVariable(KEY, "nucleus") end
+            if not S.setOk then say("THEMESET setFor failed (%s); the shared variable instead", tostring(err)) ModRef:SetSharedVariable(KEY, "polar-night") end
             return msAfter(0.5), 3
         end)
         step("themes: open forced", function()
@@ -652,10 +733,10 @@ return function(X)
         step("themes: read forced", function()
             local rec = mod("common").windows["th"]
             local name = mod("text")._themeOf(el("th.text")).name
-            check(rec and rec.forcedTheme == "nucleus" and name == "nucleus" and ModRef:GetSharedVariable(KEY) == "nucleus",
+            check(rec and rec.forcedTheme == "polar-night" and name == "polar-night" and ModRef:GetSharedVariable(KEY) == "polar-night",
                 "THEMEFORCED %s (asked nightmare; setting %s, via %s)", tostring(name), tostring(ModRef:GetSharedVariable(KEY)), S.setOk and "settings" or "shared variable")
-            logRun("forced", "nucleus")
-            fidelity("reopened", "nucleus") -- UI design system story 2: nightmare's looks are gone on a nucleus reopen
+            logRun("forced", "polar-night")
+            fidelity("reopened", "polar-night") -- UI design system story 2: nightmare's looks are gone on a polar-night reopen
             -- changed while open: the window follows the setting live (story 11); on auto it returns to its own theme.
             -- Waits for that (the ticker) up to 8 s instead of a fixed pause.
             if S.setOk then pcall(core().settings.setFor, CORE, "theme", "auto") else ModRef:SetSharedVariable(KEY, "auto") end
@@ -676,7 +757,7 @@ return function(X)
             -- the switch: every kind changed between the runs and matches its theme's tokens
             local bad = {}
             for _, k in ipairs(KINDS) do
-                local a, b, fo = S.runs.nucleus and S.runs.nucleus[k], S.runs.nightmare and S.runs.nightmare[k], S.runs.forced and S.runs.forced[k]
+                local a, b, fo = S.runs["polar-night"] and S.runs["polar-night"][k], S.runs.nightmare and S.runs.nightmare[k], S.runs.forced and S.runs.forced[k]
                 if not (a and b and a.good and b.good and differs(a, b) and fo and fo.good) then bad[#bad + 1] = k end
             end
             check(#bad == 0, "THEMESWITCH every kind changed and matches its theme's tokens (%d kinds)%s", #KINDS, #bad > 0 and (": not " .. table.concat(bad, ", ")) or "")

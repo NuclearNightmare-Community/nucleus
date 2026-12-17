@@ -4,14 +4,14 @@
 --                  and tab, game.tabs.create's othersTab, debug.audit and a malformed audit request (ignored, one WARN);
 --                  with phase "pieces" (the menu scenario, where windows open) also the cases that need a window
 --   offThread(P)   debug.audit off the game thread
---   steps()        the menu scenario's panel checks (1280x720 in the VM): a nucleus panel (eyebrow, title, a tab bar in
+--   steps()        the menu scenario's panel checks (1280x720 in the VM): a polar-night panel (eyebrow, title, a tab bar in
 --                  the tabs area, a notice in the banner area, an overflowing body of rows, a hint bar with lbrb), each
 --                  logged as a check: PANELGAP (title bottom + 30 <= card top), TABCENTER (|bar centre - card centre| <=
 --                  2), RULES (both dividers drawn), BANNERW (the banner at the card's inner width), SCROLL (a bar on
 --                  overflow, focus on the last row scrolls the body, none after shortening), GLYPHS (Q's drawn height =
 --                  E's) and ESCBACK (a real Escape closes it once, reason close; reopened, a real click on BACK once);
---                  the same window reopened in nightmare with the same checks; then the audit: AUDITGOOD (the nucleus
---                  panel, 0 faults) and AUDITBROKEN (a broken fixture reporting each of R1 to R7). Shots panel-nucleus,
+--                  the same window reopened in nightmare with the same checks; then the audit: AUDITGOOD (the polar-night
+--                  panel, 0 faults) and AUDITBROKEN (a broken fixture reporting each of R1 to R7). Shots panel-polar-night,
 --                  panel-nightmare, audit-broken.
 -- Never keeps a UObject across steps: widgets are found again through core's records each time.
 return function(X)
@@ -226,15 +226,15 @@ return function(X)
                 if info.event == "closed" then S.closed[#S.closed + 1] = tostring(info.id) .. ":" .. tostring(info.reason) end
             end)
         end)
-        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+        for _, theme in ipairs({ "polar-night", "nightmare" }) do
             step("panel: open " .. theme, function()
-                if theme == "nightmare" then makeRows(S.W, 6, ROWS) end -- the nucleus pass shortened the body
+                if theme == "nightmare" then makeRows(S.W, 6, ROWS) end -- the polar-night pass shortened the body
                 open(theme)
                 return msAfter(1.6), 5
             end)
             step("panel: measure " .. theme, function() measure(theme) end)
             step("panel: shot " .. theme, function() return request("shot panel-" .. theme), 30, "screenshot panel-" .. theme end)
-            if theme == "nucleus" then
+            if theme == "polar-night" then
                 step("panel: audit good", function()
                     local okA, res = pcall(core().ui.debug.audit, { screen = S.W, label = "pn-good" })
                     local faults = okA and res and #res.faults or -1
@@ -269,7 +269,7 @@ return function(X)
         -- the broken fixture: one fault for each of R1 to R7 (forced through the widgets after the layout)
         step("panel: broken open", function()
             local ui = core().ui
-            local W = ui.screen.open{ id = "pnb", theme = "nucleus", title = "BROKEN", eyebrow = "AUDIT" }
+            local W = ui.screen.open{ id = "pnb", theme = "polar-night", title = "BROKEN", eyebrow = "AUDIT" }
             S.WB = W
             local r1 = ui.row.create{ id = "pnb.r1", place = { screen = W, corner = "top-left" } }
             ui.text.create{ id = "pnb.r1.t", text = "TITLE", place = { row = r1, fill = 2 }, style = { font = "heading" } }

@@ -38,7 +38,7 @@
 --
 -- UI design system story 8 (CAP-1, feature ui.button.variant): create{ ..., variant = "standard" | "primary" | nil
 -- (standard) }: every state (normal, hover, pressed, focused, disabled) comes from the theme's buttonStyle[variant]. In a
--- flat theme with control frames (nucleus) a labelled button with the theme's face is drawn by WBP_<Core>Button
+-- flat theme with control frames (Polar Night) a labelled button with the theme's face is drawn by WBP_<Core>Button
 -- StyleFlat on its Btn (flat faces, the accent frame on hover, pressed 1 unit lower, a disabled state of its own) with
 -- its label in the style's foreground colours (SetLabelForeground); keyboard and pad focus is its focused state
 -- (B._focusFrame, from focus.lua), never the chip. A dimmed, selected or icon-only button and one with its own
@@ -296,11 +296,12 @@ end
 function B._hoverInk(th) return th.flat and th.color.accentInk or th.buttonFont.hot end
 -- UI design system story 1 (review loop 1): a checkbox's pressed tint (its theme's onPressed / offPressed; dimmed, the
 -- disabled colour), through WBP_<Core>Button SetPressedColor; other buttons have none (the generator's default).
-function B._pressedColor(el, w)
+function B._pressedColor(el, w, chipped)
     if el.kind ~= "checkbox" then return end
     local th = X._themeOf(el)
     local ct = th.checkboxTints
-    local c = el.dimmed and th.dimmed or (el.checked and ct.onPressed or ct.offPressed)
+    -- chipped: the icon sits on IconBack (the dark panel), not on the accent face, so it keeps its normal colour pressed too
+    local c = el.dimmed and th.dimmed or (chipped and (el.checked and ct.on or ct.off)) or (el.checked and ct.onPressed or ct.offPressed)
     X._setter("SetPressedColor", function() C.count(); w:SetPressedColor(true, c.r, c.g, c.b, c.a) end)
 end
 local function applyColors(el, w)
@@ -483,7 +484,7 @@ local function flatLabel(el, w)
     el.labelKey, el.colorKey = th.name, nil
 end
 -- UI design system story 8: whether el is drawn by StyleFlat: a labelled button (not a checkbox) with the theme's own face
--- (no style.background), not dimmed or selected, in a flat theme with control frames (nucleus).
+-- (no style.background), not dimmed or selected, in a flat theme with control frames (Polar Night).
 function B._flatStyled(el)
     if el.kind ~= "button" or el.dimmed or el.selected or iconOnly(el) then return false end
     if not (el.style and el.style.autoFace) then return false end
@@ -652,9 +653,11 @@ function B._chip(el, w, mid, p)
     -- Core story 42: a checkbox's icon is its state (the game's ticked / unticked textures): the ink would tint it (a
     -- ticked box became a dark filled square), so a chipped checkbox keeps the colours it has unfocused.
     local n, h = g.focusChipInk, g.focusChipInk
-    if el.kind == "checkbox" then local _; _, n, h = ownColors(el) end
+    -- Polar Night's hover colour is the accent's ink (dark, for the accent face): on the chip's dark IconBack the icon keeps its normal colour hovered and pressed
+    if el.kind == "checkbox" then local _; _, n, h = ownColors(el); if g.flat then h = n end end
     el.colorKey = "focus"
     C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
+    if el.kind == "checkbox" and g.flat then B._pressedColor(el, w, true) end
     if el.kind == "checkbox" and not el.backOn then iconBack(el, w, true) end
     if el.styledIconOnly and p and p > 0 and el.iconSize and el.iconSize.w > 0 and el.iconSize.h > 0 then
         local sx, sy = (el.iconSize.w + 2 * p) / el.iconSize.w, (el.iconSize.h + 2 * p) / el.iconSize.h

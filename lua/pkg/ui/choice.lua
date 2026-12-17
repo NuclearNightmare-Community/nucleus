@@ -9,14 +9,14 @@
 -- A choice shows one of 1-64 options (each 1-64 bytes) between a previous and a next arrow (WBP_<Core>Choice, generated
 -- by CoreGen). An arrow steps one option, with no wrap; at its end it ignores clicks and is collapsed, as on the game's
 -- MultipleSelectBox_C (theme choice.ends "collapse": nightmare, which also draws the game's arrow textures), or dimmed
--- ("dim": nucleus, the < > glyphs; UI design system story 2). The shown option is right from the widget's first frame: core sets it before the widget joins
+-- ("dim": Polar Night, the < > glyphs; UI design system story 2). The shown option is right from the widget's first frame: core sets it before the widget joins
 -- its container. A real arrow click runs onChange(handle, index, option) on the game thread inside pcall, exactly once;
 -- set never calls back. A throwing onChange is logged once per choice and the choice keeps working. enabled = false
 -- keeps it visible, dimmed (both arrows dimmed, the disabled opacity) and ignores clicks: read-only settings use it.
 -- In the game look (the default on menu and screen) the value and the arrows are AlumniSans in the menu's text colours
 -- on the worn strip; in the plain look the engine font on a dark box.
 --
--- UI design system story 15 (0.47.0): in a Nucleus window under the nucleus theme, with at most 12 options, the element
+-- UI design system story 15 (0.47.0): in a Nucleus window under the Polar Night theme, with at most 12 options, the element
 -- draws as story 9's drop-down (kind "dropdown", el.fromChoice; el.sopts keeps the option strings) and back as arrows when
 -- the theme or the option count changes (CH._fit). Same handle, get / set / onChange; Left / Right steps it (DD._stepEl).
 --
@@ -125,7 +125,7 @@ local function applyEnabled(el, w)
 end
 
 -- The look (UI design system story 1): the theme's value role on the worn strip (nightmare) or on its flat control
--- colour (nucleus); a game asset that can't be loaded leaves the flat look (assets.lua warned once). Then the values
+-- colour (Polar Night); a game asset that can't be loaded leaves the flat look (assets.lua warned once). Then the values
 -- the widget bakes in (its Frame's minimum width, its arrows' hover and pressed brushes) where the theme's differ.
 local function setValueFont(w, font, size, c)
     C.count(); w:SetValueLook(font, size, c.r, c.g, c.b, c.a)
@@ -493,14 +493,14 @@ end
 
 -- ---------------------------------------------------------------- UI design system story 15: a choice as a drop-down
 
--- The kind a (core-widget) choice draws as: "dropdown" when its theme is nucleus, it sits in a Nucleus window (not the
+-- The kind a (core-widget) choice draws as: "dropdown" when its theme is Polar Night, it sits in a Nucleus window (not the
 -- menu, the HUD, the Journal or a game screen) and has at most FIT_MAX options; else "choice". probe: the element, or a
 -- stand-in { place, panel, style } for one not made yet; n: its option count.
 local function wantKind(probe, n)
     if n > FIT_MAX then return "choice" end
     local okH, host = pcall(C.hostOf, probe)
     if not (okH and C.windowOfHost(host)) then return "choice" end
-    return C.themeNameOf(probe) == "nucleus" and "dropdown" or "choice"
+    return C.themeNameOf(probe) == "polar-night" and "dropdown" or "choice"
 end
 
 -- Puts el's kind right for its theme, host and option count, in place (X._swapKind): returns "swapped", "same", "none"
@@ -647,7 +647,7 @@ function CH.create(opts, ...)
     end
     if place.panelEl then X._checkJoin(place.panelEl, "choice", "choice.create", nil, tooltip ~= nil) end
     A.ensureLoadMapHook()
-    -- Story 15: in a Nucleus window under the nucleus theme, with at most FIT_MAX options, it is made as a drop-down (its
+    -- Story 15: in a Nucleus window under the Polar Night theme, with at most FIT_MAX options, it is made as a drop-down (its
     -- class loaded; else a choice now and the UI tick tries again)
     local fields = { options = options, sopts = options, index = index, onChange = opts.onChange, enabled = enabled, tooltip = tooltip,
         style = X.resolveStyle(nil, "choice") }

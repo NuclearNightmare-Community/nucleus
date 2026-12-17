@@ -5,7 +5,7 @@
 --                  (each refused with its exact message, nothing created); with phase "pieces" (the menu scenario) also
 --                  the ones that need a window (a second confirm)
 --   offThread(P)   every new entry point off the game thread
---   steps()        the menu scenario's story 9 steps, in each theme (nucleus, then nightmare): window kd9 with a drop-down
+--   steps()        the menu scenario's story 9 steps, in each theme (polar-night, then nightmare): window kd9 with a drop-down
 --                  (15 options with counts), a filter line, a button with a tooltip; DDMOUSE (a real click opens the list
 --                  under the control, a real click on option 6 chooses it: onChange once), DDPAD (Enter, Down twice,
 --                  Enter: two below chosen; Enter, Escape: no change, focus back on the control), DDOUTSIDE (a click
@@ -295,7 +295,7 @@ return function(X)
     function KD.perkMenu()
         local KEY = LOW .. ".ui.theme"
         local P = {}
-        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+        for _, theme in ipairs({ "polar-night", "nightmare" }) do
             step("perkmenu: setting " .. theme, function()
                 if P.prev == nil then local p = ModRef:GetSharedVariable(KEY) P.prev = type(p) == "string" and p or "auto" end
                 local ok, err = pcall(core().settings.setFor, CORE, "theme", theme)
@@ -363,7 +363,7 @@ return function(X)
 
     function KD.steps()
         KD.cases("pieces")
-        for _, theme in ipairs({ "nucleus", "nightmare" }) do
+        for _, theme in ipairs({ "polar-night", "nightmare" }) do
             step("kinds: open " .. theme, function()
                 build(theme)
                 return msAfter(1.5), 4

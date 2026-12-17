@@ -2,7 +2,7 @@
 -- theme switches every element's sizes, colours and backgrounds with no per-screen code. Two themes ship:
 --   nightmare  the game's own UI, from the game measurements in the workspace's docs/game-ui-components.md (3.3-3.16
 --              and the gap table); the default for any window or element that names no theme
---   nucleus    the approved Mod UI Mockups (board DS_Tokens): flat panels, Alumni Sans, one red accent
+--   polar-night  the approved Mod UI Mockups (board DS_Tokens): flat panels, Alumni Sans, one cyan accent (red is only for errors)
 -- Every component reads only the resolved theme of its element (common.lua C.themeOf). Values are plain numbers:
 -- sizes in canvas units on a 1080-tall canvas, colours linear { r, g, b, a } (sRGB hex goes through M.srgb, the one
 -- conversion). Read-only for callers: core.ui.theme.get(name) returns a deep copy; nothing registers or changes a
@@ -14,7 +14,7 @@
 --   type     roles { windowTitle, eyebrow, tab, rowTitle, value, body, meta, caption, button, keyHint }, each
 --            { font, size, color, case ("upper" | "none"), tracking (Slate letter spacing, 1/1000 em) }; tab and button
 --            also hot (hover / focus) and tab selected
---   color    { text, strong, hot, dim, placeholder, accent, accentInk, divider, separator, panel, surface, plate,
+--   color    { text, strong, hot, dim, placeholder, accent, accentInk, divider, separator, ["control-frame"], panel, surface, plate,
 --            rowFocus, custom, ok, error, banner = { info, warn, error, paused } = { bg, border, ink }; story 8: sunken,
 --            disabled, primary, primaryHover, primaryPressed, and the derived primaryInk and hintInk }
 --   space    { xs, s, m, l, xl, xxl }; gap and padding names map to it (gapUnits, padUnits)
@@ -91,7 +91,7 @@ local FONT_DIR = "/Game/Fonts/Remaster/AlumniSans-"
 local function fontPath(face) return { pkg = FONT_DIR .. face .. "_Font", name = "AlumniSans-" .. face .. "_Font" } end
 local FONTS = { ExtraBold = fontPath("ExtraBold"), SemiBold = fontPath("SemiBold"), Medium = fontPath("Medium"),
     Regular = fontPath("Regular"),
-    Bold = fontPath("Bold") } -- UI design system story 9: the nucleus confirm dialog's title
+    Bold = fontPath("Bold") } -- UI design system story 9: the Polar Night confirm dialog's title
 local MATERIALS = {
     strip     = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_WornStrip", name = "M_NN_WornStrip" },
     selection = { pkg = "/Game/Graphics/MainMenu/Styles/Remaster/M_NN_CinematicSelection", name = "M_NN_CinematicSelection" },
@@ -294,9 +294,9 @@ end
 -- nightmare: the game's own UI (docs/game-ui-components.md). Game colours are linear already (the exported json).
 local GAME_TEXT, GAME_HOT, GAME_STRONG = rgba(0.82, 0.85, 0.84), rgba(0.96, 0.97, 0.94), rgba(0.91, 0.94, 0.94)
 local GAME_DIM, GAME_CAPTION = rgba(0.36, 0.41, 0.43, 0.55), rgba(0.49, 0.58, 0.61)
--- nucleus's one accent (the approved mockups): every use derives from it, in both themes (nightmare carries it only in
+-- Polar Night's one accent (cyan, design language v1 CAP-2; the approved mockups' panels): every use derives from it, in both themes (nightmare carries it only in
 -- the focus chip's material colours, which it never draws: Mod Manager's driver reads theme.game.focusChipColors)
-local N_ACCENT = srgb("#d0443a")
+local N_ACCENT = srgb("#6dd5ed")
 local NIGHTMARE = {
     name = "nightmare",
     flat = false,
@@ -316,6 +316,7 @@ local NIGHTMARE = {
         text = GAME_TEXT, strong = GAME_STRONG, hot = GAME_HOT, dim = GAME_DIM, placeholder = GAME_CAPTION,
         accent = rgba(0.96, 0.97, 0.94, 0), -- no accent: the game's own looks (alpha 0, nothing drawn in it)
         divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
+        ["control-frame"] = rgba(1, 1, 1, 0.18), -- no frame is drawn in nightmare (its frames are "none"); the key keeps both themes alike
         panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card when M_NN_WornPanel1 can't be loaded (window.material)
         surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
         plate = srgb("#2c3034"),                   -- a selected tab (drawn as the selection material since UI design system story 2)
@@ -376,7 +377,7 @@ local NIGHTMARE = {
     end)(),
     -- the text box as built (story 26's number box look on the strip; its focus the selection material); hint "text": the
     -- engine's own hint (the text colour at 0.35), so hintInk is the value colour. 3.10: the search box's selection.
-    textboxStyle = { frame = { fill = "none", outline = "none", outlineW = 0 }, frameFocused = { fill = "none", outline = "none", outlineW = 0 },
+    textboxStyle = { frame = { fill = "none", outline = "none", outlineW = 0 }, frameOnBand = { fill = "none", outline = "none", outlineW = 0 }, frameFocused = { fill = "none", outline = "none", outlineW = 0 },
         frameDisabled = { fill = "none", outline = "none", outlineW = 0 }, text = "value", caret = GAME_TEXT,
         selection = { color = rgba(0.07, 0.105, 0.12, 1), alpha = 1 }, disabled = GAME_TEXT, hint = "text" },
     -- UI design system story 2 (CAP-7): the looks no colour can reach, from the game.
@@ -439,10 +440,10 @@ local NIGHTMARE = {
     },
 }
 
--- nucleus: the approved mockups (board DS_Tokens): game size = mockup px x 1.125, spacing mockup px x 1.5.
+-- polar-night: the approved mockups (board DS_Tokens): game size = mockup px x 1.125, spacing mockup px x 1.5.
 local N_STRONG, N_TEXT, N_DIM = srgb("#eaeeed"), srgb("#cfd6dc"), srgb("#9aa3ab")
-local NUCLEUS = {
-    name = "nucleus",
+local POLAR_NIGHT = {
+    name = "polar-night",
     flat = true,
     type = {
         windowTitle = role("ExtraBold", 40, N_STRONG, "none", 28),
@@ -460,6 +461,7 @@ local NUCLEUS = {
         text = N_TEXT, strong = N_STRONG, hot = srgb("#ffffff"), dim = N_DIM, placeholder = srgb("#858d95"),
         accent = N_ACCENT,
         divider = srgb("#3a3f44"), separator = srgb("#23262a"),
+        ["control-frame"] = srgb("#666d74"), -- design language CAP-2: the frame that identifies an input (3.36:1 on panel; on plate or the focus band an input uses strong)
         panel = srgb("#17191b"), surface = srgb("#1d2023"), plate = srgb("#2c3034"), rowFocus = srgb("#22262a"),
         custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = srgb("#f08070"),
         -- story 8 (board DS_ButtonsTextbox): a pressed or disabled face, disabled text, the primary button's faces
@@ -493,8 +495,9 @@ local NUCLEUS = {
     checkboxSize = 28,
     checkboxOn = { icon = "checkbox-on" }, checkboxOff = { icon = "checkbox-off" }, -- story 16: core's flat icons, tinted by checkboxTints
     -- on and onHover: "accent" (an on state; build() puts the accent in, so a swap recolours them)
-    checkboxTints = { on = "accent", onHover = "accent", onPressed = rgba(1, 1, 1, 1),
-        off = alpha(N_DIM, 1), offHover = rgba(1, 1, 1, 1), offPressed = rgba(1, 1, 1, 1) },
+    -- design language CAP-2: hover and pressed faces are the accent, so the icon there is the accent's ink (white on cyan is 1.69:1)
+    checkboxTints = { on = "accent", onHover = "accent", onPressed = "accentInk",
+        off = "control-frame", offHover = "accentInk", offPressed = "accentInk" },
     buttonPad = { l = 18, t = 6, r = 18, b = 6 }, buttonMinHeight = 44,
     -- story 15's plain face (a dimmed, selected or explicitly styled button), the accent on hover and press
     plainButton = { face = "surface", hover = "accent", pressed = "accent" },
@@ -507,7 +510,7 @@ local NUCLEUS = {
             return { material = "none", face = face, outline = outline, outlineW = w, label = label, shift = shift or 0 }
         end
         return {
-            standard = { normal = st("surface", "divider", 1, "text"), hover = st("plate", "accent", 2, "hot"),
+            standard = { normal = st("surface", "control-frame", 1, "text"), hover = st("plate", "accent", 2, "hot"),
                 pressed = st("sunken", "accent", 2, "hot", 1), focused = st("plate", "accent", 2, "hot"),
                 disabled = st("sunken", "separator", 1, "disabled") },
             primary = { normal = st("primary", "none", 0, "primaryInk"), hover = st("primaryHover", "accent", 2, "primaryInk"),
@@ -517,7 +520,8 @@ local NUCLEUS = {
     end)(),
     -- the text box: no fill, a 1-unit divider frame (focused the 2-unit accent, disabled the separator); its text the value
     -- role's colour, the placeholder through hintInk ("derived"), a white caret, the selection the accent at 0.40
-    textboxStyle = { frame = { fill = "none", outline = "divider", outlineW = 1 }, frameFocused = { fill = "none", outline = "accent", outlineW = 1 },
+    textboxStyle = { frame = { fill = "none", outline = "control-frame", outlineW = 1 },
+        frameOnBand = { fill = "none", outline = "strong", outlineW = 1 }, frameFocused = { fill = "none", outline = "accent", outlineW = 1 },
         frameDisabled = { fill = "none", outline = "separator", outlineW = 1 }, text = "value", caret = "hot",
         selection = { color = "accent", alpha = 0.40 }, disabled = "disabled", hint = "derived" },
     -- UI design system story 2: the flat look keeps its flat card, strips and glyph arrows dimmed at the ends; its own
@@ -593,7 +597,7 @@ local function build(d)
     t.pressed = { material = d.pressed.material, color = copy(pressedC) }
     local sp = d.space
     -- story 8's background presets and padding names, on the space scale
-    -- the preset names in the theme's colours: nightmare story 8's 35% and 70% black, nucleus its surface and panel
+    -- the preset names in the theme's colours: nightmare story 8's 35% and 70% black, Polar Night its surface and panel
     t.background = d.flat and { none = rgba(0, 0, 0, 0), dim = copy(col.surface), dark = copy(col.panel) }
         or { none = rgba(0, 0, 0, 0), dim = rgba(0, 0, 0, 0.35), dark = rgba(0, 0, 0, 0.70) }
     t.padding = { none = 0, tight = sp.xs, normal = sp.s, loose = sp.m }
@@ -646,7 +650,10 @@ local function build(d)
     t.checkboxSize = d.checkboxSize
     t.checkboxOn, t.checkboxOff = d.checkboxOn, d.checkboxOff
     t.checkboxTints = {}
-    for k, c in pairs(d.checkboxTints) do t.checkboxTints[k] = c == "accent" and copy(col.accent) or copy(c) end
+    for k, c in pairs(d.checkboxTints) do
+        if type(c) == "string" and not col[c] then error("theme " .. d.name .. ": checkboxTints." .. k .. " names no colour '" .. c .. "'", 0) end
+        t.checkboxTints[k] = type(c) == "string" and copy(col[c]) or copy(c)
+    end
     -- the game look's (non-flat) and the flat look's control colours
     local ty = d.type
     t.textFonts = {}
@@ -684,7 +691,7 @@ local function build(d)
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
     -- UI design system story 2: no red in nightmare (it has no accent): the strong text colour; its carried row is drawn
     -- as the plain selection material at selectionTint (focus.lua carryLook), these are the carry instance's colours
-    -- for a game-look theme with an accent; nucleus's the plate.
+    -- for a game-look theme with an accent; Polar Night's the plate.
     local carryC = d.flat and col.plate or col.strong
     t.carryRowColors = { CinematicBaseColor = copy(carryC), CinematicWearColor = copy(carryC) }
     t.carrySolid = copy(carryC)
@@ -779,8 +786,8 @@ local function build(d)
     t.panel = { titleLeft = PANEL.titleLeft, titleTop = PANEL.titleTop, titleGap = PANEL.titleGap, w = PANEL.w, h = PANEL.h,
         tabBar = PANEL.tabBar, rule = PANEL.rule, bottomMargin = PANEL.bottomMargin, eyebrowGap = sp.xs }
     -- UI design system story 3 (CAP-3): a text box shows keyboard focus as an underline on its bottom edge and never
-    -- fills: the accent, focus.underline units high, in nucleus; alpha 0 in nightmare (its focus is the game's selection).
-    -- UI design system story 8: nucleus shows a text box's focus as its accent frame now (textboxStyle.frameFocused), so
+    -- fills: the accent, focus.underline units high, in Polar Night; alpha 0 in nightmare (its focus is the game's selection).
+    -- UI design system story 8: Polar Night shows a text box's focus as its accent frame now (textboxStyle.frameFocused), so
     -- the underline is alpha 0 in both themes (SetUnderline keeps it hidden)
     t.textbox = { underline = alpha(col.accent, 0), underlineH = d.focus.underline }
     -- UI design system story 8 (CAP-1): every state of a button and a text box, each value a token resolved here (an
@@ -792,7 +799,7 @@ local function build(d)
     --   textboxStyle  { frame, frameFocused, frameDisabled = { fill, outline, outlineW }, text, caret, disabled (colours),
     --                 selection (the selected text's back: the colour at its alpha), hint ("derived": its text is hintInk
     --                 while the box is empty; "text": the engine's own hint), hintInk }
-    --   controlFrames true where the focused button draws a visible frame (nucleus): core's buttons and text boxes show
+    --   controlFrames true where the focused button draws a visible frame (Polar Night): core's buttons and text boxes show
     --                 keyboard and pad focus as their own focused state (focus.lua), never the chip or the underline
     t.buttonStyle = {}
     for v, states in pairs(d.buttonStyle) do
@@ -806,7 +813,7 @@ local function build(d)
     local tbs = d.textboxStyle
     local function frame(f) return { fill = named(f.fill), outline = named(f.outline), outlineW = f.outlineW } end
     local sel = named(tbs.selection.color)
-    t.textboxStyle = { frame = frame(tbs.frame), frameFocused = frame(tbs.frameFocused), frameDisabled = frame(tbs.frameDisabled),
+    t.textboxStyle = { frame = frame(tbs.frame), frameOnBand = frame(tbs.frameOnBand), frameFocused = frame(tbs.frameFocused), frameDisabled = frame(tbs.frameDisabled),
         text = named(tbs.text), caret = named(tbs.caret), selection = alpha(sel, sel.a * tbs.selection.alpha),
         disabled = named(tbs.disabled), hint = tbs.hint, hintInk = copy(col.hintInk) }
     local fo = t.buttonStyle.standard.focused
@@ -920,11 +927,11 @@ function M.buildKinds(t, d, named, copy)
     check("the help line's text", t.help.font.color, col.panel)
 end
 
-M.themes = { nightmare = build(NIGHTMARE), nucleus = build(NUCLEUS) }
-M.names = { "nightmare", "nucleus" }
+M.themes = { nightmare = build(NIGHTMARE), ["polar-night"] = build(POLAR_NIGHT) }
+M.names = { "nightmare", "polar-night" }
 M.DEFAULT = "nightmare"
 -- the legacy look names (style.look = "game" | "plain"): public (style.look is an alias of style.theme), so they stay
-M.lookAlias = { game = "nightmare", plain = "nucleus" }
+M.lookAlias = { game = "nightmare", plain = "polar-night" }
 
 -- UI design system story 8: WBP_<Core>Button StyleFlat's arguments after its Target (pure; button.lua for core's own
 -- buttons and game/look.lua for the game's, so both draw from one list): per state normal (focused: the focused state
@@ -987,10 +994,10 @@ M.deepCopy = deep
 -- ---------------------------------------------------------------- compatibility (every name a reader used before)
 -- M.game: an internal alias of themes.nightmare (story 21's game look), for readers in old tests; core's own code reads
 -- themes.nightmare and no public doc names it. The top-level tables are nightmare's. theme.focusChipColors keeps
--- story 39's shape (Mod Manager's screen driver reads CinematicBaseColor) and takes the nucleus accent.
+-- story 39's shape (Mod Manager's screen driver reads CinematicBaseColor) and takes the Polar Night accent.
 local N = M.themes.nightmare
 M.game = N
-M.focusChipColors = M.themes.nucleus.focusChipColors
+M.focusChipColors = M.themes["polar-night"].focusChipColors
 M.textFonts = N.textFonts
 for _, k in ipairs({ "background", "padding", "button", "buttonHover", "buttonPressed", "disabledOpacity", "listInset",
     "listRowPadY", "listRowPadX", "backdrop", "window", "reorder", "icons", "imageSize", "iconSize", "iconGap", "imageTint",

@@ -41,7 +41,7 @@ local function rules(faults)
     return table.concat(out, ",")
 end
 
-local NU = theme.themes.nucleus
+local NU = theme.themes["polar-night"]
 local T = NU.type
 local function text(id, role, row, size, color, b, drawn, group)
     return { id = id, kind = "text", role = role, row = row, group = group or row, size = size or T[role].size, color = color or T[role].color,
@@ -56,7 +56,7 @@ local f1 = D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r1",
 ok(f1 and f1.id == "v" and f1.detail == "value 24 > rowTitle 22", "R1: the fault names the value and both sizes", f1 and f1.detail)
 
 -- R2: meta both smaller and dimmer than its row's (or panel's, or the window's) title
-ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1") })) == "", "R2 passes: nucleus meta 16 #9aa3ab under rowTitle 22 #eaeeed")
+ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1") })) == "", "R2 passes: polar-night meta 16 #9aa3ab under rowTitle 22 #eaeeed")
 ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1", 22) })) == "R2", "R2 fails: meta not smaller")
 ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1", 16, T.rowTitle.color) })) == "R2", "R2 fails: meta not dimmer")
 ok(rules(D._auditRules({ text("m", "meta", nil, 16, nil, nil, nil, "w") }, { windowTitle = text("#title", "windowTitle") })) == "",
@@ -152,7 +152,7 @@ ok(not D._inClip(box(110, 120, 890, 170), list), "clip: a row scrolled out above
 
 -- the hex and luminance helpers
 ok(D._srgbHex(theme.srgb("#eaeeed")) == "#eaeeed" and D._srgbHex(theme.srgb("#9aa3ab")) == "#9aa3ab", "srgbHex: the mockup colours round-trip")
-ok(D._lum(T.meta.color) < D._lum(T.rowTitle.color), "nucleus meta is dimmer than rowTitle (luminance)")
+ok(D._lum(T.meta.color) < D._lum(T.rowTitle.color), "polar-night meta is dimmer than rowTitle (luminance)")
 
 -- ---------------------------------------------------------------- the request reader
 local function req(v) return D._auditRequest(v, "SkelTest", "SkelTest") end
@@ -191,7 +191,7 @@ for _, l in ipairs(logs) do if l:find("^WARN") then warns = warns + 1 end end
 ok(warns == 1 and D._auditSeen.windows == "2", "poll: a malformed value is ignored with one WARN per state", warns)
 
 -- UI design system story 7: debug.audit takes every screen with a host table (the title menu, the HUD, the Journal),
--- and the title menu's nucleus roles pass R2 (its meta under its windowTitle, no card or title block there)
+-- and the title menu's polar-night roles pass R2 (its meta under its windowTitle, no card or title block there)
 do
     C.bound = true
     local r1, e1 = pcall(D.audit, { host = "screen", label = "x" })
@@ -202,7 +202,7 @@ do
         ok(not r2 and tostring(e2):find("nucleus.ui.debug.audit: the " .. h .. " screen is not open", 1, true), "story 7: audit takes " .. h .. " (not open here)", e2)
     end
     local items = { text("#h", "windowTitle", nil), text("#m", "meta", nil) }
-    ok(rules(D._auditRules(items, { windowTitle = items[1] })) == "", "story 7: the menu's meta under its windowTitle passes R2 (nucleus)")
+    ok(rules(D._auditRules(items, { windowTitle = items[1] })) == "", "story 7: the menu's meta under its windowTitle passes R2 (polar-night)")
     C.bound = false
 end
 

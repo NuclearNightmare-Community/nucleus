@@ -2,16 +2,16 @@
 -- loaded by main.lua with dofile (main.lua is at Lua's 200-locals limit). themes.lua stays story 1's bad-input set; this
 -- file is the themes scenario, one launch (VM, Tower Island):
 --   1. the player's Theme setting on Nucleus (core's shared variable, read at each screen's open), then a return to the
---      title: MENUTHEME (NN_MenuContext's font, size and colour are nucleus's eyebrow role; NN_FieldNavigationBacking
---      has no brush resource) and a test element pinned nightmare that resolves nucleus; shot th-menu, audit th-menu
---   2. Tower Island (the HUD is made per map): HUDTHEME on TextBlock_3 (nucleus's value role) and HUDPIN (a HUD element
---      pinned nightmare, first resolved before the setting changed, resolves nucleus); shot th-hud, audit th-hud
---   3. the Journal by the real map key: JTHEME on MapWidget/TextBlock_2 (nucleus's tab role) and the Journal elements
---      (one pinned nightmare) nucleus; shot th-journal, audit th-journal
+--      title: MENUTHEME (NN_MenuContext's font, size and colour are polar-night's eyebrow role; NN_FieldNavigationBacking
+--      has no brush resource) and a test element pinned nightmare that resolves polar-night; shot th-menu, audit th-menu
+--   2. Tower Island (the HUD is made per map): HUDTHEME on TextBlock_3 (polar-night's value role) and HUDPIN (a HUD element
+--      pinned nightmare, first resolved before the setting changed, resolves polar-night); shot th-hud, audit th-hud
+--   3. the Journal by the real map key: JTHEME on MapWidget/TextBlock_2 (polar-night's tab role) and the Journal elements
+--      (one pinned nightmare) polar-night; shot th-journal, audit th-journal
 --   4. the pause menu only with core story 62 (a pauseMenu game screen): skipped otherwise, with a PTHEME skip line
 --   5. the setting on Auto, the Journal opened again: JAUTO (TextBlock_2 back to the game's SemiBold 19, the elements
 --      nightmare); shot th-journal-auto
--- UI design system story 10 (the game's menu buttons in nucleus), in the same launch: a SkelTest menu entry with style
+-- UI design system story 10 (the game's menu buttons in polar-night), in the same launch: a SkelTest menu entry with style
 -- "options" (Mod Manager's MANAGE MODS path) is added at menu1; at menu2 MENUBTN (every listed UI_Button_Master and the
 -- entry on core's slot class; the slot class's default object's normal tint and OPTIONS's, QUIT's and the entry's label
 -- colour are the tokens; each button's desired size read), MENUBTNFOCUS (SetKeyboardFocus on OPTIONS gives the focus
@@ -250,7 +250,7 @@ return function(X)
                 return request(string.format("click %d %d", x, y)), 40, "click option " .. to
             end)
         else
-            -- back to nucleus: the choice is the game's arrows under nightmare; the setting is set through core's settings
+            -- back to polar-night: the choice is the game's arrows under nightmare; the setting is set through core's settings
             step("topinput: set " .. to, function()
                 local ok, err = pcall(core().settings.setFor, CORE, "theme", to)
                 say("TOPINPUT the Theme %s through core's settings (%s)", to, tostring(ok and err))
@@ -283,7 +283,7 @@ return function(X)
     function TS.topInput()
         step("topinput: open", function()
             local UI = core().ui
-            local lo = UI.screen.open{ id = "tilo", size = { w = 900, h = 560 }, theme = "nucleus", title = "TOP INPUT LOWER" }
+            local lo = UI.screen.open{ id = "tilo", size = { w = 900, h = 560 }, theme = "polar-night", title = "TOP INPUT LOWER" }
             TI.lo = lo
             TI.h = TI.h or {}
             TI.h[#TI.h + 1] = UI.button.create{ id = "ti.low", label = "LOWER CENTRE", place = { screen = lo, absolute = { anchor = "center", x = 0, y = 0 } },
@@ -294,14 +294,14 @@ return function(X)
         end)
         step("topinput: open upper", function()
             local UI = core().ui
-            local up = UI.screen.open{ id = "tiup", size = { w = 500, h = 300 }, theme = "nucleus", title = "TOP INPUT UPPER" }
+            local up = UI.screen.open{ id = "tiup", size = { w = 500, h = 300 }, theme = "polar-night", title = "TOP INPUT UPPER" }
             TI.up = up
-            -- Mod Manager's Configure draws a setting with values as a core.ui.choice (a drop-down under nucleus, arrows
+            -- Mod Manager's Configure draws a setting with values as a core.ui.choice (a drop-down under polar-night, arrows
             -- under nightmare: the element is swapped when the theme changes)
             TI.dd = UI.choice.create{ id = "ti.dd", options = { "AUTO", "NIGHTMARE", "NUCLEUS" }, selected = 3,
                 place = { screen = up, absolute = { anchor = "top-left", x = 0, y = 0 } },
                 onChange = function(_, i)
-                    local to = ({ "auto", "nightmare", "nucleus" })[i]
+                    local to = ({ "auto", "nightmare", "polar-night" })[i]
                     local ok, err = pcall(core().settings.setFor, CORE, "theme", to)
                     if not (ok and err ~= false) then say("THEMESET setFor failed (%s)", tostring(err)) end
                 end }
@@ -313,9 +313,9 @@ return function(X)
         topCheck("opened")
         themeStep("nightmare", 2)
         clickLow("centre after nightmare", "ti.low", "lowHits")
-        themeStep("nucleus", nil)
-        clickLow("centre after nucleus", "ti.low", "lowHits")
-        clickLow("corner after nucleus", "ti.low2", "lowHits2")
+        themeStep("polar-night", nil)
+        clickLow("centre after polar-night", "ti.low", "lowHits")
+        clickLow("corner after polar-night", "ti.low2", "lowHits2")
         step("topinput: move upper", function()
             local x, y = elPoint("ti.up")
             if not check(x ~= nil, "TOPINPUT the upper button has a point") then return end
@@ -401,10 +401,10 @@ return function(X)
             return nil
         end
         -- UI design system story 35: the emotes page the way a player reaches it. The title menu's own EMOTES button
-        -- (UI_Button_Master_8, a real click) opens it, the theme (nucleus) set while the menu it belongs to exists, as with a
+        -- (UI_Button_Master_8, a real click) opens it, the theme (polar-night) set while the menu it belongs to exists, as with a
         -- saved setting at launch. tag names the menu ("menu1": the first one, whose pages the game built at launch; "menu3":
         -- the one after a return to the title). Checks: the page's panels, images and buttons are off the game's worn
-        -- materials (nucleus), the theme changes live both ways while it is open, the back button (a real click) and a
+        -- materials (polar-night), the theme changes live both ways while it is open, the back button (a real click) and a
         -- second open (the page shown again by the game's handlers) keep the look.
         local EMOTES = { id = "emotes", cls = "UI_Emote_Menu_C", btn = "UI_Button_Master_8" }
         local function clickButton(tag, what, name)
@@ -443,7 +443,7 @@ return function(X)
             step("emotes " .. tag .. ": " .. what .. " customize settle", function() return msAfter(3.5), 6 end)
         end
         local function emotesFlow(tag)
-            step("emotes " .. tag .. ": theme", function() setTheme("nucleus") return msAfter(1.5), 4 end)
+            step("emotes " .. tag .. ": theme", function() setTheme("polar-night") return msAfter(1.5), 4 end)
             customize(tag, "open")
             step("emotes " .. tag .. ": click EMOTES", function()
                 S.emotesOk = false
@@ -456,13 +456,13 @@ return function(X)
                 local i, sw = pageIndexOf(EMOTES.cls)
                 local now = sw and try(function() return sw:GetActiveWidgetIndex() end)
                 check(S.emotesOk and i ~= nil and now == i, "THPAGE %s: the EMOTES button's real click opened the page (switcher index %s, active %s)", tag, tostring(i), tostring(now))
-                wornCheck(tag, "emotes page opened with the theme set before (nucleus)", false)
+                wornCheck(tag, "emotes page opened with the theme set before (polar-night)", false)
             end)
             shot("th-page-emotes-" .. tag)
             step("emotes " .. tag .. ": live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
             step("emotes " .. tag .. ": live nightmare check", function() wornCheck(tag, "emotes page open, theme to nightmare", true) end)
-            step("emotes " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
-            step("emotes " .. tag .. ": live nucleus check", function() wornCheck(tag, "emotes page open, theme to nucleus", false) end)
+            step("emotes " .. tag .. ": live polar-night", function() setTheme("polar-night") return msAfter(2.5), 5 end)
+            step("emotes " .. tag .. ": live polar-night check", function() wornCheck(tag, "emotes page open, theme to polar-night", false) end)
             step("emotes " .. tag .. ": back click", function()
                 local b = pageButton(pageOf(EMOTES.cls), "UI_Button_Master_C")
                 local x, y, r = centerOf(b)
@@ -490,7 +490,7 @@ return function(X)
                 local i, sw = pageIndexOf(EMOTES.cls)
                 local now = sw and try(function() return sw:GetActiveWidgetIndex() end)
                 check(S.emotesOk and i ~= nil and now == i, "THPAGE %s: the page opened again by a real click (switcher index %s, active %s)", tag, tostring(i), tostring(now))
-                wornCheck(tag, "emotes page opened again (nucleus)", false)
+                wornCheck(tag, "emotes page opened again (polar-night)", false)
             end)
             shot("th-page-emotes-" .. tag .. "-reopen")
             step("emotes " .. tag .. ": nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
@@ -499,12 +499,12 @@ return function(X)
             step("emotes " .. tag .. ": done", function()
                 local _, sw = pageIndexOf(EMOTES.cls)
                 if sw then pcall(function() sw:SetActiveWidgetIndex(0) end) end
-                setTheme("nucleus")
+                setTheme("polar-night")
                 return msAfter(1), 3
             end)
         end
         -- ------------------------------------------------------------ UI design system story 37: the general restyler reaches
-        -- every game window. The Start Game page (CreateServer_C's first page, Overlay_2) in nucleus beside CONFIGURE, live to
+        -- every game window. The Start Game page (CreateServer_C's first page, Overlay_2) in polar-night beside CONFIGURE, live to
         -- nightmare and Auto and back, real mouse and keyboard on its choices, name box and buttons; OPTIONS on every tab; the
         -- match end screen created in the menu. P37* lines are the checks, the shots cs-page-*, op-tab*-*, end-* the pictures.
         local function str37(x) return x ~= nil and try(function() return x:ToString() end) or nil end
@@ -599,9 +599,9 @@ return function(X)
             walk(ov, 0)
         end
         local P37 = {}
-        -- the first page as it is drawn now: nucleus (every worn piece off, its panel and strips flat, its titles in rowTitle)
+        -- the first page as it is drawn now: polar-night (every worn piece off, its panel and strips flat, its titles in rowTitle)
         -- or the game's (the worn pieces back, Medium 20 titles)
-        local function pageCheck37(what, nucleus)
+        local function pageCheck37(what, polarNight)
             local r = csRoot37()
             local ov = r and find(r, "Overlay_2")
             local n, tot, names = worn37(ov, false)
@@ -613,10 +613,10 @@ return function(X)
             local st = r and find(r, "NNStartSessionType")
             local sres = st and try(function() local br = st.WidgetStyle.Normal if tonumber(br.DrawAs) == 0 then return nil end return br.ResourceObject end)
             local l = textLook(r and find(r, "TextBlock_3"))
-            local role = TH().themes.nucleus.type.rowTitle
+            local role = TH().themes["polar-night"].type.rowTitle
             say("P37PAGE %s: worn %s of %s (%s); panel %s, first strip %s, title %s", what, tostring(n), tostring(tot), table.concat(names, ","),
                 v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
-            if nucleus then
+            if polarNight then
                 check(ov ~= nil and n == 0 and v(bg) and not v(res) and not v(sres) and isRole(l, role, true),
                     "P37PAGE %s: the first page in the Nucleus look (no worn piece left: %s of %s; panel %s, strip %s; title %s)", what, tostring(n), tostring(tot),
                     v(res) and "worn" or "flat", v(sres) and "worn" or "flat", lookStr(l))
@@ -627,7 +627,7 @@ return function(X)
             end
         end
         local function labelRule37(name) local t = csFind37(name) return t and try(function() return tonumber(t.ColorAndOpacity.ColorUseRule) end) end
-        -- UI design system story 46: the game's pickers on the first page are drop-downs under nucleus (core's WBP dropdown in the
+        -- UI design system story 46: the game's pickers on the first page are drop-downs under polar-night (core's WBP dropdown in the
         -- picker's box, the real picker collapsed behind it) and the arrows again under nightmare and auto (no drop-down left)
         local PICKS46 = { "MultipleSelectBox_4", "MultipleSelectBox_13", "MultipleSelectBox_12", "MultipleSelectBox_11" }
         local function ddOf46(name)
@@ -640,20 +640,20 @@ return function(X)
             end
             return nil, par
         end
-        local function pickCheck46(what, nucleus)
+        local function pickCheck46(what, polarNight)
             local bad = {}
             for _, n in ipairs(PICKS46) do
                 local m = csFind37(n)
                 local vis = m and try(function() return tonumber(m:GetVisibility()) end)
                 local dd, par = ddOf46(n)
                 local live = dd ~= nil and centerOf(dd) ~= nil
-                if nucleus then
+                if polarNight then
                     if vis ~= 1 or not live then bad[#bad + 1] = string.format("%s vis=%s dropdown=%s parent=%s", n, tostring(vis), tostring(live), fname(par)) end
                 elseif m == nil or vis == 1 or dd ~= nil then
                     bad[#bad + 1] = string.format("%s vis=%s dropdown=%s", n, tostring(vis), tostring(dd ~= nil))
                 end
             end
-            check(#bad == 0, "P46PICK %s: %s (%s)", what, nucleus and "every game picker is a drop-down, its picker collapsed" or "the arrows are back on every picker and no drop-down is left",
+            check(#bad == 0, "P46PICK %s: %s (%s)", what, polarNight and "every game picker is a drop-down, its picker collapsed" or "the arrows are back on every picker and no drop-down is left",
                 #bad == 0 and (#PICKS46 .. " pickers") or table.concat(bad, "; "))
         end
         -- the visible options of the open list, top to bottom
@@ -790,7 +790,7 @@ return function(X)
                     say("HVMOVE %s hover 1 s: %s (IsHovered=%s)", k, line48(H.hov), tostring(try(function() return csFind37(g[2]):IsHovered() end)))
                     local bad = diff48(H.rest, H.early)
                     for _, x in ipairs(diff48(H.rest, H.hov)) do bad[#bad + 1] = x end
-                    check(#H.rest > 0 and (#bad == 0 or theme ~= "nucleus"), "HVSTILL %s: %s (%s)", k, theme == "nucleus" and "nothing moves on hover" or "the game's own hover, reported only", #bad == 0 and (#H.rest .. " pieces read, none moved") or (theme == "nucleus" and "" or (#bad .. " readings differ: ")) .. table.concat(bad, "; "))
+                    check(#H.rest > 0 and (#bad == 0 or theme ~= "polar-night"), "HVSTILL %s: %s (%s)", k, theme == "polar-night" and "nothing moves on hover" or "the game's own hover, reported only", #bad == 0 and (#H.rest .. " pieces read, none moved") or (theme == "polar-night" and "" or (#bad .. " readings differ: ")) .. table.concat(bad, "; "))
                 end)
                 if gi == 1 then shot("hv-" .. theme .. "-hover") end
                 step("p48 " .. k .. ": focus", function()
@@ -803,42 +803,42 @@ return function(X)
                     H.foc = snap48(g)
                     local bad = diff48(H.rest, H.foc)
                     say("HVMOVE %s focus: %s", k, line48(H.foc))
-                    check(#bad == 0 or theme ~= "nucleus", "HVSTILL %s: %s (%s)", k, theme == "nucleus" and "nothing moves on keyboard focus" or "the game's own focus look, reported only", #bad == 0 and "same as rest" or table.concat(bad, "; "))
+                    check(#bad == 0 or theme ~= "polar-night", "HVSTILL %s: %s (%s)", k, theme == "polar-night" and "nothing moves on keyboard focus" or "the game's own focus look, reported only", #bad == 0 and "same as rest" or table.concat(bad, "; "))
                 end)
             end
         end
         local function startPageFlow(tag)
             mainPage37(tag)
-            step("p37 " .. tag .. ": theme nucleus", function() setTheme("nucleus") return msAfter(1.5), 4 end)
+            step("p37 " .. tag .. ": theme polar-night", function() setTheme("polar-night") return msAfter(1.5), 4 end)
             step("p37 " .. tag .. ": START GAME", function() return clickButton(tag, "Start Game page", "UI_Button_Master") end)
             step("p37 " .. tag .. ": opened", function() return function() return liveOf("CreateServer_C") ~= nil end, 20, "CreateServer_C open" end)
             step("p37 " .. tag .. ": settle", function() return msAfter(3), 6 end)
-            step("p37 " .. tag .. ": nucleus check", function() pageCheck37(tag .. " nucleus", true) pickCheck46(tag .. " nucleus", true) P37.rule0 = labelRule37("TextBlock_1") end)
-            step("p37 " .. tag .. ": tree", function() tree37(tag .. " nucleus") end)
-            shot("cs-page-nucleus")
+            step("p37 " .. tag .. ": polar-night check", function() pageCheck37(tag .. " polar-night", true) pickCheck46(tag .. " polar-night", true) P37.rule0 = labelRule37("TextBlock_1") end)
+            step("p37 " .. tag .. ": tree", function() tree37(tag .. " polar-night") end)
+            shot("cs-page-polar-night")
             -- beside CONFIGURE (the panel of the rows below the fold), then CONFIRM WORLD SETTINGS back to the first page
             clickWidget37("CONFIGURE", function() return csFind37("Button_216") end)
             step("p37 " .. tag .. ": configure settle", function() return msAfter(1.5), 4 end)
-            shot("cs-configure-nucleus")
+            shot("cs-configure-polar-night")
             -- story 46: a world setting on the Expedition tab through its drop-down (Difficulty: the option after the current one), then back
             local DIFF = pickVia46(tag, "ROW", "MultipleSelectBox_6", "Difficulty", function(items, cur) return cur and cur + 2 <= #items and cur + 2 or nil end)
             pickVia46(tag, "ROWBACK", "MultipleSelectBox_6", "Difficulty (back)", function(items) return DIFF.cur and DIFF.cur + 1 or nil end)
             clickWidget37("CONFIRM WORLD SETTINGS", function() return csFind37("Create_3") end)
             step("p37 " .. tag .. ": configure closed", function() return msAfter(1.5), 4 end)
-            step("p37 " .. tag .. ": back on the page", function() pageCheck37(tag .. " nucleus after CONFIGURE", true) end)
+            step("p37 " .. tag .. ": back on the page", function() pageCheck37(tag .. " polar-night after CONFIGURE", true) end)
             step("p37 " .. tag .. ": live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": live nightmare check", function() pageCheck37(tag .. " live nightmare", false) pickCheck46(tag .. " live nightmare", false) end)
             step("p37 " .. tag .. ": tree nightmare", function() tree37(tag .. " nightmare") end)
             shot("cs-page-nightmare")
             hoverProbe48(tag, "nightmare")
-            step("p37 " .. tag .. ": live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
-            step("p37 " .. tag .. ": live nucleus check", function() pageCheck37(tag .. " live nucleus", true) pickCheck46(tag .. " live nucleus", true) end)
+            step("p37 " .. tag .. ": live polar-night", function() setTheme("polar-night") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": live polar-night check", function() pageCheck37(tag .. " live polar-night", true) pickCheck46(tag .. " live polar-night", true) end)
             step("p37 " .. tag .. ": live auto", function() setTheme("auto") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": live auto check", function() pageCheck37(tag .. " live auto", false) pickCheck46(tag .. " live auto", false) end)
             shot("cs-page-auto")
-            step("p37 " .. tag .. ": nucleus again", function() setTheme("nucleus") return msAfter(2.5), 5 end)
-            step("p37 " .. tag .. ": nucleus again check", function() pageCheck37(tag .. " nucleus again", true) end)
-            hoverProbe48(tag, "nucleus")
+            step("p37 " .. tag .. ": polar-night again", function() setTheme("polar-night") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": polar-night again check", function() pageCheck37(tag .. " polar-night again", true) end)
+            hoverProbe48(tag, "polar-night")
             -- story 46: real mouse on a choice: the session type's drop-down opens, its next option is clicked and the real picker
             -- follows (the game's handler ran as for an arrow click), then the first option back
             local function box() return csFind37("MultipleSelectBox_4") end
@@ -970,11 +970,11 @@ return function(X)
         end
         -- OPTIONS: the title menu's OPTIONS (UI_Button_Master_2, a real click) opens SettingsMenu_draggable_C; each of its six
         -- tab buttons (UI_Button_Master .. _5 in its SettingsMenu) clicked for real; per tab the worn pieces left, the
-        -- controls seen and a shot. P37OPT lines are the report; the nucleus check is on the worn pieces.
+        -- controls seen and a shot. P37OPT lines are the report; the polar-night check is on the worn pieces.
         local function settingsRoot37() local s = liveOf("SettingsMenu_draggable_C") return s and s, s and rootOf(s) end
         local function optionsFlow(tag, nTabs)
             mainPage37(tag .. " options")
-            step("p37 " .. tag .. ": options theme", function() setTheme("nucleus") return msAfter(1.5), 4 end)
+            step("p37 " .. tag .. ": options theme", function() setTheme("polar-night") return msAfter(1.5), 4 end)
             step("p37 " .. tag .. ": OPTIONS", function() return clickButton(tag, "OPTIONS", "UI_Button_Master_2") end)
             step("p37 " .. tag .. ": options opened", function() return function() return liveOf("SettingsMenu_draggable_C") ~= nil end, 20, "SettingsMenu_draggable_C open" end)
             step("p37 " .. tag .. ": options settle", function() return msAfter(3), 6 end)
@@ -1022,21 +1022,21 @@ return function(X)
             for i = 0, (nTabs or 5) - 1 do
                 if i > 0 then clickWidget37("OPTIONS tab " .. i, function() return tabButton(i) end) end
                 step("p37 " .. tag .. ": tab " .. i .. " settle", function() return msAfter(2), 5 end)
-                step("p37 " .. tag .. ": tab " .. i .. " report", function() report(tag .. " tab " .. i .. " nucleus", true) end)
-                shot("op-tab" .. i .. "-nucleus")
+                step("p37 " .. tag .. ": tab " .. i .. " report", function() report(tag .. " tab " .. i .. " polar-night", true) end)
+                shot("op-tab" .. i .. "-polar-night")
             end
             step("p37 " .. tag .. ": options live nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": options live nightmare check", function() report(tag .. " live nightmare", false) end)
             shot("op-tab-nightmare")
-            step("p37 " .. tag .. ": options live nucleus", function() setTheme("nucleus") return msAfter(2.5), 5 end)
-            step("p37 " .. tag .. ": options live nucleus check", function() report(tag .. " live nucleus", nil) end)
+            step("p37 " .. tag .. ": options live polar-night", function() setTheme("polar-night") return msAfter(2.5), 5 end)
+            step("p37 " .. tag .. ": options live polar-night check", function() report(tag .. " live polar-night", nil) end)
             step("p37 " .. tag .. ": options closed", function()
                 local s = liveOf("SettingsMenu_draggable_C")
                 if s then pcall(function() s:ExitSelf() end) end
                 return msAfter(1), 3
             end)
         end
-        -- the match end screen (EndGameUI_C) made in the menu, nucleus and then the game's look: only the worn pieces and a shot
+        -- the match end screen (EndGameUI_C) made in the menu, polar-night and then the game's look: only the worn pieces and a shot
         local function endFlow(tag)
             step("p37 " .. tag .. ": end screen", function()
                 local ok, err = pcall(function()
@@ -1055,10 +1055,10 @@ return function(X)
             step("p37 " .. tag .. ": end report", function()
                 local w = liveOf("EndGameUI_C")
                 local n, tot, names = worn37(w and rootOf(w), true)
-                say("P37END nucleus: worn %s of %s (%s)", tostring(n), tostring(tot), table.concat(names, ","))
+                say("P37END polar-night: worn %s of %s (%s)", tostring(n), tostring(tot), table.concat(names, ","))
                 check(S.endOk == true and w ~= nil and n == 0, "P37END the end screen in the Nucleus look (%s worn of %s)", tostring(n), tostring(tot))
             end)
-            shot("end-nucleus")
+            shot("end-polar-night")
             step("p37 " .. tag .. ": end nightmare", function() setTheme("nightmare") return msAfter(2.5), 5 end)
             step("p37 " .. tag .. ": end nightmare check", function()
                 local w = liveOf("EndGameUI_C")
@@ -1068,13 +1068,13 @@ return function(X)
             step("p37 " .. tag .. ": end removed", function()
                 local w = liveOf("EndGameUI_C")
                 if w then pcall(function() w:RemoveFromParent() end) end
-                setTheme("nucleus")
+                setTheme("polar-night")
                 return msAfter(1), 3
             end)
         end
         X.waitWorld("menu1", "NewMainMenu", 120)
         reachMenu("menu1")
-        step("menu1: theme nucleus", function()
+        step("menu1: theme polar-night", function()
             S.was = ModRef:GetSharedVariable(KEY)
             say("THWAS the Theme setting was %s", tostring(S.was))
             -- the test elements (none sets a theme but the pinned ones): created now, drawn at each host's next open. The
@@ -1084,7 +1084,7 @@ return function(X)
             S.menuPin = T.create{ id = "thmpin", text = CORE .. " pinned nightmare", style = { theme = "nightmare" }, place = { host = "menu", corner = "top-right" } }
             S.hudPin = T.create{ id = "thhpin", text = CORE .. " pinned nightmare", style = { theme = "nightmare" }, place = { host = "hud", corner = "top-right" } }
             say("THPINS before the setting: menu pin %s, HUD pin %s", themeOf(S.menuPin), themeOf(S.hudPin))
-            setTheme("nucleus")
+            setTheme("polar-night")
             S.jPin = T.create{ id = "thjpin", text = CORE .. " pinned", style = { theme = "nightmare" }, place = { host = "journal", corner = "top-right" } }
             -- story 10: an entry in the title menu's column, as Mod Manager adds MANAGE MODS
             -- story 30: a click opens a window, as Mod Manager's MANAGE MODS does (the LOBBYMM steps count the opens)
@@ -1115,12 +1115,12 @@ return function(X)
             local ctx, back = r and find(r, "NN_MenuContext"), r and find(r, "NN_FieldNavigationBacking")
             local l = textLook(ctx)
             local res = back and try(function() return back.Brush.ResourceObject end)
-            local eb = TH().themes.nucleus.type.eyebrow
+            local eb = TH().themes["polar-night"].type.eyebrow
             check(isRole(l, eb, true) and back ~= nil and not v(res),
-                "MENUTHEME the title menu in nucleus: NN_MenuContext %s (eyebrow %s %s), NN_FieldNavigationBacking %s",
+                "MENUTHEME the title menu in polar-night: NN_MenuContext %s (eyebrow %s %s), NN_FieldNavigationBacking %s",
                 lookStr(l), eb.font, tostring(eb.size), back == nil and "missing" or (v(res) and "has a brush resource" or "no brush resource"))
             local th = themeOf(S.menuPin)
-            check(th == "nucleus", "MENUPIN a menu element pinned nightmare resolves %s (the setting beats the pin)", th)
+            check(th == "polar-night", "MENUPIN a menu element pinned nightmare resolves %s (the setting beats the pin)", th)
         end)
         shot("th-menu")
         audit("menu", "th-menu")
@@ -1145,7 +1145,7 @@ return function(X)
             if eg ~= oursShort("Secondary", false) then bad[#bad + 1] = "entry=" .. tostring(eg) end
             check(#bad == 0, "MENUBTN the eleven buttons and the entry (%s) on core's slot classes%s", tostring(b and b.entryName),
                 #bad == 0 and "" or (": " .. table.concat(bad, ", ")))
-            local BS = TH().themes.nucleus.buttonStyle.standard
+            local BS = TH().themes["polar-night"].buttonStyle.standard
             for _, slot in ipairs({ "Primary", "Secondary", "Tab" }) do
                 local short = oursShort(slot, false)
                 local name = short:sub(1, -3)
@@ -1256,7 +1256,7 @@ return function(X)
             local mm = liveOf("MainMenu_C")
             if mm then pcall(function() mm:SetKeyboardFocus() end) end
         end)
-        -- UI design system story 21 (DW-222): the native lobby buttons at menu2, under nucleus and back. The game's own
+        -- UI design system story 21 (DW-222): the native lobby buttons at menu2, under polar-night and back. The game's own
         -- party (NNPartySubsystem) is real here: a friends-only lobby from the VM's account, closed again before the
         -- match. LOBBY* lines are the checks; the shots th-lobby-* are the screenshots.
         local function partySub()
@@ -1325,14 +1325,14 @@ return function(X)
         step("lobby: LOBBYNONE", function()
             local lv, st = lobbyView(), partyState()
             say("LOBBYNONE %s; party %s", lobbyStr(lv), st and string.format("has=%s host=%s busy=%s can=%s", tostring(st.has), tostring(st.host), tostring(st.busy), tostring(st.can)) or "no subsystem")
-            check(lv ~= nil and lv.vis == 1, "LOBBYHOST the native host is collapsed under nucleus (visibility %s)", lv and tostring(lv.vis) or "no host")
+            check(lv ~= nil and lv.vis == 1, "LOBBYHOST the native host is collapsed under polar-night (visibility %s)", lv and tostring(lv.vis) or "no host")
             check(lv ~= nil and #lv.stand == 3, "LOBBYSTAND three stand-ins in the box (%s)", lobbyStr(lv))
             check(visibleLabels(lv) == "CREATE LOBBY", "LOBBYNONE no party: only CREATE LOBBY shows (%s)", visibleLabels(lv))
             local look = lv and lv.stand[1]
             check(look ~= nil and (look.style == oursShort("Secondary", false) or look.style == oursShort("Primary", false)),
                 "LOBBYSTYLE the stand-in is on %s's menu style (%s)", CORE, tostring(look and look.style))
         end)
-        shot("th-lobby-none-nucleus")
+        shot("th-lobby-none-polar-night")
         step("lobby: create click", function()
             check(lobbyClick("CREATE LOBBY"), "LOBBYCLICK CREATE LOBBY was clickable")
             return lobbyWait(function() local st = partyState() return st ~= nil and st.has == true end, 40, "lobby: party exists")
@@ -1347,8 +1347,8 @@ return function(X)
             check(visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS", "LOBBYPARTY a party: INVITE FRIENDS and CLOSE LOBBY show (%s)", visibleLabels(lv))
             say("LOBBYPARTY %s", lobbyStr(lv))
         end)
-        shot("th-lobby-party-nucleus")
-        -- the live switch with the party up: nightmare gives the game's own buttons back, nucleus the stand-ins again
+        shot("th-lobby-party-polar-night")
+        -- the live switch with the party up: nightmare gives the game's own buttons back, polar-night the stand-ins again
         step("lobby: to nightmare", function()
             setTheme("nightmare")
             return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis ~= 1 and #lv.stand == 0 end, 6, "lobby: nightmare gives the host back")
@@ -1358,13 +1358,13 @@ return function(X)
             check(lv ~= nil and lv.vis ~= 1 and #lv.stand == 0, "LOBBYRESTORE nightmare: the game's host visible again, no stand-ins (%s)", lobbyStr(lv))
         end)
         shot("th-lobby-party-nightmare")
-        step("lobby: back to nucleus", function()
-            setTheme("nucleus")
-            return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS" end, 6, "lobby: nucleus again")
+        step("lobby: back to polar-night", function()
+            setTheme("polar-night")
+            return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS" end, 6, "lobby: polar-night again")
         end)
         step("lobby: LOBBYLIVE", function()
             local lv = lobbyView()
-            check(lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS", "LOBBYLIVE nucleus again, party still up: the stand-ins show the party state (%s)", lobbyStr(lv))
+            check(lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CLOSE LOBBY|INVITE FRIENDS", "LOBBYLIVE polar-night again, party still up: the stand-ins show the party state (%s)", lobbyStr(lv))
         end)
         step("lobby: invite click", function()
             check(lobbyClick("INVITE FRIENDS"), "LOBBYINVITE INVITE FRIENDS was clickable (the Steam overlay may open; the run does not wait for it)")
@@ -1383,13 +1383,13 @@ return function(X)
             local lv = lobbyView()
             check(visibleLabels(lv) == "CREATE LOBBY", "LOBBYCLOSED no party again: only CREATE LOBBY shows (%s)", visibleLabels(lv))
         end)
-        shot("th-lobby-closed-nucleus")
+        shot("th-lobby-closed-polar-night")
         -- UI design system story 30: the user's crash path (2026-11-29: a live theme change, CREATE LOBBY, INVITE FRIENDS,
         -- CLOSE LOBBY, then MANAGE MODS crashed the game), with real mouse clicks (the runner's "click x y" at each
         -- button's centre) in both themes: nightmare (the game's own native buttons, at points inside NN_PartyActions)
-        -- and nucleus (core's stand-ins). Steam's invite dialog is shot and closed with Escape. Then the SkelTest entry
+        -- and polar-night (core's stand-ins). Steam's invite dialog is shot and closed with Escape. Then the SkelTest entry
         -- (it opens a window, as Mod Manager's onClick does) and, when Mod Manager is installed (the VM run stages it),
-        -- its real MANAGE MODS. LOBBYMM lines are the checks; th-lobbymm-* the shots. Ends in nucleus with no party.
+        -- its real MANAGE MODS. LOBBYMM lines are the checks; th-lobbymm-* the shots. Ends in polar-night with no party.
         local function entryNamed(label)
             local mm = liveOf("MainMenu_C")
             local r = mm and rootOf(mm)
@@ -1407,12 +1407,12 @@ return function(X)
             end
             return n
         end
-        -- the desktop point of the lobby button label under theme th: a stand-in's centre (nucleus), or inside the game's
+        -- the desktop point of the lobby button label under theme th: a stand-in's centre (polar-night), or inside the game's
         -- native host (nightmare: one button fills it; two are stacked, or side by side when the host is wide and low)
         local function lobbyPoint(th, label)
             local lv = lobbyView()
             if not lv then return nil end
-            if th == "nucleus" then
+            if th == "polar-night" then
                 for _, b in ipairs(lv.stand) do
                     if b.label == label and b.vis == 0 then return centerOf(b.w) end
                 end
@@ -1456,11 +1456,11 @@ return function(X)
             step("lobbymm " .. th .. ": " .. label .. " settle", function() return msAfter(2), 4 end)
         end
         local function lobbyMM(th)
-            local other = th == "nucleus" and "nightmare" or "nucleus"
+            local other = th == "polar-night" and "nightmare" or "polar-night"
             step("lobbymm " .. th .. ": theme", function()
                 say("LOBBYMM %s the live change %s -> %s", th, other, th)
                 setTheme(th)
-                if th == "nucleus" then
+                if th == "polar-night" then
                     return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis == 1 and visibleLabels(lv) == "CREATE LOBBY" end, 10, "lobbymm stand-ins")
                 end
                 return lobbyWait(function() local lv = lobbyView() return lv ~= nil and lv.vis ~= 1 and #lv.stand == 0 end, 10, "lobbymm game host")
@@ -1553,16 +1553,16 @@ return function(X)
             step("lobbymm " .. th .. ": done settle", function() return msAfter(1.5), 4 end)
         end
         lobbyMM("nightmare")
-        lobbyMM("nucleus")
+        lobbyMM("polar-night")
         -- UI design system story 22: two more surveyed windows, pages of the title menu's WidgetSwitcher_1 (the emotes page
-        -- UI_Emote_Menu_C and the outfits page ClothingMenuNew_C), shown in nucleus and in nightmare; THPAGE lines, th-page-*
+        -- UI_Emote_Menu_C and the outfits page ClothingMenuNew_C), shown in polar-night and in nightmare; THPAGE lines, th-page-*
         -- shots. Story 35: the emotes page is opened by the player's path (emotesFlow: the EMOTES button, a real click),
         -- once more here on the menu this scenario returned to; the outfits page is switched with the switcher (no click),
         -- page 0 comes back afterwards.
         emotesFlow("menu3")
         local PAGES = { { id = "outfits", cls = "ClothingMenuNew_C" } }
         for _, pg in ipairs(PAGES) do
-            for _, th in ipairs({ "nucleus", "nightmare" }) do
+            for _, th in ipairs({ "polar-night", "nightmare" }) do
                 step("page " .. pg.id .. " " .. th .. ": open", function()
                     setTheme(th)
                     local i, sw = pageIndexOf(pg.cls)
@@ -1576,11 +1576,11 @@ return function(X)
             step("page " .. pg.id .. ": back", function()
                 local _, sw = pageIndexOf(pg.cls)
                 if sw then pcall(function() sw:SetActiveWidgetIndex(0) end) end
-                setTheme("nucleus")
+                setTheme("polar-night")
                 return msAfter(1), 3
             end)
         end
-        -- 2. Tower Island: the HUD (made per map) in nucleus
+        -- 2. Tower Island: the HUD (made per map) in polar-night
         X.travel("match1", X.MATCH_MAP, "listen")
         X.waitWorld("match1", "SmallMap", 150)
         X.touchdown("match1")
@@ -1591,10 +1591,10 @@ return function(X)
             local r = hud and rootOf(hud)
             local tb = r and find(r, "TextBlock_3")
             local l = textLook(tb)
-            local val = TH().themes.nucleus.type.value
-            check(isRole(l, val, false), "HUDTHEME the HUD in nucleus: TextBlock_3 %s (value %s %s)", lookStr(l), val.font, tostring(val.size))
+            local val = TH().themes["polar-night"].type.value
+            check(isRole(l, val, false), "HUDTHEME the HUD in polar-night: TextBlock_3 %s (value %s %s)", lookStr(l), val.font, tostring(val.size))
             local th = themeOf(S.hudPin)
-            check(th == "nucleus", "HUDPIN a HUD element pinned nightmare resolves %s at the new map's HUD (the setting beats the pin)", th)
+            check(th == "polar-night", "HUDPIN a HUD element pinned nightmare resolves %s at the new map's HUD (the setting beats the pin)", th)
         end)
         -- story 22: the first shot of a new match caught the game's "preparing shaders" overlay; wait it out before the shot
         step("match1: shaders settle", function() return msAfter(12), 16 end)
@@ -1606,10 +1606,10 @@ return function(X)
         mapKey("journal1", true)
         step("journal1: JTHEME", function()
             local l = textLook(journalMap())
-            local tab = TH().themes.nucleus.type.tab
+            local tab = TH().themes["polar-night"].type.tab
             local p, q = themeOf(S.jPin), themeOf(S.jPlain)
-            check(isRole(l, tab, true) and p == "nucleus" and q == "nucleus",
-                "JTHEME the Journal in nucleus: MapWidget/TextBlock_2 %s (tab %s %s); elements pinned %s, plain %s", lookStr(l), tab.font, tostring(tab.size), p, q)
+            check(isRole(l, tab, true) and p == "polar-night" and q == "polar-night",
+                "JTHEME the Journal in polar-night: MapWidget/TextBlock_2 %s (tab %s %s); elements pinned %s, plain %s", lookStr(l), tab.font, tostring(tab.size), p, q)
         end)
         shot("th-journal")
         audit("journal", "th-journal")

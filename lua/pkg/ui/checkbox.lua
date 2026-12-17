@@ -7,8 +7,8 @@
 --
 -- A checkbox is an icon-only WBP_<Core>Button (button.lua). Its look is two theme tokens (story 16): nightmare draws the
 -- game's checkbox_ticked / checkbox_unticked textures (the allow-listed game textures, loaded by path at runtime and never
--- shipped; core's checkbox-on / checkbox-off icons when they can't be loaded), nucleus core's own flat icons tinted by the
--- theme's accent (on) and dim (off); a live theme change draws it again, the state kept, size x size canvas units (default: the theme's checkboxSize, 22 nightmare, 28 nucleus), lit on hover like an icon-only button. It keeps its
+-- shipped; core's checkbox-on / checkbox-off icons when they can't be loaded), Polar Night core's own flat icons tinted by the
+-- theme's accent (on) and dim (off); a live theme change draws it again, the state kept, size x size canvas units (default: the theme's checkboxSize, 22 nightmare, 28 Polar Night), lit on hover like an icon-only button. It keeps its
 -- size in panels, lists and rows. A real click toggles it and runs onChange(handle, checked) on the game thread inside
 -- pcall, exactly once per click (the button hook's 250 ms repeat rule applies); set never calls back. A throwing
 -- onChange is logged once per checkbox and the checkbox keeps working. enabled = false keeps it visible, dimmed (the
@@ -51,7 +51,7 @@ local CREATE_KEYS = { id = true, checked = true, onChange = true, place = true, 
 local S = { toggles = 0, throws = 0 }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
--- Story 16: the source comes from the element's theme (nightmare: the game's textures; nucleus: core's flat icons).
+-- Story 16: the source comes from the element's theme (nightmare: the game's textures; Polar Night: core's flat icons).
 local function sourceFor(checked, th)
     th = th or theme
     return checked and th.checkboxOn or th.checkboxOff

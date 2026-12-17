@@ -8,7 +8,7 @@
 --            theme buttonStyle.standard), recorded with its archetype and restored from it;
 --   TextBlock in an AlumniSans face -> its colour only, the colour of the type role whose size is nearest.
 -- Only core's Lua state runs it (look.lua's 100 ms tick calls RS.tick; RS.start and RS.stop come with startCore and
--- stopCore) and only under a frame theme (nucleus); nightmare and Auto change nothing. Every window it styled goes back
+-- stopCore) and only under a frame theme (Polar Night); nightmare and Auto change nothing. Every window it styled goes back
 -- when the setting changes, at unload, or never (a window the game destroyed took its widgets with it).
 --
 -- Noticing: NotifyOnNewObject on /Script/UMG.UserWidget keeps only the object's path (cap CAP, the oldest unstyled one

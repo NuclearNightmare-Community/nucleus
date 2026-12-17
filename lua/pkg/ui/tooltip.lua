@@ -1,7 +1,7 @@
 -- UI design system story 9 (CAP-1, feature ui.tooltip.themed): every element's tooltip (text, button, image, checkbox,
 -- choice, slider, text box, drop-down: their tooltip option and setTooltip) shows in its element's theme's tooltip
 -- widget instead of Slate's plain text: nightmare the game's own W_ToolTip3_C (its Description; the worn-panel card,
--- docs/game-ui-components.md 3.12), nucleus core's WBP_<Core>Tooltip (theme.tooltip: the flat card in its divider frame,
+-- docs/game-ui-components.md 3.12), Polar Night core's WBP_<Core>Tooltip (theme.tooltip: the flat card in its divider frame,
 -- padding 11/9, at most 281 wide, Regular 17). Text only, no title, Slate's own delay (Design Notes decision 6).
 -- Internal: no public function; text.lua's applyTooltip calls X._themedTip.
 --

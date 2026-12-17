@@ -1,9 +1,9 @@
 -- UI design system story 1: core.ui.theme, the read-only view of core's themes (theme.lua), so another mod can match a
 -- theme's sizes and colours without reaching into core's internals.
---   get(name) -> a deep copy of the theme's tokens (name: "nightmare" | "nucleus"); changing it changes nothing in core
---   names()   -> { "nightmare", "nucleus" } (a new list each call)
+--   get(name) -> a deep copy of the theme's tokens (name: "nightmare" | "polar-night"); changing it changes nothing in core
+--   names()   -> { "nightmare", "polar-night" } (a new list each call)
 -- Game thread only, after connect, like every core.ui call. A bad name raises
--- "<core>.ui.theme.get: name must be one of nightmare, nucleus, got <value>". Nothing registers or changes a theme.
+-- "<core>.ui.theme.get: name must be one of nightmare, polar-night, got <value>". Nothing registers or changes a theme.
 local BASE = (...):gsub("%.ui%.themes$", "")
 local C = require(BASE .. ".ui.common")
 local TH = require(BASE .. ".ui.theme")
@@ -13,7 +13,7 @@ local T = {}
 local LIST = table.concat(TH.names, ", ")
 
 ---A deep copy of a theme's tokens (core.ui.theme.get); changing it changes nothing in core.
----@param name "nightmare"|"nucleus" the theme
+---@param name "nightmare"|"polar-night" the theme
 ---@param ... any ignored; extra arguments raise
 ---@return table tokens
 ---@since 0.41.0

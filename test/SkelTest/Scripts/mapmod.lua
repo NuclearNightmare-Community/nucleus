@@ -228,9 +228,9 @@ return function(X, GS)
         step("mapmod: menu", function() return function() return menuLive() ~= nil end, 90, "the main menu" end)
         step("mapmod: settle", function() return U.msAfter(3), 10 end)
         -- story 46: the Theme setting on Nucleus before the Create World screen opens
-        step("mapmod: theme nucleus", function()
-            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "nucleus")
-            say("MMTHEME Theme setting nucleus")
+        step("mapmod: theme polar-night", function()
+            ModRef:SetSharedVariable(LOWER .. ".ui.theme", "polar-night")
+            say("MMTHEME Theme setting polar-night")
             return U.msAfter(2.5), 6
         end)
         step("mapmod: click START GAME", function()

@@ -113,7 +113,7 @@ C.MARKER_FN = C.ROW_CLASS .. ":" .. C.NAME .. "_OnMarker"
 -- "Background" -> HorizontalBox "Box" -> [the SHOWING texts, HorizontalBox "Plates" (8 plates and "More"), HorizontalBox
 -- "Action" (core's CLEAR button)]), WBP_<Core>Badge (Border "Background" -> TextBlock "Text"), WBP_<Core>Progress (SizeBox
 -- "Frame" -> Overlay -> [ProgressBar "Bar", HorizontalBox "Steps" -> 10 Images "Seg0".."Seg9"]), WBP_<Core>Spinner (SizeBox
--- "Frame" -> CircularThrobber "Throbber") and WBP_<Core>Tooltip (the nucleus tooltip: SizeBox "Frame" -> Border
+-- "Frame" -> CircularThrobber "Throbber") and WBP_<Core>Tooltip (the Polar Night tooltip: SizeBox "Frame" -> Border
 -- "Background" -> TextBlock "Text").
 local function coreClass(name)
     local pkg = "/Game/Mods/" .. C.NAME .. "/WBP_" .. C.NAME .. name
@@ -260,7 +260,7 @@ C.HOST_NAMES = "createServer, hud, journal, menu, pauseMenu, screen" -- the host
 -- with its host table (the shape above). Fonts and sizes there are the game's (V8.2.3 cooked trees). The game's art (the
 -- logo, gradients, crosshairs, progress bars, the Journal's binder, paper, rings and map, the imposter panel) is never in
 -- a table. Story 10: the game's own menu buttons (UI_Button_Master_C, a CommonUI button that puts its look back from its
--- style class on every hover) are, under nucleus only, by their style class (below), never by their hover:
+-- style class on every hover) are, under Polar Night only, by their style class (below), never by their hover:
 --   buttons     the menu's UI_Button_Master_C widgets by name (strings; Create World's table buttons are tables) and
 --               byClass (story 11, CAP-9): every other UI_Button_Master_C found by class anywhere in the screen's tree
 --               (core's menu entries, which mods add through core.ui.menu.entry and never name, V8.3's lobby buttons,
@@ -784,7 +784,7 @@ function C.isContainer(el) return el.children ~= nil end
 
 -- ---- themes (UI design system story 1): which token set an element draws with.
 -- Resolution in a window: the player's Theme setting (CAP-8, a window's forcedTheme, read once when it opened), then
--- the element's own style.theme (or its container's: a row in a nucleus panel is nucleus), then its window's theme
+-- the element's own style.theme (or its container's: a row in a Polar Night panel is Polar Night), then its window's theme
 -- (screen.open's theme), then the default (nightmare). UI design system story 5 (CAP-8, amended 2026-11-25: the setting
 -- applies everywhere): on a game screen (createServer) the player setting (not Auto, read when the screen opened), then
 -- the element's style.theme, then the screen's owner theme (the theme the mod that created its game tab bar named:
@@ -810,7 +810,7 @@ C.hostThemes = {}    -- host -> { forced, owner, owned }
 -- The shared value v parsed (pure): theme (a theme name or nil for "none"), owner tag; nil when malformed or empty.
 function C.parseHostTheme(v)
     if type(v) ~= "string" or v == "" or #v > 100 then return nil end
-    local th, tag = v:match("^([%w_]+) ([%w_.%-]+)$")
+    local th, tag = v:match("^([%w_%-]+) ([%w_.%-]+)$")
     if not th then return nil end
     if th == "none" then return false, tag end
     if not TH.themes[th] then return nil end
@@ -877,14 +877,14 @@ function C.themeOfWindow(rec)
 end
 
 -- CAP-8: the player's Theme setting, as core's own Lua state publishes it in the shared variable <core>.ui.theme
--- ("auto" | "nightmare" | "nucleus"; main.lua). -> a theme name, or nil for auto. Anything else (a missing variable
+-- ("auto" | "nightmare" | "polar-night"; main.lua). -> a theme name, or nil for auto. Anything else (a missing variable
 -- before core publishes, a bad value) is auto, with one WARN for a bad value. Read at every window open.
 C.THEME_KEY = C.LOWER .. ".ui.theme"
 function C.playerTheme()
     local ok, v = pcall(function() return ModRef:GetSharedVariable(C.THEME_KEY) end)
     if not ok or v == nil or v == "auto" or v == "" then return nil end
     if type(v) == "string" and TH.themes[v] then return v end
-    C.warnOnce("theme setting", "the Theme setting %s is not one of auto, nightmare, nucleus; using auto", C.describe(v))
+    C.warnOnce("theme setting", "the Theme setting %s is not one of auto, nightmare, polar-night; using auto", C.describe(v))
     return nil
 end
 
