@@ -660,15 +660,16 @@ local function rowLook(row, on, self)
     if on then
         local th = C.themeOf(row)
         local selfSel = false
-        if th.focusRowTint.a <= 0 then
-            -- design language story 38 (C24): a side list's selected row shows the selection material even where the band
-            -- is alpha 0 (nightmare); any other row only when focused itself (a grip row)
-            if not (self or sideListOf(row)) then return false end
+        -- design language story 38 (C24): where the band is alpha 0 (nightmare) a side list's selected row is a solid
+        -- fill, theme.rowSelectSolid (the game's selection material is a faint line on a row this wide)
+        local sideSolid = th.focusRowTint.a <= 0 and not self and th.rowSelectSolid ~= nil and sideListOf(row) ~= nil
+        if th.focusRowTint.a <= 0 and not sideSolid then
+            if not self then return false end
             selfSel = true
         end
-        if th.flat and not selfSel then
+        if (th.flat and not selfSel) or sideSolid then
             if row.selBg == "solid" then return true end
-            local c = th.focusRowSolid
+            local c = sideSolid and th.rowSelectSolid or th.focusRowSolid
             local okS, errS = pcall(function()
                 if row.matBg then C.count(); w:SetBackgroundSolid() end
                 C.count(); w:SetBackground(c.r, c.g, c.b, c.a)

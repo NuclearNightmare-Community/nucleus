@@ -691,6 +691,9 @@ local function build(d)
     -- clearly lighter than the band (rowFocus #22262a): the `plate` in a flat theme (its `surface` was one step from the
     -- band); nightmare, whose band is the selection material, keeps its grey `surface`.
     t.rowHoverSolid = copy(d.flat and col.plate or col.surface)
+    -- Story 38 (C24): the selected row of a list with a side panel where the band is alpha 0 (nightmare): a solid fill, a
+    -- dark red like the game's selection and clearly not the grey hover light; nil in a flat theme (its band is rowFocus).
+    t.rowSelectSolid = (not d.flat) and rgba(0.16, 0.03, 0.02, 0.9) or nil
     -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
     -- UI design system story 2: no red in nightmare (it has no accent): the strong text colour; its carried row is drawn
