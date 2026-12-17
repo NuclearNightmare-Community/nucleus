@@ -687,6 +687,8 @@ local function build(d)
     t.focusRowColors = { CinematicBaseColor = copy(col.rowFocus), CinematicWearColor = copy(col.rowFocus) }
     t.focusRowTint = rgba(1, 1, 1, col.rowFocus.a)
     t.focusRowSolid = copy(col.rowFocus)
+    -- Design language story 33 (CAP-17): the hover light of a row in a list with a side panel: a `surface` fill, never the band.
+    t.rowHoverSolid = copy(col.surface)
     -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
     -- UI design system story 2: no red in nightmare (it has no accent): the strong text colour; its carried row is drawn

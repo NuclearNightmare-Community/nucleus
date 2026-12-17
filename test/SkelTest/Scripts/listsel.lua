@@ -1,0 +1,215 @@
+-- <Core>SkelTest's part for design language story 33 (CAP-17, UI-28): one selection for a list with a side panel
+-- (the listsel scenario), loaded by main.lua with dofile (main.lua is at Lua's 200-locals limit). One launch at the title
+-- screen, a window with a list (created with side, entry and rowHeight 38) and a side panel holding an entry button, run
+-- once per theme (nightmare, polar-night), each with real mouse moves and clicks and real keys through the VM:
+--   LSROWH    a row's desired height is 38 units (rowHeight 38; Slate units, so 38 at 1080p and at any scale)
+--   LSOPEN    the window opens on row 1: onFocus once, row 1's button focused
+--   LSHOVER   the pointer over row 3, then row 4: only the light moves (the hover row's mark is "hover"), focus, onFocus
+--             and the band stay on row 1; shots ls-<theme>-hover3 / -hover4
+--   LSCLICK   a click on row 4's button selects it: onFocus once more with row 4, the band on row 4, no light on it
+--   LSKEYUP   UP selects row 3 (onFocus once), the light is hidden (hoverHidden) until the mouse moves
+--   LSENTER   Enter on row 3: focus on the entry button, no onFocus, row 3's button not clicked
+--   LSBACK    Escape in the panel: focus back on row 3's button, the window open, row 3 still holds the band
+--   LSRIGHT   Right on the row's last control goes to the entry; Escape returns to the row
+--   LSNOENTRY the list re-created without entry: Enter on a row does not move focus into the panel
+--   LSSTATS   no new fault
+-- shots: ls-<theme>-hover3, ls-<theme>-click4 (the contact sheet the user looks at: the light is a surface fill, the
+-- band the row's focus band; they must differ).
+return function(X)
+    local LS = {}
+    local step, check, say, CORE = X.step, X.check, X.say, X.CORE
+    local function core() return X.core() end
+    local request = X.request
+    local LOW = CORE:lower()
+    local function try(fn) local ok, r = pcall(fn) if ok then return r end return nil end
+    local function v(o) return o ~= nil and try(function() return o:IsValid() end) == true end
+    local function msAfter(sec) local t = os.clock() + sec return function() return os.clock() >= t end end
+    local function C() return require(LOW .. ".ui.common") end
+    local function FO() return require(LOW .. ".ui.focus") end
+    local function SCR() return require(LOW .. ".ui.screen") end
+    local function elWidget(id)
+        local e = C().els[id]
+        return e and try(function() return require(LOW .. ".ui.text")._liveWidget(e) end) or nil
+    end
+    local function rectOf(id)
+        local w = elWidget(id)
+        local r = w and X.absR and X.absR(w)
+        if r and r.r > r.l then return r end
+        return nil
+    end
+    local function centre(id)
+        local r = rectOf(id)
+        if r then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
+    end
+    -- the row's own area, left of its button: a point on the row where no control sits
+    local function rowPoint(id)
+        local r = rectOf(id)
+        if r then return math.floor(r.l + (r.r - r.l) * 0.30 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
+    end
+    local function focusOn(id)
+        local el = C().els[id]
+        local t = el and FO()._targetOf(el)
+        return SCR().stats().focus == id and t ~= nil and FO()._hasFocus(t)
+    end
+
+    function LS.build()
+        local UI = core().ui
+        local S = { n = {}, seen = {}, lastRow = nil }
+        local function hit(id) S.n[id] = (S.n[id] or 0) + 1 end
+        local function n(id) return S.n[id] or 0 end
+        local function win() return C().windows["LSEL"] end
+        local function mark(id) local e = C().els[id] return e and e.selBg end
+        -- the focused-row band: drawn by Polar Night; nightmare draws none (the row keeps its own background)
+        local function band(id, T) return T == "nightmare" or (win() and win().lookRowId == id) end
+        -- Windows open only over the title-screen menu: wait for it (the image scenario's way: Enter on the startup screen).
+        X.waitWorld("menu1", "NewMainMenu", 120)
+        local function inViewport(short)
+            for _, w in ipairs(FindAllOf(short) or {}) do if v(w) and try(function() return w:IsInViewport() end) then return true end end
+            return false
+        end
+        step("listsel: startup screen", function()
+            local deadline = os.clock() + 60
+            return function() return inViewport("UI_Startup_C") or inViewport("MainMenu_C") or os.clock() > deadline end, 65, "startup screen"
+        end)
+        step("listsel: startup settle", function() return msAfter(2), 4 end)
+        step("listsel: startup", function()
+            if UI.menu.isOpen() then return end
+            local done = request("key ENTER")
+            local deadline, tries = os.clock() + 15, 1
+            return function()
+                if UI.menu.isOpen() then return true end
+                if os.clock() > deadline and done() and tries < 4 then
+                    tries, deadline = tries + 1, os.clock() + 15
+                    say("STARTUP no menu yet; Enter again (%d)", tries)
+                    done = request("key ENTER")
+                end
+                return false
+            end, 70, "menu after Enter"
+        end)
+        step("listsel: menu settle", function() return msAfter(3), 6 end)
+
+        local function pass(theme)
+            local T = theme
+            local function sid(i) return "ls." .. i end
+            step("listsel " .. T .. ": open", function()
+                S.n = {}
+                S.W = UI.screen.open{ id = "LSEL", close = true, theme = T, title = "LIST SELECTION " .. T:upper() }
+                S.dp = UI.panel.create{ id = "ls.dp", place = { screen = S.W, corner = "top-right" }, layout = "vertical" }
+                UI.text.create{ id = "ls.dpt", text = "DETAILS", place = { panel = S.dp }, style = { font = "heading", minWidth = 300 } }
+                local acts = UI.row.create{ id = "ls.acts", place = { panel = S.dp } }
+                S.entry = UI.button.create{ id = "ls.entry", label = "INSTALL", place = { row = acts }, onClick = function() hit("entry") end }
+                UI.button.create{ id = "ls.other", label = "UNINSTALL", place = { row = acts }, onClick = function() hit("other") end }
+                local opts = { id = "ls.list", place = { screen = S.W, corner = "top-left" }, size = { w = 600, h = 360 }, side = S.dp, style = { background = "dark" }, -- the default list fill is `surface`, the light's own colour
+                    rowHeight = 56, entry = S.entry, onFocus = function(_, row) S.lastRow = row.id hit("focus") end }
+                S.opts = opts
+                S.list = UI.list.create(opts)
+                for i = 1, 4 do
+                    local r = UI.row.create{ id = "ls.r" .. i, place = { list = S.list } }
+                    UI.text.create{ id = "ls.t" .. i, text = "MOD " .. i, place = { row = r, fill = 1 } }
+                    UI.button.create{ id = "ls.b" .. i, label = "GO", place = { row = r }, onClick = function() hit("b" .. i) end }
+                end
+                -- a list of text-only rows with rowHeight 38 (the main list's rows hold a button, taller than 38 by themselves)
+                local hl = UI.list.create{ id = "ls.hl", place = { screen = S.W, corner = "bottom-left" }, size = { w = 300, h = 120 }, side = S.dp, rowHeight = 38 }
+                for i = 1, 2 do
+                    local r = UI.row.create{ id = "ls.hr" .. i, place = { list = hl } }
+                    UI.text.create{ id = "ls.ht" .. i, text = "TEXT ROW " .. i, place = { row = r, fill = 1 } }
+                end
+                S.f0 = FO().stats()
+                return msAfter(2), 5
+            end)
+            step("listsel " .. T .. ": rows", function()
+                local function height(id)
+                    local w = elWidget(id)
+                    return w and try(function() w:ForceLayoutPrepass() return w:GetDesiredSize().Y end) or -1
+                end
+                local h38, h56 = height("ls.hr2"), height("ls.r2")
+                check(math.abs(h38 - 38) <= 1.0 and math.abs(h56 - 56) <= 1.0, "LSROWH %s rows of a list with rowHeight 38 (text only) measure %.1f units, of rowHeight 56 (a button inside) %.1f (content %s)", T, h38, h56, tostring(C().els["ls.r2"] and C().els["ls.r2"].contentH))
+                check(n("focus") == 1 and S.lastRow == "ls.r1" and focusOn("ls.b1"), "LSOPEN %s: onFocus once with row 1 (%d, %s), its button focused", T, n("focus"), tostring(S.lastRow))
+            end)
+            local function hover(i)
+                step("listsel " .. T .. ": move " .. i, function()
+                    local x, y = rowPoint("ls.r" .. i)
+                    if not check(x ~= nil, "LSPOINT %s row %d has a point to hover", T, i) then return end
+                    return request(string.format("move %d %d", x, y)), 30, "move row " .. i
+                end)
+                step("listsel " .. T .. ": settle " .. i, function() return msAfter(0.8), 3 end)
+            end
+            hover(3)
+            step("listsel " .. T .. ": hover 3", function()
+                check(mark("ls.r3") == "hover" and mark("ls.r1") ~= "hover" and n("focus") == 1 and S.lastRow == "ls.r1" and focusOn("ls.b1") and band("ls.r1", T),
+                    "LSHOVER %s over row 3: only its light (mark %s); focus on row 1's button, onFocus %d, the band on %s", T, tostring(mark("ls.r3")), n("focus"), tostring(win().lookRowId))
+            end)
+            step("listsel " .. T .. ": shot hover3", function() return request("shot ls-" .. T .. "-hover3"), 30, "screenshot hover3" end)
+            hover(4)
+            step("listsel " .. T .. ": hover 4", function()
+                check(mark("ls.r4") == "hover" and mark("ls.r3") ~= "hover" and n("focus") == 1 and focusOn("ls.b1") and band("ls.r1", T),
+                    "LSHOVER %s over row 4 after row 3: the light moved (row 3 %s, row 4 %s), selection unchanged, onFocus %d", T, tostring(mark("ls.r3")), tostring(mark("ls.r4")), n("focus"))
+            end)
+            step("listsel " .. T .. ": click 4", function()
+                local x, y = centre("ls.b4")
+                if not check(x ~= nil, "LSPOINT %s row 4's button has a point to click", T) then return end
+                return request(string.format("click %d %d", x, y)), 40, "click row 4"
+            end)
+            step("listsel " .. T .. ": settle click", function() return msAfter(1.0), 4 end)
+            step("listsel " .. T .. ": clicked 4", function()
+                check(n("focus") == 2 and S.lastRow == "ls.r4" and focusOn("ls.b4") and band("ls.r4", T) and mark("ls.r4") ~= "hover",
+                    "LSCLICK %s: row 4 selected once (onFocus %d, %s), the band on it (%s), no light on it", T, n("focus"), tostring(S.lastRow), tostring(win().lookRowId))
+            end)
+            step("listsel " .. T .. ": shot click4", function() return request("shot ls-" .. T .. "-click4"), 30, "screenshot click4" end)
+            local function key(k, label, after)
+                step("listsel " .. T .. ": key " .. label, function()
+                    local done = request("key " .. k)
+                    local t
+                    return function()
+                        if not done() then return false end
+                        t = t or os.clock() + 0.8
+                        if os.clock() < t then return false end
+                        local ok, err = pcall(after)
+                        if not ok then check(false, "LSSTEP %s %s threw: %s", T, label, tostring(err)) end
+                        return true
+                    end, 30, "key " .. label
+                end)
+            end
+            key("UP", "up", function()
+                check(n("focus") == 3 and S.lastRow == "ls.r3" and focusOn("ls.b3") and win().hoverHidden == true and win().hoverRowId == nil,
+                    "LSKEYUP %s: UP selects row 3 (onFocus %d, %s) and hides the light", T, n("focus"), tostring(S.lastRow))
+            end)
+            key("ENTER", "enter on a row", function()
+                check(focusOn("ls.entry") and n("focus") == 3 and n("b3") == 0, "LSENTER %s: Enter on row 3 moves focus to the entry button (focus %s), no onFocus (%d), row 3's button not clicked (%d)",
+                    T, tostring(SCR().stats().focus), n("focus"), n("b3"))
+            end)
+            key("ESCAPE", "escape in the panel", function()
+                check(focusOn("ls.b3") and UI.screen.isOpen(S.W) and band("ls.r3", T) and n("focus") == 3,
+                    "LSBACK %s: Escape in the panel returns to row 3's button (focus %s), the window open, row 3 holds the band", T, tostring(SCR().stats().focus))
+            end)
+            key("RIGHT", "right", function() check(focusOn("ls.entry"), "LSRIGHT %s: Right on the row's last control goes to the entry (focus %s)", T, tostring(SCR().stats().focus)) end)
+            key("ESCAPE", "escape again", function() check(focusOn("ls.b3") and UI.screen.isOpen(S.W), "LSRIGHT %s: Escape returns to row 3 (focus %s)", T, tostring(SCR().stats().focus)) end)
+            step("listsel " .. T .. ": no entry", function()
+                local o = {}
+                for k, val in pairs(S.opts) do o[k] = val end
+                o.entry = nil
+                UI.list.create(o)
+                return msAfter(0.3), 2
+            end)
+            key("ENTER", "enter without an entry", function()
+                check(not focusOn("ls.entry") and focusOn("ls.b3"), "LSNOENTRY %s: Enter on a row of a list without entry does not move focus into the panel (focus %s)", T, tostring(SCR().stats().focus))
+            end)
+            step("listsel " .. T .. ": close", function()
+                local st, f0 = FO().stats(), S.f0
+                check(st.faults == f0.faults and st.rowFocusThrows == f0.rowFocusThrows, "LSSTATS %s: no new fault (faults %d, onFocus throws %d)", T, st.faults - f0.faults, st.rowFocusThrows - f0.rowFocusThrows)
+                UI.screen.close(S.W)
+                return msAfter(0.8), 3
+            end)
+            step("listsel " .. T .. ": removed", function()
+                for _, id in ipairs({ "ls.list", "ls.hl", "ls.dp" }) do
+                    local e = C().els[id]
+                    if e and not e.removed then pcall(function() if e.kind == "list" then UI.list.remove(e.handle) else UI.panel.remove(e.handle) end end) end
+                end
+            end)
+        end
+        say("SCENARIO-NOTE listsel: nightmare then polar-night")
+        pass("nightmare")
+        pass("polar-night")
+    end
+    return LS
+end

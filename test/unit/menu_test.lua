@@ -1215,7 +1215,7 @@ ok(hookCount("MainMenu_C:Construct") == 1, "pop-in: no new Construct hook (only 
     raises(lc({ reorderable = true, onReorder = "f" }), LC .. "onReorder must be a function or nil, got 'f'", "38 onReorder: a string")
     raises(lc({ onReorder = function() end }), LC .. "onReorder needs reorderable = true", "38 onReorder without reorderable")
     raises(lc({ reorderable = false, onReorder = function() end }), LC .. "onReorder needs reorderable = true", "38 onReorder with reorderable = false")
-    raises(lc({ order = true }), LC .. "unknown key 'order' (valid: freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style)", "38 list: the valid keys list the new ones")
+    raises(lc({ order = true }), LC .. "unknown key 'order' (valid: entry, freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, rowHeight, side, size, style)", "38 list: the valid keys list the new ones")
     ok(C.els["l38"] == nil, "38 list: a bad create makes nothing")
     local f = function() end
     local l38 = lc({ reorderable = true, onReorder = f })()

@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -2569,6 +2569,14 @@ $unverified += @(
     "\[$T\] OK UV unverified-state unknown folder is judged unknown and runs: "
     "\[$T\] END result=PASS"
 )
+# Design language story 33 (CAP-17, UI-28): the listsel scenario, once per theme (test/SkelTest/Scripts/listsel.lua).
+$listsel = $started + @("\[$T\] SCENARIO listsel ")
+foreach ($th in 'nightmare', 'polar-night') {
+    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS') {
+        $listsel += "\[$T\] OK $id $([regex]::Escape($th))[: ]"
+    }
+}
+$listsel += @("!\[$T\] FAIL LS", "\[$T\] END result=PASS")
 $expect = @{
     'mapmod' = $mapMod
     'items' = $items
@@ -2598,6 +2606,7 @@ $expect = @{
     'controls' = $controls
     'controls-restart' = $controlsRestart
     'image'     = $image
+    'listsel'   = $listsel
     'soak'      = $soak
     'manual'    = $manual
     'bad-input' = $badInput

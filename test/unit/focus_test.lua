@@ -3144,17 +3144,44 @@ do
     ok(T.key(wk, D.right, INV_ACT) and T.agree("u18g2"), "UI-18 side: the panel hidden, RIGHT at the row's end stays")
     PN.setVisible(dp, true)
     T.key(wk, D.left, INV_ACT)
-    -- hover into row 4: once; hover again: none
+    -- Design language story 33 (CAP-17): a list with side is select-only on hover. Hover into row 4: only the light; hover
+    -- again: none; a click selects it, onFocus once.
+    local hov = C.themeOf(C.els["u18r4"]).rowHoverSolid
+    local function lit(id) local b = T.tagged(id).bg return b ~= nil and T.tintIs(b, hov) and C.els[id].selBg == "hover" end
+    local moves33, hovers33 = FO.stats().moves, FO.stats().hovers
     T.move()
     T.hover(T.tagged("u18r4"))
-    ok(T.agree("u18a4") and #seen == 3 and seen[3].row == "u18r4", "UI-18 onFocus: a hover into row 4, onFocus once", #seen)
+    ok(T.agree("u18a2") and #seen == 2 and FO.stats().moves == moves33 and lit("u18r4") and C.els["u18r4"].selBg == "hover" and C.windows["U18"].lookRowId == "u18r2",
+        "story 33 hover: a side list's row 4 is only lit; selection, focus, onFocus and the band stay", #seen)
+    T.move()
+    T.hover(T.tagged("u18r3"))
+    ok(lit("u18r3") and not lit("u18r4") and C.els["u18r4"].selBg == nil and T.agree("u18a2") and #seen == 2,
+        "story 33 hover: sweeping on moves the light, one row at a time, nothing selected")
+    T.move()
+    T.hover(T.tagged("u18r2"))
+    ok(not lit("u18r3") and C.els["u18r2"].selBg ~= "hover" and T.strong("u18r2") and #seen == 2, "story 33 hover: the selected row keeps its band, no light on it")
     T.move()
     T.hover(T.tagged("u18r4"))
-    ok(#seen == 3, "UI-18 onFocus: hovering the same row again: none")
+    FO.used(C.els["u18a4"])
+    ok(T.agree("u18a4") and #seen == 3 and seen[3].row == "u18r4" and C.els["u18r4"].selBg ~= "hover" and C.windows["U18"].lookRowId == "u18r4",
+        "story 33 click: the row is selected once (onFocus once), the band replaces the light", #seen)
+    -- keys hide the light until the mouse moves
+    T.move()
+    T.hover(T.tagged("u18r3"))
+    ok(lit("u18r3"), "story 33 keys: row 3 lit by the pointer")
+    ok(T.key(wk, D.up, INV_ACT) and T.agree("u18a3") and #seen == 4 and not lit("u18r3") and C.windows["U18"].hoverHidden == true and C.els["u18r3"].selBg ~= "hover",
+        "story 33 keys: UP selects row 3 (onFocus once) and hides the light", #seen)
+    T.move()
+    T.hover(T.tagged("u18r1"))
+    ok(lit("u18r1") and C.windows["U18"].hoverHidden == nil and T.agree("u18a3") and #seen == 4, "story 33 keys: the mouse moving into a row lights it again")
+    local nOld = #seen
+    SC.focus(rows[4])
+    ok(T.agree("u18a4") and #seen == nOld + 1, "story 33 setup: row 4 selected by core.ui.focus")
+    local n4 = #seen - 1 -- the counts below expect the pre-story-33 numbering
     -- core.ui.focus: a row moves focus to its first focusable; onFocus once
-    ok(SC.focus(rows[3]) == true and T.agree("u18a3") and #seen == 4 and seen[4].row == "u18r3", "UI-18 focus(row): its first focusable, onFocus once", SC.stats().focus)
-    ok(SC.focus(C.els["u18a3"].handle) == true and #seen == 4, "UI-18 focus: the same row again: no onFocus")
-    ok(SC.focus(C.els["u18un"].handle) == true and T.agree("u18un") and #seen == 4, "UI-18 focus: a panel button (not a list row): no onFocus")
+    ok(SC.focus(rows[3]) == true and T.agree("u18a3") and #seen == n4 + 2 and seen[n4 + 2].row == "u18r3", "UI-18 focus(row): its first focusable, onFocus once", SC.stats().focus)
+    ok(SC.focus(C.els["u18a3"].handle) == true and #seen == n4 + 2, "UI-18 focus: the same row again: no onFocus")
+    ok(SC.focus(C.els["u18un"].handle) == true and T.agree("u18un") and #seen == n4 + 2, "UI-18 focus: a panel button (not a list row): no onFocus")
     ok(T.key(wk, D.left, INV_ACT) and T.key(wk, D.left, INV_ACT) and T.agree("u18a3"), "UI-18 side: after focus() into the panel, LEFT twice returns to row 3")
     -- focus refused
     B.setVisible(C.els["u18a4"].handle, false)
@@ -3190,6 +3217,53 @@ do
     SC.focus(rows[1])
     ok(#seen == n0 and T.agree("u18a1"), "UI-18 onFocus: re-created without it: cleared")
     LS.create{ id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp, onFocus = onF }
+    -- Design language story 33 (CAP-17): the entry control and the row height
+    do
+        local function mk(extra)
+            local o = { id = "u18l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp, onFocus = onF }
+            for k, v in pairs(extra or {}) do o[k] = v end
+            return LS.create(o)
+        end
+        SC.focus(rows[3])
+        local nSeen = #seen
+        ok(T.key(wk, INV_DIR, A.accept) == false and T.agree("u18a3"), "story 33 A without an entry: no focus move (left to the button)")
+        mk{ entry = C.els["u18in"].handle }
+        ok(C.els["u18l"].entryId == "u18in", "story 33 entry: stored on the list")
+        ok(T.key(wk, INV_DIR, A.accept) == true and T.agree("u18in") and #seen == nSeen, "story 33 A on a row with an entry: focus moves to the entry control, no onFocus")
+        ok(T.key(wk, INV_DIR, A.back) == true and T.agree("u18a3") and C.windows["U18"].lookRowId == "u18r3" and #seen == nSeen, "story 33 B in the panel: focus returns to the same row, which keeps its band")
+        ok(T.key(wk, D.right, INV_ACT) and T.agree("u18in"), "story 33 Right on a row's last control: the entry control")
+        ok(T.key(wk, D.right, INV_ACT) and T.agree("u18un") and T.key(wk, INV_DIR, A.back) == true and T.agree("u18a3"), "story 33 B anywhere on the side panel returns to the row")
+        mk{}
+        ok(C.els["u18l"].entryId == nil, "story 33 re-created without entry: cleared")
+        -- rowHeight: padding makes the row that tall from the measured content
+        mk{ rowHeight = 38 }
+        local rw, rel = T.tagged("u18r3"), C.els["u18r3"]
+        local hb0 = rw.HBox
+        rw.HBox = { ForceLayoutPrepass = function() end, GetDesiredSize = function() return { X = 100, Y = 26 } end }
+        X._applyRowPad(rel, rw)
+        ok(rel.contentH == 26 and rw.Background.pad and rw.Background.pad[2] == 6 and rw.Background.pad[4] == 6, "story 33 rowHeight 38 over content 26: 6 units above and below",
+            rw.Background.pad and table.concat(rw.Background.pad, ","))
+        rw.HBox = { ForceLayoutPrepass = function() end, GetDesiredSize = function() return { X = 100, Y = 50 } end }
+        X._applyRowPad(rel, rw)
+        ok(rw.Background.pad[2] == 0, "story 33 rowHeight below the content: no padding (never negative)")
+        rw.HBox = hb0
+        mk{}
+        ok(C.els["u18l"].rowHeight == nil and select(2, X._rowPad(rel)) == theme.themes.nightmare.listRowPadY, "story 33 re-created without rowHeight: the theme's padding again")
+        -- bad values
+        local pre = "nucleus.ui.list.create: "
+        local function bad(extra, msg, name) raises(function() mk(extra) end, pre .. msg, name) end
+        bad({ entry = "x" }, "entry must be an element handle on the side panel or nil, got 'x'", "story 33 entry: a string")
+        bad({ entry = C.els["u18a1"].handle }, "entry 'u18a1' is not on the side panel 'u18dp'", "story 33 entry: a button of a list row")
+        bad({ entry = dp }, "entry 'u18dp' is a panel, not a control on the side panel", "story 33 entry: the panel itself")
+        bad({ entry = { id = "u18in" } }, "entry is not an element handle of this mod (use the handle its create call returned)", "story 33 entry: a forged handle")
+        bad({ rowHeight = "38" }, "rowHeight must be a number from 16 to 200 (units), got '38'", "story 33 rowHeight: a string")
+        bad({ rowHeight = 15 }, "rowHeight must be a number from 16 to 200 (units), got 15", "story 33 rowHeight: too small")
+        bad({ rowHeight = 201 }, "rowHeight must be a number from 16 to 200 (units), got 201", "story 33 rowHeight: too large")
+        bad({ rowHeight = 0 / 0 }, "rowHeight must be a number from 16 to 200 (units), got NaN", "story 33 rowHeight: NaN")
+        raises(function() LS.create{ id = "u18nl", place = { screen = W, corner = "bottom-left" }, size = { 100, 100 }, entry = C.els["u18in"].handle } end,
+            pre .. "entry needs side (the panel the entry control sits on)", "story 33 entry: no side")
+        SC.focus(rows[1])
+    end
     -- actions: X runs x(window), Handled; Y has no action: unhandled; each open replaces them
     acts = {}
     ok(akey(wk, 1) == true and #acts == 1 and acts[1].name == "x" and acts[1].win == W, "UI-18 actions: X runs x(window), Handled", #acts)
