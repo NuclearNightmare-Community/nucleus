@@ -299,12 +299,12 @@ end
 function X._selBar(el, w, bar)
     if not bar then
         if not el.barOn then return true end
-        el.barOn = nil
         local img = w and C.valid(w) and C.prop(w, "SelBar") or nil
         if img then
             local ok = pcall(function() C.count(); img:SetVisibility(C.VIS.Hidden) end)
-            if not ok then return false end
+            if not ok then return false end -- still marked shown: the next hide tries again
         end
+        el.barOn = nil
         return true
     end
     if el.barOn then return true end
