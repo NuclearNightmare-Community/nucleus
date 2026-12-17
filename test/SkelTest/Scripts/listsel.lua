@@ -118,8 +118,8 @@ return function(X)
                 end
                 -- story 38: a name button with no hover face next to one with the theme's
                 local np = UI.panel.create{ id = "ls.np", place = { screen = S.W, corner = "bottom-right" }, layout = "vertical" }
-                UI.button.create{ id = "ls.nameA", label = "NAME NO HOVER", place = { panel = np }, style = { background = "none", hover = "none" } }
-                UI.button.create{ id = "ls.nameB", label = "NAME HOVER", place = { panel = np }, style = { background = "none" } }
+                UI.button.create{ id = "ls.nameA", label = "NAME NO HOVER", place = { panel = np }, onClick = function() hit("nameA") end, style = { background = "none", hover = "none" } }
+                UI.button.create{ id = "ls.nameB", label = "NAME HOVER", place = { panel = np }, onClick = function() hit("nameB") end, style = { background = "none" } }
                 S.f0 = FO().stats()
                 return msAfter(2), 5
             end)
