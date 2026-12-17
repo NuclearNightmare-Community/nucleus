@@ -636,6 +636,24 @@ end
 -- it as its solid focusRowSolid. A grip row focused itself (self) in such a theme shows the game's selection material
 -- at selectionTint as its background (the plain look below), as a focused control does; a row that only holds the
 -- focused control keeps no band.
+-- The list a row is placed in when that list was created with side (hover only lights its rows), else nil.
+local function sideListOf(row)
+    local list = row and row.kind == "row" and not row.like and row.panel
+    local sp = list and list.kind == "list" and not list.removed and list.sideId and C.els[list.sideId] or nil
+    if sp and not sp.removed then return list end
+    return nil
+end
+F._sideListOf = sideListOf
+-- Whether el sits inside the side panel of list (directly, or in a row of it).
+local function inSideOf(el, list)
+    local sp = list and list.sideId and C.els[list.sideId] or nil
+    local up, n = el and el.panel, 0
+    while up and sp and n < 3 do
+        if up == sp then return true end
+        up, n = up.panel, n + 1
+    end
+    return false
+end
 local function rowLook(row, on, self)
     local w = widgetOf(row)
     if not w then return false end
@@ -643,7 +661,9 @@ local function rowLook(row, on, self)
         local th = C.themeOf(row)
         local selfSel = false
         if th.focusRowTint.a <= 0 then
-            if not self then return false end
+            -- design language story 38 (C24): a side list's selected row shows the selection material even where the band
+            -- is alpha 0 (nightmare); any other row only when focused itself (a grip row)
+            if not (self or sideListOf(row)) then return false end
             selfSel = true
         end
         if th.flat and not selfSel then
@@ -694,6 +714,11 @@ local function setRow(rec, el)
     -- (a row focused itself), never on a layout row (a row of buttons), a panel or a window
     if row and row ~= el and not (row.panel and row.panel.kind == "list" and not row.panel.removed) then row = nil end
     local cur = rec.lookRowId
+    -- story 38 (C24): focus moved from a side list's selected row into that list's side panel: the row keeps its band
+    if not row and cur and el then
+        local old = C.els[cur]
+        if old and not old.removed and old.kind == "row" and inSideOf(el, sideListOf(old)) then rowLook(old, true, false) return end -- (and drawn again after a re-style)
+    end
     if cur and not (row and row.id == cur) then
         local old = C.els[cur]
         if old and not old.removed and old.kind == "row" then rowLook(old, false) end
@@ -705,14 +730,6 @@ end
 F._setRow = setRow
 
 -- ---------------------------------------------------------------- design language story 33 (CAP-17): the hover light
--- The list a row is placed in when that list was created with side (hover only lights its rows), else nil.
-local function sideListOf(row)
-    local list = row and row.kind == "row" and not row.like and row.panel
-    local sp = list and list.kind == "list" and not list.removed and list.sideId and C.els[list.sideId] or nil
-    if sp and not sp.removed then return list end
-    return nil
-end
-F._sideListOf = sideListOf
 -- The light off: the row's own background back (never the band: a selected row keeps it).
 local function hoverOff(rec)
     local id = rec.hoverRowId

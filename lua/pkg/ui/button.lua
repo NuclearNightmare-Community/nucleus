@@ -252,6 +252,7 @@ gameTints = function(el, w)
     local bs = X._themeOf(el).buttonStyle[el.variant or "standard"]
     local n = el.enabled == false and bs.disabled.face or bs.normal.face
     if el.dimmed then return faceTints(w, n, n, n) end
+    if el.style and el.style.hoverNone then return faceTints(w, n, n, bs.pressed.face) end -- story 38
     return faceTints(w, n, bs.hover.face, bs.pressed.face)
 end
 B._gameTints = function(el, w) return gameTints(el, w) end
@@ -262,7 +263,7 @@ local function styleGame(el, w, dimmed)
     local font = A.get("font:" .. r.font)
     if not (strip and sel and font) then return false end
     local t, pd, n, h = g.buttonStyle[el.variant or "standard"].normal.face, g.buttonPadding, r.color, r.hot
-    materials(g, w, "strip", strip, dimmed and strip or sel, t, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
+    materials(g, w, "strip", strip, (dimmed or (el.style and el.style.hoverNone)) and strip or sel, t, pd.l, pd.t, pd.r, pd.b, g.buttonMinHeight)
     local tinted = gameTints(el, w)
     opacity(el, w, tinted)
     C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, g.shadowA)
@@ -289,6 +290,8 @@ local function ownColors(el)
         return "off/" .. th.name, ct.off, ct.offHover
     end
     if el.gameFace then return "game/" .. th.name, th.buttonFont.color, th.buttonFont.hot end
+    -- story 38: no hover face on a flat theme leaves the label its own colour (the accent's ink would sit on nothing)
+    if el.style and el.style.hoverNone and th.flat then return "plainnh/" .. th.name, th.buttonFont.color, th.buttonFont.color end
     return "plain/" .. th.name, th.buttonFont.color, B._hoverInk(th)
 end
 -- The label's hover colour on a face that isn't the game's: on a flat theme the face is the accent and the label its
@@ -332,6 +335,7 @@ function B._faceColors(el)
         h = s
         if th.flat then p = s end
     end
+    if s.hoverNone then h = s end -- design language story 38: style.hover = "none"
     return s, h, p
 end
 
@@ -487,7 +491,7 @@ end
 -- (no style.background), not dimmed or selected, in a flat theme with control frames (Polar Night).
 function B._flatStyled(el)
     if el.kind ~= "button" or el.dimmed or el.selected or iconOnly(el) then return false end
-    if not (el.style and el.style.autoFace) then return false end
+    if not (el.style and el.style.autoFace) or el.style.hoverNone then return false end -- story 38: hover = "none" is drawn by the plain face
     local th = X._themeOf(el)
     return th.flat == true and th.controlFrames == true
 end
@@ -607,6 +611,7 @@ function B._focusFace(el, w)
         faceTints(w, t, g.hover.color, g.pressed.color)
     else
         local s, h, p = el.style, el.style.hover, el.style.pressed
+        if s.hoverNone then h = s end -- story 38
         C.count(); w:SetColors(s.r, s.g, s.b, s.a, h.r, h.g, h.b, h.a, p.r, p.g, p.b, p.a, el.styledIconOnly and 0 or s.pad)
     end
     if el.dimmed then

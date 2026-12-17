@@ -385,7 +385,10 @@ raises(function() X.resolveStyle({ background = { r = -1, g = 0, b = 0 } }) end,
 raises(function() X.resolveStyle({ background = { r = 2, g = 0, b = 0 } }) end, "background.r must be a number from 0 to 1, got 2", "style: 2")
 raises(function() X.resolveStyle({ background = { r = "x", g = 0, b = 0 } }) end, "got 'x'", "style: 'x'")
 raises(function() X.resolveStyle({ padding = 5 }) end, "unknown padding 5 (valid: none, tight, normal, loose)", "style: padding 5")
-raises(function() X.resolveStyle({ bg = "dim" }) end, "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)", "style: bg")
+ok(X.resolveStyle({ hover = "none" }, "button").hoverNone == true and X.resolveStyle({}, "button").hoverNone == nil, "story 38: style.hover = none on a button")
+raises(function() X.resolveStyle({ hover = "lit" }, "button") end, "unknown hover 'lit' (valid: none)", "story 38: hover value")
+raises(function() X.resolveStyle({ hover = "none" }, "text") end, "style key hover is available on button only", "story 38: hover on a text")
+raises(function() X.resolveStyle({ bg = "dim" }) end, "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)", "style: bg")
 
 raises(function() X._validId("", "text.create") end, "id must not be empty", "id: empty")
 raises(function() X._validId(string.rep("a", 65), "text.create") end, "id is 65 characters, at most 64", "id: 65")

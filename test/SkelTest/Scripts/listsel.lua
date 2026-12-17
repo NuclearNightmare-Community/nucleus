@@ -9,6 +9,8 @@
 --   LSCLICK   a click on row 4's button selects it: onFocus once more with row 4, the band on row 4, no light on it
 --   LSKEYUP   UP selects row 3 (onFocus once), the light is hidden (hoverHidden) until the mouse moves
 --   LSENTER   Enter on row 3: focus on the entry button, no onFocus, row 3's button not clicked
+--   LSPANEL   Enter on a row: focus in the panel, the row still holds the band (not the light); shot ls-<theme>-panel
+--   LSNOHOVER style.hover = "none" on a button: its hover face is its own, the other button's is the theme's; shots ls-<theme>-nohover / -hoverface
 --   LSBACK    Escape in the panel: focus back on row 3's button, the window open, row 3 still holds the band
 --   LSRIGHT   Right on the row's last control goes to the entry; Escape returns to the row
 --   LSNOENTRY the list re-created without entry: Enter on a row does not move focus into the panel
@@ -59,8 +61,8 @@ return function(X)
         local function n(id) return S.n[id] or 0 end
         local function win() return C().windows["LSEL"] end
         local function mark(id) local e = C().els[id] return e and e.selBg end
-        -- the focused-row band: drawn by Polar Night; nightmare draws none (the row keeps its own background)
-        local function band(id, T) return T == "nightmare" or (win() and win().lookRowId == id) end
+        -- the selected row's band (story 38: nightmare draws the selection material on a side list's selected row too)
+        local function band(id, T) return win() ~= nil and win().lookRowId == id and mark(id) ~= "hover" end
         -- Windows open only over the title-screen menu: wait for it (the image scenario's way: Enter on the startup screen).
         X.waitWorld("menu1", "NewMainMenu", 120)
         local function inViewport(short)
@@ -114,6 +116,10 @@ return function(X)
                     local r = UI.row.create{ id = "ls.hr" .. i, place = { list = hl } }
                     UI.text.create{ id = "ls.ht" .. i, text = "TEXT ROW " .. i, place = { row = r, fill = 1 } }
                 end
+                -- story 38: a name button with no hover face next to one with the theme's
+                local np = UI.panel.create{ id = "ls.np", place = { screen = S.W, corner = "bottom-right" }, layout = "vertical" }
+                UI.button.create{ id = "ls.nameA", label = "NAME NO HOVER", place = { panel = np }, style = { background = "none", hover = "none" } }
+                UI.button.create{ id = "ls.nameB", label = "NAME HOVER", place = { panel = np }, style = { background = "none" } }
                 S.f0 = FO().stats()
                 return msAfter(2), 5
             end)
@@ -175,15 +181,36 @@ return function(X)
                     "LSKEYUP %s: UP selects row 3 (onFocus %d, %s) and hides the light", T, n("focus"), tostring(S.lastRow))
             end)
             key("ENTER", "enter on a row", function()
+                check(focusOn("ls.entry") and win().lookRowId == "ls.r3" and mark("ls.r3") ~= "hover", "LSPANEL %s: focus in the panel, row 3 still holds the band (lookRowId %s, mark %s)", T, tostring(win().lookRowId), tostring(mark("ls.r3")))
                 check(focusOn("ls.entry") and n("focus") == 3 and n("b3") == 0, "LSENTER %s: Enter on row 3 moves focus to the entry button (focus %s), no onFocus (%d), row 3's button not clicked (%d)",
                     T, tostring(SCR().stats().focus), n("focus"), n("b3"))
             end)
+            step("listsel " .. T .. ": shot panel", function() return request("shot ls-" .. T .. "-panel"), 30, "screenshot panel" end)
             key("ESCAPE", "escape in the panel", function()
                 check(focusOn("ls.b3") and UI.screen.isOpen(S.W) and band("ls.r3", T) and n("focus") == 3,
                     "LSBACK %s: Escape in the panel returns to row 3's button (focus %s), the window open, row 3 holds the band", T, tostring(SCR().stats().focus))
             end)
             key("RIGHT", "right", function() check(focusOn("ls.entry"), "LSRIGHT %s: Right on the row's last control goes to the entry (focus %s)", T, tostring(SCR().stats().focus)) end)
             key("ESCAPE", "escape again", function() check(focusOn("ls.b3") and UI.screen.isOpen(S.W), "LSRIGHT %s: Escape returns to row 3 (focus %s)", T, tostring(SCR().stats().focus)) end)
+            local function over(id, label)
+                step("listsel " .. T .. ": move " .. label, function()
+                    local x, y = centre(id)
+                    if not check(x ~= nil, "LSPOINT %s %s has a point to hover", T, id) then return end
+                    return request(string.format("move %d %d", x, y)), 30, "move " .. label
+                end)
+                step("listsel " .. T .. ": settle " .. label, function() return msAfter(0.8), 3 end)
+            end
+            over("ls.nameA", "name A")
+            step("listsel " .. T .. ": name A", function()
+                local B = require(LOW .. ".ui.button")
+                local ea, eb = C().els["ls.nameA"], C().els["ls.nameB"]
+                local sa, ha = B._faceColors(ea)
+                local sb, hb = B._faceColors(eb)
+                check(ea.style.hoverNone == true and ha == sa and eb.style.hoverNone == nil and hb ~= sb, "LSNOHOVER %s: hover = none gives the button its own face on hover (%s), the other keeps the theme's (%s)", T, tostring(ha == sa), tostring(hb ~= sb))
+            end)
+            step("listsel " .. T .. ": shot name A", function() return request("shot ls-" .. T .. "-nohover"), 30, "screenshot nohover" end)
+            over("ls.nameB", "name B")
+            step("listsel " .. T .. ": shot name B", function() return request("shot ls-" .. T .. "-hoverface"), 30, "screenshot hoverface" end)
             step("listsel " .. T .. ": no entry", function()
                 local o = {}
                 for k, val in pairs(S.opts) do o[k] = val end
@@ -201,7 +228,7 @@ return function(X)
                 return msAfter(0.8), 3
             end)
             step("listsel " .. T .. ": removed", function()
-                for _, id in ipairs({ "ls.list", "ls.hl", "ls.dp" }) do
+                for _, id in ipairs({ "ls.list", "ls.hl", "ls.dp", "ls.np" }) do
                     local e = C().els[id]
                     if e and not e.removed then pcall(function() if e.kind == "list" then UI.list.remove(e.handle) else UI.panel.remove(e.handle) end end) end
                 end
