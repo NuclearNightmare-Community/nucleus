@@ -293,9 +293,41 @@ function X._rowStrip(el)
     local p = el.panel
     return p ~= nil and p.kind == "list" and not p.removed
 end
+-- Design language story 39 (C24): the 2-unit accent bar of a selected list row in a flat theme, the row Blueprint's SelBar
+-- image (a Border brush can't draw a left-only edge). bar = th.rowSelectBar ({ color, w }) shows it tinted; nil hides it.
+-- el.barOn marks it shown; any re-style, release or hover hides it again. An old pak has no SelBar: one WARN, the band only.
+function X._selBar(el, w, bar)
+    if not bar then
+        if not el.barOn then return true end
+        el.barOn = nil
+        local img = w and C.valid(w) and C.prop(w, "SelBar") or nil
+        if img then
+            local ok = pcall(function() C.count(); img:SetVisibility(C.VIS.Hidden) end)
+            if not ok then return false end
+        end
+        return true
+    end
+    if el.barOn then return true end
+    if X._noSelBar then return false end -- the pak has no SelBar (warned once)
+    local ok, err = pcall(function()
+        local img = C.prop(w, "SelBar")
+        if not img or not C.valid(img) then X._noSelBar = true; error("no SelBar", 0) end
+        local c = bar.color
+        C.count(); img:SetColorAndOpacity({ R = c.r, G = c.g, B = c.b, A = c.a })
+        C.count(); img:SetDesiredSizeOverride({ X = bar.w, Y = bar.w })
+        C.count(); img:SetVisibility(C.VIS.HitTestInvisible)
+    end)
+    if not ok then
+        warnFirst("selbar", "row '%s': the selection bar was not drawn (is %s's pak current?): %s", err, el.id, C.NAME)
+        return false
+    end
+    el.barOn = true
+    return true
+end
 local function backgroundStyle(el, w, fresh)
     local s = el.style
     el.selBg = nil
+    X._selBar(el, w, nil)
     local game = lookOf(el) == "game"
     if game and el.kind == "row" and not s.explicitBg and X._rowStrip(el) then
         local mat = gameAsset("mat:strip")
@@ -2107,6 +2139,7 @@ local function releaseHost(host, keepPath)
         freeRef(el); dropParts(el)
         el.attached, el.slotKey, el.appliedVis, el.stackHeight, el.padKey = false, nil, nil, nil, nil
         el.nearRect, el.jpath, el.sizeKey, el.matBg, el.gameText = nil, nil, nil, nil, nil
+        el.barOn = nil
         el.selBg, el.faceOn, el.underOn = nil, nil, nil -- core story 28: the focus highlight and face went with the widget (story 3: the underline too)
         if el.appliedEnabled ~= nil then el.appliedEnabled = nil end
     end)
@@ -2636,6 +2669,7 @@ end
 
 X._likeStyle = function(el, w, fresh)
     el.selBg = nil
+    X._selBar(el, w, nil)
     local parts = likeParts(w)
     if not parts then backgroundStyle(el, w, fresh) return end -- not built (likeContent warned): the plain row look
     local host = C.hostOf(el)

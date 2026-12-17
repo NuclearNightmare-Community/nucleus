@@ -2254,6 +2254,19 @@ namespace
 		OuterSlot->SetPadding(FMargin(0.f));
 		OuterSlot->SetHorizontalAlignment(HAlign_Fill);
 		OuterSlot->SetVerticalAlignment(VAlign_Fill);
+		// Design language story 39 (C24): SelBar, a 2-unit Image at the row's left edge (white solid, hidden; Lua tints and shows it
+		// on a selected flat row). Painted above the Border's background and below the content; a right padding of -2 takes it
+		// out of the layout, so the marker column and HBox keep their places.
+		UImage* SelBar = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("SelBar"));
+		SelBar->SetBrush(SolidBrush(FLinearColor::White, FVector2D(2.f, 2.f)));
+		SelBar->SetColorAndOpacity(FLinearColor::White);
+		SelBar->SetVisibility(ESlateVisibility::Hidden);
+		SelBar->bIsVariable = true;
+		UHorizontalBoxSlot* SelBarSlot = CastChecked<UHorizontalBoxSlot>(Outer->AddChild(SelBar));
+		SelBarSlot->SetPadding(FMargin(0.f, 0.f, -2.f, 0.f));
+		SelBarSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		SelBarSlot->SetHorizontalAlignment(HAlign_Left);
+		SelBarSlot->SetVerticalAlignment(VAlign_Fill);
 		UButton* MarkBtn = T->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("MarkBtn"));
 		{
 			FButtonStyle St;
@@ -2306,7 +2319,7 @@ namespace
 		BoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
 		BoxSlot->SetVerticalAlignment(VAlign_Fill);
-		for (const TCHAR* W : {TEXT("Background"), TEXT("Outer"), TEXT("MarkBtn"), TEXT("MarkBox"), TEXT("Dot"), TEXT("HBox")}) WBP->OnVariableAdded(W);
+		for (const TCHAR* W : {TEXT("Background"), TEXT("Outer"), TEXT("SelBar"), TEXT("MarkBtn"), TEXT("MarkBox"), TEXT("Dot"), TEXT("HBox")}) WBP->OnVariableAdded(W);
 
 		FFunc SetBg = AddSetBackground(WBP);
 		FFunc SetPad = AddFunction(WBP, TEXT("SetBackgroundPadding"), {{TEXT("Padding"), RealT()}}, {});

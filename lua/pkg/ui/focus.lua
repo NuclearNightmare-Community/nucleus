@@ -187,7 +187,7 @@ local FOCUSABLE = { button = true, checkbox = true, choice = true, slider = true
     dropdown = true, ddoption = true } -- UI design system story 9: a drop-down and its open list's options
 local INPUT_DO_NOT_LOCK = 0
 local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0, refocus = 0, recovered = 0,
-    scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, faces = 0,
+    scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, rowBars = 0, faces = 0,
     hovers = 0, hoverIgnored = 0, hoverHooked = false, hoverTries = 0, -- story 36
     unhovers = 0, unhoverIgnored = 0, unhoverHooked = false, unhoverTries = 0, unhoverDrops = 0, -- UI design system story 33
     chips = 0, chipFaults = 0, -- story 39
@@ -668,7 +668,12 @@ local function rowLook(row, on, self)
             selfSel = true
         end
         if (th.flat and not selfSel) or sideSolid then
-            if row.selBg == "solid" then return true end
+            -- story 39 (C24): a flat theme's band carries the accent bar (a grip row has none, nightmare's solid fill none)
+            local bar = th.flat and not sideSolid and th.rowSelectBar and th.rowSelectBar.w > 0 and th.rowSelectBar or nil
+            if row.selBg == "solid" then
+                if bar and not row.barOn and X._selBar(row, w, bar) then S.rowBars = S.rowBars + 1 end
+                return true
+            end
             local c = sideSolid and th.rowSelectSolid or th.focusRowSolid
             local okS, errS = pcall(function()
                 if row.matBg then C.count(); w:SetBackgroundSolid() end
@@ -679,6 +684,7 @@ local function rowLook(row, on, self)
             X._applyRowPad(row, w)
             row.matBg, row.selBg = nil, "solid"
             S.rowLooks = S.rowLooks + 1
+            if bar and X._selBar(row, w, bar) then S.rowBars = S.rowBars + 1 end
             return true
         end
         local strong = th.focusRowStrong == true and not selfSel
@@ -755,6 +761,7 @@ local function hoverOn(rec, row)
     end)
     if not ok then C.warnOnce("hover light", "row '%s': the hover light failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(err)) return false end
     X._applyRowPad(row, w)
+    X._selBar(row, w, nil) -- story 39: the light never carries the accent bar
     row.matBg, row.selBg = nil, "hover"
     rec.hoverRowId = row.id
     S.hoverLights = (S.hoverLights or 0) + 1

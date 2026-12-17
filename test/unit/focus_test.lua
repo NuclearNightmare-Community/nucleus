@@ -203,6 +203,14 @@ local function newContainerW(c, boxName, horiz)
     tagged(w)
     w[boxName] = newBox(horiz and "HorizontalBox" or "VerticalBox", w.__path .. ".WidgetTree." .. boxName, horiz)
     if c == "WBP_NucleusPanel_C" then w.HBox = newBox("HorizontalBox", w.__path .. ".WidgetTree.HBox", true) end
+    if c == "WBP_NucleusRow_C" and not F.noSelBar then -- story 39: the row Blueprint's SelBar image (hidden)
+        local b = obj({ vis = 2, calls = 0 }, w.__path .. ".WidgetTree.SelBar")
+        function b:SetVisibility(v) self.vis = v; self.calls = self.calls + 1 end
+        function b:GetVisibility() return self.vis end
+        function b:SetColorAndOpacity(col) self.col = col end
+        function b:SetDesiredSizeOverride(sz) self.size = sz end
+        w.SelBar = b
+    end
     function w:SetListSize(W, H) self.listSize = { W, H }; self.wd, self.h = W, H end
     w.Scroll = { offset = 0, GetScrollOffset = function(s) return s.offset end }
     return w
@@ -7063,6 +7071,81 @@ do
         local pr = rec.pressed or {}
         ok(pr[1] == true and T.colIs(pr, 2, n), "story 1 chip (" .. tag .. "): SetPressedColor gets the " .. (checked and "on" or "off") .. " tint, not the accent ink")
     end
+end
+
+-- ---------------------------------------------------------------- design language story 39 (C24): the accent bar
+-- A selected list row in a flat theme (look "plain" here) shows its SelBar image tinted by the theme's rowSelectBar (accent,
+-- 2 units), while focus is on the row or in the side panel; hover, a row in nightmare and a row that lost the selection show none.
+do
+    local PN = require("nucleus.ui.panel")
+    local faults0 = FO.stats().faults
+    local V = C.VIS
+    local function shown(id) local b = T.tagged(id).SelBar return b ~= nil and b.vis == V.HitTestInvisible end
+    local function hidden(id) local b = T.tagged(id).SelBar return b ~= nil and b.vis ~= V.HitTestInvisible end
+    local W = SC.open{ id = "B39" }
+    local wk = T.screenOf("B39")
+    local dp = PN.create{ id = "b39dp", place = { screen = W, corner = "top-right" }, layout = "vertical" }
+    local acts = RS.create{ id = "b39acts", place = { panel = dp } }
+    B.create{ id = "b39in", label = "INSTALL", place = { row = acts }, onClick = T.rec("b39in") }
+    local L = LS.create{ id = "b39l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp }
+    local rows = {}
+    for i = 1, 4 do
+        rows[i] = RS.create{ id = "b39r" .. i, place = { list = L }, style = i < 4 and { look = "plain" } or nil }
+        B.create{ id = "b39b" .. i, label = "GO", place = { row = rows[i] }, onClick = T.rec("b39b" .. i) }
+    end
+    tick()
+    local tok = C.themeOf(C.els["b39r1"]).rowSelectBar
+    ok(tok ~= nil and tok.w == 2 and T.near(tok.color.r, C.themeOf(C.els["b39r1"]).color.accent.r) and C.themeOf(C.els["b39r4"]).rowSelectBar.w == 0,
+        "story 39 theme: a flat theme's rowSelectBar is the accent at width 2, nightmare's width is 0")
+    ok(T.agree("b39b1") and C.els["b39r1"].selBg == "solid" and shown("b39r1"), "story 39: the selected flat row shows SelBar over its band")
+    local sb = T.tagged("b39r1").SelBar
+    ok(sb.col and T.near(sb.col.R, tok.color.r) and T.near(sb.col.G, tok.color.g) and T.near(sb.col.B, tok.color.b) and sb.size and sb.size.X == 2,
+        "story 39: SelBar is tinted by the theme's accent, 2 units wide")
+    ok(hidden("b39r2") and hidden("b39r3") and hidden("b39r4"), "story 39: the other rows show no bar")
+    RS.setStyle(C.els["b39r1"].handle, { look = "plain" })
+    tick()
+    ok((shown("b39r1") and C.els["b39r1"].selBg == "solid") or (hidden("b39r1") and C.els["b39r1"].selBg == nil), "story 39: after a re-style the bar follows the band (never a bar without it)")
+    ok(T.key(wk, D.down, INV_ACT) and T.agree("b39b2") and hidden("b39r1") and shown("b39r2") and C.els["b39r1"].barOn == nil,
+        "story 39: the selection moves, the old row's bar is hidden, the new row's shown")
+    -- focus into the side panel: the row keeps band and bar
+    ok(T.key(wk, D.right, INV_ACT) and T.agree("b39in") and shown("b39r2") and C.els["b39r2"].selBg == "solid", "story 39: focus in the side panel, the row keeps its bar")
+    ok(T.key(wk, D.left, INV_ACT) and T.agree("b39b2") and shown("b39r2"), "story 39: back on the row, the bar stays")
+    -- hover never shows it
+    T.move()
+    T.hover(T.tagged("b39r3"))
+    ok(C.els["b39r3"].selBg == "hover" and hidden("b39r3") and shown("b39r2"), "story 39: a hovered row shows its light and no bar; the selected row keeps its bar")
+    T.move()
+    T.hover(T.tagged("b39r2"))
+    ok(hidden("b39r3") and shown("b39r2"), "story 39: hover over the selected row changes nothing")
+    -- the selection leaves a flat row for a nightmare one
+    ok(T.key(wk, D.down, INV_ACT) and T.agree("b39b3") and shown("b39r3") and hidden("b39r2"), "story 39: Down to row 3, its bar shown, row 2's hidden")
+    ok(T.key(wk, D.down, INV_ACT) and T.agree("b39b4") and hidden("b39r3") and hidden("b39r4") and C.els["b39r4"].selBg == "solid",
+        "story 39 nightmare: the selected row is a solid fill with no bar, row 3's bar is hidden")
+    -- re-style of a selected row drops the bar (the band is redrawn by the next focus step)
+    ok(T.key(wk, D.up, INV_ACT) and T.agree("b39b3") and shown("b39r3"), "story 39: Up to row 3, shown again")
+    RS.setStyle(C.els["b39r3"].handle, { look = "plain", background = { r = 0.2, g = 0.1, b = 0.1 } })
+    ok(hidden("b39r3") and C.els["b39r3"].barOn == nil, "story 39: a re-style of the row hides the bar with the band")
+    -- a row whose widget went with its host forgets the bar
+    C.els["b39r3"].barOn = true
+    ok(FO.stats().rowBars >= 3, "story 39: the bar counter counts", FO.stats().rowBars)
+    SC.close(W)
+    -- an old pak (no SelBar): one WARN, the band only
+    F.noSelBar = true
+    local n0 = countLogs("the selection bar was not drawn")
+    local W2 = SC.open{ id = "B39B" }
+    local L2 = LS.create{ id = "b39l2", place = { screen = W2, corner = "top-left" }, size = { 600, 400 } }
+    local r = RS.create{ id = "b39o1", place = { list = L2 }, style = { look = "plain" } }
+    B.create{ id = "b39ob1", label = "GO", place = { row = r }, onClick = T.rec("b39ob1") }
+    local r2 = RS.create{ id = "b39o2", place = { list = L2 }, style = { look = "plain" } }
+    B.create{ id = "b39ob2", label = "GO", place = { row = r2 }, onClick = T.rec("b39ob2") }
+    tick()
+    local wk2 = T.screenOf("B39B")
+    ok(T.agree("b39ob1") and C.els["b39o1"].selBg == "solid" and T.tagged("b39o1").SelBar == nil, "story 39 old pak: the band is drawn without SelBar")
+    ok(T.key(wk2, D.down, INV_ACT) and T.agree("b39ob2") and C.els["b39o2"].selBg == "solid" and countLogs("the selection bar was not drawn") == n0 + 1, "story 39 old pak: one WARN, the band only")
+    F.noSelBar = nil
+    X._noSelBar = nil
+    SC.close(W2)
+    ok(FO.stats().faults == faults0, "story 39: no fault")
 end
 
 print(string.format("focus_test: %d passed, %d failed", pass, failN))

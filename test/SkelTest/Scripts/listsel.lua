@@ -63,6 +63,29 @@ return function(X)
         local function mark(id) local e = C().els[id] return e and e.selBg end
         -- the selected row's band (story 38: nightmare draws the selection material on a side list's selected row too)
         local function band(id, T) return win() ~= nil and win().lookRowId == id and mark(id) ~= "hover" end
+        -- story 39 (C24): the row Blueprint's SelBar image: whether it is drawn (HitTestInvisible) and its tint, read from the widget
+        local function bar(id)
+            local w = elWidget(id)
+            local b = w and try(function() return w.SelBar end)
+            if not v(b) then return nil end
+            local vis = try(function() return b:GetVisibility() end)
+            local c = try(function() local col = b.ColorAndOpacity return { R = col.R, G = col.G, B = col.B, A = col.A } end)
+            return { on = vis == C().VIS.HitTestInvisible, c = c }
+        end
+        local function accentBar(id)
+            local t = bar(id)
+            local tok = C().themeOf(C().els[id]).rowSelectBar
+            if not (t and tok and t.c and t.on) then return false end
+            local function near(a, b) return math.abs((a or -9) - b) < 0.01 end
+            return tok.w == 2 and near(t.c.R, tok.color.r) and near(t.c.G, tok.color.g) and near(t.c.B, tok.color.b)
+        end
+        local function barDbg(id)
+            local t = bar(id)
+            if not t then return "no SelBar" end
+            local c = t.c
+            return string.format("vis on=%s col=%s", tostring(t.on), c and string.format("%.2f,%.2f,%.2f,%.2f", c.R or -1, c.G or -1, c.B or -1, c.A or -1) or "nil")
+        end
+        local function noBar(id) local t = bar(id) return t ~= nil and not t.on end
         -- Windows open only over the title-screen menu: wait for it (the image scenario's way: Enter on the startup screen).
         X.waitWorld("menu1", "NewMainMenu", 120)
         local function inViewport(short)
@@ -145,6 +168,11 @@ return function(X)
                 check(mark("ls.r3") == "hover" and mark("ls.r1") ~= "hover" and n("focus") == 1 and S.lastRow == "ls.r1" and focusOn("ls.b1") and band("ls.r1", T),
                     "LSHOVER %s over row 3: only its light (mark %s); focus on row 1's button, onFocus %d, the band on %s", T, tostring(mark("ls.r3")), n("focus"), tostring(win().lookRowId))
             end)
+            step("listsel " .. T .. ": bar hover 3", function()
+                local want = T == "polar-night"
+                check(accentBar("ls.r1") == want and noBar("ls.r3") and noBar("ls.r4"),
+                    "LSBAR/LSNOBAR %s: the selected row 1 %s the accent bar; the hovered row 3 and row 4 show none (r1 %s, r3 %s) [r1 %s]", T, want and "carries" or "has no", tostring(accentBar("ls.r1")), tostring(noBar("ls.r3")), barDbg("ls.r1"))
+            end)
             step("listsel " .. T .. ": shot hover3", function() return request("shot ls-" .. T .. "-hover3"), 30, "screenshot hover3" end)
             hover(4)
             step("listsel " .. T .. ": hover 4", function()
@@ -160,6 +188,11 @@ return function(X)
             step("listsel " .. T .. ": clicked 4", function()
                 check(n("focus") == 2 and S.lastRow == "ls.r4" and focusOn("ls.b4") and band("ls.r4", T) and mark("ls.r4") ~= "hover",
                     "LSCLICK %s: row 4 selected once (onFocus %d, %s), the band on it (%s), no light on it", T, n("focus"), tostring(S.lastRow), tostring(win().lookRowId))
+            end)
+            step("listsel " .. T .. ": bar click 4", function()
+                local want = T == "polar-night"
+                check(accentBar("ls.r4") == want and noBar("ls.r1") and noBar("ls.r3"),
+                    "LSBAR %s: row 4 selected %s the accent bar (focus on its row), the old row 1 and row 3 show none (r4 %s)", T, want and "carries" or "has no", tostring(accentBar("ls.r4")))
             end)
             step("listsel " .. T .. ": shot click4", function() return request("shot ls-" .. T .. "-click4"), 30, "screenshot click4" end)
             local function key(k, label, after)
@@ -184,6 +217,11 @@ return function(X)
                 check(focusOn("ls.entry") and win().lookRowId == "ls.r3" and mark("ls.r3") ~= "hover", "LSPANEL %s: focus in the panel, row 3 still holds the band (lookRowId %s, mark %s)", T, tostring(win().lookRowId), tostring(mark("ls.r3")))
                 check(focusOn("ls.entry") and n("focus") == 3 and n("b3") == 0, "LSENTER %s: Enter on row 3 moves focus to the entry button (focus %s), no onFocus (%d), row 3's button not clicked (%d)",
                     T, tostring(SCR().stats().focus), n("focus"), n("b3"))
+            end)
+            step("listsel " .. T .. ": bar panel", function()
+                local want = T == "polar-night"
+                check(accentBar("ls.r3") == want and noBar("ls.r4"),
+                    "LSBAR %s: focus in the side panel, row 3 %s the accent bar (r3 %s)", T, want and "keeps" or "has no", tostring(accentBar("ls.r3")))
             end)
             step("listsel " .. T .. ": shot panel", function() return request("shot ls-" .. T .. "-panel"), 30, "screenshot panel" end)
             key("ESCAPE", "escape in the panel", function()
