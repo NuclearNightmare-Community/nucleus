@@ -10,7 +10,8 @@
     luacheck  luacheck over lua/ (SKIP when it is not installed)
     grep      no live theme called nucleus and no #d0443a accent outside the tests that swap it and the history entries
     badinput  run.ps1 -Scenario bad-input -Target vm  (-Instance needed; -SkipRun leaves the VM runs out)
-    themes    run.ps1 -Scenario themes -Target vm  (its PNFOCUSROW, PNTICK, PNTAB and PNBANNER lines and the shots pn-*)
+    themes    run.ps1 -Scenario themes -Target vm  (known failures LOBBYMM, PTHEME, THPAGETHEME)
+    menu      run.ps1 -Scenario menu -Target vm  (the PNFOCUSROW, PNTICK, PNTAB and PNBANNER lines and the shots pn-*)
   -Instance is the main checkout's game-instances/<copy> (an absolute path).
 #>
 param(
@@ -87,10 +88,10 @@ Step 'grep' {
     if ($bad.Count) { throw "$($bad.Count) leftover(s)" }
 }
 
-if ($SkipRun) { Skip 'badinput' '-SkipRun'; Skip 'themes' '-SkipRun' }
-elseif (-not $Instance) { Skip 'badinput' 'no -Instance'; Skip 'themes' 'no -Instance' }
+if ($SkipRun) { Skip 'badinput' '-SkipRun'; Skip 'themes' '-SkipRun'; Skip 'menu' '-SkipRun' }
+elseif (-not $Instance) { Skip 'badinput' 'no -Instance'; Skip 'themes' 'no -Instance'; Skip 'menu' 'no -Instance' }
 else {
-    foreach ($sc in 'bad-input', 'themes') {
+    foreach ($sc in 'bad-input', 'themes', 'menu') {
         Step ($sc -replace '-', '') {
             $runLog = Join-Path $LogDir "$sc-run.log"
             $launched = $false
@@ -104,7 +105,7 @@ else {
             # failed checks minus the ids in known-failures.json (THPAGETHEME names the old id and is known)
             $kf = Join-Path (Split-Path (Split-Path (Split-Path $mod))) 'known-failures.json'
             $known = @(); if (Test-Path $kf) { $known = @((Get-Content -Raw $kf | ConvertFrom-Json).failures | Where-Object { $_.scenario -eq $sc } | ForEach-Object { $_.id }) }
-            $failedLines = @(Select-String -Path $runLog -Pattern '^FAIL:' | ForEach-Object { $_.Line })
+            $failedLines = @(Select-String -Path $runLog -Pattern '^\[\w+\] FAIL ' | ForEach-Object { $_.Line })
             $unknown = @($failedLines | Where-Object { $l = $_; -not ($known | Where-Object { $l -match [regex]::Escape($_) }) })
             "failed checks: $($failedLines.Count); known: $($known -join ',' ); not known: $($unknown.Count)"
             $unknown

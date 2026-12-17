@@ -467,9 +467,16 @@ return function(X)
                 check(same, "PGANSWER %s (%s)", tostring(ans.a), table.concat(keys, " "))
             end
         end)
+        -- the swap back is cache-only inside the call, and a glyph still pending (the pad-family answer of the step before)
+        -- lands on the next UI tick: read after one, with the names in the message (read at once it failed on two of the
+        -- three runs of design language v1 story 1, and passed on main)
         step("pieces: device back", function()
-            local d = UI().debug.device(nil)
-            check(glyphNames("pct"):find("T_keyboard_enter", 1, true) ~= nil, "HINTDEV keyboard again after debug.device(nil) (device %s)", tostring(d))
+            S.devBack = UI().debug.device(nil)
+            return msAfter(0.6), 2
+        end)
+        step("pieces: device back check", function()
+            local names = glyphNames("pct")
+            check(names:find("T_keyboard_enter", 1, true) ~= nil, "HINTDEV keyboard again after debug.device(nil) (device %s; %s)", tostring(S.devBack), names)
         end)
         -- a click on the X hint runs its onClick; then B BACK closes the window
         click("x hint", function()
