@@ -718,7 +718,9 @@ local function setRow(rec, el)
     -- story 38 (C24): focus moved from a side list's selected row into that list's side panel: the row keeps its band
     if not row and cur and el then
         local old = C.els[cur]
-        if old and not old.removed and old.kind == "row" and inSideOf(el, sideListOf(old)) then rowLook(old, true, false) return end -- (and drawn again after a re-style)
+        if old and not old.removed and old.kind == "row" and inSideOf(el, sideListOf(old)) then
+            if rowLook(old, true, false) then return end -- drawn again after a re-style; a row whose widget is gone is forgotten below
+        end
     end
     if cur and not (row and row.id == cur) then
         local old = C.els[cur]
