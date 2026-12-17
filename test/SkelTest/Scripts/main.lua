@@ -1024,7 +1024,7 @@ local function mmCases(P, f)
     local jp = { host = "journal", corner = "top-left" }
     local sz = { w = 400, h = 300 }
     mcase("mm-list-none", "ui.list.create()", f(LS.create), E.err(LC .. "expected a table"))
-    mcase("mm-list-unknown", "ui.list.create{ ..., rows = 3 }", f(LS.create, { id = "bl", place = jp, size = sz, rows = 3 }), E.err(LC .. "unknown key 'rows' (valid: freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
+    mcase("mm-list-unknown", "ui.list.create{ ..., rows = 3 }", f(LS.create, { id = "bl", place = jp, size = sz, rows = 3 }), E.err(LC .. "unknown key 'rows' (valid: entry, freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, rowHeight, side, size, style)"))
     mcase("mm-list-size-nil", "ui.list.create{ no size }", f(LS.create, { id = "bl", place = jp }), E.err(LC .. "size must be a table { w = 32..4096, h = 32..4096 }, got nil"))
     mcase("mm-list-size-str", "ui.list.create{ size = '400x300' }", f(LS.create, { id = "bl", place = jp, size = "400x300" }), E.err(LC .. "size must be a table { w = 32..4096, h = 32..4096 }, got '400x300'"))
     mcase("mm-list-size-w31", "ui.list.create{ size = { w = 31, h = 300 } }", f(LS.create, { id = "bl", place = jp, size = { w = 31, h = 300 } }), E.err(LC .. "size.w must be a number from 32 to 4096, got 31"))
@@ -5286,6 +5286,23 @@ local function buildMenu()
                 ccase("lr-actions-list", "ui.screen.open{ actions = { fn } }", so({ nop }), E.err(SO .. "unknown action 1 (valid: details, fulltext, lb, rb, resetRow, resetTab, search, x, y)"))
                 ccase("lr-side-menu", "ui.list.create{ place = <menu>, side = <a menu panel> } [not a window]", lc({ place = { host = "menu", corner = "top-left" }, side = lrMenu }),
                     E.err(LC .. "side needs the list on a window (a screen host), got 'menu'"))
+                -- Design language story 33 (UI-28): entry and rowHeight
+                local lrSRow = UI.row.create{ id = "ct.lrsr", place = { panel = lrSide } }
+                local lrEntry = UI.button.create{ id = "ct.lrse", label = "E", place = { row = lrSRow }, onClick = nop }
+                ccase("lr-entry-str", "ui.list.create{ side, entry = 'x' }", lc({ side = lrSide, entry = "x" }), E.err(LC .. "entry must be an element handle on the side panel or nil, got 'x'"))
+                ccase("lr-entry-forged", "ui.list.create{ side, entry = { id = 'ct.lrse' } } [forged]", lc({ side = lrSide, entry = { id = "ct.lrse" } }), E.err(LC .. "entry is not an element handle of this mod"))
+                ccase("lr-entry-off-panel", "ui.list.create{ side, entry = <a button in a list row> }", lc({ side = lrSide, entry = lrBtn }), E.err(LC .. "entry 'ct.lrb' is not on the side panel 'ct.lrdp'"))
+                ccase("lr-entry-panel", "ui.list.create{ side, entry = <the side panel> }", lc({ side = lrSide, entry = lrSide }), E.err(LC .. "entry 'ct.lrdp' is a panel, not a control on the side panel"))
+                ccase("lr-entry-noside", "ui.list.create{ entry = <a side-panel button> } [no side]", lc({ entry = lrEntry }), E.err(LC .. "entry needs side"))
+                ccase("lr-rowheight-str", "ui.list.create{ rowHeight = '38' }", lc({ side = lrSide, rowHeight = "38" }), E.err(LC .. "rowHeight must be a number from 16 to 200 (units), got '38'"))
+                ccase("lr-rowheight-15", "ui.list.create{ rowHeight = 15 }", lc({ side = lrSide, rowHeight = 15 }), E.err(LC .. "rowHeight must be a number from 16 to 200 (units), got 15"))
+                ccase("lr-rowheight-201", "ui.list.create{ rowHeight = 201 }", lc({ side = lrSide, rowHeight = 201 }), E.err(LC .. "rowHeight must be a number from 16 to 200 (units), got 201"))
+                ccase("lr-rowheight-nan", "ui.list.create{ rowHeight = 0/0 }", lc({ side = lrSide, rowHeight = 0 / 0 }), E.err(LC .. "rowHeight must be a number from 16 to 200 (units), got NaN"))
+                ccase("lr-entry-ok", "ui.list.create{ side, entry, rowHeight = 38 } [control]", function()
+                    local h = UI.list.create{ id = "ct.lrbad", place = { screen = CT.W, corner = "top-left" }, size = { w = 100, h = 100 }, side = lrSide, entry = lrEntry, rowHeight = 38 }
+                    UI.list.remove(h)
+                    return true
+                end, E.ret("true", function(r) return r[1] == true end))
                 ccase("lr-align-panel", "ui.panel.create{ style = { align = 'left' } }", f(UI.panel.create, { id = "ct.lrbad", place = { screen = CT.W, corner = "top-left" }, style = { align = "left" } }),
                     E.err(UIP .. ".panel: style key align is available on text only"))
                 ccase("lr-align-num", "ui.text.create{ style = { align = 5 } }", tx({ align = 5 }), E.err(TX .. "unknown align 5 (valid: left, center, right)"))
@@ -6218,7 +6235,7 @@ local function buildMenu()
             rcase("onreorder-noflag", "ui.list.create{ onReorder = fn }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, onReorder = function() end }),
                 E.err(LC .. "onReorder needs reorderable = true"))
             rcase("list-key", "ui.list.create{ order = 1 }", f(UI.list.create, { id = "ro.x1", place = P, size = { w = 100, h = 60 }, order = 1 }),
-                E.err(LC .. "unknown key 'order' (valid: freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style)"))
+                E.err(LC .. "unknown key 'order' (valid: entry, freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, rowHeight, side, size, style)"))
             local L = UI.list.create{ id = "ro.x2", place = P, size = { w = 100, h = 60 }, reorderable = true }
             rcase("locked-str", "ui.row.create{ locked = 'no' }", f(UI.row.create, { id = "ro.x3", place = { list = L }, locked = "no" }),
                 E.err(RC .. "locked must be a boolean or nil, got 'no'"))
@@ -6560,13 +6577,17 @@ SETS.ST = dofile(scriptDir .. "\\stats.lua")({ case = case, E = E, step = step, 
 SETS.CT = dofile(scriptDir .. "\\controls.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, MATCH_MAP = MATCH_MAP, scriptDir = scriptDir })
 
+-- Design language story 33: one selection for a list with a side panel (listsel.lua): the listsel scenario.
+SETS.LSEL = dofile(scriptDir .. "\\listsel.lua")({ step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
+
 -- Core story 50: images from files (image.lua): the img-* cases (bad-input and image) and the image scenario.
 SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, after = after, WLL = WLL, scriptDir = scriptDir })
 
 -- Core story 55: shared UI pieces (pieces.lua): the pc-* bad-input cases and the menu scenario's FIXSIZE ... NODISMISS steps.
 SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
-    core = function() return core end, absR = absR, request = request })
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
 -- Core story 57: the evac native (evac.lua): the evac-* bad-input cases and their off-thread pair.
 SETS.EV = dofile(scriptDir .. "\\evac.lua")({ case = case, E = E, step = step, CORE = CORE })
 -- Game update V8.3.6 story 14: the HUD minimap row natives (minimap.lua): the minimap-* bad-input cases and their off-thread four.
@@ -6587,10 +6608,10 @@ SETS.IT = dofile(scriptDir .. "\\items.lua")({ step = step, check = check, say =
 -- Core story 59: the notice bar, markers and tab reset (marks.lua): the pc-* cases and the menu scenario's NOTICESIZE ...
 -- GAMETABRESET steps.
 SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, check = check, CORE = CORE,
-    core = function() return core end, absR = absR, request = request })
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
 
 -- UI design system story 50: the help line (help.lua): the menu scenario's window steps and nativerow's Create World steps.
-SETS.HP = dofile(scriptDir .. "\\help.lua")({ step = step, check = check, CORE = CORE, core = function() return core end, absR = absR, request = request })
+SETS.HP = dofile(scriptDir .. "\\help.lua")({ step = step, check = check, CORE = CORE, core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
 
 -- Core story 60: tabs over a game screen's own rows (gametabs.lua): the gt-* bad-input cases.
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
@@ -7031,6 +7052,8 @@ client.connect{
             SETS.CT.build(SCENARIO) -- core story 44: mod controls in the game's Controls menu
         elseif SCENARIO == "image" then
             SETS.IMG.build() -- core story 50: images from files at the title screen
+        elseif SCENARIO == "listsel" then
+            SETS.LSEL.build() -- design language story 33: one selection for a list with a side panel
         elseif SCENARIO == "scope-host" then
             SETS.SCOPE() -- distribution story 14: the host gate on SkelPeer
         elseif SCENARIO == "unverified" then

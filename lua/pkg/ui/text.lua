@@ -247,9 +247,33 @@ function X._rowPad(el)
     local p = el.style and el.style.pad or 0
     if el.kind ~= "row" or el.like or not (el.panel and el.panel.kind == "list" and not el.panel.removed) then return p, p end
     local th = C.themeOf(el)
+    -- Design language story 33 (CAP-17): a list's rowHeight (units): the padding above and below the measured content
+    -- (el.contentH, X._fitRow) that makes the row that tall; never less than 0 (taller content keeps its own height).
+    local rh = el.panel.rowHeight
+    if rh and el.contentH then return p + (th.listRowPadX or 0), math.max(0, (rh - el.contentH) / 2) end
     return p + (th.listRowPadX or 0), p + (th.listRowPadY or 0)
 end
+-- Measures a list row's content (when its list sets rowHeight); true when the measure changed, so the caller applies
+-- the padding again. Never raises; false with no rowHeight, no live widget or no measure yet.
+function X._fitRow(el, w)
+    local list = el.panel
+    if not (el.kind == "row" and not el.like and list and list.kind == "list" and not list.removed and list.rowHeight) then return false end
+    w = w or X._liveWidget(el)
+    if not w then return false end
+    local ok, ch = pcall(function()
+        local c = w.HBox -- the row's content box (the Border's content, GetContent, is not reachable from Lua)
+        if not c then return nil end
+        C.count(); c:ForceLayoutPrepass()
+        return c:GetDesiredSize().Y
+    end)
+    if ok and type(ch) == "number" and ch == ch and ch > 0 and math.abs((el.contentH or 0) - ch) > 0.5 then
+        el.contentH = ch
+        return true
+    end
+    return false
+end
 function X._applyRowPad(el, w)
+    X._fitRow(el, w)
     local x, y = X._rowPad(el)
     local p = el.style and el.style.pad or 0
     if x == p and y == p then return end

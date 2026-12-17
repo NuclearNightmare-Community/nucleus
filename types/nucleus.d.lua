@@ -330,6 +330,8 @@
 ---@field onReorder fun(list: table, ids: string[])? called after a finished move with every child's id in the new order (needs `reorderable`)
 ---@field onFocus fun(list: table, row: table)? called when focus moves into a different row
 ---@field side table? handle of a panel on the same window, for Right/Left navigation
+---@field entry table? handle of a control on the side panel (needs `side`): A, Enter or Right on a row moves focus to it, B or Escape returns to the row
+---@field rowHeight number? height of a row in units (16..200); the row's padding makes up the difference
 ---@field freezeWhenCovered boolean? hold back `onFocus` while another window is above this one
 
 ---@class Nucleus.Ui.NoticeAction

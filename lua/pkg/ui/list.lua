@@ -30,6 +30,13 @@
 -- last focusable of one of the list's rows moves to the panel's first visible focusable line, and Left on the first
 -- element of a line in the panel returns to the row that last held focus (else the first row) (focus.lua). Re-creating
 -- the list with the same id replaces or clears both.
+--
+-- Design language story 33 (UI-28, CAP-17): a list created with side keeps ONE selection for every input: a click, or
+-- pad / keys focus, selects a row (onFocus and the focused-row band follow focus); hover only lights a row with the
+-- theme's rowHoverSolid (a surface fill, never the band) and moves neither the selection nor the panel; the light hides
+-- when the pad or keys move focus until the mouse moves. create{ ..., entry = <control handle on the side panel|nil>,
+-- rowHeight = <16..200|nil> }: A, Enter or Right on a row moves focus to entry, B or Escape in the panel returns to the
+-- same row; rowHeight makes each row that many units tall. A list without side keeps hover-focuses.
 local BASE = (...):gsub("%.ui%.list$", "")
 local C = require(BASE .. ".ui.common")
 local P = require(BASE .. ".ui.place")
@@ -45,6 +52,8 @@ local X = require(BASE .. ".ui.text")
 ---@field onReorder fun(list: table, ids: string[])? called after a finished move with every child's id in the new order (needs `reorderable`)
 ---@field onFocus fun(list: table, row: table)? called when focus moves into a different row
 ---@field side table? handle of a panel on the same window, for Right/Left navigation
+---@field entry table? handle of a control on the side panel (needs `side`): A, Enter or Right on a row moves focus to it, B or Escape returns to the row
+---@field rowHeight number? height of a row in units (16..200); the row's padding makes up the difference
 ---@field freezeWhenCovered boolean? hold back `onFocus` while another window is above this one
 
 ---@class Nucleus.Ui.List
@@ -52,8 +61,10 @@ local L = {}
 local SIZE_MIN, SIZE_MAX = 32, 4096
 local CREATE_KEYS = { id = true, place = true, size = true, style = true, gap = true, reorderable = true, onReorder = true,
     onFocus = true, side = true, -- UI-18
+    entry = true, rowHeight = true, -- design language story 33 (UI-28)
     freezeWhenCovered = true } -- story 25
-local VALID_KEYS = "freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, side, size, style"
+local VALID_KEYS = "entry, freezeWhenCovered, gap, id, onFocus, onReorder, place, reorderable, rowHeight, side, size, style"
+local ROWH_MIN, ROWH_MAX = 16, 200
 
 -- UI-18: side is a live panel handle of this mod, on host (the list's), inside nothing. Returns the panel element.
 local function validSide(h, host, pre)
@@ -71,6 +82,33 @@ local function validSide(h, host, pre)
         C.fail("%s: side panel '%s' is on host '%s', not on the list's ('%s')", pre, el.id, tostring(el.place.host), tostring(host))
     end
     return el
+end
+
+-- UI-28: entry is a live element handle of this mod on the side panel (the panel itself or inside it), and needs side.
+local function validEntry(h, side, pre)
+    if side == nil then C.fail("%s: entry needs side (the panel the entry control sits on)", pre) end
+    if type(h) ~= "table" then C.fail("%s: entry must be an element handle on the side panel or nil, got %s", pre, C.describe(h)) end
+    local rid = C.removedHandle[h]
+    if rid then C.fail("%s: entry handle '%s' was removed", pre, rid) end
+    local el = C.handleOf[h]
+    if not el then C.fail("%s: entry is not an element handle of this mod (use the handle its create call returned)", pre) end
+    if el == side or el.kind == "panel" or el.kind == "list" or el.kind == "row" then
+        C.fail("%s: entry '%s' is %s, not a control on the side panel", pre, el.id, C.ARTICLE[el.kind] or el.kind)
+    end
+    local up, n, inside = el.panel, 0, false
+    while up and n < 3 do
+        if up == side then inside = true break end
+        up, n = up.panel, n + 1
+    end
+    if not inside then C.fail("%s: entry '%s' is not on the side panel '%s'", pre, el.id, side.id) end
+    return el
+end
+
+local function validRowHeight(v, side, pre)
+    if type(v) ~= "number" or v ~= v or v < ROWH_MIN or v > ROWH_MAX then
+        C.fail("%s: rowHeight must be a number from %d to %d (units), got %s", pre, ROWH_MIN, ROWH_MAX, C.describe(v))
+    end
+    return v + 0.0
 end
 
 local function validSize(v)
@@ -134,6 +172,8 @@ function L.create(opts, ...)
     if place.panelEl then X._checkJoin(place.panelEl, "list", "list.create") end -- raises: a list goes inside nothing
     X.checkHost("list", place.host, "list.create")
     local side = opts.side ~= nil and validSide(opts.side, place.host, pre) or nil -- UI-18
+    local entry = opts.entry ~= nil and validEntry(opts.entry, side, pre) or nil -- UI-28
+    local rowHeight = opts.rowHeight ~= nil and validRowHeight(opts.rowHeight, side, pre) or nil -- UI-28
     local style = X.resolveStyle(opts.style, "list")
     local gap = validGap(opts.gap)
     local el = X._existing(id, "list", "list.create")
@@ -143,17 +183,31 @@ function L.create(opts, ...)
         if el.reorderable ~= reorderable then C.listChanged(el) end
         el.reorderable, el.onReorder = reorderable, opts.onReorder
         el.onFocus, el.sideId = opts.onFocus, side and side.id or nil -- UI-18: replaced or cleared
+        el.entryId = entry and entry.id or nil -- UI-28: replaced or cleared
+        local rhChanged = el.rowHeight ~= rowHeight
+        el.rowHeight = rowHeight
         el.freezeWhenCovered = freezeWhenCovered -- story 25: replaced (the frozen flag stays)
         el.size = size
         local w = X._liveWidget(el)
         if w then pcall(X.KIND.list.content, el, w, false); X._resized(el) end
         X._setStyle(el, style)
+        if rhChanged then
+            for _, ch in ipairs(el.children) do
+                if ch.kind == "row" then
+                    ch.contentH = nil
+                    local cw = X._liveWidget(ch)
+                    if cw then pcall(X._applyRowPad, ch, cw) end
+                end
+            end
+            X._resized(el)
+        end
         if el.gap ~= gap then el.gap, el.gapUnits = gap, P._LIST_GAP[gap]; X._applyGaps(el); X._resized(el) end
         P.place(el.handle, intent)
         return el.handle
     end
     el = X._new("list", id, { style = style, layout = "vertical", gap = gap, gapUnits = P._LIST_GAP[gap], size = size, children = {},
         reorderable = reorderable, onReorder = opts.onReorder, onFocus = opts.onFocus, sideId = side and side.id or nil,
+        entryId = entry and entry.id or nil, rowHeight = rowHeight,
         freezeWhenCovered = freezeWhenCovered }, place)
     return el.handle
 end

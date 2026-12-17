@@ -699,9 +699,54 @@ local function setRow(rec, el)
         if old and not old.removed and old.kind == "row" then rowLook(old, false) end
         rec.lookRowId = nil
     end
+    if row and row.selBg == "hover" then row.selBg = nil; if rec.hoverRowId == row.id then rec.hoverRowId = nil end end -- story 33: the band replaces the light
     if row and rowLook(row, true, row == el) then rec.lookRowId = row.id end
 end
 F._setRow = setRow
+
+-- ---------------------------------------------------------------- design language story 33 (CAP-17): the hover light
+-- The list a row is placed in when that list was created with side (hover only lights its rows), else nil.
+local function sideListOf(row)
+    local list = row and row.kind == "row" and not row.like and row.panel
+    local sp = list and list.kind == "list" and not list.removed and list.sideId and C.els[list.sideId] or nil
+    if sp and not sp.removed then return list end
+    return nil
+end
+F._sideListOf = sideListOf
+-- The light off: the row's own background back (never the band: a selected row keeps it).
+local function hoverOff(rec)
+    local id = rec.hoverRowId
+    rec.hoverRowId = nil
+    local old = id and C.els[id] or nil
+    if old and not old.removed and old.kind == "row" and old.selBg == "hover" then rowLook(old, false) end
+end
+-- The light on a row: the theme's rowHoverSolid (a surface fill) as the row's background; none on the selected row.
+local function hoverOn(rec, row)
+    if rec.hoverRowId == row.id and row.selBg == "hover" then return true end
+    hoverOff(rec)
+    if rec.lookRowId == row.id then return true end
+    local w = widgetOf(row)
+    if not w then return false end
+    local c = C.themeOf(row).rowHoverSolid
+    local ok, err = pcall(function()
+        if row.matBg then C.count(); w:SetBackgroundSolid() end
+        C.count(); w:SetBackground(c.r, c.g, c.b, c.a)
+        C.count(); w:SetBackgroundPadding(row.style.pad)
+    end)
+    if not ok then C.warnOnce("hover light", "row '%s': the hover light failed (is %s's pak current?): %s", row.id, C.NAME, firstLine(err)) return false end
+    X._applyRowPad(row, w)
+    row.matBg, row.selBg = nil, "hover"
+    rec.hoverRowId = row.id
+    S.hoverLights = (S.hoverLights or 0) + 1
+    return true
+end
+F._hoverOn, F._hoverOff = hoverOn, hoverOff
+-- The pad or keys moved focus: the light goes and stays off until the mouse moves.
+local function hoverHide(rec)
+    hoverOff(rec)
+    rec.hoverHidden = true
+end
+F._hoverHide = hoverHide
 
 -- ---------------------------------------------------------------- UI-18: a list's onFocus
 -- The list row an element sits in (a row placed in a list) and that list; nil otherwise.
@@ -1524,6 +1569,27 @@ function F.tick(rec, w)
     end
     if not waiting then rec.openFresh, rec.preferFocus, rec.preferTicks = false, nil, nil end
     pcall(F.checkDevice) -- core story 55: the UI tick reads the device again
+    -- Design language story 33: the rows of a list with rowHeight are measured again (their content arrives after the
+    -- row is made, and a text can change): a row whose content height changed gets its padding again
+    do
+        local host = C.windowHost(rec.id)
+        for _, list in ipairs(C.order) do
+            if list.kind == "list" and list.rowHeight and list.visible and not list.removed and list.place.host == host then
+                for _, ch in ipairs(list.children) do
+                    local cw = ch.kind == "row" and not ch.removed and widgetOf(ch) or nil
+                    if cw and X._fitRow(ch, cw) then pcall(X._applyRowPad, ch, cw) S.rowFits = (S.rowFits or 0) + 1 end
+                end
+            end
+        end
+    end
+    -- story 33: the light goes when the pointer has left its row
+    if rec.hoverRowId and not hold and not carry and not RO.dragging() then
+        local hr = C.els[rec.hoverRowId]
+        local hw = hr and not hr.removed and widgetOf(hr) or nil
+        local okH, yes = false, false
+        if hw then okH, yes = pcall(C.call0, hw, "IsHovered") end
+        if not hw or (okH and yes ~= true) then hoverOff(rec) end
+    end
     if carry and carry.recId == rec.id then
         -- core story 38: a carried row keeps its look; the tick upgrades a strong band to the carry band
         local row = C.els[carry.rowId]
@@ -1551,12 +1617,28 @@ function F.tick(rec, w)
         if dropped and isHoveredEl(el) then rec.lookDropped, dropped = nil, nil end
         if not dropped then setLook(el, true); rec.lookId = el.id end
         setRow(rec, el) -- story 28: the row's highlight back after a re-style
+        -- story 33 backstop: the light was hidden by keys and the pointer moved without entering another row
+        if rec.hoverHidden and not hold and not carry and not RO.dragging() and not samePointer() and not gamepadInput() then
+            local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
+            for _, l in ipairs(lines) do
+                local hr = l.owner and C.els[l.owner]
+                local hit = hr and sideListOf(hr) and F._hoveredIn(l.els) or nil
+                if hit then
+                    input("mouse")
+                    rec.hoverHidden = nil
+                    hoverOn(rec, hr)
+                    rememberPointer()
+                    break
+                end
+            end
+        end
         -- UI design system story 3 (CAP-3): in mouse mode a pointer resting on another control of the focused line (a
         -- row's OnMouseEnter fires once, for the row): focus follows the control under it on this tick
         if mode == "mouse" and not hold and not carry and not RO.dragging() then
             local lines = F.lines(C.windowHost(rec.id), backIdOf(rec))
             local li = F.find(lines, el)
             local to = li and F._hoveredIn(lines[li].els) or nil
+            if to and sideListOf(rowOf(to)) and rowOf(to) ~= rowOf(el) then to = nil end -- story 33: a side list's hover never focuses
             if to and to ~= el then focusEl(rec, to, lines, false, true) S.hoverFollows = (S.hoverFollows or 0) + 1
             elseif not to and not rec.lookDropped and DROPPABLE[el.kind] and not F._hoveredAny(lines) then
                 dropHoverLook(rec, el) -- story 33 backstop: no control of the window is under the pointer
@@ -1661,14 +1743,22 @@ local function sideMove(lines, host, el, li, ci, dir)
         local _, list = listRowOf(el)
         local side = list and sideOf(list, host)
         if not side then return nil end
+        local entry = list.entryId and C.els[list.entryId] or nil -- story 33: the list's entry control
+        if entry and not entry.removed and insidePanel(entry, side) and F.find(lines, entry) then return entry end
         for _, l in ipairs(lines) do
             if insidePanel(l.els[1], side) then return l.els[1] end
         end
         return nil
     end
     if ci ~= 1 then return nil end
+    return F._rowBack(lines, host, el, false)
+end
+-- Story 33: the list row that last held focus (else the first) for an element on a list's side panel; withEntry: only
+-- for a list that names an entry control (B / Escape). nil: el is not on such a side panel.
+function F._rowBack(lines, host, el, withEntry)
     for _, list in ipairs(C.order) do
-        if list.kind == "list" and not list.removed and list.visible and not list.panel and list.place.host == host then
+        if list.kind == "list" and not list.removed and list.visible and not list.panel and list.place.host == host
+            and (not withEntry or list.entryId) then
             local side = sideOf(list, host)
             if side and insidePanel(el, side) then
                 local first = nil
@@ -1836,6 +1926,15 @@ function F.nav(rec, dir, act, key)
         end
         return false
     end
+    if aOk and act == F.ACT.back and type(el) == "table" then
+        -- Design language story 33: B / Escape on a list's side panel (which names an entry) returns to the same row
+        local to = F._rowBack(lines, host, el, true)
+        if to and to ~= el then
+            S.sides = S.sides + 1
+            focusEl(rec, to, lines, false)
+            return true
+        end
+    end
     if aOk and act == F.ACT.back then
         if rec.close then
             S.closes = S.closes + 1
@@ -1860,6 +1959,20 @@ function F.nav(rec, dir, act, key)
             end
         else
             hold = nil
+        end
+        -- Design language story 33: Accept on a row of a list with an entry control moves focus there (a list whose rows
+        -- are carried keeps Accept for the hold); a list without an entry leaves Accept as it was.
+        if act == F.ACT.accept and not (hold and hold.id == el.id) then
+            local _, elist = listRowOf(el)
+            local eside = elist and sideOf(elist, host) or nil
+            local entry = eside and elist.entryId and C.els[elist.entryId] or nil
+            if entry and not entry.removed and insidePanel(entry, eside) and F.find(lines, entry) then
+                S.sides = S.sides + 1
+                S.entries = (S.entries or 0) + 1
+                acceptKey = nil
+                focusEl(rec, entry, lines, false)
+                return true
+            end
         end
         -- Core story 55: Accept on a tab selects it (onSelect "keys"), never left to its Button.
         if el.kind == "tab" then
@@ -1990,6 +2103,7 @@ local function navBody(ctx)
         acceptKey = nil
         changed = mode ~= "keys"
         mode = "keys"
+        hoverHide(rec) -- story 33: the light stays off until the mouse moves
         -- Core story 42: every valid key records the pointer (handled or left to the focused widget): content moving
         -- under a still pointer after it (an Accept's click, a list rebuilt) is not a hover.
         rememberPointer()
@@ -2071,6 +2185,14 @@ local function hoverBody(ctx)
     -- on (an ignored hover, above, changes nothing).
     acceptKey = nil
     input("mouse")
+    -- Design language story 33 (CAP-17): a row of a list with a side panel is only lit: selection, onFocus and the panel
+    -- stay with focus (a click, the pad or the keys)
+    if sideListOf(row) then
+        rec.hoverHidden = nil
+        if hoverOn(rec, row) then S.hovers = S.hovers + 1 end
+        rememberPointer()
+        return
+    end
     -- UI design system story 3 (CAP-3, MM note 4): the control under the pointer (its widget IsHovered), never the row's
     -- column; none under it (the pointer on the row's own background): a list row's first control, a layout row nothing
     local els = lines[li].els
@@ -2329,6 +2451,7 @@ local function unhoverBody(ctx)
         to = F._hoveredIn(l.els)
         if to then break end
     end
+    if to and sideListOf(rowOf(to)) and rowOf(to) ~= rowOf(el) then to = nil end -- story 33: a side list's hover never focuses
     if to and to ~= el then
         focusEl(rec, to, lines, false, true)
         S.hoverFollows = (S.hoverFollows or 0) + 1
