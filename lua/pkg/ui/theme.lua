@@ -687,8 +687,13 @@ local function build(d)
     t.focusRowColors = { CinematicBaseColor = copy(col.rowFocus), CinematicWearColor = copy(col.rowFocus) }
     t.focusRowTint = rgba(1, 1, 1, col.rowFocus.a)
     t.focusRowSolid = copy(col.rowFocus)
-    -- Design language story 33 (CAP-17): the hover light of a row in a list with a side panel: a `surface` fill, never the band.
-    t.rowHoverSolid = copy(col.surface)
+    -- Design language story 33 (CAP-17): the hover light of a row in a list with a side panel, never the band. Story 38 (C24):
+    -- clearly lighter than the band (rowFocus #22262a): the `plate` in a flat theme (its `surface` was one step from the
+    -- band); nightmare, whose band is the selection material, keeps its grey `surface`.
+    t.rowHoverSolid = copy(d.flat and col.plate or col.surface)
+    -- Story 38 (C24): the selected row of a list with a side panel where the band is alpha 0 (nightmare): a solid fill, a
+    -- dark red like the game's selection and clearly not the grey hover light; a flat theme keeps its band (rowFocus), the key just matches.
+    t.rowSelectSolid = d.flat and copy(col.rowFocus) or rgba(0.16, 0.03, 0.02, 0.9)
     -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
     -- UI design system story 2: no red in nightmare (it has no accent): the strong text colour; its carried row is drawn

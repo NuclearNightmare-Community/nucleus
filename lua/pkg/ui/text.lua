@@ -774,6 +774,7 @@ end
 -- button's default face are the element's theme's (X._respace, on every attach: col.padName, col.autoFace).
 local LOOKS = { game = true, plain = true }
 local STYLE_KEYS = { background = true, padding = true, look = true, font = true, overflow = true,
+    hover = true, -- design language story 38: a button's hover = "none" (no hover face)
     minWidth = true, align = true, -- UI-18 (Mod Manager v2 story 9): a text's minimum width and justification
     theme = true } -- UI design system story 1
 local OVERFLOWS = { ellipsis = true, clip = true }
@@ -801,7 +802,7 @@ function X.resolveStyle(style, kind)
     end
     if type(style) ~= "table" then C.fail("%s: style must be a table { background = ..., padding = ... }, got %s", pre, C.describe(style)) end
     for k in pairs(style) do
-        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, look, minWidth, overflow, padding, theme)", pre, C.describe(k)) end
+        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)", pre, C.describe(k)) end
     end
     -- UI-18: minWidth (an integer 0..1024, canvas units) and align (left, center, right), on a text only.
     local minWidth, align = style.minWidth, style.align
@@ -814,6 +815,12 @@ function X.resolveStyle(style, kind)
     if align ~= nil then
         if kind ~= "text" then C.fail("%s: style key align is available on text only", pre) end
         if type(align) ~= "string" or U18.ALIGNS[align] == nil then C.fail("%s: unknown align %s (valid: left, center, right)", pre, C.describe(align)) end
+    end
+    -- Design language story 38: hover = "none", on a button only: the face does not light up under the pointer.
+    local hover = style.hover
+    if hover ~= nil then
+        if kind ~= "button" then C.fail("%s: style key hover is available on button only", pre) end
+        if hover ~= "none" then C.fail("%s: unknown hover %s (valid: none)", pre, C.describe(hover)) end
     end
     -- Story 24: overflow, on a text only (it fits a text to its box: a row column with fill, a fixed-size parent).
     local overflow = style.overflow
@@ -869,6 +876,7 @@ function X.resolveStyle(style, kind)
         local h, q = units.buttonHover, units.buttonPressed
         col.hover = { r = h.r, g = h.g, b = h.b, a = h.a }
         col.pressed = { r = q.r, g = q.g, b = q.b, a = q.a }
+        col.hoverNone = hover == "none" or nil
     end
     return col
 end
@@ -3301,7 +3309,7 @@ end
 
 -- setStyle for any kind: s is a resolved style.
 local function sameFull(a, b)
-    if not sameStyle(a, b) or (a.hover == nil) ~= (b.hover == nil) then return false end
+    if not sameStyle(a, b) or (a.hover == nil) ~= (b.hover == nil) or a.hoverNone ~= b.hoverNone then return false end
     return a.hover == nil or (sameStyle(a.hover, b.hover) and sameStyle(a.pressed, b.pressed))
 end
 function X._setStyle(el, s)

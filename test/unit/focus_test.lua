@@ -3135,6 +3135,7 @@ do
     local sides0 = FO.stats().sides
     ok(T.key(wk, D.right, INV_ACT) and T.agree("u18in") and FO.stats().sides == sides0 + 1 and #seen == 2,
         "UI-18 side: RIGHT on the row's last focusable reaches the panel's first action; no onFocus", SC.stats().focus)
+    ok(C.windows["U18"].lookRowId == "u18r2" and T.strong("u18r2"), "story 38 (C24): focus in the side panel, row 2 still holds the band", tostring(C.windows["U18"].lookRowId))
     ok(T.key(wk, D.right, INV_ACT) and T.agree("u18un"), "UI-18 side: Right inside the panel's row as before")
     ok(T.key(wk, D.left, INV_ACT) and T.agree("u18in"), "UI-18 side: Left inside the panel's row as before")
     ok(T.key(wk, D.left, INV_ACT) and T.agree("u18a2") and #seen == 2, "UI-18 side: LEFT on the panel's first action returns to row 2 (the row that last held focus), no onFocus", SC.stats().focus)

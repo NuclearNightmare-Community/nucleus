@@ -577,7 +577,7 @@ raises(function() LS.setStyle(T.list, { overflow = "clip" }) end, "nucleus.ui.li
 raises(function() RS.setStyle(T.row, { overflow = "ellipsis" }) end, "nucleus.ui.row: style key overflow is available on text only", "overflow on a row")
 raises(function() X.setStyle(name, { overflow = "fade" }) end, "nucleus.ui.text: unknown overflow 'fade' (valid: ellipsis, clip)", "overflow: unknown value")
 raises(function() X.setStyle(name, { overflow = true }) end, "nucleus.ui.text: unknown overflow boolean (valid: ellipsis, clip)", "overflow: a boolean")
-raises(function() X.setStyle(name, { bg = 1 }) end, "nucleus.ui.text: unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)", "style: the new unknown-key list")
+raises(function() X.setStyle(name, { bg = 1 }) end, "nucleus.ui.text: unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)", "style: the new unknown-key list")
 -- a HUD corner text: no overflow call (the 0.7.0 look)
 ok(X.resolveStyle(nil).overflow == nil, "overflow: none by default")
 

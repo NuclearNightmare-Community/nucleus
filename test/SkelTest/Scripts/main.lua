@@ -863,6 +863,8 @@ buttonCases = function(P, f)
     case(P .. "button-panel-to-hud", "ui.place(<panel holding a button>, { host = 'hud', ... })", f(U.place, jpan, { host = "hud", corner = "top-left" }),
         E.err(UI .. ".place: panel 'bjp' holds buttons, which need a host with a cursor (journal, menu, screen); see input mode, story 16"))
     PN.remove(jpan)
+    case(P .. "button-style-hover-bad", "ui.button.create{ style = { hover = 'lit' } }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, style = { hover = "lit" } }), E.err(UI .. ".button: unknown hover 'lit' (valid: none)"))
+    case(P .. "button-style-hover-bool", "ui.button.create{ style = { hover = false } }", f(B.create, { id = "bb", label = "x", place = jp, onClick = nop, style = { hover = false } }), E.err(UI .. ".button: unknown hover boolean (valid: none)"))
     case(P .. "button-setlabel-table", "ui.button.setLabel(b, {})", f(B.setLabel, bb, {}), E.err(UI .. ".button.setLabel: label must be a string, a number or nil, got table"))
     case(P .. "button-setlabel-65", "ui.button.setLabel(b, <65 chars>)", f(B.setLabel, bb, string.rep("z", 65)), E.err(UI .. ".button.setLabel: label is 65 characters, at most 64"))
     case(P .. "button-setenabled-yes", "ui.button.setEnabled(b, 'yes')", f(B.setEnabled, bb, "yes"), E.err(UI .. ".button.setEnabled: enabled must be a boolean, got 'yes'"))
@@ -1219,7 +1221,8 @@ local function uiCases(phase)
     case(P .. "style-bgbool", "create{ style = { background = true } }", f(T.create, { id = "bi", style = { background = true } }), E.err(ST .. "background must be a preset name or a colour table, got boolean"))
     case(P .. "style-pad5", "create{ style = { padding = 5 } }", f(T.create, { id = "bi", style = { padding = 5 } }), E.err(ST .. "unknown padding 5 (valid: none, tight, normal, loose)"))
     case(P .. "style-padhuge", "create{ style = { padding = 'huge' } }", f(T.create, { id = "bi", style = { padding = "huge" } }), E.err(ST .. "unknown padding 'huge'"))
-    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)"))
+    case(P .. "text-style-hover", "ui.text.create{ style = { hover = 'none' } } [button only]", f(T.create, { id = "bi", style = { hover = "none" } }), E.err(ST .. "style key hover is available on button only"))
+    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)"))
     -- core story 47: wrap (bad widths, a changed width, overflow with wrap both ways)
     local WR = CR .. "wrap must be a number from 32 to 4096 (canvas units), got "
     for _, b in ipairs({ { "str", "'360'", "360", "'360'" }, { "0", "0", 0, "0" }, { "31", "31", 31, "31" }, { "4097", "4097", 4097, "4097" },
@@ -4628,7 +4631,7 @@ local function buildMenu()
             local function btn(o) o.id = o.id or "ic.badb"; o.place = o.place or rp; o.onClick = o.onClick or nop return f(B.create, o) end
             local TH = "tooltip needs a host with a cursor (journal, menu, screen), got 'hud'"
             -- text style: overflow
-            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, look, minWidth, overflow, padding, theme)"))
+            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)"))
             icase("overflow-bad", "ui.text.setStyle(t, { overflow = 'fade' })", f(T.setStyle, IC.ver, { overflow = "fade" }), E.err(ST .. "unknown overflow 'fade' (valid: ellipsis, clip)"))
             icase("overflow-num", "ui.text.setStyle(t, { overflow = 1 })", f(T.setStyle, IC.ver, { overflow = 1 }), E.err(ST .. "unknown overflow 1 (valid: ellipsis, clip)"))
             icase("overflow-button", "ui.button.create{ style = { overflow = 'clip' } }", btn({ label = "x", style = { overflow = "clip" } }), E.err(UIP .. ".button: style key overflow is available on text only"))
