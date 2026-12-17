@@ -15,6 +15,9 @@
 --   LSRIGHT   Right on the row's last control goes to the entry; Escape returns to the row
 --   LSNOENTRY the list re-created without entry: Enter on a row does not move focus into the panel
 --   LSSTATS   no new fault
+--   LSBAR5    story 40: row 5 is built like Mod Manager's (a checkbox and a solid-background tile at its left edge, then a name
+--             button with hover "none"); selected, its SelBar is visible and arranged at the row's left edge with width > 0
+--             (LSBARGEO lines carry the rectangles; verify-40.ps1 reads the shot's pixels there); shots ls-<theme>-row5, -row5panel
 -- shots: ls-<theme>-hover3, ls-<theme>-click4 (the contact sheet the user looks at: the light is a surface fill, the
 -- band the row's focus band; they must differ).
 return function(X)
@@ -85,6 +88,16 @@ return function(X)
             local c = t.c
             return string.format("vis on=%s col=%s", tostring(t.on), c and string.format("%.2f,%.2f,%.2f,%.2f", c.R or -1, c.G or -1, c.B or -1, c.A or -1) or "nil")
         end
+        -- story 40: the bar's arranged rectangle against the row's: visible, starting at the row's left edge, width > 0 on screen
+        local function barGeo(id, label)
+            local b, w = elWidget(id) and try(function() return elWidget(id).SelBar end), rectOf(id)
+            local r = v(b) and X.absR(b)
+            if not (r and w) then return false, "no rectangle" end
+            local vis = try(function() return b:GetVisibility() end) == C().VIS.HitTestInvisible
+            local col = try(function() local c = b.ColorAndOpacity return string.format("%.3f,%.3f,%.3f", c.R, c.G, c.B) end) or "?"
+            local desc = string.format("LSBARGEO %s l=%.1f t=%.1f r=%.1f b=%.1f rowl=%.1f rowt=%.1f rowb=%.1f col=%s", label, r.l, r.t, r.r, r.b, w.l, w.t, w.b, col)
+            return vis and r.r - r.l > 0 and r.l >= w.l - 1 and r.l - w.l <= 8 and r.t >= w.t - 1 and r.b <= w.b + 1 and r.b - r.t > 0, desc
+        end
         local function noBar(id) local t = bar(id) return t ~= nil and not t.on end
         -- Windows open only over the title-screen menu: wait for it (the image scenario's way: Enter on the startup screen).
         X.waitWorld("menu1", "NewMainMenu", 120)
@@ -133,6 +146,11 @@ return function(X)
                     UI.text.create{ id = "ls.t" .. i, text = "MOD " .. i, place = { row = r, fill = 1 } }
                     UI.button.create{ id = "ls.b" .. i, label = "GO", place = { row = r }, onClick = function() hit("b" .. i) end }
                 end
+                -- story 40: a row built like Mod Manager's: a checkbox and a solid-background tile at the left edge, then a name button
+                local r5 = UI.row.create{ id = "ls.r5", place = { list = S.list } }
+                UI.checkbox.create{ id = "ls.c5", place = { row = r5 }, checked = true, focusable = false, onChange = function() end }
+                UI.text.create{ id = "ls.i5", text = "M", place = { row = r5 }, style = { font = "heading", minWidth = 40, align = "center", background = { r = 0.20, g = 0.05, b = 0.05, a = 1 } } }
+                UI.button.create{ id = "ls.b5", label = "MOD 5", place = { row = r5 }, onClick = function() hit("b5") end, style = { background = "none", hover = "none" } }
                 -- a list of text-only rows with rowHeight 38 (the main list's rows hold a button, taller than 38 by themselves)
                 local hl = UI.list.create{ id = "ls.hl", place = { screen = S.W, corner = "bottom-left" }, size = { w = 300, h = 120 }, side = S.dp, rowHeight = 38 }
                 for i = 1, 2 do
@@ -238,6 +256,34 @@ return function(X)
                 end)
                 step("listsel " .. T .. ": settle " .. label, function() return msAfter(0.8), 3 end)
             end
+            -- story 40: row 5 (a checkbox and a tile at its left edge): selected by a click on its name button, row focus then panel focus
+            step("listsel " .. T .. ": click 5", function()
+                local x, y = centre("ls.b5")
+                if not check(x ~= nil, "LSPOINT %s row 5's button has a point to click", T) then return end
+                return request(string.format("click %d %d", x, y)), 40, "click row 5"
+            end)
+            step("listsel " .. T .. ": settle 5", function() return msAfter(1.0), 4 end)
+            step("listsel " .. T .. ": bar row 5", function()
+                local want = T == "polar-night"
+                local ok, d = barGeo("ls.r5", T .. "-row5")
+                check(focusOn("ls.b5") and (want and accentBar("ls.r5") and ok or not want and noBar("ls.r5")),
+                    "LSBAR5 %s: row 5 selected %s the accent bar over its checkbox and tile (focus on the row) [%s]", T, want and "draws" or "has no", d)
+            end)
+            step("listsel " .. T .. ": shot row5", function() return request("shot ls-" .. T .. "-row5"), 30, "screenshot row5" end)
+            key("ENTER", "enter on row 5", function()
+                local want = T == "polar-night"
+                local ok, d = barGeo("ls.r5", T .. "-row5panel")
+                check(focusOn("ls.entry") and (want and accentBar("ls.r5") and ok or not want and noBar("ls.r5")),
+                    "LSBAR5 %s: focus in the side panel, row 5 %s the accent bar [%s]", T, want and "keeps" or "has no", d)
+            end)
+            step("listsel " .. T .. ": shot row5 panel", function() return request("shot ls-" .. T .. "-row5panel"), 30, "screenshot row5panel" end)
+            key("ESCAPE", "escape from row 5", function() check(focusOn("ls.b5"), "LSBACK5 %s: Escape returns to row 5's button (focus %s)", T, tostring(SCR().stats().focus)) end)
+            step("listsel " .. T .. ": click 3 again", function()
+                local x, y = centre("ls.b3")
+                if not check(x ~= nil, "LSPOINT %s row 3's button has a point to click", T) then return end
+                return request(string.format("click %d %d", x, y)), 40, "click row 3"
+            end)
+            step("listsel " .. T .. ": settle 3 again", function() return msAfter(1.0), 4 end)
             over("ls.nameA", "name A")
             step("listsel " .. T .. ": name A", function()
                 local B = require(LOW .. ".ui.button")

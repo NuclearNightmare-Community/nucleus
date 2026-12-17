@@ -2246,25 +2246,31 @@ namespace
 		UBorder* Background = RootBackground(T);
 		Background->SetVisibility(ESlateVisibility::Visible); // core story 36: the whole row is in the hit path
 		T->RootWidget = Background;
+		// Design language story 40: Stack (an Overlay) holds Outer and SelBar, so the bar, added last, paints over everything in
+		// the row (a checkbox or a tile at the left edge covered it when it was Outer's first child).
+		UOverlay* Stack = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Stack"));
+		Stack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		UBorderSlot* StackSlot = CastChecked<UBorderSlot>(Background->AddChild(Stack));
+		StackSlot->SetPadding(FMargin(0.f));
+		StackSlot->SetHorizontalAlignment(HAlign_Fill);
+		StackSlot->SetVerticalAlignment(VAlign_Fill);
 		// Core story 59: Outer holds the marker column and HBox.
 		UHorizontalBox* Outer = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Outer"));
 		Outer->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		Outer->bIsVariable = true;
-		UBorderSlot* OuterSlot = CastChecked<UBorderSlot>(Background->AddChild(Outer));
+		UOverlaySlot* OuterSlot = CastChecked<UOverlaySlot>(Stack->AddChild(Outer));
 		OuterSlot->SetPadding(FMargin(0.f));
 		OuterSlot->SetHorizontalAlignment(HAlign_Fill);
 		OuterSlot->SetVerticalAlignment(VAlign_Fill);
 		// Design language story 39 (C24): SelBar, a 2-unit Image at the row's left edge (white solid, hidden; Lua tints and shows it
-		// on a selected flat row). Painted above the Border's background and below the content; a right padding of -2 takes it
-		// out of the layout, so the marker column and HBox keep their places.
+		// on a selected flat row). An overlay layer above Outer: it takes no layout room and nothing in the row covers it.
 		UImage* SelBar = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("SelBar"));
 		SelBar->SetBrush(SolidBrush(FLinearColor::White, FVector2D(2.f, 2.f)));
 		SelBar->SetColorAndOpacity(FLinearColor::White);
 		SelBar->SetVisibility(ESlateVisibility::Hidden);
 		SelBar->bIsVariable = true;
-		UHorizontalBoxSlot* SelBarSlot = CastChecked<UHorizontalBoxSlot>(Outer->AddChild(SelBar));
-		SelBarSlot->SetPadding(FMargin(0.f, 0.f, -2.f, 0.f));
-		SelBarSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		UOverlaySlot* SelBarSlot = CastChecked<UOverlaySlot>(Stack->AddChild(SelBar));
+		SelBarSlot->SetPadding(FMargin(0.f));
 		SelBarSlot->SetHorizontalAlignment(HAlign_Left);
 		SelBarSlot->SetVerticalAlignment(VAlign_Fill);
 		UButton* MarkBtn = T->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("MarkBtn"));
@@ -2319,7 +2325,7 @@ namespace
 		BoxSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
 		BoxSlot->SetVerticalAlignment(VAlign_Fill);
-		for (const TCHAR* W : {TEXT("Background"), TEXT("Outer"), TEXT("SelBar"), TEXT("MarkBtn"), TEXT("MarkBox"), TEXT("Dot"), TEXT("HBox")}) WBP->OnVariableAdded(W);
+		for (const TCHAR* W : {TEXT("Background"), TEXT("Stack"), TEXT("Outer"), TEXT("SelBar"), TEXT("MarkBtn"), TEXT("MarkBox"), TEXT("Dot"), TEXT("HBox")}) WBP->OnVariableAdded(W);
 
 		FFunc SetBg = AddSetBackground(WBP);
 		FFunc SetPad = AddFunction(WBP, TEXT("SetBackgroundPadding"), {{TEXT("Padding"), RealT()}}, {});
