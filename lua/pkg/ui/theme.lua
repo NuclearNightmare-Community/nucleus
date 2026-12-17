@@ -694,6 +694,9 @@ local function build(d)
     -- Story 38 (C24): the selected row of a list with a side panel where the band is alpha 0 (nightmare): a solid fill, a
     -- dark red like the game's selection and clearly not the grey hover light; a flat theme keeps its band (rowFocus), the key just matches.
     t.rowSelectSolid = d.flat and copy(col.rowFocus) or rgba(0.16, 0.03, 0.02, 0.9)
+    -- Story 39 (C24): the 2-unit accent bar at the left of a selected list row in a flat theme (the row's SelBar image); nightmare
+    -- draws none (width 0; its selection is the solid dark red).
+    t.rowSelectBar = d.flat and { color = copy(col.accent), w = 2 } or { color = alpha(col.hot, 0), w = 0 }
     -- Core story 38: the drag line (a Nucleus addition; alpha 0 in nightmare) and a row picked up with keys or a pad.
     t.accent = d.flat and copy(col.accent) or alpha(col.hot, 0)
     -- UI design system story 2: no red in nightmare (it has no accent): the strong text colour; its carried row is drawn
