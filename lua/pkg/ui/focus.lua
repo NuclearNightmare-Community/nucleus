@@ -708,7 +708,8 @@ F._setRow = setRow
 -- The list a row is placed in when that list was created with side (hover only lights its rows), else nil.
 local function sideListOf(row)
     local list = row and row.kind == "row" and not row.like and row.panel
-    if list and list.kind == "list" and not list.removed and list.sideId then return list end
+    local sp = list and list.kind == "list" and not list.removed and list.sideId and C.els[list.sideId] or nil
+    if sp and not sp.removed then return list end
     return nil
 end
 F._sideListOf = sideListOf
@@ -1573,13 +1574,21 @@ function F.tick(rec, w)
     do
         local host = C.windowHost(rec.id)
         for _, list in ipairs(C.order) do
-            if list.kind == "list" and list.rowHeight and not list.removed and list.place.host == host then
+            if list.kind == "list" and list.rowHeight and list.visible and not list.removed and list.place.host == host then
                 for _, ch in ipairs(list.children) do
                     local cw = ch.kind == "row" and not ch.removed and widgetOf(ch) or nil
                     if cw and X._fitRow(ch, cw) then pcall(X._applyRowPad, ch, cw) S.rowFits = (S.rowFits or 0) + 1 end
                 end
             end
         end
+    end
+    -- story 33: the light goes when the pointer has left its row
+    if rec.hoverRowId and not hold and not carry and not RO.dragging() then
+        local hr = C.els[rec.hoverRowId]
+        local hw = hr and not hr.removed and widgetOf(hr) or nil
+        local okH, yes = false, false
+        if hw then okH, yes = pcall(C.call0, hw, "IsHovered") end
+        if not hw or (okH and yes ~= true) then hoverOff(rec) end
     end
     if carry and carry.recId == rec.id then
         -- core story 38: a carried row keeps its look; the tick upgrades a strong band to the carry band
@@ -1735,7 +1744,7 @@ local function sideMove(lines, host, el, li, ci, dir)
         local side = list and sideOf(list, host)
         if not side then return nil end
         local entry = list.entryId and C.els[list.entryId] or nil -- story 33: the list's entry control
-        if entry and not entry.removed and F.find(lines, entry) then return entry end
+        if entry and not entry.removed and insidePanel(entry, side) and F.find(lines, entry) then return entry end
         for _, l in ipairs(lines) do
             if insidePanel(l.els[1], side) then return l.els[1] end
         end
@@ -1955,8 +1964,9 @@ function F.nav(rec, dir, act, key)
         -- are carried keeps Accept for the hold); a list without an entry leaves Accept as it was.
         if act == F.ACT.accept and not (hold and hold.id == el.id) then
             local _, elist = listRowOf(el)
-            local entry = elist and sideOf(elist, host) and elist.entryId and C.els[elist.entryId] or nil
-            if entry and not entry.removed and F.find(lines, entry) then
+            local eside = elist and sideOf(elist, host) or nil
+            local entry = eside and elist.entryId and C.els[elist.entryId] or nil
+            if entry and not entry.removed and insidePanel(entry, eside) and F.find(lines, entry) then
                 S.sides = S.sides + 1
                 S.entries = (S.entries or 0) + 1
                 acceptKey = nil

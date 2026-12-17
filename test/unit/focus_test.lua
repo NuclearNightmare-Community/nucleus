@@ -3262,6 +3262,63 @@ do
         bad({ rowHeight = 0 / 0 }, "rowHeight must be a number from 16 to 200 (units), got NaN", "story 33 rowHeight: NaN")
         raises(function() LS.create{ id = "u18nl", place = { screen = W, corner = "bottom-left" }, size = { 100, 100 }, entry = C.els["u18in"].handle } end,
             pre .. "entry needs side (the panel the entry control sits on)", "story 33 entry: no side")
+        -- Review fixes: the light follows the pointer off the row, the tick re-lights after the keys, rows are measured again
+        do
+            local rec33 = C.windows["U18"]
+            SC.focus(rows[1])
+            local function lit33(id) return C.els[id].selBg == "hover" end
+            T.move()
+            T.hover(T.tagged("u18r3"))
+            ok(rec33.hoverRowId == "u18r3" and lit33("u18r3"), "story 33 tick: row 3 lit by a hover")
+            T.tagged("u18r3").IsHovered = function() return false end
+            tick()
+            ok(rec33.hoverRowId == nil and not lit33("u18r3") and not lit33("u18r1") and not lit33("u18r2") and not lit33("u18r4"),
+                "story 33 tick: the pointer left the row: no row is lit, hoverRowId nil")
+            -- keys hide the light; the pointer then rests on row 4's control and moves: the tick lights row 4 without a hover event
+            ok(T.key(wk, D.down, INV_ACT) and rec33.hoverHidden == true, "story 33 tick: a key hides the light")
+            T.move()
+            T.tagged("u18r4").IsHovered = function() return true end
+            T.btn("u18a4").IsHovered = function() return true end
+            local hfd33 = wk.HasFocusedDescendants
+            wk.HasFocusedDescendants = function() return true end -- focus is inside the window (the fake's chain stops short)
+            tick()
+            wk.HasFocusedDescendants = hfd33
+            ok(rec33.hoverHidden == nil and lit33("u18r4") and rec33.hoverRowId == "u18r4", "story 33 tick backstop: the pointer moved over row 4's control: the light is back, no hover event")
+            T.tagged("u18r4").IsHovered = function() return false end
+            T.btn("u18a4").IsHovered = function() return false end
+            tick()
+            ok(rec33.hoverRowId == nil, "story 33 tick: and off again")
+            -- rowHeight: the tick measures rows again
+            mk{ rowHeight = 38 }
+            local rw2, hb2 = T.tagged("u18r4"), T.tagged("u18r4").HBox
+            local function stub(y) rw2.HBox = { ForceLayoutPrepass = function() end, GetDesiredSize = function() return { X = 100, Y = y } end } end
+            stub(26)
+            local f0 = FO.stats().rowFits or 0
+            tick()
+            ok(rw2.Background.pad and rw2.Background.pad[2] == 6 and (FO.stats().rowFits or 0) > f0, "story 33 tick: a row's content measured 26: padding 6, counted")
+            stub(30)
+            local f1 = FO.stats().rowFits
+            tick()
+            ok(rw2.Background.pad[2] == 4 and FO.stats().rowFits > f1, "story 33 tick: the content grew to 30: padding 4, counted")
+            local f2 = FO.stats().rowFits
+            tick()
+            ok(FO.stats().rowFits == f2, "story 33 tick: nothing changed: no new count")
+            LS.setVisible(C.els["u18l"].handle, false)
+            stub(40)
+            tick()
+            ok(rw2.Background.pad[2] == 4 and FO.stats().rowFits == f2, "story 33 tick: a hidden list is not measured")
+            LS.setVisible(C.els["u18l"].handle, true)
+            rw2.HBox = hb2
+            -- a reorderable list with an entry: A starts the hold (no move to the entry), Right still reaches it
+            mk{ reorderable = true, entry = C.els["u18in"].handle }
+            tick(); tick()
+            SC.focus(rows[3])
+            T.key(wk, INV_DIR, A.accept)
+            ok(T.agree("u18a3") and FO._hold() ~= nil, "story 33 reorderable with entry: A starts the hold, focus does not go to the entry")
+            FO._testHoldCarry(nil, nil)
+            ok(T.key(wk, D.right, INV_ACT) and T.agree("u18in"), "story 33 reorderable with entry: Right still reaches the entry")
+            mk{}
+        end
         SC.focus(rows[1])
     end
     -- actions: X runs x(window), Handled; Y has no action: unhandled; each open replaces them
