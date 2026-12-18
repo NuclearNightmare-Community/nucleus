@@ -1460,7 +1460,7 @@ do
     ok(wea.Fog == 5.8 and wea["Fog - Manual Override"] == true and wea["Cloud Coverage"] == 5 and wea["Cloud Coverage - Manual Override"] == true
         and wea["Snow Depth"] == 27 and wea.Season == 2.857 and wea["Season Mode"] == 1 and wea["Random Weather Variation"] == 3 and wea["Begin Play Weather is Random"] == true, "look: the weather has Tower Island's values")
     ok(wea["Snow Wind Velocity"] == 3000 and wea["Snow Flakes Alpha"] == 3 and wea["Spawn Lightning Flashes"] == false and wea["Enable Screen Droplets"] == true, "look: the weather's fixed values")
-    ok(sky.Fog == 5.8 and sky["Base Fog Density"] == 0.0048 and sky["Use Volumetric Fog"] == true and sky["Volumetric Fog Distance"] == 9000 and sky["Cloud Coverage"] == 1.5
+    ok(sky.Fog == 5.8 and sky["Base Fog Density"] == 0.0048 and sky["Use Volumetric Fog"] == true and sky["Volumetric Fog Distance"] == 9000 and sky["Cloud Coverage"] == 5
         and sky["Sky Light Mode"] == 2 and sky["Day Length"] == 10 and sky["Real Time Capture"] == false, "look: the sky has Tower Island's values")
     ok(sky["Time Speed"] == 0.0, "look: without a Weather marker the sky's Time Speed stays the game's", sky["Time Speed"])
     ok(WEATHER.restarts == 1, "look: random weather restarted once on the host", WEATHER.restarts)
@@ -1481,7 +1481,7 @@ do
     sky, wea = actor(w, "Ultra_Dynamic_Sky_C"), actor(w, "Ultra_Dynamic_Weather_C")
     ok(wea.Fog == 8.1 and wea["Cloud Coverage"] == 2 and wea["Snow Depth"] == 0 and wea.Season == 1 and wea["Random Weather Variation"] == 0 and wea["Begin Play Weather is Random"] == false,
         "look: the marker's settings reach the weather", table.concat(lines("LOOK"), " | "))
-    ok(sky.Fog == 8.1 and math.abs(sky["Cloud Coverage"] - 0.6) < 1e-9 and sky["Time Speed"] == 3, "look: the marker's settings reach the sky (Time Speed too: the level has a marker)")
+    ok(sky.Fog == 8.1 and sky["Cloud Coverage"] == 2 and sky["Time Speed"] == 3, "look: the marker's settings reach the sky (Time Speed too: the level has a marker)")
     ok(WEATHER.restarts == 0 and count("^FAIL") == 0, "look: random weather off: no restart", WEATHER.restarts)
     -- edges are accepted
     w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_Look2.L_Look2", { Fog = 0, CloudCoverage = 10, SnowDepth = 100, Season = 4, TimeSpeed = 10 })
@@ -1623,7 +1623,7 @@ do
         logs = {}
         tick(7)
         ok(count("^FAIL") == 1 and count("^FAIL LOOK Ultra_Dynamic_Sky_C: Fog reads 0 after setting 8.1$") == 1, "look client: the first apply to a driven sky is a FAIL line (the weather won", table.concat(lines("LOOK"), " | "))
-        ok(count("^WARN MAPSETUP look: this machine's weather drove the sky's Fog to 0 %(want 8.1%); the sky is held at the look's values instead %(Fog=8.1 Cloud Coverage=1.5%)$") == 1 and sk2.Fog == 8.1 and sk2["Connect with UDW"] == false,
+        ok(count("^WARN MAPSETUP look: this machine's weather drove the sky's Fog to 0 %(want 8.1%); the sky is held at the look's values instead %(Fog=8.1 Cloud Coverage=5%)$") == 1 and sk2.Fog == 8.1 and sk2["Connect with UDW"] == false,
             "look client: a sky the weather drives to 0 is cut loose and held, one WARN line", table.concat(lines("LOOK"), " | "))
     end
     -- the connect call fails: one FAIL line, nothing else changes

@@ -2057,7 +2057,7 @@ end, "loadmap" }
 -- CHANGELOG). A map without the marker gets every default.
 M.LOOK = {
     Fog = { min = 0, max = 10, default = 5.8 },            -- the weather's Fog (also the sky's); Forest 8.1, Crevasse 6.2, Tutorial 7.0
-    CloudCoverage = { min = 0, max = 10, default = 5 },    -- the weather's Cloud Coverage (the sky's own is 0.3 times it: 1.5 on Tower Island)
+    CloudCoverage = { min = 0, max = 10, default = 5 },    -- the weather's Cloud Coverage; the live sky takes the same number (V8.3.7 pair run: both 5.0; the dump's 1.5 on the sky is a saved value)
     SnowDepth = { min = 0, max = 100, default = 27 },      -- the weather's Snow Depth
     RandomWeather = { boolean = true, default = true },    -- the weather changes by itself (Tower Island: yes)
     Season = { min = 0, max = 4, default = 2.857 },        -- the weather's Season: 2.857 is mid winter
@@ -2163,7 +2163,7 @@ function M.applyLook(actor, kind, look, authority)
     if kind == "sky" then
         -- Time Speed only on the host and only when the level has a Weather marker: without one the sky keeps the game's own (its
         -- night cycle option sets it), and on a client it is the host's, replicated
-        list, fixed = { { "Fog", look.Fog }, { "Cloud Coverage", look.CloudCoverage * 0.3 } }, M.LOOK_SKY
+        list, fixed = { { "Fog", look.Fog }, { "Cloud Coverage", look.CloudCoverage } }, M.LOOK_SKY
         if look.marker and authority then list[#list + 1] = { "Time Speed", look.TimeSpeed } end
     else
         list, fixed = { { "Cloud Coverage", look.CloudCoverage }, { "Cloud Coverage - Manual Override", true }, { "Fog", look.Fog }, { "Fog - Manual Override", true },
@@ -2677,7 +2677,7 @@ local function lookTick()
         return ok("LOOK %s local copy holds Fog=%s (driven by its weather)", M.GAME.sky[2], fmtv(got))
     end
     local okC, errC = pcall(function() sky["Connect with UDW"] = false sky["Ultra Dynamic Weather"] = nil end)
-    pcall(function() sky["Fog"] = look.Fog sky["Cloud Coverage"] = look.CloudCoverage * 0.3 end)
+    pcall(function() sky["Fog"] = look.Fog sky["Cloud Coverage"] = look.CloudCoverage end)
     local got2, cc = try(function() return sky["Fog"] end), try(function() return sky["Cloud Coverage"] end)
     if okC and type(got2) == "number" and math.abs(got2 - look.Fog) <= M.EPS then
         log.warn("MAPSETUP look: this machine's weather drove the sky's Fog to %s (want %s); the sky is held at the look's values instead (Fog=%s Cloud Coverage=%s)", fmtv(got), fmtv(look.Fog), fmtv(got2), fmtv(cc))
