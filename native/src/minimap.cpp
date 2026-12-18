@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -99,6 +100,15 @@ namespace core_native::minimap
         // ImageBase to where ASLR put the image, so the notes' addresses are this plus the RVA, not read from memory.
         constexpr uint64_t g_preferred_base = 0x140000000ull;
         std::unique_ptr<PLH::x64Detour> g_det;
+        // Game update V8.3.8 story 2: V8.3.8 inlined one caller of the lookup (InitializeFieldMapView's copy loops over the
+        // table itself, a second lea site), which a detour on the lookup can't reach. So a registered row is also put into
+        // the table's TutorialMap row (a stock map no map mod's session loads), and put back by clear and shutdown: every
+        // reader of the table, inlined or not, then finds it. g_swap_row is that table row (null: not found, detour only);
+        // g_swapped_row is it while ours is in (the hook counts a hit when the game's own lookup returns it).
+        Row* g_swap_row = nullptr;
+        Row g_swap_orig{};
+        bool g_swap_saved = false;
+        std::atomic<const Row*> g_swapped_row{nullptr};
         uint64_t g_tramp = 0;
         std::string g_why; // kNoMatch / kFailed
 
@@ -140,7 +150,12 @@ namespace core_native::minimap
             if (!t) return nullptr;
             // The game's own answer first: every stock map gets it back untouched.
             const Row* r = reinterpret_cast<LookupFn>(t)(ctx);
-            if (r || !ctx) return r;
+            if (r)
+            {
+                if (r == g_swapped_row.load(std::memory_order_relaxed)) g_hits.fetch_add(1, std::memory_order_relaxed);
+                return r;
+            }
+            if (!ctx) return r;
             Slot* s = g_active.load(std::memory_order_acquire);
             if (!s) return r;
             uint64_t raw = 0;
@@ -199,6 +214,68 @@ namespace core_native::minimap
             {
                 return false;
             }
+        }
+
+        // The table row whose package is the tutorial's (the last stock row on V8.3.6 to V8.3.8): the one core lends to a map
+        // mod's row. Exactly one match, else none (the detour alone). Reads wide strings inside the image, under SEH.
+        Row* find_swap_row(uint8_t* table, uint32_t rows)
+        {
+            constexpr std::wstring_view k_tail = L"/TutorialMap";
+            Row* found = nullptr;
+            __try
+            {
+                for (uint32_t i = 0; i < rows; ++i)
+                {
+                    Row* r = reinterpret_cast<Row*>(table + static_cast<size_t>(i) * k_row_size);
+                    const std::wstring_view name{r->package, wcsnlen(r->package, 256)};
+                    if (name.size() >= k_tail.size() && name.substr(name.size() - k_tail.size()) == k_tail)
+                    {
+                        if (found) return nullptr;
+                        found = r;
+                    }
+                }
+            }
+            __except (seh_filter(GetExceptionCode()))
+            {
+                return nullptr;
+            }
+            return found;
+        }
+
+        // Writes one row into the table's swap row (the first time saving the game's own bytes). false: not possible.
+        bool swap_in(const Row& row)
+        {
+            if (!g_swap_row) return false;
+            DWORD old = 0;
+            if (!VirtualProtect(g_swap_row, sizeof(Row), PAGE_READWRITE, &old)) return false;
+            if (!g_swap_saved)
+            {
+                std::memcpy(&g_swap_orig, g_swap_row, sizeof(Row));
+                g_swap_saved = true;
+            }
+            g_swapped_row.store(nullptr, std::memory_order_release);
+            std::memcpy(g_swap_row, &row, sizeof(Row));
+            g_swapped_row.store(g_swap_row, std::memory_order_release);
+            DWORD ignored = 0;
+            VirtualProtect(g_swap_row, sizeof(Row), old, &ignored);
+            return true;
+        }
+
+        // Puts the game's own row back. true when ours was in.
+        bool swap_out()
+        {
+            if (!g_swap_row || !g_swap_saved || !g_swapped_row.load(std::memory_order_acquire)) return false;
+            g_swapped_row.store(nullptr, std::memory_order_release);
+            DWORD old = 0;
+            if (VirtualProtect(g_swap_row, sizeof(Row), PAGE_READWRITE, &old))
+            {
+                std::memcpy(g_swap_row, &g_swap_orig, sizeof(Row));
+                DWORD ignored = 0;
+                VirtualProtect(g_swap_row, sizeof(Row), old, &ignored);
+            }
+            else
+                logf("ERROR minimap: the game's own table row could not be put back");
+            return true;
         }
 
         void set_state(int state, std::string why)
@@ -268,6 +345,9 @@ namespace core_native::minimap
                 return set_state(kNoMatch, why);
             }
             g_scan = r;
+            g_swap_row = find_swap_row(const_cast<uint8_t*>(base) + r.table_rva, r.rows);
+            if (g_swap_row) logf("minimap: table row {} is the tutorial's, lent to a map mod's row", static_cast<size_t>(reinterpret_cast<uint8_t*>(g_swap_row) - (base + r.table_rva)) / k_row_size);
+            else logf("minimap: no single tutorial row in the table; the lookup's hook alone answers (a reader that inlines the lookup is not served)");
             g_outer = reinterpret_cast<OuterFn>(g_image_base + r.outer_rva);
             logf("minimap: lookup at 0x{:X}, table at 0x{:X} ({} rows), outermost-object helper at 0x{:X} (addresses at the default image base 0x{:X}; the image is at 0x{:X})",
                  g_preferred_base + r.fn_rva, g_preferred_base + r.table_rva, r.rows, g_preferred_base + r.outer_rva, g_preferred_base, g_image_base);
@@ -322,6 +402,10 @@ namespace core_native::minimap
         try
         {
             g_active.store(nullptr, std::memory_order_release);
+            {
+                std::lock_guard guard{g_mu};
+                swap_out(); // the table must not point into this DLL's memory after it unloads
+            }
             {
                 int expect = kScanned; // no install after shutdown
                 g_state.compare_exchange_strong(expect, kNoMatch);
@@ -391,6 +475,7 @@ namespace core_native::minimap
             if (const std::string why = check_picture(picture, level); !why.empty()) refuse(std::format("{}: {}, got '{}'", g_fn_row, why, quote(picture)));
             if (const std::string why = check_rect(min_x, min_y, max_x, max_y); !why.empty()) refuse(std::format("{}: {}", g_fn_row, why));
 
+            bool swapped = false;
             {
                 std::lock_guard guard{g_mu};
                 Slot& s = g_slots[g_next++ % k_slots];
@@ -408,12 +493,13 @@ namespace core_native::minimap
                 s.match_raw.store(0, std::memory_order_relaxed);
                 s.miss_raw.store(0, std::memory_order_relaxed);
                 g_active.store(&s, std::memory_order_release);
+                swapped = swap_in(s.row);
             }
             const int st = g_state.load(std::memory_order_acquire);
-            logf("minimap: row registered for {} (picture {}, rect ({}, {})-({}, {}), flag {}; hook {})", quote(level), quote(picture), min_x, min_y, max_x, max_y, flag, state_name(st));
+            logf("minimap: row registered for {} (picture {}, rect ({}, {})-({}, {}), flag {}; hook {}; table row {})", quote(level), quote(picture), min_x, min_y, max_x, max_y, flag, state_name(st), swapped ? "swapped" : "not swapped");
             Result r;
             r.kind = Result::Kind::Bool;
-            r.boolean = st == kInstalled || st == kScanned || st == kInstalling;
+            r.boolean = swapped || st == kInstalled || st == kScanned || st == kInstalling;
             return r;
         });
     }
@@ -426,6 +512,10 @@ namespace core_native::minimap
             Result r;
             r.kind = Result::Kind::Bool;
             r.boolean = g_active.exchange(nullptr, std::memory_order_acq_rel) != nullptr;
+            {
+                std::lock_guard guard{g_mu};
+                swap_out();
+            }
             if (r.boolean) logf("minimap: row cleared");
             return r;
         });
@@ -446,7 +536,7 @@ namespace core_native::minimap
             }
             Result r;
             r.kind = Result::Kind::String;
-            r.text = std::format("hook={} row={} hits={} lookup=0x{:X} table=0x{:X} rows={}{}{}", state_name(st), level, g_hits.load(),
+            r.text = std::format("hook={} row={} hits={} swap={} lookup=0x{:X} table=0x{:X} rows={}{}{}", state_name(st), level, g_hits.load(), g_swapped_row.load(std::memory_order_acquire) ? "in" : "out",
                                  st >= kScanned && st != kNoMatch ? g_preferred_base + g_scan.fn_rva : 0, st >= kScanned && st != kNoMatch ? g_preferred_base + g_scan.table_rva : 0,
                                  g_scan.rows, g_why.empty() ? "" : " why=", g_why);
             return r;
