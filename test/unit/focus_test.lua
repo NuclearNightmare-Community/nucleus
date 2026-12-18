@@ -5027,6 +5027,27 @@ do
     ok(gtext.text:sub(-3) == "..." and gbox.ho == thN.height, "50 game: a long text is cut", gtext.text)
     HL.gameShow(bar, thg, nil)
     ok(gtext.text == "", "50 game: no text empties the line")
+    -- story 71: the bar outlives the panel; a box that still resolves but hangs in another panel's layers is not reused
+    do
+        local oldBox = bar.helpParts.box
+        local layers2 = newBox("Overlay", "/Engine/Transient.Layers71")
+        local hb2, vb2 = newBox("HorizontalBox", "/Engine/Transient.HB71", true), newBox("VerticalBox", "/Engine/Transient.VB71")
+        layers2:AddChild(hb2); layers2:AddChild(vb2)
+        local pw2 = widget("WBP_NucleusPanel_C", "/Engine/Transient.Panel71")
+        pw2.HBox, pw2.VBox = hb2, vb2
+        HL.attachGame(bar, pw2, thg, 0)
+        local nbox = made.SizeBox
+        ok(nbox ~= gbox and #layers2.children == 3 and layers2.children[3] == nbox and bar.helpParts.box ~= oldBox,
+            "71 game: a box left in the old panel's layers is not reused: new parts in the new layers", tostring(#layers2.children))
+        HL.attachGame(bar, pw2, thg, 0)
+        ok(made.SizeBox == nbox and #layers2.children == 3, "71 game: the box in this panel's layers is reused (one slot)", tostring(#layers2.children))
+        local was = bar.helpParts.box
+        local boom = widget("SizeBox", "/Engine/Transient.Boom71")
+        function boom:GetParent() error("0x18: parent read", 0) end
+        local okS = HL._inLayers(boom, layers2)
+        ok(okS == false, "71 game: a parent that cannot be read is not this panel's layers")
+        ok(HL._inLayers(nbox, layers2) and not HL._inLayers(nbox, layers) and bar.helpParts.box == was, "71 game: _inLayers tells the layers apart")
+    end
     HL.freeGame(bar)
     ok(bar.helpParts == nil, "50 game: freed")
     HL.gameShow(bar, thg, "x")

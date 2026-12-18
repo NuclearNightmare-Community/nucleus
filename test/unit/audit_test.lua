@@ -55,6 +55,16 @@ ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r2", 3
 local f1 = D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r1", 24) })[1]
 ok(f1 and f1.id == "v" and f1.detail == "value 24 > rowTitle 22", "R1: the fault names the value and both sizes", f1 and f1.detail)
 
+-- R1 and a game picker its own ScaleBox scales up (story 69, CWAUDIT): base is the unscaled font size
+local scaledV = text("v", "value", "r1", 28); scaledV.base = 22
+ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), scaledV })) == "", "R1 passes: a game picker scaled to 28 from font 22")
+local scaledBig = text("v", "value", "r1", 35); scaledBig.base = 28
+local fb = D._auditRules({ text("t", "rowTitle", "r1"), scaledBig })[1]
+ok(fb and fb.rule == "R1" and fb.detail == "value 28 > rowTitle 22", "R1 fails: a scaled value whose own font is 28 (reports the font)", fb and fb.detail)
+ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("v", "value", "r1", 28) })) == "R1", "R1 fails: a mod's unscaled value of 28")
+local badBase = text("v", "value", "r1", 28); badBase.base = "x"
+ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), badBase })) == "R1", "R1: a non-number base falls back to the size")
+
 -- R2: meta both smaller and dimmer than its row's (or panel's, or the window's) title
 ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1") })) == "", "R2 passes: polar-night meta 16 #9aa3ab under rowTitle 22 #eaeeed")
 ok(rules(D._auditRules({ text("t", "rowTitle", "r1"), text("m", "meta", "r1", 22) })) == "R2", "R2 fails: meta not smaller")

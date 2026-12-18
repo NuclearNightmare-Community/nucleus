@@ -28,6 +28,7 @@ return function(X, GS)
     local HOST = "createServer"
     local VB = "VerticalBox_202"
     local OPENS = 10
+    local HSOPENS = 12 -- story 71: opens of the game screen with a help line bar (HLSTALE)
     local ROW_SHORT = "WBP_" .. CORE .. "Row_C"
     local OPTS = { "Default", "Off", "Low", "Medium", "High", "Max" }
     local HELP3 = "How hard enemies hit (SkelTest).\nDefault keeps the game's value.\nRange 0-200."
@@ -684,9 +685,61 @@ return function(X, GS)
         clickAt("CONFIRM WORLD SETTINGS", function() return prop(screen(), "Create_3") end)
         settle("confirm", 1)
         backOnce("menu1", FINAL)
+        -- Story 71 (HLSTALE; story 53's HELPDIAG "no help text widget" depended on GC timing): the game screen is opened and
+        -- closed HSOPENS times with a bar that has a help line. After each open one line says whether the bar's cached box
+        -- still resolves, whether its parent is the drawn panel's layers (the HBox's parent) and whether those layers hold
+        -- a help box with its text; a live box whose parent is not the current layers is a stale box the line would never
+        -- show in (HLSTALE fails on any such open, and on a drawn panel without a help text).
+        step("nr: hs bar", function()
+            S.hs = core().ui.hints.create{ id = "nr-hs", items = { { key = "a", label = "SELECT" } }, back = function() end, helpLine = true,
+                place = { host = HOST, container = "VerticalBox_1", at = "end" } }
+            S.hsBase = countEv("opened")
+        end)
+        local function hsState()
+            local CM = require(LOWER .. ".ui.common")
+            local bar = require(LOWER .. ".ui.hints")._byGame[HOST]
+            local h = bar and bar.helpParts
+            local box = h and h.box and CM.deref(h.box)
+            local w = bar and bar.el and not bar.el.removed and require(LOWER .. ".ui.text")._liveWidget(bar.el) or nil
+            local hb = w and prop(w, "HBox")
+            local layers = hb and try(function() return hb:GetParent() end)
+            local parent = box and try(function() return box:GetParent() end)
+            local pa, la = parent and try(function() return parent:GetAddress() end), layers and try(function() return layers:GetAddress() end)
+            local inLayers = pa ~= nil and pa == la
+            local has = false
+            local n = layers and try(function() return layers:GetChildrenCount() end) or 0
+            for i = 0, n - 1 do
+                local c = childOf(layers, i)
+                if c and (fname(c) or ""):find(CORE .. "HelpBox_", 1, true) == 1 then
+                    local t = childOf(c, 0)
+                    if t and (fname(t) or ""):find(CORE .. "HelpText_", 1, true) == 1 then has = true end
+                end
+            end
+            return { bar = bar ~= nil, panel = w ~= nil, box = box ~= nil, inLayers = inLayers, has = has }
+        end
+        for k = 1, HSOPENS do
+            local n = FINAL + k
+            openOnce("menu1 hs", n)
+            settle("hs " .. k, 0.8)
+            step("nr: hs check " .. k, function()
+                local r = hsState()
+                S.hsFail = S.hsFail or {}
+                local stale = r.box and not r.inLayers
+                say("HLSTALE open %d: bar=%s panel=%s box=%s parentIsLayers=%s panelHasHelpText=%s%s", k, tostring(r.bar), tostring(r.panel),
+                    r.box and "live" or "gone", tostring(r.inLayers), tostring(r.has), stale and " STALE" or "")
+                if stale or not r.has then S.hsFail[#S.hsFail + 1] = k end
+                if stale then S.hsStale = (S.hsStale or 0) + 1 end
+            end)
+            backOnce("menu1 hs", n)
+        end
+        step("nr: hs result", function()
+            check(S.hsStale == nil and #(S.hsFail or {}) == 0, "HLSTALE %d opens with a help line: no stale box reused, the drawn panel has the help text on every open (stale %d, failed opens %s)",
+                HSOPENS, S.hsStale or 0, table.concat(S.hsFail or {}, ","))
+            pcall(core().ui.hints.remove, S.hs)
+        end)
         step("nr: end", function()
-            check(countEv("opened") == FINAL and countEv("closed") == FINAL and countEv("lost") == 0,
-                "NREVENTS opened=%d closed=%d lost=%d (expected %d, %d, 0)", countEv("opened"), countEv("closed"), countEv("lost"), FINAL, FINAL)
+            check(countEv("opened") == FINAL + HSOPENS and countEv("closed") == FINAL + HSOPENS and countEv("lost") == 0,
+                "NREVENTS opened=%d closed=%d lost=%d (expected %d, %d, 0)", countEv("opened"), countEv("closed"), countEv("lost"), FINAL + HSOPENS, FINAL + HSOPENS)
             local U = core().ui
             for _, h in ipairs({ S.r1, S.r2, S.r3 }) do pcall(U.row.remove, h) end
             pcall(U.choice.remove, S.gc); pcall(U.checkbox.remove, S.cb)
