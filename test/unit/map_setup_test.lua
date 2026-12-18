@@ -1456,7 +1456,7 @@ do
     local sky, wea = actor(w, "Ultra_Dynamic_Sky_C"), actor(w, "Ultra_Dynamic_Weather_C")
     ok(sky and wea and ofClass(w, "Ultra_Dynamic_Weather_C") == 1, "look: one sky and one weather after the map load", table.concat(lines("LOOK"), " | "))
     ok(wea.Fog == 5.8 and wea["Fog - Manual Override"] == true and wea["Cloud Coverage"] == 5 and wea["Cloud Coverage - Manual Override"] == true
-        and wea["Snow Depth"] == 27 and wea.Season == 2.857 and wea["Random Weather Variation"] == 3 and wea["Begin Play Weather is Random"] == true, "look: the weather has Tower Island's values")
+        and wea["Snow Depth"] == 27 and wea.Season == 2.857 and wea["Season Mode"] == 1 and wea["Random Weather Variation"] == 3 and wea["Begin Play Weather is Random"] == true, "look: the weather has Tower Island's values")
     ok(wea["Snow Wind Velocity"] == 3000 and wea["Snow Flakes Alpha"] == 3 and wea["Spawn Lightning Flashes"] == false and wea["Enable Screen Droplets"] == true, "look: the weather's fixed values")
     ok(sky.Fog == 5.8 and sky["Base Fog Density"] == 0.0048 and sky["Use Volumetric Fog"] == true and sky["Volumetric Fog Distance"] == 9000 and sky["Cloud Coverage"] == 1.5
         and sky["Sky Light Mode"] == 2 and sky["Day Length"] == 10 and sky["Real Time Capture"] == false, "look: the sky has Tower Island's values")
@@ -1466,7 +1466,7 @@ do
     ok(winter[1].val == 2 and winter[2].val == 0 and winter[3].val == 2 and winter[4].val == 0, "look: the probabilities are Tower Island's (unlisted presets 0)", winter[1].val .. "," .. winter[2].val .. "," .. winter[3].val .. "," .. winter[4].val)
     ok(count("^OK LOOK Ultra_Dynamic_Sky_C host: Fog=5.8 ") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C host: Fog=5.8 ") == 1 and count("^FAIL") == 0 and count("^WARN") == 0,
         "look: one OK LOOK line per actor, nothing else", table.concat(lines("LOOK"), " | "))
-    ok(count("^OK WIRE Ultra_Dynamic_Weather_C beside the sky marker: bReplicates=true bAlwaysRelevant=true$") == 1 and count("^OK POS Ultra_Dynamic_Weather_C marker=DM_Sky distance=0%.000 yaw=0%.000$") == 1,
+    ok(count("^OK WIRE Ultra_Dynamic_Weather_C beside the sky marker: bReplicates=true bAlwaysRelevant=true$") == 1 and count("^OK POS Ultra_Dynamic_Weather_C marker=DM_Sky grounded dz=0%.000 yaw=0%.000$") == 1,
         "look: the weather's WIRE and POS lines", table.concat(lines("Weather"), " | "))
     -- a doubled LoadMap spawns nothing more
     MS.onLoadMap(w)

@@ -2071,7 +2071,8 @@ M.LOOK_SKY = {
     { "Sky Light Mode", 2 }, { "Real Time Capture", false }, { "Day Length", 10 }, { "Night Length", 10 }, { "Wind Speed Multiplier", 0.7 },
     { "Latitude", 32.340006 }, { "Longitude", -19 },
 }
--- The weather's other values, fixed. Random Weather Variation 3 is NewEnumerator2 (0 is off); the probabilities below are
+-- The weather's other values, fixed. Season Mode 1 is manual (0 takes the season from the sky's date: 3.78 in the first VM run, not
+-- Tower Island's 2.857); Random Weather Variation 3 is NewEnumerator2 (0 is off); the probabilities below are
 -- set through the live maps when they can be (a failure is one WARN line).
 M.LOOK_WEATHER = {
     { "Snow Wind Velocity", 3000 }, { "Snow Velocity Randomization", 2 }, { "Snow Flakes Alpha", 3 }, { "Snow Coverage Lights Up Height Fog", 5 },
@@ -2151,7 +2152,7 @@ function M.applyLook(actor, kind, look, authority)
         if look.marker then list[#list + 1] = { "Time Speed", look.TimeSpeed } end
     else
         list, fixed = { { "Cloud Coverage", look.CloudCoverage }, { "Cloud Coverage - Manual Override", true }, { "Fog", look.Fog }, { "Fog - Manual Override", true },
-            { "Snow Depth", look.SnowDepth }, { "Season", look.Season }, { "Begin Play Weather is Random", look.RandomWeather },
+            { "Snow Depth", look.SnowDepth }, { "Season Mode", 1 }, { "Season", look.Season }, { "Begin Play Weather is Random", look.RandomWeather },
             { "Random Weather Variation", look.RandomWeather and M.LOOK_RANDOM_ON or 0 } }, M.LOOK_WEATHER
     end
     for _, e in ipairs(fixed) do list[#list + 1] = e end
@@ -2191,9 +2192,10 @@ SECTIONS[#SECTIONS + 1] = { "weather", { "weather" }, function(world, cls)
             return ok("WIRE weather: the level already has %s %s; not spawning another", M.GAME.weather[2], pathOf(a))
         end
     end
-    local w, at, r = spawnAt(world, cls.weather, W.skyMarker, M.GAME.weather[2], { Pitch = 0, Yaw = 0, Roll = 0 })
+    local w, at = spawnAt(world, cls.weather, W.skyMarker, M.GAME.weather[2], { Pitch = 0, Yaw = 0, Roll = 0 })
     if not w then return end
-    posCheck(w, at, r, M.GAME.weather[2], W.skyMarker)
+    -- grounded by the class like the sky (V8.3.7 demo-evac run: dz=90), so the same check as the sky's
+    M.groundedCheck(try(function() return xyz(w:K2_GetActorLocation()) end), try(function() return w:K2_GetActorRotation().Yaw end), at, M.GAME.weather[2], fname(W.skyMarker))
     ok("WIRE %s beside the sky marker: bReplicates=%s bAlwaysRelevant=%s", M.GAME.weather[2], fmtv(try(function() return w.bReplicates end)), fmtv(try(function() return w.bAlwaysRelevant end)))
     M.applyLook(w, "weather", W.look, true)
 end, "loadmap" }
