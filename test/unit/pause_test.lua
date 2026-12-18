@@ -31,7 +31,7 @@ end
 local function P(...) return table.pack(...) end
 
 local M = require("nucleus.pause")
-ok(type(M.stage) == "function" and type(M.enable) == "function" and type(M.status) == "function", "the module has stage, enable and status")
+ok(type(M.stage) == "function" and type(M.enable) == "function" and type(M.status) == "function" and type(M.switch) == "function", "the module has stage, enable, status and switch")
 
 -- No natives (an old or missing native part).
 _G.Nucleus_PauseStage, _G.Nucleus_PauseEnable, _G.Nucleus_PauseStatus = nil, nil, nil
@@ -117,9 +117,52 @@ end
 _G.Nucleus_PauseStatus = function() error("bad\nmore", 0) end
 same("status: a raised error", P(nil, "error: bad"), M.status())
 
+-- switch(name, on) (core story 68): one mod's switch, both arguments checked here before the native.
+_G.Nucleus_PauseSwitch = nil
+same("switch: native part missing", P(nil, "native part missing"), M.switch("HudClock", false))
+_G.Nucleus_PauseSwitch = function(...) args = table.pack(...) return "2" end
+r = M.switch("HudClock", false)
+ok(type(r) == "table" and r.ops == 2 and math.type(r.ops) == "integer", "switch: { ops = 2 }")
+ok(args.n == 2 and args[1] == "HudClock" and args[2] == false, "switch: the name and the boolean reach the native, nothing else")
+r = M.switch("HudClock", true)
+ok(args[2] == true and r.ops == 2, "switch: on = true reaches the native as true")
+calls = 0
+_G.Nucleus_PauseSwitch = function() calls = calls + 1 return "1" end
+for _, c in ipairs({
+    { "no arguments" }, { "a nil name", nil, true }, { "a number", 5, true }, { "a table", {}, true }, { "a function", print, true },
+    { "an empty name", "", true }, { "a path", "..\\x", true }, { "a slash", "a/b", true }, { "a leading digit", "1Mod", true },
+    { "a space", "Hud Clock", true }, { "65 bytes", ("a"):rep(65), true }, { "NUL", "A\0", true }, { "a newline", "A\n", true },
+}) do
+    local okC, a1, b1 = pcall(M.switch, c[2], c[3])
+    ok(okC and a1 == nil and type(b1) == "string" and b1:find("^bad name: ") ~= nil, "switch(" .. c[1] .. "): nil, bad name ...", tostring(a1) .. " " .. tostring(b1))
+end
+for _, c in ipairs({ { "nil", nil }, { "a string", "true" }, { "a number", 1 }, { "a table", {} }, { "a function", print } }) do
+    local okC, a1, b1 = pcall(M.switch, "HudClock", c[2])
+    ok(okC and a1 == nil and b1 == "bad on: a boolean is needed", "switch(on = " .. c[1] .. "): nil, bad on", tostring(a1) .. " " .. tostring(b1))
+end
+ok(calls == 0, "switch: no bad argument reaches the native", calls)
+ok(M.switch(("a"):rep(64), false) ~= nil, "switch: a 64-byte name passes")
+for _, why in ipairs({ "changes staged", "switch staged", "applying", "interrupted", "nothing to switch", "file conflict", "data folder unknown", "error: z" }) do
+    _G.Nucleus_PauseSwitch = function() return nil, why end
+    same("switch: nil, " .. why, P(nil, why), M.switch("HudClock", false))
+end
+_G.Nucleus_PauseSwitch = function() error("Nucleus_PauseSwitch: argument 1 (Keybinds) is a stock UE4SS mod\nstack", 0) end
+same("switch: a raised error becomes nil, error: <first line>", P(nil, "error: Nucleus_PauseSwitch: argument 1 (Keybinds) is a stock UE4SS mod"), M.switch("HudClock", true))
+for _, g in ipairs({ { "a number", function() return 3 end }, { "a negative", function() return "-1" end }, { "a word", function() return "x" end },
+    { "nothing", function() end }, { "a table", function() return {} end }, { "nil, a number", function() return nil, 5 end } }) do
+    _G.Nucleus_PauseSwitch = g[2]
+    same("switch: garbage (" .. g[1] .. ") is a bad answer", P(nil, "bad answer"), M.switch("HudClock", false))
+end
+_G.Nucleus_PauseSwitch = function() return "1" end
+ok(M.switch("A", true).ops == 1, "switch: the native is looked up again (hot reload)")
+-- status() reports a staged mod switch
+_G.Nucleus_PauseStatus = function() return "false", "0", "", "mod" end
+ok(M.status().staged == "mod", "status: staged mod")
+
 -- Never raises, whatever the natives do.
 _G.Nucleus_PauseStage, _G.Nucleus_PauseEnable, _G.Nucleus_PauseStatus = 1, {}, "x"
-ok(pcall(M.stage, { "A" }) and pcall(M.enable) and pcall(M.status), "never raises with non-function natives")
+_G.Nucleus_PauseSwitch = 7
+ok(pcall(M.stage, { "A" }) and pcall(M.enable) and pcall(M.status) and pcall(M.switch, "A", true), "never raises with non-function natives")
 same("a non-function native is missing", P(nil, "native part missing"), M.stage({ "A" }))
 
 print(string.format("pause_test: %d passed, %d failed", pass, fail))

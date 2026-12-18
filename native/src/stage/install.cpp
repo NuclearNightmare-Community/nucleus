@@ -476,7 +476,7 @@ namespace core_stage::install
                 std::string text, why, bad;
                 if (!read_file(plan_path, k_max_plan_bytes, text) || !parse_plan(text, merged, why, bad)) return Fail{"error", "the staged plan could not be read (" + (why.empty() ? std::string{"unreadable"} : why) + ")"};
                 // Story 11: a staged switch (DISABLE MODS / ENABLE MODS) is never merged with anything.
-                if (merged.sw != Switch::None) return Fail{"switch-staged", "a switch (pause or enable) is staged; restart first"};
+                if (merged.sw != Switch::None) return Fail{"switch-staged", "a switch (pause, enable or one mod's) is staged; restart first"};
             }
             auto dropped = [&](const std::string& n) {
                 for (const auto& d : drop)
@@ -624,13 +624,13 @@ namespace core_stage::install
         }
         // Story 11: a staged switch refuses installs, updates and uninstalls until the restart.
         const std::string k = pause::staged_kind(l);
-        if (k == "pause" || k == "enable") return "switch-staged";
+        if (k == "pause" || k == "enable" || k == "mod") return "switch-staged";
         return {};
     }
     std::string blocked_message(const std::string& b)
     {
         if (b == "applying") return "a staged change is being applied";
-        if (b == "switch-staged") return "a switch (pause or enable) is staged; restart first";
+        if (b == "switch-staged") return "a switch (pause, enable or one mod's) is staged; restart first";
         return "an apply was cut short; it is rolled back first";
     }
 

@@ -122,6 +122,9 @@
 ---@class Nucleus.PauseStaged
 ---@field mods integer how many mods the pause turns off
 
+---@class Nucleus.PauseSwitched
+---@field ops integer how many operations the switch holds (renames and the mods.txt line)
+
 ---@class Nucleus.PauseEnabled
 ---@field mods integer how many mods ENABLE MODS turns back on
 ---@field missing integer recorded files or mod folders that are gone
@@ -130,7 +133,7 @@
 ---@field paused boolean the pause record exists (the mods it lists are off)
 ---@field count integer how many mods it lists
 ---@field mods string[] their folder names
----@field staged "none"|"pause"|"enable"|"other" the change waiting for the restart ("other": an install, update or uninstall)
+---@field staged "none"|"pause"|"enable"|"mod"|"other" the change waiting for the restart ("other": an install, update or uninstall)
 
 ---A parsed version.
 ---@class Nucleus.Version
@@ -879,6 +882,15 @@ function _Nucleus_Pause.stage(names) end
 ---@return Nucleus.PauseStatus|nil status # the state, or nil with a reason
 ---@return string? reason # when nil: "native part missing", "error: <message>" or "bad answer"
 function _Nucleus_Pause.status() end
+
+--- Stages one mod's switch (core story 68): turns the mod with that folder name off or on at the next start, apart from the
+--- global pause, applied after the game exits (start core.apply afterwards). Never raises.
+---@since 0.57.0
+---@param name string one mod folder name ([A-Za-z][A-Za-z0-9_-]{0,63}; never core, the Mod Manager or a stock UE4SS mod)
+---@param on boolean true turns the mod on, false off
+---@return Nucleus.PauseSwitched|nil staged # the operation count, or nil with a reason
+---@return string? reason # when nil: "bad name: <why>", "bad on: a boolean is needed", "changes staged", "switch staged", "nothing to switch", "file conflict", "native part missing", "error: <message>", "bad answer", ...
+function _Nucleus_Pause.switch(name, on) end
 
 ---@class Nucleus.Ref
 local _Nucleus_Ref = {}

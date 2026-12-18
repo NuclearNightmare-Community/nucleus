@@ -49,6 +49,8 @@ namespace core_stage::pause
             return i == std::string::npos ? p : p.substr(i + 1);
         }
         std::wstring abs_of(const Layout& l, const std::string& rel) { return l.root + L"\\" + widen(rel); }
+        // A found ".disabled" leaf without its suffix.
+        std::string plain_of(const std::string& disabled) { return disabled.size() > 9 ? disabled.substr(0, disabled.size() - 9) : disabled; }
 
         std::string new_txn()
         {
@@ -79,7 +81,8 @@ namespace core_stage::pause
         // The names with an "on" line in mods.txt, the way UE4SS reads it (Mod Manager's inventory.lua parseModsTxt): a
         // line with ';' or of 4 characters or fewer is skipped; spaces removed; the name before the first ':', the value
         // after the last; on when the value starts with 1. Exact case.
-        std::vector<std::string> mods_txt_on(const std::string& text_in)
+        // want_on false (story 68): the names whose value does not start with 1 (the lines a mod-on turns on).
+        std::vector<std::string> mods_txt_on(const std::string& text_in, bool want_on = true)
         {
             std::vector<std::string> on;
             std::string_view text = text_in;
@@ -94,7 +97,7 @@ namespace core_stage::pause
                 const size_t first = s.find(':'), last = s.rfind(':');
                 if (first == std::string::npos) continue;
                 const std::string value = s.substr(last + 1);
-                if (!value.empty() && value[0] == '1') on.push_back(s.substr(0, first));
+                if ((!value.empty() && value[0] == '1') == want_on) on.push_back(s.substr(0, first));
             }
             return on;
         }
@@ -115,7 +118,7 @@ namespace core_stage::pause
             if (st == StagedState::Applying) return "applying";
             if (st == StagedState::Interrupted) return "interrupted";
             const std::string k = staged_kind(l);
-            if (k == "pause" || k == "enable") return "switch staged";
+            if (k == "pause" || k == "enable" || k == "mod") return "switch staged";
             if (k != "none") return "changes staged";
             return std::nullopt;
         }
@@ -140,7 +143,7 @@ namespace core_stage::pause
         }
 
         // Under apply.lock: the checks again, then the staged record (if any) and plan.txt. Nothing remains on failure.
-        Outcome commit(const Layout& l, Plan& plan, const std::string* record, Outcome o, bool want_record_absent)
+        Outcome commit(const Layout& l, Plan& plan, const std::string* record, Outcome o, std::optional<bool> want_record_absent)
         {
             if (!make_dirs(l.data)) return refuse(o, "error", "the data folder could not be created");
             Lock lock;
@@ -151,9 +154,10 @@ namespace core_stage::pause
             if (plan_exists(l))
             {
                 const std::string k = staged_kind(l);
-                return refuse(o, (k == "pause" || k == "enable") ? "switch staged" : "changes staged", "a change is staged already");
+                return refuse(o, (k == "pause" || k == "enable" || k == "mod") ? "switch staged" : "changes staged", "a change is staged already");
             }
-            if (file_exists(record_path(l)) == want_record_absent) return refuse(o, want_record_absent ? "already paused" : "not paused", "the pause record changed");
+            // a mod switch (story 68) leaves the pause record alone: nothing to compare
+            if (want_record_absent && file_exists(record_path(l)) == *want_record_absent) return refuse(o, *want_record_absent ? "already paused" : "not paused", "the pause record changed");
             plan.txn = new_txn();
             if (plan.txn.empty()) return refuse(o, "error", "no random txn");
             const std::string text = serialize_plan(plan);
@@ -308,6 +312,7 @@ namespace core_stage::pause
             std::string text, why, bad;
             Plan p;
             if (!read_file(plan_path, k_max_plan_bytes, text) || !parse_plan(text, p, why, bad)) return "other";
+            if (p.sw == Switch::ModOff || p.sw == Switch::ModOn) return "mod";
             return p.sw == Switch::Pause ? "pause" : p.sw == Switch::Enable ? "enable" : "other";
         }
         return journal_interrupted(l) ? "other" : "none";
@@ -497,6 +502,87 @@ namespace core_stage::pause
             if (o.outcome == "ok")
                 o.message = std::to_string(o.count) + " mods enabled at the next restart (" + std::to_string(o.missing) + " missing); the plan has " + std::to_string(plan.ops.size()) +
                             " operations";
+            return o;
+        }
+        catch (const std::exception& e)
+        {
+            return refuse(o, "error", std::string{"unexpected failure: "} + e.what());
+        }
+        catch (...)
+        {
+            return refuse(o, "error", "unexpected failure");
+        }
+    }
+
+    // ---------------------------------------------------------------- story 68: one mod, apart from the global pause
+    Outcome run_switch(const Layout& l, const std::string& name, bool on)
+    {
+        Outcome o;
+        try
+        {
+            if (!is_name(name)) return refuse(o, "error", "not a mod name: " + name.substr(0, 64));
+            if (is_stock_mod(name) || is_base_name(l, name)) return refuse(o, "error", "not a mod that can be switched: " + name);
+            if (auto b = busy(l)) return refuse(o, *b, "refused: " + *b);
+            {
+                // a mod in the global pause is switched by ENABLE MODS, never here (the record would disagree with the disk)
+                Record rec;
+                bool exists = false;
+                if (!read_record(l, rec, exists)) return refuse(o, "error", "paused.txt can't be read");
+                if (mod_of(rec, name)) return refuse(o, "error", name + " is in the global pause; ENABLE MODS turns it on");
+            }
+            std::vector<std::string> lines;
+            {
+                const std::wstring mt = l.mods + L"\\mods.txt";
+                std::string text;
+                if (file_exists(mt))
+                {
+                    if (!read_file(mt, k_max_mods_txt, text)) return refuse(o, "error", "mods.txt could not be read");
+                    lines = mods_txt_on(text, !on); // off: the lines that are on; on: the lines that are off
+                }
+            }
+            Plan plan;
+            plan.sw = on ? Switch::ModOn : Switch::ModOff;
+            const std::string mods_rel = "NuclearNightmare\\Binaries\\Win64\\ue4ss\\Mods\\";
+            const std::string paks_rel = "NuclearNightmare\\Content\\Paks";
+            // the line's own spelling (mods.txt is read with exact case, the files without): a name in another case still
+            // finds its line, and the plan's modstxt names it as written there
+            std::string line;
+            for (const auto& x : lines)
+                if (ieq(x, name)) line = x;
+            // turning on needs the folder: no line is turned on for a mod that isn't there (as ENABLE MODS)
+            if (!line.empty() && (!on || dir_exists(l.mods + L"\\" + widen(name))))
+            {
+                Op op;
+                op.kind = OpKind::ModsTxt;
+                op.name = line;
+                op.mt = on ? Mt::On : Mt::Off;
+                plan.ops.push_back(std::move(op));
+                o.details.push_back(std::string{"switch: "} + name + " modstxt=" + (on ? "on" : "off"));
+            }
+            // a file and its .disabled name (on-disk spelling); false: a conflict
+            auto rename = [&](const std::string& dir_rel, const std::string& leaf) {
+                const std::wstring dir = abs_of(l, dir_rel);
+                const std::string plain = find_leaf(dir, leaf);
+                const std::string off = find_leaf(dir, leaf + ".disabled");
+                if (!plain.empty() && !off.empty()) return false;
+                const std::string& from = on ? off : plain;
+                if (from.empty()) return true;
+                Op op;
+                std::string why;
+                op.kind = OpKind::Rename;
+                const std::string to = on ? plain_of(from) : from + ".disabled";
+                if (!parse_target(dir_rel + "\\" + from, op.target, why) || !parse_target(dir_rel + "\\" + to, op.to, why)) return true;
+                o.details.push_back("switch: " + dir_rel + "\\" + from);
+                plan.ops.push_back(std::move(op));
+                return true;
+            };
+            if (!rename(mods_rel + name, "enabled.txt")) return refuse(o, "file conflict", "Mods/" + name + "/enabled.txt and enabled.txt.disabled both exist");
+            for (const auto& [dir, leaf] : {std::pair{paks_rel, name + "_P.pak"}, std::pair{paks_rel + "\\LogicMods", name + ".pak"}})
+                if (!rename(dir, leaf)) return refuse(o, "file conflict", leaf + " and " + leaf + ".disabled both exist");
+            if (plan.ops.empty()) return refuse(o, "nothing to switch", std::string{"nothing of "} + name + (on ? " is off" : " is on"));
+            o.count = plan.ops.size();
+            o = commit(l, plan, nullptr, o, std::nullopt);
+            if (o.outcome == "ok") o.message = name + (on ? " turns on" : " turns off") + " at the next restart; the plan has " + std::to_string(plan.ops.size()) + " operations";
             return o;
         }
         catch (const std::exception& e)

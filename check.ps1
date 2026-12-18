@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -1520,10 +1520,14 @@ foreach ($p in 'menu1', 'match1') {
 $pauseCaseIds = @('status', 'enable', 'stage', 'stage-none', 'stage-257', 'stage-nil', 'stage-int', 'stage-table', 'stage-second', 'stage-path', 'stage-empty',
                   'stage-digit', 'stage-nul', 'stage-long', 'stage-stock', 'stage-core', 'stage-mm', 'stage-twice')
 foreach ($b in '1', 'nil', 'str', 'table', 'true', 'two') { $pauseCaseIds += "status-$b"; $pauseCaseIds += "enable-$b" }
+# Core story 68 (core 0.57.0): <Core>_PauseSwitch's argument checks, in both worlds and off the game thread, and core.pause.switch's.
+$pauseCaseIds += @('switch', 'switch-on', 'switch-none', 'switch-one', 'switch-three', 'switch-nil', 'switch-int', 'switch-table', 'switch-path', 'switch-empty',
+                   'switch-digit', 'switch-nul', 'switch-long', 'switch-stock', 'switch-core', 'switch-mm', 'switch-str', 'switch-nilon', 'switch-numon')
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $pauseCaseIds) { $badInput += "\[$T\] OK CASE $p\.pause-$id "; $badInput += "\[$T\] OK CASE $p\.off-pause-$id " }
     foreach ($id in 'has', 'wrap-status', 'wrap-enable', 'wrap-stage', 'wrap-str', 'wrap-nil', 'wrap-empty', 'wrap-257', 'wrap-hole', 'wrap-path', 'wrap-nul', 'wrap-twice',
-                    'wrap-stock', 'wrap-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
+                    'wrap-stock', 'wrap-core', 'wrap-switch', 'wrap-switch-nil', 'wrap-switch-tbl', 'wrap-switch-path', 'wrap-switch-nul', 'wrap-switch-on',
+                    'wrap-switch-noon', 'wrap-switch-stock', 'wrap-switch-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
 }
 # Core story 65 (core 0.55.0): core.debug.stats (test/SkelTest/Scripts/stats.lua): the native's argument checks, the wrapper's shape and
 # refusals, and the counts moving (a handle, a call, a deliberate fault, a slow tick), in both worlds; the native also off the game
@@ -2596,7 +2600,18 @@ foreach ($th in 'nightmare', 'polar-night') {
     }
 }
 $listsel += @("!\[$T\] FAIL LS", "\[$T\] END result=PASS")
+# Core story 68: the modswitch scenario (test/SkelTest/Scripts/modswitch.lua), seven sessions in one VM run: the MS* lines of
+# every session (the numbers are the session) and one END at the end.
+$modswitch = $started + @("\[$T\] SCENARIO modswitch ")
+foreach ($s in 1..7) { $modswitch += "\[$T\] MODSWITCH session $s$" }
+$msIds = @{ 1 = 'FIX', 'FIXB', 'NOREC', 'STAGE', 'STAGED', 'TWICE', 'PAUSEWHILE'; 2 = 'OFF', 'NOREC', 'STATUS', 'NOTHING', 'STAGE'; 3 = 'BACK', 'NOREC', 'PAUSE'
+    4 = 'BPAUSED', 'REC', 'SAVE', 'AON', 'INREC', 'NOTSTAGED', 'STAGE'; 5 = 'OFF', 'BSTILL', 'RECSAME', 'STATUS', 'STAGE'; 6 = 'BACK', 'RECSAME', 'ENABLE'
+    7 = 'AON', 'BON', 'NOREC', 'NONE' }
+foreach ($s in 1..7) { foreach ($id in $msIds[$s]) { $modswitch += "\[$T\] OK MS$id s$s " } }
+foreach ($s in 1..6) { $modswitch += "\[$T\] OK MSSTART s$s " }
+$modswitch += @("!\[$T\] FAIL MS", "\[$T\] END result=PASS")
 $expect = @{
+    'modswitch' = $modswitch
     'mapmod' = $mapMod
     'items' = $items
     'unverified' = $unverified

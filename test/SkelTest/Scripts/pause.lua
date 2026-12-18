@@ -13,6 +13,8 @@ return function(X)
     local PA = {}
     local case, E, step, CORE = X.case, X.E, X.step, X.CORE
     local nS, nE, nT = CORE .. "_PauseStage", CORE .. "_PauseEnable", CORE .. "_PauseStatus"
+    local nW = CORE .. "_PauseSwitch" -- core story 68: one mod's switch
+    local function Sw(...) return _G[nW](...) end
     local function Sg(...) return _G[nS](...) end
     local function En(...) return _G[nE](...) end
     local function St(...) return _G[nT](...) end
@@ -55,6 +57,30 @@ return function(X)
         case(P .. "pause-stage-twice", nS .. "(\"" .. NONE .. "\", <lower case>)" .. t, f(Sg, NONE, NONE:lower()), E.err(nS .. ": argument 2 (" .. NONE:lower() .. ") is listed twice"))
     end
 
+    -- Core story 68: <Core>_PauseSwitch(name, on)'s argument checks (a name that doesn't exist switches nothing).
+    local function switchCases(P, tag)
+        local t = tag or ""
+        case(P .. "pause-switch", nW .. "(\"" .. NONE .. "\", false) [nothing on]" .. t, f(Sw, NONE, false), nilReason("nothing to switch"))
+        case(P .. "pause-switch-on", nW .. "(\"" .. NONE .. "\", true) [nothing off]" .. t, f(Sw, NONE, true), nilReason("nothing to switch"))
+        case(P .. "pause-switch-none", nW .. "()" .. t, f(Sw), E.err(nW .. ": expected 2 arguments (name, on), got 0"))
+        case(P .. "pause-switch-one", nW .. "(\"" .. NONE .. "\")" .. t, f(Sw, NONE), E.err(nW .. ": expected 2 arguments (name, on), got 1"))
+        case(P .. "pause-switch-three", nW .. "(\"" .. NONE .. "\", true, 1)" .. t, f(Sw, NONE, true, 1), E.err(nW .. ": expected 2 arguments (name, on), got 3"))
+        case(P .. "pause-switch-nil", nW .. "(nil, true)" .. t, f(Sw, nil, true), E.err(nW .. ": argument 1 (name) must be a string, got nil"))
+        case(P .. "pause-switch-int", nW .. "(1, true)" .. t, f(Sw, 1, true), E.err(nW .. ": argument 1 (name) must be a string, got an integer"))
+        case(P .. "pause-switch-table", nW .. "({}, true)" .. t, f(Sw, {}, true), E.err(nW .. ": argument 1 (name) must be a string, got a table"))
+        case(P .. "pause-switch-path", nW .. "(\"..\\\\x\", true)" .. t, f(Sw, "..\\x", true), E.err(nW .. ": argument 1 is not a mod name: '..\\x'"))
+        case(P .. "pause-switch-empty", nW .. "(\"\", true)" .. t, f(Sw, "", true), E.err(nW .. ": argument 1 is not a mod name: ''"))
+        case(P .. "pause-switch-digit", nW .. "(\"1Mod\", true)" .. t, f(Sw, "1Mod", true), E.err(nW .. ": argument 1 is not a mod name: '1Mod'"))
+        case(P .. "pause-switch-nul", nW .. "(\"<NUL>A\", true)" .. t, f(Sw, "\0A", true), E.err(nW .. ": argument 1 is not a mod name: ''"))
+        case(P .. "pause-switch-long", nW .. "(<65 bytes>, true)" .. t, f(Sw, ("a"):rep(65), true), E.err(nW .. ": argument 1 is not a mod name: '" .. ("a"):rep(64) .. "...'"))
+        case(P .. "pause-switch-stock", nW .. "(\"Keybinds\", true)" .. t, f(Sw, "Keybinds", true), E.err(nW .. ": argument 1 (Keybinds) is a stock UE4SS mod"))
+        case(P .. "pause-switch-core", nW .. "(\"" .. CORE:lower() .. "\", true)" .. t, f(Sw, CORE:lower(), true), E.err(nW .. ": argument 1 (" .. CORE:lower() .. ") is never switched"))
+        case(P .. "pause-switch-mm", nW .. "(\"ModManager\", false)" .. t, f(Sw, "ModManager", false), E.err(nW .. ": argument 1 (ModManager) is never switched"))
+        case(P .. "pause-switch-str", nW .. "(\"" .. NONE .. "\", \"x\")" .. t, f(Sw, NONE, "x"), E.err(nW .. ": argument 2 (on) must be a boolean, got a string"))
+        case(P .. "pause-switch-nilon", nW .. "(\"" .. NONE .. "\", nil)" .. t, f(Sw, NONE, nil), E.err(nW .. ": argument 2 (on) must be a boolean, got nil"))
+        case(P .. "pause-switch-numon", nW .. "(\"" .. NONE .. "\", 1)" .. t, f(Sw, NONE, 1), E.err(nW .. ": argument 2 (on) must be a boolean, got an integer"))
+    end
+
     local function wrapperCases(P)
         local core = X.core()
         local pz = function() return core.pause end
@@ -74,6 +100,19 @@ return function(X)
         case(P .. "pause-wrap-path", "core.pause.stage({\"..\\\\x\"})", function() return pz().stage({ "..\\x" }) end, badNames())
         case(P .. "pause-wrap-nul", "core.pause.stage({\"A<NUL>\"})", function() return pz().stage({ "A\0" }) end, badNames())
         case(P .. "pause-wrap-twice", "core.pause.stage({\"A\", \"a\"})", function() return pz().stage({ "A", "a" }) end, badNames())
+        -- core story 68: core.pause.switch(name, on) checks both arguments before the native
+        local function badSw(why) return E.ret("nil, \"" .. why .. "...\"", function(r) return r.n == 2 and r[1] == nil and type(r[2]) == "string" and r[2]:find("^" .. why) ~= nil end) end
+        case(P .. "pause-wrap-switch", "core.pause.switch(\"" .. NONE .. "\", false) [nothing on]", function() return pz().switch(NONE, false) end, nilReason("nothing to switch"))
+        case(P .. "pause-wrap-switch-nil", "core.pause.switch()", function() return pz().switch() end, badSw("bad name: a string is needed, got nil"))
+        case(P .. "pause-wrap-switch-tbl", "core.pause.switch({}, true)", function() return pz().switch({}, true) end, badSw("bad name: a string is needed, got table"))
+        case(P .. "pause-wrap-switch-path", "core.pause.switch(\"..\\\\x\", true)", function() return pz().switch("..\\x", true) end, badSw("bad name: not a mod folder name"))
+        case(P .. "pause-wrap-switch-nul", "core.pause.switch(\"A<NUL>\", true)", function() return pz().switch("A\0", true) end, badSw("bad name: not a mod folder name"))
+        case(P .. "pause-wrap-switch-on", "core.pause.switch(\"" .. NONE .. "\", \"x\")", function() return pz().switch(NONE, "x") end, badSw("bad on: a boolean is needed"))
+        case(P .. "pause-wrap-switch-noon", "core.pause.switch(\"" .. NONE .. "\")", function() return pz().switch(NONE) end, badSw("bad on: a boolean is needed"))
+        case(P .. "pause-wrap-switch-stock", "core.pause.switch(\"Keybinds\", true)", function() return pz().switch("Keybinds", true) end,
+            errReason(nW .. ": argument 1 (Keybinds) is a stock UE4SS mod"))
+        case(P .. "pause-wrap-switch-core", "core.pause.switch(\"" .. CORE .. "\", true)", function() return pz().switch(CORE, true) end,
+            errReason(nW .. ": argument 1 (" .. CORE .. ") is never switched"))
         case(P .. "pause-wrap-stock", "core.pause.stage({\"Keybinds\"})", function() return pz().stage({ "Keybinds" }) end,
             errReason(nS .. ": argument 1 (Keybinds) is a stock UE4SS mod"))
         case(P .. "pause-wrap-core", "core.pause.stage({\"" .. CORE .. "\"})", function() return pz().stage({ CORE }) end,
@@ -84,12 +123,14 @@ return function(X)
         local P = phase .. "."
         step(phase .. ": pause cases", function()
             argCases(P)
+            switchCases(P)
             wrapperCases(P)
         end)
     end
 
     function PA.offThread(P)
         argCases(P .. "off-", " [off thread]")
+        switchCases(P .. "off-", " [off thread]")
     end
 
     return PA

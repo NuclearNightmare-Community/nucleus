@@ -342,15 +342,18 @@ namespace core_stage
             const auto f = split(lines[2], '\t');
             if (f[0] == "kind")
             {
-                if (f.size() != 3 || f[1] != "switch" || (f[2] != "pause" && f[2] != "enable")) return why = "bad kind line", false;
-                out.sw = f[2] == "pause" ? Switch::Pause : Switch::Enable;
+                if (f.size() != 3 || f[1] != "switch" || (f[2] != "pause" && f[2] != "enable" && f[2] != "mod-off" && f[2] != "mod-on")) return why = "bad kind line", false;
+                out.sw = f[2] == "pause" ? Switch::Pause : f[2] == "enable" ? Switch::Enable : f[2] == "mod-off" ? Switch::ModOff : Switch::ModOn;
                 first = 3;
                 if (lines.size() < 4) return why = "plan has no operation", false;
             }
         }
         if (lines.size() - first > k_max_ops) return why = "more than 1024 operations", false;
         const bool sw = out.sw != Switch::None;
-        const bool pause = out.sw == Switch::Pause;
+        // story 68: mod-off and mod-on are a pause and an enable of exactly one mod with no pauserec
+        const bool one_mod = out.sw == Switch::ModOff || out.sw == Switch::ModOn;
+        const bool pause = out.sw == Switch::Pause || out.sw == Switch::ModOff;
+        std::string the_mod;
         uint64_t total = 0;
         size_t recs = 0;
         std::vector<std::wstring> targets;
@@ -378,6 +381,12 @@ namespace core_stage
                 if (!parse_target(f[2], op.to, twhy)) return bad_target = std::string{f[2]}, why = twhy + where, false;
                 if (!is_rename_pair(op.target, op.to)) return bad_target = std::string{f[1]}, why = "not a pak or enabled.txt and its .disabled name" + where, false;
                 if (pause != is_switchable(op.target)) return bad_target = std::string{f[1]}, why = (pause ? "a pause renames to the .disabled name" : "an enable renames from the .disabled name") + where, false;
+                if (one_mod)
+                {
+                    if (op.target.name != op.to.name || (!the_mod.empty() && !eq_nocase(the_mod, op.target.name))) return bad_target = std::string{f[1]}, why = "a mod switch names one mod" + where, false;
+                    if (is_stock_mod(op.target.name)) return bad_target = std::string{f[1]}, why = "a stock UE4SS mod" + where, false;
+                    the_mod = op.target.name;
+                }
                 if (!claim(op.target, where) || !claim(op.to, where)) return false;
                 out.ops.push_back(std::move(op));
                 continue;
@@ -385,6 +394,7 @@ namespace core_stage
             if (f[0] == "pauserec")
             {
                 op.kind = OpKind::PauseRec;
+                if (one_mod) return why = "a mod switch has no pauserec" + where, false;
                 if (++recs > 1) return why = "two pauserec lines" + where, false;
                 if (pause)
                 {
@@ -435,6 +445,8 @@ namespace core_stage
                 else if (f[2] == "remove") op.mt = Mt::Remove;
                 else return why = "modstxt is on, off or remove" + where, false;
                 if (sw && op.mt != (pause ? Mt::Off : Mt::On)) return why = (pause ? "a pause sets modstxt off" : "an enable sets modstxt on") + where, false;
+                if (one_mod && !the_mod.empty() && !eq_nocase(the_mod, f[1])) return why = "a mod switch names one mod" + where, false;
+                if (one_mod) the_mod = std::string{f[1]};
                 for (const auto& n : names)
                     if (eq_nocase(n, f[1])) return why = "two modstxt lines for one mod" + where, false;
                 names.emplace_back(f[1]);
@@ -447,14 +459,14 @@ namespace core_stage
             if (op.kind != OpKind::ModsTxt && !claim(op.target, where)) return false;
             out.ops.push_back(std::move(op));
         }
-        if (sw && recs != 1) return why = "a switch plan has exactly one pauserec line", false;
+        if (sw && !one_mod && recs != 1) return why = "a switch plan has exactly one pauserec line", false;
         return true;
     }
 
     std::string serialize_plan(const Plan& plan)
     {
         std::string s = "nucleus-plan\t1\ntxn\t" + plan.txn + "\n";
-        if (plan.sw != Switch::None) s += std::string{"kind\tswitch\t"} + (plan.sw == Switch::Pause ? "pause" : "enable") + "\n";
+        if (plan.sw != Switch::None) s += std::string{"kind\tswitch\t"} + (plan.sw == Switch::Pause ? "pause" : plan.sw == Switch::Enable ? "enable" : plan.sw == Switch::ModOff ? "mod-off" : "mod-on") + "\n";
         for (const auto& op : plan.ops)
         {
             switch (op.kind)

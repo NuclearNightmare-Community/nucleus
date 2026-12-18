@@ -11,6 +11,11 @@
 //     part before a NUL byte is the name checked; core.pause refuses a NUL byte before calling this.
 //   <Core>_PauseEnable() -> "<n>", "<missing>", or nil, "not paused" | "record unreadable" | "data folder unknown" | the refusals
 //     above.
+//   <Core>_PauseSwitch(name, on) -> "<n>", or nil, "changes staged" | "switch staged" | "applying" | "interrupted" |
+//     "nothing to switch" | "file conflict" | "data folder unknown" | "error: <why>" (story 68). One string [A-Za-z][A-Za-z0-9_-]{0,63}
+//     (the part before a NUL byte), never a stock UE4SS mod, core or ModManager, and a boolean; otherwise a Lua error
+//     "<fn>: ...". Stages one mod's switch (plan kind mod-off or mod-on, no pause record); a mod the pause record lists
+//     is refused ("error: ..."). n: the plan's operations.
 //   <Core>_PauseStatus() -> paused, count, mods, staged (four strings; pause.hpp).
 // Enable and Status take no arguments ("<fn>: takes no arguments"). Faults never pass the boundary (guarded()). Neither
 // starts the helper: the caller does (core.apply.start), as after a catalog stage.
@@ -30,6 +35,7 @@ namespace core_native::pause
     const std::string g_fn_stage = std::string{CORE_NAME} + "_PauseStage";
     const std::string g_fn_enable = std::string{CORE_NAME} + "_PauseEnable";
     const std::string g_fn_status = std::string{CORE_NAME} + "_PauseStatus";
+    const std::string g_fn_switch = std::string{CORE_NAME} + "_PauseSwitch";
 
     namespace
     {
@@ -127,6 +133,35 @@ namespace core_native::pause
             for (const auto& d : o.details) logf("pause: {}", d);
             logf("pause: enable staged n={} missing={} txn={}", o.count, o.missing, o.txn);
             return texts({std::to_string(o.count), std::to_string(o.missing)});
+        });
+    }
+
+    int l_switch(const Lua& lua)
+    {
+        return guarded(lua, g_fn_switch, [&] {
+            const std::string& fn = g_fn_switch;
+            const int n = lua.get_stack_size();
+            if (n != 2) throw ArgError(std::format("{}: expected 2 arguments (name, on), got {}", fn, n));
+            // Arguments are taken from the bottom of the stack: each read removes argument 1.
+            if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (name) must be a string, got {}", fn, describe_first_arg(lua)));
+            const std::string name{lua.get_string(1)};
+            if (!core_stage::is_name(name)) throw ArgError(std::format("{}: argument 1 is not a mod name: '{}'", fn, echo(name)));
+            if (core_stage::is_stock_mod(name)) throw ArgError(std::format("{}: argument 1 ({}) is a stock UE4SS mod", fn, name));
+            if (ieq(name, CORE_NAME) || ieq(name, "ModManager")) throw ArgError(std::format("{}: argument 1 ({}) is never switched", fn, name));
+            if (!lua.is_bool(1)) throw ArgError(std::format("{}: argument 2 (on) must be a boolean, got {}", fn, describe_first_arg(lua)));
+            const bool on = lua.get_bool(1);
+            core_stage::Layout layout;
+            restart::Guard guard;
+            if (!restart::own_layout(layout)) return nil_reason("data folder unknown");
+            const auto o = core_stage::pause::run_switch(layout, name, on);
+            if (o.outcome != "ok")
+            {
+                logf("pause: switch not staged: {}: {}", o.outcome, o.message);
+                return nil_reason(reason_of(o));
+            }
+            for (const auto& d : o.details) logf("pause: {}", d);
+            logf("pause: switch staged name={} on={} ops={} txn={}", name, on, o.count, o.txn);
+            return texts({std::to_string(o.count)});
         });
     }
 

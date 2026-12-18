@@ -19,7 +19,9 @@
 //                                                   above Keybinds when missing | every line of <Name> removed
 // Mod Manager v2 story 11 (pausing mods; README "Pausing mods"): a switch plan has the kind line right after txn and
 // holds only switch operations:
-//   kind\tswitch\tpause|enable                      a switch (pause: DISABLE MODS; enable: ENABLE MODS)
+//   kind\tswitch\tpause|enable|mod-off|mod-on       a switch (pause: DISABLE MODS; enable: ENABLE MODS; story 68: mod-off and
+//                                                   mod-on turn ONE mod off or on like a pause and an enable, with no
+//                                                   pauserec: paused.txt is never touched, every line names the same mod)
 //   rename\t<from>\t<to>                            rename <root>\<from> to <root>\<to>: a pak and the same pak with
 //                                                   ".disabled" appended (either way, one folder), or Mods\<Name>\
 //                                                   enabled.txt and enabled.txt.disabled
@@ -160,7 +162,9 @@ namespace core_stage
     {
         None,
         Pause,
-        Enable
+        Enable,
+        ModOff, // story 68: one mod turned off, apart from the global pause (no pauserec)
+        ModOn
     };
     struct Plan
     {
