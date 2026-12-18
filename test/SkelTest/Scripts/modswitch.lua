@@ -20,8 +20,8 @@ return function(X)
     local scriptDir = X.scriptDir
     local A, B = CORE .. "SkelSwitchA", CORE .. "SkelSwitchB"
     local MODS = scriptDir .. "\\..\\.."
-    local PAKS = scriptDir .. "\\..\\..\\..\\..\\..\\Content\\Paks"
-    local DATA = scriptDir .. "\\..\\..\\" .. CORE .. "Data"
+    local PAKS = scriptDir .. "\\..\\..\\..\\..\\..\\..\\Content\\Paks" -- Scripts, <Test>, Mods, ue4ss, Win64, Binaries, NuclearNightmare
+    local DATA = scriptDir .. "\\..\\..\\..\\" .. CORE .. "Data"
     local SESSION = scriptDir .. "\\ms-session.txt"
     local SAVED = scriptDir .. "\\ms-record.txt"
 
