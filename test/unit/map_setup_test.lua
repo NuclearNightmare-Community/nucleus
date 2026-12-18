@@ -321,7 +321,7 @@ local function newWorld(path)
                     entries[#entries + 1] = { key = n, val = 0.25 }
                 end
                 a["Weather Type Probabilities (" .. prop .. ")"] = { ForEach = function(self, f)
-                    if WEATHER.noMaps then error("no map (test)", 0) end
+                    if WEATHER.noMaps == true or WEATHER.noMaps == prop then error("no map (test)", 0) end
                     for _, e in ipairs(entries) do f({ get = function() return { GetFName = function() return { ToString = function() return e.key end } end } end }, { set = function(_, v) e.val = v end }) end
                 end, entries = entries }
             end
@@ -1529,6 +1529,15 @@ do
     load(w, s)
     WEATHER.noMaps = false
     ok(count("^WARN MAPSETUP look: the weather probabilities couldn't be set") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C") == 1 and count("^FAIL") == 0, "look: unsettable probabilities are one WARN line", table.concat(lines("LOOK"), " | "))
+    -- one season's map can't be set: the others still are, one WARN names it
+    WEATHER.noMaps = "Summer"
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookMap1.L_LookMap1")
+    load(w, s)
+    WEATHER.noMaps = false
+    wea = actor(w, "Ultra_Dynamic_Weather_C")
+    ok(count("^WARN MAPSETUP look: the weather probabilities couldn't be set for every season %(Summer: no map %(test%)%)") == 1 and wea["Weather Type Probabilities (Winter)"].entries[1].val == 2
+        and wea["Weather Type Probabilities (Summer)"].entries[1].val == 0.25, "look: one season's map failing leaves the others set, one WARN names it", table.concat(lines("LOOK"), " | "))
+    ok(count("^OK LOOK Ultra_Dynamic_Weather_C host: .* %(10 fixed values, 12 probabilities%)$") == 1, "look: the OK LOOK line counts the probabilities set", table.concat(lines("LOOK"), " | "))
     -- the weather class missing: the usual one FAIL line, the sky is there
     dropClass("Ultra_Dynamic_Weather_C") unloadable.Ultra_Dynamic_Weather_C = true
     w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookNoW.L_LookNoW")
@@ -1541,6 +1550,19 @@ do
     logs = {}
     local got = MS.applyLook(fake, "sky", { Fog = 5.8, CloudCoverage = 5, TimeSpeed = 1.5 }, true)
     ok(got == false and count("^FAIL LOOK Ultra_Dynamic_Sky_C: could not set Base Fog Density$") == 1, "look: a property that can't be set is one FAIL line naming it", table.concat(logs, " | "))
+    -- a weather that ignores a write (here Season, as the first VM run's did): one FAIL line naming it
+    local stubborn = setmetatable({}, { __newindex = function(t, k, v) if k == "Season" then rawset(t, k, 3.77884) else rawset(t, k, v) end end })
+    logs = {}
+    got = MS.applyLook(stubborn, "weather", { Fog = 5.8, CloudCoverage = 5, SnowDepth = 27, RandomWeather = true, Season = 2.857, TimeSpeed = 1.5 }, true)
+    ok(got == false and count("^FAIL LOOK Ultra_Dynamic_Weather_C: Season reads 3.77884 after setting 2.857$") == 1, "look: a value the weather doesn't keep is one FAIL line", table.concat(logs, " | "))
+    -- bad arguments: one FAIL line, no fault
+    for _, a in ipairs({ { nil, "sky", {} }, { {}, "moon", {} }, { {}, "sky", nil }, { {}, "weather", "x" }, { {}, 5, {} } }) do
+        logs = {}
+        local okC, r = pcall(MS.applyLook, a[1], a[2], a[3], true)
+        ok(okC and r == false and count("^FAIL LOOK applyLook%(") == 1, "look: applyLook with bad arguments is one FAIL line", tostring(okC) .. " " .. tostring(r) .. " " .. table.concat(logs, " | "))
+    end
+    local d = MS.defaultLook()
+    ok(d.Fog == 5.8 and d.CloudCoverage == 5 and d.SnowDepth == 27 and d.RandomWeather == true and d.Season == 2.857 and d.TimeSpeed == 1.5 and d.marker == nil, "look: defaultLook is Tower Island's")
     -- the pure checks
     for _, c in ipairs({ { "Fog", 0, true }, { "Fog", 10, true }, { "Fog", 10.0001, false }, { "Fog", nil, true }, { "RandomWeather", false, true }, { "RandomWeather", 0, false },
         { "Season", 4, true }, { "Season", math.huge, false }, { "SnowDepth", 100, true }, { "TimeSpeed", -0.0001, false } }) do
@@ -1563,6 +1585,7 @@ do
     local wea = place(w, "ReplWeather", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
     wea.bNetStartup = false
     tick()
+    ok(sky["Time Speed"] == nil, "look client: the host's Time Speed is not overwritten with the marker's (it replicates)")
     ok(count("^OK LOOK Ultra_Dynamic_Sky_C local copy: Fog=8.1 ") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C local copy: Fog=8.1 ") == 1 and sky["Base Fog Density"] == 0.0048 and wea["Snow Depth"] == 50,
         "look client: both copies get the look once", table.concat(lines("LOOK"), " | "))
     tick(3)
@@ -1603,6 +1626,7 @@ for i, c in ipairs(badSky) do
     ok(okL, "bad sky marker " .. c[1] .. ": no Lua error escapes", errL)
     ok(count(c[3]) == 1 and count("^FAIL") == 1, "bad sky marker " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1 and count("^OK WIRE 8 EnemyWaypointActor_C") == 1, "bad sky marker " .. c[1] .. ": no sky, the rest wired")
+    ok(ofClass(w, "Ultra_Dynamic_Weather_C") == 0 and count("LOOK") == 0, "bad sky marker " .. c[1] .. ": no weather and no look either (story 27)")
 end
 ok(MS.checkHour(0) and MS.checkHour(23.99) and not MS.checkHour(24) and not MS.checkHour(-0.01), "sky: StartHour 0 <= h < 24")
 

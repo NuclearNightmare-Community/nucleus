@@ -2025,10 +2025,13 @@ SECTIONS[#SECTIONS + 1] = { "sky", { "sky" }, function(world, cls)
     if not sky then return end
     W.spawned[pathOf(m)] = pathOf(sky)
     -- Story 27: the look (fog, clouds, volumetric fog, lengths, time speed); the Weather marker's problems are logged here, once.
-    local look, problems = M.lookOf(W.world)
+    W.skyMarker = m
+    local okL, look, problems = pcall(M.lookOf, W.world)
+    if not okL then fail("LOOK the settings couldn't be read (%s); every default", firstLine(look)) look, problems = M.defaultLook(), {} end
     for _, p in ipairs(problems) do fail("LOOK %s", p) end
-    W.look, W.skyMarker = look, m
-    M.applyLook(sky, "sky", look, true)
+    W.look = look
+    local okA, errA = pcall(M.applyLook, sky, "sky", look, true)
+    if not okA then fail("LOOK %s threw: %s", M.GAME.sky[2], firstLine(errA)) end
     local want = h * 100
     local okT, errT = pcall(function() sky["Time of Day"] = want end)
     local okU, errU = pcall(function() sky["Update Replicated Time"](sky) end)
@@ -2101,6 +2104,11 @@ function M.checkLook(name, v)
     end
     return v
 end
+function M.defaultLook()
+    local look = {}
+    for _, name in ipairs(M.LOOK_ORDER) do look[name] = M.LOOK[name].default end
+    return look
+end
 -- The look of a world: the Weather marker's settings (at most one; with more the first by name wins and that is a problem),
 -- each checked; every bad one is its default. Returns the look { Fog = ..., ..., marker = <name or nil> } and the problems
 -- (strings). Nothing is logged here.
@@ -2132,24 +2140,31 @@ end
 -- The weather probabilities (four TMap<UDS_Weather_Settings_C, double>): every preset in a live map gets Tower Island's
 -- value for it, 0 when Tower Island's map doesn't list it. Returns true, or false and why.
 local function setProbabilities(weather)
+    local n, bad = 0, {}
     for prop, want in pairs(M.LOOK_PROBS) do
         local okM, err = pcall(function()
-            weather[prop]:ForEach(function(k, v) v:set(want[k:get():GetFName():ToString()] or 0) end)
+            weather[prop]:ForEach(function(k, v) v:set(want[k:get():GetFName():ToString()] or 0) n = n + 1 end)
         end)
-        if not okM then return false, prop .. ": " .. firstLine(err) end
+        if not okM then bad[#bad + 1] = prop:match("%((%a+)%)") .. ": " .. firstLine(err) end
     end
-    return true
+    if #bad > 0 then return false, table.concat(bad, "; "), n end
+    return true, nil, n
 end
 -- Applies the look to a sky or a weather actor of this world: the host after its spawn, every other machine to its
 -- replicated copy (Base Fog Density, the lengths and the volumetric values aren't replicated). authority: the caller owns
 -- the actor (the weather's server events run only there). One OK LOOK line (some values read back) or one FAIL LOOK line.
 function M.applyLook(actor, kind, look, authority)
+    if (kind ~= "sky" and kind ~= "weather") or type(look) ~= "table" or actor == nil then
+        fail("LOOK applyLook(%s): not an actor, a kind and a look", quote(kind))
+        return false
+    end
     local class = kind == "sky" and M.GAME.sky[2] or M.GAME.weather[2]
-    local list, fixed
+    local list, fixed, nProbsLog
     if kind == "sky" then
-        -- Time Speed only when the level has a Weather marker: without one the sky keeps the game's own (its night cycle option sets it)
+        -- Time Speed only on the host and only when the level has a Weather marker: without one the sky keeps the game's own (its
+        -- night cycle option sets it), and on a client it is the host's, replicated
         list, fixed = { { "Fog", look.Fog }, { "Cloud Coverage", look.CloudCoverage * 0.3 } }, M.LOOK_SKY
-        if look.marker then list[#list + 1] = { "Time Speed", look.TimeSpeed } end
+        if look.marker and authority then list[#list + 1] = { "Time Speed", look.TimeSpeed } end
     else
         list, fixed = { { "Cloud Coverage", look.CloudCoverage }, { "Cloud Coverage - Manual Override", true }, { "Fog", look.Fog }, { "Fog - Manual Override", true },
             { "Snow Depth", look.SnowDepth }, { "Season Mode", 1 }, { "Season", look.Season }, { "Begin Play Weather is Random", look.RandomWeather },
@@ -2161,8 +2176,9 @@ function M.applyLook(actor, kind, look, authority)
     if kind == "sky" then
         extra = "Base Fog Density=" .. fmtv(try(function() return actor["Base Fog Density"] end)) .. " Time Speed=" .. fmtv(try(function() return actor["Time Speed"] end))
     else
-        local okP, whyP = setProbabilities(actor)
-        if not okP then log.warn("MAPSETUP look: the weather probabilities couldn't be set (%s); the class's own stay", tostring(whyP)) end
+        local okP, whyP, nProbs = setProbabilities(actor)
+        nProbsLog = nProbs
+        if not okP then log.warn("MAPSETUP look: the weather probabilities couldn't be set for every season (%s); the class's own stay where they failed", tostring(whyP)) end
         if authority and look.RandomWeather then
             local okR, errR = pcall(function() actor["Restart Random Weather Variation"](actor) end)
             if not okR then log.warn("MAPSETUP look: Restart Random Weather Variation failed (%s)", firstLine(errR)) end
@@ -2179,7 +2195,19 @@ function M.applyLook(actor, kind, look, authority)
         fail("LOOK %s: Fog reads %s after setting %s", class, fmtv(fogGot), fmtv(look.Fog))
         return false
     end
-    ok("LOOK %s %s: Fog=%s %s (%d fixed values)", class, authority and "host" or "local copy", fmtv(fogGot), extra, #fixed)
+    -- the weather's own values are read back too (the first VM run's Season followed the sky's date, not the setting)
+    if kind == "weather" then
+        for _, e in ipairs({ { "Cloud Coverage", look.CloudCoverage }, { "Snow Depth", look.SnowDepth }, { "Season", look.Season } }) do
+            local got = try(function() return actor[e[1]] end)
+            if type(got) ~= "number" or math.abs(got - e[2]) > M.EPS then
+                fail("LOOK %s: %s reads %s after setting %s", class, e[1], fmtv(got), fmtv(e[2]))
+                return false
+            end
+        end
+    end
+    local tail = authority and "" or (" bNetStartup=" .. fmtv(try(function() return actor.bNetStartup end)))
+    ok("LOOK %s %s: Fog=%s %s (%d fixed values%s)%s", class, authority and "host" or "local copy", fmtv(fogGot), extra, #fixed,
+        kind == "weather" and (", " .. tostring(nProbsLog) .. " probabilities") or "", tail)
     return true
 end
 
@@ -2583,8 +2611,8 @@ end
 -- Map service story 27, every machine but the host: the sky and the weather the host spawned arrive by replication with
 -- the class's own values for what isn't replicated (Base Fog Density, the lengths, the volumetric fog, the snow depth).
 -- Each copy that arrives gets the look from this machine's own Weather marker (a level actor: the same everywhere), once,
--- for up to M.LOOK_WAIT ticks. Only in a level with a Sky marker, and never on an actor the level placed itself.
-M.LOOK_WAIT = 60
+-- for up to M.LOOK_WAIT ticks (a slow replication). Only in a level with a Sky marker, and never on an actor the level placed itself.
+M.LOOK_WAIT = 120
 local function lookTick()
     if W.lookDone then return end
     W.lookTicks = (W.lookTicks or 0) + 1
