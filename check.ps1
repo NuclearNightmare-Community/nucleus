@@ -1562,8 +1562,9 @@ $badInput += "\[$T\] OK CASE menu1\.gt-container "
 # worlds: every argument check is one clean error, a well-formed pair arms or is refused as not loaded, then the table
 # is cleared; off the game thread it is refused. Its two callbacks are registered once at start.
 foreach ($p in 'menu1', 'match1') {
-    foreach ($id in 'count-1', 'count-5', 'count-7', 'count-11', 'count-390', 'count-6000', 'type-str', 'type-numstr', 'type-nil', 'type-bool',
-                    'type-table', 'type-func', 'type-obj', 'type-second', 'nan', 'inf', 'neginf', 'big', 'bigneg', 'maxint', 'pair', 'clear', 'clear-again') {
+    foreach ($id in 'count-1', 'count-5', 'count-6', 'count-7', 'count-11', 'count-520', 'count-8000', 'type-str', 'type-numstr', 'type-nil', 'type-bool',
+                    'type-table', 'type-func', 'type-obj', 'type-second', 'nan', 'inf', 'neginf', 'big', 'bigneg', 'maxint', 'start-h-low', 'start-h-zero', 'start-h-neg', 'start-h-high', 'start-d-neg', 'start-d-high', 'start-second', 'start-edges', 'start-edges-high',
+                    'pair', 'clear', 'clear-again') { # start-*: map service story 26
         $badInput += "\[$T\] OK CASE $p\.evac-$id "
     }
     foreach ($id in 'clear', 'bad') { $badInput += "\[$T\] OK CASE $p\.off-evac-$id " }

@@ -1237,10 +1237,12 @@ local function computerCheck(cm, wp)
     return name, landing, start, why
 end
 
--- Map service story 26: one Landing start setting, in metres. A missing property (nil: the marker's class doesn't have it)
--- is the default; a value that isn't a finite number in range is nil, why (the caller falls back to the default).
+-- Map service story 26: one Landing start setting, in metres. A missing property is the default, silently: nil, or UE4SS's
+-- userdata placeholder for a member the class doesn't have (a marker class from a core older than this setting; the VM run
+-- read it from a Landing of a pak without the setting). A value that isn't a finite number in range is nil, why (the caller
+-- falls back to the default).
 function M.checkEvacStart(name, v, spec)
-    if v == nil then return spec.default end
+    if v == nil or type(v) == "userdata" then return spec.default end
     if type(v) ~= "number" then return nil, string.format("%s is %s, not a number", name, quote(type(v))) end
     if not finite(v) or v < spec.min or v > spec.max then
         return nil, string.format("%s %s isn't in %d..%d m", name, quote(string.format("%.6g", v)), spec.min, spec.max)

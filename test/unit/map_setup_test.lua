@@ -2607,9 +2607,12 @@ do
     ok(n == 2 and #problems == 0 and list[7] == 6000 and list[8] == 4000 and list[15] == 1000 and list[16] == 0, "evac start: 60 m and 40 m -> 6000 and 4000 uu; 10 m and 0 -> 1000 and 0", table.concat(list, ","))
     list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacEdge.L_EvacEdge", function(l1, l2) l1.StartHeight, l1.StartDistance = 1000, 1000 l2.StartHeight, l2.StartDistance = 10.5, 0.25 end)
     ok(#problems == 0 and list[7] == 100000 and list[8] == 100000 and list[15] == 1050 and list[16] == 25, "evac start: 1000 m is accepted, so are fractions", table.concat(list, ","))
+    -- a Landing whose class has no such setting: UE4SS answers a userdata placeholder (VM run), which is the default, no problem
+    list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacOld.L_EvacOld", function(l1, l2) l1.StartHeight, l1.StartDistance = io.stdout, io.stdout l2.StartHeight, l2.StartDistance = io.stderr, io.stderr end)
+    ok(n == 2 and #problems == 0 and list[7] == 25000 and list[8] == 5000 and list[15] == 25000 and list[16] == 5000, "evac start: a missing property (a userdata placeholder) is the default, no problem", table.concat(problems, " | "))
     local BAD = { { "below the floor", 9.99, 250, "StartHeight" }, { "above the ceiling", 1000.01, 250, "StartHeight" }, { "zero height", 0, 250, "StartHeight" },
         { "negative height", -60, 250, "StartHeight" }, { "NaN height", 0 / 0, 250, "StartHeight" }, { "infinite height", math.huge, 250, "StartHeight" },
-        { "string height", "60", 250, "StartHeight" }, { "boolean height", true, 250, "StartHeight" }, { "table height", {}, 250, "StartHeight" } }
+        { "string height", "60", 250, "StartHeight" }, { "boolean height", true, 250, "StartHeight" }, { "table height", {}, 250, "StartHeight" }, { "function height", print, 250, "StartHeight" } }
     local BADD = { { "negative distance", -1, "StartDistance" }, { "distance above the ceiling", 1000.5, "StartDistance" }, { "NaN distance", 0 / 0, "StartDistance" },
         { "-inf distance", -math.huge, "StartDistance" }, { "string distance", "40", "StartDistance" }, { "boolean distance", false, "StartDistance" } }
     for _, b in ipairs(BAD) do
