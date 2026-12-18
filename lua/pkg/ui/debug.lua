@@ -415,7 +415,7 @@ function D._auditRules(items, ctx)
         if it.kind == "text" and it.role == "value" and it.row and rowTitle[it.row] then
             local t = rowTitle[it.row]
             -- a game picker the game's own ScaleBox scales up (base: its unscaled font size) is judged by that font size
-            local vs = tonumber(it.base) or it.size or 0
+            local vs = type(it.base) == "number" and it.base or it.size or 0
             if vs > (t.size or 0) then fault("R1", it.id, "value %g > rowTitle %g", vs, t.size) end
         end
     end
@@ -581,7 +581,7 @@ local function textItem(cdo, fr, tb, id, roleName, r, extra)
         if k > 1.01 then base = size; size = math.floor(size * k * 10 + 0.5) / 10 end
     end
     local it = { id = id, kind = "text", role = roleName, size = size, base = base, color = col, box = box, drawn = drawn }
-    for k, v in pairs(extra or {}) do if k ~= "scaled" then it[k] = v end end
+    for k, v in pairs(extra or {}) do if k ~= "scaled" and k ~= "base" then it[k] = v end end
     return it
 end
 
