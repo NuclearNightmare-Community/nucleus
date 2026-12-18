@@ -1876,6 +1876,36 @@ local function aliveCases(phase)
     case(P .. "ow-gate-can-obj", "gateCan(KSL CDO)", function() return SETUP.gateCan(StaticFindObject(KSL_CDO_PATH)) end, E.ret("false", function(r) return r[1] == false end))
     case(P .. "ow-gate-end-nil", "gateEnd(nil)", function() SETUP.gateEnd(nil) return "ok" end, E.ret("ok", function(r) return r[1] == "ok" end))
     case(P .. "ow-gate-end-junk", "gateEnd(print)", function() SETUP.gateEnd(print) return "ok" end, E.ret("ok", function(r) return r[1] == "ok" end))
+    -- Map service story 27: the Weather marker's six settings (M.checkLook) with hostile values: NaN, infinity, wrong types
+    -- (string, table, function, boolean), out of range, and real UE4SS values (a missing member's placeholder, an actor), which
+    -- are the default. A refused value is nil plus a bounded message; the caller then uses the default.
+    local function lkNo(text)
+        return E.ret("nil, '" .. text .. "...'", function(r) return r.n == 2 and r[1] == nil and type(r[2]) == "string" and #r[2] < 120 and r[2]:find(text, 1, true) == 1 end)
+    end
+    local function lkIs(want) return E.ret(tostring(want), function(r) return r[1] == want and r[2] == nil end) end
+    local LK = SETUP.checkLook
+    for _, c in ipairs({
+        { "fog-nan", "Fog", 0 / 0, "Fog " }, { "fog-inf", "Fog", math.huge, "Fog " }, { "fog-neginf", "Fog", -math.huge, "Fog " },
+        { "fog-str", "Fog", "8", "Fog is string, not a number" }, { "fog-table", "Fog", {}, "Fog is table, not a number" }, { "fog-func", "Fog", print, "Fog is function, not a number" },
+        { "fog-bool", "Fog", true, "Fog is boolean, not a number" }, { "fog-neg", "Fog", -0.1, "Fog -0.1 isn't in 0..10" }, { "fog-high", "Fog", 10.01, "Fog 10.01 isn't in 0..10" },
+        { "fog-big", "Fog", 1e308, "Fog 1e+308 isn't in 0..10" },
+        { "cloud-high", "CloudCoverage", 11, "CloudCoverage 11 isn't in 0..10" }, { "cloud-str", "CloudCoverage", "x", "CloudCoverage is string, not a number" },
+        { "snow-neg", "SnowDepth", -1, "SnowDepth -1 isn't in 0..100" }, { "snow-high", "SnowDepth", 100.5, "SnowDepth 100.5 isn't in 0..100" }, { "snow-nan", "SnowDepth", 0 / 0, "SnowDepth " },
+        { "rand-num", "RandomWeather", 1, "RandomWeather is number, not a boolean" }, { "rand-str", "RandomWeather", "true", "RandomWeather is string, not a boolean" },
+        { "rand-table", "RandomWeather", {}, "RandomWeather is table, not a boolean" }, { "rand-func", "RandomWeather", print, "RandomWeather is function, not a boolean" },
+        { "season-high", "Season", 4.01, "Season 4.01 isn't in 0..4" }, { "season-neg", "Season", -0.5, "Season -0.5 isn't in 0..4" }, { "season-bool", "Season", false, "Season is boolean, not a number" },
+        { "speed-high", "TimeSpeed", 10.5, "TimeSpeed 10.5 isn't in 0..10" }, { "speed-neg", "TimeSpeed", -1, "TimeSpeed -1 isn't in 0..10" },
+        { "speed-str", "TimeSpeed", "fast", "TimeSpeed is string, not a number" }, { "speed-inf", "TimeSpeed", math.huge, "TimeSpeed " },
+    }) do
+        case(P .. "lk-" .. c[1], "checkLook(" .. c[2] .. ", " .. tostring(c[3]) .. ")", function() return LK(c[2], c[3]) end, lkNo(c[4]))
+    end
+    case(P .. "lk-fog-nil", "checkLook('Fog', nil)", function() return LK("Fog", nil) end, lkIs(5.8))
+    case(P .. "lk-fog-low", "checkLook('Fog', 0)", function() return LK("Fog", 0) end, lkIs(0))
+    case(P .. "lk-fog-top", "checkLook('Fog', 10)", function() return LK("Fog", 10) end, lkIs(10))
+    case(P .. "lk-rand-false", "checkLook('RandomWeather', false)", function() return LK("RandomWeather", false) end, lkIs(false))
+    case(P .. "lk-rand-nil", "checkLook('RandomWeather', nil)", function() return LK("RandomWeather", nil) end, lkIs(true))
+    case(P .. "lk-trivial", "checkLook('Fog', pc()[\"Found Player2\"]) [missing member]", function() return LK("Fog", pc()["Found Player2"]) end, lkIs(5.8))
+    case(P .. "lk-actor", "checkLook('Season', pc()) [AActor]", function() return LK("Season", pc()) end, lkIs(2.857))
 end
 
 -- ---------------------------------------------------------------- versioning (story 18)

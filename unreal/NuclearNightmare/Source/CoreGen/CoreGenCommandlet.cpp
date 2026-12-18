@@ -5476,14 +5476,14 @@ namespace
 	const TCHAR* TranslucentBoxMaterialPath = TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent");
 
 	/**
-	 * The twenty kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
+	 * The twenty-one kinds, in build order: /Game/Mods/<Core>/Map/BP_Marker_<Kind>. The golden layout lists them in this order.
 	 * Add-only: core story 51 appended ClassifiedLever, Door and ShowcaseHelicopter after Sky; core story 52 Inside; core
-	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner; map service story 22 Lights and Doors on Generator; map service story 20 OneWay on Door (default false: it opens only from the side its leaf doesn't swing into). Core story 56 appended settings to Start (the lever pick rule) and Lever (Group).
+	 * story 54 Snowmobile, Snowcat and FuelPump; map service story 21 Scanner; map service story 22 Lights and Doors on Generator; map service story 20 OneWay on Door (default false: it opens only from the side its leaf doesn't swing into). Core story 56 appended settings to Start (the lever pick rule) and Lever (Group). Map service story 27 appended Weather.
 	 */
 	const TCHAR* const MarkerKinds[] = { TEXT("Start"), TEXT("Item"), TEXT("Intel"), TEXT("Computer"), TEXT("Generator"), TEXT("Lever"),
 		TEXT("EnemySpawner"), TEXT("EnemyWaypoint"), TEXT("Landing"), TEXT("Map"), TEXT("Location"), TEXT("Sky"),
 		TEXT("ClassifiedLever"), TEXT("Door"), TEXT("ShowcaseHelicopter"), TEXT("Inside"),
-		TEXT("Snowmobile"), TEXT("Snowcat"), TEXT("FuelPump"), TEXT("Scanner") };
+		TEXT("Snowmobile"), TEXT("Snowcat"), TEXT("FuelPump"), TEXT("Scanner"), TEXT("Weather") };
 
 	/** E_MarkerItem's values, in order (the byte value is the index). Only ever appended; the map service maps each to the game's item class. */
 	const TCHAR* const MarkerItems[] = { TEXT("Painkillers"), TEXT("Flashlight"), TEXT("GasCan") };
@@ -5757,6 +5757,14 @@ namespace
 			{ TEXT("FuelPump"), FVector(80, 60, 180), TEXT("/Engine/EditorResources/S_RadForce.S_RadForce"), {} },
 			// Map service story 21. The game's hand scanner (bp_keypad_C); Door is the Door marker it opens (locked until a scan).
 			{ TEXT("Scanner"), FVector(30, 20, 40), TEXT("/Engine/EditorResources/S_PortalActorIcon2.S_PortalActorIcon2"), { { TEXT("Door"), Actor } } },
+			// Map service story 27. Optional, at most one per level: the fog, weather and sky the map service gives the sky it spawns
+			// and the weather beside it. The defaults are Tower Island's (V8.3.7): Fog 5.8 (0..10), CloudCoverage 5 (0..10),
+			// SnowDepth 27 (0..100), RandomWeather true, Season 2.857 (0..4, mid winter), TimeSpeed 1.5 (0..10). A new class,
+			// so levels cooked before it keep loading; the map service checks every range again.
+			{ TEXT("Weather"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_ExpoHeightFog.S_ExpoHeightFog"),
+				{ { TEXT("Fog"), RealT(), true, 0.0, 10.0, false, 5.8 }, { TEXT("CloudCoverage"), RealT(), true, 0.0, 10.0, false, 5.0 },
+				  { TEXT("SnowDepth"), RealT(), true, 0.0, 100.0, false, 27.0 }, { TEXT("RandomWeather"), BoolT(), true, 0.0, 0.0, true },
+				  { TEXT("Season"), RealT(), true, 0.0, 4.0, false, 2.857 }, { TEXT("TimeSpeed"), RealT(), true, 0.0, 10.0, false, 1.5 } } },
 		};
 		check(Kinds.Num() == UE_ARRAY_COUNT(MarkerKinds));
 		for (int32 I = 0; I < Kinds.Num(); ++I)

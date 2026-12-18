@@ -164,6 +164,18 @@ foreach ($p in 'menu1', 'match1') {
         $badInput += "\[$T\] OK CASE $p\.alive-$id "
     }
 }
+# Map service story 27: the Weather marker's six settings (M.checkLook) with hostile values, in both worlds.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'alive-lk-fog-nan', 'alive-lk-fog-inf', 'alive-lk-fog-neginf', 'alive-lk-fog-str', 'alive-lk-fog-table',
+                    'alive-lk-fog-func', 'alive-lk-fog-bool', 'alive-lk-fog-neg', 'alive-lk-fog-high', 'alive-lk-fog-big',
+                    'alive-lk-cloud-high', 'alive-lk-cloud-str', 'alive-lk-snow-neg', 'alive-lk-snow-high', 'alive-lk-snow-nan',
+                    'alive-lk-rand-num', 'alive-lk-rand-str', 'alive-lk-rand-table', 'alive-lk-rand-func', 'alive-lk-season-high',
+                    'alive-lk-season-neg', 'alive-lk-season-bool', 'alive-lk-speed-high', 'alive-lk-speed-neg', 'alive-lk-speed-str',
+                    'alive-lk-speed-inf', 'alive-lk-fog-nil', 'alive-lk-fog-low', 'alive-lk-fog-top', 'alive-lk-rand-false',
+                    'alive-lk-rand-nil', 'alive-lk-trivial', 'alive-lk-actor') {
+        $badInput += "\[$T\] OK CASE $p\.$id "
+    }
+}
 # The UI helpers' cases (stories 7-10), in both worlds, and the calls made before connect.
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'ui-watch-nil', 'ui-watch-str', 'ui-watch-two', 'ui-unwatch-str', 'ui-unwatch-float', 'ui-unwatch-unknown', 'ui-find-arg',
