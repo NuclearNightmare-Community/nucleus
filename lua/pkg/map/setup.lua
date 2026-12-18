@@ -2614,6 +2614,7 @@ end
 -- for up to M.LOOK_WAIT ticks (a slow replication). Only in a level with a Sky marker, and never on an actor the level placed itself
 -- (told by the name's number, M.spawnedName).
 M.LOOK_WAIT = 120
+M.LOOK_SETTLE = 4 -- ticks after both copies have the look before the sky's Fog is checked
 -- An actor the level placed has a small number at the end of its name (the stock maps' sky and weather: _0); one spawned at run
 -- time (the host's, and its replicated copy on a client, which keeps the name) has a large one (V8.3.7: Ultra_Dynamic_Sky_C_2147476323).
 -- bNetStartup would say it directly, but UE4SS can't read it (a TrivialObject placeholder in the V8.3.7 pair run).
@@ -2659,7 +2660,30 @@ local function lookTick()
     end
     local n = 0
     for _ in pairs(W.looked) do n = n + 1 end
-    if n >= 2 then W.lookDone = true end
+    if n < 2 then return end
+    -- A few seconds after both have the look: does the sky hold its Fog? The weather drives it (Fog = the weather's UDS Fog,
+    -- every tick) when connected, and on the V8.3.7 pair run's client it kept driving it to 0 although the weather itself
+    -- read 5.8 (the cause isn't found). Then the sky is cut loose from the weather on this machine (Ultra Dynamic Weather
+    -- empty, Connect with UDW off: its Set Variables Controlled by Weather then does nothing) and gets the look's Fog and
+    -- Cloud Coverage again; the weather keeps its own snow and wind. Logged once, either way.
+    W.lookWait = (W.lookWait or 0) + 1
+    if W.lookWait < M.LOOK_SETTLE then return end
+    W.lookDone = true
+    look = look or M.lookOf(W.world)
+    local sky = fresh("sky", "any")
+    if not sky then return end
+    local got = try(function() return sky["Fog"] end)
+    if type(got) == "number" and math.abs(got - look.Fog) <= M.EPS then
+        return ok("LOOK %s local copy holds Fog=%s (driven by its weather)", M.GAME.sky[2], fmtv(got))
+    end
+    local okC, errC = pcall(function() sky["Connect with UDW"] = false sky["Ultra Dynamic Weather"] = nil end)
+    pcall(function() sky["Fog"] = look.Fog sky["Cloud Coverage"] = look.CloudCoverage * 0.3 end)
+    local got2, cc = try(function() return sky["Fog"] end), try(function() return sky["Cloud Coverage"] end)
+    if okC and type(got2) == "number" and math.abs(got2 - look.Fog) <= M.EPS then
+        log.warn("MAPSETUP look: this machine's weather drove the sky's Fog to %s (want %s); the sky is held at the look's values instead (Fog=%s Cloud Coverage=%s)", fmtv(got), fmtv(look.Fog), fmtv(got2), fmtv(cc))
+    else
+        fail("LOOK %s local copy: Fog reads %s (want %s) and couldn't be held (%s)", M.GAME.sky[2], fmtv(got), fmtv(look.Fog), okC and fmtv(got2) or firstLine(errC))
+    end
 end
 
 -- One loop tick: every part under pcall, a fault logged once per part and world.

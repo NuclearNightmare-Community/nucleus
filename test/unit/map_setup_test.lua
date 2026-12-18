@@ -1598,8 +1598,34 @@ do
         "look client: both copies get the look once", table.concat(lines("LOOK"), " | "))
     ok(WEATHER.links == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476689: connected to the sky and started %(Set UDS Reference, Initialize Weather%)$") == 1 and WEATHER.linkedTo == sky,
         "look client: the weather is connected to the sky once both are here", WEATHER.links .. " " .. table.concat(lines("LOOK"), " | "))
+    tick(4)
+    ok(count("^OK LOOK Ultra_Dynamic_Sky_C local copy holds Fog=8.1 %(driven by its weather%)$") == 1, "look client: the sky holding its Fog is one OK line", table.concat(lines("LOOK"), " | "))
     tick(3)
-    ok(count("LOOK") == 3 and count("^FAIL") == 0 and WEATHER.links == 1, "look client: not applied or connected again", table.concat(lines("LOOK"), " | "))
+    ok(count("LOOK") == 4 and count("^FAIL") == 0 and WEATHER.links == 1, "look client: not applied or connected again", table.concat(lines("LOOK"), " | "))
+    -- the weather drives the sky's Fog to 0 (the V8.3.7 client): the sky is cut loose and held, one WARN line
+    do
+        local wd, sd = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientDrive.L_LookClientDrive")
+        marker(wd, "Weather", "DM_Weather", { 100, 0, 0 }, 0, { Fog = 8.1 })
+        load(wd, sd)
+        MS.start(wd)
+        local sk2 = place(wd, "Ultra_Dynamic_Sky_C_2147476695", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+        local mt = getmetatable(sk2)
+        local nidx = mt.__newindex
+        local driven = true
+        mt.__newindex = function(t2, k, v)
+            if k == "Fog" and driven then rawset(t2, k, 0.0) return end -- the weather writes it back at once
+            if k == "Connect with UDW" and v == false then driven = false end
+            nidx(t2, k, v)
+        end
+        local w2 = place(wd, "Ultra_Dynamic_Weather_C_2147476696", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
+        w2["Set UDS Reference"] = function() end
+        w2["Initialize Weather"] = function() end
+        logs = {}
+        tick(7)
+        ok(count("^FAIL") == 1 and count("^FAIL LOOK Ultra_Dynamic_Sky_C: Fog reads 0 after setting 8.1$") == 1, "look client: the first apply to a driven sky is a FAIL line (the weather won", table.concat(lines("LOOK"), " | "))
+        ok(count("^WARN MAPSETUP look: this machine's weather drove the sky's Fog to 0 %(want 8.1%); the sky is held at the look's values instead %(Fog=8.1 Cloud Coverage=1.5%)$") == 1 and sk2.Fog == 8.1 and sk2["Connect with UDW"] == false,
+            "look client: a sky the weather drives to 0 is cut loose and held, one WARN line", table.concat(lines("LOOK"), " | "))
+    end
     -- the connect call fails: one FAIL line, nothing else changes
     WEATHER.noLink = true
     local wl, sl = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientLink.L_LookClientLink")
