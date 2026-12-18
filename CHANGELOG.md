@@ -4,6 +4,8 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-17
+
 ### Fixed
 
 - The selected list row's accent bar now draws over the row's content (design language v1 story 40). Story 39's bar was the first child of the row's layout box, so a row that starts with a checkbox or a solid-background tile at its left edge (Mod Manager's rows) painted over it and no bar showed. The bar is now an overlay layer above the row's content in the row Blueprint (`Stack` holds `Outer` and `SelBar`); the row's size and content position don't change. The `listsel` scenario has a row built like Mod Manager's (checkbox, solid tile, name button with hover none) and checks the bar's arranged rectangle (visible, at the row's left edge, width > 0) in both themes; the story's verify script reads the shot's pixels there for the accent (LSBAR5). Needs a new pak. For players: with Polar Night the selected row of Mod Manager's lists shows the thin accent bar at its left edge.
