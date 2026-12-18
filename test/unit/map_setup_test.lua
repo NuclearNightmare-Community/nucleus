@@ -1563,6 +1563,11 @@ do
     end
     local d = MS.defaultLook()
     ok(d.Fog == 5.8 and d.CloudCoverage == 5 and d.SnowDepth == 27 and d.RandomWeather == true and d.Season == 2.857 and d.TimeSpeed == 1.5 and d.marker == nil, "look: defaultLook is Tower Island's")
+    -- told by the name: placed _0 .. _999999, spawned above; nothing else counts as spawned
+    for _, c in ipairs({ { "Ultra_Dynamic_Sky_C_0", false }, { "Ultra_Dynamic_Sky_C_999999", false }, { "Ultra_Dynamic_Sky_C_1000000", true }, { "Ultra_Dynamic_Sky_C_2147476323", true },
+        { "ReplSky", false }, { "", false }, { "Sky_C_99999999999999999999999", true }, { nil, false }, { 5, false }, { "Ultra_Dynamic_Sky_C_-1", false } }) do
+        ok(MS.spawnedName(c[1]) == c[2], "spawnedName(" .. tostring(c[1]) .. ") is " .. tostring(c[2]))
+    end
     -- the pure checks
     for _, c in ipairs({ { "Fog", 0, true }, { "Fog", 10, true }, { "Fog", 10.0001, false }, { "Fog", nil, true }, { "RandomWeather", false, true }, { "RandomWeather", 0, false },
         { "Season", 4, true }, { "Season", math.huge, false }, { "SnowDepth", 100, true }, { "TimeSpeed", -0.0001, false } }) do
@@ -1581,20 +1586,19 @@ do
     logs = {}
     tick(2)
     ok(count("LOOK") == 0, "look client: no sky or weather yet: nothing said")
-    local sky = place(w, "ReplSky", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
-    local wea = place(w, "ReplWeather", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
-    wea.bNetStartup = false
+    local sky = place(w, "Ultra_Dynamic_Sky_C_2147476688", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+    local wea = place(w, "Ultra_Dynamic_Weather_C_2147476689", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
     tick()
     ok(sky["Time Speed"] == nil, "look client: the host's Time Speed is not overwritten with the marker's (it replicates)")
     ok(count("^OK LOOK Ultra_Dynamic_Sky_C local copy: Fog=8.1 ") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C local copy: Fog=8.1 ") == 1 and sky["Base Fog Density"] == 0.0048 and wea["Snow Depth"] == 50,
         "look client: both copies get the look once", table.concat(lines("LOOK"), " | "))
     tick(3)
     ok(count("LOOK") == 2 and count("^FAIL") == 0, "look client: not applied again", table.concat(lines("LOOK"), " | "))
-    -- a level-placed actor (bNetStartup) is left alone
+    -- a level-placed actor (a small number at the end of its name) is left alone
     local w2, s2 = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientPlaced.L_LookClientPlaced")
     load(w2, s2)
     MS.start(w2)
-    local own = place(w2, "LevelSky2", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 }, 0, { bNetStartup = true })
+    local own = place(w2, "Ultra_Dynamic_Sky_C_0", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
     logs = {}
     tick(3)
     ok(count("LOOK") == 0 and own["Base Fog Density"] == nil, "look client: a level-placed sky is left alone", table.concat(lines("LOOK"), " | "))
@@ -1602,7 +1606,7 @@ do
     local w3, s3 = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientNoSky.L_LookClientNoSky", { skies = 0 })
     load(w3, s3)
     MS.start(w3)
-    place(w3, "ReplSky3", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+    place(w3, "Ultra_Dynamic_Sky_C_2147476690", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
     logs = {}
     tick(3)
     ok(count("LOOK") == 0, "look client: a level without a Sky marker is left alone", table.concat(lines("LOOK"), " | "))

@@ -2205,7 +2205,7 @@ function M.applyLook(actor, kind, look, authority)
             end
         end
     end
-    local tail = authority and "" or (" bNetStartup=" .. fmtv(try(function() return actor.bNetStartup end)))
+    local tail = authority and "" or (" name=" .. fname(actor))
     ok("LOOK %s %s: Fog=%s %s (%d fixed values%s)%s", class, authority and "host" or "local copy", fmtv(fogGot), extra, #fixed,
         kind == "weather" and (", " .. tostring(nProbsLog) .. " probabilities") or "", tail)
     return true
@@ -2611,8 +2611,17 @@ end
 -- Map service story 27, every machine but the host: the sky and the weather the host spawned arrive by replication with
 -- the class's own values for what isn't replicated (Base Fog Density, the lengths, the volumetric fog, the snow depth).
 -- Each copy that arrives gets the look from this machine's own Weather marker (a level actor: the same everywhere), once,
--- for up to M.LOOK_WAIT ticks (a slow replication). Only in a level with a Sky marker, and never on an actor the level placed itself.
+-- for up to M.LOOK_WAIT ticks (a slow replication). Only in a level with a Sky marker, and never on an actor the level placed itself
+-- (told by the name's number, M.spawnedName).
 M.LOOK_WAIT = 120
+-- An actor the level placed has a small number at the end of its name (the stock maps' sky and weather: _0); one spawned at run
+-- time (the host's, and its replicated copy on a client, which keeps the name) has a large one (V8.3.7: Ultra_Dynamic_Sky_C_2147476323).
+-- bNetStartup would say it directly, but UE4SS can't read it (a TrivialObject placeholder in the V8.3.7 pair run).
+M.SPAWNED_SUFFIX = 1000000
+function M.spawnedName(name)
+    local n = type(name) == "string" and tonumber(name:match("_(%d+)$"))
+    return n ~= nil and n ~= false and n >= M.SPAWNED_SUFFIX
+end
 local function lookTick()
     if W.lookDone then return end
     W.lookTicks = (W.lookTicks or 0) + 1
@@ -2622,7 +2631,7 @@ local function lookTick()
     for _, kind in ipairs({ "sky", "weather" }) do
         for _, a in ipairs(FindAllOf(M.GAME[kind][2]) or {}) do
             local path = alive(a) and worldOf(a) == W.world and try(function() return pathOf(a) end)
-            if path and not W.looked[path] and try(function() return a.bNetStartup end) ~= true then
+            if path and not W.looked[path] and M.spawnedName(fname(a)) then
                 W.looked[path] = true
                 look = look or M.lookOf(W.world)
                 M.applyLook(a, kind, look, false)
