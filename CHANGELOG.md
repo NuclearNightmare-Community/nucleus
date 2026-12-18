@@ -6,6 +6,7 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ### Fixed
 
+- `check.ps1`'s `menu` scenario expects `CTCASES ran 158 cases` (was 148): design language v1 story 33 (0.55.0) added 10 `lr-*` cases (`ui.list.create` `entry` and `rowHeight`) to the `ct: cases` step without updating the count, so every `menu` run since has failed that one check. Test expectation only. For players: none.
 - The UI audit's rule R1 no longer faults a game picker that the game's own ScaleBox scales up (story 69, CWAUDIT). `AUDIT cw-expedition FAULT R1 ... value 28 > rowTitle 22` was the game's own preset picker on the Create World Expedition tab: the audit multiplies a scaled game text's font size by the ScaleBox's scale, and R1 took the result for a value drawn too large. A scaled item now keeps its unscaled font size (`base`) and R1 compares that, so a mod's own oversized value still faults. Rules R2 to R7 still use the drawn size. For players: none (the audit is a developer check).
 
 ## [0.56.0] - 2026-12-18
