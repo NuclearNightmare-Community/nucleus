@@ -1722,8 +1722,8 @@ local function relayLevel(path, opts)
     local w, s = demoLevel(path)
     local la = opts.a or { area = "Demo Relay", id = "DemoRelay" }
     local lb = opts.b or { area = "Demo Relay", id = "DemoRelay" }
-    marker(w, "ClassifiedLever", "DM_ClassifiedLever_A", { 2800, -800, 125 }, 0, { AreaName = str(la.area), UniqueIdentifier = str(la.id) })
-    if not opts.single then marker(w, "ClassifiedLever", "DM_ClassifiedLever_B", { 2800, 800, 125 }, 90, { AreaName = str(lb.area), UniqueIdentifier = str(lb.id) }) end
+    marker(w, "ClassifiedLever", "DM_ClassifiedLever_A", { 2800, -800, 125 }, 0, { AreaName = str(la.area), UniqueIdentifier = str(la.id), TaskText = la.text and str(la.text) })
+    if not opts.single then marker(w, "ClassifiedLever", "DM_ClassifiedLever_B", { 2800, 800, 125 }, 90, { AreaName = str(lb.area), UniqueIdentifier = str(lb.id), TaskText = lb.text and str(lb.text) }) end
     if not opts.noDoor then marker(w, "Door", "DM_Door", { -1000, -1500, 0 }, 45) end
     if not opts.noHeli then marker(w, "ShowcaseHelicopter", "DM_ShowcaseHelicopter", { -3600, -3800, 0 }, 180) end
     return w, s
@@ -1747,6 +1747,20 @@ do
     ok(#g == 0 and #p == 1 and p[1].why == 'UniqueIdentifier "DemoIntelNorth" is already used by DM_Intel_North', "levers: an id an Intel marker uses", p[1] and p[1].why)
     g, p = MS.leverGroups({ L("A", "", "R1"), L("B", string.rep("a", 129), "R1"), L("C", "Relay", ""), L("D", "Relay", string.rep("x", 65)), L("E", "Relay", "a b"), L("F", nil, "R1"), L("G", "Relay", "R1") }, {})
     ok(#g == 1 and #g[1].members == 1 and g[1].members[1].name == "G" and #p == 6, "levers: bad strings are per-marker problems, the rest still a group", #p)
+    -- map service story 25: the group's text is the first valid non-empty TaskText in marker order
+    local LT = function(name, text) return { name = name, area = "Relay", id = "R1", text = text } end
+    local g2, p2 = MS.leverGroups({ LT("A", nil), LT("B", ""), LT("C", "Pull three levers."), LT("D", "Other text") }, {})
+    ok(#g2 == 1 and g2[1].text == "Pull three levers." and #p2 == 0, "levers: the group takes the first non-empty TaskText by marker order, differing texts allowed", g2[1] and g2[1].text)
+    local g3, _, tp = MS.leverGroups({ LT("A", nil), LT("B", "") }, {})
+    ok(g3[1].text == "" and #tp == 0, "levers: no TaskText means the empty text (derived)")
+    local lg, lp, ltp = MS.leverGroups({ LT("A", string.rep("a", 257)), LT("B", "bad\ttext"), LT("C", "caf\195\169"), LT("D", 5), LT("E", "Fine."), LT("F", string.rep("a", 256)) }, {})
+    ok(#lg == 1 and #lp == 0 and lg[1].text == "Fine." and #lg[1].members == 6, "levers: bad texts never skip a lever or the group; the first valid one wins", lg[1] and lg[1].text)
+    ok(#ltp == 4 and ltp[1].marker == "A" and ltp[1].why == "TaskText 257 characters, cap 256" and ltp[2].why == "TaskText not printable ASCII" and ltp[3].why == "TaskText not printable ASCII"
+        and ltp[4].why == "TaskText not a string (number)", "levers: each bad TaskText named, one entry per lever", #ltp)
+    lg, lp, ltp = MS.leverGroups({ LT("A", string.rep("a", 256)) }, {})
+    ok(#lg == 1 and lg[1].text == string.rep("a", 256) and #ltp == 0, "levers: 256 characters is accepted")
+    lg, lp, ltp = MS.leverGroups({ { name = "A", area = "", id = "R1", text = string.rep("a", 300) } }, {})
+    ok(#lg == 0 and #ltp == 0 and #lp == 1, "levers: a skipped lever's text is not judged (one FAIL line per lever)")
     ok(p[1].marker == "A" and p[1].why == "AreaName empty" and p[2].why == "AreaName 129 characters, cap 128" and p[3].why == "UniqueIdentifier empty"
         and p[4].why == "UniqueIdentifier 65 characters, cap 64" and p[5].why == "UniqueIdentifier characters outside [A-Za-z0-9_.-]" and p[6].why == "AreaName not a string (nil)", "levers: each bad setting named")
 end
@@ -1797,6 +1811,43 @@ do
     local a = spawnedOf(w, "DM_ClassifiedLever_A")
     ok(count("^FAIL") == 0 and count('^OK WIRE classified Lever_Classified_C DemoRelay in "Demo Relay" marker=DM_ClassifiedLever_A .* Levers=0 manager=true') == 1, "group of one: wired, Levers=0", table.concat(lines("classified"), " | "))
     ok(a and a.Levers:GetArrayNum() == 0 and count('^OK OBJECTIVES "Demo Relay" filled by Nucleus_SetObjectives: objectives=1 tasks=1 %(DemoRelay%)$') == 1, "group of one: its task")
+end
+-- map service story 25: a lever group's own Journal line (TaskText on its levers)
+do
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayText.L_RelayText", { b = { area = "Demo Relay", id = "DemoRelay", text = "Pull the three classified levers." }, a = { area = "Demo Relay", id = "DemoRelay", text = "" } })
+    load(w, s)
+    ok(count("^FAIL") == 0, "relay text: no FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "Pull the three classified levers." imposter "Pull the three classified levers."') == 1, "relay text: the group's task shows its TaskText, in the read-back line", table.concat(lines('Demo Relay" read back'), " | "))
+    ok(OBJ[managerNamed(w, "Demo Relay").__meta.__path].tasks[1].text == "Pull the three classified levers.", "relay text: the task's text in the manager")
+    ok(count('^OK OBJECTIVES "Demo North" read back: .*"Recover the classified material: Demo Intel North"') == 1 or count('^OK OBJECTIVES "Demo North" read back:') == 1, "relay text: the other areas as before")
+end
+do -- the first non-empty text by marker name wins, whichever lever holds it; a group without keeps the derived text
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayText2.L_RelayText2", { a = { area = "Demo Relay", id = "DemoRelay", text = "First line." }, b = { area = "Demo Relay", id = "DemoRelay", text = "Second line." } })
+    load(w, s)
+    ok(count("^FAIL") == 0 and count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "First line." imposter "First line."') == 1, "relay text: differing texts, the first by marker name wins, no FAIL", table.concat(lines('Demo Relay" read back'), " | "))
+    w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayText3.L_RelayText3")
+    load(w, s)
+    ok(count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "Recover the classified material: Demo Relay"') == 1 and count("^FAIL") == 0, "relay text: no TaskText keeps the derived text")
+end
+-- a bad TaskText: one FAIL line per lever, that lever counts as having none, the group is still wired
+for i, c in ipairs({
+    { "oversize", string.rep("t", 257), "TaskText 257 characters, cap 256" },
+    { "non-ASCII", "caf\195\169", "TaskText not printable ASCII" },
+    { "control", "bad\ttext", "TaskText not printable ASCII" },
+}) do
+    local wp = "/Game/Mods/DemoMap/Maps/L_RelayTextBad" .. i .. ".L_RelayTextBad" .. i
+    local w, s = relayLevel(wp, { a = { area = "Demo Relay", id = "DemoRelay", text = c[2] } })
+    local okL, errL = pcall(load, w, s)
+    ok(okL, "relay text " .. c[1] .. ": no Lua error escapes", errL)
+    ok(count("^FAIL WIRE classified marker=DM_ClassifiedLever_A: " .. c[3] .. "; using the derived text$") == 1 and count("^FAIL") == 1, "relay text " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
+    ok(count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "Recover the classified material: Demo Relay"') == 1 and ofClass(w, "Lever_Classified_C") == 2, "relay text " .. c[1] .. ": the derived text, both levers spawned")
+    restWired("relay text " .. c[1])
+    ok(MS.signal() == "failed 1 " .. wp, "relay text " .. c[1] .. ": signal failed 1", MS.signal())
+end
+do -- the other lever's valid text still names the group when one lever's text is bad
+    local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayTextMix.L_RelayTextMix", { a = { area = "Demo Relay", id = "DemoRelay", text = string.rep("t", 257) }, b = { area = "Demo Relay", id = "DemoRelay", text = "Good line." } })
+    load(w, s)
+    ok(count("^FAIL") == 1 and count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "Good line." imposter "Good line."') == 1, "relay text: a bad text on one lever, a good one on the other: the good one", table.concat(lines("^FAIL"), " | "))
 end
 
 -- the lever area shared with an intel area: one manager, one objective with the intel and the lever task

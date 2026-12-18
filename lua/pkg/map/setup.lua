@@ -441,6 +441,13 @@ end
 -- Intel marker uses. Returns the groups { { id, area, members = { entries } } } in order of their first marker, and the
 -- problems in order { { marker = name, why } | { id = id, why } } (each is one FAIL line; that marker or group is
 -- skipped). Pure: the host's intel section and a client's Area Name (localIntel) both use it.
+-- Map service story 25: a lever's optional text (the marker's TaskText) gives its group a Journal line: g.text is the
+-- first valid non-empty text among the group's levers in marker-name order, "" (the derived text) when none has one.
+-- Differing texts in one group are allowed and the first wins: the levers must agree on AreaName because that picks the
+-- objective, but a text is only a line of prose, and refusing the group over it would cost the map the whole task. A text
+-- that fails M.checkText (LIMIT.text, printable ASCII) never skips a lever or its group (unlike an Intel marker, whose
+-- text is its task's only source): it is listed in the third result { { marker = name, why } } (kept groups only, one FAIL
+-- line each) and that lever counts as having no text.
 function M.leverGroups(levers, intelIds)
     local groups, byId, problems = {}, {}, {}
     for _, l in ipairs(levers) do
@@ -464,7 +471,18 @@ function M.leverGroups(levers, intelIds)
             problems[#problems + 1] = { id = g.id, why = string.format("UniqueIdentifier %q is already used by %s", g.id, quote(intelIds[g.id])) }
         else out[#out + 1] = g end
     end
-    return out, problems
+    local textProblems = {}
+    for _, g in ipairs(out) do
+        g.text = ""
+        for _, l in ipairs(g.members) do
+            local t = l.text
+            if t == nil then t = "" end
+            local okT, whyT = M.checkText(t, M.LIMIT.text, true)
+            if not okT then textProblems[#textProblems + 1] = { marker = l.name, why = "TaskText " .. whyT }
+            elseif t ~= "" and g.text == "" then g.text = t end
+        end
+    end
+    return out, problems, textProblems
 end
 -- <Core>_DescribeObjectives' text -> { objectives, selected, rep, area, tasks = { { objective, index, state, id, text,
 -- tstate, ttext } }, over }, or nil and why. Extra fields and other line kinds are ignored (the format is add-only);
@@ -1129,16 +1147,17 @@ SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls
     if lcls then
         local levers = {}
         for _, m in ipairs(leverMarkers) do
-            levers[#levers + 1] = { name = fname(m), m = m, area = setting(m, "AreaName"), id = setting(m, "UniqueIdentifier") }
+            levers[#levers + 1] = { name = fname(m), m = m, area = setting(m, "AreaName"), id = setting(m, "UniqueIdentifier"), text = setting(m, "TaskText") }
         end
-        local groups, problems = M.leverGroups(levers, ids)
+        local groups, problems, textProblems = M.leverGroups(levers, ids)
+        for _, p in ipairs(textProblems) do fail("WIRE classified marker=%s: %s; using the derived text", p.marker, p.why) end
         for _, p in ipairs(problems) do
             if p.marker then fail("WIRE classified marker=%s: %s; skipped", p.marker, p.why)
             else fail("WIRE classified id=%s: %s; skipped", quote(p.id), p.why) end
         end
         for _, g in ipairs(groups) do
             if not areas[g.area] then areas[g.area] = {} order[#order + 1] = g.area end
-            table.insert(areas[g.area], { m = g.members[1].m, id = g.id, text = "", group = g })
+            table.insert(areas[g.area], { m = g.members[1].m, id = g.id, text = g.text, group = g })
         end
     end
     for _, area in ipairs(order) do
