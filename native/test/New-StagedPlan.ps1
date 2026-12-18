@@ -9,7 +9,7 @@
     @{ Op = 'modstxt';  Name = 'ModA'; Value = 'on' | 'off' | 'remove' }
     @{ Op = 'rename';   From = '<relative target>'; To = '<relative target>' }              (story 11, switch plans)
     @{ Op = 'pauserec'; Text = '<record text>' }  or  @{ Op = 'pauserec' }  (delete)       (story 11, switch plans)
-  -Kind pause|enable writes story 11's kind line (kind<TAB>switch<TAB><kind>) after the txn line.
+  -Kind pause|enable|mod-off|mod-on writes story 11's kind line (kind<TAB>switch<TAB><kind>) after the txn line.
   Each put's (and pauserec's) bytes go to <Data>\staged\files\<sha256>; the plan is written as staged\plan.txt.tmp
   (UTF-8 without BOM, "\n") and renamed to staged\plan.txt, replacing a staged plan. -Raw writes the given plan text as
   it is (for bad-plan tests) and stages nothing else. Targets and names are written as given: the helper is what checks
@@ -23,7 +23,7 @@ param(
     [Parameter(Mandatory)] [string] $Data,
     [object[]] $Ops = @(),
     [string] $Txn,
-    [ValidateSet('', 'pause', 'enable')] [string] $Kind = '',
+    [ValidateSet('', 'pause', 'enable', 'mod-off', 'mod-on')] [string] $Kind = '',
     [string] $Raw
 )
 $ErrorActionPreference = 'Stop'

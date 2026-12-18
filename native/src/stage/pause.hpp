@@ -84,16 +84,22 @@ namespace core_stage::pause
     };
     Outcome run_pause(const Layout& l, const std::vector<std::string>& names);
     Outcome run_enable(const Layout& l);
+    // Story 68: turns ONE mod off (on false) or on (on true) at the next start, apart from the global pause: its mods.txt
+    // line, Mods\<Name>\enabled.txt and its two paks, found as run_pause finds them (on: the .disabled names back). One
+    // switch plan of kind mod-off or mod-on with no pauserec; paused.txt is only read, to refuse a mod the record lists
+    // ("error"). Refused like a pause (changes staged, switch staged, applying, interrupted, file conflict) plus "nothing
+    // to switch"; core, the Mod Manager and stock mods are refused ("error"). count: operations in the plan.
+    Outcome run_switch(const Layout& l, const std::string& name, bool on);
 
     struct Status
     {
         bool paused = false;          // the record exists
         bool readable = true;         // false: it exists but can't be read or parsed
         std::vector<std::string> mods; // the record's mods, in its order
-        std::string staged = "none";  // none | pause | enable | other (a plan that is not a switch, or one cut short)
+        std::string staged = "none";  // none | pause | enable | mod | other (a plan that is not a switch, or one cut short)
     };
     Status status(const Layout& l);
-    // The staged plan's kind: "none", "pause", "enable" or "other" (a plan that isn't a switch or doesn't parse, or an
+    // The staged plan's kind: "none", "pause", "enable", "mod" (a story 68 mod switch) or "other" (a plan that isn't a switch or doesn't parse, or an
     // apply cut short).
     std::string staged_kind(const Layout& l);
 

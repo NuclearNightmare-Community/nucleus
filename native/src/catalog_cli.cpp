@@ -123,7 +123,7 @@ namespace
                 while (i + 1 < argc && !(argv[i + 1][0] == L'-' && argv[i + 1][1] != L'\0' && !(argv[i + 1][1] >= L'0' && argv[i + 1][1] <= L'9'))) a.stage.push_back(narrow(argv[++i]));
                 continue;
             }
-            if (name == "pause")
+            if (name == "pause" || name == "switch") // -Switch <name> on|off (story 68) takes its two words the same way
             {
                 a.switches.push_back(name);
                 while (i + 1 < argc && argv[i + 1][0] != L'-') a.pause.push_back(narrow(argv[++i]));
@@ -388,6 +388,14 @@ namespace
             return finish("ok", "", {std::string{"paused: "} + (s.paused ? "true" : "false"), "readable: " + std::string{s.readable ? "true" : "false"},
                                      "count: " + std::to_string(s.mods.size()), "mods: " + mods, "staged: " + s.staged});
         }
+        if (a.sw("switch"))
+        {
+            if (a.pause.size() != 2 || (a.pause[1] != "on" && a.pause[1] != "off")) return finish("error", "-Switch takes a mod name and on or off", {});
+            const auto so = core_stage::pause::run_switch(l, a.pause[0], a.pause[1] == "on");
+            std::vector<std::string> sd{"count: " + std::to_string(so.count)};
+            for (const auto& x : so.details) sd.push_back(x);
+            return finish(so.outcome, so.message, sd);
+        }
         const auto o = a.sw("enable") ? core_stage::pause::run_enable(l) : core_stage::pause::run_pause(l, a.pause);
         std::vector<std::string> d{"count: " + std::to_string(o.count), "missing: " + std::to_string(o.missing)};
         for (const auto& x : o.details) d.push_back(x);
@@ -410,7 +418,7 @@ int wmain(int argc, wchar_t** argv)
     if (a.sw("icon")) return run_download_mode(a, true);
     if (a.sw("stage")) return run_stage_mode(a);
     if (a.sw("unstage")) return run_unstage_mode(a);
-    if (a.sw("pause") || a.sw("enable") || a.sw("pausestatus")) return run_pause_mode(a);
+    if (a.sw("pause") || a.sw("enable") || a.sw("pausestatus") || a.sw("switch")) return run_pause_mode(a);
 
     Verifier v;
     std::string code, message;

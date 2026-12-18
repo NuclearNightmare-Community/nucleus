@@ -16,6 +16,8 @@
 #   - review fixes: the install while paused cut short at every step (--fail-after, --crash-after), with a malformed
 #     record (failed io-error, nothing written), and ENABLE with a pak under both names (kept, missing=1)
 #   - grammar: every switch rule of plan.hpp refused as bad-plan before any write
+#   - story 68: one mod's switch (kind switch mod-off|mod-on, -Switch <name> on|off): grammar, off and on byte-identical, a pak-only
+#     mod, under a global pause (paused.txt untouched), refusals, rollback at every step, a locked pak
 $PR = 'NuclearNightmare\Content\Paks'
 $MR = 'NuclearNightmare\Binaries\Win64\ue4ss\Mods'
 $recPath = Join-Path $data 'paused.txt'
@@ -308,3 +310,158 @@ $before = Snapshot
 $r = Apply
 Ok ((ResultOf 'outcome') -eq 'failed' -and (ResultOf 'reason') -eq 'target-changed' -and (Same $before (Snapshot)) -and -not (Test-Path $recPath)) 'a rename onto an existing name: failed target-changed, nothing written' (Result)
 Remove-Item (Join-Path $data 'staged') -Recurse -Force
+
+
+# ================================================================ story 68: one mod's switch (kind switch mod-off|mod-on), apart from the global pause
+# Grammar: a mod switch is a pause or an enable of exactly one mod with no pauserec (each refused bad-plan before any write).
+Reset-Pause
+$before = Snapshot
+$wp = "$PR\LogicMods\whistleMute.pak"
+$msGrammar = [ordered]@{
+    'mod-off with a pauserec'          = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$hp.disabled`npauserec`t$sha0`t1`n"
+    'mod-on with a pauserec -'         = "$head" + "kind`tswitch`tmod-on`nrename`t$hp.disabled`t$hp`npauserec`t-`n"
+    'mod-off, only the kind line'      = "$head" + "kind`tswitch`tmod-off`n"
+    'mod-off names two mods (rename)'  = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$hp.disabled`nrename`t$wp`t$wp.disabled`n"
+    'mod-off names two mods (modstxt)' = "$head" + "kind`tswitch`tmod-off`nmodstxt`tHudClock`toff`nmodstxt`tWhistleMute`toff`n"
+    'mod-off, rename and another modstxt' = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$hp.disabled`nmodstxt`tWhistleMute`toff`n"
+    'mod-off sets modstxt on'          = "$head" + "kind`tswitch`tmod-off`nmodstxt`tHudClock`ton`n"
+    'mod-on sets modstxt off'          = "$head" + "kind`tswitch`tmod-on`nmodstxt`tHudClock`toff`n"
+    'mod-on removes a line'            = "$head" + "kind`tswitch`tmod-on`nmodstxt`tHudClock`tremove`n"
+    'mod-off renames back'             = "$head" + "kind`tswitch`tmod-off`nrename`t$hp.disabled`t$hp`n"
+    'mod-on renames to .disabled'      = "$head" + "kind`tswitch`tmod-on`nrename`t$hp`t$hp.disabled`n"
+    'mod-off a put'                    = "$head" + "kind`tswitch`tmod-off`nput`tHudClock`t$sha0`t1`t$hp`n"
+    'mod-on a delete'                  = "$head" + "kind`tswitch`tmod-on`ndelete`tHudClock`t-`t$hp`n"
+    'mod-off a stock mod (modstxt)'    = "$head" + "kind`tswitch`tmod-off`nmodstxt`tKeybinds`toff`n"
+    'mod-off a stock mod (rename)'     = "$head" + "kind`tswitch`tmod-off`nrename`t$MR\Keybinds\enabled.txt`t$MR\Keybinds\enabled.txt.disabled`n"
+    'mod-off rename a script'          = "$head" + "kind`tswitch`tmod-off`nrename`t$MR\HudClock\Scripts\main.lua`t$MR\HudClock\Scripts\main.lua.disabled`n"
+    'mod-on rename outside the layout' = "$head" + "kind`tswitch`tmod-on`nrename`tNuclearNightmare\Binaries\Win64\x.pak.disabled`tNuclearNightmare\Binaries\Win64\x.pak`n"
+    'mod-off rename to another pak'    = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$PR\Other_P.pak.disabled`n"
+    'mod-off rename twice'             = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$hp.disabled`nrename`t$hp`t$hp.disabled`n"
+    'mod-up, bad kind'                 = "$head" + "kind`tswitch`tmod-up`nmodstxt`tHudClock`toff`n"
+}
+foreach ($k in $msGrammar.Keys) {
+    StageRaw $msGrammar[$k]
+    $r = Apply
+    Ok ((ResultOf 'outcome') -eq 'discarded' -and (ResultOf 'reason') -eq 'bad-plan' -and (Same $before (Snapshot)) -and -not (Test-Path $recPath) -and -not (Staged)) "mod switch grammar ($k): discarded bad-plan, nothing written" (Result)
+}
+# a good one parses and applies: a pak-only mod has rename lines only
+StageRaw ("$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$hp.disabled`n")
+$r = Apply
+Ok ((ResultOf 'outcome') -eq 'applied' -and (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and -not (Test-Path $recPath) -and -not (Test-Path (Join-Path $data 'installed.txt'))) 'a mod switch of renames only (a pak-only mod): applied, no record, no installed.txt' (Result)
+
+# Off, then on: the same bytes and names, paused.txt never written.
+Reset-Pause
+$s0 = Snapshot; $m0 = ModsBytes
+$r = PauseCli @('-Switch', 'HudClock', 'off')
+Ok ($r.Code -eq 0 -and $r.Outcome -eq 'ok' -and $r.Count -eq 2) 'switch off: staged, 2 operations (the line and the pak)' ($r.Out -join ' | ')
+$plan = Plan
+Ok ($plan -match "(?m)^kind`tswitch`tmod-off$" -and $plan -match "(?m)^modstxt`tHudClock`toff$" -and $plan -match "(?m)^rename`t$([regex]::Escape($hp))`t" -and $plan -notmatch 'pauserec|WhistleMute') 'switch off: kind switch mod-off, modstxt off, a rename, no pauserec' $plan
+$st = Status
+Ok ($st.paused -eq 'false' -and $st.staged -eq 'mod') 'switch status: staged mod, not paused' ($st | ConvertTo-Json -Compress)
+Ok ((Same $s0 (Snapshot)) -and (SameBytes $m0 (ModsBytes))) 'switch staged: nothing on disk changed yet'
+$r = PauseCli @('-Switch', 'WhistleMute', 'off')
+Ok ($r.Outcome -eq 'switch staged') 'a second switch while one is staged: switch staged' $r.Outcome
+$r = PauseCli $three
+Ok ($r.Outcome -eq 'switch staged') 'a pause while a mod switch is staged: switch staged' $r.Outcome
+$r = PauseCli @('-Switch', 'HudClock', 'on')
+Ok ($r.Outcome -eq 'switch staged' -and (Plan) -match 'mod-off') 'a switch back while one is staged: switch staged, the plan as it was' $r.Outcome
+$r = Apply
+Ok ((ResultOf 'outcome') -eq 'applied') 'switch off applied' (Result)
+$txt = [IO.File]::ReadAllText($modsTxt, $utf8)
+Ok ($txt.Contains("HudClock : 0") -and $txt.Contains("WhistleMute : 1") -and (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and -not (Test-Path (Join-Path $paks 'HudClock_P.pak')) -and
+    (Test-Path (Join-Path $logic 'whistleMute.pak')) -and -not (Test-Path $recPath) -and -not (Test-Path (Join-Path $data 'installed.txt'))) 'switched off: the line 0, the pak .disabled, the others and paused.txt untouched' $txt
+$st = Status
+Ok ($st.paused -eq 'false' -and $st.staged -eq 'none') 'switch status after the apply: not paused, nothing staged'
+$r = PauseCli @('-Switch', 'HudClock', 'off')
+Ok ($r.Outcome -eq 'nothing to switch' -and -not (Staged)) 'switch off of a mod already off: nothing to switch' $r.Outcome
+$r = PauseCli @('-Switch', 'HudClock', 'on')
+Ok ($r.Outcome -eq 'ok' -and (Plan) -match "(?m)^kind`tswitch`tmod-on$" -and (Plan) -match "(?m)^modstxt`tHudClock`ton$" -and (Plan) -notmatch 'pauserec') 'switch on: kind switch mod-on, modstxt on, the rename back' ($r.Out -join ' | ')
+$r = Apply
+Ok ((ResultOf 'outcome') -eq 'applied' -and (Same $s0 (Snapshot)) -and (SameBytes $m0 (ModsBytes)) -and -not (Test-Path $recPath)) 'switched on: mods.txt byte-identical, the same names, no record'
+$r = PauseCli @('-Switch', 'HudClock', 'on')
+Ok ($r.Outcome -eq 'nothing to switch' -and -not (Staged)) 'switch on of a mod already on: nothing to switch' $r.Outcome
+
+# A pak-only mod (no Lua, no line, no enabled.txt) and a LogicMods-only one.
+Reset-Pause
+[IO.File]::WriteAllText((Join-Path $paks 'Solo_P.pak'), 'pak S')
+[IO.File]::WriteAllText((Join-Path $logic 'Blue.pak'), 'pak B')
+$s0 = Snapshot; $m0 = ModsBytes
+$r = PauseCli @('-Switch', 'Solo', 'off')
+Ok ($r.Outcome -eq 'ok' -and $r.Count -eq 1 -and (Plan) -notmatch 'modstxt') 'a pak-only mod: one rename, no modstxt line' ($r.Out -join ' | ')
+$null = Apply
+Ok ((Test-Path (Join-Path $paks 'Solo_P.pak.disabled')) -and -not (Test-Path (Join-Path $paks 'Solo_P.pak')) -and (SameBytes $m0 (ModsBytes))) 'a pak-only mod: its pak .disabled, mods.txt byte-identical'
+$null = PauseCli @('-Switch', 'Blue', 'off'); $null = Apply
+Ok ((Test-Path (Join-Path $logic 'Blue.pak.disabled')) -and -not (Test-Path (Join-Path $logic 'Blue.pak'))) 'a LogicMods pak: .disabled'
+$null = PauseCli @('-Switch', 'Solo', 'on'); $null = Apply
+$null = PauseCli @('-Switch', 'Blue', 'on'); $null = Apply
+Ok (Same $s0 (Snapshot)) 'both turned back on: the same files and names'
+
+# While the global pause exists: the switch works for a mod outside the record and never touches paused.txt.
+Reset-Pause
+$null = PauseCli @('-Pause', 'WhistleMute', 'Waypoints'); $null = Apply
+$rb = Text $recPath
+$m1 = ModsBytes; $s1 = Snapshot
+Ok ($null -ne $rb -and $rb -match 'WhistleMute') 'a global pause of two mods is in place'
+$r = PauseCli @('-Switch', 'HudClock', 'off')
+Ok ($r.Outcome -eq 'ok') 'switch off while paused: staged' ($r.Out -join ' | ')
+$null = Apply
+Ok ((ResultOf 'outcome') -eq 'applied' -and (Text $recPath) -ceq $rb -and (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and ([IO.File]::ReadAllText($modsTxt, $utf8)).Contains('HudClock : 0')) 'switched off while paused: paused.txt byte-identical' (Result)
+$st = Status
+Ok ($st.paused -eq 'true' -and $st.count -eq '2' -and $st.mods -eq 'WhistleMute,Waypoints') 'the pause status is the same after the switch' ($st | ConvertTo-Json -Compress)
+$r = PauseCli @('-Switch', 'WhistleMute', 'on')
+Ok ($r.Outcome -eq 'error' -and -not (Staged)) 'switch of a mod the global pause lists: error, nothing staged' ($r.Out -join ' | ')
+$r = PauseCli @('-Switch', 'HudClock', 'on'); $null = Apply
+Ok ((Text $recPath) -ceq $rb -and (SameBytes $m1 (ModsBytes)) -and (Same $s1 (Snapshot))) 'switched back on while paused: paused.txt, mods.txt and the files as before'
+$r = PauseCli @('-Enable'); $null = Apply
+Ok ((ResultOf 'outcome') -eq 'applied' -and -not (Test-Path $recPath) -and (Test-Path (Join-Path $paks 'HudClock_P.pak'))) 'ENABLE MODS afterwards: the rest comes back, HudClock still on'
+
+# Refusals and bad input.
+Reset-Pause
+foreach ($c in @(@{ L = 'core'; N = $name }, @{ L = 'ModManager'; N = 'ModManager' }, @{ L = 'a stock mod'; N = 'Keybinds' }, @{ L = 'a path'; N = '..\x' }, @{ L = 'a slash'; N = 'a/b' },
+        @{ L = 'a digit start'; N = '1Mod' }, @{ L = '65 bytes'; N = ('a' * 65) })) {
+    $r = PauseCli @('-Switch', $c.N, 'off')
+    Ok ($r.Outcome -eq 'error' -and -not (Staged)) "switch of $($c.L): error, nothing staged" ($r.Out -join ' | ')
+}
+$r = PauseCli @('-Switch', 'HudClock', 'maybe')
+Ok ($r.Outcome -eq 'error' -and -not (Staged)) 'switch with a bad direction: error, nothing staged'
+$r = PauseCli @('-Switch', 'Nothing', 'off')
+Ok ($r.Outcome -eq 'nothing to switch' -and -not (Staged)) 'switch of a mod with no files and no line: nothing to switch' $r.Outcome
+[IO.File]::WriteAllText((Join-Path $paks 'HudClock_P.pak.disabled'), 'both')
+$r = PauseCli @('-Switch', 'HudClock', 'off')
+Ok ($r.Outcome -eq 'file conflict' -and -not (Staged)) 'a pak under both names: file conflict, nothing staged' $r.Outcome
+$r = PauseCli @('-Switch', 'HudClock', 'on')
+Ok ($r.Outcome -eq 'file conflict' -and -not (Staged)) 'turning on with both names present: file conflict' $r.Outcome
+Remove-Item (Join-Path $paks 'HudClock_P.pak.disabled')
+Reset-Pause
+$null = Stage @(@{ Op = 'put'; Owner = 'ModY'; Target = "$MR\ModY\Scripts\main.lua"; Text = '-- y' })
+$r = PauseCli @('-Switch', 'HudClock', 'off')
+Ok ($r.Outcome -eq 'changes staged' -and (Plan) -notmatch 'kind') 'switch while an install is staged: changes staged, the plan as it was' $r.Outcome
+Remove-Item (Join-Path $data 'staged') -Recurse -Force
+
+# --fail-after and --crash-after at every step of a switch (the line and the pak: 2 steps), off and on: rolled back.
+foreach ($dir in 'off', 'on') {
+    $allOk = $true; $detail = ''
+    foreach ($mode in 'fail', 'crash') {
+        foreach ($n in 0..1) {
+            Reset-Pause
+            if ($dir -eq 'on') { $null = PauseCli @('-Switch', 'HudClock', 'off'); $null = Apply }
+            $before = Snapshot; $mb = ModsBytes
+            $null = PauseCli @('-Switch', 'HudClock', $dir)
+            $r = Apply "--$mode-after $n"
+            if ($mode -eq 'crash') { $null = Move-Item (Join-Path $data 'staged\plan.txt') (Join-Path $tmp 'plan.saved') -Force; $null = Apply }
+            $ok = (Same $before (Snapshot)) -and (SameBytes $mb (ModsBytes)) -and -not (Test-Path $recPath)
+            if ($mode -eq 'fail') { $ok = $ok -and (ResultOf 'outcome') -eq 'failed' -and (Staged) }
+            if (-not $ok) { $allOk = $false; $detail += "[$mode $n $(ResultOf 'outcome')/$(ResultOf 'reason') $(Diff $before (Snapshot))] " }
+            if ($mode -eq 'crash') { Remove-Item (Join-Path $tmp 'plan.saved') -ErrorAction SilentlyContinue }
+        }
+    }
+    Ok $allOk "mod switch $($dir): --fail-after and --crash-after 0..1 roll back to the old set (files, names, mods.txt), no record" $detail
+}
+Reset-Pause
+$before = Snapshot
+$null = PauseCli @('-Switch', 'HudClock', 'off')
+$fs = [IO.File]::Open((Join-Path $paks 'HudClock_P.pak'), 'Open', 'Read', 'Read')
+try { $r = Apply } finally { $fs.Dispose() }
+Ok ((ResultOf 'outcome') -eq 'failed' -and (ResultOf 'reason') -eq 'locked' -and (Same $before (Snapshot)) -and (Staged)) 'a locked pak: the switch fails (locked), rolled back, still staged' (Result)
+$r = Apply
+Ok ((ResultOf 'outcome') -eq 'applied' -and (Test-Path (Join-Path $paks 'HudClock_P.pak.disabled'))) 'the pak unlocked: the switch applies at the next exit'

@@ -332,7 +332,7 @@ local function start()
     -- nil, "native part missing" (lua/pkg/pause.lua).
     do
         local missing = {}
-        for _, suffix in ipairs({ "_PauseStage", "_PauseEnable", "_PauseStatus" }) do
+        for _, suffix in ipairs({ "_PauseStage", "_PauseEnable", "_PauseStatus", "_PauseSwitch" }) do
             if type(_G[NAME .. suffix]) ~= "function" then missing[#missing + 1] = NAME .. suffix end
         end
         if #missing > 0 then

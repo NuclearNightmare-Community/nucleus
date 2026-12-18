@@ -4,6 +4,10 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `core.pause.switch(name, on)`: turn one mod with paks off or on at the next start, apart from the global pause (core story 68). A mounted pak can't be renamed while the game runs, so the change is staged for the apply helper like a pause: the plan gains the kinds `mod-off` and `mod-on` (the same `modstxt` and `rename` lines as a pause and an enable, for exactly one mod, and no `pauserec`), and the helper renames the paks and edits `mods.txt` in one transaction that rolls back on failure. `core.pause` returns `{ ops = n }` or `nil, reason` (`"changes staged"`, `"switch staged"`, `"applying"`, `"interrupted"`, `"nothing to switch"`, `"file conflict"`, `"bad name: ..."`, `"bad on: a boolean is needed"`, `"error: ..."`). The native `Nucleus_PauseSwitch(name, on)` derives every path from the install layout and what is on disk (`Content/Paks/<Name>_P.pak`, `Content/Paks/LogicMods/<Name>.pak`, `Mods/<Name>/enabled.txt`, the `mods.txt` line), never from the name, and refuses core, the Mod Manager and stock UE4SS mods. It works while a global pause exists, never touches `paused.txt`, and refuses a mod the pause record lists. `core.pause.status().staged` can now be `"mod"`. For players: none yet, the Mod Manager adopts it in its own change (turning off maps and other mods that include paks).
+
 ## [0.56.0] - 2026-12-18
 
 ### Added

@@ -41,7 +41,7 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'soak', 'manual', 'net-host', 'net-client',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak', 'manual', 'net-host', 'net-client',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
@@ -94,8 +94,14 @@ Remove-Item (Join-Path $modsDir $name), (Join-Path $modsDir $testName), (Join-Pa
 # Game update V8.3.3 story 44: the unverified scenario's fixture mods (folders only, never in mods.txt).
 foreach ($uv in 'UvOld', 'UvOpt', 'UvOk', 'UvAsk') { Remove-Item (Join-Path $modsDir "$name$uv") -Recurse -Force -ErrorAction SilentlyContinue }
 Remove-Item (Join-Path $logicMods "$name.pak") -ErrorAction SilentlyContinue
+# Core story 68: the modswitch scenario's two fixture mods (Mods\<name>SkelSwitchA with Content\Paks\<name>SkelSwitchA_P.pak
+# under either name, and Mods\<name>SkelSwitchB), removed here with their mods.txt lines.
+$switchNames = @("${name}SkelSwitchA", "${name}SkelSwitchB")
+$paksDir = Join-Path $inst 'NuclearNightmare\Content\Paks'
+foreach ($sn in $switchNames) { Remove-Item (Join-Path $modsDir $sn) -Recurse -Force -ErrorAction SilentlyContinue }
+foreach ($leaf in "${name}SkelSwitchA_P.pak", "${name}SkelSwitchA_P.pak.disabled") { Remove-Item (Join-Path $paksDir $leaf) -Force -ErrorAction SilentlyContinue }
 $pattern = '^\s*(' + [regex]::Escape($name) + '|' + [regex]::Escape($testName) + '|' + [regex]::Escape($peerName) + '|' + [regex]::Escape($nativeTestName) + ')\s*:'
-$lines = @(Get-Content $modsTxt | Where-Object { $_ -notmatch $pattern })
+$lines = @(Get-Content $modsTxt | Where-Object { $_ -notmatch $pattern -and $_ -notmatch ('^\s*(' + (($switchNames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\s*:') })
 # Map mods v1 story 2: the mapmod scenario's fixture map mod (Mods\DemoMap with the fixture's mod.json, and the kit's
 # Content\Paks\DemoMap_P.pak) is removed here only when it is ours (the fixture's mod.json carries "_fixture").
 $fixtureName = 'DemoMap'
@@ -166,6 +172,24 @@ if ($Test) {
         New-Item -ItemType Directory -Force (Split-Path $fixturePak) | Out-Null
         Copy-Item -LiteralPath $srcPak $fixturePak -Force
     }
+    if ($Scenario -eq 'modswitch') {
+        # Core story 68: two fixture mods, both on: A with Lua, enabled.txt and a tiny pak (repak, uncompressed V11), B with Lua and enabled.txt.
+        $repak = Join-Path $root 'tools\repak\repak.exe'
+        if (-not (Test-Path -LiteralPath $repak)) { throw "repak not found at $repak (tools/README.md)" }
+        foreach ($sn in $switchNames) {
+            New-Item -ItemType Directory -Force (Join-Path $modsDir "$sn\Scripts") | Out-Null
+            Set-Content (Join-Path $modsDir "$sn\Scripts\main.lua") "-- $sn (a fixture of core's modswitch scenario)"
+            Set-Content (Join-Path $modsDir "$sn\enabled.txt") '' -NoNewline
+        }
+        $packSrc = Join-Path ([IO.Path]::GetTempPath()) "$name-modswitch-pak-$PID"
+        try {
+            New-Item -ItemType Directory -Force (Join-Path $packSrc "NuclearNightmare\Content\Mods\${name}SkelSwitchA") | Out-Null
+            Set-Content (Join-Path $packSrc "NuclearNightmare\Content\Mods\${name}SkelSwitchA\readme.txt") 'fixture pak of the modswitch scenario'
+            New-Item -ItemType Directory -Force $paksDir | Out-Null
+            & $repak pack --version V11 $packSrc (Join-Path $paksDir "${name}SkelSwitchA_P.pak") | Out-Null
+            if ($LASTEXITCODE) { throw "repak pack failed ($LASTEXITCODE)" }
+        } finally { Remove-Item $packSrc -Recurse -Force -ErrorAction SilentlyContinue }
+    }
     if ($Scenario -eq 'image') {
         # Core story 50: generated PNG fixtures (never committed), the cache fixtures, and (not staged) the links.
         $imgDir = Join-Path $modsDir "$testName\img"
@@ -175,6 +199,12 @@ if ($Test) {
     }
     $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
     $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$testName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$testName : 1" }
+    if ($Scenario -eq 'modswitch') {
+        foreach ($sn in $switchNames) {
+            $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
+            $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$sn : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$sn : 1" }
+        }
+    }
     if ($Scenario -eq 'mapmod') {
         $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
         $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$fixtureName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$fixtureName : 1" }

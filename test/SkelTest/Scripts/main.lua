@@ -6605,6 +6605,9 @@ SETS.CAT = dofile(scriptDir .. "\\catalog.lua")({ case = case, E = E, step = ste
 SETS.AP = dofile(scriptDir .. "\\apply.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- Mod Manager v2 story 11: the pause natives' bad-input cases (pause.lua).
 SETS.PA = dofile(scriptDir .. "\\pause.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- Core story 68: the modswitch scenario (modswitch.lua): one mod's switch over seven sessions, VM only.
+SETS.MSW = dofile(scriptDir .. "\\modswitch.lua")({ check = check, say = say, step = step, CORE = CORE, scriptDir = scriptDir,
+    core = function() return core end, request = request, waitWorld = waitWorld })
 SETS.ST = dofile(scriptDir .. "\\stats.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- Core story 44: core.input's bad-input cases and the controls / controls-restart scenarios (controls.lua).
 SETS.CT = dofile(scriptDir .. "\\controls.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
@@ -7085,6 +7088,8 @@ client.connect{
             SETS.CT.build(SCENARIO) -- core story 44: mod controls in the game's Controls menu
         elseif SCENARIO == "image" then
             SETS.IMG.build() -- core story 50: images from files at the title screen
+        elseif SCENARIO == "modswitch" then
+            SETS.MSW.build() -- core story 68: one mod's switch, seven sessions (VM only)
         elseif SCENARIO == "listsel" then
             SETS.LSEL.build() -- design language story 33: one selection for a list with a side panel
         elseif SCENARIO == "scope-host" then

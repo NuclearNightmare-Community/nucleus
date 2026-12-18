@@ -373,6 +373,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(pause::g_fn_stage.c_str(), &pause::l_stage); // Mod Manager v2 story 11
                 lua.register_function(pause::g_fn_enable.c_str(), &pause::l_enable);
                 lua.register_function(pause::g_fn_status.c_str(), &pause::l_status);
+                lua.register_function(pause::g_fn_switch.c_str(), &pause::l_switch); // story 68
                 lua.register_function(tabkeys::g_fn_arm.c_str(), &tabkeys::l_arm); // core story 55
                 lua.register_function(tabkeys::g_fn_count.c_str(), &tabkeys::l_count);
                 lua.register_function(evac::g_fn_map_evac.c_str(), &evac::l_map_evac); // core story 57 (core-internal)

@@ -1,4 +1,5 @@
--- core.pause (Mod Manager v2 story 11; README "Pausing mods"): DISABLE MODS and ENABLE MODS. A pause is one change
+-- core.pause (Mod Manager v2 story 11; README "Pausing mods"): DISABLE MODS and ENABLE MODS, and (core story 68) switch(name, on):
+-- one mod with paks turned off or on at the next start, apart from the global pause. A pause is one change
 -- staged for core's apply helper (core.apply), applied after the game exits however it exits: every named mod's
 -- mods.txt lines go to 0, its Mods/<Name>/enabled.txt and its paks get their ".disabled" names, and the pause record
 -- <Core>Data/paused.txt is written in the same step. ENABLE stages the exact inverse, built from that record. Over core's
@@ -18,7 +19,14 @@
 --       missing: recorded files (or mod folders) that are gone; the rest is restored. reason: "not paused", "record
 --       unreadable", and the staged/applying/interrupted refusals above, "native part missing", "error: <message>",
 --       "bad answer".
---   status() -> { paused = bool, count = n, mods = { <name>, ... }, staged = "none" | "pause" | "enable" | "other" },
+--   switch(name, on) -> { ops = n }, or nil, reason
+--       name: one mod folder name (as stage); on: true turns the mod on, false off, at the next start (a staged change like
+--       stage's: the .disabled names, the mods.txt line, applied after the game exits; start core.apply afterwards). The
+--       global pause's record is never touched, and a mod it lists is refused ("error: ..."). reason: "bad name: <why>"
+--       and "bad on: a boolean is needed" (checked here; nothing is passed on), "changes staged", "switch staged",
+--       "applying", "interrupted", "nothing to switch", "file conflict", "data folder unknown", "native part missing",
+--       "error: <message>", "bad answer".
+--   status() -> { paused = bool, count = n, mods = { <name>, ... }, staged = "none" | "pause" | "enable" | "mod" | "other" },
 --       or nil, reason ("native part missing", "error: <message>", "bad answer"). paused: the record exists (the mods
 --       it lists are off); staged: the change waiting for the restart ("other": an install, update or uninstall).
 local V = require((...):gsub("%.pause$", "") .. ".version")
@@ -26,9 +34,10 @@ local V = require((...):gsub("%.pause$", "") .. ".version")
 ---@class Nucleus.Pause
 local M = {}
 local KEY_STAGE, KEY_ENABLE, KEY_STATUS = V.name .. "_PauseStage", V.name .. "_PauseEnable", V.name .. "_PauseStatus"
+local KEY_SWITCH = V.name .. "_PauseSwitch"
 
 local MAX_NAMES = 256
-local STAGED = { none = true, pause = true, enable = true, other = true }
+local STAGED = { none = true, pause = true, enable = true, mod = true, other = true }
 
 -- The native is looked up on every call (never cached): a hot reload registers a new one.
 local function call(key, ...)
@@ -92,6 +101,26 @@ function M.stage(names)
     return nil, reason(r, w)
 end
 
+---@class Nucleus.PauseSwitched
+---@field ops integer how many operations the switch holds (renames and the mods.txt line)
+
+---Stages one mod's switch (core story 68): turns the mod with that folder name off or on at the next start, apart from the
+---global pause, applied after the game exits (start core.apply afterwards). Never raises.
+---@param name string one mod folder name ([A-Za-z][A-Za-z0-9_-]{0,63}; never core, the Mod Manager or a stock UE4SS mod)
+---@param on boolean true turns the mod on, false off
+---@return Nucleus.PauseSwitched|nil staged the operation count, or nil with a reason
+---@return string? reason when nil: "bad name: <why>", "bad on: a boolean is needed", "changes staged", "switch staged", "nothing to switch", "file conflict", "native part missing", "error: <message>", "bad answer", ...
+---@since 0.57.0
+function M.switch(name, on)
+    if not isName(name) then return nil, "bad name: " .. (type(name) == "string" and "not a mod folder name" or ("a string is needed, got " .. type(name))) end
+    if type(on) ~= "boolean" then return nil, "bad on: a boolean is needed" end
+    local ok, r, w = call(KEY_SWITCH, name, on)
+    if not ok then return nil, r end
+    local n = count(r)
+    if n then return { ops = n } end
+    return nil, reason(r, w)
+end
+
 ---@class Nucleus.PauseEnabled
 ---@field mods integer how many mods ENABLE MODS turns back on
 ---@field missing integer recorded files or mod folders that are gone
@@ -112,7 +141,7 @@ end
 ---@field paused boolean the pause record exists (the mods it lists are off)
 ---@field count integer how many mods it lists
 ---@field mods string[] their folder names
----@field staged "none"|"pause"|"enable"|"other" the change waiting for the restart ("other": an install, update or uninstall)
+---@field staged "none"|"pause"|"enable"|"mod"|"other" the change waiting for the restart ("other": an install, update or uninstall)
 
 ---Reads the pause state. Never raises.
 ---@return Nucleus.PauseStatus|nil status the state, or nil with a reason

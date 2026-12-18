@@ -624,7 +624,7 @@ namespace core_stage::install
         }
         // Story 11: a staged switch refuses installs, updates and uninstalls until the restart.
         const std::string k = pause::staged_kind(l);
-        if (k == "pause" || k == "enable") return "switch-staged";
+        if (k == "pause" || k == "enable" || k == "mod") return "switch-staged";
         return {};
     }
     std::string blocked_message(const std::string& b)

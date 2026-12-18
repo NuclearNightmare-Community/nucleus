@@ -478,7 +478,7 @@ function C.connect(opts)
         if applyOk then api.apply = { status = applym.status, start = applym.start, ack = applym.ack }
         else log.error("%s's apply module failed to load (%s); core.apply is not available.", NAME, tostring(applym)) end
         -- Mod Manager v2 story 11: core.pause, over core's pause natives (stage, enable, status; never raise).
-        if pauseOk then api.pause = { stage = pausem.stage, enable = pausem.enable, status = pausem.status }
+        if pauseOk then api.pause = { stage = pausem.stage, enable = pausem.enable, status = pausem.status, switch = pausem.switch }
         else log.error("%s's pause module failed to load (%s); core.pause is not available.", NAME, tostring(pausem)) end
         -- Core story 65: core.debug.stats, over the channel op debug-stats (read-only counts).
         if dbgOk then

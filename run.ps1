@@ -47,9 +47,9 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak')]
     [string] $Scenario = 'skeleton',
-    [int] $TimeoutSec = 0, # 0: 420 s, 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
+    [int] $TimeoutSec = 0, # 0: 420 s, 1150 s for modswitch (seven game sessions, x1.5 in the VM: 1725 s), 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
     [switch] $NoRegion, # mapmod: the fixture map mod without map.region (judged for the no-region touchdown line)
     [switch] $AllowOtherDrivers, # run even when another runner's test mod is enabled in the copy (tools/run-guard)
@@ -58,7 +58,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Core story 43: intercept presses Ctrl+R, which only the VM run enables (Invoke-NNBSpRun -HotReload); never on the host.
 if ($Scenario -eq 'intercept' -and $Target -ne 'vm') { Write-Host 'refused: the intercept scenario runs only in the VM (-Target vm): it needs UE4SS''s hot reload, which only the VM run turns on.'; exit 1 }
-$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 900 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'soak' { 1000 } default { 420 } }
+$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 900 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } default { 420 } }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $here     = $PSScriptRoot
 $name     = (Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json).name
@@ -88,6 +88,7 @@ $controlsSav = {
     "controls sav ($label): moved $sav into $aside"
 }
 
+if ($Scenario -eq 'modswitch' -and $Target -ne 'vm') { Write-Host 'refused: the modswitch scenario closes the game seven times and is run only in the VM (-Target vm)'; exit 1 }
 if ($Target -eq 'vm') {
     . (Join-Path $root 'tools\vm\vm-sp.ps1')
     # Timing scenarios judge tick costs: valid only on the host, with the VM's game closed.
@@ -114,6 +115,15 @@ if ($Target -eq 'vm') {
     $vmBase = @()
     if ($Scenario -eq 'unverified') { $vmMods += "${name}UvOld", "${name}UvOpt", "${name}UvOk", "${name}UvAsk" }
     if ($Scenario -eq 'mapmod') { $vmMods += 'DemoMap'; $vmBase = @('DemoMap_P.pak') }
+    # Core story 68: the modswitch scenario's seven game sessions in one run (-RepeatUntilEnd; each session stages a change, asks
+    # for "close", and core's apply helper applies it after the exit). The two fixture mods and the fixture pak under both names
+    # are saved and put back by the VM restore; core's data folder too (the staged plan, paused.txt).
+    $switchArgs = @{}
+    if ($Scenario -eq 'modswitch') {
+        $vmMods += "${name}SkelSwitchA", "${name}SkelSwitchB"
+        $vmBase = @("${name}SkelSwitchA_P.pak", "${name}SkelSwitchA_P.pak.disabled")
+        $switchArgs = @{ RepeatUntilEnd = $true; DataDirs = "${name}Data" }
+    }
     $mmDir = $null
     if ($Scenario -eq 'themes') {
         $mmDir = if ($ModManager) { (Resolve-Path $ModManager).Path } else { Join-Path $root 'mods\mod-manager' }
@@ -121,7 +131,7 @@ if ($Target -eq 'vm') {
         $vmMods += 'ModManager'
     }
     try {
-        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks "$name.pak" -BasePaks $vmBase @imageArgs `
+        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks "$name.pak" -BasePaks $vmBase @imageArgs @switchArgs `
             -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm
