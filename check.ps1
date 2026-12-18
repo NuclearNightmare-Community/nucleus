@@ -1529,6 +1529,29 @@ foreach ($p in 'menu1', 'match1') {
                     'wrap-stock', 'wrap-core', 'wrap-switch', 'wrap-switch-nil', 'wrap-switch-tbl', 'wrap-switch-path', 'wrap-switch-nul', 'wrap-switch-on',
                     'wrap-switch-noon', 'wrap-switch-stock', 'wrap-switch-core') { $badInput += "\[$T\] OK CASE $p\.pause-$id " }
 }
+# Core story 67 (core 0.57.0): <Core>_ListDir and <Core>_Path's bad-input group (test/SkelTest/Scripts/fsdir.lua), in both
+# worlds and off the game thread (the natives touch no UObject), and the core.fs wrappers; in menu1 the Saved listing it
+# prints: the four paths, the engine's own Saved folder equal to the native's, and each listed file's size read back by
+# opening it. The listing is compared with the disk below, when the run is on this PC.
+$fsCaseIds = @('list-logs', 'list-crashes', 'list-none', 'list-three', 'list-nil', 'list-int', 'list-table', 'list-bool', 'list-desktop', 'list-saved',
+               'list-unknown', 'list-empty', 'list-case', 'list-sub-nil', 'list-sub-int', 'list-sub-table', 'list-sub-slash', 'list-sub-back',
+               'list-sub-dotdot', 'list-sub-dot', 'list-sub-up', 'list-sub-drive', 'list-sub-abs', 'list-sub-star', 'list-sub-empty', 'list-sub-nul',
+               'list-sub-long', 'list-sub-absent', 'list-sub-logs', 'path-saved', 'path-logs', 'path-crashes', 'path-desktop', 'path-none', 'path-two',
+               'path-nil', 'path-int', 'path-table', 'path-unknown', 'path-empty', 'path-case', 'path-path')
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in $fsCaseIds) { $badInput += "\[$T\] OK CASE $p\.fs-$id "; $badInput += "\[$T\] OK CASE $p\.off-fs-$id " }
+    foreach ($id in 'has', 'wrap-logs', 'wrap-nokind', 'wrap-desktop', 'wrap-num', 'wrap-sub-slash', 'wrap-sub-dotdot', 'wrap-sub-num', 'wrap-sub-nul',
+                    'wrap-sub-long', 'wrap-sub-absent', 'wrap-path', 'wrap-path-desktop', 'wrap-path-bad', 'wrap-path-nil') { $badInput += "\[$T\] OK CASE $p\.fs-$id " }
+}
+foreach ($k in 'saved', 'saved-logs', 'saved-crashes', 'desktop') { $badInput += "\[$T\] FSPATH $k [A-Za-z]:\\" }
+$badInput += "\[$T\] FSPATH saved .*\\Saved\s*$"
+$badInput += "\[$T\] FSENGINE saved=.* engine=.* match=true"
+$badInput += "\[$T\] FSLIST saved-logs - n=\d+"
+$badInput += "\[$T\] FSLIST saved-crashes - n=\d+"
+$badInput += "\[$T\] FSSIZES saved-logs - ok=true"
+$badInput += "\[$T\] FSSIZES saved-crashes - ok=true"
+$badInput += "!\[$T\] FSSIZES .* ok=false"
+$badInput += "!\[$T\] FSLIST .* error="
 # Core story 65 (core 0.55.0): core.debug.stats (test/SkelTest/Scripts/stats.lua): the native's argument checks, the wrapper's shape and
 # refusals, and the counts moving (a handle, a call, a deliberate fault, a slow tick), in both worlds; the native also off the game
 # thread. The one faulting request logs exactly one CHANNEL request failed WARN per world.
@@ -2693,6 +2716,54 @@ if ($Scenario -eq 'bad-input') {
     $seen = @($lines | Where-Object { $_ -match "\[$T\] FEATURES (\S+)" } | ForEach-Object { $Matches[1] }) | Select-Object -Last 1
     if ($ready -and $ready -eq $seen) { Write-Host "ok:   core.features() equals the READY line's features ($ready)" }
     else { Write-Host "FAIL: core.features() ($seen) differs from the READY line's features ($ready)"; $failed++ }
+}
+if ($Scenario -eq 'bad-input') {
+    # Core story 67 AC 3: the listing the game printed (FSROW) against the files on disk: names, isDir, size and mtime. Done
+    # when the run was on this PC (a host run: the printed Saved is <Instance>\_userdir\Saved, which also proves the native
+    # derived it from -userdir); a VM run's disk is not reachable from here (its listing is checked in game: FSSIZES, FSENGINE).
+    # The live NuclearNightmare.log kept growing after the listing, so it may be larger and newer now.
+    $fsSaved = $null
+    foreach ($l in $lines) { if ($l -match "\[$T\] FSPATH saved (.+?)\s*$") { $fsSaved = $Matches[1] } }
+    $ownSaved = if ($Instance) { Join-Path (Resolve-Path $Instance) '_userdir\Saved' } else { $null }
+    if ($Target -ne 'vm' -and $fsSaved -and $ownSaved -and $fsSaved -ieq $ownSaved -and (Test-Path -LiteralPath $fsSaved)) {
+        $epoch = [datetime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
+        $fsGroups = [ordered]@{}
+        foreach ($l in $lines) {
+            if ($l -match "\[$T\] FSLIST (\S+) (\S+) n=(\d+)") { $fsGroups["$($Matches[1])|$($Matches[2])"] = @{ n = [int]$Matches[3]; rows = [System.Collections.Generic.List[string]]::new() } }
+            elseif ($l -match "\[$T\] FSROW ((\S+?)\|(\S+?)\|.+)$") {
+                $gk = "$($Matches[2])|$($Matches[3])"
+                if ($fsGroups.Contains($gk)) { $fsGroups[$gk].rows.Add($Matches[1].TrimEnd()) }
+                else { Write-Host "FAIL: fs listing: an FSROW line for $gk has no FSLIST header before it"; $failed++ }
+            }
+        }
+        if ($fsGroups.Count -lt 2) { Write-Host 'FAIL: fs listing: fewer than two FSLIST groups in the log'; $failed++ }
+        foreach ($g in $fsGroups.Keys) {
+            $kind, $sub = $g -split '\|', 2
+            $dir = Join-Path $fsSaved (@{ 'saved-logs' = 'Logs'; 'saved-crashes' = 'Crashes' }[$kind])
+            if ($sub -ne '-') { $dir = Join-Path $dir $sub }
+            $disk = @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+                ForEach-Object { [pscustomobject]@{ Name = $_.Name; Dir = [bool]$_.PSIsContainer; Size = if ($_.PSIsContainer) { 0 } else { $_.Length }; Mtime = [DateTimeOffset]::new($_.LastWriteTimeUtc).ToUnixTimeSeconds() } })
+            $disk = @($disk | Sort-Object -Property @{ Expression = 'Mtime'; Descending = $true }, @{ Expression = 'Name'; Ascending = $true } | Select-Object -First 64)
+            $got = @($fsGroups[$g].rows)
+            $bad = [System.Collections.Generic.List[string]]::new()
+            if ($got.Count -ne $fsGroups[$g].n) { $bad.Add("header says $($fsGroups[$g].n) rows, log has $($got.Count)") }
+            # Order may differ only among entries the live log touched; compare as sets keyed by name.
+            $gotByName = @{}
+            foreach ($r in $got) { $f = $r -split '\|'; $gotByName[$f[2]] = $f }
+            if ($disk.Count -ne $got.Count) { $bad.Add("disk has $($disk.Count) entries, the game listed $($got.Count)") }
+            foreach ($d in $disk) {
+                $f = $gotByName[$d.Name]
+                if (-not $f) { $bad.Add("$($d.Name) is on disk but not listed"); continue }
+                $live = $d.Name -ceq 'NuclearNightmare.log'
+                $sameSize = if ($live) { [int64]$f[4] -le $d.Size } else { [int64]$f[4] -eq $d.Size }
+                $sameTime = if ($live) { [int64]$f[5] -le $d.Mtime } else { [int64]$f[5] -eq $d.Mtime }
+                $kindOk = $f[3] -eq $(if ($d.Dir) { 'dir' } else { 'file' })
+                if (-not ($sameSize -and $sameTime -and $kindOk)) { $bad.Add("$($d.Name): listed $($f[3]) $($f[4]) $($f[5]), disk $(if ($d.Dir) { 'dir' } else { 'file' }) $($d.Size) $($d.Mtime)") }
+            }
+            if ($bad.Count -eq 0) { Write-Host "ok:   fs listing $kind $sub matches the disk ($($got.Count) entries)" }
+            else { Write-Host "FAIL: fs listing $kind $sub differs from the disk: $($bad -join '; ')"; $failed++ }
+        }
+    } elseif ($fsSaved) { Write-Host "note: fs listing not compared with the disk (printed Saved $fsSaved is not this instance's _userdir\Saved, or a VM run)" }
 }
 if ($Scenario -eq 'bad-input') {
     # Mod Manager story 5 AC 1: the test dependent's settings.json after the run holds the values set during it

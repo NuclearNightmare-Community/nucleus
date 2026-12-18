@@ -26,6 +26,8 @@ local catalogOk, catalogm = pcall(require, BASE .. ".catalog")
 local applyOk, applym = pcall(require, BASE .. ".apply")
 -- core.pause (Mod Manager v2 story 11). The same: a failure here costs core.pause, not connect.
 local pauseOk, pausem = pcall(require, BASE .. ".pause")
+-- core.fs (core story 67): read-only Saved folder listing and paths. The same: a failure here costs core.fs, not connect.
+local fsOk, fsm = pcall(require, BASE .. ".fs")
 -- core.debug (core story 65): read-only counts. The same: a failure here costs core.debug, not connect.
 local dbgOk, dbgm = pcall(require, BASE .. ".debugstats")
 -- core.input (core story 44, CAP-14). The same: a failure here costs core.input, not connect.
@@ -98,6 +100,7 @@ local FLOOR = V.floor -- the oldest need this core still serves (mod.json "compa
 ---@field catalog Nucleus.Catalog the signed mod catalog
 ---@field apply Nucleus.Apply staged changes
 ---@field pause Nucleus.Pause pausing and enabling mods
+---@field fs Nucleus.Fs read-only listing of the game's Saved logs and crashes, and the Saved and Desktop paths
 ---@field debug Nucleus.DebugStats read-only debug counts
 ---@field input Nucleus.Input mod controls in the Controls menu
 
@@ -480,6 +483,9 @@ function C.connect(opts)
         -- Mod Manager v2 story 11: core.pause, over core's pause natives (stage, enable, status; never raise).
         if pauseOk then api.pause = { stage = pausem.stage, enable = pausem.enable, status = pausem.status, switch = pausem.switch }
         else log.error("%s's pause module failed to load (%s); core.pause is not available.", NAME, tostring(pausem)) end
+        -- Core story 67: core.fs, over core's listing natives (list, path; never raise).
+        if fsOk then api.fs = { list = fsm.list, path = fsm.path }
+        else log.error("%s's fs module failed to load (%s); core.fs is not available.", NAME, tostring(fsm)) end
         -- Core story 65: core.debug.stats, over the channel op debug-stats (read-only counts).
         if dbgOk then
             local okD, errD = pcall(dbgm.bind, { call = C.call, log = log })

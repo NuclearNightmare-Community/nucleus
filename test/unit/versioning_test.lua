@@ -116,6 +116,7 @@ local want = {
     "fn.enemyTooltip.optionalStatus", -- core story 60 (0.38.0)
     "fn.intercept", -- fn.enemyTooltip: core story 48 (0.31.0)
     "free",
+    "fs", -- core story 67: core.fs, a module, by the rule
     -- core story 44 (0.22.0): core.input, a module, its entry point hand-named
     "input", "input.control",
     "map.join", -- map mods v1 story 3 (0.55.0)

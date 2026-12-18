@@ -49,11 +49,14 @@ set(IMAGE_SRC image/png.cpp image/file.cpp)
 # Core story 58: Steam Input through the game's loaded steam_api64.dll (own declarations, no Steamworks SDK) and the pure
 # key and family mapping, shared by core's DLL (padglyph.cpp: <Core>_PadGlyph, <Core>_PadFamily) and the pad glyph test exe.
 set(PADGLYPH_SRC padglyph/steam_input.cpp)
+# Core story 67: the read-only Saved folder listing and the Saved/Desktop paths (pure helpers), shared by core's DLL
+# (listdir.cpp: <Core>_ListDir, <Core>_Path) and the list dir test exe.
+set(LISTDIR_SRC listdir/dir.cpp)
 
-add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp padglyph.cpp menustyle.cpp minimap.cpp ${PADGLYPH_SRC} ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
+add_library(${TARGET} SHARED dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp padglyph.cpp menustyle.cpp minimap.cpp listdir.cpp ${LISTDIR_SRC} ${PADGLYPH_SRC} ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_link_libraries(${TARGET} PUBLIC UE4SS)
-target_link_libraries(${TARGET} PRIVATE CoreMonocypher CoreMiniz PolyHook_2 winhttp bcrypt crypt32)
+target_link_libraries(${TARGET} PRIVATE CoreMonocypher CoreMiniz PolyHook_2 winhttp bcrypt crypt32 shell32 ole32)
 # Record only the PDB's file name in the DLL, not the absolute build path (which contains the Windows user name).
 target_link_options(${TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 
@@ -61,11 +64,11 @@ target_link_options(${TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 # packaged; the package step refuses a main.dll carrying its marker). The same sources with CORE_CATALOG_TEST: it reads
 # <Core>Data/catalog-test.json (test keys, a named proxy, a pinned certificate) for the VM's fixture catalog.
 set(CATALOG_DLL_TEST_TARGET CoreNativeCatalogTest)
-add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp padglyph.cpp menustyle.cpp minimap.cpp ${PADGLYPH_SRC} ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
+add_library(${CATALOG_DLL_TEST_TARGET} SHARED EXCLUDE_FROM_ALL dllmain.cpp core_shared.cpp objectives.cpp intercept.cpp restart.cpp apply.cpp pause.cpp catalog.cpp image.cpp tabkeys.cpp evac.cpp padglyph.cpp menustyle.cpp minimap.cpp listdir.cpp ${LISTDIR_SRC} ${PADGLYPH_SRC} ${CATALOG_SRC} ${STAGE_SRC} ${INSTALL_SRC} ${IMAGE_SRC})
 target_include_directories(${CATALOG_DLL_TEST_TARGET} PRIVATE . ${CMAKE_CURRENT_BINARY_DIR})
 target_compile_definitions(${CATALOG_DLL_TEST_TARGET} PRIVATE CORE_CATALOG_TEST=1)
 target_link_libraries(${CATALOG_DLL_TEST_TARGET} PUBLIC UE4SS)
-target_link_libraries(${CATALOG_DLL_TEST_TARGET} PRIVATE CoreMonocypher CoreMiniz PolyHook_2 winhttp bcrypt crypt32)
+target_link_libraries(${CATALOG_DLL_TEST_TARGET} PRIVATE CoreMonocypher CoreMiniz PolyHook_2 winhttp bcrypt crypt32 shell32 ole32)
 target_link_options(${CATALOG_DLL_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
 
 # Core's test-only DLL (test/SkelNative, never shipped): core's objectives code built with CORE_OBJECTIVES_TEST, for the
@@ -169,3 +172,15 @@ target_include_directories(${MINIMAP_TEST_TARGET} PRIVATE .)
 target_compile_options(${MINIMAP_TEST_TARGET} PRIVATE /O2 /utf-8)
 set_target_properties(${MINIMAP_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 target_link_options(${MINIMAP_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")
+
+# Core story 67: <name>ListDirTest.exe (native/test/listdir.tests.ps1, never packaged), a console program over the folder
+# listing's pure helpers (listdir/dir.hpp): the name rule, the kinds, the Saved derivation and the capped, newest-first
+# listing. Windows system libraries and the static C runtime only.
+set(LISTDIR_TEST_TARGET ${CORE_NAME}ListDirTest)
+add_executable(${LISTDIR_TEST_TARGET} listdir_cli.cpp ${LISTDIR_SRC})
+target_include_directories(${LISTDIR_TEST_TARGET} PRIVATE .)
+target_compile_definitions(${LISTDIR_TEST_TARGET} PRIVATE UNICODE _UNICODE)
+target_compile_options(${LISTDIR_TEST_TARGET} PRIVATE /O2 /utf-8)
+set_target_properties(${LISTDIR_TEST_TARGET} PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+target_link_libraries(${LISTDIR_TEST_TARGET} PRIVATE shell32 ole32)
+target_link_options(${LISTDIR_TEST_TARGET} PRIVATE "/PDBALTPATH:%_PDB%")

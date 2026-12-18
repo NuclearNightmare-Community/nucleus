@@ -47,6 +47,13 @@
       "exclude": []
     },
     {
+      "module": "nucleus.fs",
+      "class": "Nucleus.Fs",
+      "file": "fs.lua",
+      "path": "fs",
+      "exclude": []
+    },
+    {
       "module": "nucleus.input",
       "class": "Nucleus.Input",
       "file": "input.lua",

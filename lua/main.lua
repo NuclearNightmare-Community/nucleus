@@ -340,6 +340,18 @@ local function start()
         end
     end
 
+    -- The folder listing natives (native/src/listdir.cpp, core story 67). Checked once; without them core.fs answers
+    -- nil, "native part missing" (lua/pkg/fs.lua).
+    do
+        local missing = {}
+        for _, suffix in ipairs({ "_ListDir", "_Path" }) do
+            if type(_G[NAME .. suffix]) ~= "function" then missing[#missing + 1] = NAME .. suffix end
+        end
+        if #missing > 0 then
+            log.error("folder listing natives missing from the native part (%s); core.fs is unavailable. Reinstall %s.", table.concat(missing, ", "), NAME)
+        end
+    end
+
     -- The map service: the Start marker's and the game state's BeginPlay hooks (InitGameState post-hook); the setup's
     -- LoadMap part runs from core's one LoadMap post-hook below.
     local mapReady = false
