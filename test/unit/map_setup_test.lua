@@ -314,7 +314,8 @@ local function newWorld(path)
         if name == "Ultra_Dynamic_Weather_C" then
             -- story 27: the weather's server event and the four probability maps (TMap fakes with ForEach over preset keys)
             a["Restart Random Weather Variation"] = function() WEATHER.restarts = WEATHER.restarts + 1 end
-            a["Set UDS Reference"] = function() WEATHER.links = WEATHER.links + 1 if WEATHER.noLink then error("no link (test)", 0) end end
+            a["Set UDS Reference"] = function() end
+            a["Initialize Weather"] = function() end
             a.bReplicates, a.bAlwaysRelevant = true, true
             for _, prop in ipairs({ "Spring", "Summer", "Autumn", "Winter" }) do
                 local entries = {}
@@ -1589,12 +1590,13 @@ do
     ok(count("LOOK") == 0, "look client: no sky or weather yet: nothing said")
     local sky = place(w, "Ultra_Dynamic_Sky_C_2147476688", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
     local wea = place(w, "Ultra_Dynamic_Weather_C_2147476689", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
-    wea["Set UDS Reference"] = function() WEATHER.links = WEATHER.links + 1 if WEATHER.noLink then error("no link (test)", 0) end end
+    wea["Set UDS Reference"] = function() end
+    wea["Initialize Weather"] = function(self, skyArg) WEATHER.links = WEATHER.links + 1 WEATHER.linkedTo = skyArg if WEATHER.noLink then error("no link (test)", 0) end end
     tick()
     ok(sky["Time Speed"] == nil, "look client: the host's Time Speed is not overwritten with the marker's (it replicates)")
     ok(count("^OK LOOK Ultra_Dynamic_Sky_C local copy: Fog=8.1 ") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C local copy: Fog=8.1 ") == 1 and sky["Base Fog Density"] == 0.0048 and wea["Snow Depth"] == 50,
         "look client: both copies get the look once", table.concat(lines("LOOK"), " | "))
-    ok(WEATHER.links == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476689: connected to the sky %(Set UDS Reference%)$") == 1,
+    ok(WEATHER.links == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476689: connected to the sky and started %(Set UDS Reference, Initialize Weather%)$") == 1 and WEATHER.linkedTo == sky,
         "look client: the weather is connected to the sky once both are here", WEATHER.links .. " " .. table.concat(lines("LOOK"), " | "))
     tick(3)
     ok(count("LOOK") == 3 and count("^FAIL") == 0 and WEATHER.links == 1, "look client: not applied or connected again", table.concat(lines("LOOK"), " | "))
@@ -1605,11 +1607,12 @@ do
     MS.start(wl)
     place(wl, "Ultra_Dynamic_Sky_C_2147476691", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
     local wl2 = place(wl, "Ultra_Dynamic_Weather_C_2147476692", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
-    wl2["Set UDS Reference"] = function() WEATHER.links = WEATHER.links + 1 if WEATHER.noLink then error("no link (test)", 0) end end
+    wl2["Set UDS Reference"] = function() end
+    wl2["Initialize Weather"] = function(self, skyArg) WEATHER.links = WEATHER.links + 1 if WEATHER.noLink then error("no link (test)", 0) end end
     logs = {}
     tick(2)
     WEATHER.noLink = false
-    ok(count("^FAIL LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476692: Set UDS Reference failed %(no link %(test%)%)") == 1 and count("^OK LOOK Ultra_Dynamic_Sky_C local copy") == 1,
+    ok(count("^FAIL LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476692: connecting it to the sky failed %(.*no link %(test%)%)") == 1 and count("^OK LOOK Ultra_Dynamic_Sky_C local copy") == 1,
         "look client: a failing connect is one FAIL line", table.concat(lines("LOOK"), " | "))
     MS.start(w)
     -- a level-placed actor (a small number at the end of its name) is left alone

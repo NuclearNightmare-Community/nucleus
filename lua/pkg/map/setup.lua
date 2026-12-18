@@ -2627,32 +2627,38 @@ local function lookTick()
     W.lookTicks = (W.lookTicks or 0) + 1
     if W.lookTicks > M.LOOK_WAIT or #markersOf("Sky", W.world) == 0 then W.lookDone = true return end
     W.looked = W.looked or {}
-    local look
-    for _, kind in ipairs({ "sky", "weather" }) do
+    -- the spawned (replicated) copy of a class in this world not yet handled: the actor, or nil
+    local function fresh(kind, wanted)
         for _, a in ipairs(FindAllOf(M.GAME[kind][2]) or {}) do
             local path = alive(a) and worldOf(a) == W.world and try(function() return pathOf(a) end)
-            if path and not W.looked[path] and M.spawnedName(fname(a)) then
-                W.looked[path] = true
-                look = look or M.lookOf(W.world)
-                M.applyLook(a, kind, look, false)
-            end
+            if path and M.spawnedName(fname(a)) and ((wanted == "any" and true) or (not W.looked[path])) then return a, path end
+        end
+    end
+    local look
+    local skyA, skyPath = fresh("sky")
+    if skyA then
+        W.looked[skyPath] = true
+        look = M.lookOf(W.world)
+        M.applyLook(skyA, "sky", look, false)
+    end
+    -- The weather starts itself and connects to the sky (Initialize Weather) when the SKY starts and finds it, or in its own
+    -- start: a replicated weather that arrives first never ran its startup, never drove the sky, and read Fog 0 and Cloud
+    -- Coverage 0 on the sky of the V8.3.7 pair run's client (its own values 5.8 and 5). So once both are here the client
+    -- connects them (Set UDS Reference, then Initialize Weather with the sky) and only then applies the look to the weather.
+    local weaA, weaPath = fresh("weather")
+    if weaA then
+        local sky = fresh("sky", "any")
+        if sky then
+            W.looked[weaPath] = true
+            local okR, errR = pcall(function() weaA["Set UDS Reference"](weaA) weaA["Initialize Weather"](weaA, sky) end)
+            if okR then ok("LOOK %s %s: connected to the sky and started (Set UDS Reference, Initialize Weather)", M.GAME.weather[2], fname(weaA))
+            else fail("LOOK %s %s: connecting it to the sky failed (%s); it may not drive the sky here", M.GAME.weather[2], fname(weaA), firstLine(errR)) end
+            look = look or M.lookOf(W.world)
+            M.applyLook(weaA, "weather", look, false)
         end
     end
     local n = 0
     for _ in pairs(W.looked) do n = n + 1 end
-    if n >= 2 and not W.lookLinked then
-        -- The weather connects to the sky once, at its own start (Set UDS Reference: its UltraDynamicSky, the sky's Ultra Dynamic
-        -- Weather). A replicated weather that arrives before the sky stays unconnected and never drives it: the V8.3.7 pair
-        -- run's client sky had Fog 0 and Cloud Coverage 0 while its weather read 5.8 and 5. Connect it now both are here.
-        W.lookLinked = true
-        for _, a in ipairs(FindAllOf(M.GAME.weather[2]) or {}) do
-            if alive(a) and worldOf(a) == W.world and M.spawnedName(fname(a)) then
-                local okR, errR = pcall(function() a["Set UDS Reference"](a) end)
-                if okR then ok("LOOK %s %s: connected to the sky (Set UDS Reference)", M.GAME.weather[2], fname(a))
-                else fail("LOOK %s %s: Set UDS Reference failed (%s); the sky isn't driven by it here", M.GAME.weather[2], fname(a), firstLine(errR)) end
-            end
-        end
-    end
     if n >= 2 then W.lookDone = true end
 end
 
