@@ -101,6 +101,7 @@ local GAMECLASSES = {
     { "/Game/Gameplay/AISpawner", "AISpawner_C" },
     { "/Game/AI/EnemyWaypointSystem/EnemyWaypointActor", "EnemyWaypointActor_C" },
     { "/Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky", "Ultra_Dynamic_Sky_C" },
+    { "/Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Weather", "Ultra_Dynamic_Weather_C" },
     { "/Game/Models/lever/Lever_Classified", "Lever_Classified_C" },
     { "/Game/BUILDINGS/VOL11_ModularOffice/Meshes/DoorOffice", "DoorOffice_C" },
     { "/Game/Blueprints/Helicopter_BP_Showcase_Landing", "Helicopter_BP_Showcase_Landing_C" },
@@ -127,7 +128,7 @@ local function dropClass(name) local full = SHORT[name] if full and objects[full
 newObj("/Game/Mods/Nucleus/Map/BP_Marker_Start.BP_Marker_Start_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 newObj("/Game/FirstPerson/Blueprints/BP_FirstPersonGameState.BP_FirstPersonGameState_C:ReceiveBeginPlay", "/Script/CoreUObject.Function")
 for _, k in ipairs({ "Start", "Item", "Intel", "Computer", "Generator", "Lever", "EnemySpawner", "EnemyWaypoint", "Landing", "Map", "Location", "Sky",
-    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside", "Snowmobile", "Snowcat", "FuelPump", "Scanner" }) do
+    "ClassifiedLever", "Door", "ShowcaseHelicopter", "Inside", "Snowmobile", "Snowcat", "FuelPump", "Scanner", "Weather" }) do
     defClass("/Game/Mods/Nucleus/Map/BP_Marker_" .. k, "BP_Marker_" .. k .. "_C")
 end
 defClass("/Script/Engine.PlayerStart", "PlayerStart")
@@ -153,6 +154,7 @@ local spawnRefuse = nil
 -- the sky's fakes (story 8): Time of Day writes (or a throwing write, or a readback that differs), Update Replicated Time
 -- and the game's own grounding (Ground UDS Actor moves a fresh sky to a trace hit + 90 Z: groundDz, and groundDx for a
 -- sky that ends off its marker in X)
+local WEATHER = { restarts = 0, links = 0, noLink = false, noMaps = false } -- story 27
 local SKY = { calls = 0, throwWrite = false, readOffset = 0, failSpawn = false, groundDz = 0, groundDx = 0 }
 -- core story 52: the Inside boxes' writes in order, SetReplicates calls on them, a SetBoxExtent that throws
 local INSIDE = { events = {}, setReplicates = 0, throwExtent = false }
@@ -307,6 +309,23 @@ local function newWorld(path)
                 if k == "NoHeater" then INSIDE.events[#INSIDE.events + 1] = "noheater " .. an end
                 if k == "NearbyInside" then INSIDE.events[#INSIDE.events + 1] = "nearby " .. an end
                 nidx(t, k, v)
+            end
+        end
+        if name == "Ultra_Dynamic_Weather_C" then
+            -- story 27: the weather's server event and the four probability maps (TMap fakes with ForEach over preset keys)
+            a["Restart Random Weather Variation"] = function() WEATHER.restarts = WEATHER.restarts + 1 end
+            a["Set UDS Reference"] = function() end
+            a["Initialize Weather"] = function() end
+            a.bReplicates, a.bAlwaysRelevant = true, true
+            for _, prop in ipairs({ "Spring", "Summer", "Autumn", "Winter" }) do
+                local entries = {}
+                for _, n in ipairs({ "Snow_Blizzard", "Clear_Skies", "Snow", "Rain" }) do
+                    entries[#entries + 1] = { key = n, val = 0.25 }
+                end
+                a["Weather Type Probabilities (" .. prop .. ")"] = { ForEach = function(self, f)
+                    if WEATHER.noMaps == true or WEATHER.noMaps == prop then error("no map (test)", 0) end
+                    for _, e in ipairs(entries) do f({ get = function() return { GetFName = function() return { ToString = function() return e.key end } end } end }, { set = function(_, v) e.val = v end }) end
+                end, entries = entries }
             end
         end
         if name == "Ultra_Dynamic_Sky_C" then
@@ -688,7 +707,7 @@ ok(count('^OK WIRE BP_Radio_C "Demo Computer" HelicopterLocation=%(%-1000,3500,0
 ok(count('^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=1 %(BP_Radio_C%)') == 1, "solo: the generator's Equipment is the radio")
 ok(count('^OK WIRE Lever_Actor_C .* bReplicates=true %(spawned with false%)') == 1, "solo: the lever replicates")
 ok(count('^OK WIRE AISpawner_C ') == 1 and count('^OK WIRE 8 EnemyWaypointActor_C') == 1 and count('^OK WIRE waypoint marker=') == 8, "solo: spawner and 8 waypoints")
-ok(count("^OK POS ") == spawnedCount and spawnedCount == 1 + 2 + 2 + 2 + 1 + 1 + 1 + 1 + 8 + 1, "solo: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+ok(count("^OK POS ") == spawnedCount and spawnedCount == 1 + 2 + 2 + 2 + 1 + 1 + 1 + 1 + 8 + 1 + 1, "solo: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
 ok(count("^OK POS BP_Radio_C marker=DM_Computer distance=0%.000 yaw=0%.000") == 1, "solo: POS line shape")
 ok(count("^ORDER game state BeginPlay: start marker began first=true GameStartService_C present=true") == 1, "solo: ORDER present=true")
 ok(count("everything spawned") == 1, "solo: everything at BeginPlay")
@@ -1417,6 +1436,230 @@ do
     kill(stray)
 end
 
+-- ================================================================ map service story 27: the look (fog, weather, sky)
+do
+    local function lookLevel(path, fields, extra)
+        local w, s = demoLevel(path)
+        if fields then marker(w, "Weather", "DM_Weather", { 100, 0, 0 }, 0, fields) end
+        if extra then extra(w) end
+        return w, s
+    end
+    local function actor(w, cls)
+        local found
+        for _, o in pairs(objects) do
+            if type(o) == "table" and o.__meta and o.__meta.__path and o.__meta.__path:find(w.__meta.__path .. ":PersistentLevel." .. cls .. "_", 1, true) and isAlive(o) then found = o end
+        end
+        return found
+    end
+    -- no Weather marker: Tower Island's values; one weather, one OK LOOK line each, the sky's Time Speed left to the game
+    local w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_Look0.L_Look0")
+    WEATHER.restarts = 0
+    load(w, s)
+    local sky, wea = actor(w, "Ultra_Dynamic_Sky_C"), actor(w, "Ultra_Dynamic_Weather_C")
+    ok(sky and wea and ofClass(w, "Ultra_Dynamic_Weather_C") == 1, "look: one sky and one weather after the map load", table.concat(lines("LOOK"), " | "))
+    ok(wea.Fog == 5.8 and wea["Fog - Manual Override"] == true and wea["Cloud Coverage"] == 5 and wea["Cloud Coverage - Manual Override"] == true
+        and wea["Snow Depth"] == 27 and wea.Season == 2.857 and wea["Season Mode"] == 1 and wea["Random Weather Variation"] == 3 and wea["Begin Play Weather is Random"] == true, "look: the weather has Tower Island's values")
+    ok(wea["Snow Wind Velocity"] == 3000 and wea["Snow Flakes Alpha"] == 3 and wea["Spawn Lightning Flashes"] == false and wea["Enable Screen Droplets"] == true, "look: the weather's fixed values")
+    ok(sky.Fog == 5.8 and sky["Base Fog Density"] == 0.0048 and sky["Use Volumetric Fog"] == true and sky["Volumetric Fog Distance"] == 9000 and sky["Cloud Coverage"] == 5
+        and sky["Sky Light Mode"] == 2 and sky["Day Length"] == 10 and sky["Real Time Capture"] == false, "look: the sky has Tower Island's values")
+    ok(sky["Time Speed"] == 0.0, "look: without a Weather marker the sky's Time Speed stays the game's", sky["Time Speed"])
+    ok(WEATHER.restarts == 1, "look: random weather restarted once on the host", WEATHER.restarts)
+    local winter = wea["Weather Type Probabilities (Winter)"].entries
+    ok(winter[1].val == 2 and winter[2].val == 0 and winter[3].val == 2 and winter[4].val == 0, "look: the probabilities are Tower Island's (unlisted presets 0)", winter[1].val .. "," .. winter[2].val .. "," .. winter[3].val .. "," .. winter[4].val)
+    ok(count("^OK LOOK Ultra_Dynamic_Sky_C host: Fog=5.8 ") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C host: Fog=5.8 ") == 1 and count("^FAIL") == 0 and count("^WARN") == 0,
+        "look: one OK LOOK line per actor, nothing else", table.concat(lines("LOOK"), " | "))
+    ok(count("^OK WIRE Ultra_Dynamic_Weather_C beside the sky marker: bReplicates=true bAlwaysRelevant=true$") == 1 and count("^OK POS Ultra_Dynamic_Weather_C marker=DM_Sky grounded dz=0%.000 yaw=0%.000$") == 1,
+        "look: the weather's WIRE and POS lines", table.concat(lines("Weather"), " | "))
+    -- a doubled LoadMap spawns nothing more
+    MS.onLoadMap(w)
+    ok(ofClass(w, "Ultra_Dynamic_Weather_C") == 1, "look: a doubled LoadMap spawns no second weather")
+
+    -- the marker's settings, all six
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_Look1.L_Look1", { Fog = 8.1, CloudCoverage = 2, SnowDepth = 0, RandomWeather = false, Season = 1, TimeSpeed = 3 })
+    WEATHER.restarts = 0
+    load(w, s)
+    sky, wea = actor(w, "Ultra_Dynamic_Sky_C"), actor(w, "Ultra_Dynamic_Weather_C")
+    ok(wea.Fog == 8.1 and wea["Cloud Coverage"] == 2 and wea["Snow Depth"] == 0 and wea.Season == 1 and wea["Random Weather Variation"] == 0 and wea["Begin Play Weather is Random"] == false,
+        "look: the marker's settings reach the weather", table.concat(lines("LOOK"), " | "))
+    ok(sky.Fog == 8.1 and sky["Cloud Coverage"] == 2 and sky["Time Speed"] == 3, "look: the marker's settings reach the sky (Time Speed too: the level has a marker)")
+    ok(WEATHER.restarts == 0 and count("^FAIL") == 0, "look: random weather off: no restart", WEATHER.restarts)
+    -- edges are accepted
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_Look2.L_Look2", { Fog = 0, CloudCoverage = 10, SnowDepth = 100, Season = 4, TimeSpeed = 10 })
+    load(w, s)
+    ok(count("^FAIL") == 0 and actor(w, "Ultra_Dynamic_Weather_C").Fog == 0, "look: the range edges are accepted", table.concat(lines("^FAIL"), " | "))
+
+    -- bad values: one FAIL LOOK line, that setting's default, the others kept
+    local BAD = {
+        { "Fog", 10.01 }, { "Fog", -0.1 }, { "Fog", 0 / 0 }, { "Fog", math.huge }, { "Fog", "8" }, { "Fog", true }, { "Fog", {} },
+        { "CloudCoverage", 11 }, { "CloudCoverage", -1 }, { "CloudCoverage", "x" }, { "SnowDepth", 100.5 }, { "SnowDepth", -3 }, { "SnowDepth", 0 / 0 },
+        { "RandomWeather", 1 }, { "RandomWeather", "true" }, { "Season", 4.01 }, { "Season", -0.5 }, { "Season", false }, { "TimeSpeed", 10.5 }, { "TimeSpeed", -1 }, { "TimeSpeed", "fast" },
+    }
+    local DEF = { Fog = 5.8, CloudCoverage = 5, SnowDepth = 27, RandomWeather = true, Season = 2.857, TimeSpeed = 1.5 }
+    local PROP = { Fog = "Fog", CloudCoverage = "Cloud Coverage", SnowDepth = "Snow Depth", Season = "Season" }
+    for i, b in ipairs(BAD) do
+        local f = { Fog = 8.1, CloudCoverage = 2, SnowDepth = 10, RandomWeather = false, Season = 1, TimeSpeed = 3 }
+        f[b[1]] = b[2]
+        w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookBad" .. i .. ".L_LookBad" .. i, f)
+        load(w, s)
+        local fails = lines("^FAIL")
+        wea = actor(w, "Ultra_Dynamic_Weather_C")
+        ok(#fails == 1 and fails[1]:find("^FAIL LOOK Weather marker=DM_Weather: " .. b[1] .. " .-; using " .. (tostring(DEF[b[1]]):gsub("%p", "%%%0")) .. "$") ~= nil and wea ~= nil,
+            "look bad " .. b[1] .. " = " .. tostring(b[2]) .. ": one FAIL LOOK line, that setting defaults", table.concat(fails, " | "))
+        local expect = { Fog = f.Fog, CloudCoverage = f.CloudCoverage, SnowDepth = f.SnowDepth, Season = f.Season }
+        if expect[b[1]] ~= nil then expect[b[1]] = DEF[b[1]] end
+        local same = wea ~= nil
+        for k, v in pairs(expect) do if not same or math.abs(wea[PROP[k]] - v) > 1e-9 then same = false end end
+        ok(same and count("^OK LOOK Ultra_Dynamic_Weather_C") == 1, "look bad " .. b[1] .. " = " .. tostring(b[2]) .. ": the other settings are applied, the weather still spawns")
+    end
+    -- two Weather markers: one FAIL, the first by name wins
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_Look2M.L_Look2M", { Fog = 8.1 }, function(wl) marker(wl, "Weather", "DM_Weather_2", { 200, 0, 0 }, 0, { Fog = 2 }) end)
+    load(w, s)
+    ok(count("^FAIL LOOK 2 Weather markers in the level %(need at most 1%); using DM_Weather$") == 1 and count("^FAIL") == 1 and actor(w, "Ultra_Dynamic_Weather_C").Fog == 8.1,
+        "look: two Weather markers are one FAIL line, the first wins", table.concat(lines("LOOK"), " | "))
+    -- the level has its own weather: nothing spawned, one OK line; the sky still gets its look
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookOwnW.L_LookOwnW", nil, function(wl) place(wl, "LevelWeather", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 }) end)
+    load(w, s)
+    ok(ofClass(w, "Ultra_Dynamic_Weather_C") == 1 and count("^OK WIRE weather: the level already has Ultra_Dynamic_Weather_C ") == 1 and count("^OK LOOK Ultra_Dynamic_Sky_C") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C") == 0,
+        "look: a level with its own weather keeps it", table.concat(lines("LOOK"), " | "))
+    -- the level has its own sky: no weather is spawned, no look applied
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookOwnS.L_LookOwnS", { Fog = 8.1 }, function(wl) place(wl, "LevelSky", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 }) end)
+    load(w, s)
+    ok(ofClass(w, "Ultra_Dynamic_Weather_C") == 0 and count("LOOK") == 0, "look: a level with its own sky gets no weather and no look", table.concat(lines("LOOK"), " | "))
+    -- the probability maps can't be set: one WARN, the look still applied
+    WEATHER.noMaps = true
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookMaps.L_LookMaps")
+    load(w, s)
+    WEATHER.noMaps = false
+    ok(count("^WARN MAPSETUP look: the weather probabilities couldn't be set") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C") == 1 and count("^FAIL") == 0, "look: unsettable probabilities are one WARN line", table.concat(lines("LOOK"), " | "))
+    -- one season's map can't be set: the others still are, one WARN names it
+    WEATHER.noMaps = "Summer"
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookMap1.L_LookMap1")
+    load(w, s)
+    WEATHER.noMaps = false
+    wea = actor(w, "Ultra_Dynamic_Weather_C")
+    ok(count("^WARN MAPSETUP look: the weather probabilities couldn't be set for every season %(Summer: no map %(test%)%)") == 1 and wea["Weather Type Probabilities (Winter)"].entries[1].val == 2
+        and wea["Weather Type Probabilities (Summer)"].entries[1].val == 0.25, "look: one season's map failing leaves the others set, one WARN names it", table.concat(lines("LOOK"), " | "))
+    ok(count("^OK LOOK Ultra_Dynamic_Weather_C host: .* %(10 fixed values, 12 probabilities%)$") == 1, "look: the OK LOOK line counts the probabilities set", table.concat(lines("LOOK"), " | "))
+    -- the weather class missing: the usual one FAIL line, the sky is there
+    dropClass("Ultra_Dynamic_Weather_C") unloadable.Ultra_Dynamic_Weather_C = true
+    w, s = lookLevel("/Game/Mods/DemoMap/Maps/L_LookNoW.L_LookNoW")
+    load(w, s)
+    unloadable.Ultra_Dynamic_Weather_C = nil
+    ok(count("^FAIL WIRE weather: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Weather%.Ultra_Dynamic_Weather_C did not load") == 1 and ofClass(w, "Ultra_Dynamic_Sky_C") == 1,
+        "look: a missing weather class is one FAIL line, the sky stays", table.concat(lines("^FAIL"), " | "))
+    -- a property that can't be set (a game update renamed it): one FAIL line naming it
+    local fake = setmetatable({ Fog = 0 }, { __newindex = function(t, k, v) if k == "Base Fog Density" then error("no property (test)", 0) end rawset(t, k, v) end })
+    logs = {}
+    local got = MS.applyLook(fake, "sky", { Fog = 5.8, CloudCoverage = 5, TimeSpeed = 1.5 }, true)
+    ok(got == false and count("^FAIL LOOK Ultra_Dynamic_Sky_C: could not set Base Fog Density$") == 1, "look: a property that can't be set is one FAIL line naming it", table.concat(logs, " | "))
+    -- a weather that ignores a write (here Season, as the first VM run's did): one FAIL line naming it
+    local stubborn = setmetatable({}, { __newindex = function(t, k, v) if k == "Season" then rawset(t, k, 3.77884) else rawset(t, k, v) end end })
+    logs = {}
+    got = MS.applyLook(stubborn, "weather", { Fog = 5.8, CloudCoverage = 5, SnowDepth = 27, RandomWeather = true, Season = 2.857, TimeSpeed = 1.5 }, true)
+    ok(got == false and count("^FAIL LOOK Ultra_Dynamic_Weather_C: Season reads 3.77884 after setting 2.857$") == 1, "look: a value the weather doesn't keep is one FAIL line", table.concat(logs, " | "))
+    -- bad arguments: one FAIL line, no fault
+    for _, a in ipairs({ { nil, "sky", {} }, { {}, "moon", {} }, { {}, "sky", nil }, { {}, "weather", "x" }, { {}, 5, {} } }) do
+        logs = {}
+        local okC, r = pcall(MS.applyLook, a[1], a[2], a[3], true)
+        ok(okC and r == false and count("^FAIL LOOK applyLook%(") == 1, "look: applyLook with bad arguments is one FAIL line", tostring(okC) .. " " .. tostring(r) .. " " .. table.concat(logs, " | "))
+    end
+    local d = MS.defaultLook()
+    ok(d.Fog == 5.8 and d.CloudCoverage == 5 and d.SnowDepth == 27 and d.RandomWeather == true and d.Season == 2.857 and d.TimeSpeed == 1.5 and d.marker == nil, "look: defaultLook is Tower Island's")
+    -- told by the name: placed _0 .. _999999, spawned above; nothing else counts as spawned
+    for _, c in ipairs({ { "Ultra_Dynamic_Sky_C_0", false }, { "Ultra_Dynamic_Sky_C_999999", false }, { "Ultra_Dynamic_Sky_C_1000000", true }, { "Ultra_Dynamic_Sky_C_2147476323", true },
+        { "ReplSky", false }, { "", false }, { "Sky_C_99999999999999999999999", true }, { nil, false }, { 5, false }, { "Ultra_Dynamic_Sky_C_-1", false } }) do
+        ok(MS.spawnedName(c[1]) == c[2], "spawnedName(" .. tostring(c[1]) .. ") is " .. tostring(c[2]))
+    end
+    -- the pure checks
+    for _, c in ipairs({ { "Fog", 0, true }, { "Fog", 10, true }, { "Fog", 10.0001, false }, { "Fog", nil, true }, { "RandomWeather", false, true }, { "RandomWeather", 0, false },
+        { "Season", 4, true }, { "Season", math.huge, false }, { "SnowDepth", 100, true }, { "TimeSpeed", -0.0001, false } }) do
+        local v, why = MS.checkLook(c[1], c[2])
+        ok((v ~= nil) == c[3] and (c[3] or why ~= nil), "checkLook " .. c[1] .. " = " .. tostring(c[2]), tostring(v) .. " " .. tostring(why))
+    end
+end
+
+-- the look on a client: the replicated sky and weather get the marker's values once, a level-placed one never
+do
+    NET.server, NET.standalone = false, false
+    local w, s = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClient.L_LookClient")
+    marker(w, "Weather", "DM_Weather", { 100, 0, 0 }, 0, { Fog = 8.1, SnowDepth = 50 })
+    load(w, s)
+    ok(MS.state().host == false and MS.start(w) == true and ofClass(w, "Ultra_Dynamic_Weather_C") == 0, "look client: nothing spawned, the loop runs")
+    logs = {}
+    tick(2)
+    ok(count("LOOK") == 0, "look client: no sky or weather yet: nothing said")
+    local sky = place(w, "Ultra_Dynamic_Sky_C_2147476688", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+    local wea = place(w, "Ultra_Dynamic_Weather_C_2147476689", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
+    wea["Set UDS Reference"] = function() end
+    wea["Initialize Weather"] = function(self, skyArg) WEATHER.links = WEATHER.links + 1 WEATHER.linkedTo = skyArg if WEATHER.noLink then error("no link (test)", 0) end end
+    tick()
+    ok(sky["Time Speed"] == nil, "look client: the host's Time Speed is not overwritten with the marker's (it replicates)")
+    ok(count("^OK LOOK Ultra_Dynamic_Sky_C local copy: Fog=8.1 ") == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C local copy: Fog=8.1 ") == 1 and sky["Base Fog Density"] == 0.0048 and wea["Snow Depth"] == 50,
+        "look client: both copies get the look once", table.concat(lines("LOOK"), " | "))
+    ok(WEATHER.links == 1 and count("^OK LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476689: connected to the sky and started %(Set UDS Reference, Initialize Weather%)$") == 1 and WEATHER.linkedTo == sky,
+        "look client: the weather is connected to the sky once both are here", WEATHER.links .. " " .. table.concat(lines("LOOK"), " | "))
+    tick(4)
+    ok(count("^OK LOOK Ultra_Dynamic_Sky_C local copy holds Fog=8.1 %(driven by its weather%)$") == 1, "look client: the sky holding its Fog is one OK line", table.concat(lines("LOOK"), " | "))
+    tick(3)
+    ok(count("LOOK") == 4 and count("^FAIL") == 0 and WEATHER.links == 1, "look client: not applied or connected again", table.concat(lines("LOOK"), " | "))
+    -- the weather drives the sky's Fog to 0 (the V8.3.7 client): the sky is cut loose and held, one WARN line
+    do
+        local wd, sd = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientDrive.L_LookClientDrive")
+        marker(wd, "Weather", "DM_Weather", { 100, 0, 0 }, 0, { Fog = 8.1 })
+        load(wd, sd)
+        MS.start(wd)
+        local sk2 = place(wd, "Ultra_Dynamic_Sky_C_2147476695", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+        local mt = getmetatable(sk2)
+        local nidx = mt.__newindex
+        local driven = true
+        mt.__newindex = function(t2, k, v)
+            if k == "Fog" and driven then rawset(t2, k, 0.0) return end -- the weather writes it back at once
+            if k == "Connect with UDW" and v == false then driven = false end
+            nidx(t2, k, v)
+        end
+        local w2 = place(wd, "Ultra_Dynamic_Weather_C_2147476696", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
+        w2["Set UDS Reference"] = function() end
+        w2["Initialize Weather"] = function() end
+        logs = {}
+        tick(7)
+        ok(count("^FAIL") == 1 and count("^FAIL LOOK Ultra_Dynamic_Sky_C: Fog reads 0 after setting 8.1$") == 1, "look client: the first apply to a driven sky is a FAIL line (the weather won", table.concat(lines("LOOK"), " | "))
+        ok(count("^WARN MAPSETUP look: this machine's weather drove the sky's Fog to 0 %(want 8.1%); the sky is held at the look's values instead %(Fog=8.1 Cloud Coverage=5%)$") == 1 and sk2.Fog == 8.1 and sk2["Connect with UDW"] == false,
+            "look client: a sky the weather drives to 0 is cut loose and held, one WARN line", table.concat(lines("LOOK"), " | "))
+    end
+    -- the connect call fails: one FAIL line, nothing else changes
+    WEATHER.noLink = true
+    local wl, sl = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientLink.L_LookClientLink")
+    load(wl, sl)
+    MS.start(wl)
+    place(wl, "Ultra_Dynamic_Sky_C_2147476691", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+    local wl2 = place(wl, "Ultra_Dynamic_Weather_C_2147476692", SHORT.Ultra_Dynamic_Weather_C, { 0, 0, 0 })
+    wl2["Set UDS Reference"] = function() end
+    wl2["Initialize Weather"] = function(self, skyArg) WEATHER.links = WEATHER.links + 1 if WEATHER.noLink then error("no link (test)", 0) end end
+    logs = {}
+    tick(2)
+    WEATHER.noLink = false
+    ok(count("^FAIL LOOK Ultra_Dynamic_Weather_C Ultra_Dynamic_Weather_C_2147476692: connecting it to the sky failed %(.*no link %(test%)%)") == 1 and count("^OK LOOK Ultra_Dynamic_Sky_C local copy") == 1,
+        "look client: a failing connect is one FAIL line", table.concat(lines("LOOK"), " | "))
+    MS.start(w)
+    -- a level-placed actor (a small number at the end of its name) is left alone
+    local w2, s2 = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientPlaced.L_LookClientPlaced")
+    load(w2, s2)
+    MS.start(w2)
+    local own = place(w2, "Ultra_Dynamic_Sky_C_0", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+    logs = {}
+    tick(3)
+    ok(count("LOOK") == 0 and own["Base Fog Density"] == nil, "look client: a level-placed sky is left alone", table.concat(lines("LOOK"), " | "))
+    -- no Sky marker in the level: nothing is looked for
+    local w3, s3 = demoLevel("/Game/Mods/DemoMap/Maps/L_LookClientNoSky.L_LookClientNoSky", { skies = 0 })
+    load(w3, s3)
+    MS.start(w3)
+    place(w3, "Ultra_Dynamic_Sky_C_2147476690", SHORT.Ultra_Dynamic_Sky_C, { 0, 0, 0 })
+    logs = {}
+    tick(3)
+    ok(count("LOOK") == 0, "look client: a level without a Sky marker is left alone", table.concat(lines("LOOK"), " | "))
+    NET.server, NET.standalone = true, false
+end
+
 -- bad markers: one FAIL line each, no sky, the rest of the setup goes on
 local badSky = {
     { "0 markers", { skies = 0 }, "^FAIL WIRE sky: 0 Sky markers in the level %(need 1%)$" },
@@ -1434,6 +1677,7 @@ for i, c in ipairs(badSky) do
     ok(okL, "bad sky marker " .. c[1] .. ": no Lua error escapes", errL)
     ok(count(c[3]) == 1 and count("^FAIL") == 1, "bad sky marker " .. c[1] .. ": one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1 and count("^OK WIRE 8 EnemyWaypointActor_C") == 1, "bad sky marker " .. c[1] .. ": no sky, the rest wired")
+    ok(ofClass(w, "Ultra_Dynamic_Weather_C") == 0 and count("LOOK") == 0, "bad sky marker " .. c[1] .. ": no weather and no look either (story 27)")
 end
 ok(MS.checkHour(0) and MS.checkHour(23.99) and not MS.checkHour(24) and not MS.checkHour(-0.01), "sky: StartHour 0 <= h < 24")
 
@@ -1478,7 +1722,7 @@ do
     unloadable.Ultra_Dynamic_Sky_C = nil
     ok(okL and count("^FAIL WIRE sky: class /Game/UltraDynamicSky/Blueprints/Ultra_Dynamic_Sky%.Ultra_Dynamic_Sky_C did not load") == 1 and count("^FAIL") == 1, "sky class missing: one FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(ofClass(w, "Ultra_Dynamic_Sky_C") == 0 and count("^OK WIRE AISpawner_C") == 1, "sky class missing: no sky, the rest wired")
-    ok(count("MAPSETUP preload: " .. (16 + #MS.ITEM_NAMES) .. " of " .. (17 + #MS.ITEM_NAMES) .. " game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
+    ok(count("MAPSETUP preload: " .. (17 + #MS.ITEM_NAMES) .. " of " .. (18 + #MS.ITEM_NAMES) .. " game classes; missing: Ultra_Dynamic_Sky_C") == 1, "sky class missing: the preload names it", table.concat(lines("preload"), " | "))
 end
 
 -- a client and a standalone game: no sky
@@ -1792,7 +2036,7 @@ do
         and count("^OK POS Helicopter_BP_Showcase_Landing_C marker=DM_ShowcaseHelicopter distance=0%.000 yaw=0%.000$") == 1, "showcase: made to replicate, at its marker", table.concat(lines("Showcase"), " | "))
     local heli = spawnedOf(w, "DM_ShowcaseHelicopter")
     ok(heli and heli.bReplicates == true and spawnedOf(w, "DM_Door") ~= nil, "showcase: W.spawned keeps both")
-    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 1 + 2 + 1 + 1, "relay: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 1 + 2 + 1 + 1 + 1, "relay: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
     ok(count("^OK WIRE ") - count("^OK WIRE 8 EnemyWaypointActor_C") - count("^OK WIRE Ultra_Dynamic_Sky_C") == count("^OK POS ") - count("^OK POS Ultra_Dynamic_Sky_C"), "relay: every OK WIRE has an OK POS")
     ok(count("everything spawned") == 1 and MS.signal() == "done " .. wp, "relay: everything at BeginPlay, signal done", MS.signal())
     -- the game's pull of both levers (RPCUpdateTaskState) reaches the imposter mirror like an intel pickup
@@ -2115,7 +2359,7 @@ do
     end
     ok(#INSIDE.events == 12 and lastOther < firstExtent and INSIDE.events[1]:find("^noheater") and INSIDE.events[5]:find("^nearby"), "inside: NoHeater, NearbyInside, then SetBoxExtent", table.concat(INSIDE.events, " | "))
     ok(INSIDE.setReplicates == 0 and heated and heated.bReplicates == false, "inside: not made to replicate")
-    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "inside: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4 + 1, "inside: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
     ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,scanner,service,showcase,spawner,vehicle,waypoints") == 1, "inside: ORDER lists the inside section", table.concat(lines("^ORDER"), " | "))
     ok(MS.signal() == "done " .. wp, "inside: signal done", MS.signal())
 end
@@ -2256,7 +2500,7 @@ do
     ok(#VEH.calls == 2 and VEH.calls[1]:find("SetFuelLevelMulti 40", 1, true) and VEH.calls[2]:find("SetFuel 100", 1, true), "vehicles: each through its own setter, once", table.concat(VEH.calls, " | "))
     ok(VEH.setReplicates == 0, "vehicles: nothing made to replicate")
     ok(#MS.state().fuel == 1 and refs == refs0 + 1, "vehicles: one keeper handle (the snowcat)", #MS.state().fuel)
-    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "vehicles: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4 + 1, "vehicles: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
     ok(count("^ORDER .*spawned before it: computer,door,generator,inside,intel,items,lever,pump,scanner,service,showcase,spawner,vehicle,waypoints") == 1, "vehicles: ORDER lists pump and vehicle", table.concat(lines("^ORDER"), " | "))
     ok(MS.signal() == "done " .. wp, "vehicles: signal done", MS.signal())
     ok(MS.start(w), "vehicles: the loop starts")
@@ -2468,7 +2712,7 @@ do
     ok(da and db and da["Locked?"] == true and db["Locked?"] == true, "scanner: both doors locked")
     ok(table.concat(SCN.calls, ",") == "false,true,false,true", "scanner: ToggleEquipment(false) then (true), per scanner", table.concat(SCN.calls, ","))
     ok(count("^OK WIRE door DoorOffice_C marker=DM_Door_A at .* Locked%?=false$") == 1, "scanner: the door's own WIRE line still reads Locked?=false")
-    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4, "scanner: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
+    ok(count("^OK POS ") == spawnedCount and spawnedCount == 20 + 4 + 1, "scanner: a position check per spawned object", spawnedCount .. " spawned, " .. count("^OK POS "))
     ok(MS.signal() == "done " .. wp and count("everything spawned") == 1, "scanner: everything at BeginPlay, signal done", MS.signal())
 end
 -- pure: the Door check
