@@ -440,7 +440,9 @@ end
 -- UniqueIdentifier pass the intel checks; markers with the same id are one group, which needs one AreaName and an id no
 -- Intel marker uses. Returns the groups { { id, area, members = { entries } } } in order of their first marker, and the
 -- problems in order { { marker = name, why } | { id = id, why } } (each is one FAIL line; that marker or group is
--- skipped). Pure: the host's intel section and a client's Area Name (localIntel) both use it.
+-- skipped). Pure: the host's intel section and a client's Area Name (localIntel) both use it; levers come in marker-name
+-- order (markersOf sorts), which is what "first" means below. Returns groups, problems, textProblems; localIntel ignores
+-- the third and the text (a bad text never skips a group, so the host and a client still agree on which groups exist).
 -- Map service story 25: a lever's optional text (the marker's TaskText) gives its group a Journal line: g.text is the
 -- first valid non-empty text among the group's levers in marker-name order, "" (the derived text) when none has one.
 -- Differing texts in one group are allowed and the first wins: the levers must agree on AreaName because that picks the

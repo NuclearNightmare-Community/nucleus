@@ -1819,7 +1819,7 @@ do
     ok(count("^FAIL") == 0, "relay text: no FAIL line", table.concat(lines("^FAIL"), " | "))
     ok(count('^OK OBJECTIVES "Demo Relay" read back: .*DemoRelay State=false "Pull the three classified levers." imposter "Pull the three classified levers."') == 1, "relay text: the group's task shows its TaskText, in the read-back line", table.concat(lines('Demo Relay" read back'), " | "))
     ok(OBJ[managerNamed(w, "Demo Relay").__meta.__path].tasks[1].text == "Pull the three classified levers.", "relay text: the task's text in the manager")
-    ok(count('^OK OBJECTIVES "Demo North" read back: .*"Recover the classified material: Demo Intel North"') == 1 or count('^OK OBJECTIVES "Demo North" read back:') == 1, "relay text: the other areas as before")
+    ok(count('^OK OBJECTIVES "Demo North" read back: .*"Recover the classified material: Demo Intel North"') == 1, "relay text: the other areas as before")
 end
 do -- the first non-empty text by marker name wins, whichever lever holds it; a group without keeps the derived text
     local w, s = relayLevel("/Game/Mods/DemoMap/Maps/L_RelayText2.L_RelayText2", { a = { area = "Demo Relay", id = "DemoRelay", text = "First line." }, b = { area = "Demo Relay", id = "DemoRelay", text = "Second line." } })
