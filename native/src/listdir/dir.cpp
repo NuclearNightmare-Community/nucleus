@@ -71,14 +71,24 @@ namespace core_listdir
     {
         // The last "-userdir=" that starts an argument.
         size_t found = std::wstring::npos;
+        bool whole_quoted = false; // "-userdir=<dir>": the quote opens before the dash
+        auto blank = [](wchar_t c) { return c == L' ' || c == L'\t'; };
         for (size_t i = 0; i + 9 <= cmd.size(); ++i)
         {
-            if ((i == 0 || cmd[i - 1] == L' ' || cmd[i - 1] == L'\t') && ieq_prefix(cmd, i, L"-userdir=")) found = i + 9;
+            if (!ieq_prefix(cmd, i, L"-userdir=")) continue;
+            if (i == 0 || blank(cmd[i - 1])) found = i + 9, whole_quoted = false;
+            else if (cmd[i - 1] == L'"' && (i == 1 || blank(cmd[i - 2]))) found = i + 9, whole_quoted = true;
         }
         if (found != std::wstring::npos)
         {
             std::wstring v;
-            if (found < cmd.size() && cmd[found] == L'"')
+            if (whole_quoted)
+            {
+                const size_t end = cmd.find(L'"', found);
+                if (end == std::wstring::npos) return {};
+                v = cmd.substr(found, end - found);
+            }
+            else if (found < cmd.size() && cmd[found] == L'"')
             {
                 const size_t end = cmd.find(L'"', found + 1);
                 if (end == std::wstring::npos) return {};
@@ -87,7 +97,7 @@ namespace core_listdir
             else
             {
                 size_t end = found;
-                while (end < cmd.size() && cmd[end] != L' ' && cmd[end] != L'\t') ++end;
+                while (end < cmd.size() && !blank(cmd[end]) && cmd[end] != L'"') ++end;
                 v = cmd.substr(found, end - found);
             }
             if (!is_drive_path(v)) return {};
@@ -159,6 +169,8 @@ namespace core_listdir
             if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) continue; // never follow, never list
             Entry e;
             e.name = to_utf8(n);
+            // A name the Lua decoder couldn't take (empty after conversion, or a control character) is left out.
+            if (e.name.empty() || std::any_of(e.name.begin(), e.name.end(), [](unsigned char c) { return c < 0x20 || c == 0x7F; })) continue;
             e.is_dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
             e.size = e.is_dir ? 0 : ((static_cast<uint64_t>(fd.nFileSizeHigh) << 32) | fd.nFileSizeLow);
             e.mtime = unix_seconds(fd.ftLastWriteTime);
@@ -170,7 +182,9 @@ namespace core_listdir
                 out.resize(k_max_entries);
             }
         } while (FindNextFileW(h, &fd));
+        const DWORD last = GetLastError();
         FindClose(h);
+        if (last != ERROR_NO_MORE_FILES) return out.clear(), why = "cannot read folder", false;
         std::sort(out.begin(), out.end(), newer_first);
         if (out.size() > k_max_entries) out.resize(k_max_entries);
         return true;

@@ -74,6 +74,14 @@ $l = Run @('saved', 'rel', 'game.exe')
 Ok ($l[0] -eq 'none') 'relative LOCALAPPDATA is none' $l[0]
 $l = Run @('saved', 'D:\', 'game.exe -userdir=D:\')
 Ok ($l[0] -eq 'D:\Saved') 'drive root' $l[0]
+$l = Run @('saved', $la, 'game.exe "-userdir=D:\a b\x" -log')
+Ok ($l[0] -eq 'D:\a b\x\Saved') 'quote before the dash' $l[0]
+$l = Run @('saved', $la, 'game.exe "-userdir=D:\a b\x')
+Ok ($l[0] -eq 'none') 'quote before the dash, unterminated, is none' $l[0]
+$l = Run @('saved', $la, 'game.exe -userdir=D:\a" -log')
+Ok ($l[0] -eq 'D:\a\Saved') 'an unquoted value stops at a quote' $l[0]
+$l = Run @('saved', $la, 'game.exe x"-userdir=D:\a"')
+Ok ($l[0] -eq "$la\NuclearNightmare\Saved") 'a quote inside another word does not open an argument' $l[0]
 
 # ---------------------------------------------------------------- listing
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("nn-listdir-" + [guid]::NewGuid().ToString('N'))
@@ -95,6 +103,23 @@ try {
     Ok ($l[64].StartsWith('log-64.log|file|64|')) 'list: the 64th is the 64th newest' $l[64]
     $secs = [int64](([datetimeoffset](Get-Item -LiteralPath (Join-Path $logs 'log-01.log')).LastWriteTimeUtc).ToUnixTimeSeconds())
     Ok ($l[1].EndsWith("|$secs")) 'list: mtime in Unix seconds' "$($l[1]) vs $secs"
+
+    # 300 files (more than the interim 256-entry trim) with distinct mtimes, the newest scattered by name.
+    $many = Join-Path $tmp 'many'
+    New-Item -ItemType Directory -Path $many | Out-Null
+    $byAge = @{}
+    for ($i = 0; $i -lt 300; $i++) {
+        $age = ($i * 7) % 300 + 1
+        $f = Join-Path $many ("f{0:D3}.txt" -f $i)
+        Set-Content -LiteralPath $f -Value 'x' -NoNewline
+        (Get-Item -LiteralPath $f).LastWriteTimeUtc = $now.AddMinutes(-$age)
+        $byAge[$age] = "f{0:D3}.txt" -f $i
+    }
+    $l = Run @('list', $many)
+    $want = @(1..64 | ForEach-Object { $byAge[$_] })
+    $got = @($l[1..($l.Count - 1)] | ForEach-Object { ($_ -split '\|')[0] })
+    Ok ($l[0] -eq '64 entries' -and $got.Count -eq 64) 'list: 300 files give exactly 64' $l[0]
+    Ok (($got -join ',') -eq ($want -join ',')) 'list: they are the 64 newest, newest first' (($got | Select-Object -First 5) -join ',')
 
     $l = Run @('list', (Join-Path $tmp 'nothing-here'))
     Ok ($l[0] -eq '0 entries' -and $l.Count -eq 1) 'list: a missing folder is empty' ($l -join ';')

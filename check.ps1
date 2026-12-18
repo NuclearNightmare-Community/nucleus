@@ -2730,7 +2730,11 @@ if ($Scenario -eq 'bad-input') {
         $fsGroups = [ordered]@{}
         foreach ($l in $lines) {
             if ($l -match "\[$T\] FSLIST (\S+) (\S+) n=(\d+)") { $fsGroups["$($Matches[1])|$($Matches[2])"] = @{ n = [int]$Matches[3]; rows = [System.Collections.Generic.List[string]]::new() } }
-            elseif ($l -match "\[$T\] FSROW ((\S+?)\|(\S+?)\|.+)$") { $fsGroups["$($Matches[2])|$($Matches[3])"].rows.Add($Matches[1].TrimEnd()) }
+            elseif ($l -match "\[$T\] FSROW ((\S+?)\|(\S+?)\|.+)$") {
+                $gk = "$($Matches[2])|$($Matches[3])"
+                if ($fsGroups.Contains($gk)) { $fsGroups[$gk].rows.Add($Matches[1].TrimEnd()) }
+                else { Write-Host "FAIL: fs listing: an FSROW line for $gk has no FSLIST header before it"; $failed++ }
+            }
         }
         if ($fsGroups.Count -lt 2) { Write-Host 'FAIL: fs listing: fewer than two FSLIST groups in the log'; $failed++ }
         foreach ($g in $fsGroups.Keys) {
