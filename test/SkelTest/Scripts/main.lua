@@ -682,6 +682,7 @@ local function offThreadCases(phase)
                 SETS.CAT.offThread(P) -- Mod Manager v2 story 2
                 SETS.AP.offThread(P) -- Mod Manager v2 story 3
                 SETS.PA.offThread(P) -- Mod Manager v2 story 11
+                SETS.FS.offThread(P) -- core story 67: the folder listing natives
                 SETS.ST.offThread(P) -- core story 65: the debug-stats native
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
@@ -2255,6 +2256,7 @@ local function badInputCases(phase)
     SETS.CAT.badInput(phase) -- Mod Manager v2 story 2
     SETS.AP.badInput(phase) -- Mod Manager v2 story 3
     SETS.PA.badInput(phase) -- Mod Manager v2 story 11
+    SETS.FS.badInput(phase) -- core story 67: the folder listing natives and core.fs
     SETS.ST.badInput(phase) -- core story 65: core.debug.stats
     SETS.IMG.cases(phase) -- core story 50
     SETS.PC.cases(phase) -- core story 55
@@ -6605,6 +6607,8 @@ SETS.CAT = dofile(scriptDir .. "\\catalog.lua")({ case = case, E = E, step = ste
 SETS.AP = dofile(scriptDir .. "\\apply.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- Mod Manager v2 story 11: the pause natives' bad-input cases (pause.lua).
 SETS.PA = dofile(scriptDir .. "\\pause.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
+-- Core story 67: the folder listing natives' bad-input cases and the Saved listing (fsdir.lua).
+SETS.FS = dofile(scriptDir .. "\\fsdir.lua")({ case = case, E = E, step = step, say = say, CORE = CORE, core = function() return core end })
 -- Core story 68: the modswitch scenario (modswitch.lua): one mod's switch over seven sessions, VM only.
 SETS.MSW = dofile(scriptDir .. "\\modswitch.lua")({ check = check, say = say, step = step, CORE = CORE, scriptDir = scriptDir,
     core = function() return core end, request = request, waitWorld = waitWorld })

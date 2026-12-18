@@ -45,6 +45,7 @@
 ---@field catalog Nucleus.Catalog the signed mod catalog
 ---@field apply Nucleus.Apply staged changes
 ---@field pause Nucleus.Pause pausing and enabling mods
+---@field fs Nucleus.Fs read-only listing of the game's Saved logs and crashes, and the Saved and Desktop paths
 ---@field debug Nucleus.DebugStats read-only debug counts
 ---@field input Nucleus.Input mod controls in the Controls menu
 
@@ -92,6 +93,12 @@
 ---@field action "skip"|"replace" skip: the game's function doesn't run (a function that returns an object returns nil); replace: it doesn't run and returns value
 ---@field value? userdata|Nucleus.FnTip the object returned by a replace (a UObject, or a tip from enemyTooltip)
 ---@field onCall? fun(obj: userdata) runs on the next frame after each call the rule applied to, under pcall, with the object called on
+
+---@class Nucleus.FsEntry
+---@field name string the entry's name (UTF-8)
+---@field isDir boolean a folder
+---@field size integer bytes (0 for a folder)
+---@field mtime integer last write, Unix seconds
 
 ---@class Nucleus.InputControlOpts
 ---@field id string the control's id, ^[a-z0-9][a-z0-9-]{0,31}$
@@ -665,6 +672,38 @@ function _Nucleus_Fn.release(id, ...) end
 ---@param ... any arguments for f
 ---@return any ... # f's results
 function _Nucleus_Fn.runOriginal(id, f, ...) end
+
+---@class Nucleus.Fs
+local _Nucleus_Fs = {}
+
+--- Lists the game's Saved logs or crashes folder (core story 67): at most 64 entries, newest first. Read-only; never raises.
+---
+--- ```lua
+--- kind:
+---     | "saved-logs"
+---     | "saved-crashes"
+--- ```
+---@since 0.57.0
+---@param kind "saved-crashes"|"saved-logs" which folder
+---@param sub? string one name from a listing of the same kind (a folder: one level into a crash folder)
+---@return Nucleus.FsEntry[]|nil entries # the entries, or nil with a reason
+---@return string? reason # when nil: "bad kind: <why>", "bad sub: <why>", "saved folder unknown", "sub not in listing", "sub is not a folder", "folder is a link", "cannot read folder", "native part missing", "error: <message>", "bad answer"
+function _Nucleus_Fs.list(kind, sub) end
+
+--- Gives the absolute path of the game's Saved folder, its logs or crashes folder, or the Desktop (core story 67). Never raises.
+---
+--- ```lua
+--- kind:
+---     | "saved"
+---     | "saved-logs"
+---     | "saved-crashes"
+---     | "desktop"
+--- ```
+---@since 0.57.0
+---@param kind "desktop"|"saved"|"saved-crashes"|"saved-logs" which folder
+---@return string|nil path # an absolute path, or nil with a reason
+---@return string? reason # when nil: "bad kind: <why>", "saved folder unknown", "desktop unknown", "native part missing", "error: <message>", "bad answer"
+function _Nucleus_Fs.path(kind) end
 
 ---@class Nucleus.Input
 local _Nucleus_Input = {}

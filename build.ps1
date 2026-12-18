@@ -14,7 +14,9 @@
                <name>PadGlyphTest (the pad glyph code's console test build without Steam, core story 58:
                build/native-out/test/, never packaged; test.ps1 runs native/test/padglyph.tests.ps1 over it) and
                <name>WeakSerialTest (the weak pointers' decision logic, core story 63: build/native-out/test/, never
-               packaged; test.ps1 runs native/test/weakserial.tests.ps1 over it). main.dll's PDB is kept beside it as
+               packaged; test.ps1 runs native/test/weakserial.tests.ps1 over it) and <name>ListDirTest (the Saved folder listing's
+               pure helpers, core story 67: build/native-out/test/, never packaged; test.ps1 runs native/test/listdir.tests.ps1
+               over it). main.dll's PDB is kept beside it as
                build/native-out/main.pdb and, with that DLL, in build/symbols/<version>-<first 12 hex of main.dll's
                SHA-256>/ (UI design system story 30: a dump of any kept build can be symbolised; never packaged). Then
                mods/cpp-spike/abi-check.ps1 must report no missing imports for both DLLs, the helper and the catalog test
@@ -267,7 +269,7 @@ Step 'native' {
         if ($LASTEXITCODE) { throw 'abi-check.ps1 reports imports the shipped UE4SS.dll lacks (CoreNativeCatalogTest)' }
         return
     }
-    Run 'native-build.log' cmake @('--build', $nativeB, '--target', 'CoreNative', 'CoreNativeTest', "$($name)Restart", "$($name)RestartTest", "$($name)CatalogTest", "$($name)ImageTest", "$($name)EvacTest", "$($name)PadGlyphTest", "$($name)WeakSerialTest", "$($name)MinimapTest")
+    Run 'native-build.log' cmake @('--build', $nativeB, '--target', 'CoreNative', 'CoreNativeTest', "$($name)Restart", "$($name)RestartTest", "$($name)CatalogTest", "$($name)ImageTest", "$($name)EvacTest", "$($name)PadGlyphTest", "$($name)WeakSerialTest", "$($name)MinimapTest", "$($name)ListDirTest")
     $staged = Join-Path $out 'native-out'
     # Core's DLL (shipped) and core's test-only DLL (test/SkelNative; deploy.ps1 -Test installs it, never packaged).
     foreach ($t in @(@{ Name = 'CoreNative'; Out = 'main.dll' }, @{ Name = 'CoreNativeTest'; Out = 'test\main.dll' })) {
@@ -306,6 +308,7 @@ Step 'native' {
                      @{ Name = "$($name)EvacTest"; Out = "test\$($name)EvacTest.exe" }, # core story 57
                      @{ Name = "$($name)PadGlyphTest"; Out = "test\$($name)PadGlyphTest.exe" }, # core story 58
                      @{ Name = "$($name)WeakSerialTest"; Out = "test\$($name)WeakSerialTest.exe" }, # core story 63
+                     @{ Name = "$($name)ListDirTest"; Out = "test\$($name)ListDirTest.exe" }, # core story 67
                      @{ Name = "$($name)MinimapTest"; Out = "test\$($name)MinimapTest.exe" })) { # game update V8.3.6 story 14
         $exe = Get-ChildItem $nativeB -Recurse -Filter "$($t.Name).exe" | Where-Object { $_.FullName -notlike '*\_deps\*' } | Select-Object -First 1
         if (-not $exe) { throw "$($t.Name).exe was not produced" }
@@ -520,7 +523,7 @@ Step 'lua' {
     }
     New-Item -ItemType Directory -Force (Join-Path $pkg 'types') | Out-Null
     Copy-Item (Join-Path $here 'types\nucleus.d.lua') (Join-Path $pkg 'types')
-    foreach ($f in 'map\items.lua', 'unverified\service.lua', 'unverified\game.lua', 'unverified\prompt.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'debugstats.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
+    foreach ($f in 'map\items.lua', 'unverified\service.lua', 'unverified\game.lua', 'unverified\prompt.lua', 'ui\game\tabs.lua', 'ui\game\grid.lua', 'ui\game\worldtabs.lua', 'json.lua', 'restart.lua', 'catalog.lua', 'apply.lua', 'pause.lua', 'fs.lua', 'debugstats.lua', 'input.lua', 'input\service.lua', 'input\screen.lua', 'settings\store.lua', 'settings\schema.lua', 'settings\client.lua', 'modid.lua', 'net\state.lua', 'net\host.lua', 'net\client.lua',
                 'net\presence.lua', 'net\players.lua', 'net\hostmods.lua', 'types\nucleus.d.lua') {
         if (-not (Test-Path (Join-Path $pkg $f))) { throw "lua step: $f was not staged" }
     }
