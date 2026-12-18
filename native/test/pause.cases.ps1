@@ -337,6 +337,9 @@ $msGrammar = [ordered]@{
     'mod-on rename outside the layout' = "$head" + "kind`tswitch`tmod-on`nrename`tNuclearNightmare\Binaries\Win64\x.pak.disabled`tNuclearNightmare\Binaries\Win64\x.pak`n"
     'mod-off rename to another pak'    = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$PR\Other_P.pak.disabled`n"
     'mod-off rename twice'             = "$head" + "kind`tswitch`tmod-off`nrename`t$hp`t$hp.disabled`nrename`t$hp`t$hp.disabled`n"
+    'mod-on names two mods (rename)'   = "$head" + "kind`tswitch`tmod-on`nrename`t$hp.disabled`t$hp`nrename`t$wp.disabled`t$wp`n"
+    'mod-on names two mods (modstxt)'  = "$head" + "kind`tswitch`tmod-on`nmodstxt`tHudClock`ton`nmodstxt`tWhistleMute`ton`n"
+    'mod-on, a rename and another modstxt' = "$head" + "kind`tswitch`tmod-on`nrename`t$hp.disabled`t$hp`nmodstxt`tWhistleMute`ton`n"
     'mod-up, bad kind'                 = "$head" + "kind`tswitch`tmod-up`nmodstxt`tHudClock`toff`n"
 }
 foreach ($k in $msGrammar.Keys) {
@@ -380,6 +383,16 @@ $r = Apply
 Ok ((ResultOf 'outcome') -eq 'applied' -and (Same $s0 (Snapshot)) -and (SameBytes $m0 (ModsBytes)) -and -not (Test-Path $recPath)) 'switched on: mods.txt byte-identical, the same names, no record'
 $r = PauseCli @('-Switch', 'HudClock', 'on')
 Ok ($r.Outcome -eq 'nothing to switch' -and -not (Staged)) 'switch on of a mod already on: nothing to switch' $r.Outcome
+
+# A name in another case than the mods.txt line and the folder: the same mod (the line's spelling goes in the plan).
+Reset-Pause
+$m0 = ModsBytes
+$r = PauseCli @('-Switch', 'hudclock', 'off')
+Ok ($r.Outcome -eq 'ok' -and $r.Count -eq 2 -and (Plan) -cmatch "(?m)^modstxt`tHudClock`toff$") 'switch off by another case: the line found, the plan names it as in mods.txt' ($r.Out -join ' | ')
+$null = Apply
+Ok ((Test-Path (Join-Path $paks 'HudClock_P.pak.disabled')) -and ([IO.File]::ReadAllText($modsTxt, $utf8)).Contains('HudClock : 0')) 'switched off by another case: the line 0 and the pak .disabled'
+$null = PauseCli @('-Switch', 'HUDCLOCK', 'on'); $null = Apply
+Ok ((SameBytes $m0 (ModsBytes)) -and (Test-Path (Join-Path $paks 'HudClock_P.pak'))) 'switched on by another case: mods.txt byte-identical, the pak back'
 
 # A pak-only mod (no Lua, no line, no enabled.txt) and a LogicMods-only one.
 Reset-Pause

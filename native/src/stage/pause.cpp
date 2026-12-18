@@ -544,15 +544,17 @@ namespace core_stage::pause
             plan.sw = on ? Switch::ModOn : Switch::ModOff;
             const std::string mods_rel = "NuclearNightmare\\Binaries\\Win64\\ue4ss\\Mods\\";
             const std::string paks_rel = "NuclearNightmare\\Content\\Paks";
-            bool line = false;
+            // the line's own spelling (mods.txt is read with exact case, the files without): a name in another case still
+            // finds its line, and the plan's modstxt names it as written there
+            std::string line;
             for (const auto& x : lines)
-                if (x == name) line = true;
+                if (ieq(x, name)) line = x;
             // turning on needs the folder: no line is turned on for a mod that isn't there (as ENABLE MODS)
-            if (line && (!on || dir_exists(l.mods + L"\\" + widen(name))))
+            if (!line.empty() && (!on || dir_exists(l.mods + L"\\" + widen(name))))
             {
                 Op op;
                 op.kind = OpKind::ModsTxt;
-                op.name = name;
+                op.name = line;
                 op.mt = on ? Mt::On : Mt::Off;
                 plan.ops.push_back(std::move(op));
                 o.details.push_back(std::string{"switch: "} + name + " modstxt=" + (on ? "on" : "off"));
