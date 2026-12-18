@@ -306,6 +306,15 @@ end
 -- the panel, and the slots keep the padding the bar has without a line (HBox: ruleExtra, VBox: 0).
 function HL.gameHeight(th) return th.help.height + th.help.gap end
 
+-- True when box's parent is layers. A parent that cannot be read counts as not layers (the box is then built again).
+function HL._inLayers(box, layers)
+    local ok, same = pcall(function()
+        local p = box:GetParent()
+        return C.valid(p) and p:GetAddress() == layers:GetAddress()
+    end)
+    return ok and same == true
+end
+
 -- Builds (once per widget) the line into the panel w of bar, puts its slot above the panel (negative top padding, story 52)
 -- and sets the HBox and VBox slots to the padding the bar has without a line. ruleExtra: the HBox's top padding without a
 -- line (the rule and its gap under a frame theme, else 0). Raises.
@@ -313,12 +322,15 @@ function HL.attachGame(bar, w, th, ruleExtra)
     local ht = th.help
     local hb, vb = w.HBox, w.VBox
     if not (C.valid(hb) and C.valid(vb)) then error("its panel has no HBox and VBox", 0) end
+    local layers = hb:GetParent()
+    if not C.valid(layers) then error("its panel has no layers", 0) end
     local h = bar.helpParts
     local box = h and h.box and C.deref(h.box)
+    -- Story 71 (story 53's HELPDIAG, GC timing): the bar outlives the panel, and after a rebuild the old panel's box can still
+    -- resolve (not collected yet) while it hangs in the old layers. Reuse it only in this panel's layers.
+    if box and not HL._inLayers(box, layers) then box = nil end
     if not box then
         freeParts(h)
-        local layers = hb:GetParent()
-        if not C.valid(layers) then error("its panel has no layers", 0) end
         local text, fontOk
         box, text, fontOk = newParts(w, ht)
         C.count(); box:SetMaxDesiredWidth(HL.GAME_MAX_DESIRED)
