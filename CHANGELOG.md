@@ -4,6 +4,8 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-18
+
 ### Added
 
 - A Journal line of its own for a classified-lever group (map service story 25). `BP_Marker_ClassifiedLever` gains an optional `TaskText`, appended to the frozen marker layout (+1 line), with the Intel marker's rules (at most 256 printable ASCII characters; empty or unset keeps the text derived from the id). A group takes the first non-empty valid `TaskText` among its levers by marker name: differing texts in one group are allowed and the first wins (the levers must agree on `AreaName` because that picks the objective, but a text is only prose). It is the group's task in the Journal and in the `OK OBJECTIVES ... read back` line. A bad text is one `FAIL WIRE classified marker=<m>: TaskText <why>; using the derived text` and never skips the lever or its group. A map cooked before this version must be recooked against the refreshed template, as for the Landing settings (story 26). For players: a map that sets it shows its own lever task line in the Journal instead of "Recover the classified material: ...".
