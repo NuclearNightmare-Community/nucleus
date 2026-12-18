@@ -2640,6 +2640,19 @@ local function lookTick()
     end
     local n = 0
     for _ in pairs(W.looked) do n = n + 1 end
+    if n >= 2 and not W.lookLinked then
+        -- The weather connects to the sky once, at its own start (Set UDS Reference: its UltraDynamicSky, the sky's Ultra Dynamic
+        -- Weather). A replicated weather that arrives before the sky stays unconnected and never drives it: the V8.3.7 pair
+        -- run's client sky had Fog 0 and Cloud Coverage 0 while its weather read 5.8 and 5. Connect it now both are here.
+        W.lookLinked = true
+        for _, a in ipairs(FindAllOf(M.GAME.weather[2]) or {}) do
+            if alive(a) and worldOf(a) == W.world and M.spawnedName(fname(a)) then
+                local okR, errR = pcall(function() a["Set UDS Reference"](a) end)
+                if okR then ok("LOOK %s %s: connected to the sky (Set UDS Reference)", M.GAME.weather[2], fname(a))
+                else fail("LOOK %s %s: Set UDS Reference failed (%s); the sky isn't driven by it here", M.GAME.weather[2], fname(a), firstLine(errR)) end
+            end
+        end
+    end
     if n >= 2 then W.lookDone = true end
 end
 
