@@ -512,6 +512,57 @@ return function(X, GS)
             local w = X.worldName()
             check(w:find("L_DemoMap", 1, true) ~= nil, "MMTOUCH the host is still in the fixture's level after the lobby (%s)", w:match("/Game/[^ ]+") or w)
         end)
+        -- Game update V8.3.8 story 2: V8.3.8 inlined one of the lookup's callers (the Journal map view's InitializeFieldMapView
+        -- reads the table itself, a second lea site), so a detour on the lookup alone doesn't reach it. With the Journal open
+        -- (the real map key, the game has started), the widget's own call answers false with no row registered and true with
+        -- the fixture level's row (core lends it to the table's tutorial row), and the five Field* members are live; the row
+        -- is registered again after the first call, as core had it.
+        step("mapmod: journal open", function()
+            if S.abort then return end
+            return X.request("key M"), 30, "map key served"
+        end)
+        step("mapmod: journal settle", function() if S.abort then return end return U.msAfter(2), 6 end)
+        step("mapmod: minimap view", function()
+            if S.abort then return end
+            -- every live MapWidget_C (V8.3.8: two, one of them never built; the real one is the one that turns true): paths are kept for the log, not the objects
+            local function widgets()
+                local out = {}
+                for _, w in ipairs(FindAllOf("MapWidget_C") or {}) do
+                    if try(function() return w:GetFullName():find("Default__", 1, true) == nil end) then out[#out + 1] = w end
+                end
+                return out
+            end
+            local function inits()
+                local r = {}
+                for i, w in ipairs(widgets()) do
+                    r[i] = tostring(try(function() return w:InitializeFieldMapView() end))
+                end
+                return r
+            end
+            -- the natives directly (core's own state already holds this row; the same values go back in)
+            local nRow, nClear = CORE .. "_MinimapRow", CORE .. "_MinimapClear"
+            pcall(_G[nClear])
+            local without = inits()
+            local registered = pcall(_G[nRow], MAP_LEVEL, "/Game/Mods/DemoMap/Map/T_DemoMapPlan.T_DemoMapPlan", -6200, -6200, 6200, 6200, 1)
+            local with = inits()
+            local best, names = 0, {}
+            for i, w in ipairs(widgets()) do
+                local live = 0
+                for _, m in ipairs({ "FieldEvacuationButton", "FieldEvacuationIcon", "FieldMinimapButton", "FieldRouteMessage", "FieldRouteLayer" }) do
+                    if try(function() return w[m]:IsValid() end) == true then live = live + 1 end
+                end
+                best = math.max(best, live)
+                names[#names + 1] = string.format("%s open=%s live=%d", try(function() return w:GetFullName():match("[^.:]+$") end) or "?", tostring(try(function() return w:IsInViewport() end)), live)
+            end
+            local st = try(function() return _G[CORE .. "_MinimapStatus"]() end)
+            say("MMVIEW widgets %d [%s]; InitializeFieldMapView without the row [%s], with it [%s]; status %s", #with, table.concat(names, "; "), table.concat(without, ","), table.concat(with, ","), tostring(st))
+            check(registered and #with >= 1 and not table.concat(without, ","):find("true", 1, true) and table.concat(with, ","):find("true", 1, true) ~= nil and best == 5 and type(st) == "string" and st:find("swap=in", 1, true) ~= nil,
+                "MMVIEW the Journal's map view reads the fixture level's row (InitializeFieldMapView without [%s], with [%s]; best %d of 5 members live; %s)", table.concat(without, ","), table.concat(with, ","), best, tostring(st))
+        end)
+        step("mapmod: journal close", function()
+            if S.abort then return end
+            return X.request("key M"), 30, "map key served"
+        end)
         -- 3 + 15 + 170 s after the cut the backup window (120 s) is over: the outage end reads 0 again, the generator stays off.
         step("mapmod: outage end check", function()
             if S.abort then return end

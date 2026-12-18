@@ -2414,6 +2414,7 @@ $mapMod = $started + @(
     "\[$T\] OK MMLEVEL "
     "\[$T\] OK MMSETUP "
     "\[$T\] OK MMMINIMAP "
+    "\[$T\] OK MMVIEW "
     "\[$N\] MAP HUD minimap row registered for /Game/Mods/DemoMap/Maps/L_DemoMap"
     "\[$N\] RELEVANT \w+ bAlwaysRelevant=true"
     "\[$N\] MAPSETUP always relevant \(map-wide objectives\): [1-9]\d* objects"
