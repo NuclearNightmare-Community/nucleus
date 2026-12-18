@@ -83,6 +83,7 @@ namespace core_native::evac
         Layout g_layout{};
         bool g_armed{};
         Vec g_arm_landing{};
+        double g_arm_up = geom::k_up, g_arm_back = geom::k_back; // the matched Landing's own start (story 26)
         uint64_t g_arm_frame{};
 
         std::atomic<size_t> g_count{0};                  // g_pairs.size(), for the hot path
@@ -226,15 +227,18 @@ namespace core_native::evac
                 std::lock_guard lock(g_mutex);
                 g_armed = true;
                 g_arm_landing = land;
+                g_arm_up = best->up;
+                g_arm_back = best->back;
                 g_arm_frame = g_frame.load(std::memory_order_acquire);
             }
-            logf("evac: radio at {} (computer {:.1f} uu away): HelicopterLocation = {}; armed for the helicopter", vtext(at), bd, vtext(land));
+            logf("evac: radio at {} (computer {:.1f} uu away): HelicopterLocation = {}; armed for the helicopter (start {:.0f} uu up, {:.0f} uu out)", vtext(at), bd, vtext(land), best->up, best->back);
         }
 
         void on_heli(UObject* heli, UFunction* node)
         {
             Layout L{};
             Vec land{};
+            double up = geom::k_up, back = geom::k_back;
             {
                 std::lock_guard lock(g_mutex);
                 if (!g_armed) return;
@@ -242,11 +246,13 @@ namespace core_native::evac
                 if (g_arm_frame != g_frame.load(std::memory_order_acquire)) return;
                 L = g_layout;
                 land = g_arm_landing;
+                up = g_arm_up;
+                back = g_arm_back;
             }
             if (node != L.heli_fn || !still_ours(L.heli_fn_w, node, L.heli_cls_w, heli)) return;
             Vec from{};
             if (!actor_location(L, heli, &from)) return;
-            const Vec start = geom::start(land, from);
+            const Vec start = geom::start(land, from, up, back);
             if (!set_actor_location(L, heli, start)) return;
             logf("OK EVAC heli start={} target={} from={}", vtext(start), vtext(land), vtext(from));
         }
@@ -438,13 +444,13 @@ namespace core_native::evac
         return guarded(lua, fn, [&] {
             require_game_thread(fn);
             const int32_t n = lua.get_stack_size();
-            if (n % 6 != 0)
+            if (n % 8 != 0)
             {
-                throw ArgError(std::format("{}: expected a multiple of 6 arguments (per pair: the computer's x, y, z, then its landing's x, y, z), got {}", fn, n));
+                throw ArgError(std::format("{}: expected a multiple of 8 arguments (per pair: the computer's x, y, z, its landing's x, y, z, then the start's height and distance from the landing, in uu), got {}", fn, n));
             }
-            if (static_cast<size_t>(n / 6) > k_max_pairs)
+            if (static_cast<size_t>(n / 8) > k_max_pairs)
             {
-                throw ArgError(std::format("{}: at most {} pairs ({} arguments), got {} arguments", fn, k_max_pairs, k_max_pairs * 6, n));
+                throw ArgError(std::format("{}: at most {} pairs ({} arguments), got {} arguments", fn, k_max_pairs, k_max_pairs * 8, n));
             }
             std::vector<double> v;
             v.reserve(static_cast<size_t>(n));
@@ -466,7 +472,16 @@ namespace core_native::evac
                 return r;
             }
             std::vector<Pair> pairs;
-            for (size_t i = 0; i + 5 < v.size(); i += 6) pairs.push_back({{v[i], v[i + 1], v[i + 2]}, {v[i + 3], v[i + 4], v[i + 5]}});
+            for (size_t i = 0; i + 7 < v.size(); i += 8)
+            {
+                // The start's height and distance (a Landing marker's StartHeight and StartDistance, in uu): checked here as well
+                // as in Lua, the native is the boundary.
+                if (!geom::valid_up(v[i + 6]))
+                    throw ArgError(std::format("{}: argument {} is out of range (the start's height {}; {} to {} uu)", fn, i + 7, v[i + 6], geom::k_min_up, geom::k_max_up));
+                if (!geom::valid_back(v[i + 7]))
+                    throw ArgError(std::format("{}: argument {} is out of range (the start's distance {}; {} to {} uu)", fn, i + 8, v[i + 7], geom::k_min_back, geom::k_max_back));
+                pairs.push_back({{v[i], v[i + 1], v[i + 2]}, {v[i + 3], v[i + 4], v[i + 5]}, v[i + 6], v[i + 7]});
+            }
             Layout L{};
             const std::string why = resolve(&L);
             if (!why.empty())

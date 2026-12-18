@@ -1,7 +1,9 @@
 // <Core>EvacTest.exe (core story 57; native/test/evac.tests.ps1, never packaged): evac/geom.hpp, the geometry core's
 // evac callbacks run, from a command line. Numbers are plain decimals.
-//   start <lx> <ly> <lz> <fx> <fy> <fz>
-//       the helicopter's start for Landing L and the game's spawn point F: "start <x> <y> <z>" (%.3f each)
+//   start <lx> <ly> <lz> <fx> <fy> <fz> [<up> <back>]
+//       the helicopter's start for Landing L and the game's spawn point F, with the Landing's own height and distance
+//       (uu; both or neither; the stock 25000 and 5000 without): "start <x> <y> <z>" (%.3f each), or "badstart" when up
+//       or back is outside geom::valid_up / valid_back
 //   match <ax> <ay> <az> <cx1> <cy1> <cz1> [<cx2> <cy2> <cz2> ...]
 //       the radio at A against computers C1, C2, ... (their Landings don't matter here): "match <index from 1> <distance>"
 //       (%.3f) or "nomatch"
@@ -34,7 +36,7 @@ namespace
 
 int main(int argc, char** argv)
 {
-    if (argc < 2) return usage("start <lx> <ly> <lz> <fx> <fy> <fz> | match <ax> <ay> <az> <cx> <cy> <cz> [...]");
+    if (argc < 2) return usage("start <lx> <ly> <lz> <fx> <fy> <fz> [<up> <back>] | match <ax> <ay> <az> <cx> <cy> <cz> [...]");
     const std::string cmd = argv[1];
     std::vector<double> v;
     for (int i = 2; i < argc; ++i)
@@ -45,8 +47,19 @@ int main(int argc, char** argv)
     }
     if (cmd == "start")
     {
-        if (v.size() != 6) return usage("start takes 6 numbers");
-        const geom::Vec s = geom::start({v[0], v[1], v[2]}, {v[3], v[4], v[5]});
+        if (v.size() != 6 && v.size() != 8) return usage("start takes 6 numbers, or 8 with the Landing's height and distance");
+        double up = geom::k_up, back = geom::k_back;
+        if (v.size() == 8)
+        {
+            up = v[6];
+            back = v[7];
+            if (!geom::valid_up(up) || !geom::valid_back(back))
+            {
+                std::printf("badstart\n");
+                return 0;
+            }
+        }
+        const geom::Vec s = geom::start({v[0], v[1], v[2]}, {v[3], v[4], v[5]}, up, back);
         std::printf("start %.3f %.3f %.3f\n", s.x, s.y, s.z);
         return 0;
     }

@@ -5723,7 +5723,10 @@ namespace
 			{ TEXT("Lever"), FVector(20, 20, 120), TEXT("/Engine/EditorResources/S_Trigger.S_Trigger"), { { TEXT("Group"), Str } } },
 			{ TEXT("EnemySpawner"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_Pawn.S_Pawn"), {} },
 			{ TEXT("EnemyWaypoint"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_NavP.S_NavP"), {} },
-			{ TEXT("Landing"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_TargetPoint.S_TargetPoint"), {} },
+			// The evac helicopter's start over this Landing (map service story 26), in metres: StartHeight above it (10..1000, default
+			// 250) and StartDistance out from it (0..1000, default 50), the stock values; the map service checks the range again.
+			{ TEXT("Landing"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_TargetPoint.S_TargetPoint"),
+				{ { TEXT("StartHeight"), RealT(), true, 10.0, 1000.0, false, 250.0 }, { TEXT("StartDistance"), RealT(), true, 0.0, 1000.0, false, 50.0 } } },
 			// The Journal map: Picture (an object path in the map's own pak), its world rectangle; KeepPicture is runtime-only.
 			{ TEXT("Map"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_Note.S_Note"),
 				{ { TEXT("Picture"), Str }, { TEXT("RectMin"), Vec }, { TEXT("RectMax"), Vec }, { TEXT("KeepPicture"), ObjT(UTexture2D::StaticClass()), false } } },

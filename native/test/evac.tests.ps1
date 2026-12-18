@@ -49,6 +49,18 @@ function Start-Is([string] $label, [double[]] $L, [double[]] $F, [double[]] $wan
     }
     Ok $good $label "got '$out', want start $($want -join ' ')"
 }
+# The start with the Landing's own height and distance (uu; map service story 26). Output 'badstart' when out of range.
+function Start-With([string] $label, [double[]] $L, [double[]] $F, [double] $up, [double] $back, [string] $want) {
+    $out = Evac (@('start') + @($L + $F + @($up, $back) | ForEach-Object { N $_ }))
+    $good = $script:code -eq 0 -and (($out -ceq $want) -or (($out -match '^start ') -and ($want -match '^start ') -and (Near $out $want)))
+    Ok $good $label "got '$out', want '$want'"
+}
+function Near([string] $a, [string] $b) {
+    $x = $a.Split(' ')[1..3] | ForEach-Object { [double]::Parse($_, $inv) }
+    $y = $b.Split(' ')[1..3] | ForEach-Object { [double]::Parse($_, $inv) }
+    foreach ($i in 0..2) { if ([math]::Abs($x[$i] - $y[$i]) -gt 0.05) { return $false } }
+    return $true
+}
 # The radio at A against the computers: want 'nomatch' or 'match <n>'.
 function Match-Is([string] $label, [double[]] $Radio, [double[][]] $computers, [string] $want) {
     $argv = @('match') + @($Radio | ForEach-Object { N $_ })
@@ -67,6 +79,16 @@ Start-Is 'player near pad: 1 uu off -> its own direction (-Y)' @(0, 0, 0) @(0, -
 # The normal case: demo-evac's VM run (core's OK EVAC heli line)
 Start-Is 'demo-evac: Landing (-1000,56000,0), spawn (6380,0,25100) -> (-346.7,51042.9,25000)' @(-1000, 56000, 0) @(6380, 0, 25100) @(-346.7, 51042.9, 25000)
 Start-Is 'the start: 5000 uu toward the spawn on a diagonal, the spawn Z ignored' @(100, 100, 300) @(3100, 4100, -700) @(3100, 4100, 25300)
+# Story 26: the Landing's StartHeight and StartDistance (60 m and 40 m = 6000 and 4000 uu; the stock 25000 and 5000)
+Start-With 'story 26: 60 m up, 40 m out (the demo-evac spawn)' @(-1000, 56000, 0) @(6380, 0, 25100) 6000 4000 'start -477.4 52034.3 6000'
+Start-With 'story 26: the stock values given explicitly equal the default start' @(-1000, 56000, 0) @(6380, 0, 25100) 25000 5000 'start -346.7 51042.9 25000'
+Start-With 'story 26: 0 distance starts straight above the Landing' @(100, 200, 50) @(9000, 200, 100) 1000 0 'start 100 200 1050'
+Start-With 'story 26: 10 m up is the lowest accepted' @(0, 0, 0) @(100, 0, 0) 1000 500 'start 500 0 1000'
+Start-With 'story 26: 1000 m up and 1000 m out is the highest accepted' @(0, 0, 0) @(0, 100, 0) 100000 100000 'start 0 100000 100000'
+Start-With 'story 26: 9.99 m up is refused' @(0, 0, 0) @(100, 0, 0) 999 500 'badstart'
+Start-With 'story 26: 1000.01 m up is refused' @(0, 0, 0) @(100, 0, 0) 100001 500 'badstart'
+Start-With 'story 26: a negative distance is refused' @(0, 0, 0) @(100, 0, 0) 5000 -1 'badstart'
+Start-With 'story 26: 1000.01 m out is refused' @(0, 0, 0) @(100, 0, 0) 5000 100001 'badstart'
 # NO_MATCH and the edges of the 100 uu rule
 Match-Is 'no match: the only computer 100.1 uu away' @(100.1, 0, 0) @(, [double[]]@(0, 0, 0)) 'nomatch'
 Match-Is 'match: the only computer exactly 100 uu away' @(100, 0, 0) @(, [double[]]@(0, 0, 0)) 'match 1'
@@ -80,6 +102,8 @@ Match-Is 'Z counts: straight up 100.1 uu -> no match' @(0, 0, 0) @(, [double[]]@
 Match-Is 'Z counts: 60 across and 80 up is exactly 100 -> match' @(0, 0, 0) @(, [double[]]@(60, 0, 80)) 'match 1'
 Match-Is 'no computers near: both over 100 uu' @(0, 0, 0) @([double[]]@(0, 101, 0), [double[]]@(-101, 0, 0)) 'nomatch'
 # the exe refuses what it can't read
+$out = Evac @('start', '1', '2', '3', '4', '5', '6', '7')
+Ok ($script:code -eq 2 -and $out.StartsWith('usage:')) 'usage: start with 7 numbers' $out
 $out = Evac @('start', '1', '2')
 Ok ($script:code -eq 2 -and $out.StartsWith('usage:')) 'usage: start with 2 numbers' $out
 $out = Evac @('match', '0', '0', 'x', '1', '1', '1')

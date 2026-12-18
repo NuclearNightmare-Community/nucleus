@@ -3,8 +3,11 @@
 // code.
 //   nearest(pairs, at)   the pair whose computer is nearest to at (3D distance) within k_match (exactly k_match
 //                        matches); the first of equal distances wins; -1 when none is within k_match.
-//   start(landing, from) the helicopter's start: landing + u * k_back + (0, 0, k_up), u the horizontal unit vector from
-//                        the landing to from; (1, 0, 0) when that horizontal distance is under 1 uu.
+//   start(landing, from, up, back)
+//                        the helicopter's start: landing + u * back + (0, 0, up), u the horizontal unit vector from the
+//                        landing to from; (1, 0, 0) when that horizontal distance is under 1 uu. up and back default to
+//                        k_up and k_back; a Landing marker's StartHeight and StartDistance (map service story 26) replace
+//                        them, within [k_min_up, k_max_up] and [k_min_back, k_max_back] (valid_up, valid_back).
 #pragma once
 
 #include <cmath>
@@ -17,6 +20,11 @@ namespace core_native::evac::geom
     constexpr double k_back = 5000.0; // the start: this far from the Landing, horizontally, on the game's side
     constexpr double k_up = 25000.0;  // and this far above it (the stock spawn's offsets)
     constexpr double k_min_dir = 1.0; // a horizontal offset under this has no usable direction
+    // A Landing's own start (map service story 26), in uu: 10..1000 m up (the helicopter closes distance/24 of the gap
+    // per second, so 8.2% of the distance is left at 60 s, when the radius appears: 82 m from 1000 m straight up, 116 m at
+    // both ceilings), 0..1000 m out.
+    constexpr double k_min_up = 1000.0, k_max_up = 100000.0;
+    constexpr double k_min_back = 0.0, k_max_back = 100000.0;
 
     struct Vec
     {
@@ -26,7 +34,12 @@ namespace core_native::evac::geom
     {
         Vec computer;
         Vec landing;
+        double up = k_up;     // the start's height over the Landing
+        double back = k_back; // and its horizontal distance from it
     };
+
+    inline bool valid_up(double v) { return std::isfinite(v) && v >= k_min_up && v <= k_max_up; }
+    inline bool valid_back(double v) { return std::isfinite(v) && v >= k_min_back && v <= k_max_back; }
 
     inline double dist(const Vec& a, const Vec& b)
     {
@@ -51,7 +64,7 @@ namespace core_native::evac::geom
         return best;
     }
 
-    inline Vec start(const Vec& landing, const Vec& from)
+    inline Vec start(const Vec& landing, const Vec& from, double up = k_up, double back = k_back)
     {
         double ux = from.x - landing.x, uy = from.y - landing.y;
         const double len = std::sqrt(ux * ux + uy * uy);
@@ -65,6 +78,6 @@ namespace core_native::evac::geom
             ux /= len;
             uy /= len;
         }
-        return {landing.x + ux * k_back, landing.y + uy * k_back, landing.z + k_up};
+        return {landing.x + ux * back, landing.y + uy * back, landing.z + up};
     }
 } // namespace core_native::evac::geom

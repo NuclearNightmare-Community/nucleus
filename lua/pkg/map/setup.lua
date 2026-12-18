@@ -163,6 +163,12 @@ M.FUEL_KEEP = 99 -- the keeper refills below this (the drain is about 0.42/s whi
 M.EPS = 0.01
 -- Core story 57: at most this many computer -> Landing pairs go to <Core>_MapEvac (its own cap).
 M.EVAC_MAX = 64
+-- Map service story 26: a Landing marker's StartHeight and StartDistance (metres), where the evac helicopter starts over
+-- the Landing: the stock 250 m up and 50 m out unless the map says otherwise (the marker's own class defaults). The helicopter
+-- closes distance/24 of the gap per second, so at 60 s, when the radius appears, 8.2% of the start's distance from the pad is
+-- left: 82 m from 1000 m straight up, 116 m at both ceilings (a ceiling that keeps the flight a sane length); 10 m is the lowest start that doesn't spawn the helicopter on the pad. Out of range
+-- is one FAIL line and the default. The native checks the same limits in uu (native/src/evac/geom.hpp).
+M.EVAC_START = { height = { min = 10, max = 1000, default = 250 }, distance = { min = 0, max = 1000, default = 50 } }
 
 -- Story 6: an intel task's text when the marker's TaskText is empty (the demo loader's derivation).
 M.TASK_PREFIX = "Recover the classified material: "
@@ -1231,12 +1237,25 @@ local function computerCheck(cm, wp)
     return name, landing, start, why
 end
 
+-- Map service story 26: one Landing start setting, in metres. A missing property (nil: the marker's class doesn't have it)
+-- is the default; a value that isn't a finite number in range is nil, why (the caller falls back to the default).
+function M.checkEvacStart(name, v, spec)
+    if v == nil then return spec.default end
+    if type(v) ~= "number" then return nil, string.format("%s is %s, not a number", name, quote(type(v))) end
+    if not finite(v) or v < spec.min or v > spec.max then
+        return nil, string.format("%s %s isn't in %d..%d m", name, quote(string.format("%.6g", v)), spec.min, spec.max)
+    end
+    return v
+end
+
 -- Core story 57: the evac pairs of a world, every machine: each Computer marker that passes computerCheck, in marker
--- order, as a flat list { cx, cy, cz, lx, ly, lz, ... } (the computer marker's location, then its Landing's), and how
--- many pairs; at most M.EVAC_MAX (over = true when more were valid). Nothing is logged or spawned here.
+-- order, as a flat list { cx, cy, cz, lx, ly, lz, up, back, ... } (the computer marker's location, its Landing's, then the
+-- start's height and distance over the Landing in uu: its StartHeight and StartDistance, story 26), and how many pairs;
+-- at most M.EVAC_MAX (over = true when more were valid). Also the problems found, one per bad Landing setting (each
+-- Landing once; that setting is its default). Nothing is logged or spawned here.
 function M.evacPairs(world)
     local wp = pathOf(world)
-    local list, n, over = {}, 0, false
+    local list, n, over, problems, seen = {}, 0, false, {}, {}
     for _, cm in ipairs(markersOf("Computer", wp)) do
         local _, landing, _, why = computerCheck(cm, wp)
         if not why then
@@ -1244,11 +1263,24 @@ function M.evacPairs(world)
             if finiteVec(c) and finiteVec(l) then
                 if n >= M.EVAC_MAX then over = true break end
                 n = n + 1
-                for _, v in ipairs({ c.X, c.Y, c.Z, l.X, l.Y, l.Z }) do list[#list + 1] = v end
+                local up, back = M.EVAC_START.height.default, M.EVAC_START.distance.default
+                local lp = pathOf(landing) or fname(landing)
+                for _, e in ipairs({ { "StartHeight", M.EVAC_START.height }, { "StartDistance", M.EVAC_START.distance } }) do
+                    local got, why = M.checkEvacStart(e[1], try(function() return landing[e[1]] end), e[2])
+                    if why then
+                        if not seen[lp .. e[1]] then
+                            seen[lp .. e[1]] = true
+                            problems[#problems + 1] = string.format("Landing marker=%s: %s; using %d m", fname(landing), why, e[2].default)
+                        end
+                        got = e[2].default
+                    end
+                    if e[1] == "StartHeight" then up = got else back = got end
+                end
+                for _, v in ipairs({ c.X, c.Y, c.Z, l.X, l.Y, l.Z, up * 100, back * 100 }) do list[#list + 1] = v end
             end
         end
     end
-    return list, n, over
+    return list, n, over, problems
 end
 
 SECTIONS[#SECTIONS + 1] = { "computer", { "radio" }, function(world, cls)
@@ -2483,7 +2515,8 @@ function M.evacArm(world)
         local c, why = loadClass(k, true)
         if not c then return failed("%s did not load (%s)", M.GAME[k][2], tostring(why)) end
     end
-    local list, n, over = M.evacPairs(world)
+    local list, n, over, problems = M.evacPairs(world)
+    for _, p in ipairs(problems) do fail("EVAC %s", p) end
     local okC, got, why = pcall(f, table.unpack(list, 1, #list))
     if not okC then return failed("%s", firstLine(got)) end
     if got == nil then return failed("%s", tostring(why)) end

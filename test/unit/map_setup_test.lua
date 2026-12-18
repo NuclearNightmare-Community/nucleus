@@ -353,7 +353,7 @@ local function demoLevel(path, opts)
     marker(w, "Item", "DM_Item_Flashlight", { -2000, 600, 0 }, 90, { Item = opts.badItem and 7 or 0, ItemName = str("Flashlight") })
     marker(w, "Intel", "DM_Intel_North", { 0, 3000, 0 }, 0, { AreaName = str("Demo North"), UniqueIdentifier = str("DemoIntelNorth"), TaskText = str("") })
     marker(w, "Intel", "DM_Intel_South", { 0, -3000, 0 }, 0, { AreaName = str("Demo South"), UniqueIdentifier = str("DemoIntelSouth"), TaskText = str("") })
-    local landing = marker(w, "Landing", "DM_Landing", { -1000, 3500, 0 })
+    local landing = marker(w, "Landing", "DM_Landing", { -1000, 3500, 0 }, 0, { StartHeight = 250, StartDistance = 50 }) -- the class defaults (map service story 26)
     local rs = objects[path .. ":PersistentLevel.PS_01"]
     local computer = marker(w, "Computer", "DM_Computer", { 1000, 1000, 0 }, 45, { LocationName = str("Demo Computer"), Landing = landing, ReinforcementStart = rs })
     local gen = marker(w, "Generator", "DM_Generator", { 1000, -1000, 0 }, 180, { LocationName = str("Demo Generator") })
@@ -417,17 +417,22 @@ function Nucleus_SetTraitorTaskState(path, id, state)
     return math.tointeger(n)
 end
 -- core story 57: <Core>_MapEvac, faked. Every call's arguments are kept (EVAC.calls, each a table.pack); EVAC.why makes a
--- non-empty call answer nil, why (a function not loaded); EVAC.throw makes it raise; a count that isn't a multiple of 6
+-- non-empty call answer nil, why (a function not loaded); EVAC.throw makes it raise; a count that isn't a multiple of 8
 -- raises, as the real one does.
 local EVAC = { calls = {} }
 function Nucleus_MapEvac(...)
     local a = table.pack(...)
     EVAC.calls[#EVAC.calls + 1] = a
     if EVAC.throw then error(EVAC.throw, 0) end
-    if a.n % 6 ~= 0 then error("Nucleus_MapEvac: expected a multiple of 6 arguments", 0) end
+    if a.n % 8 ~= 0 then error("Nucleus_MapEvac: expected a multiple of 8 arguments", 0) end
     for i = 1, a.n do if math.type(a[i]) == nil then error("Nucleus_MapEvac: argument " .. i .. " must be a number", 0) end end
     if a.n > 0 and EVAC.why then return nil, EVAC.why end
-    return math.tointeger(a.n // 6)
+    -- map service story 26: per pair the start's height (1000..100000 uu) and distance (0..100000 uu), as the real one checks
+    for i = 1, a.n, 8 do
+        if a[i + 6] < 1000 or a[i + 6] > 100000 then error("Nucleus_MapEvac: argument " .. (i + 6) .. " is out of range (the start's height)", 0) end
+        if a[i + 7] < 0 or a[i + 7] > 100000 then error("Nucleus_MapEvac: argument " .. (i + 7) .. " is out of range (the start's distance)", 0) end
+    end
+    return math.tointeger(a.n // 8)
 end
 -- The game's pickup flow on the host: a task's State turns true (RPCUpdateTaskState).
 local function pickup(id)
@@ -2569,23 +2574,73 @@ local function same(a, want)
     for i = 1, #want do if a[i] ~= want[i] then return false end end
     return true
 end
-local EVAC_WANT = { 1000, 1000, 0, -1000, 3500, 0, 1500, 0, 0, 2000, -56000, 50 }
+-- the first Landing carries the class defaults (250 m, 50 m), the second has no such property: both the stock 25000 and 5000 uu
+local EVAC_WANT = { 1000, 1000, 0, -1000, 3500, 0, 25000, 5000, 1500, 0, 0, 2000, -56000, 50, 25000, 5000 }
 -- pure: computers with a valid Landing, in marker order, the one without skipped; nothing logged
 do
     local w = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacPure.L_EvacPure")
     logs = {}
     local list, n, over = MS.evacPairs(w)
-    ok(n == 2 and over == false and #list == 12, "evac pairs: two computers with a Landing, the third skipped", n)
+    ok(n == 2 and over == false and #list == 16, "evac pairs: two computers with a Landing, the third skipped", n)
     ok(same(table.pack(table.unpack(list)), EVAC_WANT), "evac pairs: computer then Landing, in marker order", table.concat(list, ","))
     ok(#logs == 0, "evac pairs: nothing logged", table.concat(logs, " | "))
     local cap = MS.EVAC_MAX
     MS.EVAC_MAX = 1
     list, n, over = MS.evacPairs(w)
     MS.EVAC_MAX = cap
-    ok(n == 1 and over == true and #list == 6, "evac pairs: the cap keeps the first and says so", n)
+    ok(n == 1 and over == true and #list == 8, "evac pairs: the cap keeps the first and says so", n)
     local stockW = newWorld("/Game/Maps/EvacStock.EvacStock")
     list, n = MS.evacPairs(stockW)
     ok(n == 0 and #list == 0, "evac pairs: a world without computers has none")
+end
+-- map service story 26: a Landing's own StartHeight and StartDistance (metres) go in as uu; bad values are one FAIL line each
+-- (the Landing once, even when two computers share it) and the default; the evac still arms
+do
+    local function landingOf(path, f)
+        local w = evacLevel(path)
+        local lp = w.__meta.__path .. ":PersistentLevel."
+        f(objects[lp .. "DM_Landing"], objects[lp .. "DM_Landing2"], w, lp)
+        logs = {}
+        return MS.evacPairs(w)
+    end
+    local list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacSet.L_EvacSet", function(l1, l2) l1.StartHeight, l1.StartDistance = 60, 40 l2.StartHeight, l2.StartDistance = 10, 0 end)
+    ok(n == 2 and #problems == 0 and list[7] == 6000 and list[8] == 4000 and list[15] == 1000 and list[16] == 0, "evac start: 60 m and 40 m -> 6000 and 4000 uu; 10 m and 0 -> 1000 and 0", table.concat(list, ","))
+    list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacEdge.L_EvacEdge", function(l1, l2) l1.StartHeight, l1.StartDistance = 1000, 1000 l2.StartHeight, l2.StartDistance = 10.5, 0.25 end)
+    ok(#problems == 0 and list[7] == 100000 and list[8] == 100000 and list[15] == 1050 and list[16] == 25, "evac start: 1000 m is accepted, so are fractions", table.concat(list, ","))
+    local BAD = { { "below the floor", 9.99, 250, "StartHeight" }, { "above the ceiling", 1000.01, 250, "StartHeight" }, { "zero height", 0, 250, "StartHeight" },
+        { "negative height", -60, 250, "StartHeight" }, { "NaN height", 0 / 0, 250, "StartHeight" }, { "infinite height", math.huge, 250, "StartHeight" },
+        { "string height", "60", 250, "StartHeight" }, { "boolean height", true, 250, "StartHeight" }, { "table height", {}, 250, "StartHeight" } }
+    local BADD = { { "negative distance", -1, "StartDistance" }, { "distance above the ceiling", 1000.5, "StartDistance" }, { "NaN distance", 0 / 0, "StartDistance" },
+        { "-inf distance", -math.huge, "StartDistance" }, { "string distance", "40", "StartDistance" }, { "boolean distance", false, "StartDistance" } }
+    for _, b in ipairs(BAD) do
+        list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacBad.L_EvacBad", function(l1) l1.StartHeight, l1.StartDistance = b[2], 40 end)
+        ok(n == 2 and #problems == 1 and problems[1]:find("^Landing marker=DM_Landing: StartHeight ") and problems[1]:find("; using 250 m$") and list[7] == 25000 and list[8] == 4000,
+            "evac start: " .. b[1] .. " is one problem, the default height, the distance kept", table.concat(problems, " | ") .. " / " .. tostring(list[7]) .. "," .. tostring(list[8]))
+    end
+    for _, b in ipairs(BADD) do
+        list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacBadD.L_EvacBadD", function(l1) l1.StartHeight, l1.StartDistance = 60, b[2] end)
+        ok(n == 2 and #problems == 1 and problems[1]:find("^Landing marker=DM_Landing: StartDistance ") and problems[1]:find("; using 50 m$") and list[7] == 6000 and list[8] == 5000,
+            "evac start: " .. b[1] .. " is one problem, the default distance, the height kept", table.concat(problems, " | ") .. " / " .. tostring(list[7]) .. "," .. tostring(list[8]))
+    end
+    list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacBoth.L_EvacBoth", function(l1) l1.StartHeight, l1.StartDistance = 5, 5000 end)
+    ok(#problems == 2 and list[7] == 25000 and list[8] == 5000, "evac start: both bad is two problems and both defaults", table.concat(problems, " | "))
+    -- a second computer on the same bad Landing: one problem, not two
+    list, n, over, problems = landingOf("/Game/Mods/DemoMap/Maps/L_EvacShared.L_EvacShared", function(l1, l2, w, lp)
+        l1.StartHeight = 5
+        marker(w, "Computer", "DM_Computer3", { 2500, 0, 0 }, 0, { LocationName = str("Shared"), Landing = l1, ReinforcementStart = objects[lp .. "PS_03"] })
+    end)
+    ok(n == 3 and #problems == 1 and list[23] == 25000, "evac start: two computers on one bad Landing give one problem", n .. " " .. #problems)
+    -- the whole flow: a bad value is one FAIL EVAC line and the evac still arms with the defaults
+    NET.server, NET.standalone = true, false
+    local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacBadFlow.L_EvacBadFlow")
+    local lp = w.__meta.__path .. ":PersistentLevel."
+    objects[lp .. "DM_Landing"].StartHeight = 5000
+    objects[lp .. "DM_Landing2"].StartDistance = "far"
+    EVAC.calls = {}
+    load(w, s)
+    ok(#EVAC.calls == 1 and same(EVAC.calls[1], EVAC_WANT) and count("^OK EVAC armed 2 computer%(s%)$") == 1, "evac bad start: armed with the defaults", table.concat(lines("EVAC"), " | "))
+    ok(count("^FAIL EVAC Landing marker=DM_Landing: StartHeight 5000 isn't in 10..1000 m; using 250 m$") == 1
+        and count("^FAIL EVAC Landing marker=DM_Landing2: StartDistance is string, not a number; using 50 m$") == 1, "evac bad start: one FAIL EVAC line per bad value", table.concat(lines("EVAC"), " | "))
 end
 -- host: one call with both pairs, one OK EVAC armed line; a doubled LoadMap calls nothing more
 do
@@ -2659,7 +2714,7 @@ do
     local wa, sa = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacA.L_EvacA")
     EVAC.calls = {}
     load(wa, sa)
-    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 12 and count("^OK EVAC armed 2 computer%(s%)$") == 1, "evac world A: armed", #EVAC.calls)
+    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 16 and count("^OK EVAC armed 2 computer%(s%)$") == 1, "evac world A: armed", #EVAC.calls)
     local heli = "BP_West_Heli_UH60A_Showcase_C"
     dropClass(heli) unloadable[heli] = true
     local w, s = evacLevel("/Game/Mods/DemoMap/Maps/L_EvacClass.L_EvacClass")
@@ -2708,7 +2763,7 @@ do
     EVAC.calls = {}
     load(w, s)
     MS.EVAC_MAX = cap
-    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 6 and count("^OK EVAC armed 1 computer%(s%) %(the first 1; the other Computer markers keep the game's own evac%)$") == 1, "evac cap: the first armed, said in the line", table.concat(lines("EVAC"), " | "))
+    ok(#EVAC.calls == 1 and EVAC.calls[1].n == 8 and count("^OK EVAC armed 1 computer%(s%) %(the first 1; the other Computer markers keep the game's own evac%)$") == 1, "evac cap: the first armed, said in the line", table.concat(lines("EVAC"), " | "))
 end
 
 -- ================================================================ core story 56: satellite lever spots picked at random

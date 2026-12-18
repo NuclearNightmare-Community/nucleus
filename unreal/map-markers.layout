@@ -250,6 +250,8 @@ BP_Marker_Landing member 8 Preview_S2 ObjectProperty</Script/Engine.StaticMeshCo
 BP_Marker_Landing member 9 Preview_S1 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Landing member 10 Preview_S0 ObjectProperty</Script/Engine.StaticMeshComponent> edit=0 transient=0 default="None"
 BP_Marker_Landing member 11 DefaultSceneRoot ObjectProperty</Script/Engine.SceneComponent> edit=0 transient=0 default="None"
+BP_Marker_Landing member 12 StartHeight DoubleProperty edit=1 transient=0 ClampMin=10.0 ClampMax=1000.0 default="250.000000"
+BP_Marker_Landing member 13 StartDistance DoubleProperty edit=1 transient=0 ClampMin=0.0 ClampMax=1000.0 default="50.000000"
 BP_Marker_Map parent /Script/Engine.Actor
 BP_Marker_Map component 0 DefaultSceneRoot SceneComponent parent=None editoronly=0
 BP_Marker_Map component 1 Preview_S0 StaticMeshComponent parent=DefaultSceneRoot editoronly=1 collision=ECollisionEnabled::NoCollision nav=0 shadow=0 mesh=None

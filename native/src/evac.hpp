@@ -8,15 +8,16 @@
 //     registered computer within 100 uu of the radio (the host spawns each radio at its marker's transform), and an arm
 //     {Landing, frame}. No match: the game's own behaviour.
 //   - BP_West_Heli_UH60A_Showcase_C:ReceiveBeginPlay, armed in the same game frame (the radio spawns it inside the
-//     multicast's body): the helicopter moves to L + u * 5000 + (0, 0, 25000), u the horizontal unit vector from the
+//     multicast's body): the helicopter moves to L + u * back + (0, 0, up) (5000 and 25000 uu unless the Landing marker sets its own, story 26), u the horizontal unit vector from the
 //     Landing L to where the game spawned it ((1, 0, 0) when that is under 1 uu), through K2_SetActorLocation (no sweep,
 //     teleport), before its first tick or render; its rotation stays the game's. One "OK EVAC heli" line, then disarmed.
 //     Any other copy (lobby, menu, the win camera's) is never armed; a stale arm is dropped silently.
 //
 // Native (registered into every Lua state; core-internal: only core's map service calls it):
-//   <Core>_MapEvac(x1, y1, z1, lx1, ly1, lz1, ...) -> n | nil, reason
-//       Pairs of (computer location, its Landing's location): plain numbers, never object references. Game thread
-//       only. Validates the count (a multiple of 6, at most 64 pairs), each argument's type (a Lua number), finiteness
+//   <Core>_MapEvac(x1, y1, z1, lx1, ly1, lz1, up1, back1, ...) -> n | nil, reason
+//       Pairs of (computer location, its Landing's location, the start's height and horizontal distance from the Landing
+//       in uu): plain numbers, never object references. Game thread only. Validates the count (a multiple of 8, at
+//       most 64 pairs), up in 1000..100000 and back in 0..100000 (evac/geom.hpp), each argument's type (a Lua number), finiteness
 //       and range (|v| <= 1e7) before anything else. No arguments clears the table (-> 0). Otherwise the two functions,
 //       the radio's HelicopterLocation (a Vector struct property) and Actor's K2_GetActorLocation / K2_SetActorLocation
 //       are resolved with StaticFindObject (hits only) and type-checked; a missing one is nil, "<path> is not loaded"
