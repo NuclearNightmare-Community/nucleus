@@ -5735,8 +5735,8 @@ namespace
 			// The sky: StartHour 0..24, the time of day the match starts at.
 			{ TEXT("Sky"), FVector::ZeroVector, TEXT("/Engine/EditorResources/S_SkyAtmosphere.S_SkyAtmosphere"), { { TEXT("StartHour"), RealT(), true, 0.0, 24.0 } } },
 			// Core story 51. One lever of a classified group (Lever_Classified_C): levers with the same UniqueIdentifier are one
-			// group and one task of their AreaName's objective (the task text is derived from the id).
-			{ TEXT("ClassifiedLever"), FVector(20, 30, 60), TEXT("/Engine/EditorResources/S_TriggerBox.S_TriggerBox"), { { TEXT("AreaName"), Str }, { TEXT("UniqueIdentifier"), Str } } },
+			// group and one task of their AreaName's objective (the task text is the first non-empty TaskText of the group's levers by name, else derived from the id).
+			{ TEXT("ClassifiedLever"), FVector(20, 30, 60), TEXT("/Engine/EditorResources/S_TriggerBox.S_TriggerBox"), { { TEXT("AreaName"), Str }, { TEXT("UniqueIdentifier"), Str }, { TEXT("TaskText"), Str } } },
 			// An unlocked office door (DoorOffice_C).
 			{ TEXT("Door"), FVector(100, 10, 210), TEXT("/Engine/EditorResources/S_KHinge.S_KHinge"), { { TEXT("OneWay"), BoolT() } } },
 			// The parked helicopter the game pans the camera to at the match start (Helicopter_BP_Showcase_Landing_C); invisible
