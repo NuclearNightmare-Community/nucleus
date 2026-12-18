@@ -3,7 +3,9 @@
 // for any other map, so a map mod gets no field minimap (InitializeFieldMapView false, the five Field* members null,
 // IsJournalMinimapVisible false). Core's native part finds the lookup by signature (minimap/scan.hpp: the function's own
 // code, with the table and its helper read from its operands), detours it, and answers with a row of its own for the one
-// level a map mod registered: same layout, wide strings owned here, the stock table never touched.
+// level a map mod registered: same layout, wide strings owned here. V8.3.8 (story 2) inlined one caller of the lookup, so the
+// registered row is also lent to the table's TutorialMap row while it is registered (put back by clear, a world change and
+// shutdown); no other stock row is written.
 //
 // Native (registered into every Lua state; core's map service is the only caller; game thread only):
 //   <Core>_MinimapRow(level, picture, minX, minY, maxX, maxY [, flag]) -> installed
