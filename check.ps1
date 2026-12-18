@@ -2125,8 +2125,12 @@ $nativeRow = $started + @(
     "#11|\[$T\] OK NRFALLBACK open \d+: "
     "#11|\[$T\] OK NRNEW open \d+: "
     "\[$T\] OK NRTEN 10 opens by real clicks: .*; 10 distinct screens, 10 distinct row widgets, lost=0"
-    "#11|\[$T\] OK NROPENED \d+ "
-    "\[$T\] OK NREVENTS opened=11 closed=11 lost=0"
+    "#23|\[$T\] OK NROPENED \d+ "
+    "\[$T\] OK NREVENTS opened=23 closed=23 lost=0"
+    # story 71: 12 more opens with a help line bar; no open reuses a box left in the old panel's layers
+    "#12|\[$T\] HLSTALE open \d+: "
+    "!\[$T\] HLSTALE open \d+: .* STALE"
+    "\[$T\] OK HLSTALE 12 opens "
     # AC 3: like = Overlay_NOPE: core's game look, exactly one WARN in the whole run.
     "#1|\[$T\] WARN ui createServer: row 'nr-r3' is like 'Overlay_NOPE', which is not a game row on the open screen"
     # AC 1 (the tooltip) and AC 4 (the arrow): the game's tooltip widget with three lines; a real click, onChange once.
