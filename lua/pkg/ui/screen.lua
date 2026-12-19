@@ -834,12 +834,14 @@ local function refitPanel(rec, w, W, H)
     local contentW = overflow and math.max(innerW - th.scroll.thickness - th.space.xs, 0) or innerW
     -- content that fits: Inner a whole unit under the body (Slate rounds a fractional body to the pixel, and a body a
     -- fraction shorter than Inner scrolled by 1 and showed its bar)
-    local ih = overflow and H or math.max(math.floor(bodyH) - 1, 0)
+    -- design language story 2 (CAP-16): an overflowing body ends in theme.zone.bodyPad of scroll padding, so its last row
+    -- scrolls fully clear of the footer's divider (the body's rect already stops above every fixed zone)
+    local ih = overflow and (H + th.zone.bodyPad) or math.max(math.floor(bodyH) - 1, 0)
     -- a short or narrow screen shrinks the card (SC._panelLayout): the panel's design, so no WARN; the body scrolls
     rec.card ={ w = contentW, h = ih, contentW = W, contentH = H, vw = vw, vh = vh, clamped = L.clamped, fixed = true, hintH = hintH,
         panel = true, bodyH = bodyH, innerW = innerW, overflow = overflow }
     rec.panelRects = L
-    local key = string.format("panel|%.2f|%.2f|%.2f|%.2f|%.2f|%s|%s|%d", contentW, ih, innerW, bodyH, L.card.t, tostring(tabs), tostring(banner), hintH)
+    local key = string.format("panel|%.2f|%.2f|%.2f|%.2f|%.2f|%s|%s|%d|%s", contentW, ih, innerW, bodyH, L.card.t, tostring(tabs), tostring(banner), hintH, tostring(rec.helpLine == true))
     if key == rec.cardKey then return end
     local ok, err = pcall(function()
         C.count(); w.Inner:SetWidthOverride(contentW)
@@ -849,6 +851,14 @@ local function refitPanel(rec, w, W, H)
         C.count(); w.HintBox:SetWidthOverride(innerW)
         HL.sized(rec, innerW)
     end)
+    -- design language story 2: the footer's face and divider span the footer's space (hint bar and help line); the hint
+    -- bar's own rule is the faint separator, drawn only under a help line. An older pak without them: one WARN, the rest holds.
+    local okZ, errZ = pcall(function()
+        C.count(); w.FooterBox:SetHeightOverride(hintH)
+        C.count(); w.FooterBox:SetVisibility(hintH > 0 and V.HitTestInvisible or V.Collapsed)
+        C.count(); w.HintRule:SetVisibility((rec.helpLine == true and hintH > 0) and V.HitTestInvisible or V.Collapsed)
+    end)
+    if not okZ then C.warnOnce("panel zones", "window '%s': drawing its zone faces failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(errZ)) end
     if ok then rec.cardKey = key
     else C.warnOnce("panel size", "window '%s': sizing its panel failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
 end
@@ -954,6 +964,22 @@ local function cardSync()
         H._release(k)
     end
 end
+-- Design language story 2 (CAP-16): the fixed zones' faces and rules from the theme: the tab bar's face (TabFace) and the
+-- footer's face (FooterFace) in color.zone, the footer's divider (FooterRule) in color.divider, the hint bar's own rule
+-- (HintRule, the separator under a help line) in color.separator, and the hint bar's inset from the face's edge. The tab
+-- bar's own divider is TabRule (SetTabBar). An older pak without the widgets: X._setter's one WARN.
+local function zoneLook(w, th)
+    local z, d, sp = th.zone.face, th.color.divider, th.color.separator
+    X._setter("zone faces", function()
+        C.count(); w.TabFace:SetColorAndOpacity({ R = z.r, G = z.g, B = z.b, A = z.a })
+        C.count(); w.FooterFace:SetColorAndOpacity({ R = z.r, G = z.g, B = z.b, A = z.a })
+        C.count(); w.FooterRule:SetColorAndOpacity({ R = d.r, G = d.g, B = d.b, A = d.a })
+        C.count(); w.HintRule:SetColorAndOpacity({ R = sp.r, G = sp.g, B = sp.b, A = sp.a })
+        pcall(function() C.count(); w.HintRow.Slot:SetPadding({ Left = th.zone.hintPadX, Top = 0, Right = th.zone.hintPadX, Bottom = 0 }) end)
+    end)
+end
+SC._zoneLook = zoneLook
+
 -- UI design system story 3: a panel's title block (eyebrow and title in their roles: font, size, colour, case, tracking,
 -- at theme.panel's titleLeft / titleTop), its top bar's height and rule, and its body's scrollbar (theme.scroll). A font
 -- not cached inside a hook: the card is styled again on the next UI tick (cardLater). Returns false when it waits.
@@ -991,6 +1017,7 @@ local function panelLook(w, rec, th)
     end
     local d = col.divider
     X._setter("SetTabBar", function() C.count(); w:SetTabBar(pt.tabBar, d.r, d.g, d.b, d.a, pt.rule) end)
+    zoneLook(w, th)
     local s = th.scroll
     X._setter("SetScrollLook", function()
         local k, n, h, g, o = s.track, s.thumb, s.thumbHover, s.thumbDrag, s.outline

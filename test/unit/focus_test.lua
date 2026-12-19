@@ -4918,8 +4918,9 @@ do
         return w
     end
     local thN = theme.themes.nightmare.help
-    ok(thN.height == 2 * thN.lineH and thN.lines == 2 and theme.themes["polar-night"].help.height == 2 * theme.themes["polar-night"].help.lineH,
-        "50 theme: both themes have a help slot of two lines")
+    local thP = theme.themes["polar-night"].help
+    ok(thN.lines == 1 and thP.lines == 1 and thN.height == thN.lineH + 2 * thN.padY and thP.height == thP.lineH + 2 * thP.padY and thN.padY > 0,
+        "50 theme: both themes have a help slot of one line plus padding (design language story 2, DESIGN C36)")
 
     FO._input("keys")
     local W = SC.open{ id = "HL50", helpLine = true }
@@ -4933,13 +4934,13 @@ do
     ok(HL.heightOf(rec) == thN.height + thN.gap, "50 window: it reserves the slot and its gap", tostring(HL.heightOf(rec)))
     local r1 = RS.create{ id = "hl50r1", place = { screen = W, corner = "top-left" }, help = "First help" }
     B.create{ id = "hl50b1", label = "A", place = { row = r1 }, onClick = function() end }
-    local r2 = RS.create{ id = "hl50r2", place = { screen = W, corner = "top-left" }, help = { en = "Second help", de = "Zweite Hilfe" } }
+    local r2 = RS.create{ id = "hl50r2", place = { screen = W, corner = "top-left" }, help = { en = "Help two", de = "Hilfe zwei" } }
     B.create{ id = "hl50b2", label = "B", place = { row = r2 }, onClick = function() end }
     local r3 = RS.create{ id = "hl50r3", place = { screen = W, corner = "top-left" } }
     local b3 = B.create{ id = "hl50b3", label = "C", place = { row = r3 }, onClick = function() end }
     tick()
     ok(SC.focus(C.els["hl50b1"].handle) == true and text.text == "First help", "50 focus: the focused row's help shows", tostring(text.text))
-    ok(SC.focus(C.els["hl50b2"].handle) == true and text.text == "Second help", "50 focus: moving focus changes the text", tostring(text.text))
+    ok(SC.focus(C.els["hl50b2"].handle) == true and text.text == "Help two", "50 focus: moving focus changes the text", tostring(text.text))
     ok(SC.focus(b3) == true and text.text == "", "50 none: a row without help empties the line", tostring(text.text))
     ok(box.ho == thN.height, "50 none: the slot keeps its height")
     SC.focus(C.els["hl50b1"].handle)
@@ -4948,16 +4949,16 @@ do
     ok(text.text == "", "50 mouse mode: nothing under the pointer, an empty line (the focused row alone doesn't show)", tostring(text.text))
     FO._input("keys")
     ok(text.text == "First help", "50 keys mode: the focused row shows again", tostring(text.text))
-    RS.setHelp(r1, "Changed live")
-    ok(text.text == "Changed live", "50 setHelp: a plain row's help updates the line", tostring(text.text))
+    RS.setHelp(r1, "Live edit")
+    ok(text.text == "Live edit", "50 setHelp: a plain row's help updates the line", tostring(text.text))
     RS.setHelp(r1, nil)
     ok(text.text == "", "50 setHelp(nil): the line empties")
     local long = string.rep("word ", 100):sub(1, 500)
     RS.setHelp(r1, long)
     local lines = 1
     for _ in tostring(text.text):gmatch("\n") do lines = lines + 1 end
-    ok(lines <= 2 and tostring(text.text):sub(-3) == "..." and box.ho == thN.height,
-        "50 long: two lines at most, ending in an ellipsis, the slot's height unchanged", tostring(text.text))
+    ok(lines == 1 and tostring(text.text):sub(-7) == "\u{2026}more" and box.ho == thN.height,
+        "50 long: one line, ending in \u{2026}more, the slot's height unchanged", tostring(text.text))
     SC.close(W)
     ok(made.TextBlock ~= nil and rec.helpParts == nil, "50 close: the line's handles are freed")
     C.windowOf[rec.handle] = nil; C.windows["HL50"] = nil -- the window ids count toward the cap of 64
@@ -5024,7 +5025,7 @@ do
     HL.gameShow(bar, thg, "game help")
     ok(gtext.text == "game help" and gbox.ho == thN.height, "50 game: the text shows, the slot unchanged")
     HL.gameShow(bar, thg, string.rep("long ", 200))
-    ok(gtext.text:sub(-3) == "..." and gbox.ho == thN.height, "50 game: a long text is cut", gtext.text)
+    ok(gtext.text:sub(-7) == "\u{2026}more" and gbox.ho == thN.height, "50 game: a long text is cut to one line", gtext.text)
     HL.gameShow(bar, thg, nil)
     ok(gtext.text == "", "50 game: no text empties the line")
     -- story 71: the bar outlives the panel; a box that still resolves but hangs in another panel's layers is not reused
@@ -5322,6 +5323,13 @@ do
             function w.Eyebrow:SetFont(f) self.font = f end
             function w.Title:SetFont(f) self.font = f end
             w.TabArea, w.TabRule = T.inner(1), T.inner(1)
+            -- design language story 2: the zone faces and rules
+            for _, n in ipairs({ "TabFace", "FooterBox", "FooterFace", "FooterRule", "HintRule" }) do
+                w[n] = T.inner(1)
+                w[n].__name = n
+                w[n].SetColorAndOpacity = function(self, c) self.color = c end
+            end
+            w.HintRow = { Slot = { SetPadding = function(s, p) s.pad = p end } }
             w.TabRow = newBox("HorizontalBox", w.__path .. ".WidgetTree.TabRow", true)
             w.TabRow.__name = "TabRow"
             w.BannerArea = newBox("VerticalBox", w.__path .. ".WidgetTree.BannerArea", false)
@@ -5364,7 +5372,7 @@ do
     for i = 1, 40 do lines[i] = X.create{ id = "p3t" .. i, text = "line " .. i, place = { screen = W, corner = "top-left" } } end
     tick()
     card = SC.stats().card
-    ok(card.overflow == true and sw.Inner.h > card.bodyH and sw.Inner.h == card.contentH, "story 3 overflow: Inner is the content's height, taller than the body", tostring(sw.Inner.h) .. " / " .. tostring(card.bodyH))
+    ok(card.overflow == true and sw.Inner.h > card.bodyH and (sw.Inner.h - card.contentH == theme.themes.nightmare.zone.bodyPad or sw.Inner.h - card.contentH == NU.zone.bodyPad), "story 3 overflow: Inner is the content's height plus the scroll padding, taller than the body", tostring(sw.Inner.h) .. " / " .. tostring(card.bodyH))
     ok(sw.Inner.w < card.innerW, "story 3 overflow: Inner leaves room for the scrollbar", sw.Inner.w)
     ok(countLogs("reaches past the card's inner box") == clip0, "story 3 overflow: no clip WARN on a panel")
     for i = 1, 40 do X.remove(lines[i]) end
@@ -5379,6 +5387,21 @@ do
     local bw = T.tagged("p3tabs")
     ok(bw and bw.parent == sw.TabRow and bw.Slot.VerticalAlignment == 2, "story 3 tabs area: the bar sits in TabRow, centred")
     ok(sw.TabArea.vis == 4 and sw.TabRule.vis == 3, "story 3 tabs area: the top bar and its rule shown")
+    -- design language story 2 (CAP-16): the zone faces from the theme, the footer face sized to the footer, the hint bar's
+    -- rule only under a help line
+    do
+        local z, zc = NU.zone.face, sw.TabFace.color
+        ok(zc and zc.R == z.r and zc.G == z.g and zc.B == z.b and zc.A == z.a and sw.FooterFace.color and sw.FooterFace.color.R == z.r,
+            "zones: the tab bar's and the footer's faces are color.zone")
+        local dv = NU.color.divider
+        ok(sw.FooterRule.color and sw.FooterRule.color.R == dv.r and sw.FooterRule.color.A == dv.a, "zones: the footer's rule is color.divider")
+        local sp = NU.color.separator
+        ok(sw.HintRule.color and sw.HintRule.color.R == sp.r, "zones: the hint bar's rule is color.separator (a panel)")
+        local hh = SC.stats().card.hintH
+        ok(hh > 0 and sw.FooterBox.ho == hh and sw.FooterBox.vis == 3, "zones: the footer's face spans the footer's space", tostring(sw.FooterBox.ho) .. " / " .. tostring(hh))
+        ok(sw.HintRule.vis == 1, "zones: no help line, no separator (the hint bar alone under the divider)", tostring(sw.HintRule.vis))
+        ok(sw.HintRow.Slot.pad and sw.HintRow.Slot.pad.Left == NU.zone.hintPadX, "zones: the hint bar is inset from the face's edge")
+    end
     ok(SC.stats().card.bodyH == bodyNoTabs - 78 - 1, "story 3 tabs area: the body under the bar and its rule", SC.stats().card.bodyH)
     -- the banner: a notice at the card's inner width (its own width doesn't apply there)
     local nb = NO.create{ id = "p3n", place = { screen = W, area = "banner" }, level = "warn", text = "MODS PAUSED", width = 320 }
