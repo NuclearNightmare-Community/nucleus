@@ -3371,8 +3371,14 @@ local function openMap(phase, viaKey)
             -- Story 19 (0.6.0): a plain journal corner is the cover's; checked on the drawn rect, in canvas units.
             local cover = regionRects(j, canvas).cover
             local r = rectIn(canvas, w)
-            check(rvalid(cover) and rvalid(r) and w1(r.r, cover.r - 16) and w1(r.t, cover.t + 16) and w:IsVisible(),
-                "JCORNER %s 'jt' in the cover's top-right, 16 inward: jt=%s cover=%s (canvas units) screen=%s canvas=%s", phase, rsA(r), rsA(cover), absRect(w), absRect(canvas))
+            if phase == "pn-open" then
+                -- story 8: under Polar Night a text sits 24 in, 8 more than the game look's 16 (the theme's own padding), measured the same way
+                check(rvalid(cover) and rvalid(r) and w1(r.r, cover.r - 24) and w1(r.t, cover.t + 24) and w:IsVisible(),
+                    "JCORNER %s 'jt' in the cover's top-right, 24 inward under Polar Night: jt=%s cover=%s (canvas units)", phase, rsA(r), rsA(cover))
+            else
+                check(rvalid(cover) and rvalid(r) and w1(r.r, cover.r - 16) and w1(r.t, cover.t + 16) and w:IsVisible(),
+                    "JCORNER %s 'jt' in the cover's top-right, 16 inward: jt=%s cover=%s (canvas units) screen=%s canvas=%s", phase, rsA(r), rsA(cover), absRect(w), absRect(canvas))
+            end
         end
         -- Story 19: the region elements, once they exist (JREGION lines and checks, all within 1 canvas unit).
         if JS.rgn then
@@ -3699,12 +3705,12 @@ local function jbtnProbe(theme, live)
                     end
                 end
                 if theme == "polar-night" then
-                    -- Hide minimap is no longer the game's slate (tint 0.038, 0.063, 0.068) and both labels follow the foreground rule
+                    -- Hide minimap is no longer the game's slate (tint 0.038, 0.063, 0.068) and both labels follow the foreground rule (ColorUseRule 2, UseColor_Foreground)
                     local n = tint(b, "Normal")
                     if n and math.abs(n[1] - 0.038) < 0.002 and math.abs(n[2] - 0.063) < 0.002 then bad[#bad + 1] = "Hide minimap still the game's slate" end
                     local rg = try(function() return tonumber(gl.ColorAndOpacity.ColorUseRule) end)
                     local rc = try(function() return tonumber(jb.Label.ColorAndOpacity.ColorUseRule) end)
-                    if rg ~= 1 or rc ~= 1 then bad[#bad + 1] = string.format("label foreground rule game=%s core=%s", tostring(rg), tostring(rc)) end
+                    if rg ~= 2 or rc ~= 2 then bad[#bad + 1] = string.format("label foreground rule game=%s core=%s", tostring(rg), tostring(rc)) end
                 else
                     local gc = try(function() local c = gl.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
                     local cc = try(function() local c = jb.Label.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
@@ -3731,7 +3737,9 @@ local function jbtnProbe(theme, live)
             return nil
         end
         local function red(name)
-            local w = mw and (try(function() return mw[name] end) or inTree(mw, name, 0))
+            local v = mw and try(function() return tonumber(mw[name].ColorAndOpacity.SpecifiedColor.R) end)
+            if v ~= nil then return v end
+            local w = mw and inTree(mw, name, 0)
             return w and try(function() return tonumber(w.ColorAndOpacity.SpecifiedColor.R) end)
         end
         local title, day = red("TextBlock_2"), red("TextBlock_86")

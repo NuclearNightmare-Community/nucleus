@@ -597,7 +597,8 @@ $journal = $started + @(
     "#14|\[$T\] OK JCLICK \S+ a real click on 'jb1' ran its onClick exactly once"
     "\[$T\] OK JCLICKALL 14 real clicks on 'jb1' over 14 opens"
     "\[$T\] JSTEPS 12 opens, average per step: canvas \d+; "
-    "#14|\[$T\] OK JCORNER \S+ 'jt' in the cover's top-right, 16 inward"
+    "#13|\[$T\] OK JCORNER \S+ 'jt' in the cover's top-right, 16 inward"
+    "\[$T\] OK JCORNER pn-open 'jt' in the cover's top-right, 24 inward under Polar Night"
     "#14|\[$T\] OK JCLOSED "
     # Story 19: the Journal regions, created after the ten opens and checked on the revive and map-change opens.
     "\[$T\] OK JRPENDING the region elements are created while the map is closed \(11\)"
