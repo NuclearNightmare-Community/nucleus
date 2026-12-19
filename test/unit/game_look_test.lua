@@ -712,6 +712,46 @@ do
     GL._coreTick()
     ok(w9.TextBlock_8.Font.Size == tb8 and GL._R[HOST] == nil and w9.Image_23.ColorAndOpacity.A == 0.72, "a freed widget: not restored (the rest restored)")
     w9.TextBlock_8.dead = false
+    -- release 15 polish story 6: the early path styles the screen on the frames after it is made, the first styling split in three
+    do
+        local q = {}
+        ExecuteInGameThreadWithDelay = function(_, fn) q[#q + 1] = fn end
+        local function runNext() local f = table.remove(q, 1) if f then f() end return f ~= nil end
+        st.path = nil setting("auto") owner(nil)
+        GL._coreTick()
+        owner("polar-night CustomGameSettings")
+        s9.IsInViewport = function() return false end
+        GL._early(HOST, st, P9)
+        for _ = 1, 40 do if not runNext() then break end end
+        ok(#q == 0 and GL._R[HOST] == nil, "early: a screen that never reaches the viewport is tried a few frames, then left to the tick")
+        s9.IsInViewport = function() return true end
+        GL._early(HOST, st, P9)
+        ok(#q == 1 and GL._R[HOST] == nil, "early: scheduled for the next frame, nothing styled yet")
+        GL._coreTick()
+        ok(GL._R[HOST] == nil, "early: the 100 ms tick leaves a screen to the early steps while they run")
+        runNext()
+        ok(GL.styled(HOST, s9) == "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
+            and GL._R[HOST].fitN == nil and GL._R[HOST].valueN == nil, "early step 1: the frame styled, the pickers and the fit held back")
+        ok(#q == 1, "early step 1: the next step scheduled")
+        runNext()
+        ok(GL._R[HOST].valueN == 1 and GL._R[HOST].fitN == nil and w9.ScrollBox_54.Slot.Padding.Bottom == 154, "early step 2: the pickers' pass, the fit still held back")
+        runNext()
+        ok(GL._R[HOST].fitN == 1 and w9.ScrollBox_54.Slot.Padding.Bottom == FIT and #q == 0, "early step 3: the fit, and no further step")
+        local n6 = GL.stats().applies
+        GL._coreTick()
+        ok(GL.stats().applies == n6, "early: the next 100 ms tick styles nothing a second time")
+        -- a stopped core and a missing scheduler do nothing
+        GL.restore(HOST, s9)
+        GL._early(HOST, st, "/Engine/Transient.Nothing_0")
+        ok(#q == 1, "early: a path the state does not hold is scheduled and then found missing")
+        for _ = 1, 40 do if not runNext() then break end end
+        ok(#q == 0 and GL._R[HOST] == nil, "early: a missing screen is given up on after a few tries")
+        ExecuteInGameThreadWithDelay = nil
+        GL._early(HOST, st, P9)
+        ok(#q == 0, "early: no scheduler, nothing raised and nothing scheduled")
+        st.path = nil setting("auto") owner(nil)
+        GL._coreTick()
+    end
     -- row 5: core unloads with the screen styled: the game's look back, the loop stops
     st.path = nil setting("polar-night")
     GL._coreTick()
@@ -1563,6 +1603,18 @@ do
     GL.sync(MENU, s6, "polar-night", true)
     ok(styleOf(late6) == ours("Secondary", false) and GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false,
         "V8.3 grouped column: the late entry styled on the next sync, the count taken again")
+
+    -- release 15 polish story 6: Nucleus's own drop-down (a picker drawn as one) added to the tree is no change of the game's
+    -- buttons: the signature ignores it, whatever it holds
+    do
+        local before6 = select(2, GL._findByClass(w6.NN_SecondaryActions, C.GAME_BUTTON_SHORT))
+        local dd6 = W("WBP_Dd_C_1", C.DROPDOWN_SHORT)
+        dd6.kids = { W("WBP_Dd_Inner_1", "SizeBox") }
+        table.insert(w6.NN_SecondaryActions.kids, 1, dd6)
+        local after6 = select(2, GL._findByClass(w6.NN_SecondaryActions, C.GAME_BUTTON_SHORT))
+        ok(after6 == before6, "story 6: a Nucleus drop-down in the tree leaves the signature as it was", before6, after6)
+        table.remove(w6.NN_SecondaryActions.kids, 1)
+    end
 
     -- story 11: a button found by class anywhere (a new branch of the tree: V8.3's lobby buttons), looked at again only every
     -- scanEvery-th call, styled by its slot like any entry; a button whose style class is neither the game's nor core's skipped
