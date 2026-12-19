@@ -75,7 +75,13 @@ M.MAX_LABEL = 64
 local function labelProblem(text)
     if type(text) ~= "string" then return "not a string" end
     if #text == 0 or #text > M.MAX_LABEL then return "must be 1 to " .. M.MAX_LABEL .. " bytes" end
-    if text:find("[%z-W]") then return "has control characters" end
+    if text:find("[%z\1-\31\127]") then return "has control characters" end
+    if not utf8.len(text) then return "is not valid UTF-8" end
+    for _, c in utf8.codes(text) do
+        -- C1 controls, zero-width and bidi marks, the BOM: invisible or reordering, never in a display text
+        if (c >= 0x80 and c <= 0x9F) or (c >= 0x200B and c <= 0x200F) or (c >= 0x202A and c <= 0x202E)
+            or (c >= 0x2066 and c <= 0x2069) or c == 0xFEFF then return "has control characters" end
+    end
 end
 
 -- One declaration -> decl | nil, why; a third result lists the notes about parts that were dropped (the decl stays).
@@ -125,11 +131,16 @@ local function entry(key, e)
                         else keep[v] = text; n = n + 1 end
                     end
                 end
-                -- keys that are not among the values (a key is always a string once decoded)
-                for k, text in pairs(e.labels) do
-                    if not d.valueSet[k] then
-                        notes[#notes + 1] = string.format("label for '%s' dropped: not one of the values", q(k))
+                -- keys that are not among the values: sorted so the notes come in a fixed order, at most 8 of them
+                local extra = {}
+                for k in pairs(e.labels) do if not d.valueSet[k] then extra[#extra + 1] = k end end
+                table.sort(extra)
+                for i, k in ipairs(extra) do
+                    if i > 8 then
+                        notes[#notes + 1] = string.format("and %d more labels not among the values dropped", #extra - 8)
+                        break
                     end
+                    notes[#notes + 1] = string.format("label for '%s' dropped: not one of the values", q(k))
                 end
                 if n > 0 then d.labels = keep end
             end

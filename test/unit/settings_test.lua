@@ -112,6 +112,18 @@ do
         ok(m and #m.settings == 1 and #m.problems == 1 and m.problems[1]:find("F: setting 's': label for ", 1, true)
             and m.problems[1]:find(c[2], 1, true) and m.problems[1]:find(c[3], 1, true) and keptOk, "labels: bad label " .. i .. " dropped, setting kept", m and m.problems[1])
     end
+    m = lab('{' .. LV .. ',"labels":{"a":"Windows 10 W","b":"Caf\\u00e9"}}')
+    ok(m and #m.problems == 0 and m.settings[1].labels.a == "Windows 10 W" and m.settings[1].labels.b == "Caf\u{e9}", "labels: capital W and non-ASCII text are fine")
+    for i, raw in ipairs({ '"A\\u001bB"', '"A\\u007fB"', '"A\\u0085B"', '"A\\u202eB"', '"A\\u200bB"' }) do
+        m = lab('{' .. LV .. ',"labels":{"a":' .. raw .. ',"b":"Beta"}}')
+        ok(m and #m.problems == 1 and m.settings[1].labels and m.settings[1].labels.a == nil and m.settings[1].labels.b == "Beta", "labels: invisible or control character " .. i .. " dropped")
+    end
+    do -- many unknown keys: at most 8 notes plus one summary, in a fixed order
+        local ks = {}
+        for i = 1, 40 do ks[#ks + 1] = string.format('"x%02d":"X"', i) end
+        m = lab('{' .. LV .. ',"labels":{' .. table.concat(ks, ",") .. ',"a":"Alpha"}}')
+        ok(m and #m.problems == 9 and m.problems[1]:find("'x01'", 1, true) and m.problems[9]:find("and 32 more", 1, true) and m.settings[1].labels.a == "Alpha", "labels: unknown keys capped at 8 notes", m and m.problems[9])
+    end
     m = lab('{' .. LV .. ',"labels":{"a":65}}')
     ok(m and m.settings[1].labels == nil and #m.problems == 1, "labels: all dropped leaves none")
     m = lab('{' .. LV .. ',"labels":["Alpha"]}')

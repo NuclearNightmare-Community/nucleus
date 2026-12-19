@@ -167,7 +167,10 @@ local function describeEntry(st, d)
     if d.default ~= nil then e.default = d.default end
     e.min, e.max, e.step, e.help, e.scope, e.source = d.min, d.max, d.step, d.help, d.scope, d.source
     if d.values then e.values = json.array({ table.unpack(d.values) }) end
-    if d.labels then e.labels = d.labels end
+    if d.labels then
+        e.labels = {}
+        for k, v in pairs(d.labels) do e.labels[k] = v end
+    end
     if not d.readOnly then
         e.value = effective(st, d)
         if d.changeable == "restart" then
