@@ -7169,5 +7169,116 @@ do
     ok(FO.stats().faults == faults0, "story 39: no fault")
 end
 
+
+-- ---------------------------------------------------------------- design language story 41: a click anywhere on a side list's row
+do
+    local PN = require("nucleus.ui.panel")
+    local RC = "WBP_NucleusRow_C:Nucleus_OnRowClick"
+    local function click(id) fireHook(RC, T.tagged(id)) end
+    local function clicked(id) local n = 0 for _, e in ipairs(T.log) do if e.id == id then n = n + 1 end end return n end
+    local faults41 = FO.stats().faults
+    local W = SC.open{ id = "D41", theme = "polar-night" }
+    local seen = {}
+    local dp = PN.create{ id = "d41dp", place = { screen = W, corner = "top-right" }, layout = "vertical" }
+    X.create{ id = "d41dpt", text = "DETAILS", place = { panel = dp }, style = { font = "heading", minWidth = 300 } }
+    local L = LS.create{ id = "d41l", place = { screen = W, corner = "top-left" }, size = { 600, 400 }, side = dp,
+        onFocus = function(_, row) seen[#seen + 1] = row.id end }
+    for i = 1, 3 do
+        local r = RS.create{ id = "d41r" .. i, place = { list = L } }
+        X.create{ id = "d41t" .. i, text = "MOD " .. i, place = { row = r, fill = 1 } }
+        B.create{ id = "d41b" .. i, label = "GO", place = { row = r }, onClick = T.rec("d41b" .. i) }
+    end
+    -- a list without side, in the same window
+    local L2 = LS.create{ id = "d41l2", place = { screen = W, corner = "bottom-left" }, size = { 600, 200 } }
+    local r2a = RS.create{ id = "d41o1", place = { list = L2 } }
+    B.create{ id = "d41ob1", label = "GO", place = { row = r2a }, onClick = T.rec("d41ob1") }
+    local r2b = RS.create{ id = "d41o2", place = { list = L2 } }
+    B.create{ id = "d41ob2", label = "GO", place = { row = r2b }, onClick = T.rec("d41ob2") }
+    tick()
+    ok(hookCount("Nucleus_OnRowClick") == 1 and FO.stats().rowClickHooked == true, "story 41: one hook on the row's <Core>_OnRowClick, registered from the poll", hookCount("Nucleus_OnRowClick"))
+    ok(T.agree("d41b1") and #seen == 1, "story 41 setup: row 1 selected on open", #seen)
+    local S0 = FO.stats()
+    -- a click on row 3's own area: selected once, onFocus once, the band follows, its button is not clicked
+    click("d41r3")
+    ok(T.agree("d41b3") and #seen == 2 and seen[2] == "d41r3" and C.windows["D41"].lookRowId == "d41r3" and FO.stats().rowClicks == S0.rowClicks + 1 and clicked("d41b3") == 0,
+        "story 41: a click on row 3's own area selects it once (onFocus once), the band follows, its button is not clicked", #seen)
+    -- the same row again: nothing (its line already holds focus)
+    local ig = FO.stats().rowClickIgnored
+    click("d41r3")
+    ok(#seen == 2 and FO.stats().rowClickIgnored == ig + 1 and T.agree("d41b3"), "story 41: a click on the selected row again changes nothing (counted)")
+    -- a list without side keeps today's behaviour: nothing
+    ig = FO.stats().rowClickIgnored
+    local foc = SC.stats().focus
+    click("d41o2")
+    ok(SC.stats().focus == foc and FO.stats().rowClickIgnored == ig + 1, "story 41: a row of a list without side is not selected by a row click", tostring(SC.stats().focus))
+    -- a frozen list: nothing
+    LS.setFrozen(L, true)
+    ig = FO.stats().rowClickIgnored
+    click("d41r1")
+    ok(T.agree("d41b3") and #seen == 2 and FO.stats().rowClickIgnored == ig + 1, "story 41: a frozen list's row is not selected by a click")
+    LS.setFrozen(L, false)
+    -- a removed row's widget: nothing
+    local rm = RS.create{ id = "d41gone", place = { list = L } }
+    B.create{ id = "d41gb", label = "GO", place = { row = rm }, onClick = T.rec("d41gb") }
+    tick()
+    local gw = T.tagged("d41gone")
+    RS.remove(rm)
+    ig = FO.stats().rowClickIgnored
+    fireHook(RC, gw)
+    ok(FO.stats().rowClickIgnored == ig + 1 and #seen == 2, "story 41: a removed row's widget is ignored (counted)")
+    -- another mod's row
+    ig = FO.stats().rowClickIgnored
+    fireHook(RC, { IsValid = function() return true end, GetAddress = function() return 9 end, CoreTag = { ToString = function() return "nucleus:OtherMod:d41r1" end } })
+    ok(FO.stats().rowClickIgnored == ig + 1 and #seen == 2, "story 41: another mod's row is ignored (counted)")
+    -- review patches: a recycled widget (a real row's tag, another address), a window that is not on top, a drag in progress,
+    -- and a call off the game thread are each ignored and counted, and select nothing
+    local function ignored(label, fn)
+        local before, n0, f0 = FO.stats().rowClickIgnored, #seen, SC.stats().focus
+        fn()
+        ok(FO.stats().rowClickIgnored == before + 1 and #seen == n0 and SC.stats().focus == f0, "story 41: " .. label .. " is ignored (counted)", FO.stats().rowClickIgnored - before)
+    end
+    click("d41r2") -- row 2 is not the selected row (row 3 is)
+    ok(#seen == 3 and seen[3] == "d41r2", "story 41 setup: row 2 selected by a click", #seen)
+    click("d41r3")
+    ok(#seen == 4, "story 41 setup: row 3 again", #seen)
+    ignored("a recycled widget (a real row's tag, another address)", function()
+        fireHook(RC, { IsValid = function() return true end, GetAddress = function() return 987654 end,
+            CoreTag = { ToString = function() return "nucleus:TestMod:d41r1" end } })
+    end)
+    ignored("a drag in progress", function()
+        local RO41 = require("nucleus.ui.reorder")
+        local dragging = RO41.dragging
+        RO41.dragging = function() return true end
+        click("d41r1")
+        RO41.dragging = dragging
+    end)
+    ignored("a call off the game thread", function()
+        local off = C.offGameThread
+        C.offGameThread = function() return true end
+        click("d41r1")
+        C.offGameThread = off
+    end)
+    local W41b = SC.open{ id = "D41b", theme = "polar-night" }
+    ignored("a row of a window that is not on top", function() click("d41r1") end)
+    SC.close(W41b)
+    -- the inset: 8 units clear of the bar on a side list in Polar Night, none on a list without side
+    local th = C.themeOf(C.els["d41r1"])
+    ok(X._rowInset(C.els["d41r1"]) == math.max(0, 8 - (th.listRowPadX or 0)) and X._rowInset(C.els["d41o1"]) == 0 and X._rowInset(C.els["d41dpt"]) == 0,
+        "story 41: a side list's row has the 8-unit inset (minus listRowPadX), a list without side none", tostring(X._rowInset(C.els["d41r1"])))
+    ok(FO.stats().faults == faults41, "story 41: no fault")
+    SC.close(W)
+end
+-- an old pak (no <Core>_OnRowClick): one WARN, tried once
+do
+    local rh = RegisterHook
+    RegisterHook = function(p, f) if p:find("_OnRowClick", 1, true) then error("RegisterHook: function not found") end return rh(p, f) end
+    local S41 = FO._S
+    S41.rowClickHooked = false
+    local nT, nW = S41.rowClickTries, countLogs("OnRowClick")
+    FO._ensureRowClickHook()
+    FO._ensureRowClickHook()
+    RegisterHook = rh
+    ok(S41.rowClickHooked == true and S41.rowClickTries == nT + 1 and countLogs("OnRowClick") == nW + 1, "story 41 old pak: one WARN, tried once", countLogs("OnRowClick") - nW)
+end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

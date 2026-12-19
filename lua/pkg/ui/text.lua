@@ -272,8 +272,36 @@ function X._fitRow(el, w)
     end
     return false
 end
+-- Design language story 41 (CAP-17): on a side list whose theme draws the selection bar (flat, rowSelectBar.w > 0) the row's
+-- content starts X._ROW_INSET (8) units in from the row's left edge, clear of the 2-unit bar: Outer's slot left padding is
+-- max(0, 8 - listRowPadX) (the Background already pads listRowPadX). 0 for any other row. Height is never touched.
+X._ROW_INSET = 8
+function X._rowInset(el)
+    if el.kind ~= "row" or el.like then return 0 end
+    local list = el.panel
+    if not (list and list.kind == "list" and not list.removed and list.sideId) then return 0 end
+    local th = C.themeOf(el)
+    if not (th.flat and th.rowSelectBar and th.rowSelectBar.w > 0) then return 0 end
+    return math.max(0, X._ROW_INSET - (th.listRowPadX or 0))
+end
+-- Writes the inset into Outer's slot, only when it changed (cached on el with the widget's address, so a recreated widget
+-- gets it again). A pak without Outer (none before story 40) is skipped quietly.
+function X._applyRowInset(el, w)
+    local inset = X._rowInset(el)
+    local okA, addr = pcall(function() return w:GetAddress() end)
+    if not okA then return end
+    if (el.insetVal or 0) == inset and el.insetAddr == addr then return end
+    if inset == 0 and el.insetAddr ~= addr and el.insetVal == nil then el.insetAddr, el.insetVal = addr, 0 return end -- a fresh widget starts at 0
+    local ok = pcall(function()
+        local o = w.Outer
+        if not o then return end
+        C.count(); o.Slot:SetPadding({ Left = inset, Top = 0, Right = 0, Bottom = 0 })
+    end)
+    if ok then el.insetAddr, el.insetVal = addr, inset end
+end
 function X._applyRowPad(el, w)
     X._fitRow(el, w)
+    X._applyRowInset(el, w)
     local x, y = X._rowPad(el)
     local p = el.style and el.style.pad or 0
     if x == p and y == p then return end

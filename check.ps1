@@ -990,7 +990,7 @@ $menuChecks = $started + @(
     # Core story 38 (UI-16): window RO, drag to reorder. The ro-* group (below), then the real mouse (r3 between r5 and
     # r6, the locked barrier, three cancels, auto-scroll) and real keys (Enter held on r6's gear: Down, Down, release;
     # Enter, Down, Escape; Up at the segment top; a hover during a carry; a short Enter).
-    "\[$T\] OK ROCASES ran 19 cases"
+    "\[$T\] OK ROCASES ran 21 cases"
     "\[$T\] OK ROREADY hooks registered \(drag true, drop true, key release true\)"
     "\[$T\] OK ROORDER start 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16"
     "\[$T\] OK ROMCLICK a real click on r6's gear in its Draggable row \(true\) clicks it once "
@@ -1290,7 +1290,7 @@ foreach ($id in 'gap-compact', 'gap-default', 'gap-row-compact', 'gap-tiny', 'ga
 # the feature names.
 foreach ($id in 'reorderable-str', 'onreorder-str', 'onreorder-noflag', 'list-key', 'locked-str', 'row-key', 'setlocked-args', 'setlocked-str',
                 'setlocked-list', 'setlocked-forged', 'setlocked-ok', 'setlocked-removed', 'has', 'drag-foreign', 'drag-stale', 'drop-foreign',
-                'navup-foreign', 'off-setlocked', 'off-dragstart') {
+                'navup-foreign', 'rowclick-foreign', 'rowclick-stale', 'off-setlocked', 'off-dragstart') {
     $menuChecks += "\[$T\] OK CASE menu3\.ro-$id "
 }
 # Core story 31 (UI-13, core 0.13.0): core.ui.game's bad-input group, in both worlds and off the game thread.
@@ -2618,11 +2618,12 @@ $unverified += @(
 # Design language story 33 (CAP-17, UI-28): the listsel scenario, once per theme (test/SkelTest/Scripts/listsel.lua).
 $listsel = $started + @("\[$T\] SCENARIO listsel ")
 foreach ($th in 'nightmare', 'polar-night') {
-    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS') {
+    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS', 'LSROWCLICK', 'LSDRAG', 'LSRCLICK') {
         $listsel += "\[$T\] OK $id $([regex]::Escape($th))[: ]"
     }
 }
-$listsel += @("!\[$T\] FAIL LS", "\[$T\] END result=PASS")
+$listsel += "\[$T\] OK LSGAP polar-night: " # design language story 41: Polar Night only
+$listsel += @("!\[$T\] FAIL LS","\[$T\] END result=PASS")
 # Core story 68: the modswitch scenario (test/SkelTest/Scripts/modswitch.lua), seven sessions in one VM run: the MS* lines of
 # every session (the numbers are the session) and one END at the end.
 $modswitch = $started + @("\[$T\] SCENARIO modswitch ")
