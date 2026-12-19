@@ -163,15 +163,23 @@ local function findByClass(root, short)
     while #ws > 0 and seen < WALK_MAX do
         local w, d = ws[#ws], ds[#ds]
         ws[#ws], ds[#ds] = nil, nil
-        seen = seen + 1
-        if classNameOf(w) == short then
-            out[#out + 1] = w
-        elseif d < WALK_DEPTH then
-            local n = childCountOf(w)
-            sig = sig + n
-            for i = n - 1, 0, -1 do
-                local c = childAt(w, i)
-                if c then ws[#ws + 1], ds[#ds + 1] = c, d + 1 end
+        local cls = classNameOf(w)
+        if d > 0 and cls == C.DROPDOWN_SHORT then
+            -- Nucleus's own drop-down (a picker drawn as one, story 46): not the game's widget, so neither counted nor entered,
+            -- and the parent's count of it taken back. They are added a few hundred ms after the screen is styled; counted,
+            -- the signature jumped by their widgets and the screen was styled a second time (release 15 polish story 6)
+            sig = sig - 1
+        else
+            seen = seen + 1
+            if cls == short then
+                out[#out + 1] = w
+            elseif d < WALK_DEPTH then
+                local n = childCountOf(w)
+                sig = sig + n
+                for i = n - 1, 0, -1 do
+                    local c = childAt(w, i)
+                    if c then ws[#ws + 1], ds[#ds + 1] = c, d + 1 end
+                end
             end
         end
     end
@@ -1415,7 +1423,9 @@ local function gpOne(r, host, env, row, m)
 end
 
 -- Every picker of the screen's rows: its drop-down made or kept in step. Returns how many things it set.
-function GL._syncPickers(r, host, th, look)
+-- budgetMs (the early path): stops after the picker that takes the pass past it and sets r.gpMore, so the rest is drawn on the
+-- next frame (release 15 polish story 6: the first pass drew all of them in 22-27 ms).
+function GL._syncPickers(r, host, th, look, budgetMs)
     local pk = look.picker or {}
     if not (th.gameScreen.frame and pk.class) then return 0 end
     local env = gpEnv()
@@ -1425,7 +1435,10 @@ function GL._syncPickers(r, host, th, look)
     r.gpPass = (r.gpPass or 0) + 1
     if r.gpPass % GP_RETRY == 0 then r.gpOff = {} end
     local n = 0
+    local t0 = os.clock()
+    r.gpMore = false
     for _, row in ipairs(C.lookRows(look)) do
+        if budgetMs and n > 0 and (os.clock() - t0) * 1000 >= budgetMs then r.gpMore = true break end
         local m = row.control and not r.gpOff[row.control] and widget(r, row.control)
         if m and classNameOf(m) == pk.class then
             local ok, res = pcall(gpOne, r, host, env, row, m)
@@ -1481,6 +1494,7 @@ function GL.restore(host, s)
     return n
 end
 
+local PICKER_BUDGET_MS = 8 -- the early path draws the pickers in passes of about this long (a frame is 16 ms)
 local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
 
 -- Game update V8.3.3 story 68 (CWAUDIT): a picker's value text the game drew back in its own font after the styling (the
@@ -1548,16 +1562,9 @@ function GL.sync(host, s, name, noFit, defer)
     if defer == "apply" and applied then return r end
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1
-        if (r.valueN - 1) % FIT_EVERY == 0 then
+        if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 then
             try(host, "restyling the picker values", GL._fixValues, r, host, th, look)
-            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look) -- story 46
-            -- the drop-downs Nucleus drew are widgets of the screen's tree: the signature is taken after them, or the first scan
-            -- sees them as buttons the game added and styles the screen a second time (release 15 polish story 6)
-            if look.buttons and look.buttons.byClass and r.entryCount ~= nil then
-                local scr = find(r.path)
-                local root = scr and rootOf(scr) or nil
-                if root then local _, sig = findByClass(root, C.GAME_BUTTON_SHORT) r.entryCount = sig end
-            end
+            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look, defer == "pickers" and PICKER_BUDGET_MS or nil) -- story 46
         end
     end
     if defer == "pickers" then return r end
@@ -2125,21 +2132,23 @@ end
 -- later, in one 21-55 ms tick). The record callback (game thread) schedules steps one game-thread tick apart: the screen in
 -- the viewport (a few tries, it is added right after it is made), then the frame styling, then the pickers, then the fit.
 -- The 100 ms tick stays: anything this misses, or a screen it has not finished, is styled there.
-local EARLY_TRIES, EARLY_DEFER = 20, { "apply", "pickers" }
-function GL._early(host, st, p, step, tries)
+local EARLY_TRIES, EARLY_MORE, EARLY_DEFER = 20, 8, { "apply", "pickers" }
+function GL._early(host, st, p, step, tries, more)
     if CORE.stopped or not ExecuteInGameThreadWithDelay then return end
-    step, tries = step or 1, tries or 0
+    step, tries, more = step or 1, tries or 0, more or 0
     local okE, errE = pcall(ExecuteInGameThreadWithDelay, 1, function()
         pcall(function()
             if CORE.stopped then return end
             local s, sp = coreScreen(st)
             if not (s and sp == p) then
-                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1) end
+                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1, more) end
                 return
             end
             local okT, errT = pcall(tickHost, host, st, EARLY_DEFER[step])
             if not okT then C.warnOnce("game look early " .. host, "game look %s: the early styling failed: %s", host, firstLine(errT)) return end
-            if step <= #EARLY_DEFER then GL._early(host, st, p, step + 1, 0) end
+            local r = R[host]
+            if step == 2 and r and r.gpMore and more < EARLY_MORE then GL._early(host, st, p, 2, 0, more + 1) -- more pickers to draw
+            elseif step <= #EARLY_DEFER then GL._early(host, st, p, step + 1, 0) end
         end)
     end)
     if not okE then C.warnOnce("game look early sched " .. host, "game look %s: the early styling could not be scheduled: %s", host, firstLine(errE)) end

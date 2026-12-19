@@ -1602,6 +1602,18 @@ do
     ok(styleOf(late6) == ours("Secondary", false) and GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false,
         "V8.3 grouped column: the late entry styled on the next sync, the count taken again")
 
+    -- release 15 polish story 6: Nucleus's own drop-down (a picker drawn as one) added to the tree is no change of the game's
+    -- buttons: the signature ignores it, whatever it holds
+    do
+        local before6 = select(2, GL._findByClass(w6.NN_SecondaryActions, C.GAME_BUTTON_SHORT))
+        local dd6 = W("WBP_Dd_C_1", C.DROPDOWN_SHORT)
+        dd6.kids = { W("WBP_Dd_Inner_1", "SizeBox") }
+        table.insert(w6.NN_SecondaryActions.kids, 1, dd6)
+        local after6 = select(2, GL._findByClass(w6.NN_SecondaryActions, C.GAME_BUTTON_SHORT))
+        ok(after6 == before6, "story 6: a Nucleus drop-down in the tree leaves the signature as it was", before6, after6)
+        table.remove(w6.NN_SecondaryActions.kids, 1)
+    end
+
     -- story 11: a button found by class anywhere (a new branch of the tree: V8.3's lobby buttons), looked at again only every
     -- scanEvery-th call, styled by its slot like any entry; a button whose style class is neither the game's nor core's skipped
     GL._reset()
