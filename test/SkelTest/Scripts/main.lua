@@ -3077,7 +3077,7 @@ local J_IDS = { "jt", "jpanel", "jb1", "jb2" }
 local J_TOP = { "jt", "jpanel" }       -- in the map canvas
 local J_KIDS = { "jb1", "jb2" }        -- in jpanel's VBox
 local OPENS = 10
-local JEXTRA = 2 -- release 15 polish story 8: the theme runs of open 1 close and open the map twice more (a mod button takes a theme at the next open)
+JS.extra = 2 -- release 15 polish story 8: the theme runs of open 1 close and open the map twice more (a mod button takes a theme at the next open; a field: the main chunk is at Lua's locals limit)
 
 local function jrecorder(j, info)
     JEV.list[#JEV.list + 1] = { event = info.event, reason = info.reason, path = info.path, page = info.page }
@@ -3844,8 +3844,8 @@ local function buildJournal()
     end
     step("opens: events", function()
         -- AC 3: opened and closed once per open and close.
-        check(jcount("opened") == OPENS + JEXTRA and jcount("closed") == OPENS + JEXTRA and jcount("lost") == 0,
-            "JEVENTS %d opens (and %d theme reopens): opened=%d closed=%d lost=%d", OPENS, JEXTRA, jcount("opened"), jcount("closed"), jcount("lost"))
+        check(jcount("opened") == OPENS + JS.extra and jcount("closed") == OPENS + JS.extra and jcount("lost") == 0,
+            "JEVENTS %d opens (and %d theme reopens): opened=%d closed=%d lost=%d", OPENS, JS.extra, jcount("opened"), jcount("closed"), jcount("lost"))
         local max, sum = 0, 0
         for _, us in ipairs(JS.attach) do sum = sum + us; if us > max then max = us end end
         -- AC 6: under 2 ms per open (timing: judged on the host; reported in the VM).
@@ -3900,7 +3900,7 @@ local function buildJournal()
         say("JTICK ticks=%d poll avg=%.1f max=%d us, watchers avg=%.1f max=%d us; steady n=%d avg=%.1f max=%d us; journal tracked=%d opens=%d closes=%d lost=%d findAll=%d",
             st.ticks, st.pollAvg, st.pollMax, st.watchAvg, st.watchMax, st.steadyTicks, st.steadyAvg, st.steadyMax, js.tracked, js.opens, js.closes, js.lost, js.findAllCalls)
         check(js.tracked <= 1, "JTRACK while closed at most one Journal is tracked (%d)", js.tracked)
-        check(jcount("opened") == OPENS + JEXTRA + 2 and jcount("closed") == OPENS + JEXTRA + 2, "JEVENTS all: opened=%d closed=%d lost=%d (expected %d each)", jcount("opened"), jcount("closed"), jcount("lost"), OPENS + JEXTRA + 2)
+        check(jcount("opened") == OPENS + JS.extra + 2 and jcount("closed") == OPENS + JS.extra + 2, "JEVENTS all: opened=%d closed=%d lost=%d (expected %d each)", jcount("opened"), jcount("closed"), jcount("lost"), OPENS + JS.extra + 2)
         local distinct = 0
         for _ in pairs(JS.seen) do distinct = distinct + 1 end
         check(distinct == JS.opens, "JNEWALL %d opens, %d distinct Journal_C instances", JS.opens, distinct)
