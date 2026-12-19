@@ -1619,6 +1619,20 @@ function _Nucleus_Ui_GameWorldTabs.setBadge(h, ...) end
 ---@param ... any ignored; extra arguments raise
 function _Nucleus_Ui_GameWorldTabs.setKeys(h, ...) end
 
+--- Shows or hides the changed marker, a dot in the theme's custom colour left of a game tab's label (core.ui.game.worldTabs.setMarker).
+---
+--- ```lua
+--- id:
+---     | "expedition"
+---     | "crew"
+---     | "enemies"
+---     | "supplies"
+--- ```
+---@since 0.53.0
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+function _Nucleus_Ui_GameWorldTabs.setMarker(h, ...) end
+
 --- Diagnostic counters (core.ui.game.worldTabs.stats); not semver API.
 ---@since 0.53.0
 ---@param ... any ignored; extra arguments raise

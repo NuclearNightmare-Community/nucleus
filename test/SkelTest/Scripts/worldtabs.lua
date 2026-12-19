@@ -126,6 +126,29 @@ return function(X)
             end), E.ret("true", function(r) return r[1] == true end))
             case(P .. "wt-setbadge-ctl", "game.worldTabs.setBadge(h, 'crew', 'a\nb')", withBar(function(h) return select(2, pcall(W.setBadge, h, "crew", "a\nb")) end),
                 raisesWith(pre("setBadge") .. "text must not hold control characters"))
+            case(P .. "wt-setmarker-forged", "game.worldTabs.setMarker({}, 'crew', true)", f(W.setMarker, {}, "crew", true), E.err(pre("setMarker") .. "not a game world tab bar handle"))
+            case(P .. "wt-setmarker-unknown", "game.worldTabs.setMarker(h, 'moon', true)", withBar(function(h) return select(2, pcall(W.setMarker, h, "moon", true)) end),
+                raisesWith(pre("setMarker") .. "'moon' is not a tab of game world tab bar 'wtx'"))
+            case(P .. "wt-setmarker-id", "game.worldTabs.setMarker(h, 5, true)", withBar(function(h) return select(2, pcall(W.setMarker, h, 5, true)) end),
+                raisesWith(pre("setMarker") .. "id must be a tab id"))
+            case(P .. "wt-setmarker-text", "game.worldTabs.setMarker(h, 'crew', '1')", withBar(function(h) return select(2, pcall(W.setMarker, h, "crew", "1")) end),
+                raisesWith(pre("setMarker") .. "on must be a boolean, got"))
+            case(P .. "wt-setmarker-nil", "game.worldTabs.setMarker(h, 'crew')", withBar(function(h) return select(2, pcall(W.setMarker, h, "crew")) end),
+                raisesWith(pre("setMarker") .. "expected 3 arguments (handle, id, on), got 2"))
+            case(P .. "wt-setmarker-extra", "game.worldTabs.setMarker(h, 'crew', true, 1)", withBar(function(h) return select(2, pcall(W.setMarker, h, "crew", true, 1)) end),
+                raisesWith(pre("setMarker") .. "expected 3 arguments (handle, id, on), got 4"))
+            case(P .. "wt-setmarker-ok", "game.worldTabs.setMarker(h, 'crew', true) then false, no screen open", withBar(function(h)
+                W.setMarker(h, "crew", true)
+                W.setMarker(h, "crew", false)
+                return true
+            end), E.ret("true", function(r) return r[1] == true end))
+            case(P .. "wt-removed-setmarker", "game.worldTabs.setMarker(<a removed bar>, 'crew', true)", function()
+                local h = W.create({ id = "wtx", onSelect = fn })
+                W.remove(h)
+                local ok, err = pcall(W.setMarker, h, "crew", true)
+                if ok then return "no error" end
+                return tostring(err)
+            end, raisesWith(pre("setMarker") .. "game world tab bar 'wtx' was removed"))
             case(P .. "wt-setkeys-argc", "game.worldTabs.setKeys(h)", withBar(function(h) return select(2, pcall(W.setKeys, h)) end),
                 raisesWith(pre("setKeys") .. "expected 2 arguments (handle, on), got 1"))
             case(P .. "wt-askreset-keysoff", "game.worldTabs.askReset(<a bar with onReset, keys off>)", function()
@@ -186,7 +209,7 @@ return function(X)
             end, raisesWith(pre("selected") .. "game world tab bar 'wtx' was removed"))
             case(P .. "wt-has", "core.has(ui.game.worldTabs and its four parts)", function()
                 local c = core()
-                return c.has("ui.game.worldTabs") and c.has("ui.game.worldTabs.badge") and c.has("ui.game.worldTabs.reset")
+                return c.has("ui.game.worldTabs") and c.has("ui.game.worldTabs.badge") and c.has("ui.game.worldTabs.marker") and c.has("ui.game.worldTabs.reset")
                     and c.has("ui.game.worldTabs.keys") and c.has("ui.game.worldTabs.theme")
             end, E.ret("true", function(r) return r[1] == true end))
         end)
@@ -339,6 +362,29 @@ return function(X)
                 out.marker.h = rc and (rc.b - rc.t) / vscale() or nil -- the drawn height in units
             end
             return out
+        end
+        -- release 15 polish story 9: the changed marker's dot on tab i (NNTabDot_<id>): its colour, whether it is alive and the rects of the dot and the label
+        local TABID = { "expedition", "crew", "enemies", "supplies" }
+        local function tabDot(i)
+            local b = bar()
+            local t = b and try(function() return b.Tabs[i] end)
+            local l = t and firstLabel(t)
+            local ov = l
+            for _ = 1, 6 do
+                ov = ov and try(function() return ov:GetParent() end)
+                if not ov or try(function() return ov:GetClass():GetFName():ToString() end) == "Overlay" then break end
+            end
+            local d, names = nil, {}
+            local n = ov and try(function() return ov:GetChildrenCount() end) or 0
+            for k = 0, n - 1 do
+                local ch = try(function() return ov:GetChildAt(k) end)
+                local nm = fname(ch)
+                names[#names + 1] = nm
+                if nm:find("^NNTabDot_") then d = ch end
+            end
+            if not v(d) then return nil, table.concat(names, ",") end
+            local c = try(function() return d.Brush.TintColor.SpecifiedColor end)
+            return { alive = true, r = c and tonumber(c.R), g = c and tonumber(c.G), b = c and tonumber(c.B), rect = absRect(d), label = l and absRect(l) }
         end
         local function gameRowsByName()
             local C = mod("common")
@@ -706,6 +752,24 @@ return function(X)
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
         end)
         H.shot("wt-polar-night")
+        -- release 15 polish story 9: the changed marker on Crew (the badge '7' is on it too): a dot left of the label in the theme's custom colour
+        step("wt: marker on", function()
+            core().ui.game.worldTabs.setMarker(W.h, "crew", true)
+            return msAfter(0.6), 3
+        end)
+        step("wt: marker check", function()
+            local dot, kids = tabDot(2)
+            local c = mod("theme").themes["polar-night"].marker.color
+            check(dot ~= nil and dot.alive and near(dot.r, c.r) and near(dot.g, c.g) and near(dot.b, c.b),
+                "WTMARKER Crew's dot exists in the custom colour (%s)", dot and string.format("%.2f,%.2f,%.2f", dot.r or -1, dot.g or -1, dot.b or -1) or ("no dot among " .. tostring(kids)))
+            local sc = vscale()
+            local rc, lb = dot and dot.rect, dot and dot.label
+            local size = rc and (rc.b - rc.t) / sc
+            check(rc ~= nil and lb ~= nil and rc.r <= lb.l + 1 and size > 6 and size < 10,
+                "WTMARKERPOS the 8-unit dot sits left of the label text: dot %s units %s, label %s", rc and string.format("%.0f..%.0f", rc.l, rc.r) or "?", size and string.format("%.1f", size) or "?", lb and string.format("%.0f..%.0f", lb.l, lb.r) or "?")
+            check(tabDot(3) == nil, "WTMARKEROTHER Enemies has no dot")
+        end)
+        H.shot("wt-marker-polar-night")
         -- story 47: one unselected tab hovered (Enemies): its label hot and the Hovered face drawn; shot wt-tabhover-polar-night
         step("wt: tab hover", function()
             local b = bar()
@@ -722,6 +786,33 @@ return function(X)
                 "WTTABHOVER the hovered unselected tab's label is the hot ink (%s)", f.label and string.format("%.2f,%.2f,%.2f", f.label.r, f.label.g, f.label.b) or "none")
         end)
         H.shot("wt-tabhover-polar-night")
+        -- release 15 polish story 9, the hover flicker: the pointer rests on Enemies, sampled eight times 150 ms apart: only Enemies is hot, the
+        -- shown tab keeps the selected ink, the others stay idle
+        W.samples = {}
+        for n = 1, 8 do
+            step("wt: hover sample " .. n, function()
+                local shown = shownList()
+                local idx = ({ expedition = 1, crew = 2, enemies = 3, supplies = 4 })[shown]
+                local row = {}
+                for i = 1, 4 do local l = tabFace(i).label row[i] = l and { r = l.r, g = l.g, b = l.b } or nil end
+                W.samples[n] = { row = row, shown = idx }
+                return msAfter(0.15), 2
+            end)
+        end
+        step("wt: hover samples check", function()
+            local tt = mod("theme").themes["polar-night"].gameScreen.tab
+            local bad = {}
+            for n, smp in ipairs(W.samples) do
+                for i = 1, 4 do
+                    local want = (i == smp.shown) and tt.selected or (i == 3 and tt.hot or tt.idle)
+                    local got = smp.row[i]
+                    if not (got and near(got.r, want.r) and near(got.g, want.g) and near(got.b, want.b)) then
+                        bad[#bad + 1] = string.format("#%d tab %d %s want %.2f,%.2f,%.2f", n, i, got and string.format("%.2f,%.2f,%.2f", got.r, got.g, got.b) or "none", want.r, want.g, want.b)
+                    end
+                end
+            end
+            check(#bad == 0, "WTHOVERFLICKER 8 samples with the pointer on Enemies: only it is hot, the shown tab selected, the rest idle%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
         step("wt: tab hover away", function() return X.request("move 4 4"), 40, "move away" end)
         -- story 53 (V8.3.3: the rows sit in the tab groups, one level inside VerticalBox_202): a focused picker arrow takes the
         -- accent and goes idle when the focus moves on; a focused check box row's strip takes rowFocus and goes idle again
@@ -883,6 +974,40 @@ return function(X)
         step("wt: edge stock", function()
             local n, bad = padDiffs(W.after, allPads(), 0, {})
             check(n > 0 and #bad == 0, "WTEDGESTOCK a fresh open with no bar reads the padding remove left, on %d game labels%s", n, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end)
+        -- release 15 polish story 9: a bar of its own (no theme: the game's own look stays) with the marker on Crew; shots wt-marker-stock (a
+        -- tab with the marker) and wt-tabhover-stock (Crew hovered, Expedition selected); then the marker off and the bar removed
+        step("wt: stock marker on", function()
+            W.h2 = core().ui.game.worldTabs.create({ id = "wtstock", keys = false })
+            core().ui.game.worldTabs.setMarker(W.h2, "crew", true)
+            return msAfter(1.2), 4
+        end)
+        step("wt: stock marker check", function()
+            local dot, kids = tabDot(2)
+            local c = mod("theme").themes["nightmare"].marker.color
+            check(dot ~= nil and near(dot.r, c.r) and near(dot.g, c.g) and near(dot.b, c.b),
+                "WTMARKERSTOCK Crew's dot under the game's own look is the custom colour (%s)", dot and string.format("%.2f,%.2f,%.2f", dot.r or -1, dot.g or -1, dot.b or -1) or ("no dot among " .. tostring(kids)))
+        end)
+        H.shot("wt-marker-stock")
+        step("wt: stock tab hover", function()
+            local b = bar()
+            local t = b and try(function() return b.Tabs[2] end)
+            local r = t and absRect(t)
+            if not r then say("WTTABHOVERSTOCK no geometry for tab 2") return nil end
+            return X.request(string.format("move %d %d", math.floor((r.l + r.r) / 2), math.floor((r.t + r.b) / 2))), 30, "hover tab 2"
+        end)
+        step("wt: stock tab hover settle", function() return msAfter(0.6), 3 end)
+        H.shot("wt-tabhover-stock")
+        step("wt: stock tab hover away", function() return X.request("move 4 4"), 40, "move away" end)
+        -- setMarker(false) with the screen open takes the dot off again
+        step("wt: marker off", function()
+            core().ui.game.worldTabs.setMarker(W.h2, "crew", false)
+            return msAfter(0.6), 3
+        end)
+        step("wt: marker off check", function()
+            local dot, kids = tabDot(2)
+            check(dot == nil, "WTMARKEROFF setMarker(crew, false) took Crew's dot off (left: %s)", tostring(kids))
+            core().ui.game.worldTabs.remove(W.h2)
         end)
         H.clickOn("wtl CONFIRM WORLD SETTINGS", function() return prop(H.screen(), "Create_3") end)
         step("wtl: panel closed", function() return msAfter(1.0), 3 end)
