@@ -816,9 +816,10 @@ namespace core_stage::install
             const std::wstring ipath = l.data + L"\\installed.txt";
             if (file_exists(ipath))
             {
-                if (!read_file(ipath, k_max_installed_bytes, text) || !parse_installed(text, list))
+                const bool got = read_file(ipath, k_max_installed_bytes, text);
+                if (!got || !parse_installed(text, list))
                 {
-                    o.fault = "installed.txt could not be read";
+                    o.fault = got ? "installed.txt could not be read (a line is not a valid record, or it has no header)" : "installed.txt could not be read (the file is unreadable or too large)";
                     return o;
                 }
             }

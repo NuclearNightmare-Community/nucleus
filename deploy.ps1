@@ -105,7 +105,11 @@ foreach ($leaf in "${name}SkelSwitchA_P.pak", "${name}SkelSwitchA_P.pak.disabled
 $orphanNames = @("${name}SkelOrphan", "${name}SkelHand")
 foreach ($sn in $orphanNames) { Remove-Item (Join-Path $modsDir $sn) -Recurse -Force -ErrorAction SilentlyContinue }
 $instTxt = Join-Path $ue4ss "${name}Data\installed.txt"
-if (Test-Path -LiteralPath $instTxt) {
+$instBak = "$instTxt.pre-orphan"
+if (Test-Path -LiteralPath $instBak) {
+    # the orphan scenario wrote its own installed.txt (below); put the one it replaced back
+    Move-Item -LiteralPath $instBak -Destination $instTxt -Force
+} elseif (Test-Path -LiteralPath $instTxt) {
     $keep = @(Get-Content -LiteralPath $instTxt | Where-Object { $_ -notlike "${name}SkelOrphan`t*" })
     if ($keep.Count -ne @(Get-Content -LiteralPath $instTxt).Count) { [IO.File]::WriteAllText($instTxt, (($keep -join "`n") + "`n"), [Text.UTF8Encoding]::new($false)) }
 }
@@ -219,8 +223,10 @@ if ($Test) {
             }
         }
         New-Item -ItemType Directory -Force (Split-Path $instTxt) | Out-Null
-        $cur = if (Test-Path -LiteralPath $instTxt) { @(Get-Content -LiteralPath $instTxt) } else { @("nucleus-installed`t1") }
-        [IO.File]::WriteAllText($instTxt, ((($cur + $recs) -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+        # The scenario's installed.txt holds only its own records, so what else a copy's installed.txt holds (any record the parser
+        # refuses fails every unstage closed) cannot matter; the original is kept as installed.txt.pre-orphan until the next deploy.
+        if (Test-Path -LiteralPath $instTxt) { Copy-Item -LiteralPath $instTxt -Destination $instBak -Force }
+        [IO.File]::WriteAllText($instTxt, ((@("nucleus-installed`t1") + $recs) -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
     }
     if ($Scenario -eq 'image') {
         # Core story 50: generated PNG fixtures (never committed), the cache fixtures, and (not staged) the links.
