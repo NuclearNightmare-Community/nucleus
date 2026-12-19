@@ -999,6 +999,94 @@ end
 
 -- ---------------------------------------------------------------- apply / restore
 
+-- ---------------------------------------------------------------- release 15 polish story 8: the Journal's Hide minimap button
+-- The Journal's Hide minimap button (MapWidget.FieldMinimapButton) is made by the game's native code at run time: no name in
+-- the widget tree and so no archetype to copy a style from. It is found as a property of the inner user widget
+-- (look.nativeButtons), its four brushes, both paddings and its label's colour recorded as plain values first (as a card's
+-- hover brush is), then drawn as C9 by StyleFlat on core's button class (the theme's standard button: the label takes the
+-- style's foreground, so it follows hover and pressed). Its size, font and label size stay the game's. Restored from the
+-- recorded values by a theme change, the screen's close and the unload; a map without the button (a kit map) is skipped.
+local NB_STATES, NB_TRIES = { "Normal", "Hovered", "Pressed", "Disabled" }, 40
+local function readPad(btn, field)
+    local ok, v = pcall(function()
+        local p = btn.WidgetStyle[field]
+        local l, t, rr, b = numOf(p.Left), numOf(p.Top), numOf(p.Right), numOf(p.Bottom)
+        if not (l and t and rr and b) then return nil end
+        return { Left = l, Top = t, Right = rr, Bottom = b }
+    end)
+    return ok and v or nil
+end
+-- Writes recorded paddings back onto the button's style, each field on its own (the first failure is raised after all were tried).
+local function writePads(btn, padN, padP)
+    local first
+    for _, f in ipairs({ { "NormalPadding", padN }, { "PressedPadding", padP } }) do
+        local okP, errP = pcall(function()
+            local pd = btn.WidgetStyle[f[1]]
+            C.count(); pd.Left = f[2].Left pd.Top = f[2].Top pd.Right = f[2].Right pd.Bottom = f[2].Bottom
+        end)
+        if not okP and not first then first = errP end
+    end
+    if first then error(firstLine(first), 0) end
+end
+-- The first TextBlock below a button (a Button holds one child).
+local function labelBelow(btn)
+    local w = btn
+    for _ = 1, 4 do
+        if childCountOf(w) < 1 then return nil end
+        local c = childAt(w, 0)
+        if not C.valid(c) then return nil end
+        if classNameOf(c) == "TextBlock" then return c end
+        w = c
+    end
+    return nil
+end
+-- A native button of the look drawn as C9 (once per open: tries counted in r.nbN while the button isn't there yet).
+function GL._styleNative(r, host, th, look)
+    local names = look.nativeButtons
+    if not (names and look.inner) or r.nbDone then return end
+    r.nbN = (r.nbN or 0) + 1
+    if r.nbN > NB_TRIES then r.nbDone = true return end
+    local inner = widget(r, look.inner)
+    if not inner then return end
+    local left = 0
+    for _, nm in ipairs(names) do
+        local key = keyOf(look, nm)
+        if not r.savedKey[key .. "#nbutton"] then
+            local okB, btn = pcall(function() return inner[nm] end)
+            if not (okB and C.valid(btn) and C.alive(btn)) then
+                left = left + 1
+            else
+                local old, why = {}, nil
+                for _, st in ipairs(NB_STATES) do
+                    old[st], why = readCardBrush(btn, st)
+                    if not old[st] then why = st .. ": " .. tostring(why) break end
+                end
+                local lb = labelBelow(btn)
+                local oldC = lb and readTextColor(lb)
+                local padN, padP = readPad(btn, "NormalPadding"), readPad(btn, "PressedPadding")
+                if why or not (lb and oldC and padN and padP) then
+                    C.warnOnce("game look " .. host .. "|" .. key, "game look %s: '%s' could not be read (%s); it keeps the game's look", host, key, why or "its label, colour or padding")
+                else
+                    local bcdo = cdoOf("button")
+                    if bcdo then
+                        r.refs[key], r.refs[key .. "/label"] = pathKey(btn), pathKey(lb)
+                        GL._record(r, { key = key .. "#nbutton", kind = "nbutton", name = key, old = old, padN = padN, padP = padP })
+                        GL._record(r, { key = key .. "/label", kind = "text", name = key .. "/label", color = oldC })
+                        flatOn(host, "styling " .. key, bcdo, btn, TH.flatArgs(th.buttonStyle.standard, false))
+                        -- the button keeps the game's padding (its height, its pressed shift): StyleFlat's own pressed shift is not wanted here
+                        try(host, "the padding of " .. key, writePads, btn, padN, padP)
+                        try(host, "the label of " .. key, function() C.count(); bcdo:LabelUsesForeground(lb) end)
+                        S.nativeStyled = (S.nativeStyled or 0) + 1
+                    else
+                        left = left + 1
+                    end
+                end
+            end
+        end
+    end
+    if left == 0 then r.nbDone = true end
+end
+
 local function applyFrame(r, host, s, th)
     local look = C.lookOf(host)
     local gs, ty = th.gameScreen, th.type
@@ -1016,7 +1104,11 @@ local function applyFrame(r, host, s, th)
     end
     for _, t in ipairs(look.texts or {}) do
         local tb = named(r, host, look, t[1])
-        if tb and ty[t[2]] then styleText(r, host, keyOf(look, t[1]), tb, ty[t[2]]) end
+        local role = ty[t[2]]
+        -- story 8: text on the Journal's paper takes the paper inks (the role's font and size, the paper's colour)
+        local ink = role and t[3] and gs.paper and gs.paper[t[3]] or nil
+        if ink then role = { font = role.font, size = role.size, tracking = role.tracking, color = ink } end
+        if tb and role then styleText(r, host, keyOf(look, t[1]), tb, role) end
     end
     -- story 7: panels flat in the theme's panel colour, rules in its divider colour
     for _, n in ipairs(look.panels or {}) do
@@ -1193,6 +1285,16 @@ local function restoreOp(r, host, op)
                 local okS, errS = pcall(writeCardBrush, w, st, op.old[st])
                 if not okS and not first then first = errS end
             end
+            if first then error(firstLine(first), 0) end
+        elseif op.kind == "nbutton" then
+            -- story 8: the native button's brushes and paddings as they were (each field on its own)
+            local first
+            for _, st in ipairs(NB_STATES) do
+                local okS, errS = pcall(writeCardBrush, w, st, op.old[st])
+                if not okS and not first then first = errS end
+            end
+            local okP, errP = pcall(writePads, w, op.padN, op.padP)
+            if not okP and not first then first = errP end
             if first then error(firstLine(first), 0) end
         elseif op.kind == "bstyle" or op.kind == "tstyle" then
             -- story 8: the style back from the widget's archetype (the screen class's untouched template)
@@ -1564,6 +1666,9 @@ function GL.sync(host, s, name, noFit, defer)
         S.applies = S.applies + 1
     end
     r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
+    if th.gameScreen.frame and look.nativeButtons then
+        try(host, "the native buttons", GL._styleNative, r, host, th, look)
+    end
     if defer == "apply" and applied then return r end
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1

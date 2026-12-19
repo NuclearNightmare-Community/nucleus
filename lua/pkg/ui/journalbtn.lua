@@ -70,12 +70,20 @@ function JB.read(j)
         local b = mw.FieldMinimapButton
         if not C.valid(b) then return nil, "the map has no Hide minimap button" end
         local st = b.WidgetStyle
-        local face = {}
+        -- Release 15 polish story 8: under Polar Night the button is drawn as C9 by look.lua (outlined brushes, not flat images),
+        -- and it may already be when this reads; then the faces and the label colour are the last good reading's (they only
+        -- matter in the game's own look, and that reading was taken from an unstyled button), the size and padding as ever
+        local face, kept = {}, nil
         for k, name in pairs({ normal = "Normal", hover = "Hovered", pressed = "Pressed" }) do
             local br = st[name]
-            if num(br.DrawAs, 0, 8) ~= IMAGE then return nil, name .. " brush is not a flat image" end
-            local c = colour(br.TintColor.SpecifiedColor)
-            if not c then return nil, name .. " tint is unreadable" end
+            local c
+            if num(br.DrawAs, 0, 8) == IMAGE then
+                c = colour(br.TintColor.SpecifiedColor)
+                if not c then return nil, name .. " tint is unreadable" end
+            else
+                kept = kept or JB.get()
+                c = kept.face[k]
+            end
             face[k] = c
         end
         local pd = st.NormalPadding
@@ -83,7 +91,7 @@ function JB.read(j)
         if not (pad.l and pad.t and pad.r and pad.b) then return nil, "padding is unreadable" end
         local tb = labelOf(b)
         if not tb then return nil, "its label isn't found" end
-        local label = colour(tb.ColorAndOpacity.SpecifiedColor)
+        local label = kept and kept.label or colour(tb.ColorAndOpacity.SpecifiedColor)
         local size = num(tb.Font.Size, 4, 64)
         local fname = tb.Font.FontObject:GetFName():ToString()
         local fface = type(fname) == "string" and fname:match("^AlumniSans%-([%w]+)_Font$")

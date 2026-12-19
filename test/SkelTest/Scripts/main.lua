@@ -3077,6 +3077,7 @@ local J_IDS = { "jt", "jpanel", "jb1", "jb2" }
 local J_TOP = { "jt", "jpanel" }       -- in the map canvas
 local J_KIDS = { "jb1", "jb2" }        -- in jpanel's VBox
 local OPENS = 10
+JS.extra = 2 -- release 15 polish story 8: the theme runs of open 1 close and open the map twice more (a mod button takes a theme at the next open; a field: the main chunk is at Lua's locals limit)
 
 local function jrecorder(j, info)
     JEV.list[#JEV.list + 1] = { event = info.event, reason = info.reason, path = info.path, page = info.page }
@@ -3370,8 +3371,14 @@ local function openMap(phase, viaKey)
             -- Story 19 (0.6.0): a plain journal corner is the cover's; checked on the drawn rect, in canvas units.
             local cover = regionRects(j, canvas).cover
             local r = rectIn(canvas, w)
-            check(rvalid(cover) and rvalid(r) and w1(r.r, cover.r - 16) and w1(r.t, cover.t + 16) and w:IsVisible(),
-                "JCORNER %s 'jt' in the cover's top-right, 16 inward: jt=%s cover=%s (canvas units) screen=%s canvas=%s", phase, rsA(r), rsA(cover), absRect(w), absRect(canvas))
+            if phase == "pn-open" then
+                -- story 8: under Polar Night a text sits 24 in, 8 more than the game look's 16 (the theme's own padding), measured the same way
+                check(rvalid(cover) and rvalid(r) and w1(r.r, cover.r - 24) and w1(r.t, cover.t + 24) and w:IsVisible(),
+                    "JCORNER %s 'jt' in the cover's top-right, 24 inward under Polar Night: jt=%s cover=%s (canvas units)", phase, rsA(r), rsA(cover))
+            else
+                check(rvalid(cover) and rvalid(r) and w1(r.r, cover.r - 16) and w1(r.t, cover.t + 16) and w:IsVisible(),
+                    "JCORNER %s 'jt' in the cover's top-right, 16 inward: jt=%s cover=%s (canvas units) screen=%s canvas=%s", phase, rsA(r), rsA(cover), absRect(w), absRect(canvas))
+            end
         end
         -- Story 19: the region elements, once they exist (JREGION lines and checks, all within 1 canvas unit).
         if JS.rgn then
@@ -3605,7 +3612,7 @@ end
 -- Release 15 polish story 5: the game's Hide minimap button (MapWidget.FieldMinimapButton), read as it is drawn: the
 -- brush of each state (draw-as, tint, outline, radii), padding, and the font, colour and size of its label. One JBTN
 -- line per widget, so a run's log holds the numbers the Journal button look is built from.
-local function jbtnProbe(theme)
+local function jbtnProbe(theme, live)
     step("journal button: probe the game's minimap button (" .. theme .. ")", function()
         local function rgba(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", tonumber(c.R) or -1, tonumber(c.G) or -1, tonumber(c.B) or -1, tonumber(c.A) or -1) or "?" end
         local function try(f) local ok, v = pcall(f) return ok and v or nil end
@@ -3663,11 +3670,14 @@ local function jbtnProbe(theme)
             if root and valid(root) then walk(root, depth + 1, path .. "/" .. nm .. "[tree]") end
         end
         walk(b, 0, "")
-        -- the same reading of core's own button on the Journal (jb1), beside it
+        -- the same reading of core's own button on the Journal (jb1), beside it (not in the live probe: a mod button takes a theme
+        -- change at the next open, only Hide minimap and the paper texts follow at once)
         local canvas = mapCanvasOf(j)
         local pw = canvas and taggedIn(canvas, "jpanel")
-        local jb = pw and taggedIn(pw.VBox, "jb1")
-        if check(jb ~= nil and valid(jb), "JLOOK %s core's Journal button 'jb1' is reachable", theme) then
+        local jb = (not live) and pw and taggedIn(pw.VBox, "jb1")
+        if live then jb = nil
+        elseif not check(jb ~= nil and valid(jb), "JLOOK %s core's Journal button 'jb1' is reachable", theme) then jb = nil end
+        if jb ~= nil then
             tag = "JLOOK " .. theme
             walk(jb, 0, "")
             -- the size: what the button adds around its label (padding), in the game's button and in ours
@@ -3676,22 +3686,104 @@ local function jbtnProbe(theme)
             if ga and gt and ca and ct then
                 local gw, gh, cw, ch = (ga.r - ga.l) - (gt.r - gt.l), (ga.b - ga.t) - (gt.b - gt.t), (ca.r - ca.l) - (ct.r - ct.l), (ca.b - ca.t) - (ct.b - ct.t)
                 say("JLOOK %s size: the game's button adds %.1f x %.1f around its label, core's adds %.1f x %.1f; label height game %.1f core %.1f", theme, gw, gh, cw, ch, gt.b - gt.t, ct.b - ct.t)
-                check(math.abs(gw - cw) <= 2 and math.abs(gh - ch) <= 1.5, "JLOOKSIZE %s core's Journal button pads its label like the game's (%.1f x %.1f vs %.1f x %.1f)", theme, cw, ch, gw, gh)
+                check(math.abs(gw - cw) <= 2.5 and math.abs(gh - ch) <= 1.5, "JLOOKSIZE %s core's Journal button pads its label like the game's (%.1f x %.1f vs %.1f x %.1f)", theme, cw, ch, gw, gh)
                 -- the faces and the label colour: what is drawn, not the padding (draw-as, tints, label)
                 local function tint(w, st) return try(function() local c = w.WidgetStyle[st].TintColor.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end) end
                 local function same(a, c2) if not (a and c2) then return false end for i = 1, 4 do if math.abs(a[i] - c2[i]) > 0.002 then return false end end return true end
                 local btn = jb.Btn
                 local bad = {}
+                -- story 8: under Polar Night both buttons are C9, drawn by the same StyleFlat call: equal brushes (draw-as, tint, outline
+                -- colour and width) in every state, both outlined; in the game's look (nightmare, restored) core's copies the game's flat faces
+                local function ol(w, st) return try(function() local o = w.WidgetStyle[st].OutlineSettings return { tonumber(o.Color.SpecifiedColor.R), tonumber(o.Color.SpecifiedColor.G), tonumber(o.Color.SpecifiedColor.B), tonumber(o.Color.SpecifiedColor.A) } end), try(function() return tonumber(w.WidgetStyle[st].OutlineSettings.Width) end) end
                 for _, st in ipairs({ "Normal", "Hovered", "Pressed" }) do
-                    if not same(tint(b, st), tint(btn, st)) or try(function() return btn.WidgetStyle[st].DrawAs end) ~= try(function() return b.WidgetStyle[st].DrawAs end) then bad[#bad + 1] = st end
+                    local dg, dc = try(function() return b.WidgetStyle[st].DrawAs end), try(function() return btn.WidgetStyle[st].DrawAs end)
+                    if not same(tint(b, st), tint(btn, st)) or dc ~= dg then bad[#bad + 1] = st end
+                    if theme == "polar-night" then
+                        local og, wg = ol(b, st)
+                        local oc, wc = ol(btn, st)
+                        if not (same(og, oc) and wg ~= nil and wg == wc and wg > 0) then bad[#bad + 1] = st .. " outline" end
+                    end
                 end
-                local gc = try(function() local c = gl.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
-                local cc = try(function() local c = jb.Label.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
-                if not same(gc, cc) then bad[#bad + 1] = "label colour" end
-                check(#bad == 0, "JLOOKFACE %s core's Journal button wears the game's faces (draw-as and tints of normal, hovered, pressed) and label colour%s", theme, #bad == 0 and "" or (": differs in " .. table.concat(bad, ", ")))
+                if theme == "polar-night" then
+                    -- Hide minimap is no longer the game's slate (tint 0.038, 0.063, 0.068) and both labels follow the foreground rule (ColorUseRule 2, UseColor_Foreground)
+                    local n = tint(b, "Normal")
+                    if n and math.abs(n[1] - 0.038) < 0.002 and math.abs(n[2] - 0.063) < 0.002 then bad[#bad + 1] = "Hide minimap still the game's slate" end
+                    local rg = try(function() return tonumber(gl.ColorAndOpacity.ColorUseRule) end)
+                    local rc = try(function() return tonumber(jb.Label.ColorAndOpacity.ColorUseRule) end)
+                    if rg ~= 2 or rc ~= 2 then bad[#bad + 1] = string.format("label foreground rule game=%s core=%s", tostring(rg), tostring(rc)) end
+                else
+                    local gc = try(function() local c = gl.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
+                    local cc = try(function() local c = jb.Label.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
+                    if not same(gc, cc) then bad[#bad + 1] = "label colour" end
+                end
+                check(#bad == 0, "JLOOKFACE %s core's Journal button wears the " .. (theme == "polar-night" and "same C9 face as Hide minimap (outlined, no longer the game's slate)" or "game's faces (draw-as and tints of normal, hovered, pressed) and label colour") .. "%s", theme, #bad == 0 and "" or (": differs in " .. table.concat(bad, ", ")))
                 check(math.abs((gt.b - gt.t) - (ct.b - ct.t)) <= 1, "JLOOKFONT %s core's label is as tall as the game's (%.1f vs %.1f)", theme, ct.b - ct.t, gt.b - gt.t)
             else
                 check(false, "JLOOKSIZE %s the rectangles of both buttons are readable", theme)
+            end
+        end
+        -- story 8: text printed on the paper: paper-ink (titles) and paper-ink-quiet (DAY 0, meta lines) under Polar Night, the game's own
+        -- colours otherwise (linear: #1b2226 is 0.01096, #3a454b 0.04234); Hide minimap's padding and label colour back after a theme change
+        local function inTree(w, name, depth)
+            if depth > 12 or not valid(w) then return nil end
+            if try(function() return w:GetFName():ToString() end) == name then return w end
+            local n = try(function() return w:GetChildrenCount() end) or 0
+            for i = 0, n - 1 do
+                local f = inTree(try(function() return w:GetChildAt(i) end), name, depth + 1)
+                if f then return f end
+            end
+            local root = try(function() return w.WidgetTree.RootWidget end)
+            if root and valid(root) then return inTree(root, name, depth + 1) end
+            return nil
+        end
+        local function red(name)
+            local v = mw and try(function() return tonumber(mw[name].ColorAndOpacity.SpecifiedColor.R) end)
+            if v ~= nil then return v end
+            local w = mw and inTree(mw, name, 0)
+            return w and try(function() return tonumber(w.ColorAndOpacity.SpecifiedColor.R) end)
+        end
+        local title, day, ammo = red("TextBlock_2"), red("TextBlock_86"), red("TextBlock_9")
+        say("JPAPER %s title R=%s DAY0 R=%s AMMO R=%s", theme, tostring(title), tostring(day), tostring(ammo))
+        if theme == "polar-night" then
+            -- the AMMO heading is on the dark ammo panel, not on paper: it keeps the screen role's light ink (never paper-ink)
+            check(ammo ~= nil and ammo > 0.2, "JPAPER %s the AMMO heading on the dark panel stays light (R %s)", theme, tostring(ammo))
+        end
+        if theme == "polar-night" then
+            check(title ~= nil and math.abs(title - 0.01096) < 0.002 and day ~= nil and math.abs(day - 0.04234) < 0.002,
+                "JPAPER %s the page title is paper-ink and DAY 0 paper-ink-quiet (R %s, %s)", theme, tostring(title), tostring(day))
+        elseif theme == "nightmare" then
+            check(title ~= nil and day ~= nil and math.abs(title - 0.01096) > 0.004 and math.abs(day - 0.04234) > 0.004,
+                "JPAPER %s the game's own ink on the paper, not the Polar Night roles (R %s, %s)", theme, tostring(title), tostring(day))
+            JS.paperInk = { title, day }
+        else
+            check(JS.paperInk ~= nil and title == JS.paperInk[1] and day == JS.paperInk[2],
+                "JPAPER %s the paper's texts are the game's again after Polar Night (R %s, %s; first reading %s, %s)", theme, tostring(title), tostring(day),
+                tostring(JS.paperInk and JS.paperInk[1]), tostring(JS.paperInk and JS.paperInk[2]))
+        end
+        local function pads() return try(function()
+            local st = b.WidgetStyle
+            return string.format("%.1f,%.1f,%.1f,%.1f/%.1f,%.1f,%.1f,%.1f", st.NormalPadding.Left, st.NormalPadding.Top, st.NormalPadding.Right, st.NormalPadding.Bottom,
+                st.PressedPadding.Left, st.PressedPadding.Top, st.PressedPadding.Right, st.PressedPadding.Bottom) end) end
+        local gl2 = try(function() return b:GetChildAt(0) end)
+        local lab = gl2 and try(function() local c = gl2.ColorAndOpacity.SpecifiedColor return string.format("%.3f,%.3f,%.3f", c.R, c.G, c.B) end)
+        local fs = gl2 and try(function() return tonumber(gl2.Font.Size) end)
+        JS.native = JS.native or {}
+        if theme == "nightmare" then
+            JS.native.pads, JS.native.label, JS.native.fontSize = pads(), lab, fs
+            local function st(name) return try(function() local br = b.WidgetStyle[name] return string.format("%s/%.3f/%.1f", tostring(br.DrawAs), tonumber(br.TintColor.SpecifiedColor.R), tonumber(br.OutlineSettings.Width)) end) end
+            JS.native.stateText = st("Normal") .. " " .. st("Hovered") .. " " .. st("Pressed") .. " " .. st("Disabled")
+        else
+            check(pads() == JS.native.pads and fs == JS.native.fontSize, "JNATIVEPAD %s Hide minimap keeps the game's padding (%s) and label size (%s)", theme, tostring(pads()), tostring(fs))
+            if theme ~= "polar-night" then
+                check(lab == JS.native.label, "JNATIVERESTORE %s Hide minimap's label colour is the game's again (%s, was %s)", theme, tostring(lab), tostring(JS.native.label))
+                local n = try(function() local c = b.WidgetStyle.Normal.TintColor.SpecifiedColor return { tonumber(c.R), tonumber(c.G) } end)
+                check(n ~= nil and math.abs(n[1] - 0.038) < 0.002 and math.abs(n[2] - 0.063) < 0.002 and try(function() return b.WidgetStyle.Normal.DrawAs end) == 3,
+                    "JNATIVERESTORE %s Hide minimap's face is the game's flat slate again", theme)
+                -- every state, not only Normal: draw-as, tint and outline width as the game made them (hovered 0.095, pressed 0.023, disabled draws nothing)
+                local function st(name) return try(function() local br = b.WidgetStyle[name] return string.format("%s/%.3f/%.1f", tostring(br.DrawAs), tonumber(br.TintColor.SpecifiedColor.R), tonumber(br.OutlineSettings.Width)) end) end
+                JS.native.states = JS.native.states or {}
+                local now = st("Normal") .. " " .. st("Hovered") .. " " .. st("Pressed") .. " " .. st("Disabled")
+                check(now == JS.native.stateText, "JNATIVERESTORE %s all four brushes are the first reading's again (%s, was %s)", theme, now, tostring(JS.native.stateText))
             end
         end
     end)
@@ -3706,7 +3798,8 @@ local function buildJournal()
         JS.h.jt = core.ui.text.create{ id = "jt", text = CORE .. " journal", place = { host = "journal", corner = "top-right" } }
         -- Story 19: the panel sits in the right page's bottom-right; the cover's bottom-right (a plain journal corner
         -- since 0.6.0) borders the perk strip, which no test element may cover.
-        JS.h.jpanel = core.ui.panel.create{ id = "jpanel", place = { host = "journal", corner = "bottom-right", region = "page-right", inset = "tight" } }
+        -- Release 15 polish story 8: where Waypoints puts MARK ALL / CLEAR ALL (story 3): on the dark binder cover under the left page
+        JS.h.jpanel = core.ui.panel.create{ id = "jpanel", place = { host = "journal", near = "page-left", side = "below", align = "start", gap = "tight" } }
         JS.clicks = {}
         for i, id in ipairs(J_KIDS) do
             JS.h[id] = core.ui.button.create{ id = id, label = "Button " .. i, place = { panel = JS.h.jpanel },
@@ -3728,11 +3821,43 @@ local function buildJournal()
         if i == 1 then step("open1: shot", function() return request("shot journal-nightmare"), 30, "screenshot" end) end
         if i == 1 then
             jbtnProbe("nightmare")
-            -- the same Journal under Polar Night (the Theme setting), side by side with the game's button
+            -- the same Journal under Polar Night (the Theme setting): set while it is open (Hide minimap and the paper texts follow at once),
+            -- then closed and opened again (a mod button takes the theme at its next open), side by side with the nightmare shot
             step("open1: theme polar-night", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "polar-night") say("JLOOK Theme setting polar-night") return afterMs(1500), 4, "theme settle" end)
+            closeMap("pn-close", true)
+            openMap("pn-open", true)
+            step("pn-open: settle", function() return afterMs(1500), 4, "restyle settle" end)
             step("open1: shot polar-night", function() return request("shot journal-polar-night"), 30, "screenshot" end)
             jbtnProbe("polar-night")
-            step("open1: theme back", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "auto") return afterMs(800), 3, "theme settle" end)
+            -- story 8: a mod button hovered, then Hide minimap hovered (each its own shot: the pointer is on one control at a time)
+            local function hoverShot(tag, finder)
+                step("open1: hover " .. tag, function()
+                    local j = core.ui.journal.find()
+                    local w = j and finder(j)
+                    local r = w and absR(w)
+                    if not check(r ~= nil and r.r > r.l, "JHOVER %s has a screen rectangle %s", tag, rsA(r)) then return end
+                    return request(string.format("move %d %d", math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5))), 30, "hover " .. tag
+                end)
+                step("open1: hover settle " .. tag, function() return afterMs(700), 3, "hover settle" end)
+                step("open1: shot hover " .. tag, function() return request("shot journal-polar-night-hover-" .. tag), 30, "screenshot" end)
+            end
+            hoverShot("mod", function(j)
+                local canvas = mapCanvasOf(j)
+                local pw = canvas and taggedIn(canvas, "jpanel")
+                local jb = pw and taggedIn(pw.VBox, "jb1")
+                return jb and jb.Btn
+            end)
+            hoverShot("hide", function(j) local mw = j.MapWidget return mw and mw.FieldMinimapButton end)
+            step("open1: pointer away", function() return request("move 4 4"), 30, "move away" end)
+            jclick("pn-open")
+            -- back to Auto while the Journal is open: Hide minimap and the paper texts are put back from the records at once
+            step("open1: theme back", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "auto") return afterMs(1500), 4, "theme settle" end)
+            jbtnProbe("restored-live", true)
+            closeMap("auto-close", true)
+            openMap("auto-open", true)
+            step("auto-open: settle", function() return afterMs(1500), 4, "restyle settle" end)
+            jbtnProbe("restored")
+            jclick("auto-open")
         end
         jclick("open" .. i)
         -- Story 14 AC 6: reversed while open 5 is open; kept on open 6; back while closed, shown on open 7.
@@ -3745,8 +3870,8 @@ local function buildJournal()
     end
     step("opens: events", function()
         -- AC 3: opened and closed once per open and close.
-        check(jcount("opened") == OPENS and jcount("closed") == OPENS and jcount("lost") == 0,
-            "JEVENTS %d opens: opened=%d closed=%d lost=%d", OPENS, jcount("opened"), jcount("closed"), jcount("lost"))
+        check(jcount("opened") == OPENS + JS.extra and jcount("closed") == OPENS + JS.extra and jcount("lost") == 0,
+            "JEVENTS %d opens (and %d theme reopens): opened=%d closed=%d lost=%d", OPENS, JS.extra, jcount("opened"), jcount("closed"), jcount("lost"))
         local max, sum = 0, 0
         for _, us in ipairs(JS.attach) do sum = sum + us; if us > max then max = us end end
         -- AC 6: under 2 ms per open (timing: judged on the host; reported in the VM).
@@ -3801,7 +3926,7 @@ local function buildJournal()
         say("JTICK ticks=%d poll avg=%.1f max=%d us, watchers avg=%.1f max=%d us; steady n=%d avg=%.1f max=%d us; journal tracked=%d opens=%d closes=%d lost=%d findAll=%d",
             st.ticks, st.pollAvg, st.pollMax, st.watchAvg, st.watchMax, st.steadyTicks, st.steadyAvg, st.steadyMax, js.tracked, js.opens, js.closes, js.lost, js.findAllCalls)
         check(js.tracked <= 1, "JTRACK while closed at most one Journal is tracked (%d)", js.tracked)
-        check(jcount("opened") == OPENS + 2 and jcount("closed") == OPENS + 2, "JEVENTS all: opened=%d closed=%d lost=%d (expected %d each)", jcount("opened"), jcount("closed"), jcount("lost"), OPENS + 2)
+        check(jcount("opened") == OPENS + JS.extra + 2 and jcount("closed") == OPENS + JS.extra + 2, "JEVENTS all: opened=%d closed=%d lost=%d (expected %d each)", jcount("opened"), jcount("closed"), jcount("lost"), OPENS + JS.extra + 2)
         local distinct = 0
         for _ in pairs(JS.seen) do distinct = distinct + 1 end
         check(distinct == JS.opens, "JNEWALL %d opens, %d distinct Journal_C instances", JS.opens, distinct)

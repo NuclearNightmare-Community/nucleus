@@ -90,7 +90,9 @@ local function bad(over, what)
     ok(r == nil and type(w) == "string" and w ~= "", "bad reading refused: " .. what, w)
 end
 bad({ noButton = true }, "no button")
-bad({ draw = 4 }, "not a flat image brush")
+-- story 8: a button drawn as C9 by look.lua (outlined brushes) keeps the last faces and label colour; size and padding still read
+local rs, rwhy = JB.read(good({ draw = 4, normal = col(0.9, 0.9, 0.9, 1), label = col(0.1, 0.1, 0.1, 1) }))
+ok(rs ~= nil and rs.face.normal.r == 0.038 and rs.label.r == 0.9 and rs.size == 16 and rs.pad.l == 14, "a restyled button keeps the fallback faces and label colour", rwhy)
 bad({ normal = col(2, 0, 0, 1) }, "tint out of range")
 bad({ normal = col(0 / 0, 0, 0, 1) }, "NaN tint")
 bad({ size = 0 }, "size 0")
