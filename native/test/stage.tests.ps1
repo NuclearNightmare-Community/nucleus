@@ -462,11 +462,11 @@ try {
 
     # ================================================================ story 6: updates, revocations and removals
     function Unstage([string] $id, [string] $v, [string[]] $more = @()) { Run-Exe -Unstage $id $v -Root $root @net @more }
-    function RefusedU([string] $id, [string] $v, [string] $want, [string] $what, [string] $text) {
+    function RefusedU([string] $id, [string] $v, [string] $want, [string] $what, [string] $text, [int] $exit = 1) {
         Unstage $id $v
         $after = Snap $staged
         $dl = @(Get-ChildItem -LiteralPath (Join-Path $data 'downloads') -File -Force -ErrorAction SilentlyContinue)
-        Ok ((Outcome) -eq "outcome: $want" -and $script:code -eq 1 -and (Same $before $after) -and $dl.Count -eq 0 -and (-not $text -or (Has-Line $text)) -and
+        Ok ((Outcome) -eq "outcome: $want" -and $script:code -eq $exit -and (Same $before $after) -and $dl.Count -eq 0 -and (-not $text -or (Has-Line $text)) -and
             -not (Test-Path (Join-Path $data 'apply.lock'))) "unstage ${what}: $want; plan.txt and staged\ byte-identical, nothing new kept" "$(Shown); downloads: $($dl.Name -join ', ')"
     }
     # The installer's layout: a release zip's files written into the tree (no installed.txt records), a mods.txt line.
@@ -623,11 +623,22 @@ try {
     [IO.File]::WriteAllText($instFile, $withOr + ($orRecs -join "`n") + "`n" + "Orph2`t$(Sha ([IO.File]::ReadAllBytes((Join-Path $root $o2m))))`t$o2m`n", $utf8)
     RefusedU $ORPH '1.0.0' 'not-installed' 'an id two record owners hold' 'more than one installed record'
     Remove-Item -LiteralPath $o2 -Recurse -Force
-    # A record owned by Nucleus or a stock mod never makes an owner.
-    $stockRec = "nucleus-installed`t1`n$name`t$(Sha ([byte[]]::new(0)))`t$ORM\mod.json`n"
-    [IO.File]::WriteAllText($instFile, $stockRec, $utf8)
-    RefusedU $ORPH '1.0.0' 'not-in-catalog' 'an uncataloged mod whose only record owner is Nucleus (never an owner)' 'no installed record'
-    [IO.File]::WriteAllText($instFile, $withOr + ($orRecs -join "`n") + "`n", $utf8)
+    # A record owned by Nucleus, the Mod Manager or a stock mod never makes an owner: the folder holds the id and matches the
+    # version, so were the owner accepted this would stage an uninstall; it must end as if there were no record.
+    $emptySha = Sha ([byte[]]::new(0))
+    foreach ($foreign in @($name, 'ModManager', 'BPModLoaderMod')) {
+        [IO.File]::WriteAllText($instFile, "nucleus-installed`t1`n$foreign`t$emptySha`t$ORM\mod.json`n", $utf8)
+        RefusedU $ORPH '1.0.0' 'not-in-catalog' "an uncataloged mod whose only record owner is $foreign (never an owner)" 'no installed record'
+    }
+    # A corrupt installed.txt: refused as an error (nothing guessed), plan unchanged.
+    [IO.File]::WriteAllText($instFile, "this is not an installed.txt`n", $utf8)
+    RefusedU $ORPH '1.0.0' 'error' 'a corrupt installed.txt' 'installed.txt could not be read' 2
+    # An unrelated record owner with an unreadable mod.json next to the orphan does not block it.
+    $brk = Join-Path $mods 'Brk'
+    New-Item -ItemType Directory -Force $brk | Out-Null
+    [IO.File]::WriteAllText((Join-Path $brk 'mod.json'), '{ not json', $utf8)
+    $brkRec = "Brk`t$emptySha`tNuclearNightmare\Binaries\Win64\ue4ss\Mods\Brk\mod.json`n"
+    [IO.File]::WriteAllText($instFile, $withOr + ($orRecs -join "`n") + "`n" + $brkRec, $utf8)
     Unstage $ORPH '1.0.0'
     $orDels = @(DeleteLines | Where-Object { $_ -like "delete`tOrph`t*" })
     Ok ((Outcome) -eq 'outcome: ok' -and $orDels.Count -eq 2 -and -not ($orDels | Where-Object { $_ -like '*settings.json' }) -and ((PlanLines) -ccontains "modstxt`tOrph`tremove") -and
@@ -635,7 +646,8 @@ try {
     $applied = Apply
     Ok (-not (Test-Path -LiteralPath (Join-Path $orDir 'mod.json')) -and -not (Test-Path -LiteralPath (Join-Path $orDir 'Scripts\main.lua')) -and (Test-Path -LiteralPath (Join-Path $orDir 'settings.json')) -and
         -not [IO.File]::ReadAllText($modsTxt).Contains('Orph') -and -not [IO.File]::ReadAllText($instFile).Contains("$ORM\mod.json")) 'apply: Orph removed (settings.json kept), its mods.txt line and records gone' "helper: $applied"
-    Remove-Item -LiteralPath $orDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $orDir, $brk -Recurse -Force -ErrorAction SilentlyContinue
+    [IO.File]::WriteAllText($instFile, ((([IO.File]::ReadAllText($instFile) -split "`n") | Where-Object { $_ -notlike "Brk`t*" }) -join "`n"), $utf8)
 
     # ================================================================ story 6 review: the matrix's update rows, unstage refusals
     function TreeSha([string] $rel) { $f = Join-Path $root $rel; if (Test-Path -LiteralPath $f) { Sha ([IO.File]::ReadAllBytes($f)) } }

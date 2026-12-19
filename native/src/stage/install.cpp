@@ -354,7 +354,7 @@ namespace core_stage::install
                 }
                 if (!listed.empty()) out.from = "installed.txt";
             }
-            if (listed.empty() && a.no_zip) return Fail{"not-in-catalog", id + " " + version + ": not in the catalog and Nucleus has no installed record for it (hand-installed?)"};
+            if (listed.empty() && a.no_zip) return Fail{"not-in-catalog", id + " " + version + ": not in the catalog and Nucleus's installed record lists no files for it"};
             if (listed.empty())
             {
                 if (version.empty() || !cat::find_version(a.ix, id, version)) return Fail{"not-in-catalog", id + " " + (version.empty() ? std::string{"(no version)"} : version) + ": the installed version is not in installed.txt nor in the catalog"};
@@ -798,8 +798,9 @@ namespace core_stage::install
     namespace
     {
         // An id absent from the index: the owner folder comes from Nucleus's own installed.txt. Owners that fail the
-        // folder rules (name, stock, Nucleus, ModManager) are skipped. found: the owner (id match on disk); ambiguous:
-        // more than one record owner holds the id; hand: a Mods folder outside the records holds it.
+        // folder rules (name, stock, Nucleus, ModManager) are skipped, as is one whose mod.json can't be read. owner: the one
+        // record owner whose mod.json holds the id; ambiguous: more than one does; hand: a Mods folder outside the
+        // records holds it; fault: installed.txt itself can't be read.
         struct Orphan
         {
             std::string owner;
@@ -832,11 +833,7 @@ namespace core_stage::install
             for (const auto& n : owners)
             {
                 OnDisk d;
-                if (auto f = read_on_disk(l, n, d))
-                {
-                    o.fault = f->message;
-                    return o;
-                }
+                if (read_on_disk(l, n, d)) continue; // an unrelated owner's unreadable mod.json is not this id's problem
                 if (d.found && d.id == id) hits.push_back(n);
             }
             if (hits.size() > 1) o.ambiguous = true;

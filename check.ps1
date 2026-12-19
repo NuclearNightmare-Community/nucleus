@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -2633,7 +2633,15 @@ $msIds = @{ 1 = 'FIX', 'FIXB', 'NOREC', 'STAGE', 'STAGED', 'TWICE', 'PAUSEWHILE'
 foreach ($s in 1..7) { foreach ($id in $msIds[$s]) { $modswitch += "\[$T\] OK MS$id s$s " } }
 foreach ($s in 1..6) { $modswitch += "\[$T\] OK MSSTART s$s " }
 $modswitch += @("!\[$T\] FAIL MS", "\[$T\] END result=PASS")
+# Core story 73: the orphan scenario (CAT.orphan in test/SkelTest/Scripts/catalog.lua), one VM session: an uncataloged mod with
+# installed.txt records is unstaged ok (two recorded files, never settings.json, and its mods.txt line), a hand-installed one is
+# refused not-in-catalog (no installed record), another version is changed, and nothing stays staged.
+$orphan = $started + @("\[$T\] SCENARIO orphan ")
+foreach ($id in 'ORPHSTART', 'ORPHREFRESH', 'ORPHFIX', 'ORPHJOBok', 'ORPHOK', 'ORPHPAYLOAD', 'ORPHPLAN', 'ORPHLINE', 'ORPHKEEP', 'ORPHCLEAN',
+                'ORPHJOBhand', 'ORPHHAND', 'ORPHHANDPLAN', 'ORPHJOBver', 'ORPHVER', 'ORPHVERPLAN') { $orphan += "\[$T\] OK $id " }
+$orphan += @("!\[$T\] FAIL ORPH", "\[$T\] END result=PASS")
 $expect = @{
+    'orphan' = $orphan
     'modswitch' = $modswitch
     'mapmod' = $mapMod
     'items' = $items
