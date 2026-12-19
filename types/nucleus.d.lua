@@ -1027,7 +1027,7 @@ local _Nucleus_Settings = {}
 ---@since 0.9.0
 ---@param folder string the mod's folder under Mods/ ([A-Za-z0-9_-]{1,64})
 ---@param ... any ignored; extra arguments raise
----@return table|nil description # the description (a `settings` list of entries with key, value, readOnly, changeable, ...), or nil with a reason
+---@return table|nil description # the description (a `settings` list of entries with key, value, readOnly, changeable, and for an enum `values` and optional `labels` (value to display text), ...), or nil with a reason
 ---@return string? reason # when nil: "<code> <detail>" (unknown-mod, no-settings, or core not answering)
 function _Nucleus_Settings.describe(folder, ...) end
 
