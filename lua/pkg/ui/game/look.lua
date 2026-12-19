@@ -1450,6 +1450,7 @@ function GL._syncPickers(r, host, th, look, budgetMs)
             end
         end
     end
+    if n > 0 then r.gpAny = true end -- release 15 polish story 6: until one is drawn the pass runs on every sync (the game fills them late)
     return n
 end
 
@@ -1494,6 +1495,7 @@ function GL.restore(host, s)
     return n
 end
 
+local GP_EAGER = 20 -- syncs (about 2 s) in which a screen with no picker drawn yet is tried on every one
 local PICKER_BUDGET_MS = 8 -- the early path draws the pickers in passes of about this long (a frame is 16 ms)
 local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
 
@@ -1562,7 +1564,7 @@ function GL.sync(host, s, name, noFit, defer)
     if defer == "apply" and applied then return r end
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1
-        if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 then
+        if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 or (not r.gpAny and r.valueN <= GP_EAGER) then
             try(host, "restyling the picker values", GL._fixValues, r, host, th, look)
             try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look, defer == "pickers" and PICKER_BUDGET_MS or nil) -- story 46
         end
@@ -2119,6 +2121,7 @@ local function tickHost(host, st, defer)
         if not name then
             if R[host] then GL.restore(host, s) end
         else
+            if not defer and st.earlyBusy and st.earlyPath == p and os.clock() < st.earlyBusy then return end -- the early steps are on it
             local r = R[host]
             local was = r and r.path == p and r.theme or nil
             GL.sync(host, s, name, not withFit, defer)
@@ -2132,23 +2135,25 @@ end
 -- later, in one 21-55 ms tick). The record callback (game thread) schedules steps one game-thread tick apart: the screen in
 -- the viewport (a few tries, it is added right after it is made), then the frame styling, then the pickers, then the fit.
 -- The 100 ms tick stays: anything this misses, or a screen it has not finished, is styled there.
-local EARLY_TRIES, EARLY_MORE, EARLY_DEFER = 20, 8, { "apply", "pickers" }
+local EARLY_TRIES, EARLY_MORE, EARLY_DEFER, EARLY_BUSY_S = 20, 8, { "apply", "pickers", "fit" }, 0.6
 function GL._early(host, st, p, step, tries, more)
     if CORE.stopped or not ExecuteInGameThreadWithDelay then return end
     step, tries, more = step or 1, tries or 0, more or 0
+    if step == 1 and tries == 0 then st.earlyBusy, st.earlyPath = os.clock() + EARLY_BUSY_S, p end -- the tick leaves this screen to the steps
     local okE, errE = pcall(ExecuteInGameThreadWithDelay, 1, function()
         pcall(function()
             if CORE.stopped then return end
             local s, sp = coreScreen(st)
             if not (s and sp == p) then
-                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1, more) end
+                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1, more) else st.earlyBusy = nil end
                 return
             end
             local okT, errT = pcall(tickHost, host, st, EARLY_DEFER[step])
             if not okT then C.warnOnce("game look early " .. host, "game look %s: the early styling failed: %s", host, firstLine(errT)) return end
             local r = R[host]
             if step == 2 and r and r.gpMore and more < EARLY_MORE then GL._early(host, st, p, 2, 0, more + 1) -- more pickers to draw
-            elseif step <= #EARLY_DEFER then GL._early(host, st, p, step + 1, 0) end
+            elseif step < #EARLY_DEFER then GL._early(host, st, p, step + 1, 0)
+            else st.earlyBusy = nil end
         end)
     end)
     if not okE then C.warnOnce("game look early sched " .. host, "game look %s: the early styling could not be scheduled: %s", host, firstLine(errE)) end

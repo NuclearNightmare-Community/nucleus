@@ -727,6 +727,8 @@ do
         s9.IsInViewport = function() return true end
         GL._early(HOST, st, P9)
         ok(#q == 1 and GL._R[HOST] == nil, "early: scheduled for the next frame, nothing styled yet")
+        GL._coreTick()
+        ok(GL._R[HOST] == nil, "early: the 100 ms tick leaves a screen to the early steps while they run")
         runNext()
         ok(GL.styled(HOST, s9) == "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
             and GL._R[HOST].fitN == nil and GL._R[HOST].valueN == nil, "early step 1: the frame styled, the pickers and the fit held back")
