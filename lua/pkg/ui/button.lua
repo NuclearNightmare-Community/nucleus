@@ -543,17 +543,28 @@ end
 -- theme's journalButton when it can't be read). SetColors draws the three flat faces with no padding of its own; the
 -- label's slot in the button takes the game's padding (a button slot's SetPadding). Raises on a failed widget call (the
 -- caller draws the theme look then).
+local journalLater
 local function styleJournal(el, w)
     JB.watch(X)
     local snap = JB.get()
     local f, l, pd = snap.face, snap.label, snap.pad
     local font = A.get("font:" .. snap.font) or A.get("font:Engine")
-    if not font then C.warnOnce("journal button font", "a Journal button's font (%s, nor the engine's) is not loaded; it keeps the theme look", snap.font) return false end
     el.labelKey = nil -- a failure below leaves the label look unknown: the theme path draws it again
     foregroundOff(el, w)
     C.count(); w:SetColors(f.normal.r, f.normal.g, f.normal.b, f.normal.a, f.hover.r, f.hover.g, f.hover.b, f.hover.a,
         f.pressed.r, f.pressed.g, f.pressed.b, f.pressed.a, 0)
-    C.count(); w:SetLabelLook(font, snap.size, l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a, 0)
+    if font then
+        C.count(); w:SetLabelLook(font, snap.size, l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a, 0)
+    else
+        -- a font asset isn't loaded inside a hook: the colours now, the font on the next UI tick (once; then a WARN)
+        C.count(); w:SetContentColors(l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a)
+        if not el.journalFontLater then
+            el.journalFontLater = true
+            X._laterAlso(el, journalLater)
+        else
+            C.warnOnce("journal button font", "a Journal button's font (%s, nor the engine's) is not loaded; its label keeps the widget's own font", snap.font)
+        end
+    end
     local okP, errP = pcall(function() C.count(); w.Content.Slot:SetPadding({ Left = pd.l, Top = pd.t, Right = pd.r, Bottom = pd.b }) end)
     if not okP then C.warnOnce("journal button padding", "a Journal button's padding was not set (%s); it keeps the theme's", firstLine(errP)) end
     el.colorKey = "journal/" .. JB.sig(snap)
@@ -563,6 +574,10 @@ local function styleJournal(el, w)
     return true
 end
 B._styleJournal = styleJournal
+journalLater = function(el, w)
+    styleJournal(el, w)
+    X._resized(el)
+end
 
 styleBase = function(el, w, fresh)
     if fresh then el.colorKey, el.labelKey, el.fgOn = "plain", nil, nil end -- the generator's white label
