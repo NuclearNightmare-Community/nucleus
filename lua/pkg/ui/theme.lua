@@ -49,6 +49,9 @@ local function copy(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
 local function alpha(c, a) return { r = c.r, g = c.g, b = c.b, a = a } end
 M.WHITE = rgba(1, 1, 1, 1)
 M.INK_DARK = srgb("#101418") -- the dark ink candidate (the panel as drawn in the VM shot of core story 41)
+-- Release 15 polish story 8: the Journal's paper as drawn in the game (V8.3.8 shots at 1920x1080, pixel readings): its lightest
+-- area and the darkest worn area under printed text. The paper-ink roles are checked against both.
+M.paper = { lightest = srgb("#e7ebef"), worn = srgb("#b5b6bd") }
 
 -- WCAG relative luminance of a linear colour, and the contrast ratio of two.
 local function luminance(c) return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b end
@@ -317,6 +320,7 @@ local NIGHTMARE = {
         accent = rgba(0.96, 0.97, 0.94, 0), -- no accent: the game's own looks (alpha 0, nothing drawn in it)
         divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
         zone = rgba(1, 1, 1, 0.08), -- design language story 2: a fixed zone's face, the game's separator tint (not the near-black sunken)
+        ["paper-ink"] = srgb("#1b2226"), ["paper-ink-quiet"] = srgb("#3a454b"), -- story 8: the paper is the same in every theme (never drawn under nightmare)
         ["control-frame"] = rgba(1, 1, 1, 0.18), -- no frame is drawn in nightmare (its frames are "none"); the key keeps both themes alike
         panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card when M_NN_WornPanel1 can't be loaded (window.material)
         surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
@@ -468,6 +472,10 @@ local POLAR_NIGHT = {
         -- story 8 (board DS_ButtonsTextbox): a pressed or disabled face, disabled text, the primary button's faces
         sunken = srgb("#141618"), disabled = srgb("#6b737a"),
         zone = srgb("#141618"), -- design language story 2: a fixed zone's face (the tab bar and the footer): sunken
+        -- release 15 polish story 8: the inks of text printed on the Journal's paper (never the screen roles above, made for dark
+        -- panels). Both reach 4.5:1 on the paper as measured in the game (V8.3.8, 1920x1080 shots): its lightest area and its
+        -- darkest worn area under text (M.paper below).
+        ["paper-ink"] = srgb("#1b2226"), ["paper-ink-quiet"] = srgb("#3a454b"),
         primary = srgb("#eaeeed"), primaryHover = srgb("#ffffff"), primaryPressed = srgb("#cfd6dc"),
         banner = {
             info  = { bg = srgb("#1d3550"), border = srgb("#2f5a85"), ink = srgb("#cfe2f6") },
@@ -845,6 +853,8 @@ local function build(d)
         arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s,
         -- story 41: a game card's hover frame (outline only): the accent and the width of buttonStyle.standard's hover frame
         accent = copy(col.accent), frameW = t.buttonStyle.standard.hover.outlineW,
+        -- release 15 polish story 8: the inks of text printed on the Journal's paper (nil in a theme without the roles)
+        paper = { ink = copy(col["paper-ink"]), quiet = copy(col["paper-ink-quiet"]) },
         -- story 47: the game's World Settings tabs (UNNWorldSettingsTab, a UButton) drawn flat as Mod Manager's tabs: hover and
         -- pressed face tints (a button brush cannot draw a bottom line, so the plate stands for hover), the label inks of the
         -- tab role (idle, hot, selected) and the underline of the shown tab (the game's own marker image, accent, underlineH high)
@@ -941,6 +951,10 @@ function M.buildKinds(t, d, named, copy)
     local hPadY = d.space.xs
     t.help = { lines = 1, lineH = hLineH, padY = hPadY, padX = d.space.s, height = hLineH + 2 * hPadY, gap = d.space.s, font = roleCopy(hm) }
     check("the help line's text", t.help.font.color, col.panel)
+    for _, role in ipairs({ "paper-ink", "paper-ink-quiet" }) do
+        check("the " .. role .. " role on the lightest paper", col[role], M.paper.lightest)
+        check("the " .. role .. " role on worn paper", col[role], M.paper.worn)
+    end
     -- the zone face composited over the panel (Nightmare's is a translucent tint)
     local za = col.zone.a
     local zoneOver = { r = col.zone.r * za + col.panel.r * (1 - za), g = col.zone.g * za + col.panel.g * (1 - za),

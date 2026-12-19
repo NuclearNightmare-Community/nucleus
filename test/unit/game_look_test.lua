@@ -2186,5 +2186,89 @@ do
     GL._reset()
 end
 
+-- ---------------------------------------------------------------- release 15 polish story 8: the Journal's paper inks and Hide minimap
+do
+    local NTJ, NMJ = TH.themes["polar-night"], TH.themes.nightmare
+    local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
+    local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
+    local function brush(draw, r)
+        return { DrawAs = draw, TintColor = { SpecifiedColor = { R = r, G = 0.06, B = 0.07, A = 1 }, ColorUseRule = 0 },
+            OutlineSettings = { Color = { SpecifiedColor = { R = 0, G = 0, B = 0, A = 0 }, ColorUseRule = 0 }, Width = 0,
+                RoundingType = 1, CornerRadii = { X = 0, Y = 0, Z = 0, W = 0 } } }
+    end
+    local calls = {}
+    local BCDO = { ok = true }
+    function BCDO.StyleFlat(_, btn, ...)
+        btn.flat = { ... }
+        for _, st in ipairs({ "Normal", "Hovered", "Pressed", "Disabled" }) do btn.WidgetStyle[st].DrawAs = 4 btn.WidgetStyle[st].OutlineSettings.Width = 1 end
+        btn.WidgetStyle.PressedPadding.Top = 99
+        calls[#calls + 1] = "flat"
+    end
+    function BCDO.LabelUsesForeground(_, lb) lb.ColorAndOpacity = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 1 } lb.fg = true end
+    OBJ[C.BUTTON_PKG .. ".Default__" .. C.BUTTON_SHORT] = BCDO
+    local function journalWith(path, withButton)
+        local kids = {}
+        for _, t in ipairs(C.JOURNAL_LOOK.texts) do kids[#kids + 1] = TB(t[1], "SemiBold", 19, 0.1) end
+        local mroot = W("CanvasPanel_0", "CanvasPanel", kids)
+        local label = TB("TextBlock_2147476208", "SemiBold", 16, 0.88)
+        local btn = W("Button_2147476209", "Button", { label }, { WidgetStyle = { Normal = brush(3, 0.038), Hovered = brush(3, 0.095), Pressed = brush(3, 0.023),
+            Disabled = brush(0, 1), NormalPadding = { Left = 10, Top = 3, Right = 10, Bottom = 3 }, PressedPadding = { Left = 10, Top = 4, Right = 10, Bottom = 2 } } })
+        local mw = W("MapWidget", "MapWidget_C", {}, { WidgetTree = { RootWidget = mroot } })
+        if withButton then mw.FieldMinimapButton = btn end
+        local root = W("CanvasPanel_9", "CanvasPanel", { W("WidgetSwitcher_0", "WidgetSwitcher", { mw }) })
+        local s = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "Journal_C " .. path end }
+        local by = {}
+        local function index(w) by[w.name] = w for _, c in ipairs(w.kids) do index(c) end end
+        index(root) index(mroot)
+        return s, by, btn, label
+    end
+    ok(C.JOURNAL_LOOK.nativeButtons[1] == "FieldMinimapButton", "story 8 host table: Hide minimap named as a native button of the inner widget")
+    for _, t in ipairs(C.JOURNAL_LOOK.texts) do
+        ok(t[3] == (t[2] == "tab" and "ink" or "quiet"), "story 8 host table: " .. t[1] .. " takes the paper ink for its role")
+    end
+    ok(NTJ.gameScreen.paper and NMJ.gameScreen.paper and NTJ.color["paper-ink"].r < NTJ.color["paper-ink-quiet"].r, "story 8 theme: both themes hold the paper-ink and paper-ink-quiet roles, quiet the lighter")
+    for _, role in ipairs({ "paper-ink", "paper-ink-quiet" }) do
+        ok(TH.contrast(NTJ.color[role], TH.paper.lightest) >= 4.5 and TH.contrast(NTJ.color[role], TH.paper.worn) >= 4.5, "story 8 theme: " .. role .. " reaches 4.5:1 on the lightest and on worn paper")
+    end
+    GL._reset()
+    local sj, wj, btn, label = journalWith("/Engine/Transient.Journal_C_8a", true)
+    warns = {}
+    local rj = GL.sync("journal", sj, "polar-night", true)
+    ok(near(wj.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.ink.r) and wj.TextBlock_2.Font.Size == NTJ.type.tab.size,
+        "story 8 journal: a title takes paper-ink at the tab role's size")
+    ok(near(wj.TextBlock_86.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.quiet.r) and wj.TextBlock_86.Font.Size == NTJ.type.meta.size,
+        "story 8 journal: a meta line (DAY 0) takes paper-ink-quiet at the meta role's size")
+    ok(btn.flat ~= nil and #btn.flat == 53 and near(btn.flat[1], NTJ.buttonStyle.standard.normal.face.r) and label.fg == true,
+        "story 8 journal: Hide minimap is drawn as C9 (StyleFlat with the standard button's states, its label on the foreground)")
+    ok(btn.WidgetStyle.Normal.DrawAs == 4 and label.Font.Size == 16, "story 8 journal: its own size and font stay the game's")
+    local nops = 0
+    for _, op in ipairs(rj.saved) do if op.kind == "nbutton" then nops = nops + 1 end end
+    ok(nops == 1 and rj.refs["MapWidget/FieldMinimapButton"] ~= nil and #calls == 1, "story 8 journal: one recorded op for the button, styled once", nops)
+    GL.sync("journal", sj, "polar-night", true)
+    ok(#calls == 1, "story 8 journal: syncing again styles nothing twice")
+    GL.sync("journal", sj, "nightmare", true)
+    local b = btn.WidgetStyle
+    ok(b.Normal.DrawAs == 3 and b.Hovered.DrawAs == 3 and b.Disabled.DrawAs == 0 and near(b.Normal.TintColor.SpecifiedColor.R, 0.038) and near(b.Pressed.TintColor.SpecifiedColor.R, 0.023)
+        and b.Normal.OutlineSettings.Width == 0 and b.PressedPadding.Top == 4 and b.PressedPadding.Bottom == 2 and b.NormalPadding.Left == 10,
+        "story 8 journal: a theme change puts Hide minimap's brushes and paddings back from the record")
+    ok(label.ColorAndOpacity.ColorUseRule == 0 and near(label.ColorAndOpacity.SpecifiedColor.R, 0.88) and near(wj.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, 0.1) and wj.TextBlock_2.Font.Size == 19,
+        "story 8 journal: its label colour and the paper texts back too")
+    ok(count("game look") == 0, "story 8 journal: no WARN", table.concat(warns, " | "))
+    -- nightmare from the start: nothing is styled
+    GL._reset()
+    local sn, _, btn2 = journalWith("/Engine/Transient.Journal_C_8b", true)
+    GL.sync("journal", sn, "nightmare", true)
+    ok(btn2.flat == nil and #GL._R.journal.saved == 0, "story 8 journal: nightmare changes nothing")
+    -- a map with no minimap button (a kit map): the texts are styled, no WARN, no op, no error
+    GL._reset()
+    local sk, wk = journalWith("/Engine/Transient.Journal_C_8c", false)
+    warns = {}
+    local rk = GL.sync("journal", sk, "polar-night", true)
+    local kops = 0
+    for _, op in ipairs(rk.saved) do if op.kind == "nbutton" then kops = kops + 1 end end
+    ok(kops == 0 and near(wk.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.ink.r) and count("game look") == 0, "story 8 journal: no Hide minimap button, the texts are styled and nothing warned", table.concat(warns, " | "))
+    GL._reset()
+end
+
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

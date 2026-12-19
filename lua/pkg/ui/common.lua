@@ -313,10 +313,15 @@ C.HUD_LOOK = {
     texts = { { "TextBlock_3", "value" }, { "TextBlock_2", "value" }, { "TextBlock_1", "caption" }, { "TextBlock", "caption" },
         { "TextBlock_0", "caption" } },
 }
+-- Release 15 polish story 8 (Polar Night only, like every frame look): a text's optional third entry names its paper ink
+-- (gameScreen.paper: "ink" titles and values, "quiet" meta lines such as DAY 0): the role's font and size in that colour,
+-- because the screen roles are made for dark panels and the Journal's paper is light. nativeButtons: buttons the game's own
+-- code makes at run time (so no tree name, no archetype), read as properties of the inner user widget; they draw C9.
 C.JOURNAL_LOOK = {
     inner = "MapWidget",
-    texts = { { "TextBlock_2", "tab" }, { "TextBlock_3", "tab" }, { "TextBlock_9", "tab" }, { "TextBlock_91", "tab" },
-        { "TextBlock_41", "tab" }, { "TextBlock_4", "meta" }, { "TextBlock_86", "meta" }, { "TextBlock", "meta" } },
+    texts = { { "TextBlock_2", "tab", "ink" }, { "TextBlock_3", "tab", "ink" }, { "TextBlock_9", "tab", "ink" }, { "TextBlock_91", "tab", "ink" },
+        { "TextBlock_41", "tab", "ink" }, { "TextBlock_4", "meta", "quiet" }, { "TextBlock_86", "meta", "quiet" }, { "TextBlock", "meta", "quiet" } },
+    nativeButtons = { "FieldMinimapButton" },
 }
 -- Every game screen with a host table: host -> { class, look }. Core's own state restyles each (ui/game/look.lua).
 -- The pause menu (pauseMenu, core story 62) has no table yet (a later story adds one; story 10: with
