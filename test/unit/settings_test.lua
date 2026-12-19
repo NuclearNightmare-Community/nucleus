@@ -56,6 +56,7 @@ local WAYPOINTS = [[{
   "id": "nuclearnightmare-community.waypoints", "name": "Waypoints",
   "settings": {
     "onRevive": { "type": "enum", "values": [ "restore", "clear" ], "default": "restore",
+                  "labels": { "restore": "Restore", "clear": "Clear" },
                   "label": "After a revive, your map waypoints", "changeable": "anytime" }
   }
 }]]
@@ -88,6 +89,45 @@ do
         and m.settings[1].min == 1 and m.settings[1].max == 60 and m.settings[1].changeable == "anytime", "HudClock's shape")
     m = schema.parse(WAYPOINTS, "Waypoints")
     ok(m and m.settings[1].type == "enum" and m.settings[1].values[2] == "clear" and m.settings[1].default == "restore", "Waypoints' shape")
+    -- Story 72: labels (enum only; a bad label is dropped with one problem, the setting stays).
+    local function lab(decl)
+        return schema.parse('{"settings":{"s":' .. decl .. '}}', "F")
+    end
+    local LV = '"type":"enum","values":["a","b"],"default":"a"'
+    m = lab('{' .. LV .. ',"labels":{"a":"Alpha","b":"Beta"}}')
+    ok(m and #m.problems == 0 and m.settings[1].labels.a == "Alpha" and m.settings[1].labels.b == "Beta", "labels: good ones kept")
+    m = lab('{' .. LV .. '}')
+    ok(m and #m.problems == 0 and m.settings[1].labels == nil, "labels: none declared")
+    local bad = {
+        { '{"a":"Alpha","zzz":"Z"}', "zzz", "not one of the values", "a" },
+        { '{"a":5,"b":"Beta"}', "'a'", "not a string", "b" },
+        { '{"a":"","b":"Beta"}', "'a'", "1 to 64 bytes", "b" },
+        { '{"a":"' .. string.rep("x", 65) .. '","b":"Beta"}', "'a'", "1 to 64 bytes", "b" },
+        { '{"a":"Al\\u0007pha","b":"Beta"}', "'a'", "control characters", "b" },
+        { '{"a":"Al\\npha","b":"Beta"}', "'a'", "control characters", "b" },
+    }
+    for i, c in ipairs(bad) do
+        m = lab('{' .. LV .. ',"labels":' .. c[1] .. '}')
+        local keptOk = (m and m.settings[1] and m.settings[1].labels and m.settings[1].labels[c[4]] ~= nil) or false
+        ok(m and #m.settings == 1 and #m.problems == 1 and m.problems[1]:find("F: setting 's': label for ", 1, true)
+            and m.problems[1]:find(c[2], 1, true) and m.problems[1]:find(c[3], 1, true) and keptOk, "labels: bad label " .. i .. " dropped, setting kept", m and m.problems[1])
+    end
+    m = lab('{' .. LV .. ',"labels":{"a":65}}')
+    ok(m and m.settings[1].labels == nil and #m.problems == 1, "labels: all dropped leaves none")
+    m = lab('{' .. LV .. ',"labels":["Alpha"]}')
+    ok(m and #m.settings == 1 and m.settings[1].labels == nil and #m.problems == 1 and m.problems[1]:find("not an object", 1, true), "labels: an array is ignored with one problem")
+    m = lab('{"type":"bool","default":true,"labels":{"a":"x"}}')
+    ok(m and #m.settings == 1 and m.settings[1].labels == nil and #m.problems == 1 and m.problems[1]:find("only an enum", 1, true), "labels: on a bool ignored with one problem")
+    m = lab('{' .. LV .. ',"labels":null}')
+    ok(m and #m.problems == 0 and m.settings[1].labels == nil, "labels: null is none")
+    do -- Nucleus's own mod.json declares labels for theme and unverified, with no problem
+        local f = io.open(ROOT .. "/mod.json", "rb")
+        local text = f and f:read("a"); if f then f:close() end
+        local nm = text and schema.parse(text, "Nucleus")
+        local th = nm and nm.byKey and nm.byKey.theme
+        ok(nm and #nm.problems == 0 and th and th.labels and th.labels["polar-night"] == "Polar Night" and th.labels.auto == "Auto"
+            and th.labels.nightmare == "Nightmare", "Nucleus's mod.json: theme labels, no problems", nm and nm.problems and nm.problems[1])
+    end
     m = schema.parse(SKEL, "NucleusSkelTest")
     eq(#m.settings, 7, "SkelTest: seven settings")
     local keys = {}
@@ -193,6 +233,15 @@ do -- Fresh install: HudClock with no settings.json -> default 1, one info line 
     ok(e.type == "int" and e.min == 1 and e.max == 60 and e.default == 1 and e.label == "Update every N game minutes" and e.changeable == "anytime"
         and e.readOnly == false and e.restart == false and e.pendingRestart == false, "describe: every field of the entry")
     ok(json.isArray(d.problems) and #d.problems == 0, "describe: problems is an empty list")
+end
+
+do -- Story 72: describe hands out labels (an object after values, in the order of the values); none without
+    local r = store.op("settings-get", "Waypoints")
+    local d = decoded(r)
+    local e = entryOf(d, "onRevive")
+    ok(e and e.labels and e.labels.restore == "Restore" and e.labels.clear == "Clear" and #d.problems == 0, "describe: an enum's labels", r)
+    ok(r:find('"values":%["restore","clear"%],"labels":{"restore":"Restore","clear":"Clear"},"label"') ~= nil, "describe: labels written after values, in order", r)
+    eq(entryOf(decoded(desc("HudClock")), "updateEvery").labels, nil, "describe: no labels on a setting without")
 end
 
 do -- A set: file written in declaration order, rev + 1, no .tmp or .bak left; back to the default writes {}

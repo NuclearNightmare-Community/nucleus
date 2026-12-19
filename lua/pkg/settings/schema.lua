@@ -69,8 +69,18 @@ end
 
 local function str(v, max) return type(v) == "string" and #v <= max end
 
--- One declaration -> decl | nil, why.
+M.MAX_LABEL = 64
+
+-- Why a display label is unusable, or nil.
+local function labelProblem(text)
+    if type(text) ~= "string" then return "not a string" end
+    if #text == 0 or #text > M.MAX_LABEL then return "must be 1 to " .. M.MAX_LABEL .. " bytes" end
+    if text:find("[%z-W]") then return "has control characters" end
+end
+
+-- One declaration -> decl | nil, why; a third result lists the notes about parts that were dropped (the decl stays).
 local function entry(key, e)
+    local notes = {}
     if not M.validKey(key) then return nil, "key must match [A-Za-z][A-Za-z0-9_.]{0,63}" end
     if type(e) ~= "table" or json.isArray(e) or e == json.null then return nil, "not an object" end
     local d = { key = key }
@@ -101,6 +111,31 @@ local function entry(key, e)
             d.valueSet[s] = true
             d.values[i] = s
         end
+        if e.labels ~= nil and e.labels ~= json.null then
+            if type(e.labels) ~= "table" or json.isArray(e.labels) then
+                notes[#notes + 1] = "labels is not an object; ignored"
+            else
+                local keep, n = {}, 0
+                for _, v in ipairs(d.values) do
+                    local text = e.labels[v]
+                    if text ~= nil then
+                        local why = labelProblem(text)
+                        if why then
+                            notes[#notes + 1] = string.format("label for '%s' dropped: %s", q(v), why)
+                        else keep[v] = text; n = n + 1 end
+                    end
+                end
+                -- keys that are not among the values (a key is always a string once decoded)
+                for k, text in pairs(e.labels) do
+                    if not d.valueSet[k] then
+                        notes[#notes + 1] = string.format("label for '%s' dropped: not one of the values", q(k))
+                    end
+                end
+                if n > 0 then d.labels = keep end
+            end
+        end
+    elseif e.labels ~= nil and e.labels ~= json.null then
+        notes[#notes + 1] = "labels ignored: only an enum has labels"
     end
     if e.label ~= nil then
         if not str(e.label, 64) then return nil, "label must be a string of at most 64 bytes" end
@@ -131,7 +166,7 @@ local function entry(key, e)
         d.default = v
     end
     d.readOnly = d.source ~= nil
-    return d
+    return d, nil, notes
 end
 
 function M.parse(text, folder)
@@ -154,8 +189,11 @@ function M.parse(text, folder)
             m.problems[#m.problems + 1] = string.format("%s: more than %d settings; '%s' and the rest are left out", folder, M.MAX_SETTINGS, q(key))
             break
         end
-        local d, why = entry(key, s[key])
+        local d, why, notes = entry(key, s[key])
         if d then
+            for _, note in ipairs(notes or {}) do
+                m.problems[#m.problems + 1] = string.format("%s: setting '%s': %s", folder, q(key), note)
+            end
             m.settings[#m.settings + 1] = d
             m.byKey[key] = d
         else

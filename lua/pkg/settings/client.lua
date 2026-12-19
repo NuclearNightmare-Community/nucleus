@@ -289,7 +289,7 @@ end
 -- describe(folder) -> description | nil, "<code> <detail>" (unknown-mod, no-settings, or core not answering)
 ---Describes a mod's declared settings with their current values. Game thread, after connect.
 ---@param folder string the mod's folder under Mods/ ([A-Za-z0-9_-]{1,64})
----@return table|nil description the description (a `settings` list of entries with key, value, readOnly, changeable, ...), or nil with a reason
+---@return table|nil description the description (a `settings` list of entries with key, value, readOnly, changeable, and for an enum `values` and optional `labels` (value to display text), ...), or nil with a reason
 ---@return string? reason when nil: "<code> <detail>" (unknown-mod, no-settings, or core not answering)
 ---@since 0.9.0
 ---@param ... any ignored; extra arguments raise

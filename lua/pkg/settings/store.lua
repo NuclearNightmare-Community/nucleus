@@ -167,6 +167,7 @@ local function describeEntry(st, d)
     if d.default ~= nil then e.default = d.default end
     e.min, e.max, e.step, e.help, e.scope, e.source = d.min, d.max, d.step, d.help, d.scope, d.source
     if d.values then e.values = json.array({ table.unpack(d.values) }) end
+    if d.labels then e.labels = d.labels end
     if not d.readOnly then
         e.value = effective(st, d)
         if d.changeable == "restart" then
@@ -176,7 +177,7 @@ local function describeEntry(st, d)
     end
     return e
 end
-local ENTRY_ORDER = { "key", "type", "default", "min", "max", "step", "values", "label", "help", "changeable", "scope", "source",
+local ENTRY_ORDER = { "key", "type", "default", "min", "max", "step", "values", "labels", "label", "help", "changeable", "scope", "source",
                       "value", "readOnly", "restart", "pendingRestart", "saved" }
 
 -- describe(folder) -> description, orders | nil, code, detail
@@ -189,6 +190,7 @@ function M.describe(folder)
     for _, d in ipairs(st.manifest.settings) do
         local e = describeEntry(st, d)
         orders[e] = ENTRY_ORDER
+        if e.labels then orders[e.labels] = d.values end
         list[#list + 1] = e
     end
     -- The manifest's problems, then the values file's (each capped at a UTF-8 boundary, so the reply stays readable).
@@ -269,7 +271,9 @@ function M.set(folder, key, value)
     rev = rev + 1
     if E.publishRev then pcall(E.publishRev, rev) end
     local e = describeEntry(st, d)
-    return e, { [e] = ENTRY_ORDER }
+    local orders = { [e] = ENTRY_ORDER }
+    if e.labels then orders[e.labels] = d.values end
+    return e, orders
 end
 
 local function reply(code, detail) return "err:" .. code .. " " .. quote(detail) end
