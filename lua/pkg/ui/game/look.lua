@@ -1664,19 +1664,25 @@ end
 -- Story 48: the game's menu widget (native) scales a hovered or focused button of the first page (a choice, CONFIGURE) to
 -- 1.014 about its centre, which moves the group's label and picker by about 2 px (VM, V8.3.6). Under a frame theme the scale
 -- goes back to 1 at the tick; the colour change stays. Nothing to restore: the game sets the scale again at its next change.
+-- Release 15 polish story 2: the session name box (Button_136) and every other box frame of the look scales the same way (the
+-- game focuses it when the screen opens and again when a drop-down's pick returns focus to it; V8.3.8: 1.014 at rest, which
+-- also pushed its left edge under the window border), so the boxes' frames are held too.
 local function holdStill(r, host, look)
     if not look then return end
-    for _, row in ipairs(look.pageRows or {}) do
-        local b = widget(r, row.row)
+    local names = {}
+    for _, row in ipairs(look.pageRows or {}) do names[#names + 1] = row.row end
+    for _, bx in ipairs(look.boxes or {}) do names[#names + 1] = bx.frame end
+    for _, nm in ipairs(names) do
+        local b = widget(r, nm)
         if b then
             local okR, off = pcall(function()
                 local sc = b.RenderTransform.Scale
                 return math.abs(tonumber(sc.X) - 1) > 0.0005 or math.abs(tonumber(sc.Y) - 1) > 0.0005
             end)
             if not okR then
-                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; the first page's groups are not held still", host, row.row)
+                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; the first page's groups are not held still", host, nm)
             elseif off then
-                try(host, "holding " .. row.row .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
+                try(host, "holding " .. nm .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
             end
         end
     end
@@ -1937,6 +1943,38 @@ end
 -- env: { log, ref, deref, free, micros }. Binds common (core's own state has no connect) once, learns the screens of
 -- every host with a look by NotifyOnNewObject (path and weak handle only), and runs a 100 ms game-thread loop
 -- (GL._coreTick). Call once, on the game thread. Returns true when the loop runs.
+-- Release 15 polish story 2: the pause menu's panel (Image_101, the game's strip behind RESUME / OPTIONS / LEAVE) is as wide as
+-- its canvas slot (Overlay_0: 600 units in V8.3.8) while the three buttons beside each other (HorizontalBox_85) measure 576, so
+-- it ends 24 units past LEAVE. The slot's width is set to the buttons' measured width, for the first PAUSE_TRIES ticks after a
+-- pause menu appears (the game builds a new one on every open, so nothing is restored). Not a theme matter: every theme.
+local PAUSE_PANEL, PAUSE_BUTTONS, PAUSE_TRIES = "Overlay_0", "HorizontalBox_85", 5
+function GL._pausePanelWidth(slotW, wantW)
+    slotW, wantW = tonumber(slotW), tonumber(wantW)
+    if not (slotW and wantW) or slotW ~= slotW or wantW ~= wantW or wantW < 1 or wantW > 4096 then return nil end
+    if math.abs(slotW - wantW) < 0.5 then return nil end
+    return wantW
+end
+local function pausePanel(s)
+    local root = rootOf(s)
+    if not root then return end
+    local f = findNamed(root, { [PAUSE_PANEL] = true, [PAUSE_BUTTONS] = true })
+    local ov, bar = f[PAUSE_PANEL], f[PAUSE_BUTTONS]
+    if not (ov and bar) then
+        C.warnOnce("game look pause panel missing", "game look pauseMenu: '%s' or '%s' is not on the pause menu; its panel is left as the game draws it", PAUSE_PANEL, PAUSE_BUTTONS)
+        return
+    end
+    try("pauseMenu", "fitting the panel to the buttons", function()
+        local slot = ov.Slot
+        if not (slot and classNameOf(slot) == "CanvasPanelSlot") then return end
+        bar:ForceLayoutPrepass()
+        local want = GL._pausePanelWidth(slot:GetSize().X, bar:GetDesiredSize().X)
+        if want then
+            C.count(); slot:SetSize({ X = want, Y = slot:GetSize().Y })
+            S.fits = S.fits + 1
+        end
+    end)
+end
+local FIXES = { pauseMenu = pausePanel }
 local CORE = { started = false, stopped = false, screens = {}, loop = nil }
 GL._core = CORE
 function GL.startCore(env)
@@ -1945,9 +1983,12 @@ function GL.startCore(env)
     CORE.started = true
     local okS, errS = pcall(RS.start) -- story 13: the general restyler notices every user widget the game creates
     if not okS then C.warnOnce("game restyle start", "game restyle: starting failed: %s", firstLine(errS)) end
-    for host, spec in pairs(C.LOOK_SCREENS) do
-        if spec.look then
-            local st = { paths = {}, refs = {}, path = nil, forced = nil }
+    local watched = {}
+    for host, spec in pairs(C.LOOK_SCREENS) do if spec.look then watched[host] = { class = spec.class } end end
+    for host, spec in pairs(C.FIX_SCREENS) do if FIXES[host] then watched[host] = { class = spec.class, fix = FIXES[host] } end end
+    for host, spec in pairs(watched) do
+        do
+            local st = { paths = {}, refs = {}, path = nil, forced = nil, fix = spec.fix, tries = 0 }
             CORE.screens[host] = st
             local okN, errN = pcall(NotifyOnNewObject, spec.class, function(obj)
                 pcall(function()
@@ -2003,7 +2044,17 @@ function GL._coreTick()
     if CORE.stopped then return end
     for host, st in pairs(CORE.screens) do
         local s, p = coreScreen(st)
-        if not s then
+        if st.fix then
+            -- a screen with no look table, only a fix (the pause menu): applied on its first ticks after it appears
+            if s and st.path ~= p then st.path, st.tries = p, 0 end
+            if s and st.tries < PAUSE_TRIES then
+                st.tries = st.tries + 1
+                local okF, errF = pcall(st.fix, s)
+                if not okF then C.warnOnce("game look fix " .. host, "game look %s: its fix failed: %s", host, firstLine(errF)) end
+            elseif not s then
+                st.path = nil
+            end
+        elseif not s then
             -- the record's screen gone: its record goes (the widgets went with it); still alive but out of the viewport:
             -- the record stays, so a screen shown again is never recorded over its restyled look
             local r = R[host]

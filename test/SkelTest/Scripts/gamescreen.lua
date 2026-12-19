@@ -317,6 +317,121 @@ return function(X)
         end
         local function shot(label) step("cs: shot " .. label, function() return X.request("shot " .. label), 30, "screenshot " .. label end) end
 
+        -- Release 15 polish story 2 (CAP-2): the session name box (Button_136) never zooms, and the Public dialog
+        -- (PublicMenu_C, created by CreateServer_C when a Public session starts) draws in the active theme. Probe lines:
+        --   CSBOX <tag> <stage> <widget chain with each one's render scale>; CSPUB <tag> <widget tree of the dialog>
+        local function scaleOf(w)
+            local sc = try(function() return w.RenderTransform.Scale end)
+            return sc and string.format("%.4f,%.4f", sc.X, sc.Y) or "?"
+        end
+        local function boxChain(tag, stage)
+            local s = screen()
+            local r = s and rootOf(s)
+            local w = r and findIn(r, "Button_136")
+            if not w then say("CSBOX %s %s no Button_136", tag, stage) return end
+            local parts, cur = {}, w
+            for _ = 1, 8 do
+                if not v(cur) then break end
+                parts[#parts + 1] = string.format("%s[%s]=%s", fname(cur), try(function() return cur:GetClass():GetFName():ToString() end) or "?", scaleOf(cur))
+                cur = try(function() return cur:GetParent() end)
+            end
+            local rc = X.absR(w)
+            local sc = try(function() return w.RenderTransform.Scale end)
+            S.boxScale = sc and tonumber(sc.X) or nil
+            say("CSBOX %s %s rect=%s hovered=%s focused=%s chain: %s", tag, stage, rc and string.format("%.0f,%.0f,%.0f,%.0f", rc.l, rc.t, rc.r, rc.b) or "?", tostring(try(function() return w:IsHovered() end)), tostring(try(function() return w:HasKeyboardFocus() end)), table.concat(parts, " < "))
+        end
+        local function walkPublic(tag, w)
+            local root = prop(w.WidgetTree, "RootWidget")
+            local st, n, worn = { { root, 0 } }, 0, 0
+            local function col(c) return c and string.format("%.2f,%.2f,%.2f,%.2f", c.R, c.G, c.B, c.A) or "?" end
+            while #st > 0 and n < 200 do
+                local e = table.remove(st)
+                local x, d = e[1], e[2]
+                n = n + 1
+                local cls = try(function() return x:GetClass():GetFName():ToString() end) or "?"
+                local extra = ""
+                if cls == "Image" then
+                    local sz, tn, da = try(function() return x.Brush.ImageSize end), try(function() return x.ColorAndOpacity end), try(function() return x.Brush.DrawAs end)
+                    local res = try(function() return x.Brush.ResourceObject end)
+                    extra = string.format(" brush=%s draw=%s tint=%s res=%s", sz and string.format("%.0fx%.0f", sz.X, sz.Y) or "?", tostring(da), col(tn), v(res) and fname(res) or "none")
+                elseif cls == "Border" then
+                    local res = try(function() return x.Background.ResourceObject end)
+                    extra = string.format(" brushColor=%s res=%s", col(try(function() return x.BrushColor end)), v(res) and fname(res) or "none")
+                elseif cls == "TextBlock" then
+                    local fo = try(function() return x.Font.FontObject:GetFName():ToString() end)
+                    local sz = try(function() return x.Font.Size end)
+                    extra = string.format(" text=%q font=%s/%s colour=%s", tostring(try(function() return x:GetText():ToString() end)), tostring(fo), tostring(sz), col(try(function() return x.ColorAndOpacity.SpecifiedColor end)))
+                elseif cls == "Button" then
+                    local nb = try(function() return x.WidgetStyle.Normal end)
+                    local res = nb and try(function() return nb.ResourceObject end)
+                    extra = string.format(" normalDraw=%s res=%s tint=%s", tostring(nb and try(function() return nb.DrawAs end)), v(res) and fname(res) or "none", col(nb and try(function() return nb.TintColor.SpecifiedColor end)))
+                end
+                if extra:find("M_NN_Worn", 1, true) then worn = worn + 1 end
+                local rc = X.absR(x)
+                say("CSPUB %s %s%s [%s] rect=%s%s", tag, string.rep(" ", d), fname(x), cls, rc and string.format("%.0f,%.0f,%.0f,%.0f", rc.l, rc.t, rc.r, rc.b) or "-", extra)
+                local okC, c = pcall(function() return x:GetChildrenCount() end)
+                for i = (okC and c or 0) - 1, 0, -1 do
+                    local okW, ch = pcall(function() return x:GetChildAt(i) end)
+                    if okW and v(ch) then st[#st + 1] = { ch, d + 1 } end
+                end
+            end
+            return worn
+        end
+        local function story2(tag)
+            local function holdCheck(stage) -- CSBOXHOLD: under Polar Night the session name box is never scaled (rest, hover, after the pointer left)
+                step("cs: s2 " .. tag .. " box check " .. stage, function()
+                    if tag ~= "polar-night" then return end
+                    check(S.boxScale ~= nil and math.abs(S.boxScale - 1) < 0.0005, "CSBOXHOLD %s the session name box's render scale is %s (want 1)", stage, tostring(S.boxScale))
+                end)
+            end
+            step("cs: s2 " .. tag .. " box rest", function() boxChain(tag, "rest") end)
+            holdCheck("rest")
+            step("cs: s2 " .. tag .. " box hover", function()
+                local s = screen()
+                local w = s and rootOf(s) and findIn(rootOf(s), "Button_136")
+                local r = w and X.absR(w)
+                if not r then return end
+                local x, y = center(r)
+                return X.request(string.format("move %d %d", x, y)), 30, "hover the session box"
+            end)
+            step("cs: s2 " .. tag .. " box hover settle", function() return msAfter(0.6), 3 end)
+            step("cs: s2 " .. tag .. " box hover read", function() boxChain(tag, "hover") end)
+            holdCheck("hover")
+            shot("s2-box-hover-" .. tag)
+            step("cs: s2 " .. tag .. " box away", function() return X.request("move 4 4"), 30, "move away" end)
+            step("cs: s2 " .. tag .. " box away settle", function() return msAfter(0.6), 3 end)
+            step("cs: s2 " .. tag .. " box away read", function() boxChain(tag, "away") end)
+            holdCheck("away")
+            step("cs: s2 " .. tag .. " backlog settle", function() return msAfter(tag == "polar-night" and 4 or 0.5), 8 end) -- the general restyler works off a theme switch's backlog first
+            step("cs: s2 " .. tag .. " public dialog", function()
+                local s = screen()
+                local cls = try(function() return StaticFindObject("/Game/Graphics/MainMenu/PublicMenu.PublicMenu_C") end)
+                local lib = try(function() return StaticFindObject("/Script/UMG.Default__WidgetBlueprintLibrary") end)
+                if not (s and v(cls) and v(lib)) then say("CSPUB %s cannot create (screen %s class %s lib %s)", tag, tostring(s ~= nil), tostring(v(cls)), tostring(v(lib))) return end
+                local ok, w = pcall(function() return lib:Create(s, cls, nil) end)
+                if not (ok and v(w)) then say("CSPUB %s create failed: %s", tag, tostring(w)) return end
+                pcall(function() w:AddToViewport(0) end)
+                S.pub = w
+                say("CSPUB %s created %s", tag, tostring(try(function() return w:GetFullName() end)))
+            end)
+            step("cs: s2 " .. tag .. " public settle", function() return msAfter(1.5), 4 end)
+            step("cs: s2 " .. tag .. " public walk", function()
+                if not v(S.pub) then check(false, "CSPUBLOOK %s the Public dialog was not created", tag) return end
+                local worn = walkPublic(tag, S.pub)
+                if tag == "polar-night" then
+                    check(worn == 0, "CSPUBLOOK the Public dialog under Polar Night draws no worn material (%d of its panel, buttons and strips do)", worn)
+                else
+                    say("CSPUBLOOK nightmare the dialog's own worn pieces: %d (the game's look, unchanged)", worn)
+                end
+            end)
+            shot("s2-public-" .. tag)
+            step("cs: s2 " .. tag .. " public remove", function()
+                local w = S.pub
+                S.pub = nil
+                if v(w) then pcall(function() w:RemoveFromParent() end) end
+                return msAfter(0.5), 3
+            end)
+        end
         -- One open: a real click on START GAME, opened (the n-th), the text and the checkbox in the screen's root canvas.
         local function openOnce(tag, n)
             clickOn(tag .. " START GAME " .. n, startButton)
@@ -404,6 +519,7 @@ return function(X)
         for i = 1, OPENS do
             openOnce("menu1", i)
             if i == 1 then shot("cs-open") end
+            if i == 1 then story2("nightmare") end
             if i == 3 then
                 step("cs: checkbox before", function() S.cb0 = S.cb end)
                 clickOn("checkbox", function() local c = rootOf(screen()) return c and (X.taggedIn(c, "cs-check")) end)
@@ -539,9 +655,10 @@ return function(X)
             check(bg ~= nil and not (res and try(function() return res:IsValid() end)) and face == "AlumniSans-SemiBold_Font",
                 "CSTHEME the Theme setting on Nucleus with no owner: core restyled Create World (the panel %s, Difficulty's title %s)",
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face))
-            ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
         end)
         shot("cs-menu2")
+        story2("polar-night")
+        step("menu2: theme back", function() ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas) end)
         -- UI design system story 8: the buttons and the preset box drawn as core's (the setting was Nucleus at this open)
         step("menu2: buttons check", function()
             local s = screen()

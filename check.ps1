@@ -1961,6 +1961,11 @@ $createServer = $started + @(
     "\[$T\] OK GBBACK a click on the bar's BACK pressed Create_3: the screen draws in full "
     "\[$T\] OK GBESC core ran nothing for Escape \(the fallback did not run\)$"
     "\[$T\] OK CSBTNFOCUS SAVE WORLD PRESET key-focused \(true\) shows the focused state \(the accent frame\)$"
+    # Release 15 polish story 2: the session name box never scaled under Polar Night; the Public dialog drawn in the theme
+    "\[$T\] OK CSBOXHOLD rest "
+    "\[$T\] OK CSBOXHOLD hover "
+    "\[$T\] OK CSBOXHOLD away "
+    "\[$T\] OK CSPUBLOOK the Public dialog under Polar Night draws no worn material "
     "\[$T\] OK CSMENU2 closed "
     "\[$T\] OK CSOPENED 14 menu2: "
     "\[$T\] OK CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's$"
@@ -2072,6 +2077,9 @@ $pauseMenu = $started + @(
     "\[$T\] OK PMSETUP "
     "\[$T\] OK PMOPENED first 1: "
     "\[$T\] OK PMKEYS the focus sequence with core's elements on the pause menu equals the stock one "
+    # Release 15 polish story 2: the strip behind RESUME / OPTIONS / LEAVE ends at the buttons, stock and Polar Night
+    "\[$T\] OK PMFIT stock "
+    "\[$T\] OK PMFIT polar-night "
     "#3|\[$T\] OK PMOPENED lobby \d: "
     "#3|\[$T\] OK PMOPENED match \d: "
     "\[$T\] OK PMCYCLES lobby "

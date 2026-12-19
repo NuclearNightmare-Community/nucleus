@@ -297,7 +297,10 @@ function RS._notice(path)
     if #S.order >= CAP then dropOne() end
     S.known[path] = true
     S.order[#S.order + 1] = path
-    if S.theme ~= nil then S.queue[#S.queue + 1] = path end -- under Auto or Nightmare nothing drains it; a switch seeds again
+    -- under Auto or Nightmare nothing drains it; a switch seeds again. Release 15 polish story 2: a window made while a backlog
+    -- (the seed of a theme switch: every widget noticed so far, the title menu's two thousand) is still being worked off goes
+    -- in front of it, so a popup (the Public dialog of Create World) is styled within a tick or two, not after the backlog
+    if S.theme ~= nil then table.insert(S.queue, 1, path) end
     S.noticed = S.noticed + 1
     return true
 end
