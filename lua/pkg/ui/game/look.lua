@@ -1450,7 +1450,9 @@ function GL._syncPickers(r, host, th, look, budgetMs)
             end
         end
     end
-    if n > 0 then r.gpAny = true end -- release 15 polish story 6: until one is drawn the pass runs on every sync (the game fills them late)
+    -- release 15 polish story 6: the pass runs on every sync while it is drawing (or has drawn nothing yet), then on the cadence
+    if n > 0 then r.gpAny = true end
+    r.gpHot = n > 0
     return n
 end
 
@@ -1495,7 +1497,7 @@ function GL.restore(host, s)
     return n
 end
 
-local GP_EAGER = 20 -- syncs (about 2 s) in which a screen with no picker drawn yet is tried on every one
+local GP_EAGER = 20 -- syncs (about 2 s) in which the pickers are drawn on every sync while there are some to draw
 local PICKER_BUDGET_MS = 8 -- the early path draws the pickers in passes of about this long (a frame is 16 ms)
 local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
 
@@ -1564,7 +1566,7 @@ function GL.sync(host, s, name, noFit, defer)
     if defer == "apply" and applied then return r end
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1
-        if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 or (not r.gpAny and r.valueN <= GP_EAGER) then
+        if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 or (r.valueN <= GP_EAGER and (r.gpHot or not r.gpAny)) then
             try(host, "restyling the picker values", GL._fixValues, r, host, th, look)
             try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look, defer == "pickers" and PICKER_BUDGET_MS or nil) -- story 46
         end
