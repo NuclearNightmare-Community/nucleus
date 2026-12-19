@@ -952,6 +952,14 @@ local function stateArgs(out, s, face, outline, w, label)
         out[#out + 1] = v
     end
 end
+-- Release 15 polish story 5: the look of the Journal's own Hide minimap button (V8.3.8 reading, 2026-12-18), the fallback
+-- of journalbtn.lua when that button can't be read (a map without a minimap, an unreadable property): flat slate faces
+-- (linear colours), its label in Alumni Sans SemiBold 16, 14 / 5 padding in all (its style's 10 / 3 and the label slot's 4 / 2). The live reading wins; this is never the first choice.
+M.journalButton = {
+    face = { normal = { r = 0.038, g = 0.063, b = 0.068, a = 1 }, hover = { r = 0.095, g = 0.135, b = 0.140, a = 1 },
+        pressed = { r = 0.023, g = 0.039, b = 0.040, a = 1 } },
+    label = { r = 0.90, g = 0.88, b = 0.79, a = 1 }, font = "SemiBold", size = 16, pad = { l = 14, t = 5, r = 14, b = 5 },
+}
 function M.flatArgs(bs, focused)
     local out = {}
     for _, s in ipairs({ focused and bs.focused or bs.normal, bs.hover, bs.pressed, bs.disabled }) do
