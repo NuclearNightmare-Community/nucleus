@@ -1943,6 +1943,9 @@ local function constructAttach(j, canvas, path)
         end
     end
     local tCanvas = C.micros() - t0
+    -- release 15 polish story 8: the Theme setting as of this open, before the elements are drawn (the poll's refresh at `opened`
+    -- comes after this attach, so a mod's button took the theme of the open before: a Journal button's look follows the theme)
+    if not again then pcall(C.refreshHostTheme, "journal") end
     inHook = true
     local ok, n, pending, report, steps = pcall(attachJournal, j, canvas, byId, "construct", false, path)
     inHook = false

@@ -712,6 +712,46 @@ do
     GL._coreTick()
     ok(w9.TextBlock_8.Font.Size == tb8 and GL._R[HOST] == nil and w9.Image_23.ColorAndOpacity.A == 0.72, "a freed widget: not restored (the rest restored)")
     w9.TextBlock_8.dead = false
+    -- release 15 polish story 6: the early path styles the screen on the frames after it is made, the first styling split in three
+    do
+        local q = {}
+        ExecuteInGameThreadWithDelay = function(_, fn) q[#q + 1] = fn end
+        local function runNext() local f = table.remove(q, 1) if f then f() end return f ~= nil end
+        st.path = nil setting("auto") owner(nil)
+        GL._coreTick()
+        owner("polar-night CustomGameSettings")
+        s9.IsInViewport = function() return false end
+        GL._early(HOST, st, P9)
+        for _ = 1, 40 do if not runNext() then break end end
+        ok(#q == 0 and GL._R[HOST] == nil, "early: a screen that never reaches the viewport is tried a few frames, then left to the tick")
+        s9.IsInViewport = function() return true end
+        GL._early(HOST, st, P9)
+        ok(#q == 1 and GL._R[HOST] == nil, "early: scheduled for the next frame, nothing styled yet")
+        GL._coreTick()
+        ok(GL._R[HOST] == nil, "early: the 100 ms tick leaves a screen to the early steps while they run")
+        runNext()
+        ok(GL.styled(HOST, s9) == "polar-night" and fontName(w9.TextBlock_8) == "AlumniSans-SemiBold_Font" and w9.ScrollBox_54.Slot.Padding.Bottom == 154
+            and GL._R[HOST].fitN == nil and GL._R[HOST].valueN == nil, "early step 1: the frame styled, the pickers and the fit held back")
+        ok(#q == 1, "early step 1: the next step scheduled")
+        runNext()
+        ok(GL._R[HOST].valueN == 1 and GL._R[HOST].fitN == nil and w9.ScrollBox_54.Slot.Padding.Bottom == 154, "early step 2: the pickers' pass, the fit still held back")
+        runNext()
+        ok(GL._R[HOST].fitN == 1 and w9.ScrollBox_54.Slot.Padding.Bottom == FIT and #q == 0, "early step 3: the fit, and no further step")
+        local n6 = GL.stats().applies
+        GL._coreTick()
+        ok(GL.stats().applies == n6, "early: the next 100 ms tick styles nothing a second time")
+        -- a stopped core and a missing scheduler do nothing
+        GL.restore(HOST, s9)
+        GL._early(HOST, st, "/Engine/Transient.Nothing_0")
+        ok(#q == 1, "early: a path the state does not hold is scheduled and then found missing")
+        for _ = 1, 40 do if not runNext() then break end end
+        ok(#q == 0 and GL._R[HOST] == nil, "early: a missing screen is given up on after a few tries")
+        ExecuteInGameThreadWithDelay = nil
+        GL._early(HOST, st, P9)
+        ok(#q == 0, "early: no scheduler, nothing raised and nothing scheduled")
+        st.path = nil setting("auto") owner(nil)
+        GL._coreTick()
+    end
     -- row 5: core unloads with the screen styled: the game's look back, the loop stops
     st.path = nil setting("polar-night")
     GL._coreTick()
@@ -1322,6 +1362,29 @@ do
     ok(pcall(GL.focusTick, HOST, s48), "story 48: a failing SetRenderScale is guarded (one WARN, no error)")
     GL.restore(HOST, s48)
     GL._reset()
+    -- release 15 polish story 2: the session name box (Button_136) and the preset name box's frame are held at scale 1 too
+    local s2b, w2b = page37("/Engine/Transient.CreateServer_C_96")
+    GL.sync(HOST, s2b, "polar-night")
+    scaled(w2b.Button_136)
+    GL.focusTick(HOST, s2b)
+    ok(w2b.Button_136.RenderTransform.Scale.X == 1 and w2b.Button_136.RenderTransform.Scale.Y == 1, "story 2 polar-night: the session name box scaled by the game's focus is back at 1 after the tick")
+    w2b.Button_136.SetRenderScale = function() error("must not be called at scale 1") end
+    ok(pcall(GL.focusTick, HOST, s2b), "story 2: a box at scale 1 is left alone")
+    GL.restore(HOST, s2b)
+    GL._reset()
+    local s2n, w2n = page37("/Engine/Transient.CreateServer_C_97")
+    GL.sync(HOST, s2n, "nightmare")
+    scaled(w2n.Button_136)
+    pcall(GL.focusTick, HOST, s2n)
+    ok(w2n.Button_136.RenderTransform.Scale.X == 1.014, "story 2 nightmare: the session name box keeps the game's own scale")
+    GL._reset()
+    -- release 15 polish story 2: the pause menu's panel width (pure)
+    ok(GL._pausePanelWidth(600, 576) == 576, "story 2: a slot wider than the buttons takes the buttons' width")
+    ok(GL._pausePanelWidth(576, 576) == nil and GL._pausePanelWidth(576.3, 576) == nil, "story 2: a slot within half a unit of the buttons is left alone")
+    ok(GL._pausePanelWidth(500, 576) == 576, "story 2: a slot narrower than the buttons takes their width too")
+    for _, bad in ipairs({ { nil, 576 }, { 600, nil }, { "x", 576 }, { 600, 0 }, { 600, -5 }, { 600, 1 / 0 }, { 600, 0 / 0 }, { 0 / 0, 576 }, { 600, 5000 }, { {}, 576 } }) do
+        ok(GL._pausePanelWidth(bad[1], bad[2]) == nil, "story 2: a bad measure (" .. tostring(bad[1]) .. ", " .. tostring(bad[2]) .. ") changes nothing")
+    end
     local s49, w49 = page37("/Engine/Transient.CreateServer_C_95")
     GL.sync(HOST, s49, "nightmare")
     for _, n in ipairs(CH) do scaled(w49[n]) end
@@ -1540,6 +1603,18 @@ do
     GL.sync(MENU, s6, "polar-night", true)
     ok(styleOf(late6) == ours("Secondary", false) and GL._entriesChanged(GL._R[MENU], C.MENU_LOOK) == false,
         "V8.3 grouped column: the late entry styled on the next sync, the count taken again")
+
+    -- release 15 polish story 6: Nucleus's own drop-down (a picker drawn as one) added to the tree is no change of the game's
+    -- buttons: the signature ignores it, whatever it holds
+    do
+        local before6 = select(2, GL._findByClass(w6.NN_SecondaryActions, C.GAME_BUTTON_SHORT))
+        local dd6 = W("WBP_Dd_C_1", C.DROPDOWN_SHORT)
+        dd6.kids = { W("WBP_Dd_Inner_1", "SizeBox") }
+        table.insert(w6.NN_SecondaryActions.kids, 1, dd6)
+        local after6 = select(2, GL._findByClass(w6.NN_SecondaryActions, C.GAME_BUTTON_SHORT))
+        ok(after6 == before6, "story 6: a Nucleus drop-down in the tree leaves the signature as it was", before6, after6)
+        table.remove(w6.NN_SecondaryActions.kids, 1)
+    end
 
     -- story 11: a button found by class anywhere (a new branch of the tree: V8.3's lobby buttons), looked at again only every
     -- scanEvery-th call, styled by its slot like any entry; a button whose style class is neither the game's nor core's skipped
@@ -2108,6 +2183,111 @@ do
     local sV = pickerScreen("/Engine/Transient.CreateServer_C_46h")
     syncN(sV)
     ok(#ENV.made == 0, "story 46: with the overlay off nothing is made")
+    GL._reset()
+end
+
+-- ---------------------------------------------------------------- release 15 polish story 8: the Journal's paper inks and Hide minimap
+do
+    local NTJ, NMJ = TH.themes["polar-night"], TH.themes.nightmare
+    local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 1e-6 end
+    local function count(pat) local n = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then n = n + 1 end end return n end
+    local function brush(draw, r)
+        return { DrawAs = draw, TintColor = { SpecifiedColor = { R = r, G = 0.06, B = 0.07, A = 1 }, ColorUseRule = 0 },
+            OutlineSettings = { Color = { SpecifiedColor = { R = 0, G = 0, B = 0, A = 0 }, ColorUseRule = 0 }, Width = 0,
+                RoundingType = 1, CornerRadii = { X = 0, Y = 0, Z = 0, W = 0 } } }
+    end
+    local calls = {}
+    local BCDO = { ok = true }
+    function BCDO.StyleFlat(_, btn, ...)
+        btn.flat = { ... }
+        for _, st in ipairs({ "Normal", "Hovered", "Pressed", "Disabled" }) do btn.WidgetStyle[st].DrawAs = 4 btn.WidgetStyle[st].OutlineSettings.Width = 1 end
+        btn.WidgetStyle.PressedPadding.Top = 99
+        calls[#calls + 1] = "flat"
+    end
+    function BCDO.LabelUsesForeground(_, lb) lb.ColorAndOpacity = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 }, ColorUseRule = 1 } lb.fg = true end
+    OBJ[C.BUTTON_PKG .. ".Default__" .. C.BUTTON_SHORT] = BCDO
+    local function journalWith(path, withButton)
+        local kids = {}
+        for _, t in ipairs(C.JOURNAL_LOOK.texts) do kids[#kids + 1] = TB(t[1], "SemiBold", 19, 0.1) end
+        local mroot = W("CanvasPanel_0", "CanvasPanel", kids)
+        local label = TB("TextBlock_2147476208", "SemiBold", 16, 0.88)
+        local btn = W("Button_2147476209", "Button", { label }, { WidgetStyle = { Normal = brush(3, 0.038), Hovered = brush(3, 0.095), Pressed = brush(3, 0.023),
+            Disabled = brush(0, 1), NormalPadding = { Left = 10, Top = 3, Right = 10, Bottom = 3 }, PressedPadding = { Left = 10, Top = 4, Right = 10, Bottom = 2 } } })
+        local mw = W("MapWidget", "MapWidget_C", {}, { WidgetTree = { RootWidget = mroot } })
+        if withButton then mw.FieldMinimapButton = btn end
+        local root = W("CanvasPanel_9", "CanvasPanel", { W("WidgetSwitcher_0", "WidgetSwitcher", { mw }) })
+        local s = { ok = true, WidgetTree = { RootWidget = root }, GetFullName = function() return "Journal_C " .. path end }
+        local by = {}
+        local function index(w) by[w.name] = w for _, c in ipairs(w.kids) do index(c) end end
+        index(root) index(mroot)
+        return s, by, btn, label
+    end
+    ok(C.JOURNAL_LOOK.nativeButtons[1] == "FieldMinimapButton", "story 8 host table: Hide minimap named as a native button of the inner widget")
+    for _, t in ipairs(C.JOURNAL_LOOK.texts) do
+        -- TextBlock_9 is AMMO, drawn on the dark ammo panel: no paper ink
+        local want = t[2] == "tab" and "ink" or "quiet"
+        if t[1] == "TextBlock_9" then want = nil end
+        ok(t[3] == want, "story 8 host table: " .. t[1] .. " takes " .. tostring(want) .. " as its paper ink")
+    end
+    ok(NTJ.gameScreen.paper and NMJ.gameScreen.paper and NTJ.color["paper-ink"].r < NTJ.color["paper-ink-quiet"].r, "story 8 theme: both themes hold the paper-ink and paper-ink-quiet roles, quiet the lighter")
+    for _, role in ipairs({ "paper-ink", "paper-ink-quiet" }) do
+        ok(TH.contrast(NTJ.color[role], TH.paper.lightest) >= 4.5 and TH.contrast(NTJ.color[role], TH.paper.worn) >= 4.5, "story 8 theme: " .. role .. " reaches 4.5:1 on the lightest and on worn paper")
+    end
+    GL._reset()
+    local sj, wj, btn, label = journalWith("/Engine/Transient.Journal_C_8a", true)
+    warns = {}
+    local rj = GL.sync("journal", sj, "polar-night", true)
+    ok(near(wj.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.ink.r) and wj.TextBlock_2.Font.Size == NTJ.type.tab.size,
+        "story 8 journal: a title takes paper-ink at the tab role's size")
+    ok(near(wj.TextBlock_9.ColorAndOpacity.SpecifiedColor.R, NTJ.type.tab.color.r) and wj.TextBlock_9.Font.Size == NTJ.type.tab.size,
+        "story 8 journal: the AMMO heading (on the dark ammo panel) keeps the screen role's light ink")
+    ok(near(wj.TextBlock_86.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.quiet.r) and wj.TextBlock_86.Font.Size == NTJ.type.meta.size,
+        "story 8 journal: a meta line (DAY 0) takes paper-ink-quiet at the meta role's size")
+    ok(btn.flat ~= nil and #btn.flat == #TH.flatArgs(NTJ.buttonStyle.standard, false) and near(btn.flat[1], NTJ.buttonStyle.standard.normal.face.r) and label.fg == true,
+        "story 8 journal: Hide minimap is drawn as C9 (StyleFlat with the standard button's states, its label on the foreground)")
+    ok(btn.WidgetStyle.Normal.DrawAs == 4 and label.Font.Size == 16, "story 8 journal: its own size and font stay the game's")
+    ok(btn.WidgetStyle.PressedPadding.Top == 4 and btn.WidgetStyle.PressedPadding.Bottom == 2 and btn.WidgetStyle.NormalPadding.Left == 10,
+        "story 8 journal: the game's paddings are written back after StyleFlat (its pressed shift is not kept)")
+    local nops = 0
+    for _, op in ipairs(rj.saved) do if op.kind == "nbutton" then nops = nops + 1 end end
+    ok(nops == 1 and rj.refs["MapWidget/FieldMinimapButton"] ~= nil and #calls == 1, "story 8 journal: one recorded op for the button, styled once", nops)
+    GL.sync("journal", sj, "polar-night", true)
+    ok(#calls == 1, "story 8 journal: syncing again styles nothing twice")
+    GL.sync("journal", sj, "nightmare", true)
+    local b = btn.WidgetStyle
+    ok(b.Normal.DrawAs == 3 and b.Hovered.DrawAs == 3 and b.Disabled.DrawAs == 0 and near(b.Normal.TintColor.SpecifiedColor.R, 0.038) and near(b.Pressed.TintColor.SpecifiedColor.R, 0.023)
+        and b.Normal.OutlineSettings.Width == 0 and b.PressedPadding.Top == 4 and b.PressedPadding.Bottom == 2 and b.NormalPadding.Left == 10,
+        "story 8 journal: a theme change puts Hide minimap's brushes and paddings back from the record")
+    ok(label.ColorAndOpacity.ColorUseRule == 0 and near(label.ColorAndOpacity.SpecifiedColor.R, 0.88) and near(wj.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, 0.1) and wj.TextBlock_2.Font.Size == 19,
+        "story 8 journal: its label colour and the paper texts back too")
+    ok(count("game look") == 0, "story 8 journal: no WARN", table.concat(warns, " | "))
+    -- the screen's close (GL.restore) puts everything back too, and a button the game makes a few syncs late is styled when it appears
+    GL._reset()
+    local sl, wl, btnL, labelL = journalWith("/Engine/Transient.Journal_C_8d", true)
+    local mwL = wl.MapWidget
+    mwL.FieldMinimapButton = nil
+    GL.sync("journal", sl, "polar-night", true)
+    GL.sync("journal", sl, "polar-night", true)
+    ok(btnL.flat == nil, "story 8 journal: no button yet, nothing styled")
+    mwL.FieldMinimapButton = btnL
+    GL.sync("journal", sl, "polar-night", true)
+    ok(btnL.flat ~= nil and labelL.fg == true, "story 8 journal: a button the game makes some syncs late is styled when it appears")
+    GL.restore("journal", sl)
+    ok(btnL.WidgetStyle.Normal.DrawAs == 3 and near(btnL.WidgetStyle.Hovered.TintColor.SpecifiedColor.R, 0.095) and btnL.WidgetStyle.PressedPadding.Top == 4
+        and labelL.ColorAndOpacity.ColorUseRule == 0 and GL._R.journal == nil, "story 8 journal: the screen's restore puts the button and its label back and drops the record")
+    -- nightmare from the start: nothing is styled
+    GL._reset()
+    local sn, _, btn2 = journalWith("/Engine/Transient.Journal_C_8b", true)
+    GL.sync("journal", sn, "nightmare", true)
+    ok(btn2.flat == nil and #GL._R.journal.saved == 0, "story 8 journal: nightmare changes nothing")
+    -- a map with no minimap button (a kit map): the texts are styled, no WARN, no op, no error
+    GL._reset()
+    local sk, wk = journalWith("/Engine/Transient.Journal_C_8c", false)
+    warns = {}
+    local rk = GL.sync("journal", sk, "polar-night", true)
+    local kops = 0
+    for _, op in ipairs(rk.saved) do if op.kind == "nbutton" then kops = kops + 1 end end
+    ok(kops == 0 and near(wk.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.ink.r) and count("game look") == 0, "story 8 journal: no Hide minimap button, the texts are styled and nothing warned", table.concat(warns, " | "))
     GL._reset()
 end
 

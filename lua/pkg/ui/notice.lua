@@ -32,6 +32,7 @@ local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local B = require(BASE .. ".ui.button")
 local theme = require(BASE .. ".ui.theme")
+local HL = require(BASE .. ".ui.help")
 
 ---@class Nucleus.Ui.NoticeAction
 ---@field label string 1 to 32 bytes
@@ -119,6 +120,31 @@ end
 
 local function rgba(c) return { R = c.r, G = c.g, B = c.b, A = c.a } end
 
+-- Design language story 2 (CAP-16): the width in units the banner's text wraps in: the window's inner width (its measured
+-- one once fitted, else the card's design size less its padding) less the notice's paddings, icon and gap, and a button's
+-- room. Pure given the window record; an estimate (HL.fit is conservative on purpose), the Frame's clip is the guard.
+function N._bannerTextWidth(el, tt)
+    local host = type(el.place) == "table" and el.place.host or nil
+    local rec = type(host) == "string" and host:sub(1, 7) == "screen#" and C.windows[host:sub(8)] or nil
+    local wt = tt.window
+    local inner = rec and rec.card and tonumber(rec.card.innerW)
+    if not (inner and inner > 0) then
+        local dw = (rec and type(rec.size) == "table" and tonumber(rec.size.w)) or (type(tt.panel) == "table" and tonumber(tt.panel.w)) or 1000
+        inner = dw - 2 * ((type(wt) == "table" and tonumber(wt.padding)) or 0)
+    end
+    local th = tt.notice
+    local w = inner - 2 * th.padX - th.icon - th.gap - (el.action and 160 or 0)
+    return math.max(w, 80)
+end
+
+-- What a notice shows as its text (pure): in a panel's banner area at most tt.zone.bannerLines lines, the last ending
+-- "...more" when it is cut; elsewhere the text as it is (one line, the TextBlock's ellipsis).
+function N._shownText(el, tt, banner)
+    if not banner then return el.text end
+    if type(el.text) ~= "string" then return "" end
+    return HL.fit(el.text, tt.zone.bannerLines, N._bannerTextWidth(el, tt), tt.notice.font.size, tt.zone.bannerMore)
+end
+
 -- Draws el on its live widget w (only what changed since the last draw on this widget).
 local function apply(el, w, fresh)
     local addr = w:GetAddress()
@@ -132,9 +158,22 @@ local function apply(el, w, fresh)
     -- width and the hug's minimum don't apply there)
     local banner = not el.panel and type(el.place) == "table" and el.place.area == "banner"
     local wkey = banner and -1 or (el.width or 0)
+    -- design language story 2: the banner's height is fixed (bannerLines lines of its text plus padding), whatever the text
+    local hkey = banner and tt.zone.bannerH or th.height
+    if d.height ~= hkey then
+        C.count(); w.Frame:SetHeightOverride(hkey)
+        pcall(function() C.count(); w.Frame:SetClipping(banner and 1 or 0) end) -- ClipToBounds: a fourth line never shows
+        d.height = hkey
+    end
+    if d.wrap ~= banner then
+        pcall(function()
+            C.count(); w.Text:SetAutoWrapText(banner)
+            C.count(); w.Text:SetJustification(0)
+        end)
+        d.wrap = banner
+    end
     if d.width ~= wkey then
         local f = w.Frame
-        C.count(); f:SetHeightOverride(th.height)
         if el.width and not banner then
             C.count(); f:SetWidthOverride(el.width)
         else
@@ -181,9 +220,10 @@ local function apply(el, w, fresh)
             end
         end
     end
-    if d.text ~= el.text then
-        C.count(); w.Text:SetText(FText(el.text))
-        d.text = el.text
+    local shown = N._shownText(el, tt, banner)
+    if d.text ~= shown then
+        C.count(); w.Text:SetText(FText(shown))
+        d.text = shown
     end
     local inkKey = string.format("%.4f,%.4f,%.4f", ink.r, ink.g, ink.b)
     if d.ink ~= inkKey then

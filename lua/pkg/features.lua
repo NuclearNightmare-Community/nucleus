@@ -140,7 +140,7 @@ M.HAND = {
     -- game update V8.3.3 story 13: core.ui.game.worldTabs, the game's own World Settings tab bar adopted (ui.game.worldTabs is
     -- a module, listed by the rule; its parts by hand: badges on the game's tab labels, the X reset confirm with its count, Q/E
     -- and LB/RB, an owner theme without a drawn bar)
-    "ui.game.worldTabs.badge", "ui.game.worldTabs.reset", "ui.game.worldTabs.keys", "ui.game.worldTabs.theme",
+    "ui.game.worldTabs.badge", "ui.game.worldTabs.marker", "ui.game.worldTabs.reset", "ui.game.worldTabs.keys", "ui.game.worldTabs.theme",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).
@@ -220,7 +220,7 @@ M.UI = {
     { "row.resetFocused", "row", "resetFocused" }, { "game.tabs.askReset", "game.tabs", "askReset" },
     -- game update V8.3.3 story 13: the game's own World Settings tab bar on Create World, adopted
     { "game.worldTabs.create", "game.worldtabs", "create" }, { "game.worldTabs.select", "game.worldtabs", "select" },
-    { "game.worldTabs.selected", "game.worldtabs", "selected" }, { "game.worldTabs.setBadge", "game.worldtabs", "setBadge" },
+    { "game.worldTabs.selected", "game.worldtabs", "selected" }, { "game.worldTabs.setBadge", "game.worldtabs", "setBadge" }, { "game.worldTabs.setMarker", "game.worldtabs", "setMarker" },
     { "game.worldTabs.setKeys", "game.worldtabs", "setKeys" }, { "game.worldTabs.askReset", "game.worldtabs", "askReset" },
     { "game.worldTabs.remove", "game.worldtabs", "remove" }, { "game.worldTabs.stats", "game.worldtabs", "stats" },
     { "device", "screen", "device" }, { "debug.device", "screen", "debugDevice" },

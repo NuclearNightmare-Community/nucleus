@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -583,22 +583,23 @@ $journal = $started + @(
     "\[$T\] OK MAPKEY IA_Map is bound to the letter [A-Z] in IMC_Default"
     "\[$T\] JTREE open1 journal="
     "\[$T\] JTREE open1 MapWidget="
-    "#12|\[$T\] OK JKEY \S+ the real [A-Z] key press opened the map"
-    "#12|\[$T\] OK JKEY \S+ the real [A-Z] key press closed the map"
-    "#12|\[$T\] OK JNEW \S+ open \d+ is a new Journal_C instance"
-    "#12|\[$T\] OK JONE \S+ one widget per element in the map canvas, the panel's two in its box \(jt=1 jpanel=1 jb1=1 jb2=1\)"
+    "#14|\[$T\] OK JKEY \S+ the real [A-Z] key press opened the map"
+    "#14|\[$T\] OK JKEY \S+ the real [A-Z] key press closed the map"
+    "#14|\[$T\] OK JNEW \S+ open \d+ is a new Journal_C instance"
+    "#14|\[$T\] OK JONE \S+ one widget per element in the map canvas, the panel's two in its box \(jt=1 jpanel=1 jb1=1 jb2=1\)"
     # Story 14 AC 6: the panel's order on every open; reversed while open 5 is open, kept on open 6, back on open 7.
     "#12|\[$T\] OK JORDER (open|revive|match2)\S* the panel's children in the expected order"
     "\[$T\] OK JORDER open5 applies while the map is open: box jb2,jb1"
     "\[$T\] OK JORDER open6 the panel's children in the expected order jb2,jb1"
     "\[$T\] OK JORDER open7 the panel's children in the expected order jb1,jb2"
-    "#12|\[$T\] OK JPSHOWN "
+    "#14|\[$T\] OK JPSHOWN "
     # Story 15 AC 5: one real click on 'jb1' per open (ten in a row, after a revive, after a map change), each once.
-    "#12|\[$T\] OK JCLICK \S+ a real click on 'jb1' ran its onClick exactly once"
-    "\[$T\] OK JCLICKALL 12 real clicks on 'jb1' over 12 opens"
-    "\[$T\] JSTEPS 10 opens, average per step: canvas \d+; "
-    "#12|\[$T\] OK JCORNER \S+ 'jt' in the cover's top-right, 16 inward"
-    "#12|\[$T\] OK JCLOSED "
+    "#14|\[$T\] OK JCLICK \S+ a real click on 'jb1' ran its onClick exactly once"
+    "\[$T\] OK JCLICKALL 14 real clicks on 'jb1' over 14 opens"
+    "\[$T\] JSTEPS 12 opens, average per step: canvas \d+; "
+    "#13|\[$T\] OK JCORNER \S+ 'jt' in the cover's top-right, 16 inward"
+    "\[$T\] OK JCORNER pn-open 'jt' in the cover's top-right, 24 inward under Polar Night"
+    "#14|\[$T\] OK JCLOSED "
     # Story 19: the Journal regions, created after the ten opens and checked on the revive and map-change opens.
     "\[$T\] OK JRPENDING the region elements are created while the map is closed \(11\)"
     # Story 20: exact- and map-region elements are drawn before the poll's opened; content-sized ones stay collapsed.
@@ -610,14 +611,14 @@ $journal = $started + @(
     "#2|\[$T\] OK JRNEAR (revive|match2)-open 'jn' under the map square"
     "#2|\[$T\] OK JRCOVER (revive|match2)-open 'jc' at the cover's bottom-right"
     "#2|\[$T\] OK JRCORNERS (revive|match2)-open 9 of 9 'jr-<region>' texts"
-    "\[$T\] OK JEVENTS 10 opens: opened=10 closed=10 lost=0"
+    "\[$T\] OK JEVENTS 10 opens \(and 2 theme reopens\): opened=12 closed=12 lost=0"
     "\[$T\] OK JONE revive-open "
     "\[$T\] OK JONE match2-open "
     "\[$T\] OK JGC opens "
     "\[$T\] OK JGC end "
-    "\[$T\] OK JEVENTS all: opened=12 closed=12 lost=0"
-    "\[$T\] OK JNEWALL 12 opens, 12 distinct"
-    "\[$T\] OK JKEYALL 12 of 12 opens by the real"
+    "\[$T\] OK JEVENTS all: opened=14 closed=14 lost=0"
+    "\[$T\] OK JNEWALL 14 opens, 14 distinct"
+    "\[$T\] OK JKEYALL 14 of 14 opens by the real"
     "\[$T\] OK JTRACK "
     "#1|\[$T\] WARN journal watcher \d+: "
     "\[$T\] DEBUG ui journal attach n=4 in \d+ us \(canvas \d+; 'jt' \d+ \(create \d+\); 'jb1' \d+ \(create \d+, in 'jpanel'\); 'jb2' \d+ \(create \d+, in 'jpanel'\); 'jpanel' \d+ \(create \d+, own -?\d+\); place \d+\): 'jt' created .*\(construct\)"
@@ -1199,6 +1200,9 @@ foreach ($th in 'polar-night', 'nightmare') {
         "\[$T\] OK PANELGAP $th "
         "\[$T\] OK TABCENTER $th "
         "\[$T\] OK RULES $th "
+        "\[$T\] OK TABFACE $th "
+        "\[$T\] OK FOOTERFACE $th "
+        "\[$T\] OK LASTROW $th "
         "\[$T\] OK BANNERW $th "
         "\[$T\] OK GLYPHS $th "
         "\[$T\] OK SCROLL $th bar on overflow "
@@ -1208,6 +1212,8 @@ foreach ($th in 'polar-night', 'nightmare') {
     )
 }
 $menuChecks += @(
+    "\[$T\] OK BANNER3 a long banner: 3 line\(s\)" # design language story 2: once, in polar-night
+    "\[$T\] OK BANNERFIXED "
     "\[$T\] OK AUDITGOOD ran elements=\d+ faults=0"
     "\[$T\] AUDIT pn-good el=\S+ kind=text role=rowTitle size=\d+ color=#[0-9a-f]{6} box=\S+"
     "\[$T\] AUDIT pn-good done elements=\d+ faults=0"
@@ -1961,6 +1967,11 @@ $createServer = $started + @(
     "\[$T\] OK GBBACK a click on the bar's BACK pressed Create_3: the screen draws in full "
     "\[$T\] OK GBESC core ran nothing for Escape \(the fallback did not run\)$"
     "\[$T\] OK CSBTNFOCUS SAVE WORLD PRESET key-focused \(true\) shows the focused state \(the accent frame\)$"
+    # Release 15 polish story 2: the session name box never scaled under Polar Night; the Public dialog drawn in the theme
+    "\[$T\] OK CSBOXHOLD rest "
+    "\[$T\] OK CSBOXHOLD hover "
+    "\[$T\] OK CSBOXHOLD away "
+    "\[$T\] OK CSPUBLOOK the Public dialog under Polar Night draws no worn material "
     "\[$T\] OK CSMENU2 closed "
     "\[$T\] OK CSOPENED 14 menu2: "
     "\[$T\] OK CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's$"
@@ -1975,6 +1986,12 @@ $createServer = $started + @(
     "\[$T\] OK WTCLICK supplies: "
     "\[$T\] OK WTCLICK expedition: "
     "\[$T\] OK WTBADGE "
+    "\[$T\] OK WTMARKER "
+    "\[$T\] OK WTMARKERPOS "
+    "\[$T\] OK WTMARKEROTHER "
+    "\[$T\] OK WTHOVERFLICKER "
+    "\[$T\] OK WTMARKERSTOCK "
+    "\[$T\] OK WTMARKEROFF "
     "\[$T\] OK WTRESET askReset "
     "\[$T\] OK WTCANCEL "
     "\[$T\] OK WTRESET2 "
@@ -2072,6 +2089,9 @@ $pauseMenu = $started + @(
     "\[$T\] OK PMSETUP "
     "\[$T\] OK PMOPENED first 1: "
     "\[$T\] OK PMKEYS the focus sequence with core's elements on the pause menu equals the stock one "
+    # Release 15 polish story 2: the strip behind RESUME / OPTIONS / LEAVE ends at the buttons, stock and Polar Night
+    "\[$T\] OK PMFIT stock "
+    "\[$T\] OK PMFIT polar-night "
     "#3|\[$T\] OK PMOPENED lobby \d: "
     "#3|\[$T\] OK PMOPENED match \d: "
     "\[$T\] OK PMCYCLES lobby "
@@ -2634,7 +2654,15 @@ $msIds = @{ 1 = 'FIX', 'FIXB', 'NOREC', 'STAGE', 'STAGED', 'TWICE', 'PAUSEWHILE'
 foreach ($s in 1..7) { foreach ($id in $msIds[$s]) { $modswitch += "\[$T\] OK MS$id s$s " } }
 foreach ($s in 1..6) { $modswitch += "\[$T\] OK MSSTART s$s " }
 $modswitch += @("!\[$T\] FAIL MS", "\[$T\] END result=PASS")
+# Core story 73: the orphan scenario (CAT.orphan in test/SkelTest/Scripts/catalog.lua), one VM session: an uncataloged mod with
+# installed.txt records is unstaged ok (two recorded files, never settings.json, and its mods.txt line), a hand-installed one is
+# refused not-in-catalog (no installed record), another version is changed, and nothing stays staged.
+$orphan = $started + @("\[$T\] SCENARIO orphan ")
+foreach ($id in 'ORPHSTART', 'ORPHREFRESH', 'ORPHFIX', 'ORPHJOBok', 'ORPHOK', 'ORPHPAYLOAD', 'ORPHPLAN', 'ORPHLINE', 'ORPHKEEP', 'ORPHCLEAN',
+                'ORPHJOBhand', 'ORPHHAND', 'ORPHHANDPLAN', 'ORPHJOBver', 'ORPHVER', 'ORPHVERPLAN') { $orphan += "\[$T\] OK $id " }
+$orphan += @("!\[$T\] FAIL ORPH", "\[$T\] END result=PASS")
 $expect = @{
+    'orphan' = $orphan
     'modswitch' = $modswitch
     'mapmod' = $mapMod
     'items' = $items

@@ -57,6 +57,7 @@ local A = require(BASE .. ".ui.assets")
 local I = require(BASE .. ".ui.image")
 local St = require(BASE .. ".ui.strings")
 local theme = require(BASE .. ".ui.theme")
+local JB = require(BASE .. ".ui.journalbtn")
 
 ---@class Nucleus.Ui.ButtonOpts
 ---@field id string unique per mod
@@ -477,15 +478,16 @@ style = function(el, w, fresh)
 end
 -- UI design system story 1: a flat face's label in the theme's button role (its Alumni Sans face, the engine font
 -- when that can't be loaded). el.labelKey: the theme whose label the widget shows now.
-local function flatLabel(el, w)
+local function flatLabel(el, w, size)
     local th = X._themeOf(el)
-    if el.labelKey == th.name then return end
+    local key = size and (th.name .. "/" .. size) or th.name -- story 8: a Journal button's label has the game's size
+    if el.labelKey == key then return end
     local r = th.buttonFont
     local font = A.get("font:" .. r.font) or A.get("font:Engine")
     if not font then return end
     local n, h = r.color, B._hoverInk(th)
-    C.count(); w:SetLabelLook(font, r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, th.shadowA)
-    el.labelKey, el.colorKey = th.name, nil
+    C.count(); w:SetLabelLook(font, size or r.size, n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a, th.shadowA)
+    el.labelKey, el.colorKey = key, nil
 end
 -- UI design system story 8: whether el is drawn by StyleFlat: a labelled button (not a checkbox) with the theme's own face
 -- (no style.background), not dimmed or selected, in a flat theme with control frames (Polar Night).
@@ -508,17 +510,25 @@ end
 -- The flat state style (B._flatStyled): SetColors first (story 15's padding, no minimum height, FocusLook off, the
 -- sounds; its normal face as the colours), the label's font, then StyleFlat, the label in the style's foreground and the
 -- icon in the normal and hover labels' colours. False when StyleFlat is missing (the caller draws story 15's face).
-local function styleFlat(el, w)
+local function styleFlat(el, w, journal)
     local th = X._themeOf(el)
     local bs = th.buttonStyle[el.variant or "standard"]
     local s, f = el.style, bs.normal.face
-    C.count(); w:SetColors(f.r, f.g, f.b, f.a, f.r, f.g, f.b, f.a, f.r, f.g, f.b, f.a, s.pad)
-    flatLabel(el, w)
+    -- release 15 polish story 8: on the Journal (journal: the Hide minimap reading) no padding of the style's own, the label
+    -- at the game's size and the slot's padding the game's, so the button is as high and as wide around its label
+    C.count(); w:SetColors(f.r, f.g, f.b, f.a, f.r, f.g, f.b, f.a, f.r, f.g, f.b, f.a, journal and 0 or s.pad)
+    flatLabel(el, w, journal and journal.size or nil)
     if not callFlat(el, w, false) then return false end
     el.fgOn = X._setter("SetLabelForeground", function() C.count(); w:SetLabelForeground(true) end) or nil
     local n, h = bs.normal.label, bs.hover.label
     C.count(); w:SetContentColors(n.r, n.g, n.b, n.a, h.r, h.g, h.b, h.a)
     el.colorKey = "flat/" .. th.name .. "/" .. (el.variant or "standard")
+    if journal then
+        local pd = journal.pad
+        local okP, errP = pcall(function() C.count(); w.Content.Slot:SetPadding({ Left = pd.l, Top = pd.t, Right = pd.r, Bottom = pd.b }) end)
+        if not okP then C.warnOnce("journal button padding", "a Journal button's padding was not set (%s); it keeps the theme's", firstLine(errP)) end
+        el.colorKey = el.colorKey .. "/journal/" .. JB.sig(journal)
+    end
     opacity(el, w, true)
     el.flatOn, el.gameLook, el.gameFace = true, nil, false
     return true
@@ -537,6 +547,47 @@ local function foregroundOff(el, w)
     X._setter("SetLabelForeground", function() C.count(); w:SetLabelForeground(false) end)
     el.fgOn, el.colorKey = nil, nil
 end
+-- Release 15 polish story 5 (CAP-3): a labelled button on the Journal wears the game's own Hide minimap button's look
+-- in every theme (journalbtn.lua: its faces, label font and colour, padding, read from the game at each open; the
+-- theme's journalButton when it can't be read). SetColors draws the three flat faces with no padding of its own; the
+-- label's slot in the button takes the game's padding (a button slot's SetPadding). Raises on a failed widget call (the
+-- caller draws the theme look then).
+local journalLater
+local function styleJournal(el, w)
+    JB.watch(X)
+    local snap = JB.get()
+    local f, l, pd = snap.face, snap.label, snap.pad
+    local font = A.get("font:" .. snap.font) or A.get("font:Engine")
+    el.labelKey = nil -- a failure below leaves the label look unknown: the theme path draws it again
+    foregroundOff(el, w)
+    C.count(); w:SetColors(f.normal.r, f.normal.g, f.normal.b, f.normal.a, f.hover.r, f.hover.g, f.hover.b, f.hover.a,
+        f.pressed.r, f.pressed.g, f.pressed.b, f.pressed.a, 0)
+    if font then
+        C.count(); w:SetLabelLook(font, snap.size, l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a, 0)
+    else
+        -- a font asset isn't loaded inside a hook: the colours now, the font on the next UI tick (once; then a WARN)
+        C.count(); w:SetContentColors(l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a)
+        if not el.journalFontLater then
+            el.journalFontLater = true
+            X._laterAlso(el, journalLater)
+        else
+            C.warnOnce("journal button font", "a Journal button's font (%s, nor the engine's) is not loaded; its label keeps the widget's own font", snap.font)
+        end
+    end
+    local okP, errP = pcall(function() C.count(); w.Content.Slot:SetPadding({ Left = pd.l, Top = pd.t, Right = pd.r, Bottom = pd.b }) end)
+    if not okP then C.warnOnce("journal button padding", "a Journal button's padding was not set (%s); it keeps the theme's", firstLine(errP)) end
+    el.colorKey = "journal/" .. JB.sig(snap)
+    el.flatOn, el.gameLook, el.gameFace = nil, nil, false
+    opacity(el, w, false)
+    JB.noteApplied()
+    return true
+end
+B._styleJournal = styleJournal
+journalLater = function(el, w)
+    styleJournal(el, w)
+    X._resized(el)
+end
+
 styleBase = function(el, w, fresh)
     if fresh then el.colorKey, el.labelKey, el.fgOn = "plain", nil, nil end -- the generator's white label
     el.faceOn = nil -- core story 28: a re-style draws the button's own look (the UI tick puts a focus face back)
@@ -548,6 +599,20 @@ styleBase = function(el, w, fresh)
     if el.chipScaled then
         local okS, errS = pcall(B._chipOff, el, w)
         if not okS then C.warnOnce("focus chip scale", "button '%s': the focus chip's scale was not reset: %s", el.id, firstLine(errS)) end
+    end
+    if JB.wants(el) then
+        el.styledIconOnly = false
+        -- story 8: Polar Night's button (C9) at the game's height and label size; the other themes the game's own look (story 5)
+        local okJ, resJ
+        if B._flatStyled(el) then
+            JB.watch(X)
+            okJ, resJ = pcall(styleFlat, el, w, JB.get())
+            if okJ and resJ then JB.noteApplied() end
+        else
+            okJ, resJ = pcall(styleJournal, el, w)
+        end
+        if okJ and resJ then return end
+        if not okJ then C.warnOnce("journal:" .. el.id, "button '%s': its Journal look failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(resJ)) end
     end
     -- UI design system story 8: the flat state style (B._flatStyled), else story 15's and 21's faces below
     if B._flatStyled(el) then

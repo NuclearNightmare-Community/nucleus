@@ -2809,6 +2809,11 @@ namespace
 	 *                                       shows or collapses both)
 	 *   ScrollIntoView(Widget: Widget)      Body.ScrollWidgetIntoView(Widget, no animation, into view)
 	 *   SetScrollLook(...)                  the list's setter (UI design system story 2), on Body
+	 * Design language story 2 (CAP-16, the window's zones; no new function: Lua drives these widgets' own setters): Card
+	 * holds Overlay "CardStack" -> [SizeBox "FooterBox" (Collapsed; bottom, full width; Lua sets its height) -> VerticalBox
+	 * "FooterCol" -> [Image "FooterRule" (the divider), Image "FooterFace" (fills)], CardBox]; TabArea holds Overlay
+	 * "TabStack" -> [Image "TabFace" (fills), TabRow (centred)]. Lua tints the faces and rules from the theme (color.zone,
+	 * color.divider) and sizes FooterBox to the footer's space (the hint bar and the help line).
 	 */
 	UWidgetBlueprint* BuildScreen(const FString& Dir, const FString& Core)
 	{
@@ -2853,10 +2858,63 @@ namespace
 		UVerticalBox* CardBox = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CardBox"));
 		CardBox->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		CardBox->bIsVariable = true;
-		UBorderSlot* BoxSlot = CastChecked<UBorderSlot>(Card->AddChild(CardBox));
+		// Design language story 2 (CAP-16): the card holds an Overlay "CardStack": the footer's face behind (SizeBox
+		// "FooterBox", bottom of the card's inner area, full width, Collapsed; Lua sets its height to the footer's space) and
+		// CardBox over it, so the face sits behind the help line and the hint bar without moving them.
+		UOverlay* CardStack = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("CardStack"));
+		CardStack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		CardStack->bIsVariable = true;
+		UBorderSlot* BoxSlot = CastChecked<UBorderSlot>(Card->AddChild(CardStack));
 		BoxSlot->SetPadding(FMargin(0.f));
 		BoxSlot->SetHorizontalAlignment(HAlign_Fill);
 		BoxSlot->SetVerticalAlignment(VAlign_Fill);
+		USizeBox* FooterBox = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("FooterBox"));
+		FooterBox->SetVisibility(ESlateVisibility::Collapsed);
+		FooterBox->SetHeightOverride(1.f);
+		FooterBox->bIsVariable = true;
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(CardStack->AddChild(FooterBox));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Bottom);
+		}
+		UVerticalBox* FooterCol = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("FooterCol"));
+		FooterCol->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		{
+			USizeBoxSlot* S = CastChecked<USizeBoxSlot>(FooterBox->AddChild(FooterCol));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
+		UImage* FooterRule = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("FooterRule"));
+		FooterRule->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UImage* FooterFace = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("FooterFace"));
+		FooterFace->SetVisibility(ESlateVisibility::HitTestInvisible);
+		for (UImage* Img : {FooterRule, FooterFace})
+		{
+			FSlateBrush FlatBrush;
+			FlatBrush.ImageSize = FVector2D(8.f, 1.f);
+			Img->SetBrush(FlatBrush);
+			Img->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, Img == FooterRule ? 0.18f : 0.08f));
+			Img->bIsVariable = true;
+			UVerticalBoxSlot* S = CastChecked<UVerticalBoxSlot>(FooterCol->AddChild(Img));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			if (Img == FooterFace)
+			{
+				S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				S->SetVerticalAlignment(VAlign_Fill);
+			}
+			else
+			{
+				S->SetVerticalAlignment(VAlign_Top);
+			}
+		}
+		// CardBox goes in over the face (Overlay children draw in order).
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(CardStack->AddChild(CardBox));
+			S->SetPadding(FMargin(0.f));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
 		// UI design system story 3: the panel's parts before Inner, each Collapsed (no space) until Lua shows it.
 		USizeBox* TabArea = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("TabArea"));
 		TabArea->SetVisibility(ESlateVisibility::Collapsed);
@@ -2868,11 +2926,35 @@ namespace
 			S->SetHorizontalAlignment(HAlign_Fill);
 			S->SetVerticalAlignment(VAlign_Fill);
 		}
+		// Design language story 2: TabArea holds an Overlay "TabStack": Image "TabFace" (the zone's face, fills it; Lua tints
+		// it from the theme) behind TabRow (centred).
+		UOverlay* TabStack = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("TabStack"));
+		TabStack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		TabStack->bIsVariable = true;
+		{
+			USizeBoxSlot* S = CastChecked<USizeBoxSlot>(TabArea->AddChild(TabStack));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
+		UImage* TabFace = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("TabFace"));
+		TabFace->SetVisibility(ESlateVisibility::HitTestInvisible);
+		{
+			FSlateBrush FaceBrush;
+			FaceBrush.ImageSize = FVector2D(8.f, 1.f);
+			TabFace->SetBrush(FaceBrush);
+		}
+		TabFace->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.08f));
+		TabFace->bIsVariable = true;
+		{
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(TabStack->AddChild(TabFace));
+			S->SetHorizontalAlignment(HAlign_Fill);
+			S->SetVerticalAlignment(VAlign_Fill);
+		}
 		UHorizontalBox* TabRow = T->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TabRow"));
 		TabRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		TabRow->bIsVariable = true;
 		{
-			USizeBoxSlot* S = CastChecked<USizeBoxSlot>(TabArea->AddChild(TabRow));
+			UOverlaySlot* S = CastChecked<UOverlaySlot>(TabStack->AddChild(TabRow));
 			S->SetHorizontalAlignment(HAlign_Center);
 			S->SetVerticalAlignment(VAlign_Center);
 		}
@@ -2997,7 +3079,9 @@ namespace
 			S->SetHorizontalAlignment(HAlign_Left);
 			S->SetVerticalAlignment(VAlign_Top);
 		}
-		for (const TCHAR* W : {TEXT("Root"), TEXT("Backdrop"), TEXT("Card"), TEXT("CardBox"), TEXT("Inner"), TEXT("Canvas"), TEXT("HintBox"),
+		for (const TCHAR* W : {TEXT("CardStack"), TEXT("FooterBox"), TEXT("FooterCol"), TEXT("FooterRule"), TEXT("FooterFace"),
+		                       TEXT("TabStack"), TEXT("TabFace"), // design language story 2: the zone faces
+		                       TEXT("Root"), TEXT("Backdrop"), TEXT("Card"), TEXT("CardBox"), TEXT("Inner"), TEXT("Canvas"), TEXT("HintBox"),
 		                       TEXT("HintCol"), TEXT("HintRule"), TEXT("HintRow"), TEXT("HintLeft"), TEXT("HintRight"),
 		                       TEXT("TabArea"), TEXT("TabRow"), TEXT("TabRule"), TEXT("BannerArea"), TEXT("BodyBox"), TEXT("Body"),
 		                       TEXT("TitleBlock"), TEXT("Eyebrow"), TEXT("Title")}) WBP->OnVariableAdded(W);

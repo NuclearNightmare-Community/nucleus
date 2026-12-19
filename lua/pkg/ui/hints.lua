@@ -421,7 +421,7 @@ local function build(bar)
     C.count(); hb:SetHeightOverride(th.hints.height)
     -- the HintBox slot's top padding: the theme's gap (CoreGen bakes 8), so HI.heightOf matches what is drawn
     pcall(function() C.count(); hb.Slot:SetPadding({ Left = 0, Top = th.hints.gap, Right = 0, Bottom = 0 }) end)
-    local rule = th.hints.rule
+    local rule = rec.panelOn and th.color.separator or th.hints.rule -- design language story 2: a panel's hint rule is the faint separator
     pcall(function() C.count(); w.HintRule:SetColorAndOpacity({ R = rule.r, G = rule.g, B = rule.b, A = rule.a }) end)
     local device, family = F.device()
     bar.device, bar.family = device, family

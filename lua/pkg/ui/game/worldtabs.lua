@@ -7,6 +7,7 @@
 --   select(handle, id)          the game's own tab, without onSelect
 --   selected(handle) -> id
 --   setBadge(handle, id, text|nil)   a short text after the game's tab label (0 to 8 bytes)
+--   setMarker(handle, id, on)   the changed marker: a dot in the theme's custom colour left of the tab's label (release 15 polish story 9)
 --   setKeys(handle, bool)       LB/RB and Q/E on or off
 --   askReset(handle) -> boolean core's reset confirm for the shown tab (X does the same)
 --   remove(handle)
@@ -39,6 +40,13 @@
 --
 -- Badge: setBadge puts "<the game's label> <text>" on the game's tab label (its first TextBlock), the label's own text recorded
 -- first and written back by setBadge(h, id, nil), remove, a closed or lost screen and the mod's unload.
+--
+-- Marker (release 15 polish story 9, feature ui.game.worldTabs.marker, DESIGN C25): setMarker(h, id, true) adds an Image widget of
+-- core's (an 8-unit dot in the theme's marker.color) to the Overlay that holds the game's tab (label and selection marker), centred
+-- in the theme.marker.column units just left of the label's text, in every theme. The label itself is never touched (its text
+-- stays centred, as in the other tabs); the dot's own slot is padded to sit left of the text, from the label's desired width,
+-- and follows a text change (a badge) at the next poll. It goes with setMarker(h, id, false), remove, a closed or lost screen
+-- and unload. Drawn on the poll; a theme change recolours it.
 --
 -- Keys and reset (ui/tabs.lua, the native preprocessor): the bar registers there as a bar with no widgets of its own (T._virtual),
 -- so LB/RB and Q/E step the game's tab with wrap (the game's bar takes neither: V8.3.3) and X or Shift+Delete asks the
@@ -88,7 +96,7 @@ local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
 
 local recs = {}   -- id -> rec
 WT.handleOf = setmetatable({}, { __mode = "k" })
-local S = { polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, faceRestores = 0, edges = 0, edgeRestores = 0, skips = 0 }
+local S = { dots = 0, dotRemoves = 0, polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, faceRestores = 0, edges = 0, edgeRestores = 0, skips = 0 }
 local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
 local loopHandle = nil
 
@@ -412,6 +420,151 @@ end
 local EDGE_WALK = 16     -- widgets looked at for a game row's label
 local MARKER_FALLBACK = 16 -- theme.marker.column when no theme can be read
 
+-- ---------------------------------------------------------------- the changed marker (release 15 polish story 9)
+
+local DOT = 8
+local H_CENTER, V_CENTER = 2, 2
+local ROUNDED, HALF_HEIGHT = 4, 1 -- ESlateBrushDrawType::RoundedBox, ESlateBrushRoundingType::HalfHeightRadius
+
+local function markerStyle()
+    local th = C.TH.themes[C.themeNameOfHost(HOST)]
+    local m = th and th.marker
+    local c = m and m.color
+    if c and tonumber(c.r) and tonumber(c.g) and tonumber(c.b) and tonumber(c.a) then
+        local col = tonumber(m.column)
+        return c, (col and col > DOT and col < 200) and col or MARKER_FALLBACK, C.themeNameOfHost(HOST)
+    end
+    return nil
+end
+
+
+-- Takes a tab's dot off (a widget that is gone is skipped).
+local function removeDot(rec, id)
+    local d = rec.dots[id]
+    if not d then return end
+    rec.dots[id] = nil
+    local okI, img = pcall(C.deref, d.img)
+    if okI and img and C.alive(img) then
+        local ok, err = pcall(function() C.count(); img:RemoveFromParent() end)
+        if not ok then C.warnOnce("worldtabs dot remove " .. rec.id, "game world tab bar '%s': taking a tab's marker off failed: %s", rec.id, firstLine(err)) end
+    end
+    if d.img then pcall(C.free, d.img) end
+    if d.label then pcall(C.free, d.label) end
+    S.dotRemoves = S.dotRemoves + 1
+end
+local function removeDots(rec)
+    for _, t in ipairs(WT.TABS) do removeDot(rec, t.id) end
+end
+WT._removeDots = removeDots
+
+-- Makes the dot for tab i in the Overlay that holds the label; returns the record and the label.
+local function makeDot(rec, bar, i, id)
+    local tab = tabWidget(bar, i)
+    local label = tab and labelOf(tab)
+    if not label then
+        C.warnOnce("worldtabs dot label " .. rec.id .. "|" .. id .. "|" .. tostring(rec.openPath), "game world tab bar '%s': tab '%s' has no label to put a marker beside", rec.id, id)
+        return nil
+    end
+    -- the first Overlay above the label (at most 6 levels up) and the label's own branch of it: the widget that sits in that Overlay's slot
+    local branch, parent, chain = label, nil, {}
+    for _ = 1, 6 do
+        local p = select(2, pcall(function() return branch:GetParent() end))
+        if p == nil or type(p) == "string" or not C.valid(p) then break end
+        local cn = classNameOf(p)
+        chain[#chain + 1] = tostring(cn)
+        if cn == "Overlay" then parent = p break end
+        branch = p
+    end
+    if not parent then
+        C.warnOnce("worldtabs dot parent " .. rec.id .. "|" .. id .. "|" .. tostring(rec.openPath), "game world tab bar '%s': tab '%s' label has no Overlay above it (%s); no marker drawn", rec.id, id, table.concat(chain, " > "))
+        return nil
+    end
+    local cls = StaticFindObject("/Script/UMG.Image")
+    if not C.valid(cls) then error("the Image class was not found", 0) end
+    S.dots = S.dots + 1
+    -- a name per widget: a removed dot may still be alive (not collected) when the next one is made in the same Overlay
+    local img = StaticConstructObject(cls, parent, FName("NNTabDot_" .. id .. "_" .. S.dots))
+    if not C.valid(img) then error("the dot widget could not be made", 0) end
+    local d = { img = C.ref(img), label = C.ref(label), path = rec.openPath }
+    local ok, err = pcall(function()
+        C.count(); local slot = parent:AddChildToOverlay(img)
+        C.count(); slot:SetHorizontalAlignment(H_CENTER)
+        C.count(); slot:SetVerticalAlignment(V_CENTER)
+        C.count(); img:SetDesiredSizeOverride({ X = DOT, Y = DOT })
+        C.count(); img:SetVisibility(C.VIS.HitTestInvisible)
+    end)
+    if not ok then -- half made: off the Overlay again and not recorded, so the next poll tries from the start
+        pcall(function() img:RemoveFromParent() end)
+        pcall(C.free, d.img)
+        pcall(C.free, d.label)
+        error(err, 0)
+    end
+    rec.dots[id] = d
+    if C.log then C.log.debug("worldtabs marker: tab '%s' label %s sits in an Overlay through %s", id, classNameOf(label) or "?", table.concat(chain, " > ")) end
+    return d, label
+end
+
+-- Draws rec's markers on the open screen's tabs (bar: the game's bar now); read back at each poll.
+local function applyDots(rec, bar)
+    local c, col, name = markerStyle()
+    for i, t in ipairs(WT.TABS) do
+        local id = t.id
+        local want = rec.markers[id] == true
+        local d = rec.dots[id]
+        if d and d.path ~= rec.openPath then -- a new open: the old widgets are gone with the old screen
+            if d.img then pcall(C.free, d.img) end
+            if d.label then pcall(C.free, d.label) end
+            rec.dots[id], d = nil, nil
+        end
+        if not want then
+            if d then removeDot(rec, id) end
+        elseif not c then
+            if d then removeDot(rec, id) end
+            C.warnOnce("worldtabs dot colour " .. rec.id, "game world tab bar '%s': the theme has no readable marker colour; no marker drawn", rec.id)
+        else
+            local ok, err = pcall(function()
+                local branch
+                if not d then d, branch = makeDot(rec, bar, i, id) end
+                if not d then return end
+                local img = C.deref(d.img)
+                branch = branch or C.deref(d.label)
+                if not (img and C.alive(img) and branch and C.alive(branch)) then
+                    if d.img then pcall(C.free, d.img) end
+                    if d.label then pcall(C.free, d.label) end
+                    rec.dots[id] = nil
+                    return
+                end
+                if d.tint ~= (name or "?") then
+                    C.count(); img:SetBrush({ DrawAs = ROUNDED, ImageSize = { X = DOT, Y = DOT },
+                        TintColor = { SpecifiedColor = { R = c.r, G = c.g, B = c.b, A = c.a }, ColorUseRule = 0 },
+                        OutlineSettings = { CornerRadii = { X = DOT / 2, Y = DOT / 2, Z = DOT / 2, W = DOT / 2 }, RoundingType = HALF_HEIGHT } })
+                    d.tint = name or "?"
+                end
+                -- the label is untouched (its text stays centred, never wrapped by a narrower slot); the dot is centred in the column
+                -- just left of the text: Fill-aligned label text is centred in the overlay, so the dot, centred there too, is shifted
+                -- left by half of (the text's width + the column): a Right padding of that sum
+                local okD, w = pcall(function() C.count(); local dz = branch:GetDesiredSize() return tonumber(dz.X) end)
+                if not okD or not w or w <= 0 then return end -- not laid out yet: the next poll places it
+                if d.w ~= w or d.col ~= col then
+                    d.w, d.col = w, col
+                    C.count(); img.Slot:SetPadding({ Left = 0, Top = 0, Right = w + col, Bottom = 0 })
+                end
+            end)
+            if not ok then C.warnOnce("worldtabs dot " .. rec.id, "game world tab bar '%s': drawing a tab's marker failed: %s", rec.id, firstLine(err)) end
+        end
+    end
+end
+WT._applyDots = applyDots
+-- A slot's padding as plain numbers { Left, Top, Right, Bottom }, or nil.
+local function padOf(slot)
+    local ok, p = pcall(function()
+        local v = slot.Padding
+        return { Left = tonumber(v.Left), Top = tonumber(v.Top), Right = tonumber(v.Right), Bottom = tonumber(v.Bottom) }
+    end)
+    if ok and p and p.Left and p.Top and p.Right and p.Bottom then return p end
+    return nil
+end
+
 -- The widget named name under root (a bounded walk), or nil.
 local function namedUnder(root, name)
     local queue, head = { root }, 1
@@ -424,15 +577,6 @@ local function namedUnder(root, name)
     return nil
 end
 
--- A slot's padding as plain numbers { Left, Top, Right, Bottom }, or nil.
-local function padOf(slot)
-    local ok, p = pcall(function()
-        local v = slot.Padding
-        return { Left = tonumber(v.Left), Top = tonumber(v.Top), Right = tonumber(v.Right), Bottom = tonumber(v.Bottom) }
-    end)
-    if ok and p and p.Left and p.Top and p.Right and p.Bottom then return p end
-    return nil
-end
 
 -- The marker column in units of a theme, from the host's theme when the row's own can't be read.
 local function columnOf(el)
@@ -824,6 +968,7 @@ local function poll(rec)
     local bar = barOf(rec, s)
     if not bar then return end
     S.polls = S.polls + 1
+    pcall(applyDots, rec, bar)
     local okF, errF = pcall(keepFaces, rec, bar)
     if not okF then C.warnOnce("worldtabs keepfaces " .. rec.id, "game world tab bar '%s': drawing the game's tabs in the theme's look failed: %s", rec.id, firstLine(errF)) end
     local idx = WT._shownIndex(groupsOf(bar))
@@ -1188,7 +1333,7 @@ function WT.create(opts, ...)
     end
     local el = C.els[id]
     if el and not el.removed then C.fail("%s: id '%s' is already %s of this mod", p, id, C.ARTICLE[el.kind] or el.kind) end
-    local rec = existing or { id = id, badges = {}, applied = {}, miss = 0, edge = {}, edgeSt = {}, faces = {} }
+    local rec = existing or { id = id, badges = {}, markers = {}, dots = {}, applied = {}, miss = 0, edge = {}, edgeSt = {}, faces = {} }
     rec.onSelect, rec.onReset, rec.keys, rec.othersTab, rec.theme = v.onSelect, v.onReset, v.keys, v.othersTab, v.theme
     if not rec.handle then
         rec.handle = newHandle(id)
@@ -1263,6 +1408,27 @@ function WT.setBadge(h, ...)
     if bar then pcall(applyBadges, rec, bar, false) end
 end
 
+---Shows or hides the changed marker, a dot in the theme's custom colour left of a game tab's label (core.ui.game.worldTabs.setMarker).
+---@param h table the bar handle
+---@param id "expedition"|"crew"|"enemies"|"supplies"
+---@param on boolean
+---@param ... any ignored; extra arguments raise
+---@since 0.53.0
+function WT.setMarker(h, ...)
+    C.enter("game.worldTabs.setMarker")
+    local rec = recOf(h, "setMarker")
+    local n = 1 + select("#", ...)
+    if n ~= 3 then C.fail("%s: expected 3 arguments (handle, id, on), got %d", pre("setMarker"), n) end
+    local id, on = ...
+    tabIdArg(id, "setMarker", rec)
+    if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setMarker"), C.describe(on)) end
+    if (rec.markers[id] == true) == on then return end
+    rec.markers[id] = on or nil
+    local s = G._poll(HOST)
+    local bar = s and barOf(rec, s) or nil
+    if bar then pcall(applyDots, rec, bar) end
+end
+
 ---Turns the bar's LB/RB and Q/E keys on or off (core.ui.game.worldTabs.setKeys).
 ---@param h table the bar handle
 ---@param on boolean
@@ -1314,6 +1480,7 @@ local function teardown(rec)
         if not ok then C.warnOnce("worldtabs restore groups " .. rec.id, "game world tab bar '%s': putting the elements back failed: %s", rec.id, firstLine(err)) end
     end
     pcall(restoreBadges, rec)
+    pcall(removeDots, rec)
     pcall(restoreEdges, rec)
     pcall(restoreFaces, rec, s == nil) -- with no screen open the widgets are gone: the records only
     rec.removed = true

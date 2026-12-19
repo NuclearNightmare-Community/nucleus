@@ -70,6 +70,7 @@ local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
 local S = { detached = 0, liveChanges = 0, applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
+    pauseFits = 0, -- release 15 polish story 2
     focusFrames = 0, hintSwaps = 0, -- story 8
     menuStyled = 0, menuFills = 0, menuFocus = 0 } -- story 10
 GL._S = S
@@ -162,15 +163,23 @@ local function findByClass(root, short)
     while #ws > 0 and seen < WALK_MAX do
         local w, d = ws[#ws], ds[#ds]
         ws[#ws], ds[#ds] = nil, nil
-        seen = seen + 1
-        if classNameOf(w) == short then
-            out[#out + 1] = w
-        elseif d < WALK_DEPTH then
-            local n = childCountOf(w)
-            sig = sig + n
-            for i = n - 1, 0, -1 do
-                local c = childAt(w, i)
-                if c then ws[#ws + 1], ds[#ds + 1] = c, d + 1 end
+        local cls = classNameOf(w)
+        if d > 0 and cls == C.DROPDOWN_SHORT then
+            -- Nucleus's own drop-down (a picker drawn as one, story 46): not the game's widget, so neither counted nor entered,
+            -- and the parent's count of it taken back. They are added a few hundred ms after the screen is styled; counted,
+            -- the signature jumped by their widgets and the screen was styled a second time (release 15 polish story 6)
+            sig = sig - 1
+        else
+            seen = seen + 1
+            if cls == short then
+                out[#out + 1] = w
+            elseif d < WALK_DEPTH then
+                local n = childCountOf(w)
+                sig = sig + n
+                for i = n - 1, 0, -1 do
+                    local c = childAt(w, i)
+                    if c then ws[#ws + 1], ds[#ds + 1] = c, d + 1 end
+                end
             end
         end
     end
@@ -990,6 +999,94 @@ end
 
 -- ---------------------------------------------------------------- apply / restore
 
+-- ---------------------------------------------------------------- release 15 polish story 8: the Journal's Hide minimap button
+-- The Journal's Hide minimap button (MapWidget.FieldMinimapButton) is made by the game's native code at run time: no name in
+-- the widget tree and so no archetype to copy a style from. It is found as a property of the inner user widget
+-- (look.nativeButtons), its four brushes, both paddings and its label's colour recorded as plain values first (as a card's
+-- hover brush is), then drawn as C9 by StyleFlat on core's button class (the theme's standard button: the label takes the
+-- style's foreground, so it follows hover and pressed). Its size, font and label size stay the game's. Restored from the
+-- recorded values by a theme change, the screen's close and the unload; a map without the button (a kit map) is skipped.
+local NB_STATES, NB_TRIES = { "Normal", "Hovered", "Pressed", "Disabled" }, 40
+local function readPad(btn, field)
+    local ok, v = pcall(function()
+        local p = btn.WidgetStyle[field]
+        local l, t, rr, b = numOf(p.Left), numOf(p.Top), numOf(p.Right), numOf(p.Bottom)
+        if not (l and t and rr and b) then return nil end
+        return { Left = l, Top = t, Right = rr, Bottom = b }
+    end)
+    return ok and v or nil
+end
+-- Writes recorded paddings back onto the button's style, each field on its own (the first failure is raised after all were tried).
+local function writePads(btn, padN, padP)
+    local first
+    for _, f in ipairs({ { "NormalPadding", padN }, { "PressedPadding", padP } }) do
+        local okP, errP = pcall(function()
+            local pd = btn.WidgetStyle[f[1]]
+            C.count(); pd.Left = f[2].Left pd.Top = f[2].Top pd.Right = f[2].Right pd.Bottom = f[2].Bottom
+        end)
+        if not okP and not first then first = errP end
+    end
+    if first then error(firstLine(first), 0) end
+end
+-- The first TextBlock below a button (a Button holds one child).
+local function labelBelow(btn)
+    local w = btn
+    for _ = 1, 4 do
+        if childCountOf(w) < 1 then return nil end
+        local c = childAt(w, 0)
+        if not C.valid(c) then return nil end
+        if classNameOf(c) == "TextBlock" then return c end
+        w = c
+    end
+    return nil
+end
+-- A native button of the look drawn as C9 (once per open: tries counted in r.nbN while the button isn't there yet).
+function GL._styleNative(r, host, th, look)
+    local names = look.nativeButtons
+    if not (names and look.inner) or r.nbDone then return end
+    r.nbN = (r.nbN or 0) + 1
+    if r.nbN > NB_TRIES then r.nbDone = true return end
+    local inner = widget(r, look.inner)
+    if not inner then return end
+    local left = 0
+    for _, nm in ipairs(names) do
+        local key = keyOf(look, nm)
+        if not r.savedKey[key .. "#nbutton"] then
+            local okB, btn = pcall(function() return inner[nm] end)
+            if not (okB and C.valid(btn) and C.alive(btn)) then
+                left = left + 1
+            else
+                local old, why = {}, nil
+                for _, st in ipairs(NB_STATES) do
+                    old[st], why = readCardBrush(btn, st)
+                    if not old[st] then why = st .. ": " .. tostring(why) break end
+                end
+                local lb = labelBelow(btn)
+                local oldC = lb and readTextColor(lb)
+                local padN, padP = readPad(btn, "NormalPadding"), readPad(btn, "PressedPadding")
+                if why or not (lb and oldC and padN and padP) then
+                    C.warnOnce("game look " .. host .. "|" .. key, "game look %s: '%s' could not be read (%s); it keeps the game's look", host, key, why or "its label, colour or padding")
+                else
+                    local bcdo = cdoOf("button")
+                    if bcdo then
+                        r.refs[key], r.refs[key .. "/label"] = pathKey(btn), pathKey(lb)
+                        GL._record(r, { key = key .. "#nbutton", kind = "nbutton", name = key, old = old, padN = padN, padP = padP })
+                        GL._record(r, { key = key .. "/label", kind = "text", name = key .. "/label", color = oldC })
+                        flatOn(host, "styling " .. key, bcdo, btn, TH.flatArgs(th.buttonStyle.standard, false))
+                        -- the button keeps the game's padding (its height, its pressed shift): StyleFlat's own pressed shift is not wanted here
+                        try(host, "the padding of " .. key, writePads, btn, padN, padP)
+                        try(host, "the label of " .. key, function() C.count(); bcdo:LabelUsesForeground(lb) end)
+                        S.nativeStyled = (S.nativeStyled or 0) + 1
+                    else
+                        left = left + 1
+                    end
+                end
+            end
+        end
+    end
+    if left == 0 then r.nbDone = true end
+end
+
 local function applyFrame(r, host, s, th)
     local look = C.lookOf(host)
     local gs, ty = th.gameScreen, th.type
@@ -1007,7 +1104,11 @@ local function applyFrame(r, host, s, th)
     end
     for _, t in ipairs(look.texts or {}) do
         local tb = named(r, host, look, t[1])
-        if tb and ty[t[2]] then styleText(r, host, keyOf(look, t[1]), tb, ty[t[2]]) end
+        local role = ty[t[2]]
+        -- story 8: text on the Journal's paper takes the paper inks (the role's font and size, the paper's colour)
+        local ink = role and t[3] and gs.paper and gs.paper[t[3]] or nil
+        if ink then role = { font = role.font, size = role.size, tracking = role.tracking, color = ink } end
+        if tb and role then styleText(r, host, keyOf(look, t[1]), tb, role) end
     end
     -- story 7: panels flat in the theme's panel colour, rules in its divider colour
     for _, n in ipairs(look.panels or {}) do
@@ -1184,6 +1285,16 @@ local function restoreOp(r, host, op)
                 local okS, errS = pcall(writeCardBrush, w, st, op.old[st])
                 if not okS and not first then first = errS end
             end
+            if first then error(firstLine(first), 0) end
+        elseif op.kind == "nbutton" then
+            -- story 8: the native button's brushes and paddings as they were (each field on its own)
+            local first
+            for _, st in ipairs(NB_STATES) do
+                local okS, errS = pcall(writeCardBrush, w, st, op.old[st])
+                if not okS and not first then first = errS end
+            end
+            local okP, errP = pcall(writePads, w, op.padN, op.padP)
+            if not okP and not first then first = errP end
             if first then error(firstLine(first), 0) end
         elseif op.kind == "bstyle" or op.kind == "tstyle" then
             -- story 8: the style back from the widget's archetype (the screen class's untouched template)
@@ -1390,6 +1501,7 @@ local function gpOne(r, host, env, row, m)
     end
     -- once the drop-down is on screen: the picker's slot values onto it, and the picker out of the way
     local w = env.live(e.id)
+    if not w then r.gpPend = true end -- made but not on screen yet: the next sync looks again
     if w then
         -- the drop-down's address, never the object, is kept between ticks
         local okA, addr = pcall(function() return w:GetAddress() end)
@@ -1414,7 +1526,9 @@ local function gpOne(r, host, env, row, m)
 end
 
 -- Every picker of the screen's rows: its drop-down made or kept in step. Returns how many things it set.
-function GL._syncPickers(r, host, th, look)
+-- budgetMs (the early path): stops after the picker that takes the pass past it and sets r.gpMore, so the rest is drawn on the
+-- next frame (release 15 polish story 6: the first pass drew all of them in 22-27 ms).
+function GL._syncPickers(r, host, th, look, budgetMs)
     local pk = look.picker or {}
     if not (th.gameScreen.frame and pk.class) then return 0 end
     local env = gpEnv()
@@ -1424,7 +1538,10 @@ function GL._syncPickers(r, host, th, look)
     r.gpPass = (r.gpPass or 0) + 1
     if r.gpPass % GP_RETRY == 0 then r.gpOff = {} end
     local n = 0
+    local t0 = os.clock()
+    r.gpMore, r.gpPend = false, false
     for _, row in ipairs(C.lookRows(look)) do
+        if budgetMs and n > 0 and (os.clock() - t0) * 1000 >= budgetMs then r.gpMore = true break end
         local m = row.control and not r.gpOff[row.control] and widget(r, row.control)
         if m and classNameOf(m) == pk.class then
             local ok, res = pcall(gpOne, r, host, env, row, m)
@@ -1436,6 +1553,9 @@ function GL._syncPickers(r, host, th, look)
             end
         end
     end
+    -- release 15 polish story 6: the pass runs on every sync while it is drawing (or has drawn nothing yet), then on the cadence
+    if n > 0 then r.gpAny = true end
+    r.gpHot = n > 0 or r.gpPend
     return n
 end
 
@@ -1480,6 +1600,8 @@ function GL.restore(host, s)
     return n
 end
 
+local GP_EAGER = 30 -- syncs (about 2 s) in which the pickers are drawn on every sync while there are some to draw
+local PICKER_BUDGET_MS = 8 -- the early path draws the pickers in passes of about this long (a frame is 16 ms)
 local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
 
 -- Game update V8.3.3 story 68 (CWAUDIT): a picker's value text the game drew back in its own font after the styling (the
@@ -1514,7 +1636,9 @@ end
 -- The screen s of host in theme name, with the footer fit unless noFit (core's tick, GL._coreTick, is the only caller in
 -- game: no other state records or sets a game widget). A new open starts a new record; a change of the theme or of the
 -- fit on the same open restores the old look first, then applies the new one. Returns the record.
-function GL.sync(host, s, name, noFit)
+-- defer (the early path, GL._early): "apply" holds the pickers and the fit back on the sync that styles the screen, "pickers"
+-- holds the fit back: the first styling is split over consecutive frames (release 15 polish story 6: one tick took 21-55 ms).
+function GL.sync(host, s, name, noFit, defer)
     local look = C.lookOf(host)
     if not (look and s) then return nil end
     local th = TH.themes[name] or TH.themes[TH.DEFAULT]
@@ -1533,20 +1657,27 @@ function GL.sync(host, s, name, noFit)
         keepCards(r, host, th)
         if cardsChanged(r, look) then r.partial = true end
     end
+    local applied = false
     if th.gameScreen.frame and (r.theme ~= name or r.partial) then
         r.partial = false
+        applied = true
         local ok, err = pcall(applyFrame, r, host, s, th)
         if not ok then C.warnOnce("game look apply " .. host, "game look %s: styling the screen failed: %s", host, firstLine(err)) end
         S.applies = S.applies + 1
     end
     r.theme, r.frame, r.fit = name, th.gameScreen.frame, withFit
+    if th.gameScreen.frame and look.nativeButtons then
+        try(host, "the native buttons", GL._styleNative, r, host, th, look)
+    end
+    if defer == "apply" and applied then return r end
     if th.gameScreen.frame and not r.partial and look.picker then -- story 68
         r.valueN = (r.valueN or 0) + 1
-        if (r.valueN - 1) % FIT_EVERY == 0 then
+        if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 or (r.valueN <= GP_EAGER and (r.gpHot or not r.gpAny)) then
             try(host, "restyling the picker values", GL._fixValues, r, host, th, look)
-            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look) -- story 46
+            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look, (defer == "pickers" or defer == "fit") and PICKER_BUDGET_MS or nil) -- story 46
         end
     end
+    if defer == "pickers" then return r end
     -- the footer fit only with an owner (its key-hint bar joins the footer after the open), at most every FIT_EVERY syncs,
     -- and only on a screen with a scrolling body and a footer (story 7)
     if withFit and look.scroll and look.footer then
@@ -1664,19 +1795,25 @@ end
 -- Story 48: the game's menu widget (native) scales a hovered or focused button of the first page (a choice, CONFIGURE) to
 -- 1.014 about its centre, which moves the group's label and picker by about 2 px (VM, V8.3.6). Under a frame theme the scale
 -- goes back to 1 at the tick; the colour change stays. Nothing to restore: the game sets the scale again at its next change.
+-- Release 15 polish story 2: the session name box (Button_136) and every other box frame of the look scales the same way (the
+-- game focuses it when the screen opens and again when a drop-down's pick returns focus to it; V8.3.8: 1.014 at rest, which
+-- also pushed its left edge under the window border), so the boxes' frames are held too.
 local function holdStill(r, host, look)
     if not look then return end
-    for _, row in ipairs(look.pageRows or {}) do
-        local b = widget(r, row.row)
+    local names = {}
+    for _, row in ipairs(look.pageRows or {}) do names[#names + 1] = row.row end
+    for _, bx in ipairs(look.boxes or {}) do names[#names + 1] = bx.frame end
+    for _, nm in ipairs(names) do
+        local b = widget(r, nm)
         if b then
             local okR, off = pcall(function()
                 local sc = b.RenderTransform.Scale
                 return math.abs(tonumber(sc.X) - 1) > 0.0005 or math.abs(tonumber(sc.Y) - 1) > 0.0005
             end)
             if not okR then
-                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; the first page's groups are not held still", host, row.row)
+                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; it is not held still", host, nm)
             elseif off then
-                try(host, "holding " .. row.row .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
+                try(host, "holding " .. nm .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
             end
         end
     end
@@ -1937,6 +2074,45 @@ end
 -- env: { log, ref, deref, free, micros }. Binds common (core's own state has no connect) once, learns the screens of
 -- every host with a look by NotifyOnNewObject (path and weak handle only), and runs a 100 ms game-thread loop
 -- (GL._coreTick). Call once, on the game thread. Returns true when the loop runs.
+-- Release 15 polish story 2: the pause menu's panel (Image_101, the game's strip behind RESUME / OPTIONS / LEAVE) is as wide as
+-- its canvas slot (Overlay_0: 600 units in V8.3.8) while the three buttons beside each other (HorizontalBox_85) measure 576, so
+-- it ends 24 units past LEAVE. The slot's width is set to the buttons' measured width, for the first PAUSE_TRIES ticks after a
+-- pause menu appears (the game builds a new one on every open, so nothing is restored). Not a theme matter: every theme.
+local PAUSE_PANEL, PAUSE_BUTTONS, PAUSE_TRIES = "Overlay_0", "HorizontalBox_85", 5
+function GL._pausePanelWidth(slotW, wantW)
+    slotW, wantW = tonumber(slotW), tonumber(wantW)
+    if not (slotW and wantW) or slotW ~= slotW or wantW ~= wantW or wantW < 1 or wantW > 4096 then return nil, "bad" end
+    if math.abs(slotW - wantW) < 0.5 then return nil, "same" end
+    return wantW
+end
+-- Fits the strip once (true when it is done: fitted, or already as wide as the buttons) or says it is not ready yet (nil and
+-- why), so the tick tries again on the next one (the buttons measure 0 until the menu is laid out).
+local function pausePanel(s)
+    local root = rootOf(s)
+    if not root then return nil, "no root" end
+    local f = findNamed(root, { [PAUSE_PANEL] = true, [PAUSE_BUTTONS] = true })
+    local ov, bar = f[PAUSE_PANEL], f[PAUSE_BUTTONS]
+    if not (ov and bar) then return nil, "'" .. PAUSE_PANEL .. "' or '" .. PAUSE_BUTTONS .. "' is not on the menu" end
+    local done, why = false, nil
+    local ok = try("pauseMenu", "fitting the panel to the buttons", function()
+        local slot = ov.Slot
+        if not (slot and classNameOf(slot) == "CanvasPanelSlot") then why = "'" .. PAUSE_PANEL .. "' is not in a canvas slot" return end
+        bar:ForceLayoutPrepass()
+        local want, state = GL._pausePanelWidth(slot:GetSize().X, bar:GetDesiredSize().X)
+        if want then
+            C.count(); slot:SetSize({ X = want, Y = slot:GetSize().Y })
+            S.pauseFits = S.pauseFits + 1
+            done = true
+        elseif state == "same" then
+            done = true
+        else
+            why = "the buttons' width could not be measured yet"
+        end
+    end)
+    if not ok then return nil, "a widget call failed" end
+    return done or nil, why
+end
+local FIXES = { pauseMenu = pausePanel }
 local CORE = { started = false, stopped = false, screens = {}, loop = nil }
 GL._core = CORE
 function GL.startCore(env)
@@ -1945,23 +2121,25 @@ function GL.startCore(env)
     CORE.started = true
     local okS, errS = pcall(RS.start) -- story 13: the general restyler notices every user widget the game creates
     if not okS then C.warnOnce("game restyle start", "game restyle: starting failed: %s", firstLine(errS)) end
-    for host, spec in pairs(C.LOOK_SCREENS) do
-        if spec.look then
-            local st = { paths = {}, refs = {}, path = nil, forced = nil }
-            CORE.screens[host] = st
-            local okN, errN = pcall(NotifyOnNewObject, spec.class, function(obj)
-                pcall(function()
-                    if CORE.stopped then return end
-                    local p = C.pathOf(obj)
-                    if p:find("Default__", 1, true) or st.refs[p] then return end
-                    if #st.paths >= 8 then local old = table.remove(st.paths, 1) pcall(C.free, st.refs[old]) st.refs[old] = nil end
-                    st.refs[p] = C.ref(obj)
-                    st.paths[#st.paths + 1] = p
-                end)
-                return false
+    local watched = {}
+    for host, spec in pairs(C.LOOK_SCREENS) do if spec.look then watched[host] = { class = spec.class } end end
+    for host, spec in pairs(C.FIX_SCREENS) do if FIXES[host] then watched[host] = { class = spec.class, fix = FIXES[host] } end end
+    for host, spec in pairs(watched) do
+        local st = { paths = {}, refs = {}, path = nil, forced = nil, fix = spec.fix, tries = 0 }
+        CORE.screens[host] = st
+        local okN, errN = pcall(NotifyOnNewObject, spec.class, function(obj)
+            pcall(function()
+                if CORE.stopped then return end
+                local p = C.pathOf(obj)
+                if p:find("Default__", 1, true) or st.refs[p] then return end
+                if #st.paths >= 8 then local old = table.remove(st.paths, 1) pcall(C.free, st.refs[old]) st.refs[old] = nil end
+                st.refs[p] = C.ref(obj)
+                st.paths[#st.paths + 1] = p
+                if not st.fix then GL._early(host, st, p) end -- release 15 polish story 6
             end)
-            if not okN then C.warnOnce("game look notify " .. host, "game look %s: NotifyOnNewObject failed (%s); Nucleus doesn't restyle that screen", host, firstLine(errN)) end
-        end
+            return false
+        end)
+        if not okN then C.warnOnce("game look notify " .. host, "game look %s: NotifyOnNewObject failed (%s); Nucleus doesn't restyle that screen", host, firstLine(errN)) end
     end
     local okL, h = pcall(LoopInGameThreadWithDelay, 100, function()
         if CORE.stopped then return true end
@@ -1999,50 +2177,105 @@ function GL._wanted(forced, owner)
     return nil, false
 end
 
-function GL._coreTick()
-    if CORE.stopped then return end
-    for host, st in pairs(CORE.screens) do
-        local s, p = coreScreen(st)
-        if not s then
-            -- the record's screen gone: its record goes (the widgets went with it); still alive but out of the viewport:
-            -- the record stays, so a screen shown again is never recorded over its restyled look
-            local r = R[host]
-            local live = r and st.refs[r.path] ~= nil and deref(st.refs[r.path]) ~= nil
-            if host == "menu" then LB.sync({ wanted = false }) GL._forget(LB.takeDropped()) end -- its stand-ins went with the menu
-            if r and not live then pcall(GL.restore, host, nil) end
-            if not live then st.path = nil end
+-- One host's share of the tick: its screen found, its fix or its look applied, restored or forgotten. defer is for GL.sync
+-- (the early path's split of the first styling).
+local function tickHost(host, st, defer)
+    local s, p = coreScreen(st)
+    if st.fix then
+        -- a screen with no look table, only a fix (the pause menu): applied on its first ticks after it appears
+        if s and st.path ~= p then st.path, st.tries = p, 0 end
+        if s and st.tries < PAUSE_TRIES then
+            st.tries = st.tries + 1
+            local okF, done, why = pcall(st.fix, s)
+            if not okF then
+                C.warnOnce("game look fix " .. host, "game look %s: its fix failed: %s", host, firstLine(done))
+            elseif done then
+                st.tries = PAUSE_TRIES -- fitted: nothing more to do for this menu
+            elseif st.tries >= PAUSE_TRIES then
+                C.warnOnce("game look fix " .. host, "game look %s: its panel was left as the game draws it (%s)", host, tostring(why))
+            end
+        elseif not s then
+            st.path = nil
+        end
+    elseif not s then
+        -- the record's screen gone: its record goes (the widgets went with it); still alive but out of the viewport:
+        -- the record stays, so a screen shown again is never recorded over its restyled look
+        local r = R[host]
+        local live = r and st.refs[r.path] ~= nil and deref(st.refs[r.path]) ~= nil
+        if host == "menu" then LB.sync({ wanted = false }) GL._forget(LB.takeDropped()) end -- its stand-ins went with the menu
+        if r and not live then pcall(GL.restore, host, nil) end
+        if not live then st.path = nil end
+    else
+        -- the setting as of this open, read again every tick (story 11, CAP-8: a change applies live, in both directions):
+        -- the host's themes are read again with it, and the sync below restores and applies on the changed theme
+        local now = C.playerTheme()
+        if st.path ~= p then st.path, st.forced = p, now
+        elseif now ~= st.forced then
+            st.forced = now
+            S.liveChanges = S.liveChanges + 1
+            pcall(C.refreshHostTheme, host)
+        end
+        local name, withFit = GL._wanted(st.forced, (C.readHostTheme(host)))
+        if host == "menu" then
+            -- story 21: the lobby buttons' stand-ins under a frame theme only; the screen's own record is told to style them
+            local th = name and TH.themes[name] or nil
+            local okL, errL = pcall(function()
+                local changed = LB.sync({ menu = s, path = p, root = rootOf(s), wanted = th ~= nil and th.gameScreen.frame == true, findNamed = findNamed })
+                GL._forget(LB.takeDropped()) -- story 30: the stand-ins that left are no record's any more
+                if changed and R[host] then R[host].partial = true end
+            end)
+            if not okL then C.warnOnce("game look lobby", "game look menu: the lobby buttons failed: %s", firstLine(errL)) end
+        end
+        if not name then
+            if R[host] then GL.restore(host, s) end
         else
-            -- the setting as of this open, read again every tick (story 11, CAP-8: a change applies live, in both directions):
-            -- the host's themes are read again with it, and the sync below restores and applies on the changed theme
-            local now = C.playerTheme()
-            if st.path ~= p then st.path, st.forced = p, now
-            elseif now ~= st.forced then
-                st.forced = now
-                S.liveChanges = S.liveChanges + 1
-                pcall(C.refreshHostTheme, host)
-            end
-            local name, withFit = GL._wanted(st.forced, (C.readHostTheme(host)))
-            if host == "menu" then
-                -- story 21: the lobby buttons' stand-ins under a frame theme only; the screen's own record is told to style them
-                local th = name and TH.themes[name] or nil
-                local okL, errL = pcall(function()
-                    local changed = LB.sync({ menu = s, path = p, root = rootOf(s), wanted = th ~= nil and th.gameScreen.frame == true, findNamed = findNamed })
-                    GL._forget(LB.takeDropped()) -- story 30: the stand-ins that left are no record's any more
-                    if changed and R[host] then R[host].partial = true end
-                end)
-                if not okL then C.warnOnce("game look lobby", "game look menu: the lobby buttons failed: %s", firstLine(errL)) end
-            end
-            if not name then
-                if R[host] then GL.restore(host, s) end
-            else
-                local r = R[host]
-                local was = r and r.path == p and r.theme or nil
-                GL.sync(host, s, name, not withFit)
-                if was ~= name then S.coreApplies = S.coreApplies + 1 end
-                GL.focusTick(host, s)
-            end
+            if not defer and st.earlyBusy and st.earlyPath == p and os.clock() < st.earlyBusy then return end -- the early steps are on it
+            local r = R[host]
+            local was = r and r.path == p and r.theme or nil
+            GL.sync(host, s, name, not withFit, defer)
+            if was ~= name then S.coreApplies = S.coreApplies + 1 end
+            GL.focusTick(host, s)
         end
     end
+end
+
+-- Release 15 polish story 6: a screen is styled on the frames after it is constructed, not on the next 100 ms tick (21-131 ms
+-- later, in one 21-55 ms tick). The record callback (game thread) schedules steps one game-thread tick apart: the screen in
+-- the viewport (a few tries, it is added right after it is made), then the frame styling, then the pickers, then the fit.
+-- The 100 ms tick stays: anything this misses, or a screen it has not finished, is styled there.
+local EARLY_TRIES, EARLY_MORE, EARLY_DEFER, EARLY_BUSY_S = 20, 8, { "apply", "pickers", "fit" }, 0.6
+function GL._early(host, st, p, step, tries, more)
+    if CORE.stopped or not ExecuteInGameThreadWithDelay then return end
+    step, tries, more = step or 1, tries or 0, more or 0
+    if step == 1 and tries == 0 then st.earlyBusy, st.earlyPath = os.clock() + EARLY_BUSY_S, p end -- the tick leaves this screen to the steps
+    local okE, errE = pcall(ExecuteInGameThreadWithDelay, 1, function()
+        pcall(function()
+            if CORE.stopped then return end
+            local s, sp = coreScreen(st)
+            if not (s and sp == p) then
+                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1, more) elseif st.earlyPath == p then st.earlyBusy = nil end
+                return
+            end
+            local okT, errT = pcall(tickHost, host, st, EARLY_DEFER[step])
+            if not okT then
+                if st.earlyPath == p then st.earlyBusy = nil end
+                C.warnOnce("game look early " .. host, "game look %s: the early styling failed: %s", host, firstLine(errT))
+                return
+            end
+            local r = R[host]
+            if step == 2 and r and r.gpMore and more < EARLY_MORE then GL._early(host, st, p, 2, 0, more + 1) -- more pickers to draw
+            elseif step < #EARLY_DEFER then GL._early(host, st, p, step + 1, 0)
+            elseif st.earlyPath == p then st.earlyBusy = nil end
+        end)
+    end)
+    if not okE then
+        if st.earlyPath == p then st.earlyBusy = nil end
+        C.warnOnce("game look early sched " .. host, "game look %s: the early styling could not be scheduled: %s", host, firstLine(errE)) end
+end
+
+function GL._coreTick()
+    if CORE.stopped then return end
+    for host, st in pairs(CORE.screens) do tickHost(host, st) end
     -- story 13: every other game window, by widget type and properties (never raises)
     local okR, errR = pcall(RS.tick)
     if not okR then C.warnOnce("game restyle tick", "game restyle: the tick failed: %s", firstLine(errR)) end

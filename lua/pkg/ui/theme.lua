@@ -49,6 +49,9 @@ local function copy(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
 local function alpha(c, a) return { r = c.r, g = c.g, b = c.b, a = a } end
 M.WHITE = rgba(1, 1, 1, 1)
 M.INK_DARK = srgb("#101418") -- the dark ink candidate (the panel as drawn in the VM shot of core story 41)
+-- Release 15 polish story 8: the Journal's paper as drawn in the game (V8.3.8 shots at 1920x1080, pixel readings): its lightest
+-- area and the darkest worn area under printed text. The paper-ink roles are checked against both.
+M.paper = { lightest = srgb("#e7ebef"), worn = srgb("#b5b6bd") }
 
 -- WCAG relative luminance of a linear colour, and the contrast ratio of two.
 local function luminance(c) return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b end
@@ -316,6 +319,8 @@ local NIGHTMARE = {
         text = GAME_TEXT, strong = GAME_STRONG, hot = GAME_HOT, dim = GAME_DIM, placeholder = GAME_CAPTION,
         accent = rgba(0.96, 0.97, 0.94, 0), -- no accent: the game's own looks (alpha 0, nothing drawn in it)
         divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
+        zone = rgba(1, 1, 1, 0.08), -- design language story 2: a fixed zone's face, the game's separator tint (not the near-black sunken)
+        ["paper-ink"] = srgb("#1b2226"), ["paper-ink-quiet"] = srgb("#3a454b"), -- story 8: the paper is the same in every theme (never drawn under nightmare)
         ["control-frame"] = rgba(1, 1, 1, 0.18), -- no frame is drawn in nightmare (its frames are "none"); the key keeps both themes alike
         panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card when M_NN_WornPanel1 can't be loaded (window.material)
         surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
@@ -466,6 +471,11 @@ local POLAR_NIGHT = {
         custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = srgb("#f08070"),
         -- story 8 (board DS_ButtonsTextbox): a pressed or disabled face, disabled text, the primary button's faces
         sunken = srgb("#141618"), disabled = srgb("#6b737a"),
+        zone = srgb("#141618"), -- design language story 2: a fixed zone's face (the tab bar and the footer): sunken
+        -- release 15 polish story 8: the inks of text printed on the Journal's paper (never the screen roles above, made for dark
+        -- panels). Both reach 4.5:1 on the paper as measured in the game (V8.3.8, 1920x1080 shots): its lightest area and its
+        -- darkest worn area under text (M.paper below).
+        ["paper-ink"] = srgb("#1b2226"), ["paper-ink-quiet"] = srgb("#3a454b"),
         primary = srgb("#eaeeed"), primaryHover = srgb("#ffffff"), primaryPressed = srgb("#cfd6dc"),
         banner = {
             info  = { bg = srgb("#1d3550"), border = srgb("#2f5a85"), ink = srgb("#cfe2f6") },
@@ -843,6 +853,8 @@ local function build(d)
         arrow = copy(col.text), arrowHot = d.flat and copy(col.accent) or copy(col.hot), footerGap = sp.s,
         -- story 41: a game card's hover frame (outline only): the accent and the width of buttonStyle.standard's hover frame
         accent = copy(col.accent), frameW = t.buttonStyle.standard.hover.outlineW,
+        -- release 15 polish story 8: the inks of text printed on the Journal's paper (nil in a theme without the roles)
+        paper = { ink = copy(col["paper-ink"]), quiet = copy(col["paper-ink-quiet"]) },
         -- story 47: the game's World Settings tabs (UNNWorldSettingsTab, a UButton) drawn flat as Mod Manager's tabs: hover and
         -- pressed face tints (a button brush cannot draw a bottom line, so the plate stands for hover), the label inks of the
         -- tab role (idle, hot, selected) and the underline of the shown tab (the game's own marker image, accent, underlineH high)
@@ -929,12 +941,33 @@ function M.buildKinds(t, d, named, copy)
         body = roleCopy(cf.body), wrap = cf.wrap, align = cf.align, buttons = cf.buttons, gap = cf.gap, buttonGap = cf.buttonGap,
         hints = cf.hints }
     check("the confirm's body", t.confirm.body.color, cf.material == "none" and t.confirm.fill or col.panel)
-    -- UI design system story 50: the help line (a window's or a game screen's, above the key-hint bar): two lines of the
-    -- meta role's font in a fixed-height slot (lines * lineH), gap units above it. The text never changes the slot.
+    -- UI design system story 50: the help line (a window's or a game screen's, above the key-hint bar): one line of the
+    -- meta role's font in a fixed-height slot (design language story 2: lineH plus padY each side), gap units above it. The text
+    -- never changes the slot.
     local hm = d.type.meta
     local hLineH = math.ceil(hm.size * 1.3)
-    t.help = { lines = 2, lineH = hLineH, height = 2 * hLineH, gap = d.space.s, font = roleCopy(hm) }
+    -- Design language story 2 (user, 2026-12-18): exactly one line (DESIGN C36, help-lines: 1), padY above and below it in
+    -- the slot; padX is its inset from the zone face's edge.
+    local hPadY = d.space.xs
+    t.help = { lines = 1, lineH = hLineH, padY = hPadY, padX = d.space.s, height = hLineH + 2 * hPadY, gap = d.space.s, font = roleCopy(hm) }
     check("the help line's text", t.help.font.color, col.panel)
+    for _, role in ipairs({ "paper-ink", "paper-ink-quiet" }) do
+        check("the " .. role .. " role on the lightest paper", col[role], M.paper.lightest)
+        check("the " .. role .. " role on worn paper", col[role], M.paper.worn)
+    end
+    -- the zone face composited over the panel (Nightmare's is a translucent tint)
+    local za = col.zone.a
+    local zoneOver = { r = col.zone.r * za + col.panel.r * (1 - za), g = col.zone.g * za + col.panel.g * (1 - za),
+        b = col.zone.b * za + col.panel.b * (1 - za), a = 1 }
+    check("the help line's text on a zone face", t.help.font.color, zoneOver)
+    -- Design language story 2 (CAP-16): the fixed zones. face: the colour a zone sits on (color.zone); bannerLines: how many
+    -- lines the banner shows before bannerMore; bannerH: its fixed height (that many lines of the notice's text plus
+    -- bannerPadY above and below); bodyPad: scroll padding under the body's last row (it clears the footer divider);
+    -- hintPadX: the hint bar's inset from the face's edge.
+    local nf = t.notice.font
+    local nLineH = math.ceil(nf.size * 1.3)
+    t.zone = { face = copy(col.zone), bannerLines = 3, bannerMore = "\u{2026}more", bannerPadY = d.space.xs,
+        bannerH = 3 * nLineH + 2 * d.space.xs, bodyPad = d.space.s, hintPadX = d.space.s }
 end
 
 M.themes = { nightmare = build(NIGHTMARE), ["polar-night"] = build(POLAR_NIGHT) }
@@ -952,6 +985,14 @@ local function stateArgs(out, s, face, outline, w, label)
         out[#out + 1] = v
     end
 end
+-- Release 15 polish story 5: the look of the Journal's own Hide minimap button (V8.3.8 reading, 2026-12-18), the fallback
+-- of journalbtn.lua when that button can't be read (a map without a minimap, an unreadable property): flat slate faces
+-- (linear colours), its label in Alumni Sans SemiBold 16, 14 / 5 padding in all (its style's 10 / 3 and the label slot's 4 / 2). The live reading wins; this is never the first choice.
+M.journalButton = {
+    face = { normal = { r = 0.038, g = 0.063, b = 0.068, a = 1 }, hover = { r = 0.095, g = 0.135, b = 0.140, a = 1 },
+        pressed = { r = 0.023, g = 0.039, b = 0.040, a = 1 } },
+    label = { r = 0.90, g = 0.88, b = 0.79, a = 1 }, font = "SemiBold", size = 16, pad = { l = 14, t = 5, r = 14, b = 5 },
+}
 function M.flatArgs(bs, focused)
     local out = {}
     for _, s in ipairs({ focused and bs.focused or bs.normal, bs.hover, bs.pressed, bs.disabled }) do

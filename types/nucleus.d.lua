@@ -1027,7 +1027,7 @@ local _Nucleus_Settings = {}
 ---@since 0.9.0
 ---@param folder string the mod's folder under Mods/ ([A-Za-z0-9_-]{1,64})
 ---@param ... any ignored; extra arguments raise
----@return table|nil description # the description (a `settings` list of entries with key, value, readOnly, changeable, ...), or nil with a reason
+---@return table|nil description # the description (a `settings` list of entries with key, value, readOnly, changeable, and for an enum `values` and optional `labels` (value to display text), ...), or nil with a reason
 ---@return string? reason # when nil: "<code> <detail>" (unknown-mod, no-settings, or core not answering)
 function _Nucleus_Settings.describe(folder, ...) end
 
@@ -1618,6 +1618,20 @@ function _Nucleus_Ui_GameWorldTabs.setBadge(h, ...) end
 ---@param h table the bar handle
 ---@param ... any ignored; extra arguments raise
 function _Nucleus_Ui_GameWorldTabs.setKeys(h, ...) end
+
+--- Shows or hides the changed marker, a dot in the theme's custom colour left of a game tab's label (core.ui.game.worldTabs.setMarker).
+---
+--- ```lua
+--- id:
+---     | "expedition"
+---     | "crew"
+---     | "enemies"
+---     | "supplies"
+--- ```
+---@since 0.53.0
+---@param h table the bar handle
+---@param ... any ignored; extra arguments raise
+function _Nucleus_Ui_GameWorldTabs.setMarker(h, ...) end
 
 --- Diagnostic counters (core.ui.game.worldTabs.stats); not semver API.
 ---@since 0.53.0

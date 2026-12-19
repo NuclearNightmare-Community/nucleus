@@ -11,9 +11,9 @@
 -- window's line is live (focus.lua feeds it from its one focus choke point, its hover hooks and its tick).
 --
 -- The slot: a SizeBox (WBP_<Core>Screen's CardBox, between Inner and HintBox; a game bar's WBP_<Core>Panel Layers overlay,
--- above its hints) theme.help.height high (two lines of theme.help.font) whatever the text, theme.help.gap above it, holding
--- one wrapping TextBlock; text over two lines is cut with "..." (HL.fit, pure: a word wrap on an estimated character
--- width, conservative on purpose, and the slot clips). Both are made in Lua (StaticConstructObject) at each fresh widget:
+-- above its hints) theme.help.height high (design language story 2: ONE line of theme.help.font plus padY above and below it)
+-- whatever the text, theme.help.gap above it, holding one wrapping TextBlock; text over one line is cut with "..." and
+-- "more" (HL.fit, pure: a word wrap on an estimated character width, conservative on purpose, and the slot clips). Both are made in Lua (StaticConstructObject) at each fresh widget:
 -- no change to core's pak.
 local BASE = (...):gsub("%.ui%.help$", "")
 local C = require(BASE .. ".ui.common")
@@ -22,6 +22,7 @@ local A = require(BASE .. ".ui.assets")
 
 local HL = {}
 HL.ELLIPSIS = "..."
+HL.MORE = "\u{2026}more" -- design language story 2: a help line's and a banner's cut ends with this
 HL.CHAR_W = 0.6        -- an estimated character's width as a fraction of the font size (wide on purpose)
 HL.GAME_WIDTH = 760    -- a game bar's text width estimate (units) for the cut; the TextBlock wraps at its real width
 HL.GAME_MAX_DESIRED = 1200
@@ -73,10 +74,12 @@ local function usub(s, n)
 end
 
 -- text cut to at most maxLines lines of about width / (fontSize * CHAR_W) characters: unchanged when it fits, else the
--- first maxLines wrapped lines joined with "\n", the last one ending in "...". Never raises on a bad argument (an empty
--- line is the answer for a non-string).
-function HL.fit(text, maxLines, width, fontSize)
+-- first maxLines wrapped lines joined with "\n", the last one ending in suffix (default "..."; design language story 2: the
+-- help line and the banner pass HL.MORE). Never raises on a bad argument (an empty line is the answer for a non-string; a
+-- suffix that isn't a short string is the default).
+function HL.fit(text, maxLines, width, fontSize, suffix)
     if type(text) ~= "string" or text == "" then return "" end
+    if type(suffix) ~= "string" or suffix == "" or #suffix > 16 then suffix = HL.ELLIPSIS end
     maxLines = math.max(math.floor(tonumber(maxLines) or 2), 1)
     local per = 40
     if type(width) == "number" and type(fontSize) == "number" and width > 0 and fontSize > 0 then
@@ -104,8 +107,8 @@ function HL.fit(text, maxLines, width, fontSize)
     if #lines <= maxLines then return text end
     local out = {}
     for i = 1, maxLines do out[i] = lines[i] end
-    local last = usub(out[maxLines], per - #HL.ELLIPSIS):gsub("%s+$", "")
-    out[maxLines] = last .. HL.ELLIPSIS
+    local last = usub(out[maxLines], per - ulen(suffix)):gsub("%s+$", "")
+    out[maxLines] = last .. suffix
     return table.concat(out, "\n")
 end
 
@@ -181,6 +184,12 @@ local function newParts(w, th)
     C.count(); text:SetVisibility(C.VIS.HitTestInvisible)
     local fontOk = look(text, th)
     C.count(); box:AddChild(text)
+    -- design language story 2: the line's inset from the face's edge and its place centred in the padded slot
+    pcall(function()
+        C.count(); text.Slot:SetPadding({ Left = th.padX or 0, Top = 0, Right = th.padX or 0, Bottom = 0 })
+        C.count(); text.Slot:SetHorizontalAlignment(0)
+        C.count(); text.Slot:SetVerticalAlignment(2)
+    end)
     return box, text, fontOk
 end
 
@@ -191,7 +200,8 @@ local function freeParts(h)
 end
 
 local function setText(h, th, text, width)
-    local fitted = HL.fit(text, th.lines, width, th.font.size)
+    local inner = type(width) == "number" and math.max(width - 2 * (th.padX or 0), 1) or width
+    local fitted = HL.fit(text, th.lines, inner, th.font.size, HL.MORE)
     h.raw, h.width = text, width
     if fitted == h.shown then return false end
     local t = h.text and C.deref(h.text)
