@@ -3602,6 +3602,89 @@ function JR.jRevive(phase)
     end)
 end
 
+-- Release 15 polish story 5: the game's Hide minimap button (MapWidget.FieldMinimapButton), read as it is drawn: the
+-- brush of each state (draw-as, tint, outline, radii), padding, and the font, colour and size of its label. One JBTN
+-- line per widget, so a run's log holds the numbers the Journal button look is built from.
+local function jbtnProbe(theme)
+    step("journal button: probe the game's minimap button (" .. theme .. ")", function()
+        local function rgba(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", tonumber(c.R) or -1, tonumber(c.G) or -1, tonumber(c.B) or -1, tonumber(c.A) or -1) or "?" end
+        local function try(f) local ok, v = pcall(f) return ok and v or nil end
+        local j = core.ui.journal.find()
+        local mw = j and try(function() return j.MapWidget end)
+        local b = mw and try(function() return mw.FieldMinimapButton end)
+        if not check(b ~= nil and valid(b), "JBTN %s the game's FieldMinimapButton is reachable", theme) then return end
+        say("JBTN %s class %s name %s abs %s", theme, cls(b), tostring(try(function() return b:GetFName():ToString() end)), absRect(b))
+        local function brushOf(w, st)
+            local br = try(function() return w.WidgetStyle[st] end)
+            if not br then return "?" end
+            local o = try(function() return br.OutlineSettings end)
+            return string.format("draw=%s tint=%s rule=%s outline=%s w=%s round=%s radii=%s,%s,%s,%s margin=%s,%s,%s,%s",
+                tostring(try(function() return br.DrawAs end)), rgba(try(function() return br.TintColor.SpecifiedColor end)),
+                tostring(try(function() return br.TintColor.ColorUseRule end)),
+                rgba(try(function() return o.Color.SpecifiedColor end)), tostring(try(function() return o.Width end)),
+                tostring(try(function() return o.RoundingType end)),
+                tostring(try(function() return o.CornerRadii.X end)), tostring(try(function() return o.CornerRadii.Y end)),
+                tostring(try(function() return o.CornerRadii.Z end)), tostring(try(function() return o.CornerRadii.W end)),
+                tostring(try(function() return br.Margin.Left end)), tostring(try(function() return br.Margin.Top end)),
+                tostring(try(function() return br.Margin.Right end)), tostring(try(function() return br.Margin.Bottom end)))
+        end
+        local tag = "JBTN " .. theme
+        local function walk(w, depth, path)
+            if depth > 6 or not valid(w) then return end
+            local c = cls(w)
+            local nm = tostring(try(function() return w:GetFName():ToString() end))
+            say(tag .. " node %s/%s class %s abs %s", path, nm, c, absRect(w))
+            local sl = try(function() return w.Slot end)
+            if sl and valid(sl) then
+                local pdg = try(function() return sl.Padding end)
+                say(tag .. "   %s slot %s padding %s,%s,%s,%s", nm, cls(sl), tostring(try(function() return pdg.Left end)), tostring(try(function() return pdg.Top end)),
+                    tostring(try(function() return pdg.Right end)), tostring(try(function() return pdg.Bottom end)))
+            end
+            if c:find("Button", 1, true) then
+                for _, st in ipairs({ "Normal", "Hovered", "Pressed", "Disabled" }) do say(tag .. "   %s brush %s: %s", nm, st, brushOf(w, st)) end
+                say(tag .. "   %s pad normal=%s,%s,%s,%s pressed=%s,%s,%s,%s", nm,
+                    tostring(try(function() return w.WidgetStyle.NormalPadding.Left end)), tostring(try(function() return w.WidgetStyle.NormalPadding.Top end)),
+                    tostring(try(function() return w.WidgetStyle.NormalPadding.Right end)), tostring(try(function() return w.WidgetStyle.NormalPadding.Bottom end)),
+                    tostring(try(function() return w.WidgetStyle.PressedPadding.Left end)), tostring(try(function() return w.WidgetStyle.PressedPadding.Top end)),
+                    tostring(try(function() return w.WidgetStyle.PressedPadding.Right end)), tostring(try(function() return w.WidgetStyle.PressedPadding.Bottom end)))
+            end
+            if c:find("TextBlock", 1, true) then
+                say(tag .. "   %s text '%s' font %s size %s spacing %s colour %s", nm, tostring(try(function() return w:GetText():ToString() end)),
+                    tostring(try(function() return w.Font.FontObject:GetFName():ToString() end)), tostring(try(function() return w.Font.Size end)),
+                    tostring(try(function() return w.Font.LetterSpacing end)), rgba(try(function() return w.ColorAndOpacity.SpecifiedColor end)))
+            end
+            if c:find("Image", 1, true) then
+                say(tag .. "   %s image colour %s brush draw=%s", nm, rgba(try(function() return w.ColorAndOpacity end)), tostring(try(function() return w.Brush.DrawAs end)))
+            end
+            local n = try(function() return w:GetChildrenCount() end) or 0
+            for i = 0, n - 1 do walk(try(function() return w:GetChildAt(i) end), depth + 1, path .. "/" .. nm) end
+            -- a user widget keeps its content in a widget tree
+            local root = try(function() return w.WidgetTree.RootWidget end)
+            if root and valid(root) then walk(root, depth + 1, path .. "/" .. nm .. "[tree]") end
+        end
+        walk(b, 0, "")
+        -- the same reading of core's own button on the Journal (jb1), beside it
+        local canvas = mapCanvasOf(j)
+        local pw = canvas and taggedIn(canvas, "jpanel")
+        local jb = pw and taggedIn(pw.VBox, "jb1")
+        if check(jb ~= nil and valid(jb), "JLOOK %s core's Journal button 'jb1' is reachable", theme) then
+            tag = "JLOOK " .. theme
+            walk(jb, 0, "")
+            -- the size: what the button adds around its label (padding), in the game's button and in ours
+            local gl = try(function() return b:GetChildAt(0) end)
+            local ga, gt, ca, ct = absR(b), gl and absR(gl), absR(jb.Btn), absR(jb.Label)
+            if ga and gt and ca and ct then
+                local gw, gh, cw, ch = (ga.r - ga.l) - (gt.r - gt.l), (ga.b - ga.t) - (gt.b - gt.t), (ca.r - ca.l) - (ct.r - ct.l), (ca.b - ca.t) - (ct.b - ct.t)
+                say("JLOOK %s size: the game's button adds %.1f x %.1f around its label, core's adds %.1f x %.1f; label height game %.1f core %.1f", theme, gw, gh, cw, ch, gt.b - gt.t, ct.b - ct.t)
+                check(math.abs(gw - cw) <= 2 and math.abs(gh - ch) <= 1.5, "JLOOKSIZE %s core's Journal button pads its label like the game's (%.1f x %.1f vs %.1f x %.1f)", theme, cw, ch, gw, gh)
+                check(math.abs((gt.b - gt.t) - (ct.b - ct.t)) <= 1, "JLOOKFONT %s core's label is as tall as the game's (%.1f vs %.1f)", theme, ct.b - ct.t, gt.b - gt.t)
+            else
+                check(false, "JLOOKSIZE %s the rectangles of both buttons are readable", theme)
+            end
+        end
+    end)
+end
+
 local function buildJournal()
     step("journal: watch and create", function()
         UIS.t0 = os.time()
@@ -3630,7 +3713,15 @@ local function buildJournal()
     -- AC 1: ten opens and closes in a row, every one by the real key press.
     for i = 1, OPENS do
         openMap("open" .. i, true)
-        if i == 1 then step("open1: shot", function() return request("shot journal-open1"), 30, "screenshot" end) end
+        if i == 1 then step("open1: shot", function() return request("shot journal-nightmare"), 30, "screenshot" end) end
+        if i == 1 then
+            jbtnProbe("nightmare")
+            -- the same Journal under Polar Night (the Theme setting), side by side with the game's button
+            step("open1: theme polar-night", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "polar-night") say("JLOOK Theme setting polar-night") return afterMs(1500), 4, "theme settle" end)
+            step("open1: shot polar-night", function() return request("shot journal-polar-night"), 30, "screenshot" end)
+            jbtnProbe("polar-night")
+            step("open1: theme back", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "auto") return afterMs(800), 3, "theme settle" end)
+        end
         jclick("open" .. i)
         -- Story 14 AC 6: reversed while open 5 is open; kept on open 6; back while closed, shown on open 7.
         if i == 5 then
