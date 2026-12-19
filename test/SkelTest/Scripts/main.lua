@@ -3718,9 +3718,21 @@ local function jbtnProbe(theme, live)
         end
         -- story 8: text printed on the paper: paper-ink (titles) and paper-ink-quiet (DAY 0, meta lines) under Polar Night, the game's own
         -- colours otherwise (linear: #1b2226 is 0.01096, #3a454b 0.04234); Hide minimap's padding and label colour back after a theme change
+        local function inTree(w, name, depth)
+            if depth > 12 or not valid(w) then return nil end
+            if try(function() return w:GetFName():ToString() end) == name then return w end
+            local n = try(function() return w:GetChildrenCount() end) or 0
+            for i = 0, n - 1 do
+                local f = inTree(try(function() return w:GetChildAt(i) end), name, depth + 1)
+                if f then return f end
+            end
+            local root = try(function() return w.WidgetTree.RootWidget end)
+            if root and valid(root) then return inTree(root, name, depth + 1) end
+            return nil
+        end
         local function red(name)
-            return mw and (try(function() return tonumber(mw[name].ColorAndOpacity.SpecifiedColor.R) end)
-                or try(function() return tonumber(mw:GetWidgetFromName(FName(name)).ColorAndOpacity.SpecifiedColor.R) end))
+            local w = mw and (try(function() return mw[name] end) or inTree(mw, name, 0))
+            return w and try(function() return tonumber(w.ColorAndOpacity.SpecifiedColor.R) end)
         end
         local title, day = red("TextBlock_2"), red("TextBlock_86")
         say("JPAPER %s title R=%s DAY0 R=%s", theme, tostring(title), tostring(day))
@@ -3825,6 +3837,7 @@ local function buildJournal()
             end)
             hoverShot("hide", function(j) local mw = j.MapWidget return mw and mw.FieldMinimapButton end)
             step("open1: pointer away", function() return request("move 4 4"), 30, "move away" end)
+            jclick("pn-open")
             -- back to Auto while the Journal is open: Hide minimap and the paper texts are put back from the records at once
             step("open1: theme back", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "auto") return afterMs(1500), 4, "theme settle" end)
             jbtnProbe("restored-live", true)
@@ -3832,6 +3845,7 @@ local function buildJournal()
             openMap("auto-open", true)
             step("auto-open: settle", function() return afterMs(1500), 4, "restyle settle" end)
             jbtnProbe("restored")
+            jclick("auto-open")
         end
         jclick("open" .. i)
         -- Story 14 AC 6: reversed while open 5 is open; kept on open 6; back while closed, shown on open 7.
