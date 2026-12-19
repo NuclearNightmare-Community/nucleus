@@ -70,6 +70,7 @@ local GL = {}
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local FONT_FACES = { ExtraBold = true, SemiBold = true, Medium = true, Regular = true }
 local S = { detached = 0, liveChanges = 0, applies = 0, restores = 0, restored = 0, skipped = 0, fits = 0, bands = 0, arrows = 0, failures = 0, coreApplies = 0,
+    pauseFits = 0, -- release 15 polish story 2
     focusFrames = 0, hintSwaps = 0, -- story 8
     menuStyled = 0, menuFills = 0, menuFocus = 0 } -- story 10
 GL._S = S
@@ -1680,7 +1681,7 @@ local function holdStill(r, host, look)
                 return math.abs(tonumber(sc.X) - 1) > 0.0005 or math.abs(tonumber(sc.Y) - 1) > 0.0005
             end)
             if not okR then
-                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; the first page's groups are not held still", host, nm)
+                C.warnOnce("game look still read " .. host, "game look %s: the scale of '%s' could not be read; it is not held still", host, nm)
             elseif off then
                 try(host, "holding " .. nm .. " still", function() C.count(); b:SetRenderScale({ X = 1, Y = 1 }) end)
             end
@@ -1950,29 +1951,36 @@ end
 local PAUSE_PANEL, PAUSE_BUTTONS, PAUSE_TRIES = "Overlay_0", "HorizontalBox_85", 5
 function GL._pausePanelWidth(slotW, wantW)
     slotW, wantW = tonumber(slotW), tonumber(wantW)
-    if not (slotW and wantW) or slotW ~= slotW or wantW ~= wantW or wantW < 1 or wantW > 4096 then return nil end
-    if math.abs(slotW - wantW) < 0.5 then return nil end
+    if not (slotW and wantW) or slotW ~= slotW or wantW ~= wantW or wantW < 1 or wantW > 4096 then return nil, "bad" end
+    if math.abs(slotW - wantW) < 0.5 then return nil, "same" end
     return wantW
 end
+-- Fits the strip once (true when it is done: fitted, or already as wide as the buttons) or says it is not ready yet (nil and
+-- why), so the tick tries again on the next one (the buttons measure 0 until the menu is laid out).
 local function pausePanel(s)
     local root = rootOf(s)
-    if not root then return end
+    if not root then return nil, "no root" end
     local f = findNamed(root, { [PAUSE_PANEL] = true, [PAUSE_BUTTONS] = true })
     local ov, bar = f[PAUSE_PANEL], f[PAUSE_BUTTONS]
-    if not (ov and bar) then
-        C.warnOnce("game look pause panel missing", "game look pauseMenu: '%s' or '%s' is not on the pause menu; its panel is left as the game draws it", PAUSE_PANEL, PAUSE_BUTTONS)
-        return
-    end
-    try("pauseMenu", "fitting the panel to the buttons", function()
+    if not (ov and bar) then return nil, "'" .. PAUSE_PANEL .. "' or '" .. PAUSE_BUTTONS .. "' is not on the menu" end
+    local done, why = false, nil
+    local ok = try("pauseMenu", "fitting the panel to the buttons", function()
         local slot = ov.Slot
-        if not (slot and classNameOf(slot) == "CanvasPanelSlot") then return end
+        if not (slot and classNameOf(slot) == "CanvasPanelSlot") then why = "'" .. PAUSE_PANEL .. "' is not in a canvas slot" return end
         bar:ForceLayoutPrepass()
-        local want = GL._pausePanelWidth(slot:GetSize().X, bar:GetDesiredSize().X)
+        local want, state = GL._pausePanelWidth(slot:GetSize().X, bar:GetDesiredSize().X)
         if want then
             C.count(); slot:SetSize({ X = want, Y = slot:GetSize().Y })
-            S.fits = S.fits + 1
+            S.pauseFits = S.pauseFits + 1
+            done = true
+        elseif state == "same" then
+            done = true
+        else
+            why = "the buttons' width could not be measured yet"
         end
     end)
+    if not ok then return nil, "a widget call failed" end
+    return done or nil, why
 end
 local FIXES = { pauseMenu = pausePanel }
 local CORE = { started = false, stopped = false, screens = {}, loop = nil }
@@ -1987,22 +1995,20 @@ function GL.startCore(env)
     for host, spec in pairs(C.LOOK_SCREENS) do if spec.look then watched[host] = { class = spec.class } end end
     for host, spec in pairs(C.FIX_SCREENS) do if FIXES[host] then watched[host] = { class = spec.class, fix = FIXES[host] } end end
     for host, spec in pairs(watched) do
-        do
-            local st = { paths = {}, refs = {}, path = nil, forced = nil, fix = spec.fix, tries = 0 }
-            CORE.screens[host] = st
-            local okN, errN = pcall(NotifyOnNewObject, spec.class, function(obj)
-                pcall(function()
-                    if CORE.stopped then return end
-                    local p = C.pathOf(obj)
-                    if p:find("Default__", 1, true) or st.refs[p] then return end
-                    if #st.paths >= 8 then local old = table.remove(st.paths, 1) pcall(C.free, st.refs[old]) st.refs[old] = nil end
-                    st.refs[p] = C.ref(obj)
-                    st.paths[#st.paths + 1] = p
-                end)
-                return false
+        local st = { paths = {}, refs = {}, path = nil, forced = nil, fix = spec.fix, tries = 0 }
+        CORE.screens[host] = st
+        local okN, errN = pcall(NotifyOnNewObject, spec.class, function(obj)
+            pcall(function()
+                if CORE.stopped then return end
+                local p = C.pathOf(obj)
+                if p:find("Default__", 1, true) or st.refs[p] then return end
+                if #st.paths >= 8 then local old = table.remove(st.paths, 1) pcall(C.free, st.refs[old]) st.refs[old] = nil end
+                st.refs[p] = C.ref(obj)
+                st.paths[#st.paths + 1] = p
             end)
-            if not okN then C.warnOnce("game look notify " .. host, "game look %s: NotifyOnNewObject failed (%s); Nucleus doesn't restyle that screen", host, firstLine(errN)) end
-        end
+            return false
+        end)
+        if not okN then C.warnOnce("game look notify " .. host, "game look %s: NotifyOnNewObject failed (%s); Nucleus doesn't restyle that screen", host, firstLine(errN)) end
     end
     local okL, h = pcall(LoopInGameThreadWithDelay, 100, function()
         if CORE.stopped then return true end
@@ -2049,8 +2055,14 @@ function GL._coreTick()
             if s and st.path ~= p then st.path, st.tries = p, 0 end
             if s and st.tries < PAUSE_TRIES then
                 st.tries = st.tries + 1
-                local okF, errF = pcall(st.fix, s)
-                if not okF then C.warnOnce("game look fix " .. host, "game look %s: its fix failed: %s", host, firstLine(errF)) end
+                local okF, done, why = pcall(st.fix, s)
+                if not okF then
+                    C.warnOnce("game look fix " .. host, "game look %s: its fix failed: %s", host, firstLine(done))
+                elseif done then
+                    st.tries = PAUSE_TRIES -- fitted: nothing more to do for this menu
+                elseif st.tries >= PAUSE_TRIES then
+                    C.warnOnce("game look fix " .. host, "game look %s: its panel was left as the game draws it (%s)", host, tostring(why))
+                end
             elseif not s then
                 st.path = nil
             end

@@ -34,7 +34,7 @@ local HOST = "restyle" -- the record's host name (log text and WARN keys)
 -- UI design system story 35: the title menu holds about two thousand user widgets (every button of every page, the colour
 -- wheels), so the list holds 4096 paths, the tick works at least PER_TICK paths and goes on while it has used less than
 -- TICK_BUDGET seconds, and a class whose instances turned out not to be windows SKIP_AFTER times is skipped unseen.
-local CAP, PER_TICK, TICK_BUDGET, SKIP_AFTER, REWALK_EVERY, REWALKS_PER_TICK = 4096, 4, 0.005, 3, 10, 2
+local CAP, PER_TICK, TICK_BUDGET, SKIP_AFTER, REWALK_EVERY, REWALKS_PER_TICK, FRONT_MAX = 4096, 4, 0.005, 3, 10, 2, 8
 local WALK_MAX, WALK_DEPTH = 4096, 32
 local WORN = { "M_NN_WornPanel", "M_NN_WornStrip" }
 local MOD_PREFIX, JOURNAL_PREFIX, GAME_PREFIX = "/Game/Mods/", "/Game/Graphics/Journal/", "/Game/"
@@ -299,8 +299,15 @@ function RS._notice(path)
     S.order[#S.order + 1] = path
     -- under Auto or Nightmare nothing drains it; a switch seeds again. Release 15 polish story 2: a window made while a backlog
     -- (the seed of a theme switch: every widget noticed so far, the title menu's two thousand) is still being worked off goes
-    -- in front of it, so a popup (the Public dialog of Create World) is styled within a tick or two, not after the backlog
-    if S.theme ~= nil then table.insert(S.queue, 1, path) end
+    -- in front of it (at most FRONT_MAX per tick), so a popup (the Public dialog of Create World) is styled within a tick or
+    -- two, not after the backlog
+    -- A flood (the title menu's page, built in one go) stays first come, first served: only the first FRONT_MAX notices of a tick
+    -- go in front, so the page made first is still styled first (story 35).
+    if S.theme ~= nil then
+        if S.tickAt ~= S.n then S.tickAt, S.tickFront = S.n, 0 end
+        S.tickFront = S.tickFront + 1
+        if S.tickFront <= FRONT_MAX then table.insert(S.queue, 1, path) else S.queue[#S.queue + 1] = path end
+    end
     S.noticed = S.noticed + 1
     return true
 end

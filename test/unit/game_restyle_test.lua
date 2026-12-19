@@ -364,6 +364,20 @@ ok(left1 < 120 and left1 >= 120 - 12 and 120 - left1 >= 4, "story 35 backlog: a 
 RS.tick()
 ok(#RS._S.queue == 0, "story 35 backlog: a fast tick works the whole backlog off", #RS._S.queue)
 RS.stop()
+-- release 15 polish story 2: a window made while a backlog is pending goes in front of it (the Public dialog of Create World),
+-- a flood made in one tick stays first come, first served after its first few paths
+RS.stop() RS._reset() ALL = {} setting("polar-night") RS.start()
+RS.tick()
+for i = 1, 120 do RS._notice("/Engine/Transient.Flood2_" .. i) end
+ok(RS._S.queue[9] == "/Engine/Transient.Flood2_9" and RS._S.queue[#RS._S.queue] == "/Engine/Transient.Flood2_120", "story 2: a flood in one tick keeps its order after the first eight (queue 9 and last)")
+nowT = 0
+os.clock = function() nowT = nowT + 0.001 return nowT end
+RS.tick()
+os.clock = realClock
+ok(#RS._S.queue > 50, "story 2: a slow tick leaves most of the backlog queued", #RS._S.queue)
+RS._notice("/Engine/Transient.PublicDialog_1")
+ok(RS._S.queue[1] == "/Engine/Transient.PublicDialog_1", "story 2: a window noticed on a later tick is first in the queue")
+RS.stop()
 -- a class whose instances are not windows (no worn piece) three times is skipped unseen: its fourth instance is not even
 -- walked, and the seed doesn't keep its widgets
 RS._reset() ALL = {} setting("polar-night") RS.start()

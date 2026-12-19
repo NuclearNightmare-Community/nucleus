@@ -325,6 +325,7 @@ return function(X)
             return sc and string.format("%.4f,%.4f", sc.X, sc.Y) or "?"
         end
         local function boxChain(tag, stage)
+            S.boxScale = nil
             local s = screen()
             local r = s and rootOf(s)
             local w = r and findIn(r, "Button_136")
@@ -375,7 +376,7 @@ return function(X)
                     if okW and v(ch) then st[#st + 1] = { ch, d + 1 } end
                 end
             end
-            return worn
+            return worn, n
         end
         local function story2(tag)
             local function holdCheck(stage) -- CSBOXHOLD: under Polar Night the session name box is never scaled (rest, hover, after the pointer left)
@@ -417,9 +418,9 @@ return function(X)
             step("cs: s2 " .. tag .. " public settle", function() return msAfter(1.5), 4 end)
             step("cs: s2 " .. tag .. " public walk", function()
                 if not v(S.pub) then check(false, "CSPUBLOOK %s the Public dialog was not created", tag) return end
-                local worn = walkPublic(tag, S.pub)
+                local worn, seen = walkPublic(tag, S.pub)
                 if tag == "polar-night" then
-                    check(worn == 0, "CSPUBLOOK the Public dialog under Polar Night draws no worn material (%d of its panel, buttons and strips do)", worn)
+                    check(seen >= 8 and worn == 0, "CSPUBLOOK the Public dialog under Polar Night draws no worn material (%d of its panel, buttons and strips do; %d widgets read)", worn, seen)
                 else
                     say("CSPUBLOOK nightmare the dialog's own worn pieces: %d (the game's look, unchanged)", worn)
                 end
