@@ -47,7 +47,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak')]
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 1150 s for modswitch (seven game sessions, x1.5 in the VM: 1725 s), 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -88,6 +88,7 @@ $controlsSav = {
     "controls sav ($label): moved $sav into $aside"
 }
 
+if ($Scenario -eq 'orphan' -and $Target -ne 'vm') { Write-Host 'refused: the orphan scenario seeds fixture mods and an installed.txt record and stages a plan; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'modswitch' -and $Target -ne 'vm') { Write-Host 'refused: the modswitch scenario closes the game seven times and is run only in the VM (-Target vm)'; exit 1 }
 if ($Target -eq 'vm') {
     . (Join-Path $root 'tools\vm\vm-sp.ps1')
@@ -123,6 +124,11 @@ if ($Target -eq 'vm') {
         $vmMods += "${name}SkelSwitchA", "${name}SkelSwitchB"
         $vmBase = @("${name}SkelSwitchA_P.pak", "${name}SkelSwitchA_P.pak.disabled")
         $switchArgs = @{ RepeatUntilEnd = $true; DataDirs = "${name}Data" }
+    }
+    # Core story 73: the orphan scenario's two fixture mods and core's data folder (installed.txt and the plan) are saved and put back by the VM restore.
+    if ($Scenario -eq 'orphan') {
+        $vmMods += "${name}SkelOrphan", "${name}SkelHand"
+        $switchArgs = @{ DataDirs = "${name}Data" }
     }
     $mmDir = $null
     if ($Scenario -eq 'themes') {

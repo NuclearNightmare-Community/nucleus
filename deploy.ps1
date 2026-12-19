@@ -41,7 +41,7 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'soak', 'manual', 'net-host', 'net-client',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
@@ -100,6 +100,19 @@ $switchNames = @("${name}SkelSwitchA", "${name}SkelSwitchB")
 $paksDir = Join-Path $inst 'NuclearNightmare\Content\Paks'
 foreach ($sn in $switchNames) { Remove-Item (Join-Path $modsDir $sn) -Recurse -Force -ErrorAction SilentlyContinue }
 foreach ($leaf in "${name}SkelSwitchA_P.pak", "${name}SkelSwitchA_P.pak.disabled") { Remove-Item (Join-Path $paksDir $leaf) -Force -ErrorAction SilentlyContinue }
+# Core story 73: the orphan scenario's fixtures (Mods\<name>SkelOrphan, recorded in installed.txt; Mods\<name>SkelHand, not) and the
+# records, removed with every deploy so no scenario sees them.
+$orphanNames = @("${name}SkelOrphan", "${name}SkelHand")
+foreach ($sn in $orphanNames) { Remove-Item (Join-Path $modsDir $sn) -Recurse -Force -ErrorAction SilentlyContinue }
+$instTxt = Join-Path $ue4ss "${name}Data\installed.txt"
+$instBak = "$instTxt.pre-orphan"
+if (Test-Path -LiteralPath $instBak) {
+    # the orphan scenario wrote its own installed.txt (below); put the one it replaced back
+    Move-Item -LiteralPath $instBak -Destination $instTxt -Force
+} elseif (Test-Path -LiteralPath $instTxt) {
+    $keep = @(Get-Content -LiteralPath $instTxt | Where-Object { $_ -notlike "${name}SkelOrphan`t*" })
+    if ($keep.Count -ne @(Get-Content -LiteralPath $instTxt).Count) { [IO.File]::WriteAllText($instTxt, (($keep -join "`n") + "`n"), [Text.UTF8Encoding]::new($false)) }
+}
 $pattern = '^\s*(' + [regex]::Escape($name) + '|' + [regex]::Escape($testName) + '|' + [regex]::Escape($peerName) + '|' + [regex]::Escape($nativeTestName) + ')\s*:'
 $lines = @(Get-Content $modsTxt | Where-Object { $_ -notmatch $pattern -and $_ -notmatch ('^\s*(' + (($switchNames | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\s*:') })
 # Map mods v1 story 2: the mapmod scenario's fixture map mod (Mods\DemoMap with the fixture's mod.json, and the kit's
@@ -189,6 +202,31 @@ if ($Test) {
             & $repak pack --version V11 $packSrc (Join-Path $paksDir "${name}SkelSwitchA_P.pak") | Out-Null
             if ($LASTEXITCODE) { throw "repak pack failed ($LASTEXITCODE)" }
         } finally { Remove-Item $packSrc -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    if ($Scenario -eq 'orphan') {
+        # Core story 73: <name>SkelOrphan (an uncataloged mod: mod.json, Scripts\main.lua and the player's settings.json, all three
+        # recorded in installed.txt with their hashes; "installed.txt" gets the header if it is missing) and <name>SkelHand (the same
+        # kind of mod, hand-installed: no record). Neither is in mods.txt: nothing loads them.
+        $orMods = 'NuclearNightmare\Binaries\Win64\ue4ss\Mods'
+        $recs = @()
+        foreach ($pair in @(@("${name}SkelOrphan", 'nuclearnightmare-community.skel-orphan'), @("${name}SkelHand", 'nuclearnightmare-community.skel-hand'))) {
+            $d = Join-Path $modsDir $pair[0]
+            New-Item -ItemType Directory -Force (Join-Path $d 'Scripts') | Out-Null
+            [IO.File]::WriteAllText((Join-Path $d 'mod.json'), "{`"id`":`"$($pair[1])`",`"name`":`"$($pair[0])`",`"version`":`"1.0.0`"}", [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText((Join-Path $d 'Scripts\main.lua'), "-- fixture of core's orphan scenario", [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText((Join-Path $d 'settings.json'), '{"x":1}', [Text.UTF8Encoding]::new($false))
+            if ($pair[0] -like '*Orphan') {
+                foreach ($rel in 'mod.json', 'Scripts\main.lua', 'settings.json') {
+                    $h = (Get-FileHash -LiteralPath (Join-Path $d $rel) -Algorithm SHA256).Hash.ToLowerInvariant()
+                    $recs += "$($pair[0])`t$h`t$orMods\$($pair[0])\$rel"
+                }
+            }
+        }
+        New-Item -ItemType Directory -Force (Split-Path $instTxt) | Out-Null
+        # The scenario's installed.txt holds only its own records, so what else a copy's installed.txt holds (any record the parser
+        # refuses fails every unstage closed) cannot matter; the original is kept as installed.txt.pre-orphan until the next deploy.
+        if (Test-Path -LiteralPath $instTxt) { Copy-Item -LiteralPath $instTxt -Destination $instBak -Force }
+        [IO.File]::WriteAllText($instTxt, ((@("nucleus-installed`t1") + $recs) -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
     }
     if ($Scenario -eq 'image') {
         # Core story 50: generated PNG fixtures (never committed), the cache fixtures, and (not staged) the links.

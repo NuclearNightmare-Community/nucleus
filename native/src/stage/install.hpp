@@ -28,7 +28,8 @@
 // hash; another hash is kept (counted), a missing one skipped. Player data is never listed.
 // run_unstage (story 6, <Core>_CatalogUnstage) stages the removal of an installed (id, version): base-pack (Nucleus or
 // Mod Manager: the installer removes those), not-installed (no Mods/<Name>/mod.json with this id), changed (its
-// version isn't the pair's), not-in-catalog, story 2's download outcomes, applying, interrupted, error; on ok a delete
+// version isn't the pair's), not-in-catalog (an id absent from the index with no installed.txt record: story 73),
+// story 2's download outcomes, applying, interrupted, error; on ok a delete
 // line per owned file and modstxt <Name> remove, merged by owner like a stage (a pending install of <Name> is
 // replaced). Payload of ok: {"txn","owners":[{"id","version","name","files","kept"}],"ops"}; else {"failed":<id>}.
 // Then, holding <Core>Data\apply.lock (refused as applying while held, interrupted while a journal lacks "done"): the

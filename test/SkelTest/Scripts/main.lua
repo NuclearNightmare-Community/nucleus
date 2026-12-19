@@ -6705,7 +6705,7 @@ SETS.FN = dofile(scriptDir .. "\\intercept.lua")({ case = case, E = E, step = st
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, scriptDir = scriptDir }, SETS.GAME)
 -- Mod Manager v2 story 2: the catalog natives' bad-input cases and one refresh polled until done (catalog.lua).
 SETS.CAT = dofile(scriptDir .. "\\catalog.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
-    core = function() return core end, clock = function() return native("_ClockMicros")() end })
+    core = function() return core end, clock = function() return native("_ClockMicros")() end, scriptDir = scriptDir, waitWorld = waitWorld })
 -- Mod Manager v2 story 3: the staged-change natives' bad-input cases (apply.lua).
 SETS.AP = dofile(scriptDir .. "\\apply.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- Mod Manager v2 story 11: the pause natives' bad-input cases (pause.lua).
@@ -7195,6 +7195,8 @@ client.connect{
             SETS.CT.build(SCENARIO) -- core story 44: mod controls in the game's Controls menu
         elseif SCENARIO == "image" then
             SETS.IMG.build() -- core story 50: images from files at the title screen
+        elseif SCENARIO == "orphan" then
+            SETS.CAT.orphan() -- core story 73: uninstall of a mod the catalog lacks, from installed.txt (VM only)
         elseif SCENARIO == "modswitch" then
             SETS.MSW.build() -- core story 68: one mod's switch, seven sessions (VM only)
         elseif SCENARIO == "listsel" then

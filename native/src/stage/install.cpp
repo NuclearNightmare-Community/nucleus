@@ -328,6 +328,7 @@ namespace core_stage::install
             std::vector<fs::path>& fresh;
             std::vector<fs::path>& used;
             std::vector<std::string>& details;
+            bool no_zip = false; // an id absent from the index: only installed.txt's records, never the release zip
         };
         // For owner <Name> (the index name of id): installed.txt's records when it has any (target and recorded
         // SHA-256); otherwise the installed (id, version)'s release named by the verified index, for any game build,
@@ -353,6 +354,7 @@ namespace core_stage::install
                 }
                 if (!listed.empty()) out.from = "installed.txt";
             }
+            if (listed.empty() && a.no_zip) return Fail{"not-in-catalog", id + " " + version + ": not in the catalog and Nucleus's installed record lists no files for it"};
             if (listed.empty())
             {
                 if (version.empty() || !cat::find_version(a.ix, id, version)) return Fail{"not-in-catalog", id + " " + (version.empty() ? std::string{"(no version)"} : version) + ": the installed version is not in installed.txt nor in the catalog"};
@@ -793,6 +795,75 @@ namespace core_stage::install
         }
     }
 
+    namespace
+    {
+        // An id absent from the index: the owner folder comes from Nucleus's own installed.txt. Owners that fail the
+        // folder rules (name, stock, Nucleus, ModManager) are skipped, as is one whose mod.json can't be read. owner: the one
+        // record owner whose mod.json holds the id; ambiguous: more than one does; hand: a Mods folder outside the
+        // records holds it; fault: installed.txt itself can't be read.
+        struct Orphan
+        {
+            std::string owner;
+            bool ambiguous = false, hand = false;
+            std::optional<std::string> fault;
+        };
+        Orphan find_orphan(const Layout& l, const std::string& id)
+        {
+            Orphan o;
+            std::vector<std::string> owners;
+            std::string text;
+            std::vector<Installed> list;
+            const std::wstring ipath = l.data + L"\\installed.txt";
+            if (file_exists(ipath))
+            {
+                const bool got = read_file(ipath, k_max_installed_bytes, text);
+                if (!got || !parse_installed(text, list))
+                {
+                    o.fault = got ? "installed.txt could not be read (a line is not a valid record, or it has no header)" : "installed.txt could not be read (the file is unreadable or too large)";
+                    return o;
+                }
+            }
+            for (const auto& rec : list)
+            {
+                if (!is_name(rec.owner) || is_stock_mod(rec.owner) || pause::is_base_name(l, rec.owner)) continue;
+                bool seen = false;
+                for (const auto& x : owners) seen = seen || ieq(x, rec.owner);
+                if (!seen) owners.push_back(rec.owner);
+            }
+            std::vector<std::string> hits;
+            for (const auto& n : owners)
+            {
+                OnDisk d;
+                if (read_on_disk(l, n, d)) continue; // an unrelated owner's unreadable mod.json is not this id's problem
+                if (d.found && d.id == id) hits.push_back(n);
+            }
+            if (hits.size() > 1) o.ambiguous = true;
+            else if (hits.size() == 1) o.owner = hits[0];
+            else
+            {
+                // No record: is the id on disk anyway (a hand-installed mod)? Only to word the refusal.
+                WIN32_FIND_DATAW fd{};
+                const HANDLE h = FindFirstFileW((l.mods + L"\\*").c_str(), &fd);
+                if (h != INVALID_HANDLE_VALUE)
+                {
+                    int seen = 0;
+                    do
+                    {
+                        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+                        if (++seen > 4096) break;
+                        const std::string n = narrow(fd.cFileName);
+                        if (!is_name(n) || is_stock_mod(n) || pause::is_base_name(l, n)) continue;
+                        OnDisk d;
+                        if (read_on_disk(l, n, d)) continue;
+                        if (d.found && d.id == id) o.hand = true;
+                    } while (!o.hand && FindNextFileW(h, &fd));
+                    FindClose(h);
+                }
+            }
+            return o;
+        }
+    } // namespace
+
     bool is_base_pack(const std::string& id)
     {
         std::string core = CORE_NAME;
@@ -822,10 +893,27 @@ namespace core_stage::install
             if (is_base_pack(item.id)) return refuse("base-pack", what + ": the installer removes the base pack's mods");
             if (const std::string b = precheck ? blocked(l) : std::string{}; !b.empty()) return refuse(b, blocked_message(b));
             const Value* pkg = find_package(ix, item.id);
-            if (!pkg) return refuse("not-in-catalog", what + ": the id is not in the catalog");
-            const Value* name = pkg->get("name");
-            if (!name || !name->is_str() || !is_name(name->s) || is_stock_mod(name->s)) return refuse("not-in-catalog", what + ": the index name is not a mod folder name");
-            const std::string owner = name->s;
+            std::string owner;
+            bool orphan = false;
+            if (!pkg)
+            {
+                // Not in the catalog (removed from it): the owner comes from the installed record, nothing is downloaded.
+                orphan = true;
+                const Orphan o = find_orphan(l, item.id);
+                if (o.fault) return refuse("error", what + ": " + *o.fault);
+                if (o.ambiguous) return refuse("not-installed", what + ": more than one installed record holds this id; nothing was removed");
+                if (o.owner.empty())
+                    return o.hand ? refuse("not-in-catalog", what + ": the id is not in the catalog and Nucleus has no installed record for it (hand-installed)")
+                                  : refuse("not-installed", what + ": the id is not in the catalog and no Mods folder holds it");
+                owner = o.owner;
+            }
+            else
+            {
+                const Value* name = pkg->get("name");
+                if (!name || !name->is_str() || !is_name(name->s) || is_stock_mod(name->s)) return refuse("not-in-catalog", what + ": the index name is not a mod folder name");
+                owner = name->s;
+            }
+            if (pause::is_base_name(l, owner)) return refuse("base-pack", what + ": the installer removes the base pack's mods");
             OnDisk d;
             if (auto f = read_on_disk(l, owner, d)) return refuse(f->outcome == "folder-in-use" ? "not-installed" : f->outcome, what + ": " + f->message);
             if (!d.found || d.id != item.id) return refuse("not-installed", what + ": Mods/" + owner + "/mod.json " + (d.found ? "holds another id" : "is not there"));
@@ -833,7 +921,7 @@ namespace core_stage::install
             const fs::path downloads = fs::path{l.data} / L"downloads";
             std::vector<fs::path> used;
             Owned owned;
-            const OwnedArgs oa{l, ix, downloads, t, state_file, cancel, fresh, used, out.details};
+            const OwnedArgs oa{l, ix, downloads, t, state_file, cancel, fresh, used, out.details, orphan};
             if (auto f = owned_files(oa, item.id, item.version, owner, owned)) return refuse(f->outcome, f->message);
             out.details.push_back("unstage: " + what + " (" + owner + "): " + std::to_string(owned.listed) + " files listed (" + owned.from + "), " +
                                   std::to_string(owned.deletes.size()) + " deletes, " + std::to_string(owned.kept) + " kept, " + std::to_string(owned.missing) + " missing");

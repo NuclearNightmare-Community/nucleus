@@ -16,7 +16,7 @@
 --                    refresh wasn't ok): nothing is ever staged in the dev copy.
 --                    Mod Manager v2 story 6 (<Core>_CatalogUnstage, core.catalog.unstage): the cat-unstage-* argument
 --                    cases and wrappers; at menu1 "no verified index" before the refresh, "busy" while it runs, and after
---                    it an unstage of an id no catalog has ends not-in-catalog (or "no verified index").
+--                    it an unstage of an id no catalog has ends not-installed (core story 73; or "no verified index").
 --                    Mod Manager v2 story 12 (<Core>_CatalogIcon, core.catalog.icon): the cat-icon-* argument cases (the
 --                    cat-dl-* ones under the new name) and wrappers; at menu1 "no verified catalog" before the refresh and
 --                    "busy" while it runs (an icon no catalog has, so never cached).
@@ -258,7 +258,8 @@ return function(X)
                 end))
             say("CATALOG stage outcome=%s message=%s", tostring(raw[3]), tostring(raw[4]))
         end)
-        -- Mod Manager v2 story 6: an unstage of an id no catalog has: a job that ends not-in-catalog (ok refresh), or
+        -- Mod Manager v2 story 6: an unstage of an id no catalog has: a job that ends not-installed (ok refresh; core story 73:
+        -- no installed record and no folder holds it; a hand-installed folder would end not-in-catalog), or
         -- "no verified index"; nothing is ever staged in the dev copy.
         step(phase .. ": catalog unstage", function()
             local ur = table.pack(pcall(Un, "nobody.nothing", "1.0.0"))
@@ -279,10 +280,94 @@ return function(X)
             check(not S.unErr, "CASE %s cat-unstage-raise %s(%d) raised: %s", P, nP, S.unJob, tostring(S.unErr))
             local raw = table.pack(pcall(Pl, S.unJob))
             case(P .. "cat-unstage-poll", nP .. "(" .. S.unJob .. ") [the unstage of an id no catalog has]", function() return table.unpack(raw, 2, raw.n) end,
-                E.ret("\"done\", \"not-in-catalog\", a message, a payload naming the id", function(r)
-                    return r.n == 4 and r[1] == "done" and r[2] == "not-in-catalog" and type(r[3]) == "string" and type(r[4]) == "string" and r[4]:find("nobody.nothing", 1, true) ~= nil
+                E.ret("\"done\", \"not-installed\", a message, a payload naming the id", function(r)
+                    return r.n == 4 and r[1] == "done" and r[2] == "not-installed" and type(r[3]) == "string" and type(r[4]) == "string" and r[4]:find("nobody.nothing", 1, true) ~= nil
                 end))
             say("CATALOG unstage outcome=%s message=%s", tostring(raw[3]), tostring(raw[4]))
+        end)
+    end
+
+    -- Core story 73: the orphan scenario (run.ps1 -Scenario orphan -Target vm; one session). deploy.ps1 -Test -Scenario orphan
+    -- installs two fixture mods that no catalog lists: <Core>SkelOrphan (id nuclearnightmare-community.skel-orphan, 1.0.0, with
+    -- mod.json, Scripts/main.lua and the player's settings.json, all three recorded in core's installed.txt with their hashes) and
+    -- <Core>SkelHand (id ...skel-hand, a hand-installed folder: no record). After a refresh, unstage(orphan) must end ok with the
+    -- two recorded files (never settings.json) and the mods.txt removal in the staged plan; unstage(hand) must end not-in-catalog
+    -- and say there is no installed record; a version the folder doesn't hold ends changed. Whatever the live catalog holds, the
+    -- fixture ids are in no index. The plan the first call staged is read from disk and then removed (nothing stays staged).
+    function CAT.orphan()
+        local core = X.core()
+        local OID, HID = "nuclearnightmare-community.skel-orphan", "nuclearnightmare-community.skel-hand"
+        local OF = CORE .. "SkelOrphan"
+        local DATA = X.scriptDir .. "/../../../" .. CORE .. "Data"
+        local PLAN = DATA .. "/staged/plan.txt"
+        local S, TAB = {}, string.char(9)
+        local function read(path) local fh = io.open(path, "rb") if not fh then return nil end local s = fh:read("*a") fh:close() return s end
+        local function exists(path) local fh = io.open(path, "rb") if fh then fh:close() return true end return false end
+        X.waitWorld("orphan", "NewMainMenu", 180)
+        say("ORPHAN fixtures %s %s", OF, CORE .. "SkelHand")
+        step("orphan: refresh", function()
+            local job, why = core.catalog.refresh()
+            check(job ~= nil, "ORPHSTART refresh started: %s", tostring(job or why))
+            if not job then return end
+            return function()
+                local st = core.catalog.poll(job)
+                if st == "done" then S.refresh = select(2, core.catalog.poll(job)) end
+                return st == "done"
+            end, 150, "catalog refresh job"
+        end)
+        step("orphan: refresh result", function()
+            check(S.refresh ~= nil and S.refresh.outcome == "ok", "ORPHREFRESH the refresh ended ok (a verified index is needed): %s",
+                S.refresh and tostring(S.refresh.outcome) .. " " .. tostring(S.refresh.message) or "no result")
+            check(exists(DATA .. "/installed.txt") and (read(DATA .. "/installed.txt") or ""):find(OF .. TAB, 1, true) ~= nil,
+                "ORPHFIX installed.txt records %s", OF)
+        end)
+        local function job(tag, id, ver, after)
+            step("orphan: " .. tag, function()
+                local j, why = core.catalog.unstage(id, ver)
+                check(j ~= nil, "ORPHJOB%s unstage(%s, %s) started: %s", tag, id, ver, tostring(j or why))
+                if not j then S[tag] = false return end
+                return function()
+                    local st, res = core.catalog.poll(j)
+                    if st == "done" then S[tag] = res end
+                    return st == "done"
+                end, 150, "catalog unstage job"
+            end)
+            step("orphan: " .. tag .. " result", function()
+                local res = S[tag]
+                if not res then return end
+                after(res)
+            end)
+        end
+        job("ok", OID, "1.0.0", function(res)
+            local p = type(res.payload) == "table" and res.payload or {}
+            local o = type(p.owners) == "table" and p.owners[1] or {}
+            say("ORPHAN ok outcome=%s message=%s", tostring(res.outcome), tostring(res.message))
+            check(res.outcome == "ok", "ORPHOK unstage of an id no index holds ends ok: %s %s", tostring(res.outcome), tostring(res.message))
+            check(o.id == OID and o.version == "1.0.0" and o.name == OF and o.files == 2 and o.kept == 0 and #p.owners == 1,
+                "ORPHPAYLOAD payload owners[1] = { id, version 1.0.0, name %s, files 2, kept 0 } (settings.json never listed)", OF)
+            local plan = read(PLAN) or ""
+            local dels, hasSettings = 0, false
+            for l in plan:gmatch("[^\r\n]+") do
+                if l:find("^delete" .. TAB .. OF .. TAB) then
+                    dels = dels + 1
+                    if l:lower():find("settings.json", 1, true) then hasSettings = true end
+                end
+            end
+            check(dels == 2 and not hasSettings, "ORPHPLAN the staged plan holds 2 delete lines for %s and none for settings.json (%d)", OF, dels)
+            check(plan:find("modstxt" .. TAB .. OF .. TAB .. "remove", 1, true) ~= nil, "ORPHLINE the staged plan removes the mods.txt line of %s", OF)
+            check(exists(X.scriptDir .. "/../../" .. OF .. "/mod.json"), "ORPHKEEP unstage deletes nothing itself: the fixture's mod.json is still there")
+            os.remove(PLAN) -- nothing stays staged in the copy
+            check(not exists(PLAN), "ORPHCLEAN the staged plan is removed again")
+        end)
+        job("hand", HID, "1.0.0", function(res)
+            say("ORPHAN hand outcome=%s message=%s", tostring(res.outcome), tostring(res.message))
+            check(res.outcome == "not-in-catalog" and type(res.message) == "string" and res.message:find("no installed record", 1, true) ~= nil,
+                "ORPHHAND a hand-installed folder without a record ends not-in-catalog and says so: %s %s", tostring(res.outcome), tostring(res.message))
+            check(not exists(PLAN), "ORPHHANDPLAN a refusal stages nothing")
+        end)
+        job("ver", OID, "9.9.9", function(res)
+            check(res.outcome == "changed", "ORPHVER another version than the folder holds ends changed: %s", tostring(res.outcome))
+            check(not exists(PLAN), "ORPHVERPLAN a refusal stages nothing")
         end)
     end
 
