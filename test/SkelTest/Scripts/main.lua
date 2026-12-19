@@ -3720,9 +3720,14 @@ local function jbtnProbe(theme)
         if theme == "polar-night" then
             check(title ~= nil and math.abs(title - 0.01096) < 0.002 and day ~= nil and math.abs(day - 0.04234) < 0.002,
                 "JPAPER %s the page title is paper-ink and DAY 0 paper-ink-quiet (R %s, %s)", theme, tostring(title), tostring(day))
-        else
+        elseif theme == "nightmare" then
             check(title ~= nil and day ~= nil and math.abs(title - 0.01096) > 0.004 and math.abs(day - 0.04234) > 0.004,
                 "JPAPER %s the game's own ink on the paper, not the Polar Night roles (R %s, %s)", theme, tostring(title), tostring(day))
+            JS.paperInk = { title, day }
+        else
+            check(JS.paperInk ~= nil and title == JS.paperInk[1] and day == JS.paperInk[2],
+                "JPAPER %s the paper's texts are the game's again after Polar Night (R %s, %s; first reading %s, %s)", theme, tostring(title), tostring(day),
+                tostring(JS.paperInk and JS.paperInk[1]), tostring(JS.paperInk and JS.paperInk[2]))
         end
         local function pads() return try(function()
             local st = b.WidgetStyle
@@ -3734,6 +3739,8 @@ local function jbtnProbe(theme)
         JS.native = JS.native or {}
         if theme == "nightmare" then
             JS.native.pads, JS.native.label, JS.native.fontSize = pads(), lab, fs
+            local function st(name) return try(function() local br = b.WidgetStyle[name] return string.format("%s/%.3f/%.1f", tostring(br.DrawAs), tonumber(br.TintColor.SpecifiedColor.R), tonumber(br.OutlineSettings.Width)) end) end
+            JS.native.stateText = st("Normal") .. " " .. st("Hovered") .. " " .. st("Pressed") .. " " .. st("Disabled")
         else
             check(pads() == JS.native.pads and fs == JS.native.fontSize, "JNATIVEPAD %s Hide minimap keeps the game's padding (%s) and label size (%s)", theme, tostring(pads()), tostring(fs))
             if theme ~= "polar-night" then
@@ -3741,6 +3748,11 @@ local function jbtnProbe(theme)
                 local n = try(function() local c = b.WidgetStyle.Normal.TintColor.SpecifiedColor return { tonumber(c.R), tonumber(c.G) } end)
                 check(n ~= nil and math.abs(n[1] - 0.038) < 0.002 and math.abs(n[2] - 0.063) < 0.002 and try(function() return b.WidgetStyle.Normal.DrawAs end) == 3,
                     "JNATIVERESTORE %s Hide minimap's face is the game's flat slate again", theme)
+                -- every state, not only Normal: draw-as, tint and outline width as the game made them (hovered 0.095, pressed 0.023, disabled draws nothing)
+                local function st(name) return try(function() local br = b.WidgetStyle[name] return string.format("%s/%.3f/%.1f", tostring(br.DrawAs), tonumber(br.TintColor.SpecifiedColor.R), tonumber(br.OutlineSettings.Width)) end) end
+                JS.native.states = JS.native.states or {}
+                local now = st("Normal") .. " " .. st("Hovered") .. " " .. st("Pressed") .. " " .. st("Disabled")
+                check(now == JS.native.stateText, "JNATIVERESTORE %s all four brushes are the first reading's again (%s, was %s)", theme, now, tostring(JS.native.stateText))
             end
         end
     end)

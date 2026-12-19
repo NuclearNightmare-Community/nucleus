@@ -1016,6 +1016,18 @@ local function readPad(btn, field)
     end)
     return ok and v or nil
 end
+-- Writes recorded paddings back onto the button's style, each field on its own (the first failure is raised after all were tried).
+local function writePads(btn, padN, padP)
+    local first
+    for _, f in ipairs({ { "NormalPadding", padN }, { "PressedPadding", padP } }) do
+        local okP, errP = pcall(function()
+            local pd = btn.WidgetStyle[f[1]]
+            C.count(); pd.Left = f[2].Left pd.Top = f[2].Top pd.Right = f[2].Right pd.Bottom = f[2].Bottom
+        end)
+        if not okP and not first then first = errP end
+    end
+    if first then error(firstLine(first), 0) end
+end
 -- The first TextBlock below a button (a Button holds one child).
 local function labelBelow(btn)
     local w = btn
@@ -1061,6 +1073,8 @@ function GL._styleNative(r, host, th, look)
                         GL._record(r, { key = key .. "#nbutton", kind = "nbutton", name = key, old = old, padN = padN, padP = padP })
                         GL._record(r, { key = key .. "/label", kind = "text", name = key .. "/label", color = oldC })
                         flatOn(host, "styling " .. key, bcdo, btn, TH.flatArgs(th.buttonStyle.standard, false))
+                        -- the button keeps the game's padding (its height, its pressed shift): StyleFlat's own pressed shift is not wanted here
+                        try(host, "the padding of " .. key, writePads, btn, padN, padP)
                         try(host, "the label of " .. key, function() C.count(); bcdo:LabelUsesForeground(lb) end)
                         S.nativeStyled = (S.nativeStyled or 0) + 1
                     else
@@ -1279,13 +1293,8 @@ local function restoreOp(r, host, op)
                 local okS, errS = pcall(writeCardBrush, w, st, op.old[st])
                 if not okS and not first then first = errS end
             end
-            for _, f in ipairs({ { "NormalPadding", op.padN }, { "PressedPadding", op.padP } }) do
-                local okP, errP = pcall(function()
-                    local pd = w.WidgetStyle[f[1]]
-                    C.count(); pd.Left = f[2].Left pd.Top = f[2].Top pd.Right = f[2].Right pd.Bottom = f[2].Bottom
-                end)
-                if not okP and not first then first = errP end
-            end
+            local okP, errP = pcall(writePads, w, op.padN, op.padP)
+            if not okP and not first then first = errP end
             if first then error(firstLine(first), 0) end
         elseif op.kind == "bstyle" or op.kind == "tstyle" then
             -- story 8: the style back from the widget's archetype (the screen class's untouched template)

@@ -2238,9 +2238,11 @@ do
         "story 8 journal: a title takes paper-ink at the tab role's size")
     ok(near(wj.TextBlock_86.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.quiet.r) and wj.TextBlock_86.Font.Size == NTJ.type.meta.size,
         "story 8 journal: a meta line (DAY 0) takes paper-ink-quiet at the meta role's size")
-    ok(btn.flat ~= nil and #btn.flat == 53 and near(btn.flat[1], NTJ.buttonStyle.standard.normal.face.r) and label.fg == true,
+    ok(btn.flat ~= nil and #btn.flat == #TH.flatArgs(NTJ.buttonStyle.standard, false) and near(btn.flat[1], NTJ.buttonStyle.standard.normal.face.r) and label.fg == true,
         "story 8 journal: Hide minimap is drawn as C9 (StyleFlat with the standard button's states, its label on the foreground)")
     ok(btn.WidgetStyle.Normal.DrawAs == 4 and label.Font.Size == 16, "story 8 journal: its own size and font stay the game's")
+    ok(btn.WidgetStyle.PressedPadding.Top == 4 and btn.WidgetStyle.PressedPadding.Bottom == 2 and btn.WidgetStyle.NormalPadding.Left == 10,
+        "story 8 journal: the game's paddings are written back after StyleFlat (its pressed shift is not kept)")
     local nops = 0
     for _, op in ipairs(rj.saved) do if op.kind == "nbutton" then nops = nops + 1 end end
     ok(nops == 1 and rj.refs["MapWidget/FieldMinimapButton"] ~= nil and #calls == 1, "story 8 journal: one recorded op for the button, styled once", nops)
@@ -2254,6 +2256,20 @@ do
     ok(label.ColorAndOpacity.ColorUseRule == 0 and near(label.ColorAndOpacity.SpecifiedColor.R, 0.88) and near(wj.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, 0.1) and wj.TextBlock_2.Font.Size == 19,
         "story 8 journal: its label colour and the paper texts back too")
     ok(count("game look") == 0, "story 8 journal: no WARN", table.concat(warns, " | "))
+    -- the screen's close (GL.restore) puts everything back too, and a button the game makes a few syncs late is styled when it appears
+    GL._reset()
+    local sl, wl, btnL, labelL = journalWith("/Engine/Transient.Journal_C_8d", true)
+    local mwL = wl.MapWidget
+    mwL.FieldMinimapButton = nil
+    GL.sync("journal", sl, "polar-night", true)
+    GL.sync("journal", sl, "polar-night", true)
+    ok(btnL.flat == nil, "story 8 journal: no button yet, nothing styled")
+    mwL.FieldMinimapButton = btnL
+    GL.sync("journal", sl, "polar-night", true)
+    ok(btnL.flat ~= nil and labelL.fg == true, "story 8 journal: a button the game makes some syncs late is styled when it appears")
+    GL.restore("journal", sl)
+    ok(btnL.WidgetStyle.Normal.DrawAs == 3 and near(btnL.WidgetStyle.Hovered.TintColor.SpecifiedColor.R, 0.095) and btnL.WidgetStyle.PressedPadding.Top == 4
+        and labelL.ColorAndOpacity.ColorUseRule == 0 and GL._R.journal == nil, "story 8 journal: the screen's restore puts the button and its label back and drops the record")
     -- nightmare from the start: nothing is styled
     GL._reset()
     local sn, _, btn2 = journalWith("/Engine/Transient.Journal_C_8b", true)
