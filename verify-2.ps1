@@ -29,6 +29,7 @@ function Step([string] $name, [scriptblock] $body, [string] $skip) {
     if ($skip) { Write-Host "SKIP $name ($skip)"; return }
     $log = Join-Path $logs "$name.txt"
     try {
+        $global:LASTEXITCODE = 0 # a stale native exit code must not fail a PowerShell-only step
         & $body *> $log
         if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
         Write-Host "PASS $name"

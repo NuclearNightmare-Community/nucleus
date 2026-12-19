@@ -5401,6 +5401,19 @@ do
         ok(hh > 0 and sw.FooterBox.ho == hh and sw.FooterBox.vis == 3, "zones: the footer's face spans the footer's space", tostring(sw.FooterBox.ho) .. " / " .. tostring(hh))
         ok(sw.HintRule.vis == 1, "zones: no help line, no separator (the hint bar alone under the divider)", tostring(sw.HintRule.vis))
         ok(sw.HintRow.Slot.pad and sw.HintRow.Slot.pad.Left == NU.zone.hintPadX, "zones: the hint bar is inset from the face's edge")
+        -- a panel window with a help line: the hint bar's rule is shown in the separator colour; flipping helpLine refits the footer
+        local sh, rh = sw, C.windows["TV"] -- (the window id limit is 64: this window's record is flipped instead of a new one)
+        local k0 = rh.cardKey
+        rh.helpLine = true
+        SC._refit(rh, true)
+        ok(sh.HintRule.vis == 3 and sh.HintRule.color and sh.HintRule.color.R == sp.r and sh.HintRule.color.A == sp.a,
+            "zones: with a help line the hint bar's rule shows, as the separator", tostring(sh.HintRule.vis))
+        ok(sh.FooterBox.ho == SC.stats().card.hintH and sh.FooterBox.ho > hh, "zones: the footer's face also spans the help line's space", tostring(sh.FooterBox.ho) .. " vs " .. tostring(hh))
+        local k1 = rh.cardKey
+        ok(k1 ~= k0, "zones: helpLine on changes the card key", tostring(k0) .. " / " .. tostring(k1))
+        rh.helpLine = false
+        SC._refit(rh, true)
+        ok(rh.cardKey ~= k1 and sh.HintRule.vis == 1, "zones: helpLine off changes the card key and collapses the separator again", tostring(k1) .. " / " .. tostring(rh.cardKey))
     end
     ok(SC.stats().card.bodyH == bodyNoTabs - 78 - 1, "story 3 tabs area: the body under the bar and its rule", SC.stats().card.bodyH)
     -- the banner: a notice at the card's inner width (its own width doesn't apply there)

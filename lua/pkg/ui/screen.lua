@@ -842,6 +842,21 @@ local function refitPanel(rec, w, W, H)
         panel = true, bodyH = bodyH, innerW = innerW, overflow = overflow }
     rec.panelRects = L
     local key = string.format("panel|%.2f|%.2f|%.2f|%.2f|%.2f|%s|%s|%d|%s", contentW, ih, innerW, bodyH, L.card.t, tostring(tabs), tostring(banner), hintH, tostring(rec.helpLine == true))
+    -- design language story 2: the footer's face and divider span the footer's space (hint bar and help line); the hint
+    -- bar's own rule is the faint separator, drawn only under a help line. Its own key (this widget, the footer's space,
+    -- the help line), apart from the sizing's: a failed pass is tried again on the next fit. An older pak without the
+    -- widgets: one WARN, the rest holds.
+    local okA, addr = pcall(function() return w:GetAddress() end)
+    local zkey = string.format("%s|%d|%s", okA and tostring(addr) or "?", hintH, tostring(rec.helpLine == true))
+    if zkey ~= rec.zoneKey then
+        local okZ, errZ = pcall(function()
+            C.count(); w.FooterBox:SetHeightOverride(hintH)
+            C.count(); w.FooterBox:SetVisibility(hintH > 0 and V.HitTestInvisible or V.Collapsed)
+            C.count(); w.HintRule:SetVisibility((rec.helpLine == true and hintH > 0) and V.HitTestInvisible or V.Collapsed)
+        end)
+        if okZ then rec.zoneKey = zkey
+        else C.warnOnce("panel zones", "window '%s': drawing its zone faces failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(errZ)) end
+    end
     if key == rec.cardKey then return end
     local ok, err = pcall(function()
         C.count(); w.Inner:SetWidthOverride(contentW)
@@ -851,14 +866,6 @@ local function refitPanel(rec, w, W, H)
         C.count(); w.HintBox:SetWidthOverride(innerW)
         HL.sized(rec, innerW)
     end)
-    -- design language story 2: the footer's face and divider span the footer's space (hint bar and help line); the hint
-    -- bar's own rule is the faint separator, drawn only under a help line. An older pak without them: one WARN, the rest holds.
-    local okZ, errZ = pcall(function()
-        C.count(); w.FooterBox:SetHeightOverride(hintH)
-        C.count(); w.FooterBox:SetVisibility(hintH > 0 and V.HitTestInvisible or V.Collapsed)
-        C.count(); w.HintRule:SetVisibility((rec.helpLine == true and hintH > 0) and V.HitTestInvisible or V.Collapsed)
-    end)
-    if not okZ then C.warnOnce("panel zones", "window '%s': drawing its zone faces failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(errZ)) end
     if ok then rec.cardKey = key
     else C.warnOnce("panel size", "window '%s': sizing its panel failed (is %s's pak current?): %s", rec.id, C.NAME, firstLine(err)) end
 end

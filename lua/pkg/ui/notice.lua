@@ -128,7 +128,10 @@ function N._bannerTextWidth(el, tt)
     local rec = type(host) == "string" and host:sub(1, 7) == "screen#" and C.windows[host:sub(8)] or nil
     local wt = tt.window
     local inner = rec and rec.card and tonumber(rec.card.innerW)
-    if not (inner and inner > 0) then inner = ((rec and rec.size and rec.size.w) or tt.panel.w) - 2 * wt.padding end
+    if not (inner and inner > 0) then
+        local dw = (rec and type(rec.size) == "table" and tonumber(rec.size.w)) or (type(tt.panel) == "table" and tonumber(tt.panel.w)) or 1000
+        inner = dw - 2 * ((type(wt) == "table" and tonumber(wt.padding)) or 0)
+    end
     local th = tt.notice
     local w = inner - 2 * th.padX - th.icon - th.gap - (el.action and 160 or 0)
     return math.max(w, 80)
@@ -138,6 +141,7 @@ end
 -- "...more" when it is cut; elsewhere the text as it is (one line, the TextBlock's ellipsis).
 function N._shownText(el, tt, banner)
     if not banner then return el.text end
+    if type(el.text) ~= "string" then return "" end
     return HL.fit(el.text, tt.zone.bannerLines, N._bannerTextWidth(el, tt), tt.notice.font.size, tt.zone.bannerMore)
 end
 

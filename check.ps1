@@ -1199,6 +1199,9 @@ foreach ($th in 'polar-night', 'nightmare') {
         "\[$T\] OK PANELGAP $th "
         "\[$T\] OK TABCENTER $th "
         "\[$T\] OK RULES $th "
+        "\[$T\] OK TABFACE $th "
+        "\[$T\] OK FOOTERFACE $th "
+        "\[$T\] OK LASTROW $th "
         "\[$T\] OK BANNERW $th "
         "\[$T\] OK GLYPHS $th "
         "\[$T\] OK SCROLL $th bar on overflow "
@@ -1208,6 +1211,8 @@ foreach ($th in 'polar-night', 'nightmare') {
     )
 }
 $menuChecks += @(
+    "\[$T\] OK BANNER3 a long banner: 3 line\(s\)" # design language story 2: once, in polar-night
+    "\[$T\] OK BANNERFIXED "
     "\[$T\] OK AUDITGOOD ran elements=\d+ faults=0"
     "\[$T\] AUDIT pn-good el=\S+ kind=text role=rowTitle size=\d+ color=#[0-9a-f]{6} box=\S+"
     "\[$T\] AUDIT pn-good done elements=\d+ faults=0"

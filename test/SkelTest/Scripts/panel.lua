@@ -271,6 +271,9 @@ return function(X)
                 local lastR = absR(elW("pn.r" .. ROWS .. ".c"))
                 local divR = absR(try(function() return w.FooterRule end))
                 local atEnd = w and try(function() return w.Body:GetScrollOffsetOfEnd() end) or -2
+                -- half of bodyPad is the floor: the rect measured is the row's control, inset in its row by the row's own padding,
+                -- and the hug the content height is taken from rounds to whole units; the scroll padding itself is unit-tested
+                -- (focus_test: Inner = content + bodyPad) and the full pad shows in the shot.
                 local bodyPad = core().ui.theme.get(theme).zone.bodyPad * scaleOf(w)
                 check(lastR ~= nil and divR ~= nil and lastR.b <= divR.t - bodyPad / 2 and math.abs(off - atEnd) <= 2,
                     "LASTROW %s the last row %s is above the footer's divider %s (offset %.0f of %.0f)", theme, rs(lastR), rs(divR), off, atEnd)
@@ -355,7 +358,7 @@ return function(X)
             local area = w and absR(try(function() return w.BannerArea end))
             local sc = w and scaleOf(w) or 1
             S.bannerH = area and (area.b - area.t) / sc or -1
-            check(shown ~= nil and lines <= 3 and shown:sub(-7) == "\u{2026}more" and math.abs(S.bannerH - th.zone.bannerH) <= 1.5,
+            check(shown ~= nil and lines == 3 and shown:sub(-7) == "\u{2026}more" and math.abs(S.bannerH - th.zone.bannerH) <= 1.5,
                 "BANNER3 a long banner: %d line(s), ends %q, the zone %.1f high (zone.bannerH %s)", lines, shown and shown:sub(-8) or "?", S.bannerH, tostring(th.zone.bannerH))
             return request("shot banner-long"), 30, "screenshot banner-long"
         end)
