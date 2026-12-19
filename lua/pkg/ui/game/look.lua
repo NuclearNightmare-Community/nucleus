@@ -1399,6 +1399,7 @@ local function gpOne(r, host, env, row, m)
     end
     -- once the drop-down is on screen: the picker's slot values onto it, and the picker out of the way
     local w = env.live(e.id)
+    if not w then r.gpPend = true end -- made but not on screen yet: the next sync looks again
     if w then
         -- the drop-down's address, never the object, is kept between ticks
         local okA, addr = pcall(function() return w:GetAddress() end)
@@ -1436,7 +1437,7 @@ function GL._syncPickers(r, host, th, look, budgetMs)
     if r.gpPass % GP_RETRY == 0 then r.gpOff = {} end
     local n = 0
     local t0 = os.clock()
-    r.gpMore = false
+    r.gpMore, r.gpPend = false, false
     for _, row in ipairs(C.lookRows(look)) do
         if budgetMs and n > 0 and (os.clock() - t0) * 1000 >= budgetMs then r.gpMore = true break end
         local m = row.control and not r.gpOff[row.control] and widget(r, row.control)
@@ -1452,7 +1453,7 @@ function GL._syncPickers(r, host, th, look, budgetMs)
     end
     -- release 15 polish story 6: the pass runs on every sync while it is drawing (or has drawn nothing yet), then on the cadence
     if n > 0 then r.gpAny = true end
-    r.gpHot = n > 0
+    r.gpHot = n > 0 or r.gpPend
     return n
 end
 
@@ -1497,7 +1498,7 @@ function GL.restore(host, s)
     return n
 end
 
-local GP_EAGER = 20 -- syncs (about 2 s) in which the pickers are drawn on every sync while there are some to draw
+local GP_EAGER = 30 -- syncs (about 2 s) in which the pickers are drawn on every sync while there are some to draw
 local PICKER_BUDGET_MS = 8 -- the early path draws the pickers in passes of about this long (a frame is 16 ms)
 local FIT_EVERY = 5 -- core's tick is 100 ms: the footer is measured again at most every 500 ms
 
@@ -1568,7 +1569,7 @@ function GL.sync(host, s, name, noFit, defer)
         r.valueN = (r.valueN or 0) + 1
         if defer == "pickers" or (r.valueN - 1) % FIT_EVERY == 0 or (r.valueN <= GP_EAGER and (r.gpHot or not r.gpAny)) then
             try(host, "restyling the picker values", GL._fixValues, r, host, th, look)
-            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look, defer == "pickers" and PICKER_BUDGET_MS or nil) -- story 46
+            try(host, "drawing the pickers as drop-downs", GL._syncPickers, r, host, th, look, (defer == "pickers" or defer == "fit") and PICKER_BUDGET_MS or nil) -- story 46
         end
     end
     if defer == "pickers" then return r end
@@ -2147,18 +2148,24 @@ function GL._early(host, st, p, step, tries, more)
             if CORE.stopped then return end
             local s, sp = coreScreen(st)
             if not (s and sp == p) then
-                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1, more) else st.earlyBusy = nil end
+                if tries < EARLY_TRIES then GL._early(host, st, p, step, tries + 1, more) elseif st.earlyPath == p then st.earlyBusy = nil end
                 return
             end
             local okT, errT = pcall(tickHost, host, st, EARLY_DEFER[step])
-            if not okT then C.warnOnce("game look early " .. host, "game look %s: the early styling failed: %s", host, firstLine(errT)) return end
+            if not okT then
+                if st.earlyPath == p then st.earlyBusy = nil end
+                C.warnOnce("game look early " .. host, "game look %s: the early styling failed: %s", host, firstLine(errT))
+                return
+            end
             local r = R[host]
             if step == 2 and r and r.gpMore and more < EARLY_MORE then GL._early(host, st, p, 2, 0, more + 1) -- more pickers to draw
             elseif step < #EARLY_DEFER then GL._early(host, st, p, step + 1, 0)
-            else st.earlyBusy = nil end
+            elseif st.earlyPath == p then st.earlyBusy = nil end
         end)
     end)
-    if not okE then C.warnOnce("game look early sched " .. host, "game look %s: the early styling could not be scheduled: %s", host, firstLine(errE)) end
+    if not okE then
+        if st.earlyPath == p then st.earlyBusy = nil end
+        C.warnOnce("game look early sched " .. host, "game look %s: the early styling could not be scheduled: %s", host, firstLine(errE)) end
 end
 
 function GL._coreTick()
