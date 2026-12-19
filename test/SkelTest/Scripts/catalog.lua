@@ -16,7 +16,7 @@
 --                    refresh wasn't ok): nothing is ever staged in the dev copy.
 --                    Mod Manager v2 story 6 (<Core>_CatalogUnstage, core.catalog.unstage): the cat-unstage-* argument
 --                    cases and wrappers; at menu1 "no verified index" before the refresh, "busy" while it runs, and after
---                    it an unstage of an id no catalog has ends not-in-catalog (or "no verified index").
+--                    it an unstage of an id no catalog has ends not-installed (core story 73; or "no verified index").
 --                    Mod Manager v2 story 12 (<Core>_CatalogIcon, core.catalog.icon): the cat-icon-* argument cases (the
 --                    cat-dl-* ones under the new name) and wrappers; at menu1 "no verified catalog" before the refresh and
 --                    "busy" while it runs (an icon no catalog has, so never cached).
@@ -258,7 +258,8 @@ return function(X)
                 end))
             say("CATALOG stage outcome=%s message=%s", tostring(raw[3]), tostring(raw[4]))
         end)
-        -- Mod Manager v2 story 6: an unstage of an id no catalog has: a job that ends not-in-catalog (ok refresh), or
+        -- Mod Manager v2 story 6: an unstage of an id no catalog has: a job that ends not-installed (ok refresh; core story 73:
+        -- no installed record and no folder holds it; a hand-installed folder would end not-in-catalog), or
         -- "no verified index"; nothing is ever staged in the dev copy.
         step(phase .. ": catalog unstage", function()
             local ur = table.pack(pcall(Un, "nobody.nothing", "1.0.0"))
@@ -279,8 +280,8 @@ return function(X)
             check(not S.unErr, "CASE %s cat-unstage-raise %s(%d) raised: %s", P, nP, S.unJob, tostring(S.unErr))
             local raw = table.pack(pcall(Pl, S.unJob))
             case(P .. "cat-unstage-poll", nP .. "(" .. S.unJob .. ") [the unstage of an id no catalog has]", function() return table.unpack(raw, 2, raw.n) end,
-                E.ret("\"done\", \"not-in-catalog\", a message, a payload naming the id", function(r)
-                    return r.n == 4 and r[1] == "done" and r[2] == "not-in-catalog" and type(r[3]) == "string" and type(r[4]) == "string" and r[4]:find("nobody.nothing", 1, true) ~= nil
+                E.ret("\"done\", \"not-installed\", a message, a payload naming the id", function(r)
+                    return r.n == 4 and r[1] == "done" and r[2] == "not-installed" and type(r[3]) == "string" and type(r[4]) == "string" and r[4]:find("nobody.nothing", 1, true) ~= nil
                 end))
             say("CATALOG unstage outcome=%s message=%s", tostring(raw[3]), tostring(raw[4]))
         end)
