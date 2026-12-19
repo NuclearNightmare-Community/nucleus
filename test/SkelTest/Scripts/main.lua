@@ -6551,6 +6551,19 @@ local function buildMenu()
                 FO._onNavUp({ get = function() return w end })
                 return FO.stats().ignored > before, FO.stats().faults
             end, E.ret("ignored, no fault", function(x) return x[1] == true and x[2] == 0 end))
+            -- design language story 41: <Core>_OnRowClick (a click on a row's own area) on another mod's row and on a stale widget
+            rcase("rowclick-foreign", "<Core>_OnRowClick on another mod's row", function()
+                local w = foreignRow(LO .. ":OtherMod:ro.r3")
+                local before, sel = FO.stats().rowClickIgnored, FO.stats().rowClicks
+                FO._onRowClick({ get = function() return w end })
+                return FO.stats().rowClickIgnored > before, FO.stats().rowClicks == sel, FO.stats().faults
+            end, E.ret("ignored, nothing selected, no fault", function(x) return x[1] == true and x[2] == true and x[3] == 0 end))
+            rcase("rowclick-stale", "<Core>_OnRowClick on a stale widget tagged as this mod's row", function()
+                local w = foreignRow(LO .. ":" .. CORE .. "SkelTest:ro.title")
+                local before, sel = FO.stats().rowClickIgnored, FO.stats().rowClicks
+                FO._onRowClick({ get = function() return w end })
+                return FO.stats().rowClickIgnored > before, FO.stats().rowClicks == sel, FO.stats().faults
+            end, E.ret("ignored, nothing selected, no fault", function(x) return x[1] == true and x[2] == true and x[3] == 0 end))
             return msAfter(0.5), 3
         end)
         step("ro: off-thread", function()

@@ -46,6 +46,8 @@ C.ROW_SHORT = "WBP_" .. C.NAME .. "Row_C"
 C.ROW_CLASS = C.ROW_PKG .. "." .. C.ROW_SHORT
 -- Core story 36 (0.15.1): the row's OnMouseEnter override calls <Core>_OnHover on itself (focus.lua hooks it).
 C.HOVER_FN = C.ROW_CLASS .. ":" .. C.NAME .. "_OnHover"
+-- Design language story 41: the row's OnMouseButtonUp override (left button) calls <Core>_OnRowClick on itself (focus.lua hooks it).
+C.ROWCLICK_FN = C.ROW_CLASS .. ":" .. C.NAME .. "_OnRowClick"
 -- Core story 38 (0.16.0): drag to reorder. The row's OnDragDetected override calls <Core>_OnDragStart and its
 -- OnDragCancelled <Core>_OnDragCancel; the list's OnDrop override calls <Core>_OnDrop (reorder.lua hooks all three); the
 -- window's OnKeyUp override calls <Core>_OnNavUp (focus.lua: releasing A / Enter drops a held row). WBP_<Core>Lift is a

@@ -189,6 +189,7 @@ local INPUT_DO_NOT_LOCK = 0
 local S = { navs = 0, handled = 0, ignored = 0, moves = 0, steps = 0, closes = 0, refocus = 0, recovered = 0,
     scrolls = 0, faults = 0, hooked = false, hookTries = 0, rowLooks = 0, rowBars = 0, faces = 0,
     hovers = 0, hoverIgnored = 0, hoverHooked = false, hoverTries = 0, -- story 36
+    rowClicks = 0, rowClickIgnored = 0, rowClickHooked = false, rowClickTries = 0, -- design language story 41
     unhovers = 0, unhoverIgnored = 0, unhoverHooked = false, unhoverTries = 0, unhoverDrops = 0, -- UI design system story 33
     chips = 0, chipFaults = 0, -- story 39
     sels = 0, -- UI design system story 1: nightmare's selection look on a focused value control
@@ -2451,6 +2452,67 @@ local function ensureHoverHook()
 end
 F._ensureHoverHook = ensureHoverHook
 
+-- Design language story 41 (CAP-17): the post-hook on <Core>_OnRowClick (the row's OnMouseButtonUp for the left button: a
+-- click on the row's own area; a control captures its own press and release, a drag never releases on the row). A click on a
+-- row of a side-panel list selects it like a click on its first control (F.used). Silent (counted in rowClickIgnored) for
+-- another mod's row, a stale or recycled widget, a removed row, a list without side, a closed or covered window, a frozen
+-- list, a drag in progress, and a row whose line already holds focus.
+local function rowClickBody(ctx)
+    local function ignore() S.rowClickIgnored = S.rowClickIgnored + 1 end
+    if C.offGameThread() then return ignore() end
+    if RO.dragging() then return ignore() end
+    local w = ctx:get()
+    if not C.valid(w) then return ignore() end
+    local okT, tag = pcall(function() return w.CoreTag:ToString() end)
+    if not (okT and type(tag) == "string") then return ignore() end
+    local mine = C.LOWER .. ":" .. C.modTag .. ":"
+    if tag:sub(1, #mine) ~= mine then return ignore() end -- another mod's row
+    local row = C.els[tag:sub(#mine + 1)]
+    if not (row and not row.removed and row.kind == "row") then return ignore() end
+    local live = widgetOf(row)
+    if not live or live:GetAddress() ~= w:GetAddress() then return ignore() end -- not its live widget
+    local list = sideListOf(row)
+    if not list or listFrozen(list) then return ignore() end -- a list without side keeps today's behaviour
+    local host = C.hostOf(row)
+    if type(host) ~= "string" or C.hostKind(host) ~= "screen" then return ignore() end
+    local rec = C.windows[host:sub(8)]
+    if not (rec and rec.open) or not globalTop(rec) then return ignore() end
+    local lines = F.lines(host, backIdOf(rec))
+    local li = nil
+    for i, l in ipairs(lines) do if l.owner == row.id then li = i break end end
+    if not li then return ignore() end -- no focusable in the row
+    local cur = focusedIn(rec, lines)
+    if cur ~= nil and cur ~= "window" and F.find(lines, cur) == li then return ignore() end -- the row's line already holds focus
+    local el = lines[li].els[1]
+    if not el then return ignore() end
+    F.used(el)
+    S.rowClicks = S.rowClicks + 1
+end
+local function onRowClick(ctx)
+    hookDepth = hookDepth + 1
+    C.inDispatch = C.inDispatch + 1
+    local ok, err = pcall(rowClickBody, ctx)
+    pcall(helpAll)
+    C.inDispatch = C.inDispatch - 1
+    hookDepth = hookDepth - 1
+    if not ok then
+        S.faults = S.faults + 1
+        C.warnOnce("row click dispatch", "window row click handling failed: %s (further failures not logged)", firstLine(err))
+    end
+end
+F._onRowClick = onRowClick
+local function ensureRowClickHook()
+    if S.rowClickHooked or X._inHook() then return S.rowClickHooked end
+    if not X._classOf("row") then return false end
+    S.rowClickTries = S.rowClickTries + 1
+    local ok, err = pcall(RegisterHook, C.ROWCLICK_FN, onRowClick)
+    S.rowClickHooked = true -- once only (a retry could double the hook)
+    if ok then C.log.debug("ui window row click hook registered on %s", C.ROWCLICK_FN)
+    else C.warnOnce("row click hook", "window rows: RegisterHook(%s) failed (is %s's pak current? needs a new pak): %s; a click on a row's own area selects nothing, a control's click still does", C.ROWCLICK_FN, C.NAME, firstLine(err)) end
+    return true
+end
+F._ensureRowClickHook = ensureRowClickHook
+
 -- UI design system story 33: the post-hook on the button's Btn OnUnhovered. Mouse mode only (keys and pad focus keep their
 -- look). Silent (counted) for another mod's button, a stale widget, a closed or covered window, an element that isn't the
 -- window's focus, a pointer still on it, or a hold, carry or drag.
@@ -2511,9 +2573,10 @@ local function ensureUnhoverHook()
 end
 F._ensureUnhoverHook = ensureUnhoverHook
 H._host{ poll = function() end, reset = function() end, dispatch = function()
-    if (S.hooked and S.hoverHooked and S.unhoverHooked) or not next(C.windows) then return nil end
+    if (S.hooked and S.hoverHooked and S.unhoverHooked and S.rowClickHooked) or not next(C.windows) then return nil end
     ensureHook()
     ensureHoverHook()
+    ensureRowClickHook()
     ensureUnhoverHook()
     return nil
 end }

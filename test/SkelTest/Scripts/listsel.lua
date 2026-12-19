@@ -18,6 +18,14 @@
 --   LSBAR5    story 40: row 5 is built like Mod Manager's (a checkbox and a solid-background tile at its left edge, then a name
 --             button with hover "none"); selected, its SelBar is visible and arranged at the row's left edge with width > 0
 --             (LSBARGEO lines carry the rectangles; verify-40.ps1 reads the shot's pixels there); shots ls-<theme>-row5, -row5panel
+--   LSROWCLICK story 41: row 3 selected by its button, then a real click on row 5's tile, its version text (ls.v5) and its empty
+--             right part each selects row 5: onFocus once more with row 5, focus on b5, the band on r5, b5 not clicked; shot
+--             ls-<theme>-rowclick
+--   LSDRAG    a press-drag on the reorderable ls.hl moves a row once (onReorder once); the row-click route adds nothing (rowClicks
+--             unchanged; the drag's own pickup focus, story 38, is the only onFocus)
+--   LSRCLICK  a plain click on ls.hr3's own area (a row of a reorderable list) selects it once
+--   LSGAP     story 41: polar-night: the SelBar's right edge is left of the checkbox's left edge, row content starts >= 7 units in
+--             from the row's left edge, nightmare's offset is smaller; LSGEO lines carry the numbers
 -- shots: ls-<theme>-hover3, ls-<theme>-click4 (the contact sheet the user looks at: the light is a surface fill, the
 -- band the row's focus band; they must differ).
 return function(X)
@@ -59,6 +67,8 @@ return function(X)
 
     function LS.build()
         local UI = core().ui
+        local OFFU -- story 41: the polar-night offset in units
+        local OFF = {} -- story 41: the content's offset from row 5's left edge per theme
         local S = { n = {}, seen = {}, lastRow = nil }
         local function hit(id) S.n[id] = (S.n[id] or 0) + 1 end
         local function n(id) return S.n[id] or 0 end
@@ -151,12 +161,19 @@ return function(X)
                 UI.checkbox.create{ id = "ls.c5", place = { row = r5 }, checked = true, focusable = false, onChange = function() end }
                 UI.text.create{ id = "ls.i5", text = "M", place = { row = r5 }, style = { font = "heading", minWidth = 40, align = "center", background = { r = 0.20, g = 0.05, b = 0.05, a = 1 } } }
                 UI.button.create{ id = "ls.b5", label = "MOD 5", place = { row = r5 }, onClick = function() hit("b5") end, style = { background = "none", hover = "none" } }
+                UI.text.create{ id = "ls.v5", text = "v1.2.3", place = { row = r5 }, style = { minWidth = 80 } } -- story 41: version text, no control
                 -- a list of text-only rows with rowHeight 38 (the main list's rows hold a button, taller than 38 by themselves)
-                local hl = UI.list.create{ id = "ls.hl", place = { screen = S.W, corner = "bottom-left" }, size = { w = 300, h = 120 }, side = S.dp, rowHeight = 38 }
+                -- story 41: reorderable, counting its own onFocus and onReorder, with a third row of text and a small button
+                local hl = UI.list.create{ id = "ls.hl", place = { screen = S.W, corner = "bottom-left" }, size = { w = 300, h = 170 }, side = S.dp, rowHeight = 38,
+                    reorderable = true, onReorder = function(_, ids) S.reorder = ids hit("reorder") end,
+                    onFocus = function(_, row) S.hlRow = row.id hit("hlfocus") end }
                 for i = 1, 2 do
                     local r = UI.row.create{ id = "ls.hr" .. i, place = { list = hl } }
                     UI.text.create{ id = "ls.ht" .. i, text = "TEXT ROW " .. i, place = { row = r, fill = 1 } }
                 end
+                local hr3 = UI.row.create{ id = "ls.hr3", place = { list = hl } }
+                UI.text.create{ id = "ls.ht3", text = "TEXT ROW 3", place = { row = hr3, fill = 1 } }
+                UI.button.create{ id = "ls.hb3", label = "GO", place = { row = hr3 }, onClick = function() hit("hb3") end }
                 -- story 38: a name button with no hover face next to one with the theme's
                 local np = UI.panel.create{ id = "ls.np", place = { screen = S.W, corner = "bottom-right" }, layout = "vertical" }
                 UI.button.create{ id = "ls.nameA", label = "NAME NO HOVER", place = { panel = np }, onClick = function() hit("nameA") end, style = { background = "none", hover = "none" } }
@@ -278,6 +295,80 @@ return function(X)
             end)
             step("listsel " .. T .. ": shot row5 panel", function() return request("shot ls-" .. T .. "-row5panel"), 30, "screenshot row5panel" end)
             key("ESCAPE", "escape from row 5", function() check(focusOn("ls.b5"), "LSBACK5 %s: Escape returns to row 5's button (focus %s)", T, tostring(SCR().stats().focus)) end)
+            -- story 41: a click anywhere on a row of a side list selects it. Each target: select row 3 by its button, then click the target.
+            local function clickAt(label, getPoint)
+                step("listsel " .. T .. ": click " .. label, function()
+                    local x, y = getPoint()
+                    if not check(x ~= nil, "LSPOINT %s %s has a point to click", T, label) then return end
+                    return request(string.format("click %d %d", x, y)), 40, "click " .. label
+                end)
+                step("listsel " .. T .. ": settle " .. label, function() return msAfter(1.0), 4 end)
+            end
+            local function emptyOf5()
+                local r = rectOf("ls.r5")
+                if r then return math.floor(r.r - 15), math.floor((r.t + r.b) / 2 + 0.5) end
+            end
+            for _, tgt in ipairs({
+                { "tile", function() return centre("ls.i5") end },
+                { "version", function() return centre("ls.v5") end },
+                { "empty", emptyOf5 },
+            }) do
+                local name, point = tgt[1], tgt[2]
+                clickAt("3 for " .. name, function() return centre("ls.b3") end)
+                step("listsel " .. T .. ": before " .. name, function()
+                    S.rcN, S.rcB5 = n("focus"), n("b5")
+                    check(focusOn("ls.b3") and S.lastRow == "ls.r3", "LSROWCLICK %s: row 3 selected before the %s click (focus %s)", T, name, tostring(SCR().stats().focus))
+                end)
+                clickAt("row 5 " .. name, point)
+                step("listsel " .. T .. ": row5 " .. name, function()
+                    check(n("focus") == S.rcN + 1 and S.lastRow == "ls.r5" and focusOn("ls.b5") and band("ls.r5", T) and n("b5") == S.rcB5,
+                        "LSROWCLICK %s: a click on row 5's %s selects it once (onFocus %d -> %d, %s), focus %s, band on %s, its button not clicked (%d)",
+                        T, name, S.rcN, n("focus"), tostring(S.lastRow), tostring(SCR().stats().focus), tostring(win().lookRowId), n("b5") - S.rcB5)
+                    if name == "tile" then
+                        -- LSGAP: the bar clear of the checkbox; the content's offset from the row's left edge
+                        local row, cb = rectOf("ls.r5"), rectOf("ls.c5")
+                        local sb = elWidget("ls.r5") and try(function() return elWidget("ls.r5").SelBar end)
+                        local br = v(sb) and X.absR(sb)
+                        if row and cb then
+                            OFF[T] = cb.l - row.l
+                            -- in units: the bar is 2 units wide (nightmare draws none: its offset is compared in pixels, same scale)
+                            local scale = br and (br.r - br.l) > 0 and (br.r - br.l) / 2 or nil
+                            OFFU = scale and OFF[T] / scale or nil
+                            say("LSGEO %s bar l=%s r=%s checkbox l=%.1f row l=%.1f offset=%.1f px (%s units)", T, br and string.format("%.1f", br.l) or "?",
+                                br and string.format("%.1f", br.r) or "?", cb.l, row.l, OFF[T], OFFU and string.format("%.1f", OFFU) or "?")
+                        end
+                        if T == "polar-night" then
+                            check(br ~= nil and cb ~= nil and br.r < cb.l and OFFU ~= nil and OFFU >= 7 and OFF.nightmare ~= nil and OFF.nightmare < OFF[T],
+                                "LSGAP polar-night: the bar's right edge %s is left of the checkbox's left edge %s, content offset %s units >= 7, nightmare's %s px smaller than %s px",
+                                br and string.format("%.1f", br.r) or "?", cb and string.format("%.1f", cb.l) or "?", tostring(OFFU), tostring(OFF.nightmare), tostring(OFF[T]))
+                        end
+                    end
+                end)
+                if name == "tile" then step("listsel " .. T .. ": shot rowclick", function() return request("shot ls-" .. T .. "-rowclick"), 30, "screenshot rowclick" end) end
+            end
+            -- LSDRAG: a press-drag on a row of the reorderable list reorders once and selects nothing
+            step("listsel " .. T .. ": drag", function()
+                S.dN, S.dH, S.dR, S.dK = n("focus"), n("hlfocus"), n("reorder"), FO().stats().rowClicks
+                local a, b = rectOf("ls.hr1"), rectOf("ls.hr3")
+                if not check(a ~= nil and b ~= nil, "LSPOINT %s the reorderable list's rows have rectangles", T) then return end
+                local x = math.floor(a.l + (a.r - a.l) * 0.30 + 0.5)
+                return request(string.format("drag %d %d %d %d", x, math.floor((a.t + a.b) / 2 + 0.5), x, math.floor((b.t + b.b) / 2 + 0.5))), 40, "drag row 1 down"
+            end)
+            step("listsel " .. T .. ": settle drag", function() return msAfter(1.0), 4 end)
+            step("listsel " .. T .. ": dragged", function()
+                -- the drag's own pickup focuses the dragged row (story 38's focusRow at its start, existing behaviour); the row-click
+                -- route must add nothing: no rowClicks, and at most that one onFocus
+                check(n("reorder") == S.dR + 1 and n("hlfocus") - S.dH <= 1 and n("focus") == S.dN and FO().stats().rowClicks == S.dK,
+                    "LSDRAG %s: the drag reordered once (%d, order %s), the row click selected nothing (rowClicks %d -> %d; hl onFocus %d -> %d is the pickup's own focus; main %d -> %d)",
+                    T, n("reorder") - S.dR, S.reorder and table.concat(S.reorder, ",") or "?", S.dK, FO().stats().rowClicks, S.dH, n("hlfocus"), S.dN, n("focus"))
+            end)
+            -- LSRCLICK: a plain click on a row's own area of the reorderable list selects it once
+            step("listsel " .. T .. ": before hr3", function() S.dH, S.dK = n("hlfocus"), FO().stats().rowClicks end) -- after the drag's own focus
+            clickAt("hr3 own area", function() return rowPoint("ls.hr3") end)
+            step("listsel " .. T .. ": hr3 clicked", function()
+                check(n("hlfocus") == S.dH + 1 and FO().stats().rowClicks == S.dK + 1 and S.hlRow == "ls.hr3" and focusOn("ls.hb3") and n("hb3") == 0,
+                    "LSRCLICK %s: a plain click on ls.hr3's own area selects it once (hl onFocus %d -> %d, %s), its button not clicked (%d)", T, S.dH, n("hlfocus"), tostring(S.hlRow), n("hb3"))
+            end)
             step("listsel " .. T .. ": click 3 again", function()
                 local x, y = centre("ls.b3")
                 if not check(x ~= nil, "LSPOINT %s row 3's button has a point to click", T) then return end

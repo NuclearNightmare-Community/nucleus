@@ -2228,6 +2228,10 @@ namespace
 	 * -> Image "Dot" (Icons/T_Dot at 8 x 8, centred, hidden: Lua shows it and tints it), HBox (fills the rest)]. HBox
 	 * keeps its name and its children; a game-style row's parts stay in HBox, so the column sits before its label.
 	 *   <Core>_OnMarker()                  MarkCount += 1; MarkBtn.OnClicked calls it (row.lua post-hooks it)
+	 * Design language story 41: a click anywhere on a side-panel list row selects it.
+	 *   OnMouseButtonUp (override)         the left button: <Core>_OnRowClick(), then Unhandled (never handled); a press that
+	 *                                       became a drag never reaches the release, a control captures its own press and release
+	 *   <Core>_OnRowClick()                RowClickCount += 1; Lua's post-hook (focus.lua) selects the row
 	 */
 	FSlateBrush SolidBrush(const FLinearColor& C, FVector2D Size); // below, with the controls
 	UK2Node_ComponentBoundEvent* BindEvent(UWidgetBlueprint* WBP, UEdGraph* EG, FGraph& G, FName Var, UClass* WidgetClass, FName DelegateName);
@@ -2239,8 +2243,9 @@ namespace
 		const FString DragStartFn = Core + TEXT("_OnDragStart"); // core story 38
 		const FString DragCancelFn = Core + TEXT("_OnDragCancel");
 		const FString MarkerFn = Core + TEXT("_OnMarker"); // core story 59
+		const FString RowClickFn = Core + TEXT("_OnRowClick"); // design language story 41
 		CheckNames({TEXT("SetBackground"), TEXT("SetBackgroundPadding"), TEXT("SetBackgroundMaterial"), TEXT("SetBackgroundSolid"), TEXT("SetBackgroundBox"), TEXT("SetTag"), *HoverFn,
-			*DragStartFn, *DragCancelFn, *MarkerFn});
+			*DragStartFn, *DragCancelFn, *MarkerFn, *RowClickFn});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		UBorder* Background = RootBackground(T);
@@ -2343,6 +2348,8 @@ namespace
 		FFunc OnDragCancel = AddFunction(WBP, FName(DragCancelFn), {}, {});
 		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("MarkCount"), IntT(), TEXT("0")); // core story 59
 		FFunc OnMarker = AddFunction(WBP, FName(MarkerFn), {}, {});
+		FBlueprintEditorUtils::AddMemberVariable(WBP, TEXT("RowClickCount"), IntT(), TEXT("0")); // design language story 41
+		FFunc OnRowClick = AddFunction(WBP, FName(RowClickFn), {}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillBackground(WBP, SetBg, SetPad);
 		FillTag(WBP, SetTag);
@@ -2351,6 +2358,33 @@ namespace
 		FillCounter(WBP, OnDragStart, TEXT("DragCount"));
 		FillCounter(WBP, OnDragCancel, TEXT("DragCancelCount"));
 		FillCounter(WBP, OnMarker, TEXT("MarkCount"));
+		FillCounter(WBP, OnRowClick, TEXT("RowClickCount"));
+		{
+			// Design language story 41: OnMouseButtonUp -> the left button ? (<Core>_OnRowClick(), Unhandled) : Unhandled.
+			UEdGraph* Gr = nullptr;
+			UK2Node_FunctionEntry* Entry = nullptr;
+			UK2Node_FunctionResult* Yes = nullptr;
+			if (!OverrideGraph(WBP, TEXT("OnMouseButtonUp"), Gr, Entry, Yes)) return nullptr;
+			FGraph G(WBP, Gr);
+			G.X = 400;
+			UEdGraphPin* Ev = G.Pin(Entry, TEXT("MouseEvent"));
+			UK2Node_CallFunction* Btn = G.Call(UKismetInputLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UKismetInputLibrary, PointerEvent_GetEffectingButton));
+			G.Link(Ev, G.Pin(Btn, TEXT("Input")));
+			UK2Node_CallFunction* Left = KeyIs(G, G.Pin(Btn, PN_Ret), EKeys::LeftMouseButton);
+			UK2Node_IfThenElse* Br = G.Branch();
+			G.Link(Left, PN_Ret, Br, UEdGraphSchema_K2::PN_Condition);
+			UK2Node_CallFunction* Call = G.CallSelf(FName(RowClickFn));
+			G.Chain({Entry, Br});
+			G.Link(Br, UEdGraphSchema_K2::PN_Then, Call, PN_Exec);
+			UK2Node_CallFunction* U = G.Call(UWidgetBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintLibrary, Unhandled));
+			G.Place(Yes);
+			G.Link(Call, PN_Then, Yes, PN_Exec);
+			G.Link(U, PN_Ret, Yes, PN_Ret);
+			UK2Node_FunctionResult* No = ExtraResult(G, Yes);
+			UK2Node_CallFunction* U2 = G.Call(UWidgetBlueprintLibrary::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidgetBlueprintLibrary, Unhandled));
+			G.Link(Br, UEdGraphSchema_K2::PN_Else, No, PN_Exec);
+			G.Link(U2, PN_Ret, No, PN_Ret);
+		}
 		{
 			// Core story 38: OnMouseButtonDown -> Draggable and the left button ? DetectDragIfPressed : Unhandled.
 			UEdGraph* Gr = nullptr;
@@ -2438,7 +2472,7 @@ namespace
 		if (!bOwnEnter || !bOwnHover) { UE_LOG(LogCoreGen, Error, TEXT("ROW: the OnMouseEnter override or %s did not compile into the class"), *HoverFn); return nullptr; }
 		// Core story 38: the drag overrides and counters.
 		bool bDragAll = true;
-		for (const FString& Fn : {FString(TEXT("OnMouseButtonDown")), FString(TEXT("OnDragDetected")), FString(TEXT("OnDragCancelled")), DragStartFn, DragCancelFn, MarkerFn})
+		for (const FString& Fn : {FString(TEXT("OnMouseButtonDown")), FString(TEXT("OnDragDetected")), FString(TEXT("OnDragCancelled")), FString(TEXT("OnMouseButtonUp")), DragStartFn, DragCancelFn, MarkerFn, RowClickFn})
 		{
 			const bool bOwn = WBP->GeneratedClass->FindFunctionByName(FName(Fn), EIncludeSuperFlag::ExcludeSuper) != nullptr;
 			UE_LOG(LogCoreGen, Display, TEXT("ROW %s %s=%s"), *WBP->GetPathName(), *Fn, bOwn ? TEXT("true") : TEXT("false"));

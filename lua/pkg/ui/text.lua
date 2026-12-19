@@ -272,8 +272,50 @@ function X._fitRow(el, w)
     end
     return false
 end
+-- Design language story 41 (CAP-17): on a side list whose theme draws the selection bar (flat, rowSelectBar.w > 0) the row's
+-- content starts X._ROW_INSET (8) units in from the row's left edge, clear of the 2-unit bar: Outer's slot left padding is
+-- max(0, 8 - listRowPadX) (the Background already pads listRowPadX). 0 for any other row. Height is never touched.
+X._ROW_INSET = 8
+function X._rowInset(el)
+    if el.kind ~= "row" or el.like then return 0 end
+    local list = el.panel
+    if not (list and list.kind == "list" and not list.removed and list.sideId) then return 0 end
+    local th = C.themeOf(el)
+    if not (th.flat and th.rowSelectBar and th.rowSelectBar.w > 0) then return 0 end
+    return math.max(0, X._ROW_INSET - (th.listRowPadX or 0))
+end
+-- The selection bar sits in the Background's padding (listRowPadX in), so on a side list that draws it the bar's slot gets a
+-- negative left padding of listRowPadX: the bar stands at the row's true left edge (0..2 units), the content 8 units in, 6 clear
+-- of the bar. Not barred (nightmare, a list without side, a like row): 0.
+function X._rowBarred(el)
+    if el.kind ~= "row" or el.like then return false end
+    local list = el.panel
+    if not (list and list.kind == "list" and not list.removed and list.sideId) then return false end
+    local th = C.themeOf(el)
+    return th.flat == true and th.rowSelectBar ~= nil and th.rowSelectBar.w > 0
+end
+-- Writes the inset into Outer's slot and the bar's shift into SelBar's, only when they changed (cached on el with the widget's
+-- address, so a recreated widget gets them again). A pak without Outer (none before story 40) is skipped quietly.
+function X._applyRowInset(el, w)
+    local inset = X._rowInset(el)
+    local shift = X._rowBarred(el) and -(C.themeOf(el).listRowPadX or 0) or 0
+    local okA, addr = pcall(function() return w:GetAddress() end)
+    if not okA then return end
+    local key = inset .. ":" .. shift
+    if (el.insetKey or "0:0") == key and el.insetAddr == addr then return end
+    if key == "0:0" and el.insetAddr ~= addr and el.insetKey == nil then el.insetAddr, el.insetKey = addr, key return end -- a fresh widget starts at 0
+    local ok = pcall(function()
+        local o = w.Outer
+        if not o then return end
+        C.count(); o.Slot:SetPadding({ Left = inset, Top = 0, Right = 0, Bottom = 0 })
+        local b = w.SelBar
+        if b then C.count(); b.Slot:SetPadding({ Left = shift, Top = 0, Right = 0, Bottom = 0 }) end
+    end)
+    if ok then el.insetAddr, el.insetKey = addr, key end
+end
 function X._applyRowPad(el, w)
     X._fitRow(el, w)
+    X._applyRowInset(el, w)
     local x, y = X._rowPad(el)
     local p = el.style and el.style.pad or 0
     if x == p and y == p then return end
