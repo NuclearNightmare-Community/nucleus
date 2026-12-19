@@ -130,6 +130,8 @@ ok(next(WT._recs) == nil and next(T._virtual) == nil and X._boxManagers[HOST .. 
 raises(function() WT.select({}, "crew") end, P .. "select: not a game world tab bar handle", "select({})")
 raises(function() WT.selected(nil) end, P .. "selected: expected a game world tab bar handle, got nil", "selected(nil)")
 raises(function() WT.setBadge({}, "crew", "1") end, P .. "setBadge: not a game world tab bar handle", "setBadge({})")
+raises(function() WT.setMarker({}, "crew", true) end, P .. "setMarker: not a game world tab bar handle", "setMarker({})")
+raises(function() WT.setMarker(nil, "crew", true) end, P .. "setMarker: expected a game world tab bar handle, got nil", "setMarker(nil)")
 raises(function() WT.setKeys({}, true) end, P .. "setKeys: not a game world tab bar handle", "setKeys({})")
 raises(function() WT.askReset({}) end, P .. "askReset: not a game world tab bar handle", "askReset({})")
 raises(function() WT.remove({}) end, P .. "remove: not a game world tab bar handle", "remove({})")
