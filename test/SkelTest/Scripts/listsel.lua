@@ -21,7 +21,8 @@
 --   LSROWCLICK story 41: row 3 selected by its button, then a real click on row 5's tile, its version text (ls.v5) and its empty
 --             right part each selects row 5: onFocus once more with row 5, focus on b5, the band on r5, b5 not clicked; shot
 --             ls-<theme>-rowclick
---   LSDRAG    a press-drag on the reorderable ls.hl moves a row once (onReorder once) and selects nothing (no onFocus)
+--   LSDRAG    a press-drag on the reorderable ls.hl moves a row once (onReorder once); the row-click route adds nothing (rowClicks
+--             unchanged; the drag's own pickup focus, story 38, is the only onFocus)
 --   LSRCLICK  a plain click on ls.hr3's own area (a row of a reorderable list) selects it once
 --   LSGAP     story 41: polar-night: the SelBar's right edge is left of the checkbox's left edge, row content starts >= 7 units in
 --             from the row's left edge, nightmare's offset is smaller; LSGEO lines carry the numbers
@@ -66,6 +67,7 @@ return function(X)
 
     function LS.build()
         local UI = core().ui
+        local OFFU -- story 41: the polar-night offset in units
         local OFF = {} -- story 41: the content's offset from row 5's left edge per theme
         local S = { n = {}, seen = {}, lastRow = nil }
         local function hit(id) S.n[id] = (S.n[id] or 0) + 1 end
@@ -329,12 +331,16 @@ return function(X)
                         local br = v(sb) and X.absR(sb)
                         if row and cb then
                             OFF[T] = cb.l - row.l
-                            say("LSGEO %s bar r=%s checkbox l=%.1f row l=%.1f offset=%.1f", T, br and string.format("%.1f", br.r) or "?", cb.l, row.l, OFF[T])
+                            -- in units: the bar is 2 units wide (nightmare draws none: its offset is compared in pixels, same scale)
+                            local scale = br and (br.r - br.l) > 0 and (br.r - br.l) / 2 or nil
+                            OFFU = scale and OFF[T] / scale or nil
+                            say("LSGEO %s bar l=%s r=%s checkbox l=%.1f row l=%.1f offset=%.1f px (%s units)", T, br and string.format("%.1f", br.l) or "?",
+                                br and string.format("%.1f", br.r) or "?", cb.l, row.l, OFF[T], OFFU and string.format("%.1f", OFFU) or "?")
                         end
                         if T == "polar-night" then
-                            check(br ~= nil and cb ~= nil and br.r < cb.l and OFF[T] ~= nil and OFF[T] >= 7 and (T == "nightmare" or (OFF.nightmare ~= nil and OFF.nightmare < OFF[T])),
-                                "LSGAP polar-night: the bar's right edge %s is left of the checkbox's left edge %s, content offset %s >= 7, nightmare's %s smaller",
-                                br and string.format("%.1f", br.r) or "?", cb and string.format("%.1f", cb.l) or "?", tostring(OFF[T]), tostring(OFF.nightmare))
+                            check(br ~= nil and cb ~= nil and br.r < cb.l and OFFU ~= nil and OFFU >= 7 and OFF.nightmare ~= nil and OFF.nightmare < OFF[T],
+                                "LSGAP polar-night: the bar's right edge %s is left of the checkbox's left edge %s, content offset %s units >= 7, nightmare's %s px smaller than %s px",
+                                br and string.format("%.1f", br.r) or "?", cb and string.format("%.1f", cb.l) or "?", tostring(OFFU), tostring(OFF.nightmare), tostring(OFF[T]))
                         end
                     end
                 end)
@@ -342,7 +348,7 @@ return function(X)
             end
             -- LSDRAG: a press-drag on a row of the reorderable list reorders once and selects nothing
             step("listsel " .. T .. ": drag", function()
-                S.dN, S.dH, S.dR = n("focus"), n("hlfocus"), n("reorder")
+                S.dN, S.dH, S.dR, S.dK = n("focus"), n("hlfocus"), n("reorder"), FO().stats().rowClicks
                 local a, b = rectOf("ls.hr1"), rectOf("ls.hr3")
                 if not check(a ~= nil and b ~= nil, "LSPOINT %s the reorderable list's rows have rectangles", T) then return end
                 local x = math.floor(a.l + (a.r - a.l) * 0.30 + 0.5)
@@ -350,14 +356,17 @@ return function(X)
             end)
             step("listsel " .. T .. ": settle drag", function() return msAfter(1.0), 4 end)
             step("listsel " .. T .. ": dragged", function()
-                check(n("reorder") == S.dR + 1 and n("hlfocus") == S.dH and n("focus") == S.dN,
-                    "LSDRAG %s: the drag reordered once (%d, order %s) and selected nothing (hl onFocus %d -> %d, main %d -> %d)",
-                    T, n("reorder") - S.dR, S.reorder and table.concat(S.reorder, ",") or "?", S.dH, n("hlfocus"), S.dN, n("focus"))
+                -- the drag's own pickup focuses the dragged row (story 38's focusRow at its start, existing behaviour); the row-click
+                -- route must add nothing: no rowClicks, and at most that one onFocus
+                check(n("reorder") == S.dR + 1 and n("hlfocus") - S.dH <= 1 and n("focus") == S.dN and FO().stats().rowClicks == S.dK,
+                    "LSDRAG %s: the drag reordered once (%d, order %s), the row click selected nothing (rowClicks %d -> %d; hl onFocus %d -> %d is the pickup's own focus; main %d -> %d)",
+                    T, n("reorder") - S.dR, S.reorder and table.concat(S.reorder, ",") or "?", S.dK, FO().stats().rowClicks, S.dH, n("hlfocus"), S.dN, n("focus"))
             end)
             -- LSRCLICK: a plain click on a row's own area of the reorderable list selects it once
+            step("listsel " .. T .. ": before hr3", function() S.dH, S.dK = n("hlfocus"), FO().stats().rowClicks end) -- after the drag's own focus
             clickAt("hr3 own area", function() return rowPoint("ls.hr3") end)
             step("listsel " .. T .. ": hr3 clicked", function()
-                check(n("hlfocus") == S.dH + 1 and S.hlRow == "ls.hr3" and focusOn("ls.hb3") and n("hb3") == 0,
+                check(n("hlfocus") == S.dH + 1 and FO().stats().rowClicks == S.dK + 1 and S.hlRow == "ls.hr3" and focusOn("ls.hb3") and n("hb3") == 0,
                     "LSRCLICK %s: a plain click on ls.hr3's own area selects it once (hl onFocus %d -> %d, %s), its button not clicked (%d)", T, S.dH, n("hlfocus"), tostring(S.hlRow), n("hb3"))
             end)
             step("listsel " .. T .. ": click 3 again", function()
