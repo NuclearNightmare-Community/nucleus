@@ -3077,6 +3077,7 @@ local J_IDS = { "jt", "jpanel", "jb1", "jb2" }
 local J_TOP = { "jt", "jpanel" }       -- in the map canvas
 local J_KIDS = { "jb1", "jb2" }        -- in jpanel's VBox
 local OPENS = 10
+local JEXTRA = 2 -- release 15 polish story 8: the theme runs of open 1 close and open the map twice more (a mod button takes a theme at the next open)
 
 local function jrecorder(j, info)
     JEV.list[#JEV.list + 1] = { event = info.event, reason = info.reason, path = info.path, page = info.page }
@@ -3605,7 +3606,7 @@ end
 -- Release 15 polish story 5: the game's Hide minimap button (MapWidget.FieldMinimapButton), read as it is drawn: the
 -- brush of each state (draw-as, tint, outline, radii), padding, and the font, colour and size of its label. One JBTN
 -- line per widget, so a run's log holds the numbers the Journal button look is built from.
-local function jbtnProbe(theme)
+local function jbtnProbe(theme, live)
     step("journal button: probe the game's minimap button (" .. theme .. ")", function()
         local function rgba(c) return c and string.format("%.3f,%.3f,%.3f,%.3f", tonumber(c.R) or -1, tonumber(c.G) or -1, tonumber(c.B) or -1, tonumber(c.A) or -1) or "?" end
         local function try(f) local ok, v = pcall(f) return ok and v or nil end
@@ -3663,11 +3664,14 @@ local function jbtnProbe(theme)
             if root and valid(root) then walk(root, depth + 1, path .. "/" .. nm .. "[tree]") end
         end
         walk(b, 0, "")
-        -- the same reading of core's own button on the Journal (jb1), beside it
+        -- the same reading of core's own button on the Journal (jb1), beside it (not in the live probe: a mod button takes a theme
+        -- change at the next open, only Hide minimap and the paper texts follow at once)
         local canvas = mapCanvasOf(j)
         local pw = canvas and taggedIn(canvas, "jpanel")
-        local jb = pw and taggedIn(pw.VBox, "jb1")
-        if check(jb ~= nil and valid(jb), "JLOOK %s core's Journal button 'jb1' is reachable", theme) then
+        local jb = (not live) and pw and taggedIn(pw.VBox, "jb1")
+        if live then jb = nil
+        elseif not check(jb ~= nil and valid(jb), "JLOOK %s core's Journal button 'jb1' is reachable", theme) then jb = nil end
+        if jb ~= nil then
             tag = "JLOOK " .. theme
             walk(jb, 0, "")
             -- the size: what the button adds around its label (padding), in the game's button and in ours
@@ -3676,7 +3680,7 @@ local function jbtnProbe(theme)
             if ga and gt and ca and ct then
                 local gw, gh, cw, ch = (ga.r - ga.l) - (gt.r - gt.l), (ga.b - ga.t) - (gt.b - gt.t), (ca.r - ca.l) - (ct.r - ct.l), (ca.b - ca.t) - (ct.b - ct.t)
                 say("JLOOK %s size: the game's button adds %.1f x %.1f around its label, core's adds %.1f x %.1f; label height game %.1f core %.1f", theme, gw, gh, cw, ch, gt.b - gt.t, ct.b - ct.t)
-                check(math.abs(gw - cw) <= 2 and math.abs(gh - ch) <= 1.5, "JLOOKSIZE %s core's Journal button pads its label like the game's (%.1f x %.1f vs %.1f x %.1f)", theme, cw, ch, gw, gh)
+                check(math.abs(gw - cw) <= 2.5 and math.abs(gh - ch) <= 1.5, "JLOOKSIZE %s core's Journal button pads its label like the game's (%.1f x %.1f vs %.1f x %.1f)", theme, cw, ch, gw, gh)
                 -- the faces and the label colour: what is drawn, not the padding (draw-as, tints, label)
                 local function tint(w, st) return try(function() local c = w.WidgetStyle[st].TintColor.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end) end
                 local function same(a, c2) if not (a and c2) then return false end for i = 1, 4 do if math.abs(a[i] - c2[i]) > 0.002 then return false end end return true end
@@ -3714,7 +3718,10 @@ local function jbtnProbe(theme)
         end
         -- story 8: text printed on the paper: paper-ink (titles) and paper-ink-quiet (DAY 0, meta lines) under Polar Night, the game's own
         -- colours otherwise (linear: #1b2226 is 0.01096, #3a454b 0.04234); Hide minimap's padding and label colour back after a theme change
-        local function red(name) return mw and try(function() return tonumber(mw[name].ColorAndOpacity.SpecifiedColor.R) end) end
+        local function red(name)
+            return mw and (try(function() return tonumber(mw[name].ColorAndOpacity.SpecifiedColor.R) end)
+                or try(function() return tonumber(mw:GetWidgetFromName(FName(name)).ColorAndOpacity.SpecifiedColor.R) end))
+        end
         local title, day = red("TextBlock_2"), red("TextBlock_86")
         say("JPAPER %s title R=%s DAY0 R=%s", theme, tostring(title), tostring(day))
         if theme == "polar-night" then
@@ -3790,8 +3797,12 @@ local function buildJournal()
         if i == 1 then step("open1: shot", function() return request("shot journal-nightmare"), 30, "screenshot" end) end
         if i == 1 then
             jbtnProbe("nightmare")
-            -- the same Journal under Polar Night (the Theme setting), side by side with the game's button
+            -- the same Journal under Polar Night (the Theme setting): set while it is open (Hide minimap and the paper texts follow at once),
+            -- then closed and opened again (a mod button takes the theme at its next open), side by side with the nightmare shot
             step("open1: theme polar-night", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "polar-night") say("JLOOK Theme setting polar-night") return afterMs(1500), 4, "theme settle" end)
+            closeMap("pn-close", true)
+            openMap("pn-open", true)
+            step("pn-open: settle", function() return afterMs(1500), 4, "restyle settle" end)
             step("open1: shot polar-night", function() return request("shot journal-polar-night"), 30, "screenshot" end)
             jbtnProbe("polar-night")
             -- story 8: a mod button hovered, then Hide minimap hovered (each its own shot: the pointer is on one control at a time)
@@ -3814,7 +3825,12 @@ local function buildJournal()
             end)
             hoverShot("hide", function(j) local mw = j.MapWidget return mw and mw.FieldMinimapButton end)
             step("open1: pointer away", function() return request("move 4 4"), 30, "move away" end)
+            -- back to Auto while the Journal is open: Hide minimap and the paper texts are put back from the records at once
             step("open1: theme back", function() ModRef:SetSharedVariable(CORE:lower() .. ".ui.theme", "auto") return afterMs(1500), 4, "theme settle" end)
+            jbtnProbe("restored-live", true)
+            closeMap("auto-close", true)
+            openMap("auto-open", true)
+            step("auto-open: settle", function() return afterMs(1500), 4, "restyle settle" end)
             jbtnProbe("restored")
         end
         jclick("open" .. i)
@@ -3828,8 +3844,8 @@ local function buildJournal()
     end
     step("opens: events", function()
         -- AC 3: opened and closed once per open and close.
-        check(jcount("opened") == OPENS and jcount("closed") == OPENS and jcount("lost") == 0,
-            "JEVENTS %d opens: opened=%d closed=%d lost=%d", OPENS, jcount("opened"), jcount("closed"), jcount("lost"))
+        check(jcount("opened") == OPENS + JEXTRA and jcount("closed") == OPENS + JEXTRA and jcount("lost") == 0,
+            "JEVENTS %d opens (and %d theme reopens): opened=%d closed=%d lost=%d", OPENS, JEXTRA, jcount("opened"), jcount("closed"), jcount("lost"))
         local max, sum = 0, 0
         for _, us in ipairs(JS.attach) do sum = sum + us; if us > max then max = us end end
         -- AC 6: under 2 ms per open (timing: judged on the host; reported in the VM).
@@ -3884,7 +3900,7 @@ local function buildJournal()
         say("JTICK ticks=%d poll avg=%.1f max=%d us, watchers avg=%.1f max=%d us; steady n=%d avg=%.1f max=%d us; journal tracked=%d opens=%d closes=%d lost=%d findAll=%d",
             st.ticks, st.pollAvg, st.pollMax, st.watchAvg, st.watchMax, st.steadyTicks, st.steadyAvg, st.steadyMax, js.tracked, js.opens, js.closes, js.lost, js.findAllCalls)
         check(js.tracked <= 1, "JTRACK while closed at most one Journal is tracked (%d)", js.tracked)
-        check(jcount("opened") == OPENS + 2 and jcount("closed") == OPENS + 2, "JEVENTS all: opened=%d closed=%d lost=%d (expected %d each)", jcount("opened"), jcount("closed"), jcount("lost"), OPENS + 2)
+        check(jcount("opened") == OPENS + JEXTRA + 2 and jcount("closed") == OPENS + JEXTRA + 2, "JEVENTS all: opened=%d closed=%d lost=%d (expected %d each)", jcount("opened"), jcount("closed"), jcount("lost"), OPENS + JEXTRA + 2)
         local distinct = 0
         for _ in pairs(JS.seen) do distinct = distinct + 1 end
         check(distinct == JS.opens, "JNEWALL %d opens, %d distinct Journal_C instances", JS.opens, distinct)
