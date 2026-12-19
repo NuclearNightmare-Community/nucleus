@@ -3742,8 +3742,12 @@ local function jbtnProbe(theme, live)
             local w = mw and inTree(mw, name, 0)
             return w and try(function() return tonumber(w.ColorAndOpacity.SpecifiedColor.R) end)
         end
-        local title, day = red("TextBlock_2"), red("TextBlock_86")
-        say("JPAPER %s title R=%s DAY0 R=%s", theme, tostring(title), tostring(day))
+        local title, day, ammo = red("TextBlock_2"), red("TextBlock_86"), red("TextBlock_9")
+        say("JPAPER %s title R=%s DAY0 R=%s AMMO R=%s", theme, tostring(title), tostring(day), tostring(ammo))
+        if theme == "polar-night" then
+            -- the AMMO heading is on the dark ammo panel, not on paper: it keeps the screen role's light ink (never paper-ink)
+            check(ammo ~= nil and ammo > 0.2, "JPAPER %s the AMMO heading on the dark panel stays light (R %s)", theme, tostring(ammo))
+        end
         if theme == "polar-night" then
             check(title ~= nil and math.abs(title - 0.01096) < 0.002 and day ~= nil and math.abs(day - 0.04234) < 0.002,
                 "JPAPER %s the page title is paper-ink and DAY 0 paper-ink-quiet (R %s, %s)", theme, tostring(title), tostring(day))

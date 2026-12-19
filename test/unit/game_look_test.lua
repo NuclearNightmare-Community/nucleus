@@ -2224,7 +2224,10 @@ do
     end
     ok(C.JOURNAL_LOOK.nativeButtons[1] == "FieldMinimapButton", "story 8 host table: Hide minimap named as a native button of the inner widget")
     for _, t in ipairs(C.JOURNAL_LOOK.texts) do
-        ok(t[3] == (t[2] == "tab" and "ink" or "quiet"), "story 8 host table: " .. t[1] .. " takes the paper ink for its role")
+        -- TextBlock_9 is AMMO, drawn on the dark ammo panel: no paper ink
+        local want = t[2] == "tab" and "ink" or "quiet"
+        if t[1] == "TextBlock_9" then want = nil end
+        ok(t[3] == want, "story 8 host table: " .. t[1] .. " takes " .. tostring(want) .. " as its paper ink")
     end
     ok(NTJ.gameScreen.paper and NMJ.gameScreen.paper and NTJ.color["paper-ink"].r < NTJ.color["paper-ink-quiet"].r, "story 8 theme: both themes hold the paper-ink and paper-ink-quiet roles, quiet the lighter")
     for _, role in ipairs({ "paper-ink", "paper-ink-quiet" }) do
@@ -2236,6 +2239,8 @@ do
     local rj = GL.sync("journal", sj, "polar-night", true)
     ok(near(wj.TextBlock_2.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.ink.r) and wj.TextBlock_2.Font.Size == NTJ.type.tab.size,
         "story 8 journal: a title takes paper-ink at the tab role's size")
+    ok(near(wj.TextBlock_9.ColorAndOpacity.SpecifiedColor.R, NTJ.type.tab.color.r) and wj.TextBlock_9.Font.Size == NTJ.type.tab.size,
+        "story 8 journal: the AMMO heading (on the dark ammo panel) keeps the screen role's light ink")
     ok(near(wj.TextBlock_86.ColorAndOpacity.SpecifiedColor.R, NTJ.gameScreen.paper.quiet.r) and wj.TextBlock_86.Font.Size == NTJ.type.meta.size,
         "story 8 journal: a meta line (DAY 0) takes paper-ink-quiet at the meta role's size")
     ok(btn.flat ~= nil and #btn.flat == #TH.flatArgs(NTJ.buttonStyle.standard, false) and near(btn.flat[1], NTJ.buttonStyle.standard.normal.face.r) and label.fg == true,

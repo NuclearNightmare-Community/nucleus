@@ -315,11 +315,12 @@ C.HUD_LOOK = {
 }
 -- Release 15 polish story 8 (Polar Night only, like every frame look): a text's optional third entry names its paper ink
 -- (gameScreen.paper: "ink" titles and values, "quiet" meta lines such as DAY 0): the role's font and size in that colour,
--- because the screen roles are made for dark panels and the Journal's paper is light. nativeButtons: buttons the game's own
+-- because the screen roles are made for dark panels and the Journal's paper is light. TextBlock_9 (AMMO) has none: its heading sits
+-- on the dark ammo panel, not on paper, so it keeps the screen role's light ink (VM shot, story 8: paper-ink made it vanish). nativeButtons: buttons the game's own
 -- code makes at run time (so no tree name, no archetype), read as properties of the inner user widget; they draw C9.
 C.JOURNAL_LOOK = {
     inner = "MapWidget",
-    texts = { { "TextBlock_2", "tab", "ink" }, { "TextBlock_3", "tab", "ink" }, { "TextBlock_9", "tab", "ink" }, { "TextBlock_91", "tab", "ink" },
+    texts = { { "TextBlock_2", "tab", "ink" }, { "TextBlock_3", "tab", "ink" }, { "TextBlock_9", "tab" }, { "TextBlock_91", "tab", "ink" },
         { "TextBlock_41", "tab", "ink" }, { "TextBlock_4", "meta", "quiet" }, { "TextBlock_86", "meta", "quiet" }, { "TextBlock", "meta", "quiet" } },
     nativeButtons = { "FieldMinimapButton" },
 }
