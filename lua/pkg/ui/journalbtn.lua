@@ -122,7 +122,7 @@ local function onJournal(X)
         if snap then
             cache = snap
         else
-            C.warnOnce("journalbtn read:" .. tostring(why), "the Journal's Hide minimap button can't be read (%s); a button there keeps %s",
+            C.warnOnce("journalbtn read", "the Journal's Hide minimap button can't be read (%s); a button there keeps %s",
                 tostring(why), cache and "its last reading" or "the built-in look")
         end
         local now = JB.sig(JB.get())
@@ -137,8 +137,8 @@ end
 -- Registers the reading on the Journal's opened event (once). X: text.lua's module, for the redraw.
 function JB.watch(X)
     if watching then return end
-    watching = true
     J._watch(onJournal(X))
+    watching = true -- only once registered: a failed registration is tried again by the next draw
 end
 
 -- Records what the buttons are drawn with now (the redraw compares a later reading against it).

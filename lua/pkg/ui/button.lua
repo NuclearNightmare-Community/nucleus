@@ -547,14 +547,16 @@ local function styleJournal(el, w)
     JB.watch(X)
     local snap = JB.get()
     local f, l, pd = snap.face, snap.label, snap.pad
+    local font = A.get("font:" .. snap.font) or A.get("font:Engine")
+    if not font then C.warnOnce("journal button font", "a Journal button's font (%s, nor the engine's) is not loaded; it keeps the theme look", snap.font) return false end
+    el.labelKey = nil -- a failure below leaves the label look unknown: the theme path draws it again
     foregroundOff(el, w)
     C.count(); w:SetColors(f.normal.r, f.normal.g, f.normal.b, f.normal.a, f.hover.r, f.hover.g, f.hover.b, f.hover.a,
         f.pressed.r, f.pressed.g, f.pressed.b, f.pressed.a, 0)
-    local font = A.get("font:" .. snap.font) or A.get("font:Engine")
-    if font then C.count(); w:SetLabelLook(font, snap.size, l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a, 0) end
+    C.count(); w:SetLabelLook(font, snap.size, l.r, l.g, l.b, l.a, l.r, l.g, l.b, l.a, 0)
     local okP, errP = pcall(function() C.count(); w.Content.Slot:SetPadding({ Left = pd.l, Top = pd.t, Right = pd.r, Bottom = pd.b }) end)
     if not okP then C.warnOnce("journal button padding", "a Journal button's padding was not set (%s); it keeps the theme's", firstLine(errP)) end
-    el.labelKey, el.colorKey = nil, "journal/" .. JB.sig(snap)
+    el.colorKey = "journal/" .. JB.sig(snap)
     el.flatOn, el.gameLook, el.gameFace = nil, nil, false
     opacity(el, w, false)
     JB.noteApplied()

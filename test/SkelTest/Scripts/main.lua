@@ -3677,6 +3677,18 @@ local function jbtnProbe(theme)
                 local gw, gh, cw, ch = (ga.r - ga.l) - (gt.r - gt.l), (ga.b - ga.t) - (gt.b - gt.t), (ca.r - ca.l) - (ct.r - ct.l), (ca.b - ca.t) - (ct.b - ct.t)
                 say("JLOOK %s size: the game's button adds %.1f x %.1f around its label, core's adds %.1f x %.1f; label height game %.1f core %.1f", theme, gw, gh, cw, ch, gt.b - gt.t, ct.b - ct.t)
                 check(math.abs(gw - cw) <= 2 and math.abs(gh - ch) <= 1.5, "JLOOKSIZE %s core's Journal button pads its label like the game's (%.1f x %.1f vs %.1f x %.1f)", theme, cw, ch, gw, gh)
+                -- the faces and the label colour: what is drawn, not the padding (draw-as, tints, label)
+                local function tint(w, st) return try(function() local c = w.WidgetStyle[st].TintColor.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end) end
+                local function same(a, c2) if not (a and c2) then return false end for i = 1, 4 do if math.abs(a[i] - c2[i]) > 0.002 then return false end end return true end
+                local btn = jb.Btn
+                local bad = {}
+                for _, st in ipairs({ "Normal", "Hovered", "Pressed" }) do
+                    if not same(tint(b, st), tint(btn, st)) or try(function() return btn.WidgetStyle[st].DrawAs end) ~= try(function() return b.WidgetStyle[st].DrawAs end) then bad[#bad + 1] = st end
+                end
+                local gc = try(function() local c = gl.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
+                local cc = try(function() local c = jb.Label.ColorAndOpacity.SpecifiedColor return { tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A) } end)
+                if not same(gc, cc) then bad[#bad + 1] = "label colour" end
+                check(#bad == 0, "JLOOKFACE %s core's Journal button wears the game's faces (draw-as and tints of normal, hovered, pressed) and label colour%s", theme, #bad == 0 and "" or (": differs in " .. table.concat(bad, ", ")))
                 check(math.abs((gt.b - gt.t) - (ct.b - ct.t)) <= 1, "JLOOKFONT %s core's label is as tall as the game's (%.1f vs %.1f)", theme, ct.b - ct.t, gt.b - gt.t)
             else
                 check(false, "JLOOKSIZE %s the rectangles of both buttons are readable", theme)
