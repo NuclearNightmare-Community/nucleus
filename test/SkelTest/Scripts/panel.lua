@@ -173,10 +173,20 @@ return function(X)
         local bar = cu(absR(elW("pn.tabs")))
         local bc, cc = bar and (bar.l + bar.r) / 2, card and (card.l + card.r) / 2
         check(bc ~= nil and cc ~= nil and math.abs(bc - cc) <= 2, "TABCENTER %s bar centre %.1f, card centre %.1f", theme, bc or -1, cc or -1)
-        local tr, hr = cu(absR(try(function() return w.TabRule end))), cu(absR(try(function() return w.HintRule end)))
+        local tr, hr = cu(absR(try(function() return w.TabRule end))), cu(absR(try(function() return w.FooterRule end)))
         local trv = try(function() return w.TabRule:GetVisibility() end)
         check(tr ~= nil and hr ~= nil and tr.b > tr.t and hr.b > hr.t and tr.r - tr.l > 100 and hr.r - hr.l > 100 and trv ~= 1,
             "RULES %s the tab divider %s and the footer's %s are drawn", theme, rs(tr), rs(hr))
+        -- design language story 2 (CAP-16): the zones. The tab bar's face is the bar's height and the inner width; the footer's
+        -- face ends at the card's inner bottom with its divider on its top edge, and the body stops above that divider.
+        local tfc, ffc, frl, bod = cu(absR(try(function() return w.TabFace end))), cu(absR(try(function() return w.FooterFace end))),
+            cu(absR(try(function() return w.FooterRule end))), cu(absR(try(function() return w.BodyBox end)))
+        local innerW = card and (card.r - card.l) - 2 * th.window.padding
+        check(tfc ~= nil and innerW ~= nil and math.abs((tfc.b - tfc.t) - th.panel.tabBar) <= 1.5 and math.abs((tfc.r - tfc.l) - innerW) <= 2,
+            "TABFACE %s the tab bar's face %s is %d high and the inner width %.0f", theme, rs(tfc), th.panel.tabBar, innerW or -1)
+        check(ffc ~= nil and frl ~= nil and bod ~= nil and card ~= nil and math.abs(ffc.b - (card.b - th.window.padding)) <= 2 and math.abs(frl.t - (ffc.t - th.panel.rule)) <= 2
+            and bod.b <= frl.t + 1 and frl.r - frl.l > 100,
+            "FOOTERFACE %s face %s, divider %s on its top, body %s above it (card %s)", theme, rs(ffc), rs(frl), rs(bod), rs(card))
         local n = cu(absR(elW("pn.n")))
         local inner = card and (card.r - card.l) - 2 * th.window.padding
         check(n ~= nil and inner ~= nil and math.abs((n.r - n.l) - inner) <= 2, "BANNERW %s banner %.1f wide, card inner %.1f", theme, n and (n.r - n.l) or -1, inner or -1)
@@ -248,12 +258,25 @@ return function(X)
             step("panel: focus last " .. theme, function()
                 local e = mod("common").els["pn.r" .. ROWS .. ".c"]
                 if e then pcall(core().ui.focus, e.handle) end
+                -- design language story 2: then to the very end (a focus only brings the control into view)
+                local wb = win("pn")
+                if wb then pcall(function() wb.Body:ScrollToEnd() end) end
                 return msAfter(0.8), 3
             end)
             step("panel: shorten " .. theme, function()
                 local w = win("pn")
                 local off = w and try(function() return w.Body:GetScrollOffset() end) or -1
                 check(off > 0, "SCROLL %s focus on the last row scrolled the body to %.0f", theme, off)
+                -- design language story 2: scrolled to the end, the last row is fully clear of the footer's divider
+                local lastR = absR(elW("pn.r" .. ROWS .. ".c"))
+                local divR = absR(try(function() return w.FooterRule end))
+                local atEnd = w and try(function() return w.Body:GetScrollOffsetOfEnd() end) or -2
+                -- half of bodyPad is the floor: the rect measured is the row's control, inset in its row by the row's own padding,
+                -- and the hug the content height is taken from rounds to whole units; the scroll padding itself is unit-tested
+                -- (focus_test: Inner = content + bodyPad) and the full pad shows in the shot.
+                local bodyPad = core().ui.theme.get(theme).zone.bodyPad * scaleOf(w)
+                check(lastR ~= nil and divR ~= nil and lastR.b <= divR.t - bodyPad / 2 and math.abs(off - atEnd) <= 2,
+                    "LASTROW %s the last row %s is above the footer's divider %s (offset %.0f of %.0f)", theme, rs(lastR), rs(divR), off, atEnd)
                 removeRows(6, ROWS)
                 return msAfter(1.2), 4
             end)
@@ -314,8 +337,52 @@ return function(X)
             check(okA and #got == 7, "AUDITBROKEN %s (faults %s)", table.concat(got, " "), okA and table.concat(list, ",") or tostring(res))
         end)
         step("panel: shot broken", function() return request("shot audit-broken"), 30, "screenshot audit-broken" end)
+        -- design language story 2 (CAP-16): a narrow window with a banner of 160 bytes (the longest a notice takes): exactly three
+        -- lines, the last ending "more", and the banner's height the same as for a short text.
+        step("panel: long banner open", function()
+            local ui = core().ui
+            pcall(ui.screen.close, S.WB)
+            S.WL = ui.screen.open{ id = "pnl", theme = "polar-night", title = "LONG BANNER", size = { w = 420, h = 520 } }
+            S.longText = ("Banner words that run on and on past the third line of a narrow window, "):rep(3):sub(1, 160)
+            ui.notice.create{ id = "pnl.n", place = { screen = S.WL, area = "banner" }, level = "warn", text = S.longText }
+            ui.hints.create{ id = "pnl.h", place = { screen = S.WL }, items = { { key = "lbrb", label = "TABS" } } }
+            return msAfter(1.5), 5
+        end)
+        step("panel: long banner measure", function()
+            local w = win("pnl")
+            local nw = elW("pnl.n")
+            local th = core().ui.theme.get("polar-night")
+            local shown = nw and try(function() return nw.Text:GetText():ToString() end) or nil
+            local lines = 0
+            if shown then lines = 1 for _ in shown:gmatch("\n") do lines = lines + 1 end end
+            local area = w and absR(try(function() return w.BannerArea end))
+            local sc = w and scaleOf(w) or 1
+            S.bannerH = area and (area.b - area.t) / sc or -1
+            check(shown ~= nil and lines == 3 and shown:sub(-7) == "\u{2026}more" and math.abs(S.bannerH - th.zone.bannerH) <= 1.5,
+                "BANNER3 a long banner: %d line(s), ends %q, the zone %.1f high (zone.bannerH %s)", lines, shown and shown:sub(-8) or "?", S.bannerH, tostring(th.zone.bannerH))
+            return request("shot banner-long"), 30, "screenshot banner-long"
+        end)
+        step("panel: short banner", function()
+            local ui = core().ui
+            local e = mod("common").els["pnl.n"]
+            if e then pcall(ui.notice.set, e.handle, { text = "Short banner" }) end
+            return msAfter(1.0), 3
+        end)
+        step("panel: short banner measure", function()
+            local w = win("pnl")
+            local area = w and absR(try(function() return w.BannerArea end))
+            local sc = w and scaleOf(w) or 1
+            local h = area and (area.b - area.t) / sc or -1
+            check(math.abs(h - (S.bannerH or -2)) <= 0.5, "BANNERFIXED the banner zone keeps its height with a short text (%.1f, was %.1f)", h, S.bannerH or -1)
+        end)
         step("panel: done", function()
             local ui = core().ui
+            pcall(ui.screen.close, S.WL)
+            for _, id in ipairs({ "pnl.n" }) do
+                local e = mod("common").els[id]
+                if e then pcall(ui.notice.remove, e.handle) end
+            end
+            pcall(ui.hints.remove, mod("hints")._bars["pnl.h"] and mod("hints")._bars["pnl.h"].handle)
             pcall(ui.screen.close, S.WB)
             pcall(ui.screen.unwatch, S.watch)
             for _, id in ipairs({ "pnb.r1", "pnb.r2", "pnb.r3", "pnb.n" }) do

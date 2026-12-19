@@ -173,5 +173,21 @@ do
     ok(e.border.r > e.border.g and e.border.r > e.border.b and e.ink.r > e.ink.b, "polar-night: the error banner is still red")
 end
 
+
+-- design language story 2 (CAP-16): text on a fixed zone's face (the tab bar's and the footer's) reads 4.5:1 in both themes;
+-- Nightmare's face is a translucent white 0.08 over the worn panel, Polar Night's is sunken
+do
+    for _, name in ipairs({ "nightmare", "polar-night" }) do
+        local th = theme.themes[name]
+        local under = over(th.color.zone, ground(th))
+        local texts = { ["help line"] = th.help.font.color, ["idle tab"] = th.type.tab.color, ["key hint"] = th.hints.ink,
+            ["selected tab"] = th.type.tab.selected, ["hovered tab"] = th.type.tab.hot, ["body text"] = th.color.text }
+        for what, ink in pairs(texts) do
+            local r = theme.contrast(over(ink, under), under)
+            ok(r >= 4.5, name .. ": " .. what .. " on the zone face (text 4.5:1)", string.format("%.2f:1", r))
+        end
+    end
+end
+
 print(string.format("contrast_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

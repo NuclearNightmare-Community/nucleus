@@ -316,6 +316,7 @@ local NIGHTMARE = {
         text = GAME_TEXT, strong = GAME_STRONG, hot = GAME_HOT, dim = GAME_DIM, placeholder = GAME_CAPTION,
         accent = rgba(0.96, 0.97, 0.94, 0), -- no accent: the game's own looks (alpha 0, nothing drawn in it)
         divider = rgba(1, 1, 1, 0.18), separator = rgba(1, 1, 1, 0.08),
+        zone = rgba(1, 1, 1, 0.08), -- design language story 2: a fixed zone's face, the game's separator tint (not the near-black sunken)
         ["control-frame"] = rgba(1, 1, 1, 0.18), -- no frame is drawn in nightmare (its frames are "none"); the key keeps both themes alike
         panel = rgba(0.012, 0.016, 0.020, 0.92),   -- the card when M_NN_WornPanel1 can't be loaded (window.material)
         surface = rgba(0.10, 0.10, 0.10, 0.85),    -- a control's flat face when the strip can't be loaded
@@ -466,6 +467,7 @@ local POLAR_NIGHT = {
         custom = srgb("#e8b84a"), ok = srgb("#6fd06f"), error = srgb("#f08070"),
         -- story 8 (board DS_ButtonsTextbox): a pressed or disabled face, disabled text, the primary button's faces
         sunken = srgb("#141618"), disabled = srgb("#6b737a"),
+        zone = srgb("#141618"), -- design language story 2: a fixed zone's face (the tab bar and the footer): sunken
         primary = srgb("#eaeeed"), primaryHover = srgb("#ffffff"), primaryPressed = srgb("#cfd6dc"),
         banner = {
             info  = { bg = srgb("#1d3550"), border = srgb("#2f5a85"), ink = srgb("#cfe2f6") },
@@ -929,12 +931,29 @@ function M.buildKinds(t, d, named, copy)
         body = roleCopy(cf.body), wrap = cf.wrap, align = cf.align, buttons = cf.buttons, gap = cf.gap, buttonGap = cf.buttonGap,
         hints = cf.hints }
     check("the confirm's body", t.confirm.body.color, cf.material == "none" and t.confirm.fill or col.panel)
-    -- UI design system story 50: the help line (a window's or a game screen's, above the key-hint bar): two lines of the
-    -- meta role's font in a fixed-height slot (lines * lineH), gap units above it. The text never changes the slot.
+    -- UI design system story 50: the help line (a window's or a game screen's, above the key-hint bar): one line of the
+    -- meta role's font in a fixed-height slot (design language story 2: lineH plus padY each side), gap units above it. The text
+    -- never changes the slot.
     local hm = d.type.meta
     local hLineH = math.ceil(hm.size * 1.3)
-    t.help = { lines = 2, lineH = hLineH, height = 2 * hLineH, gap = d.space.s, font = roleCopy(hm) }
+    -- Design language story 2 (user, 2026-12-18): exactly one line (DESIGN C36, help-lines: 1), padY above and below it in
+    -- the slot; padX is its inset from the zone face's edge.
+    local hPadY = d.space.xs
+    t.help = { lines = 1, lineH = hLineH, padY = hPadY, padX = d.space.s, height = hLineH + 2 * hPadY, gap = d.space.s, font = roleCopy(hm) }
     check("the help line's text", t.help.font.color, col.panel)
+    -- the zone face composited over the panel (Nightmare's is a translucent tint)
+    local za = col.zone.a
+    local zoneOver = { r = col.zone.r * za + col.panel.r * (1 - za), g = col.zone.g * za + col.panel.g * (1 - za),
+        b = col.zone.b * za + col.panel.b * (1 - za), a = 1 }
+    check("the help line's text on a zone face", t.help.font.color, zoneOver)
+    -- Design language story 2 (CAP-16): the fixed zones. face: the colour a zone sits on (color.zone); bannerLines: how many
+    -- lines the banner shows before bannerMore; bannerH: its fixed height (that many lines of the notice's text plus
+    -- bannerPadY above and below); bodyPad: scroll padding under the body's last row (it clears the footer divider);
+    -- hintPadX: the hint bar's inset from the face's edge.
+    local nf = t.notice.font
+    local nLineH = math.ceil(nf.size * 1.3)
+    t.zone = { face = copy(col.zone), bannerLines = 3, bannerMore = "\u{2026}more", bannerPadY = d.space.xs,
+        bannerH = 3 * nLineH + 2 * d.space.xs, bodyPad = d.space.s, hintPadX = d.space.s }
 end
 
 M.themes = { nightmare = build(NIGHTMARE), ["polar-night"] = build(POLAR_NIGHT) }

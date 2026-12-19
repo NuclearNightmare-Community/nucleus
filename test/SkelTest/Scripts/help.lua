@@ -2,8 +2,8 @@
 -- Lua's 200-locals limit). Takes main.lua's helpers and returns:
 --   steps()   the menu scenario's steps (1280x720 in the VM): window hlw (helpLine = true) with a list of three rows (help,
 --             long help, none) and a hint bar; checks HLWSLOT (the slot exists, its height is theme.help.height),
---             HLWKEYS (keyboard focus shows the focused row's help, a real Down key moves it), HLWLONG (text over two lines
---             ends in an ellipsis, in two lines at most), HLWNONE (a row without help: an empty line), HLWPAD (with the pad as
+--             HLWKEYS (keyboard focus shows the focused row's help, a real Down key moves it), HLWLONG (text over one line
+--             ends in "more", in one line), HLWNONE (a row without help: an empty line), HLWPAD (with the pad as
 --             the current device the line follows focus the same), HLWMOUSE (a real pointer move onto a row shows its help,
 --             off every row: empty), HLWSTILL (Inner's and the hint bar's rectangles and the slot's are equal in every state:
 --             no layout jump); shots hl-win-nightmare and hl-win-polar-night (the Theme setting switched live).
@@ -136,8 +136,8 @@ return function(X)
         step("help: long row", function()
             local t = HP.lineText()
             geom("long")
-            check(t ~= nil and t:sub(-3) == "..." and HP.lines(t) <= 2 and t:sub(1, 20) == HP.LONG:sub(1, 20),
-                "HLWLONG a text over two lines ends in an ellipsis in %d line(s): %q", HP.lines(t), tostring(t))
+            check(t ~= nil and t:sub(-7) == "\u{2026}more" and HP.lines(t) == 1 and t:sub(1, 20) == HP.LONG:sub(1, 20),
+                "HLWLONG a text over one line ends in more, in one line (%d): %q", HP.lines(t), tostring(t))
         end)
         shot("hl-win-long")
         key("DOWN", "down to the row without help")
@@ -165,7 +165,7 @@ return function(X)
         end)
         step("help: pad second", function()
             local t2 = HP.lineText()
-            check(core().ui.device() == "gamepad" and S.padFirst == HP.SHORT and t2 ~= nil and t2:sub(-3) == "...",
+            check(core().ui.device() == "gamepad" and S.padFirst == HP.SHORT and t2 ~= nil and t2:sub(-7) == "\u{2026}more",
                 "HLWPAD with the pad current the line follows focus: %q then %q", tostring(S.padFirst), tostring(t2))
             core().ui.debug.device(nil)
             core().ui.focus(S.btn[3])
@@ -180,7 +180,7 @@ return function(X)
         move("onto the long row", btnPoint("hlw.b2"))
         step("help: mouse long", function()
             local t = HP.lineText()
-            check(t ~= nil and t:sub(-3) == "...", "HLWMOUSE2 the pointer on the long row shows it cut: %q", tostring(t))
+            check(t ~= nil and t:sub(-7) == "\u{2026}more", "HLWMOUSE2 the pointer on the long row shows it cut: %q", tostring(t))
         end)
         move("off every row", function() return 40, 40 end)
         step("help: mouse off", function()
