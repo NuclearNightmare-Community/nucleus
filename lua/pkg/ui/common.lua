@@ -329,6 +329,9 @@ end
 C.LOOK_SCREENS.menu = { class = C.MENU_CLASS, look = C.MENU_LOOK }
 C.LOOK_SCREENS.hud = { class = C.HUD_CLASS, look = C.HUD_LOOK }
 C.LOOK_SCREENS.journal = { class = C.JOURNAL_CLASS, look = C.JOURNAL_LOOK }
+-- Release 15 polish story 2: a screen core only fixes (no host table, so the general restyler still styles it): host -> { class }
+-- (look.lua startCore watches it; its fix function is look.lua's FIXES).
+C.FIX_SCREENS = { pauseMenu = { class = C.PAUSEMENU_CLASS } }
 C.LOOK_SCREEN_NAMES = "createServer, hud, journal, menu" -- the hosts debug.audit takes
 function C.lookOf(host)
     local s = type(host) == "string" and rawget(C.LOOK_SCREENS, host) or nil

@@ -1322,6 +1322,29 @@ do
     ok(pcall(GL.focusTick, HOST, s48), "story 48: a failing SetRenderScale is guarded (one WARN, no error)")
     GL.restore(HOST, s48)
     GL._reset()
+    -- release 15 polish story 2: the session name box (Button_136) and the preset name box's frame are held at scale 1 too
+    local s2b, w2b = page37("/Engine/Transient.CreateServer_C_96")
+    GL.sync(HOST, s2b, "polar-night")
+    scaled(w2b.Button_136)
+    GL.focusTick(HOST, s2b)
+    ok(w2b.Button_136.RenderTransform.Scale.X == 1 and w2b.Button_136.RenderTransform.Scale.Y == 1, "story 2 polar-night: the session name box scaled by the game's focus is back at 1 after the tick")
+    w2b.Button_136.SetRenderScale = function() error("must not be called at scale 1") end
+    ok(pcall(GL.focusTick, HOST, s2b), "story 2: a box at scale 1 is left alone")
+    GL.restore(HOST, s2b)
+    GL._reset()
+    local s2n, w2n = page37("/Engine/Transient.CreateServer_C_97")
+    GL.sync(HOST, s2n, "nightmare")
+    scaled(w2n.Button_136)
+    pcall(GL.focusTick, HOST, s2n)
+    ok(w2n.Button_136.RenderTransform.Scale.X == 1.014, "story 2 nightmare: the session name box keeps the game's own scale")
+    GL._reset()
+    -- release 15 polish story 2: the pause menu's panel width (pure)
+    ok(GL._pausePanelWidth(600, 576) == 576, "story 2: a slot wider than the buttons takes the buttons' width")
+    ok(GL._pausePanelWidth(576, 576) == nil and GL._pausePanelWidth(576.3, 576) == nil, "story 2: a slot within half a unit of the buttons is left alone")
+    ok(GL._pausePanelWidth(500, 576) == 576, "story 2: a slot narrower than the buttons takes their width too")
+    for _, bad in ipairs({ { nil, 576 }, { 600, nil }, { "x", 576 }, { 600, 0 }, { 600, -5 }, { 600, 1 / 0 }, { 600, 0 / 0 }, { 0 / 0, 576 }, { 600, 5000 }, { {}, 576 } }) do
+        ok(GL._pausePanelWidth(bad[1], bad[2]) == nil, "story 2: a bad measure (" .. tostring(bad[1]) .. ", " .. tostring(bad[2]) .. ") changes nothing")
+    end
     local s49, w49 = page37("/Engine/Transient.CreateServer_C_95")
     GL.sync(HOST, s49, "nightmare")
     for _, n in ipairs(CH) do scaled(w49[n]) end

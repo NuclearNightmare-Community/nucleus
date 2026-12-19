@@ -279,12 +279,47 @@ return function(X, GS)
         local function suite(tag)
             local nOpen = 0
             local function cycle(n)
+                if tag == "lobby" and n == 2 then
+                    step("pm: theme polar-night", function() S.themeWas = ModRef:GetSharedVariable(LOWER .. ".ui.theme") ModRef:SetSharedVariable(LOWER .. ".ui.theme", "polar-night") end)
+                    settle("pm theme", 1.5)
+                end
                 openPM(tag .. " cycle " .. n)
                 step("pm: " .. tag .. " cycle " .. n .. " opened", function() return function() return count("opened") >= S.base + n end, 10, tag .. " opened " .. n end)
                 attached(tag, n)
-                if tag == "lobby" and n == 1 then shot("pm-open") end
+                if tag == "lobby" and n == 1 then settle("pm fit", 1.5) shot("pm-open") end
+                -- release 15 polish story 2 (PMFIT): the strip behind RESUME / OPTIONS / LEAVE ends where the buttons end, in the
+                -- stock theme (cycle 1) and under Polar Night (cycle 2: the setting is made before this open, so the general
+                -- restyler styles this new menu in front of its backlog)
+                if tag == "lobby" and (n == 1 or n == 2) then
+                    if n == 2 then settle("pm polar", 2.5) end
+                    step("pm: panel fit " .. n, function()
+                        local s = pm()
+                        local root = s and rootOf(s)
+                        local function find(nm)
+                            local st2, k2 = { root }, 0
+                            while #st2 > 0 and k2 < 800 do
+                                local w = table.remove(st2)
+                                k2 = k2 + 1
+                                if fname(w) == nm then return w end
+                                local okC, c = pcall(function() return w:GetChildrenCount() end)
+                                for i = (okC and c or 0) - 1, 0, -1 do
+                                    local okW, ch = pcall(function() return w:GetChildAt(i) end)
+                                    if okW and v(ch) then st2[#st2 + 1] = ch end
+                                end
+                            end
+                        end
+                        local ov, bar = root and find("Overlay_0"), root and find("HorizontalBox_85")
+                        local slotW = ov and try(function() return ov.Slot:GetSize().X end)
+                        local barW = bar and try(function() bar:ForceLayoutPrepass() return bar:GetDesiredSize().X end)
+                        check(slotW ~= nil and barW ~= nil and math.abs(slotW - barW) < 1, "PMFIT %s the panel behind RESUME / OPTIONS / LEAVE is %s units wide, the buttons %s", n == 1 and "stock" or "polar-night", tostring(slotW), tostring(barW))
+                    end)
+                    if n == 2 then shot("pm-open-polar-night") end
+                end
                 key(tag .. " cycle " .. n .. " Escape", "ESCAPE")
                 step("pm: " .. tag .. " cycle " .. n .. " closed", function() return function() return pm() == nil and count("closed") >= S.base + n end, 10, tag .. " closed " .. n end)
+                if tag == "lobby" and n == 2 then
+                    step("pm: theme back", function() ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas) end)
+                end
             end
             step("pm: " .. tag .. " base", function() S.base = count("opened") end)
             for n = 1, 3 do cycle(n) end
