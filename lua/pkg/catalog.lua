@@ -392,14 +392,27 @@ end
 
 -- The version of package p to offer: the exact one asked for, else the newest that meets need (nil: any) and, with
 -- opts.build, was released for that game build. Returns the version entry.
-local function pickVersion(p, want, need, build)
+local function isRevoked(revoked, id, v)
+    local list = type(revoked) == "table" and revoked.revoked
+    if type(list) ~= "table" then return false end
+    for i, e in ipairs(list) do
+        if i > 4096 then break end
+        if type(e) == "table" and e.version == v.version and MID.normalize(e.id) == id
+            and type(e.sha256) == "string" and type(v.sha256) == "string" and e.sha256:lower() == v.sha256:lower() then
+            return true
+        end
+    end
+    return false
+end
+
+local function pickVersion(p, id, want, need, build, revoked)
     local best
     for i, v in ipairs(type(p.versions) == "table" and p.versions or {}) do
         if i > 4096 then break end
         if type(v) == "table" and SV.parse(v.version) then
             local okBuild = build == nil or (type(v.game) == "table" and v.game.build == build)
             local okVer = want == nil and (need == nil or SV.satisfies(v.version, need)) or v.version == want
-            if okBuild and okVer and (not best or SV.compare(v.version, best.version) > 0) then best = v end
+            if okBuild and okVer and not isRevoked(revoked, id, v) and (not best or SV.compare(v.version, best.version) > 0) then best = v end
         end
     end
     return best
@@ -412,9 +425,9 @@ end
 ---@param target { id: string, catalog?: string, version?: string } the mod to install (no version: the newest for opts.build)
 ---@param catalogs table<string, table> each usable catalog's verified index (a refresh payload's index) by catalog id ("official" or a 16-hex key id)
 ---@param installed Nucleus.CatalogInstalled[] installed()'s rows
----@param opts? { build?: string } the game build whose releases are offered (none: any)
+---@param opts? { build?: string, revoked?: table<string, table> } the game build whose releases are offered (none: any); revoked: each catalog's verified revoked list by catalog id (a refresh payload's revoked), whose revoked releases are never offered
 ---@return { id: string, version: string, catalog: string, flag: string, from: string|nil, name: string }[]|nil set dependencies first, ready for stage (id, version, catalog), or nil
----@return string? why "unsatisfiable", "wrong-source", "catalog-unavailable", "too-many" or "bad arguments"
+---@return string? why "unsatisfiable", "wrong-source", "catalog-unavailable", "downgrade" (the installed target is newer than the catalog's), "installed" (the same version is installed), "too-many", "bad arguments" or "error"
 ---@return table? info { name, dep?, need?, catalog? } (names are untrusted text)
 ---@since 0.57.0
 function M.resolve(target, catalogs, installed, opts)
@@ -425,6 +438,7 @@ function M.resolve(target, catalogs, installed, opts)
         local own = catalogArg(target.catalog, "catalog")
         if not own then return nil, "bad arguments", { name = tid } end
         local build = type(opts) == "table" and type(opts.build) == "string" and opts.build or nil
+        local revokedBy = type(opts) == "table" and type(opts.revoked) == "table" and opts.revoked or nil
         local byId = {}
         for _, r in ipairs(installed) do
             local rid = type(r) == "table" and MID.normalize(r.id)
@@ -449,7 +463,7 @@ function M.resolve(target, catalogs, installed, opts)
             for _, cid in ipairs(candidates) do
                 local p = findPackage(catalogs[cid], id)
                 if p then
-                    local v = pickVersion(p, wantVersion, need, build)
+                    local v = pickVersion(p, id, wantVersion, need, build, revokedBy and revokedBy[cid])
                     if v then return { pkg = p, ver = v, catalog = cid } end
                 end
             end
@@ -460,6 +474,12 @@ function M.resolve(target, catalogs, installed, opts)
             if depth > M.MAX_DEPTH then return fail("unsatisfiable", { name = id }) end
             local pick, why, info = choose(id, from, wantVersion, need, byTarget)
             if not pick then return fail(why, info) end
+            if byTarget and byId[id] then
+                -- the target is installed: only a newer release from its source is an update
+                local order = SV.compare(pick.ver.version, byId[id].version)
+                if order and order < 0 then return fail("downgrade", { name = nameOf(pick.pkg, id), catalog = pick.catalog }) end
+                if order == 0 then return fail("installed", { name = nameOf(pick.pkg, id), catalog = pick.catalog }) end
+            end
             visiting[id] = true
             for _, d in ipairs(type(pick.ver.dependsOn) == "table" and pick.ver.dependsOn or {}) do
                 local did = type(d) == "table" and MID.normalize(d.id)
@@ -493,7 +513,7 @@ function M.resolve(target, catalogs, installed, opts)
         if #set > M.MAX_PAIRS then return nil, "too-many", { name = set[#set].name } end
         return set
     end)
-    if not ok then return nil, "bad arguments", { name = "-" } end
+    if not ok then return nil, "error", { name = "-" } end
     return a, b, c
 end
 

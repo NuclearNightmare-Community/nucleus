@@ -2,11 +2,11 @@
 // gets results only. Natives (catalog.cpp), registered into every Lua state; none touches a UObject, so any thread may
 // call them:
 //   <Core>_CatalogRefresh()                 -> job | nil, "busy" | nil, "data folder unknown"
-//   <Core>_CatalogDownload(id, version)     -> job | nil, reason
-//   <Core>_CatalogIcon(id, version)         -> job | nil, reason   (Mod Manager v2 story 12: a version's icon PNG)
+//   <Core>_CatalogDownload(id, version[, catalog]) -> job | nil, reason
+//   <Core>_CatalogIcon(id, version[, catalog]) -> job | nil, reason   (Mod Manager v2 story 12: a version's icon PNG)
 //   <Core>_CatalogPoll(job)                 -> "running" | "done", outcome, message, payloadJson | nil, "unknown job"
 //   <Core>_CatalogStage(id1, v1, c1, ..., idN, vN, cN) -> job | nil, reason   (Mod Manager v2 story 5; stage/install.hpp)
-//   <Core>_CatalogUnstage(id, version)  -> job | nil, reason   (Mod Manager v2 story 6; stage/install.hpp)
+//   <Core>_CatalogUnstage(id, version[, catalog]) -> job | nil, reason   (Mod Manager v2 story 6; stage/install.hpp)
 // Catalogs added by URL (catalogs-by-url story 3; catalog/added.hpp, catalog.cpp's header comment):
 //   <Core>_CatalogList()                -> json text | nil, reason
 //   <Core>_CatalogPreview(url)          -> job | nil, reason

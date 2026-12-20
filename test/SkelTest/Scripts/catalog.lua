@@ -185,6 +185,8 @@ return function(X)
         case(P .. "cat-stage-cat-2nd", nS .. "(<two pairs, the second's catalog bad>)" .. t, f(St, "a.b", "1.0.0", O, "c.d", "1.0.0", "x"), E.err(nS .. ": argument 6 (catalog) must be 'official' or 16 hex digits, got 'x'"))
         case(P .. "cat-stage-cat-huge", nS .. "(\"a.b\", \"1.0.0\", <1 MiB>)" .. t, f(St, "a.b", "1.0.0", ("a"):rep(1 << 20)), E.err(nS .. ": argument 3 (catalog) must be 'official' or 16 hex digits"))
         case(P .. "cat-stage-cat-unknown", nS .. "(\"a.b\", \"1.0.0\", <a catalog never refreshed>)" .. t, f(St, "a.b", "1.0.0", "0000000000000000"), nilReason("catalog not refreshed"))
+        case(P .. "cat-stage-not-official", nS .. "(<core's id>, \"1.0.0\", <an added catalog>)" .. t, f(St, "nuclearnightmare-community." .. CORE:lower(), "1.0.0", "0000000000000000"),
+            E.ret("nil, \"not-official: ...\"", function(r) return r.n == 2 and r[1] == nil and type(r[2]) == "string" and r[2]:find("^not%-official: ") ~= nil end))
         -- Catalogs-by-url story 4: Download, Icon and Unstage take an optional catalog; Installed takes none.
         case(P .. "cat-unstage-wrong-source", nU .. "(<core's id>, \"0.0.1\", <another catalog>) [installed from the official catalog]" .. t,
             f(Un, "nuclearnightmare-community." .. CORE:lower(), "0.0.1", "0000000000000000"),

@@ -869,6 +869,44 @@ try {
     Run-Exe -Installed -Root $root
     Ok (Has-Line 'sources.json: corrupt') 'source: a record over 256 KiB is corrupt' (Shown)
     Remove-Item -LiteralPath $sourcesFile -Force
+    # review of story 4: a third stage of an id before the apply keeps the installed version's source (the oldest staged entry goes)
+    Reset-Layout
+    $UPDM = 'NuclearNightmare\Binaries\Win64\ue4ss\Mods\Upd'
+    Stage-From $K1 @($UPD, '1.0.0')
+    $applied = Apply
+    Stage-From $K1 @($UPD, '1.1.0')
+    Stage-From $K1 @($UPD, '1.2.0')
+    $s = Sources
+    $vers = @($s.mods | Where-Object { $_.id -ceq $UPD } | ForEach-Object { $_.version } | Sort-Object)
+    Ok ((Outcome) -eq 'outcome: ok' -and ($vers -join ',') -ceq '1.0.0,1.2.0') 'source: a third stage before the apply keeps the installed 1.0.0 and the newest 1.2.0 (1.1.0 goes)' "$(Shown); versions: $($vers -join ',')"
+    $l = Installed-Lines
+    Ok (($l | Where-Object { $_ -ceq "Upd $UPD 1.0.0 $K1 recorded" }).Count -eq 1) 'source: the installed 1.0.0 still names its catalog after three stages' ($l -join ' | ')
+    Stage-From $K1 @($UPD, '1.2.0')
+    Ok ((Outcome) -eq 'outcome: ok') 'source: ...so its update from the same catalog is not refused' (Shown)
+    $applied = Apply
+
+    # the record of a pending install survives another stage while a plan is staged
+    Reset-Layout
+    Stage-From $K1 @($HC, '0.3.0')
+    Stage-From 'official' @($UPD, '1.0.0')
+    $s = Sources
+    Ok ((Outcome) -eq 'outcome: ok' -and @($s.mods | Where-Object { $_.id -ceq $HC -and $_.catalog -ceq $K1 }).Count -eq 1 -and @($s.mods | Where-Object { $_.id -ceq $UPD -and $_.catalog -ceq 'official' }).Count -eq 1) 'source: a staged but not yet applied install keeps its record when another stage writes' "$(Shown); $(Get-Content -LiteralPath $sourcesFile -Raw)"
+
+    # a stage that cannot be written leaves the record as it was (apply.lock held: the job is refused after the record was written)
+    Reset-Layout
+    $before = if (Test-Path -LiteralPath $sourcesFile) { Get-Content -LiteralPath $sourcesFile -Raw } else { '' }
+    New-Item -ItemType Directory -Force $data | Out-Null
+    $lock = [IO.File]::Open((Join-Path $data 'apply.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try { Run-Exe -Stage $HC '0.3.0' -Catalog $K1 -NoPrecheck -Root $root @net } finally { $lock.Dispose() }
+    $after = if (Test-Path -LiteralPath $sourcesFile) { Get-Content -LiteralPath $sourcesFile -Raw } else { '' }
+    Ok ((Outcome) -eq 'outcome: applying' -and (($after | ConvertFrom-Json -ErrorAction SilentlyContinue).mods.Count -eq 0 -or $after -eq $before)) 'source: a stage the plan write refuses (applying) puts the record back' "$(Shown); record: $after"
+    Remove-Item -LiteralPath (Join-Path $data 'apply.lock') -Force -ErrorAction SilentlyContinue
+
+    # what core remembers about the added catalogs (catalog/registry.hpp): refresh, accept, remove and the states installed() reports
+    Run-Exe -Registry
+    $regFail = @($script:out | Where-Object { $_.StartsWith('FAIL: ') })
+    $regOk = @($script:out | Where-Object { $_.StartsWith('ok: ') })
+    Ok ((Outcome) -eq 'outcome: ok' -and $regFail.Count -eq 0 -and $regOk.Count -ge 18) "registry: $($regOk.Count) checks of the per-catalog index and status rules pass" "$(($regFail) -join ' | ') $(Shown)"
 } catch {
     $script:failed++
     Write-Host "FAIL: runner failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"

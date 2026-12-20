@@ -4,4 +4,4 @@
 
 ### Changed
 
-- `Nucleus_CatalogStage` takes `(id, version, catalog)` triples (it took `(id, version)` pairs); `core.catalog.stage`'s entries keep `{ id, version }` and gain an optional `catalog`, so a caller of the Lua wrapper is not affected.
+- `Nucleus_CatalogStage` takes `(id, version, catalog)` triples (it took `(id, version)` pairs): a caller of the native itself breaks, and the only one is `core.catalog.stage`, whose entries keep `{ id, version }` and gain an optional `catalog`, so every caller of the Lua wrapper (the Mod Manager included) is not affected.

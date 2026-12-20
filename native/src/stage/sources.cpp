@@ -65,7 +65,10 @@ namespace core_stage::sources
         if (!file_exists(path)) return true;
         const Record r = load(l);
         if (!r.corrupt) return true;
-        return MoveFileExW(path.c_str(), (path + L".bad-" + std::to_wstring(GetTickCount64())).c_str(), 0) != 0;
+        const std::wstring stamp = std::to_wstring(GetTickCount64());
+        for (int n = 0; n < 8; ++n)
+            if (MoveFileExW(path.c_str(), (path + L".bad-" + stamp + (n ? L"-" + std::to_wstring(n) : std::wstring{})).c_str(), 0)) return true;
+        return false;
     }
 
     std::string save(const Layout& l, const Record& r)
@@ -89,16 +92,16 @@ namespace core_stage::sources
         return {};
     }
 
-    void put(Record& r, const std::string& id, const std::string& version, const std::string& catalog)
+    void put(Record& r, const std::string& id, const std::string& version, const std::string& catalog, const std::string& keep_version)
     {
         std::erase_if(r.entries, [&](const Entry& e) { return e.id == id && e.version == version; });
-        // Newest last. Keep at most k_max_per_id - 1 older entries of this id, then the new one.
+        // Newest last. Make room for the new entry: drop this id's oldest entries, but never the installed version's.
         size_t same = 0;
         for (const auto& e : r.entries)
             if (e.id == id) ++same;
         for (auto it = r.entries.begin(); same >= k_max_per_id && it != r.entries.end();)
         {
-            if (it->id == id)
+            if (it->id == id && !(!keep_version.empty() && it->version == keep_version))
             {
                 it = r.entries.erase(it);
                 --same;

@@ -43,6 +43,7 @@
 #include "catalog/added.hpp"
 #include "catalog/fetch.hpp"
 #include "catalog/minisig.hpp"
+#include "catalog/registry.hpp"
 #include "catalog/text.hpp"
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
@@ -119,7 +120,7 @@ namespace
         static const char* valued[] = {"index", "signature", "revoked", "revokedsignature", "keys", "keyssignature", "url", "outdir", "transport",
                                        "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root", "added", "datadir", "previewkey",
                                        "previewname", "script", "catalog"};
-        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus", "installed"};
+        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus", "installed", "registry"};
         Args a;
         for (int i = 1; i < argc; ++i)
         {
@@ -291,6 +292,57 @@ namespace
             return finish("error", std::string{"unexpected failure: "} + e.what(), v.details);
         }
     }
+    // -Registry (catalogs-by-url story 4): checks catalog/registry.hpp's rules (what core remembers about the added catalogs)
+    // on payloads like a refresh's; prints one "ok: ..." or "FAIL: ..." line per check and ends ok only when none failed.
+    int run_registry_mode()
+    {
+        std::vector<std::string> lines;
+        int failed = 0;
+        auto check = [&](bool cond, const std::string& what) {
+            lines.push_back((cond ? "ok: " : "FAIL: ") + what);
+            if (!cond) ++failed;
+        };
+        const std::string K1 = "FCB058D4CEA6B37E", K2 = "0123456789ABCDEF";
+        const std::string with_copy = "{\"source\":\"network\",\"index\":{\"schema\":3,\"packages\":[{\"id\":\"a.b\"}]},\"revoked\":{\"serial\":1,\"revoked\":[]}}";
+        const std::string no_revoked = "{\"index\":{\"schema\":3,\"packages\":[]},\"revoked\":null}";
+        const std::string only_details = "{\"details\":[],\"catalog_id\":\"FCB058D4CEA6B37E\"}";
+        registry::Registry r;
+        check(r.status(K1).empty() && !r.verified(K1), "a catalog never refreshed has no status and no index");
+        check(registry::state_for(true, r.status(K1)) == "unknown" && !registry::updates_allowed("unknown"), "in the store and never refreshed: unknown, no updates");
+        r.record(K1, "ok", with_copy);
+        check(r.status(K1) == "ok" && r.verified(K1) && r.verified(K1)->rv.has_value() && r.verified(K1)->ix.get("packages") != nullptr, "ok keeps the verified index and revoked list");
+        check(registry::state_for(true, "ok") == "ok" && registry::updates_allowed("ok") && registry::updates_allowed("official"), "ok and official allow updates");
+        r.record(K2, "ok", no_revoked);
+        check(r.verified(K2) && !r.verified(K2)->rv.has_value(), "a null revoked list is no revoked list");
+        check(r.verified(K1)->ix.get("packages")->items.size() == 1 && r.verified(K2)->ix.get("packages")->items.empty(), "each catalog keeps its own index");
+        r.record(K1, "unreachable", with_copy);
+        check(r.status(K1) == "unreachable" && r.verified(K1), "unreachable with its verified copy keeps the index, status unreachable");
+        check(!registry::updates_allowed(registry::state_for(true, r.status(K1))), "unreachable allows no updates");
+        r.record(K1, "unreachable", only_details);
+        check(r.status(K1) == "unreachable" && !r.verified(K1), "unreachable without a copy has no index");
+        r.record(K1, "ok", with_copy);
+        r.record(K1, "re-keyed", only_details);
+        check(r.status(K1) == "re-keyed" && !r.verified(K1), "re-keyed forgets the earlier copy (CAP-2)");
+        check(!registry::updates_allowed("re-keyed") && !registry::updates_allowed("rejected") && !registry::updates_allowed("removed"), "re-keyed, rejected and removed allow no updates");
+        r.record(K1, "ok", with_copy);
+        r.record(K1, "bad-signature", only_details);
+        check(r.status(K1) == "rejected" && !r.verified(K1), "a verdict against the catalog (bad-signature) forgets the index");
+        r.record(K1, "ok", with_copy);
+        r.record(K1, "error", "{}");
+        check(r.status(K1) == "ok" && r.verified(K1), "a failure that is no verdict (error) changes nothing");
+        r.record(K1, "ok", "not json");
+        check(r.status(K1) == "ok" && !r.verified(K1), "an ok whose payload is not JSON keeps no index");
+        r.record(K1, "ok", "{\"index\":5}");
+        check(!r.verified(K1), "an index that is not an object is no index");
+        r.record("", "ok", with_copy);
+        check(r.statuses().size() == 2, "an empty id records nothing");
+        r.record(K1, "ok", with_copy);
+        r.forget(K1);
+        check(r.status(K1).empty() && !r.verified(K1) && r.verified(K2), "remove forgets one catalog and leaves the others");
+        check(registry::state_for(false, "ok") == "removed", "a catalog not in the store is removed whatever it said");
+        return finish(failed ? "error" : "ok", std::to_string(lines.size()) + " checks, " + std::to_string(failed) + " failed", lines);
+    }
+
     // -Catalog <id> (catalogs-by-url story 4): the catalog the -Stage pairs (or the -Unstage pair) come from, "official" when
     // absent; the test exe has one verified index, so this only labels it (the source record, the wrong-source check).
     std::string stage_catalog(const Args& a)
@@ -589,6 +641,7 @@ int wmain(int argc, wchar_t** argv)
     if (a.sw("stage")) return run_stage_mode(a);
     if (a.sw("unstage")) return run_unstage_mode(a);
     if (a.sw("installed")) return run_installed_mode(a);
+    if (a.sw("registry")) return run_registry_mode();
     if (a.sw("pause") || a.sw("enable") || a.sw("pausestatus") || a.sw("switch")) return run_pause_mode(a);
 
     Verifier v;

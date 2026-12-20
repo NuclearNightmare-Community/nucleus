@@ -36,7 +36,7 @@
 //     never existed or is no longer kept (the last 8 finished jobs are).
 //   <Core>_CatalogStage(id1, v1, c1, ..., idN, vN, cN) -> job, or nil, reason before anything is fetched (Mod Manager v2 story 5;
 //     catalogs-by-url story 4: each c is "official" or an added catalog's key id and the pair resolves against that catalog only):
-//     N 1..16 (id, version) pairs, each id through the normalizer (at most 200 bytes), each version semver (at most 128
+//     N 1..16 (id, version, catalog) triples, each id through the normalizer (at most 200 bytes), each version semver (at most 128
 //     bytes), no id twice. Reasons: "busy", "no verified index" (no ok refresh in this session), "applying" (apply.lock
 //     held), "interrupted" (a journal without "done"), "data folder unknown". The job downloads, verifies, reads and maps
 //     each pair's zip and merges it into story 3's staged plan (stage/install.hpp has the rules and outcomes). Payload
@@ -115,6 +115,7 @@
 #include "catalog/added.hpp"
 #include "catalog/fetch.hpp"
 #include "catalog/json.hpp"
+#include "catalog/registry.hpp"
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
 #include "stage/install.hpp"
@@ -153,11 +154,7 @@ namespace core_native::catalog_natives
         constexpr size_t k_max_version = 128;
 
         // The verified catalog downloads and stages use (an ok refresh's).
-        struct Verified
-        {
-            Value ix;
-            std::optional<Value> rv;
-        };
+        using Verified = cat::registry::Verified;
 
         struct Job
         {
@@ -192,11 +189,10 @@ namespace core_native::catalog_natives
         std::deque<Job> g_finished;
         int64_t g_next = 1;
         std::shared_ptr<const Verified> g_verified;
-        // Catalogs-by-url story 4: each added catalog's verified index and revoked list (key id -> verified; set by an ok or
-        // unreachable-with-copy refresh, forgotten by any rejection and by remove) and what its last refresh said (key id ->
-        // "ok" | "unreachable" | "re-keyed" | "rejected"), so installed mods can be marked. Under g_mu.
-        std::map<std::string, std::shared_ptr<const Verified>> g_added_verified;
-        std::map<std::string, std::string> g_status;
+        // Catalogs-by-url story 4: each added catalog's verified index and revoked list (set by an ok or unreachable-with-copy
+        // refresh, forgotten by a rejection, a re-key and remove) and what its last refresh said, so installed mods can be marked
+        // (catalog/registry.hpp has the rules). Under g_mu.
+        cat::registry::Registry g_registry;
         // The one pending preview (catalog/added.hpp): set by a finished ok preview, consumed by an accept that is queued.
         cat::added::PendingPreview g_preview;
         std::atomic<bool> g_cancel{false};
@@ -368,20 +364,19 @@ namespace core_native::catalog_natives
         std::shared_ptr<const Verified> verified_of(const std::string& catalog)
         {
             if (catalog == k_official) return g_verified;
-            const auto it = g_added_verified.find(catalog);
-            return it == g_added_verified.end() ? nullptr : it->second;
+            return g_registry.verified(catalog);
         }
         // Why a catalog has no verified index. Under g_mu.
         std::string unavailable(const std::string& catalog)
         {
             if (catalog == k_official) return "no verified index";
-            const auto it = g_status.find(catalog);
-            return it == g_status.end() ? "catalog not refreshed" : "catalog " + it->second;
+            const std::string st = g_registry.status(catalog);
+            return st.empty() ? "catalog not refreshed" : "catalog " + st;
         }
         // An optional catalog argument: "" or "official" is the official catalog; 16 hex digits an added one (upper-cased).
         std::string catalog_arg(const std::string& fn, int position, const std::string& in)
         {
-            if (in.empty() || in == k_official) return k_official;
+            if (in == k_official) return k_official;
             const std::string id = cat::added::normalize_id(in);
             if (id.empty()) throw ArgError(std::format("{}: argument {} (catalog) must be 'official' or 16 hex digits, got '{}'", fn, position, echo(in)));
             return id == cat::added::official_id() ? std::string{k_official} : id;
@@ -406,8 +401,8 @@ namespace core_native::catalog_natives
                         if (i.catalog != k_official)
                         {
                             std::lock_guard g{g_mu};
-                            const auto st = g_status.find(i.catalog);
-                            if (st == g_status.end() || st->second != "ok") return "catalog-unavailable: " + it.id + " is installed from catalog " + i.catalog + ", which is " + (st == g_status.end() ? std::string{"not refreshed"} : st->second);
+                            const std::string st = g_registry.status(i.catalog);
+                            if (st != "ok") return "catalog-unavailable: " + it.id + " is installed from catalog " + i.catalog + ", which is " + (st.empty() ? std::string{"not refreshed"} : st);
                         }
                     }
                 }
@@ -419,35 +414,12 @@ namespace core_native::catalog_natives
             return {};
         }
 
-        // After an added catalog's refresh or accept: remember its status and (ok, or unreachable with its verified copy)
-        // its verified index and revoked list from the payload; any other outcome forgets them (a re-keyed catalog's
-        // earlier copy is not used, CAP-2).
+        // After an added catalog's refresh or accept: remember its status and (ok, or unreachable with its verified copy) its
+        // verified index and revoked list; a verdict against it forgets them (registry.hpp).
         void keep_added(const std::string& id, const cat::added::Outcome& o)
         {
-            if (id.empty()) return;
-            std::shared_ptr<const Verified> v;
-            if (o.outcome == "ok" || o.outcome == "unreachable")
-            {
-                Value p;
-                std::string err;
-                if (cat::json::parse(o.payload, p, err, 64) && p.is_obj())
-                {
-                    const Value* ix = p.get("index");
-                    const Value* rv = p.get("revoked");
-                    if (ix && ix->is_obj())
-                    {
-                        auto nv = std::make_shared<Verified>();
-                        nv->ix = *ix;
-                        if (rv && rv->is_obj()) nv->rv = *rv;
-                        v = std::move(nv);
-                    }
-                }
-            }
-            const std::string status = o.outcome == "ok" ? "ok" : o.outcome == "unreachable" ? "unreachable" : o.outcome == "re-keyed" ? "re-keyed" : "rejected";
             std::lock_guard g{g_mu};
-            g_status[id] = status;
-            if (v) g_added_verified[id] = std::move(v);
-            else g_added_verified.erase(id);
+            g_registry.record(id, o.outcome, o.payload);
         }
 
         void run_refresh(Job& job, const fs::path& data)
@@ -954,6 +926,10 @@ namespace core_native::catalog_natives
                     if (it.id == nid.id) throw ArgError(std::format("{}: argument {} (id): {} is listed twice", fn, k, nid.id));
                 items.push_back({nid.id, version, catalog});
             }
+            // Core and the Mod Manager come only from the official catalog, whatever is installed or verified.
+            for (const auto& it : items)
+                if (it.catalog != k_official && core_stage::install::is_base_pack(it.id))
+                    return nil_reason("not-official: " + it.id + " comes only from the official catalog");
             core_stage::Layout l;
             if (data_dir().empty() || !own_layout(l)) return nil_reason("data folder unknown");
             std::vector<std::shared_ptr<const Verified>> verifieds;
@@ -1068,16 +1044,19 @@ namespace core_native::catalog_natives
             const fs::path data = data_dir();
             core_stage::Layout l;
             if (data.empty() || !own_layout(l)) return nil_reason("data folder unknown");
+            // A corrupt store of added catalogs must not hide the installed mods: they are listed, their added catalogs "unknown".
             cat::added::Store store;
+            bool store_ok = true;
             if (auto problem = cat::added::load_store(data, store); !problem.empty())
             {
-                logf("catalog: {}", problem);
-                return nil_reason(problem);
+                logf("catalog: {} (installed(): added catalogs read as unknown)", problem);
+                store_ok = false;
+                store = cat::added::Store{};
             }
             std::map<std::string, std::string> status;
             {
                 std::lock_guard g{g_mu};
-                status = g_status;
+                status = g_registry.statuses();
             }
             const auto rec = core_stage::sources::load(l);
             Value rows = Value::array();
@@ -1089,13 +1068,9 @@ namespace core_native::catalog_natives
                 if (i.catalog != k_official)
                 {
                     const auto* e = cat::added::find(store, i.catalog);
-                    if (!e) state = "removed";
-                    else
-                    {
-                        name = e->name;
-                        const auto st = status.find(i.catalog);
-                        state = st == status.end() ? "unknown" : st->second;
-                    }
+                    if (e) name = e->name;
+                    const auto st = status.find(i.catalog);
+                    state = store_ok ? cat::registry::state_for(e != nullptr, st == status.end() ? std::string{} : st->second) : std::string{"unknown"};
                 }
                 Value o = Value::object();
                 o.set("folder", Value::string(i.folder));
@@ -1105,7 +1080,7 @@ namespace core_native::catalog_natives
                 o.set("recorded", Value::boolean(i.recorded));
                 o.set("state", Value::string(state));
                 if (!name.empty()) o.set("catalog_name", Value::string(name));
-                o.set("updates", Value::boolean(state == "official" || state == "ok"));
+                o.set("updates", Value::boolean(cat::registry::updates_allowed(state)));
                 rows.items.push_back(std::move(o));
             }
             Result r;
@@ -1199,8 +1174,7 @@ namespace core_native::catalog_natives
             if (g_stop || busy()) return nil_reason("busy");
             if (const std::string why = cat::added::remove(data, id); !why.empty()) return nil_reason(why);
             // Its verified index and status go with it: mods installed from it stay installed, marked "removed" (CAP-8).
-            g_added_verified.erase(id);
-            g_status.erase(id);
+            g_registry.forget(id);
             logf("catalog: removed added catalog {}", id);
             Result r;
             r.kind = Result::Kind::Bool;

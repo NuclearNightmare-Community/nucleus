@@ -35,7 +35,7 @@ target_compile_definitions(CoreMinizMT PRIVATE NDEBUG)
 target_compile_options(CoreMinizMT PRIVATE /O2 /W3)
 set_target_properties(CoreMinizMT PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # The catalog's code (JSON, minisign, the verify.ps1 port, fetching), shared by core's DLL and the test exe.
-set(CATALOG_SRC catalog/json.cpp catalog/minisig.cpp catalog/verify.cpp catalog/fetch.cpp catalog/added.cpp)
+set(CATALOG_SRC catalog/json.cpp catalog/minisig.cpp catalog/verify.cpp catalog/fetch.cpp catalog/added.cpp catalog/registry.cpp)
 # Mod Manager v2 story 3: staged changes (the plan, the layout and targets, SHA-256 through CNG; the apply engine),
 # shared by core's DLL (status, start, ack) and the relaunch helper (which applies). Windows and the C++ library only.
 # Mod Manager v2 story 11: the pause record, the switch builders and the install-while-paused mapping (stage/pause.cpp).

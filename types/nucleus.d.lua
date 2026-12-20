@@ -652,7 +652,7 @@ function _Nucleus_Catalog.remove(id) end
 ---@param target { id: string, catalog: string?, version: string? } the mod to install (no version: the newest for opts.build)
 ---@param catalogs table<string, table> each usable catalog's verified index (a refresh payload's index) by catalog id ("official" or a 16-hex key id)
 ---@param installed Nucleus.CatalogInstalled[] installed()'s rows
----@param opts? { build: string? } the game build whose releases are offered (none: any)
+---@param opts? { build: string?, revoked: table<string, table>? } the game build whose releases are offered (none: any); revoked: each catalog's verified revoked list by catalog id (a refresh payload's revoked), whose revoked releases are never offered
 ---@return { id: string, version: string, catalog: string, flag: string, from: string|nil, name: string }[]|nil set # dependencies first, ready for stage (id, version, catalog), or nil
 ---@return string? why # unsatisfiable
 ---@return table? info # { name, dep?, need?, catalog? } (names are untrusted text)

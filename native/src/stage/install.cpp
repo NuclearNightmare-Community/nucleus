@@ -664,7 +664,8 @@ namespace core_stage::install
             uint64_t total = 0;
             const sources::Record recorded = sources::load(l);
             if (recorded.corrupt) out.details.push_back("sources.json is unusable; read as empty (it is moved aside when this stage writes)");
-            std::vector<std::string> catalogs; // each pair's catalog, in pairs' order
+            std::vector<std::string> catalogs;         // each pair's catalog, in pairs' order
+            std::vector<std::string> installed_versions; // the version on disk for each pair ("" when none)
             for (const auto& item : items)
             {
                 failed_id = item.id;
@@ -745,17 +746,20 @@ namespace core_stage::install
                 out.details.push_back("pair: " + what + " (" + pr.owner + "): " + std::to_string(pr.files.size()) + " files, " + std::to_string(pr.bytes) + " bytes, " +
                                       std::to_string(pr.deletes.size()) + " deletes");
                 catalogs.push_back(from);
+                installed_versions.push_back(installed);
                 pairs.push_back(std::move(pr));
             }
             failed_id.clear();
+            sources::Record sources_before; // the record as it was before this stage wrote it
 
             // ---- the source record, before the plan (a stage that could not record its sources stages nothing)
             {
                 sources::Record w = sources::load(l);
                 if (w.corrupt && !sources::quarantine(l)) return refuse("error", "sources.json is unusable and could not be moved aside");
                 if (w.corrupt) w = sources::Record{};
+                sources_before = w; // put back if the plan cannot be written
                 for (size_t k = 0; k < pairs.size(); ++k)
-                    if (!pairs[k].mod_name.empty()) sources::put(w, pairs[k].item.id, pairs[k].item.version, catalogs[k]);
+                    if (!pairs[k].mod_name.empty()) sources::put(w, pairs[k].item.id, pairs[k].item.version, catalogs[k], installed_versions[k]);
                 std::vector<std::string> ids;
                 for (const auto& i : sources::scan(l, w))
                     if (!i.id.empty()) ids.push_back(i.id);
@@ -794,7 +798,12 @@ namespace core_stage::install
                 }
             }
             Commit done;
-            if (auto f = commit(l, drop, add, blobs, used, cancel, out.details, done)) return refuse(f->outcome, f->message);
+            if (auto f = commit(l, drop, add, blobs, used, cancel, out.details, done))
+            {
+                // Nothing was staged: the record goes back to what it was (a stage that failed leaves nothing new).
+                if (const std::string why = sources::save(l, sources_before); !why.empty()) out.details.push_back("sources.json could not be put back: " + why);
+                return refuse(f->outcome, f->message);
+            }
 
             out.outcome = "ok";
             Value owners = Value::array();

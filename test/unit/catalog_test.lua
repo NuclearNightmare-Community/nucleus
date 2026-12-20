@@ -501,7 +501,33 @@ do
     set, w = C.resolve({ id = "me.a", catalog = THIRD }, { [THIRD] = { packages = "junk" } }, {}, {})
     ok(set == nil and w == "unsatisfiable", "resolve: junk data never raises")
     set, w = C.resolve({ id = "me.a", catalog = THIRD }, setmetatable({}, { __index = function() error("boom") end }), {}, {})
-    ok(set == nil, "resolve: a faulting table never raises")
+    ok(set == nil and w == "error", "resolve: a faulting table never raises and is reported as an error", w)
+    -- review: revoked releases are never offered; the target already installed; pinned versions; the set cap
+    local rcats = { [THIRD] = { packages = { { id = "me.rev", name = "Rev", versions = { { version = "1.0.0", sha256 = "AA", game = { build = "100" } }, { version = "2.0.0", sha256 = "BB", game = { build = "100" } } } } } } }
+    set = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, {}, { build = "100", revoked = { [THIRD] = { revoked = { { id = "ME.rev", version = "2.0.0", sha256 = "bb" } } } } })
+    ok(set and set[1].version == "1.0.0", "resolve: a revoked newest release is skipped for the older one", ids(set or {}))
+    set = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, {}, { build = "100", revoked = { [THIRD] = { revoked = { { id = "me.rev", version = "2.0.0", sha256 = "cc" } } } } })
+    ok(set and set[1].version == "2.0.0", "resolve: a revoked entry with another sha256 does not revoke the release", ids(set or {}))
+    set, w = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, { { id = "me.rev", version = "2.0.0", catalog = THIRD, updates = true } }, { build = "100" })
+    ok(set == nil and w == "installed", "resolve: the target already at the newest release is reported installed", w)
+    set, w = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, { { id = "me.rev", version = "3.0.0", catalog = THIRD, updates = true } }, { build = "100" })
+    ok(set == nil and w == "downgrade", "resolve: a target installed newer than the catalog's is a downgrade, refused", w)
+    set = C.resolve({ id = "me.rev", catalog = THIRD, version = "1.0.0" }, rcats, {}, { build = "100" })
+    ok(set and set[1].version == "1.0.0", "resolve: a pinned version is the one offered", ids(set or {}))
+    set, w = C.resolve({ id = "me.rev", catalog = THIRD, version = "9.9.9" }, rcats, {}, { build = "100" })
+    ok(set == nil and w == "unsatisfiable", "resolve: a pinned version the catalog lacks is unsatisfiable", w)
+    local many = { packages = {} }
+    local deps = {}
+    for i = 1, 17 do deps[#deps + 1] = { id = "me.d" .. i, version = ">=1.0.0" }; many.packages[#many.packages + 1] = { id = "me.d" .. i, name = "D" .. i, versions = { ver("1.0.0") } } end
+    many.packages[#many.packages + 1] = { id = "me.top", name = "Top", versions = { ver("1.0.0", deps) } }
+    set, w = C.resolve({ id = "me.top", catalog = THIRD }, { [THIRD] = many }, {}, { build = "100" })
+    ok(set == nil and w == "too-many", "resolve: more than 16 mods in one set is too-many", w)
+    local deep = { packages = {} }
+    for i = 1, 20 do deep.packages[#deep.packages + 1] = { id = "me.l" .. i, name = "L" .. i, versions = { ver("1.0.0", i < 20 and { { id = "me.l" .. (i + 1), version = ">=1.0.0" } } or nil) } } end
+    set, w = C.resolve({ id = "me.l1", catalog = THIRD }, { [THIRD] = deep }, {}, { build = "100" })
+    ok(set == nil and w == "unsatisfiable", "resolve: a chain deeper than MAX_DEPTH is refused", w)
+    set = C.resolve({ id = "nuclearnightmare-community.mod-manager", catalog = THIRD }, { [OFFICIAL] = { packages = { { id = "nuclearnightmare-community.mod-manager", name = "ModManager", versions = { ver("0.7.0") } } } }, [THIRD] = { packages = {} } }, {}, { build = "100" })
+    ok(set and set[1].catalog == OFFICIAL, "resolve: the Mod Manager is official only too", ids(set or {}))
 end
 
 print(("catalog_test: %d passed, %d failed"):format(pass, fail))

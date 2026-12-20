@@ -28,7 +28,7 @@ namespace core_stage::sources
     inline constexpr size_t k_max_bytes = 256 * 1024;
     inline constexpr size_t k_max_entries = 1024;
     inline constexpr size_t k_max_per_id = 2;
-    inline constexpr size_t k_max_folders = 4096;
+    inline constexpr size_t k_max_folders = 1024;
 
     struct Entry
     {
@@ -49,9 +49,10 @@ namespace core_stage::sources
     bool quarantine(const Layout& l);
     // Writes the record through a tmp file and a rename. "" on success, else why.
     std::string save(const Layout& l, const Record& r);
-    // Adds (id, version, catalog): an entry with the same id and version is replaced, at most k_max_per_id entries
-    // per id are kept (the newest first), and the whole record is capped at k_max_entries (the oldest dropped).
-    void put(Record& r, const std::string& id, const std::string& version, const std::string& catalog);
+    // Adds (id, version, catalog) as the newest entry of the id: an entry with the same id and version is replaced, at most
+    // k_max_per_id entries per id are kept (the oldest dropped, but never the entry of keep_version, the version installed
+    // now), and the whole record is capped at k_max_entries (the oldest dropped).
+    void put(Record& r, const std::string& id, const std::string& version, const std::string& catalog, const std::string& keep_version = {});
     // Drops the entries of ids that are not installed (ids: the installed ids) unless a plan is staged.
     void prune(Record& r, const std::vector<std::string>& installed_ids, bool plan_staged);
 

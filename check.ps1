@@ -1505,7 +1505,7 @@ $catCaseIds += @('unstage-none', 'unstage-one', 'unstage-three', 'unstage-id-int
                  'unstage-id-bare', 'unstage-id-empty', 'unstage-id-201', 'unstage-id-huge', 'unstage-ver-semver', 'unstage-ver-empty', 'unstage-ver-129',
                  'unstage-ver-ctrl')
 # Catalogs-by-url story 4 (core 0.57.0): Stage's (id, version, catalog) triples, Unstage's optional catalog and <Core>_CatalogInstalled.
-$catCaseIds += @('stage-cat-int', 'stage-cat-nil', 'stage-cat-bad', 'stage-cat-2nd', 'stage-cat-huge', 'stage-cat-unknown', 'unstage-four', 'unstage-cat-int',
+$catCaseIds += @('stage-cat-int', 'stage-cat-nil', 'stage-cat-bad', 'stage-cat-2nd', 'stage-cat-huge', 'stage-cat-unknown', 'stage-not-official', 'unstage-four', 'unstage-cat-int',
                  'unstage-wrong-source', 'installed-arg', 'installed')
 # Catalogs-by-url story 3 (core 0.57.0): refresh's optional id, <Core>_CatalogList, _CatalogPreview, _CatalogAccept and _CatalogRemove, in both
 # worlds and off the game thread.
