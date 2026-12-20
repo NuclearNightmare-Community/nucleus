@@ -11,6 +11,7 @@
 #include "core_config.hpp"
 #include "apply.hpp"
 #include "pause.hpp"
+#include "sources.hpp"
 #include "zip.hpp"
 
 namespace core_stage::install
@@ -636,7 +637,7 @@ namespace core_stage::install
         return "an apply was cut short; it is rolled back first";
     }
 
-    Outcome run_stage(const Layout& l, const Value& ix, const Value* rv, const std::vector<Item>& items, cat::fetch::Transport& t, const fs::path& state_file,
+    Outcome run_stage(const Layout& l, const Value& shared_ix, const Value* shared_rv, const std::vector<Item>& items, cat::fetch::Transport& t, const fs::path& state_file,
                       const std::atomic<bool>& cancel, bool precheck)
     {
         Outcome out;
@@ -661,10 +662,20 @@ namespace core_stage::install
             std::vector<Pair> pairs;
             std::vector<fs::path> used; // every download read: removed after a stage
             uint64_t total = 0;
+            const sources::Record recorded = sources::load(l);
+            if (recorded.corrupt) out.details.push_back("sources.json is unusable; read as empty (it is moved aside when this stage writes)");
+            std::vector<std::string> catalogs;         // each pair's catalog, in pairs' order
+            std::vector<std::string> installed_versions; // the version on disk for each pair ("" when none)
             for (const auto& item : items)
             {
                 failed_id = item.id;
                 const std::string what = item.id + " " + item.version;
+                // 0. the pair's own catalog (catalogs-by-url story 4): its index and revoked list, never another catalog's
+                const std::string from = item.catalog.empty() ? std::string{sources::k_official} : item.catalog;
+                if (!sources::is_catalog(from)) return refuse("error", what + ": the catalog is not 'official' or a catalog key id");
+                if (from != sources::k_official && is_base_pack(item.id)) return refuse("not-official", what + ": core and the Mod Manager come only from the official catalog");
+                const Value& ix = item.ix ? *item.ix : shared_ix;
+                const Value* rv = item.ix ? item.rv : shared_rv;
                 // 1. the index
                 const Value* pkg = find_package(ix, item.id);
                 const Value* entry = cat::find_version(ix, item.id, item.version);
@@ -692,6 +703,16 @@ namespace core_stage::install
                 // 7. the folder on disk (story 6: a downgrade only away from a revoked installed version)
                 std::string installed;
                 if (auto f = check_folder(l, ix, rv, pr, installed, out.details)) return refuse(f->outcome, what + ": " + f->message);
+                if (!installed.empty())
+                {
+                    // An update comes only from the catalog the installed mod came from (CAP-7).
+                    bool was_recorded = false;
+                    const std::string src = sources::source_of(recorded, item.id, installed, was_recorded);
+                    if (src != from)
+                        return refuse("wrong-source", what + ": the installed " + installed + " came from " + (src == sources::k_official ? std::string{"the official catalog"} : "catalog " + src) +
+                                                          ", not from " + (from == sources::k_official ? std::string{"the official catalog"} : "catalog " + from) +
+                                                          "; remove it first to install it from there");
+                }
                 for (const auto& other : pairs)
                 {
                     if (!pr.mod_name.empty() && ieq(other.mod_name, pr.mod_name)) return refuse("bad-layout", what + ": two pairs install the mod folder " + pr.mod_name);
@@ -724,9 +745,28 @@ namespace core_stage::install
                                           std::to_string(owned.missing) + " missing");
                 out.details.push_back("pair: " + what + " (" + pr.owner + "): " + std::to_string(pr.files.size()) + " files, " + std::to_string(pr.bytes) + " bytes, " +
                                       std::to_string(pr.deletes.size()) + " deletes");
+                catalogs.push_back(from);
+                installed_versions.push_back(installed);
                 pairs.push_back(std::move(pr));
             }
             failed_id.clear();
+            sources::Record sources_before; // the record as it was before this stage wrote it
+
+            // ---- the source record, before the plan (a stage that could not record its sources stages nothing)
+            {
+                sources::Record w = sources::load(l);
+                if (w.corrupt && !sources::quarantine(l)) return refuse("error", "sources.json is unusable and could not be moved aside");
+                if (w.corrupt) w = sources::Record{};
+                sources_before = w; // put back if the plan cannot be written
+                for (size_t k = 0; k < pairs.size(); ++k)
+                    if (!pairs[k].mod_name.empty()) sources::put(w, pairs[k].item.id, pairs[k].item.version, catalogs[k], installed_versions[k]);
+                std::vector<std::string> ids;
+                for (const auto& i : sources::scan(l, w))
+                    if (!i.id.empty()) ids.push_back(i.id);
+                for (const auto& pr : pairs) ids.push_back(pr.item.id);
+                sources::prune(w, ids, plan_exists(l));
+                if (const std::string why = sources::save(l, w); !why.empty()) return refuse("error", why);
+            }
 
             // ---- the write, under the lock
             std::vector<std::string> drop;
@@ -758,7 +798,12 @@ namespace core_stage::install
                 }
             }
             Commit done;
-            if (auto f = commit(l, drop, add, blobs, used, cancel, out.details, done)) return refuse(f->outcome, f->message);
+            if (auto f = commit(l, drop, add, blobs, used, cancel, out.details, done))
+            {
+                // Nothing was staged: the record goes back to what it was (a stage that failed leaves nothing new).
+                if (const std::string why = sources::save(l, sources_before); !why.empty()) out.details.push_back("sources.json could not be put back: " + why);
+                return refuse(f->outcome, f->message);
+            }
 
             out.outcome = "ok";
             Value owners = Value::array();

@@ -35,14 +35,14 @@ target_compile_definitions(CoreMinizMT PRIVATE NDEBUG)
 target_compile_options(CoreMinizMT PRIVATE /O2 /W3)
 set_target_properties(CoreMinizMT PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
 # The catalog's code (JSON, minisign, the verify.ps1 port, fetching), shared by core's DLL and the test exe.
-set(CATALOG_SRC catalog/json.cpp catalog/minisig.cpp catalog/verify.cpp catalog/fetch.cpp catalog/added.cpp)
+set(CATALOG_SRC catalog/json.cpp catalog/minisig.cpp catalog/verify.cpp catalog/fetch.cpp catalog/added.cpp catalog/registry.cpp)
 # Mod Manager v2 story 3: staged changes (the plan, the layout and targets, SHA-256 through CNG; the apply engine),
 # shared by core's DLL (status, start, ack) and the relaunch helper (which applies). Windows and the C++ library only.
 # Mod Manager v2 story 11: the pause record, the switch builders and the install-while-paused mapping (stage/pause.cpp).
 set(STAGE_SRC stage/plan.cpp stage/apply.cpp stage/pause.cpp)
 # Mod Manager v2 story 5: the zip reader and the install stage writer (<Core>_CatalogStage), on top of the catalog and
 # stage code; core's DLL and the catalog test exe (never the helper, which only copies hashed files).
-set(INSTALL_SRC stage/zip.cpp stage/install.cpp)
+set(INSTALL_SRC stage/zip.cpp stage/install.cpp stage/sources.cpp)
 # Core story 50: images from files (the path rule, links, the strict PNG check and the staged canonical copy; miniz and
 # CNG), shared by core's DLL (image.cpp: <Core>_ImageFile) and the image test exe.
 set(IMAGE_SRC image/png.cpp image/file.cpp)

@@ -151,13 +151,13 @@ same("poll: garbage is an unexpected answer", P(nil, "error: unexpected answer")
 calls = 0
 _G.Nucleus_CatalogStage = function(...) calls = calls + 1; args = table.pack(...) return 11 end
 same("stage: the job", P(11), C.stage({ { id = "NuclearNightmare-Community.Nucleus", version = "0.26.0" }, { id = "o.hud-clock", version = "0.3.0" } }))
-ok(args.n == 4 and args[1] == "NuclearNightmare-Community.Nucleus" and args[2] == "0.26.0" and args[3] == "o.hud-clock" and args[4] == "0.3.0",
-    "stage: exactly the ids and versions reach the native, as pairs in order", args.n)
+ok(args.n == 6 and args[1] == "NuclearNightmare-Community.Nucleus" and args[2] == "0.26.0" and args[3] == "official" and args[4] == "o.hud-clock" and args[5] == "0.3.0" and args[6] == "official",
+    "stage: exactly the ids, versions and catalogs reach the native, as triples in order", args.n)
 do
     local list = {}
     for i = 1, 16 do list[i] = { id = "o.m" .. i, version = "1.0." .. i } end
     same("stage: 16 entries", P(11), C.stage(list))
-    ok(args.n == 32 and args[31] == "o.m16" and args[32] == "1.0.16", "stage: 16 entries are 32 arguments", args.n)
+    ok(args.n == 48 and args[46] == "o.m16" and args[47] == "1.0.16" and args[48] == "official", "stage: 16 entries are 48 arguments", args.n)
 end
 calls = 0
 local seventeen = {}
@@ -385,6 +385,150 @@ for _, g in ipairs({ function() error("boom") end, function() return nil end, 5,
     end
 end
 ok(raised == 0, "nothing raises, whatever the natives or the arguments", raised)
+
+
+-- ---------------------------------------------------------------- catalogs-by-url story 4: the catalog argument, installed, resolve
+do
+    local KEY = "FCB058D4CEA6B37E"
+    -- download and unstage pass the catalog on only when it is given
+    calls = 0
+    _G.Nucleus_CatalogDownload = function(...) calls = calls + 1; args = table.pack(...) return 9 end
+    same("download: catalog", P(9), C.download("o.a", "1.0.0", KEY:lower()))
+    ok(args.n == 3 and args[3] == KEY, "download: the catalog reaches the native up-cased", args.n)
+    same("download: 'official' passes", P(9), C.download("o.a", "1.0.0", "official"))
+    for _, bad in ipairs({ "", "xyz", KEY .. "0", 5, true, {} }) do
+        local before = calls
+        local job, why = C.download("o.a", "1.0.0", bad)
+        ok(job == nil and why:match("^bad arguments: catalog must be"), "download: a bad catalog is refused: " .. tostring(bad), why)
+        ok(calls == before, "download: a bad catalog never reaches the native")
+    end
+    _G.Nucleus_CatalogUnstage = function(...) args = table.pack(...) return 21 end
+    same("unstage: no catalog", P(21), C.unstage("o.a", "1.0.0"))
+    ok(args.n == 2, "unstage: no catalog argument without one", args.n)
+    same("unstage: a catalog", P(21), C.unstage("o.a", "1.0.0", KEY))
+    ok(args.n == 3 and args[3] == KEY, "unstage: the catalog reaches the native", args.n)
+    ok(select(2, C.unstage("o.a", "1.0.0", "nope")):match("^bad arguments: catalog"), "unstage: a bad catalog is refused")
+    -- stage: a catalog per entry
+    _G.Nucleus_CatalogStage = function(...) args = table.pack(...) return 11 end
+    same("stage: catalogs per entry", P(11), C.stage({ { id = "o.a", version = "1.0.0", catalog = KEY }, { id = "o.b", version = "1.0.0" } }))
+    ok(args.n == 6 and args[3] == KEY and args[6] == "official", "stage: each entry's catalog is its own", args.n)
+    local job, why = C.stage({ { id = "o.a", version = "1.0.0", catalog = "zzzz" } })
+    ok(job == nil and why:match("^bad arguments: entry 1's catalog"), "stage: a bad catalog is refused", why)
+
+    -- installed
+    _G.Nucleus_CatalogInstalled = nil
+    same("installed: native part missing", P(nil, "native part missing"), C.installed())
+    _G.Nucleus_CatalogInstalled = function() return '[{"folder":"Hud","id":"o.hud","version":"1.0.0","catalog":"official","recorded":false,"state":"official","updates":true}]' end
+    local rows = C.installed()
+    ok(type(rows) == "table" and rows[1].id == "o.hud" and rows[1].updates == true and rows[1].recorded == false, "installed: rows decode")
+    _G.Nucleus_CatalogInstalled = function() return nil, "data folder unknown" end
+    same("installed: a reason", P(nil, "data folder unknown"), C.installed())
+    _G.Nucleus_CatalogInstalled = function() error("boom\nmore", 0) end
+    same("installed: a raised error is a reason", P(nil, "error: boom"), C.installed())
+    _G.Nucleus_CatalogInstalled = function() return 5 end
+    same("installed: garbage", P(nil, "error: no list"), C.installed())
+    _G.Nucleus_CatalogInstalled = function() return "not json" end
+    ok(select(2, C.installed()):match("^error:"), "installed: bad JSON is an error")
+
+    -- resolve (CAP-9)
+    local OFFICIAL, THIRD = "official", KEY
+    local function ver(v, deps, build) return { version = v, game = { build = build or "100" }, dependsOn = deps } end
+    local cats = {
+        [OFFICIAL] = { packages = {
+            { id = "nuclearnightmare-community.nucleus", name = "Nucleus", versions = { ver("0.5.0"), ver("0.6.0") } },
+            { id = "nuclearnightmare-community.lib", name = "Lib", versions = { ver("1.0.0"), ver("1.2.0") } },
+            { id = "nuclearnightmare-community.shared", name = "Shared", versions = { ver("1.0.0") } },
+        } },
+        [THIRD] = { packages = {
+            { id = "me.bunker", name = "Bunker", versions = { ver("1.0.0", { { id = "NuclearNightmare-Community.Lib", version = ">=1.1.0" }, { id = "nuclearnightmare-community.nucleus", version = ">=0.5.0" } }) } },
+            { id = "me.solo", name = "Solo", versions = { ver("2.0.0", { { id = "me.helper", version = ">=1.0.0" } }) } },
+            { id = "me.helper", name = "Helper", versions = { ver("1.0.0") } },
+            { id = "me.cheat", name = "Cheat", versions = { ver("1.0.0", { { id = "nuclearnightmare-community.nucleus", version = ">=0.1.0" } }) } },
+            { id = "nuclearnightmare-community.nucleus", name = "Nucleus", versions = { ver("9.9.9") } }, -- never used: core is official only
+            { id = "nuclearnightmare-community.shared", name = "Shared (third party's)", versions = { ver("1.0.0") } },
+            { id = "me.sharer", name = "Sharer", versions = { ver("1.0.0", { { id = "nuclearnightmare-community.shared", version = ">=1.0.0" } }) } },
+        } },
+    }
+    local function ids(set) local t = {} for _, e in ipairs(set) do t[#t + 1] = e.id .. "@" .. e.version .. ":" .. e.catalog end return table.concat(t, ",") end
+    local set, w, info = C.resolve({ id = "me.bunker", catalog = THIRD }, cats, {}, { build = "100" })
+    ok(set ~= nil, "resolve: a third-party mod with official dependencies resolves", w)
+    ok(ids(set or {}) == "nuclearnightmare-community.lib@1.2.0:official,nuclearnightmare-community.nucleus@0.6.0:official,me.bunker@1.0.0:" .. THIRD,
+        "resolve: dependencies first, the official ones from the official catalog, core never from the third party", ids(set or {}))
+    ok(set and set[3].flag == "new" and set[3].name == "Bunker", "resolve: a new mod is flagged new")
+    -- a dependency in the mod's own catalog first
+    set = C.resolve({ id = "me.solo", catalog = THIRD }, cats, {}, { build = "100" })
+    ok(set and ids(set) == "me.helper@1.0.0:" .. THIRD .. ",me.solo@2.0.0:" .. THIRD, "resolve: a dependency comes from the mod's own catalog first", ids(set or {}))
+    -- the third party's own copy of an official id is preferred for its dependents (own catalog first), but never for core
+    set = C.resolve({ id = "me.sharer", catalog = THIRD }, cats, {}, { build = "100" })
+    ok(set and ids(set) == "nuclearnightmare-community.shared@1.0.0:" .. THIRD .. ",me.sharer@1.0.0:" .. THIRD, "resolve: own catalog first even for an official id", ids(set or {}))
+    set = C.resolve({ id = "me.cheat", catalog = THIRD }, cats, {}, { build = "100" })
+    ok(set and ids(set) == "nuclearnightmare-community.nucleus@0.6.0:official,me.cheat@1.0.0:" .. THIRD, "resolve: core always from the official catalog", ids(set or {}))
+    -- installed dependencies that meet the need are kept
+    set = C.resolve({ id = "me.bunker", catalog = THIRD }, cats, { { id = "nuclearnightmare-community.lib", version = "1.1.0", catalog = OFFICIAL, updates = true },
+        { id = "nuclearnightmare-community.nucleus", version = "0.5.0", catalog = OFFICIAL, updates = true } }, { build = "100" })
+    ok(set and ids(set) == "me.bunker@1.0.0:" .. THIRD, "resolve: installed dependencies that meet the need are kept", ids(set or {}))
+    -- an installed dependency below the need is updated, only from its source catalog
+    set = C.resolve({ id = "me.bunker", catalog = THIRD }, cats, { { id = "nuclearnightmare-community.lib", version = "1.0.0", catalog = OFFICIAL, updates = true } }, { build = "100" })
+    ok(set and set[1].id == "nuclearnightmare-community.lib" and set[1].flag == "update" and set[1].from == "1.0.0" and set[1].catalog == OFFICIAL, "resolve: an old installed dependency is an update from its source")
+    set, w, info = C.resolve({ id = "me.bunker", catalog = THIRD }, cats, { { id = "nuclearnightmare-community.lib", version = "1.0.0", catalog = THIRD, updates = true } }, { build = "100" })
+    ok(set == nil and w == "unsatisfiable", "resolve: an installed dependency is never updated from another catalog than its source", w)
+    set, w = C.resolve({ id = "me.bunker", catalog = THIRD }, cats, { { id = "nuclearnightmare-community.lib", version = "1.0.0", catalog = THIRD, updates = false } }, { build = "100" })
+    ok(set == nil and w == "catalog-unavailable", "resolve: a dependency from an unavailable catalog is not updated", w)
+    -- a dependency in neither catalog refuses
+    local lone = { [THIRD] = { packages = { { id = "me.lonely", name = "Lonely", versions = { ver("1.0.0", { { id = "nobody.nothing", version = ">=1.0.0" } }) } } } }, [OFFICIAL] = cats[OFFICIAL] }
+    set, w, info = C.resolve({ id = "me.lonely", catalog = THIRD }, lone, {}, { build = "100" })
+    ok(set == nil and w == "unsatisfiable" and info.dep == "nobody.nothing" and info.need == ">=1.0.0", "resolve: a dependency in neither catalog is reported and the install refused", w)
+    -- the same id installed from another catalog is never replaced
+    set, w, info = C.resolve({ id = "me.helper", catalog = THIRD }, cats, { { id = "me.helper", version = "0.9.0", catalog = OFFICIAL, updates = true } }, { build = "100" })
+    ok(set == nil and w == "wrong-source" and info.catalog == OFFICIAL, "resolve: an installed mod is only updated from its source catalog", w)
+    -- core and the Mod Manager are official only, even as the target
+    set, w = C.resolve({ id = "nuclearnightmare-community.nucleus", catalog = THIRD }, cats, {}, { build = "100" })
+    ok(set and set[1].catalog == OFFICIAL and set[1].version == "0.6.0", "resolve: core named with a third-party catalog still comes from the official one", ids(set or {}))
+    -- the build filter, bad arguments, cycles and never raising
+    set, w = C.resolve({ id = "me.helper", catalog = THIRD }, cats, {}, { build = "999" })
+    ok(set == nil and w == "unsatisfiable", "resolve: no release for the build")
+    set, w = C.resolve("nope", cats, {}, {})
+    ok(set == nil and w == "bad arguments", "resolve: a bad target")
+    set, w = C.resolve({ id = "me.helper", catalog = "zz" }, cats, {}, {})
+    ok(set == nil and w == "bad arguments", "resolve: a bad catalog")
+    set, w = C.resolve({ id = "me.helper" }, cats, nil, {})
+    ok(set == nil and w == "bad arguments", "resolve: missing installed list")
+    local cyc = { [THIRD] = { packages = {
+        { id = "me.a", name = "A", versions = { ver("1.0.0", { { id = "me.b", version = ">=1.0.0" } }) } },
+        { id = "me.b", name = "B", versions = { ver("1.0.0", { { id = "me.a", version = ">=1.0.0" } }) } } } } }
+    set, w = C.resolve({ id = "me.a", catalog = THIRD }, cyc, {}, {})
+    ok(set == nil and w == "unsatisfiable", "resolve: a cycle is refused")
+    set, w = C.resolve({ id = "me.a", catalog = THIRD }, { [THIRD] = { packages = "junk" } }, {}, {})
+    ok(set == nil and w == "unsatisfiable", "resolve: junk data never raises")
+    set, w = C.resolve({ id = "me.a", catalog = THIRD }, setmetatable({}, { __index = function() error("boom") end }), {}, {})
+    ok(set == nil and w == "error", "resolve: a faulting table never raises and is reported as an error", w)
+    -- review: revoked releases are never offered; the target already installed; pinned versions; the set cap
+    local rcats = { [THIRD] = { packages = { { id = "me.rev", name = "Rev", versions = { { version = "1.0.0", sha256 = "AA", game = { build = "100" } }, { version = "2.0.0", sha256 = "BB", game = { build = "100" } } } } } } }
+    set = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, {}, { build = "100", revoked = { [THIRD] = { revoked = { { id = "ME.rev", version = "2.0.0", sha256 = "bb" } } } } })
+    ok(set and set[1].version == "1.0.0", "resolve: a revoked newest release is skipped for the older one", ids(set or {}))
+    set = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, {}, { build = "100", revoked = { [THIRD] = { revoked = { { id = "me.rev", version = "2.0.0", sha256 = "cc" } } } } })
+    ok(set and set[1].version == "2.0.0", "resolve: a revoked entry with another sha256 does not revoke the release", ids(set or {}))
+    set, w = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, { { id = "me.rev", version = "2.0.0", catalog = THIRD, updates = true } }, { build = "100" })
+    ok(set == nil and w == "installed", "resolve: the target already at the newest release is reported installed", w)
+    set, w = C.resolve({ id = "me.rev", catalog = THIRD }, rcats, { { id = "me.rev", version = "3.0.0", catalog = THIRD, updates = true } }, { build = "100" })
+    ok(set == nil and w == "downgrade", "resolve: a target installed newer than the catalog's is a downgrade, refused", w)
+    set = C.resolve({ id = "me.rev", catalog = THIRD, version = "1.0.0" }, rcats, {}, { build = "100" })
+    ok(set and set[1].version == "1.0.0", "resolve: a pinned version is the one offered", ids(set or {}))
+    set, w = C.resolve({ id = "me.rev", catalog = THIRD, version = "9.9.9" }, rcats, {}, { build = "100" })
+    ok(set == nil and w == "unsatisfiable", "resolve: a pinned version the catalog lacks is unsatisfiable", w)
+    local many = { packages = {} }
+    local deps = {}
+    for i = 1, 17 do deps[#deps + 1] = { id = "me.d" .. i, version = ">=1.0.0" }; many.packages[#many.packages + 1] = { id = "me.d" .. i, name = "D" .. i, versions = { ver("1.0.0") } } end
+    many.packages[#many.packages + 1] = { id = "me.top", name = "Top", versions = { ver("1.0.0", deps) } }
+    set, w = C.resolve({ id = "me.top", catalog = THIRD }, { [THIRD] = many }, {}, { build = "100" })
+    ok(set == nil and w == "too-many", "resolve: more than 16 mods in one set is too-many", w)
+    local deep = { packages = {} }
+    for i = 1, 20 do deep.packages[#deep.packages + 1] = { id = "me.l" .. i, name = "L" .. i, versions = { ver("1.0.0", i < 20 and { { id = "me.l" .. (i + 1), version = ">=1.0.0" } } or nil) } } end
+    set, w = C.resolve({ id = "me.l1", catalog = THIRD }, { [THIRD] = deep }, {}, { build = "100" })
+    ok(set == nil and w == "unsatisfiable", "resolve: a chain deeper than MAX_DEPTH is refused", w)
+    set = C.resolve({ id = "nuclearnightmare-community.mod-manager", catalog = THIRD }, { [OFFICIAL] = { packages = { { id = "nuclearnightmare-community.mod-manager", name = "ModManager", versions = { ver("0.7.0") } } } }, [THIRD] = { packages = {} } }, {}, { build = "100" })
+    ok(set and set[1].catalog == OFFICIAL, "resolve: the Mod Manager is official only too", ids(set or {}))
+end
 
 print(("catalog_test: %d passed, %d failed"):format(pass, fail))
 if fail > 0 then os.exit(1) end

@@ -39,6 +39,12 @@
 // fresh txn and renamed; staged files no operation references are removed, then the used downloads/<sha256>.zip files.
 // On any failure the old plan and its files stay as they were and nothing new remains.
 //
+// Catalogs by URL story 4 (CAP-7, CAP-9): each pair names its catalog (Item::catalog). Before anything is written the
+// stage refuses (outcome) "not-official" (core or the Mod Manager from a catalog other than the official one) and
+// "wrong-source" (the mod is installed and its recorded source is another catalog: an update comes only from the
+// catalog the mod came from; sources.hpp); after the zips verified, it records each Mods/<Name> pair's (id, version,
+// catalog) in <Core>Data\sources.json before touching the plan. run_unstage of an id its catalog's index does not
+// list (an empty index: the catalog was removed, re-keyed or is unreachable) works from installed.txt like story 73.
 // Owner = the index name (plan.hpp's <Owner> rule); the plan never holds a name, path or hash from Lua: targets come
 // from the verified zip's entry names through the mapping and the target rule, hashes from the verified bytes.
 // Outcomes: ok, not-in-catalog, not-a-mod, revoked, too-large, downloads-full, size-mismatch, hash-mismatch,
@@ -62,10 +68,17 @@ namespace core_stage::install
     inline constexpr size_t k_max_pairs = 16;
     inline constexpr size_t k_max_mod_json = 64 * 1024;
 
+    // catalog (catalogs-by-url story 4): "" or "official" for the compiled official catalog, else an added catalog's key id
+    // (16 upper-case hex digits, sources.hpp). ix and rv: that catalog's verified index and revoked list (they must outlive
+    // the call); null means the shared ix and rv given to run_stage. A pair only ever resolves against its own catalog:
+    // never another one listing the same id.
     struct Item
     {
         std::string id;      // normalized
         std::string version; // semver
+        std::string catalog;
+        const ::catalog::json::Value* ix = nullptr;
+        const ::catalog::json::Value* rv = nullptr;
     };
 
     struct Outcome

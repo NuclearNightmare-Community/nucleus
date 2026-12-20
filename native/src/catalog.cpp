@@ -34,8 +34,9 @@
 //     of ok: {"id","version","sha256","size","file","cached":true|false}. Only the verified 64-hex sha becomes a path.
 //   <Core>_CatalogPoll(job) -> "running" | "done", outcome, message, payloadJson; nil, "unknown job" for a job that
 //     never existed or is no longer kept (the last 8 finished jobs are).
-//   <Core>_CatalogStage(id1, v1, ..., idN, vN) -> job, or nil, reason before anything is fetched (Mod Manager v2 story 5):
-//     N 1..16 (id, version) pairs, each id through the normalizer (at most 200 bytes), each version semver (at most 128
+//   <Core>_CatalogStage(id1, v1, c1, ..., idN, vN, cN) -> job, or nil, reason before anything is fetched (Mod Manager v2 story 5;
+//     catalogs-by-url story 4: each c is "official" or an added catalog's key id and the pair resolves against that catalog only):
+//     N 1..16 (id, version, catalog) triples, each id through the normalizer (at most 200 bytes), each version semver (at most 128
 //     bytes), no id twice. Reasons: "busy", "no verified index" (no ok refresh in this session), "applying" (apply.lock
 //     held), "interrupted" (a journal without "done"), "data folder unknown". The job downloads, verifies, reads and maps
 //     each pair's zip and merges it into story 3's staged plan (stage/install.hpp has the rules and outcomes). Payload
@@ -77,6 +78,16 @@
 //     key) applies to its own entries only.
 //   <Core>_CatalogRemove(id) -> true | nil, reason: id is 16 hex digits. Deletes the entry and its folder. Reasons: "not
 //     added", "official", "busy", "data folder unknown".
+// Install, update and revoke by source catalog (catalogs-by-url story 4; stage/sources.hpp, stage/install.hpp). Download and Icon take an
+// optional third argument and Unstage an optional third (the catalog: "official" or 16 hex digits), Stage a catalog per pair. A
+// catalog with no verified index in this session is "catalog not refreshed" (or "catalog <status>": unreachable, re-keyed, rejected;
+// an ok refresh or accept of an added catalog keeps its verified index and revoked list in memory, any other outcome and remove
+// forget them). An installed mod is staged only against the catalog it was installed from ("wrong-source: ...") and only while
+// that catalog is ok ("catalog-unavailable: ..."); core and the Mod Manager only from the official one (outcome not-official).
+//   <Core>_CatalogInstalled() -> json text | nil, reason: [{"folder","id","version","catalog","recorded","state","catalog_name"?,
+//     "updates"}, ...], the mods under Mods/ with a valid id and where each came from (sources.json; no record reads as official).
+//     state: official | ok | unreachable | re-keyed | rejected | removed | unknown; updates: official or ok. Reasons: "data
+//     folder unknown", the store's problem.
 // Test build (CORE_CATALOG_TEST, build.ps1 -TestCatalog: native/build-test/main.dll, never packaged; build.ps1's package
 // step refuses a main.dll carrying k_test_marker): only it reads ue4ss/<Core>Data/catalog-test.json, at most 64 KiB:
 // {"keys": [{"role","name","key"}, ...] (story 2's -TrustedKeys list, trusted instead of the built-in keys),
@@ -104,9 +115,11 @@
 #include "catalog/added.hpp"
 #include "catalog/fetch.hpp"
 #include "catalog/json.hpp"
+#include "catalog/registry.hpp"
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
 #include "stage/install.hpp"
+#include "stage/sources.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -128,6 +141,7 @@ namespace core_native::catalog_natives
     const std::string g_fn_preview = std::string{CORE_NAME} + "_CatalogPreview";
     const std::string g_fn_accept = std::string{CORE_NAME} + "_CatalogAccept";
     const std::string g_fn_remove = std::string{CORE_NAME} + "_CatalogRemove";
+    const std::string g_fn_installed = std::string{CORE_NAME} + "_CatalogInstalled";
 
     namespace
     {
@@ -140,11 +154,7 @@ namespace core_native::catalog_natives
         constexpr size_t k_max_version = 128;
 
         // The verified catalog downloads and stages use (an ok refresh's).
-        struct Verified
-        {
-            Value ix;
-            std::optional<Value> rv;
-        };
+        using Verified = cat::registry::Verified;
 
         struct Job
         {
@@ -165,7 +175,8 @@ namespace core_native::catalog_natives
             cat::added::Entry entry;         // RefreshAdded
             cat::fetch::Plan plan;
             std::vector<core_stage::install::Item> items; // Stage
-            std::shared_ptr<const Verified> verified;     // Stage: the catalog it was asked against
+            std::shared_ptr<const Verified> verified;     // Unstage: the catalog it was asked against (an empty index when it has none)
+            std::vector<std::shared_ptr<const Verified>> verifieds; // Stage: each pair's own catalog, in items' order
             std::string outcome, message, payload;
         };
 
@@ -178,6 +189,10 @@ namespace core_native::catalog_natives
         std::deque<Job> g_finished;
         int64_t g_next = 1;
         std::shared_ptr<const Verified> g_verified;
+        // Catalogs-by-url story 4: each added catalog's verified index and revoked list (set by an ok or unreachable-with-copy
+        // refresh, forgotten by a rejection, a re-key and remove) and what its last refresh said, so installed mods can be marked
+        // (catalog/registry.hpp has the rules). Under g_mu.
+        cat::registry::Registry g_registry;
         // The one pending preview (catalog/added.hpp): set by a finished ok preview, consumed by an accept that is queued.
         cat::added::PendingPreview g_preview;
         std::atomic<bool> g_cancel{false};
@@ -343,6 +358,70 @@ namespace core_native::catalog_natives
             body(*t);
         }
 
+        constexpr const char* k_official = "official";
+
+        // The verified index of a catalog ("official" or a key id), or null. Under g_mu.
+        std::shared_ptr<const Verified> verified_of(const std::string& catalog)
+        {
+            if (catalog == k_official) return g_verified;
+            return g_registry.verified(catalog);
+        }
+        // Why a catalog has no verified index. Under g_mu.
+        std::string unavailable(const std::string& catalog)
+        {
+            if (catalog == k_official) return "no verified index";
+            const std::string st = g_registry.status(catalog);
+            return st.empty() ? "catalog not refreshed" : "catalog " + st;
+        }
+        // An optional catalog argument: "" or "official" is the official catalog; 16 hex digits an added one (upper-cased).
+        std::string catalog_arg(const std::string& fn, int position, const std::string& in)
+        {
+            if (in == k_official) return k_official;
+            const std::string id = cat::added::normalize_id(in);
+            if (id.empty()) throw ArgError(std::format("{}: argument {} (catalog) must be 'official' or 16 hex digits, got '{}'", fn, position, echo(in)));
+            return id == cat::added::official_id() ? std::string{k_official} : id;
+        }
+
+        // Whether each pair may be staged against its catalog now, from what is installed: "" when it may. A mod installed
+        // from an added catalog is not updated while that catalog is unreachable, re-keyed or removed (CAP-8: no
+        // updates), and a mod is never updated from a catalog other than its source (core's stage checks that again against
+        // its verified record). Reads sources.json and the Mods folder; never throws.
+        std::string stage_source_problem(const core_stage::Layout& l, const std::vector<core_stage::install::Item>& items)
+        {
+            try
+            {
+                const auto rec = core_stage::sources::load(l);
+                const auto installed = core_stage::sources::scan(l, rec);
+                for (const auto& it : items)
+                {
+                    for (const auto& i : installed)
+                    {
+                        if (i.id != it.id) continue;
+                        if (i.catalog != it.catalog) return "wrong-source: " + it.id + " is installed from " + (i.catalog == k_official ? std::string{"the official catalog"} : "catalog " + i.catalog);
+                        if (i.catalog != k_official)
+                        {
+                            std::lock_guard g{g_mu};
+                            const std::string st = g_registry.status(i.catalog);
+                            if (st != "ok") return "catalog-unavailable: " + it.id + " is installed from catalog " + i.catalog + ", which is " + (st.empty() ? std::string{"not refreshed"} : st);
+                        }
+                    }
+                }
+            }
+            catch (const std::exception& e)
+            {
+                return std::string{"error: "} + e.what();
+            }
+            return {};
+        }
+
+        // After an added catalog's refresh or accept: remember its status and (ok, or unreachable with its verified copy) its
+        // verified index and revoked list; a verdict against it forgets them (registry.hpp).
+        void keep_added(const std::string& id, const cat::added::Outcome& o)
+        {
+            std::lock_guard g{g_mu};
+            g_registry.record(id, o.outcome, o.payload);
+        }
+
         void run_refresh(Job& job, const fs::path& data)
         {
             cat::Verifier v;
@@ -438,6 +517,7 @@ namespace core_native::catalog_natives
             cat::added::Outcome o;
             with_transport([&](cat::fetch::Transport& t) { o = cat::added::accept(t, data, job.pending, g_cancel); });
             finish_added(job, o);
+            if (o.outcome == "ok") keep_added(job.pending.key_id, o);
         }
 
         void run_refresh_added(Job& job, const fs::path& data)
@@ -445,6 +525,7 @@ namespace core_native::catalog_natives
             cat::added::Outcome o;
             with_transport([&](cat::fetch::Transport& t) { o = cat::added::refresh(t, data, job.entry, g_cancel); });
             finish_added(job, o);
+            keep_added(job.entry.id, o);
         }
 
         void run_download(Job& job, const fs::path& data)
@@ -495,17 +576,23 @@ namespace core_native::catalog_natives
         void run_stage(Job& job, const fs::path& data)
         {
             core_stage::Layout l;
-            if (!own_layout(l) || !job.verified)
+            if (!own_layout(l) || job.verifieds.size() != job.items.size() || job.items.empty())
             {
                 job.outcome = "error";
                 job.message = "data folder unknown";
                 job.payload = "{\"failed\":null}";
                 return;
             }
+            // Each pair resolves against its own catalog's verified index (catalogs-by-url story 4).
+            for (size_t k = 0; k < job.items.size(); ++k)
+            {
+                job.items[k].ix = &job.verifieds[k]->ix;
+                job.items[k].rv = job.verifieds[k]->rv ? &*job.verifieds[k]->rv : nullptr;
+            }
             core_stage::install::Outcome o;
             with_transport([&](cat::fetch::Transport& t) {
-                o = core_stage::install::run_stage(l, job.verified->ix, job.verified->rv ? &*job.verified->rv : nullptr, job.items, t, data / L"catalog" / L"state.json",
-                                                   g_cancel);
+                o = core_stage::install::run_stage(l, job.verifieds[0]->ix, job.verifieds[0]->rv ? &*job.verifieds[0]->rv : nullptr, job.items, t,
+                                                   data / L"catalog" / L"state.json", g_cancel);
             });
             for (const auto& d : o.details) logf("catalog: stage job {}: {}", job.id, d);
             job.outcome = o.outcome;
@@ -686,12 +773,19 @@ namespace core_native::catalog_natives
     {
         return guarded(lua, g_fn_download, [&] {
             const std::string& fn = g_fn_download;
-            require_args(lua, fn, 2, " (id, version)");
+            const int n = lua.get_stack_size();
+            if (n < 2 || n > 3) throw ArgError(std::format("{}: expected 2 or 3 arguments (id, version[, catalog]), got {}", fn, n));
             // Arguments are taken from the bottom of the stack: each read removes argument 1.
             if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (id) must be a string, got {}", fn, describe_first_arg(lua)));
             const std::string id_in{lua.get_string(1)};
             if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 2 (version) must be a string, got {}", fn, describe_first_arg(lua)));
             const std::string version{lua.get_string(1)};
+            std::string catalog = k_official;
+            if (n == 3)
+            {
+                if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 3 (catalog) must be a string, got {}", fn, describe_first_arg(lua)));
+                catalog = catalog_arg(fn, 3, std::string{lua.get_string(1)});
+            }
             const auto nid = cat::modid::normalize(id_in);
             if (!nid.error.empty()) throw ArgError(std::format("{}: argument 1 (id): {}", fn, nid.error));
             if (version.size() > k_max_version) throw ArgError(std::format("{}: argument 2 (version) must be at most {} bytes, got {}", fn, k_max_version, version.size()));
@@ -702,9 +796,9 @@ namespace core_native::catalog_natives
             {
                 std::lock_guard g{g_mu};
                 if (g_stop || busy()) return nil_reason("busy");
-                verified = g_verified;
+                verified = verified_of(catalog);
+                if (!verified) return nil_reason(catalog == k_official ? std::string{"no verified catalog"} : unavailable(catalog));
             }
-            if (!verified) return nil_reason("no verified catalog");
             std::string reason;
             const auto plan = cat::fetch::plan_download(verified->ix, verified->rv ? &*verified->rv : nullptr, nid.id, version, data / L"downloads", reason);
             if (!plan) return nil_reason(reason);
@@ -740,12 +834,19 @@ namespace core_native::catalog_natives
     {
         return guarded(lua, g_fn_icon, [&] {
             const std::string& fn = g_fn_icon;
-            require_args(lua, fn, 2, " (id, version)");
+            const int n = lua.get_stack_size();
+            if (n < 2 || n > 3) throw ArgError(std::format("{}: expected 2 or 3 arguments (id, version[, catalog]), got {}", fn, n));
             // Arguments are taken from the bottom of the stack: each read removes argument 1.
             if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (id) must be a string, got {}", fn, describe_first_arg(lua)));
             const std::string id_in{lua.get_string(1)};
             if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 2 (version) must be a string, got {}", fn, describe_first_arg(lua)));
             const std::string version{lua.get_string(1)};
+            std::string catalog = k_official;
+            if (n == 3)
+            {
+                if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 3 (catalog) must be a string, got {}", fn, describe_first_arg(lua)));
+                catalog = catalog_arg(fn, 3, std::string{lua.get_string(1)});
+            }
             const auto nid = cat::modid::normalize(id_in);
             if (!nid.error.empty()) throw ArgError(std::format("{}: argument 1 (id): {}", fn, nid.error));
             if (version.size() > k_max_version) throw ArgError(std::format("{}: argument 2 (version) must be at most {} bytes, got {}", fn, k_max_version, version.size()));
@@ -754,14 +855,16 @@ namespace core_native::catalog_natives
             if (data.empty()) return nil_reason("data folder unknown");
             std::shared_ptr<const Verified> verified;
             bool was_busy = false;
+            std::string why_none;
             {
                 std::lock_guard g{g_mu};
                 if (g_stop) return nil_reason("busy");
                 was_busy = busy();
-                verified = g_verified;
+                verified = verified_of(catalog);
+                if (!verified) why_none = catalog == k_official ? std::string{"no verified catalog"} : unavailable(catalog);
             }
             // While a job runs only a cached or revoked icon is answered (no worker needed); the rest is "busy".
-            if (!verified) return nil_reason(was_busy ? "busy" : "no verified catalog");
+            if (!verified) return nil_reason(was_busy ? "busy" : why_none);
             std::string reason;
             const fs::path downloads = data / L"downloads";
             const auto plan = cat::fetch::plan_icon(verified->ix, verified->rv ? &*verified->rv : nullptr, nid.id, version, downloads, reason);
@@ -802,43 +905,55 @@ namespace core_native::catalog_natives
             const std::string& fn = g_fn_stage;
             constexpr size_t max_pairs = core_stage::install::k_max_pairs;
             const int n = lua.get_stack_size();
-            if (n < 2 || n > static_cast<int>(2 * max_pairs))
-                throw ArgError(std::format("{}: expected 1 to {} (id, version) pairs (2 to {} arguments), got {}", fn, max_pairs, 2 * max_pairs, n));
-            if (n % 2 != 0) throw ArgError(std::format("{}: expected (id, version) pairs, got an odd count of {} arguments", fn, n));
+            if (n < 3 || n > static_cast<int>(3 * max_pairs))
+                throw ArgError(std::format("{}: expected 1 to {} (id, version, catalog) triples (3 to {} arguments), got {}", fn, max_pairs, 3 * max_pairs, n));
+            if (n % 3 != 0) throw ArgError(std::format("{}: expected (id, version, catalog) triples, got {} arguments", fn, n));
             std::vector<core_stage::install::Item> items;
             // Arguments are taken from the bottom of the stack: each read removes argument 1.
-            for (int k = 1; k <= n; k += 2)
+            for (int k = 1; k <= n; k += 3)
             {
                 if (!lua.is_string(1)) throw ArgError(std::format("{}: argument {} (id) must be a string, got {}", fn, k, describe_first_arg(lua)));
                 const std::string id_in{lua.get_string(1)};
                 if (!lua.is_string(1)) throw ArgError(std::format("{}: argument {} (version) must be a string, got {}", fn, k + 1, describe_first_arg(lua)));
                 const std::string version{lua.get_string(1)};
+                if (!lua.is_string(1)) throw ArgError(std::format("{}: argument {} (catalog) must be a string, got {}", fn, k + 2, describe_first_arg(lua)));
+                const std::string catalog = catalog_arg(fn, k + 2, std::string{lua.get_string(1)});
                 const auto nid = cat::modid::normalize(id_in);
                 if (!nid.error.empty()) throw ArgError(std::format("{}: argument {} (id): {}", fn, k, nid.error));
                 if (version.size() > k_max_version) throw ArgError(std::format("{}: argument {} (version) must be at most {} bytes, got {}", fn, k + 1, k_max_version, version.size()));
                 if (!cat::is_semver(version)) throw ArgError(std::format("{}: argument {} (version) is not semver: '{}'", fn, k + 1, echo(version)));
                 for (const auto& it : items)
                     if (it.id == nid.id) throw ArgError(std::format("{}: argument {} (id): {} is listed twice", fn, k, nid.id));
-                items.push_back({nid.id, version});
+                items.push_back({nid.id, version, catalog});
             }
+            // Core and the Mod Manager come only from the official catalog, whatever is installed or verified.
+            for (const auto& it : items)
+                if (it.catalog != k_official && core_stage::install::is_base_pack(it.id))
+                    return nil_reason("not-official: " + it.id + " comes only from the official catalog");
             core_stage::Layout l;
             if (data_dir().empty() || !own_layout(l)) return nil_reason("data folder unknown");
-            std::shared_ptr<const Verified> verified;
+            std::vector<std::shared_ptr<const Verified>> verifieds;
             {
                 std::lock_guard g{g_mu};
                 if (g_stop || busy()) return nil_reason("busy");
-                verified = g_verified;
+                for (const auto& it : items)
+                {
+                    auto v = verified_of(it.catalog);
+                    if (!v) return nil_reason(unavailable(it.catalog));
+                    verifieds.push_back(std::move(v));
+                }
             }
-            if (!verified) return nil_reason("no verified index");
             if (const std::string b = core_stage::install::blocked(l); !b.empty()) return nil_reason(b);
+            // An installed mod is updated only from the catalog it came from, and only while that catalog is usable (CAP-7, CAP-8).
+            if (const std::string why = stage_source_problem(l, items); !why.empty()) return nil_reason(why);
             std::lock_guard g{g_mu};
             if (g_stop || busy()) return nil_reason("busy");
             Job job;
             job.kind = Job::Kind::Stage;
             job.items = std::move(items);
-            job.verified = std::move(verified);
+            job.verifieds = std::move(verifieds);
             std::string list;
-            for (const auto& it : job.items) list += (list.empty() ? "" : ", ") + it.id + " " + it.version;
+            for (const auto& it : job.items) list += (list.empty() ? "" : ", ") + it.id + " " + it.version + (it.catalog == k_official ? "" : " @" + it.catalog);
             const int64_t id = queue(std::move(job));
             logf("catalog: stage job {} started ({})", id, list);
             return integer(id);
@@ -849,35 +964,129 @@ namespace core_native::catalog_natives
     {
         return guarded(lua, g_fn_unstage, [&] {
             const std::string& fn = g_fn_unstage;
-            require_args(lua, fn, 2, " (id, version)");
+            const int n = lua.get_stack_size();
+            if (n < 2 || n > 3) throw ArgError(std::format("{}: expected 2 or 3 arguments (id, version[, catalog]), got {}", fn, n));
             // Arguments are taken from the bottom of the stack: each read removes argument 1.
             if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (id) must be a string, got {}", fn, describe_first_arg(lua)));
             const std::string id_in{lua.get_string(1)};
             if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 2 (version) must be a string, got {}", fn, describe_first_arg(lua)));
             const std::string version{lua.get_string(1)};
+            std::string catalog;
+            if (n == 3)
+            {
+                if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 3 (catalog) must be a string, got {}", fn, describe_first_arg(lua)));
+                catalog = catalog_arg(fn, 3, std::string{lua.get_string(1)});
+            }
             const auto nid = cat::modid::normalize(id_in);
             if (!nid.error.empty()) throw ArgError(std::format("{}: argument 1 (id): {}", fn, nid.error));
             if (version.size() > k_max_version) throw ArgError(std::format("{}: argument 2 (version) must be at most {} bytes, got {}", fn, k_max_version, version.size()));
             if (!cat::is_semver(version)) throw ArgError(std::format("{}: argument 2 (version) is not semver: '{}'", fn, echo(version)));
             core_stage::Layout l;
             if (data_dir().empty() || !own_layout(l)) return nil_reason("data folder unknown");
+            // The catalog is the one the mod was installed from (its record), unless the caller names one: a name that is not
+            // the source is refused. A source with no verified index (removed, unreachable, re-keyed) is unstaged from
+            // installed.txt with an empty index (catalogs-by-url story 4, CAP-8; story 73's path).
+            std::string source = k_official;
+            bool found = false; // a folder under Mods/ holds the id (the removal itself checks the version)
+            try
+            {
+                const auto rec = core_stage::sources::load(l);
+                for (const auto& i : core_stage::sources::scan(l, rec))
+                    if (i.id == nid.id)
+                    {
+                        source = i.catalog;
+                        found = true;
+                    }
+            }
+            catch (const std::exception&)
+            {
+                return nil_reason("error: the installed mods could not be read");
+            }
+            if (!found && !catalog.empty()) source = catalog; // nothing installed: the removal reports not-installed against that catalog
+            if (found && !catalog.empty() && catalog != source) return nil_reason("wrong-source: " + nid.id + " is installed from " + (source == k_official ? std::string{"the official catalog"} : "catalog " + source));
             std::shared_ptr<const Verified> verified;
             {
                 std::lock_guard g{g_mu};
                 if (g_stop || busy()) return nil_reason("busy");
-                verified = g_verified;
+                verified = verified_of(source);
             }
-            if (!verified) return nil_reason("no verified index");
+            if (!verified)
+            {
+                if (source == k_official)
+                {
+                    std::lock_guard g{g_mu};
+                    return nil_reason(unavailable(source));
+                }
+                auto empty = std::make_shared<Verified>();
+                empty->ix = Value::object();
+                empty->ix.set("packages", Value::array());
+                verified = std::move(empty);
+            }
             if (const std::string b = core_stage::install::blocked(l); !b.empty()) return nil_reason(b);
             std::lock_guard g{g_mu};
             if (g_stop || busy()) return nil_reason("busy");
             Job job;
             job.kind = Job::Kind::Unstage;
-            job.items = {{nid.id, version}};
+            job.items = {{nid.id, version, source}};
             job.verified = std::move(verified);
             const int64_t id = queue(std::move(job));
             logf("catalog: unstage job {} started ({} {})", id, nid.id, version);
             return integer(id);
+        });
+    }
+
+    // Catalogs-by-url story 4: the installed mods and where each came from. Reads sources.json, Mods/*/mod.json and the
+    // store; never the network.
+    int l_installed(const Lua& lua)
+    {
+        return guarded(lua, g_fn_installed, [&] {
+            if (lua.get_stack_size() != 0) throw ArgError(std::format("{}: takes no arguments", g_fn_installed));
+            const fs::path data = data_dir();
+            core_stage::Layout l;
+            if (data.empty() || !own_layout(l)) return nil_reason("data folder unknown");
+            // A corrupt store of added catalogs must not hide the installed mods: they are listed, their added catalogs "unknown".
+            cat::added::Store store;
+            bool store_ok = true;
+            if (auto problem = cat::added::load_store(data, store); !problem.empty())
+            {
+                logf("catalog: {} (installed(): added catalogs read as unknown)", problem);
+                store_ok = false;
+                store = cat::added::Store{};
+            }
+            std::map<std::string, std::string> status;
+            {
+                std::lock_guard g{g_mu};
+                status = g_registry.statuses();
+            }
+            const auto rec = core_stage::sources::load(l);
+            Value rows = Value::array();
+            for (const auto& i : core_stage::sources::scan(l, rec))
+            {
+                if (i.id.empty()) continue;
+                std::string state = "official";
+                std::string name;
+                if (i.catalog != k_official)
+                {
+                    const auto* e = cat::added::find(store, i.catalog);
+                    if (e) name = e->name;
+                    const auto st = status.find(i.catalog);
+                    state = store_ok ? cat::registry::state_for(e != nullptr, st == status.end() ? std::string{} : st->second) : std::string{"unknown"};
+                }
+                Value o = Value::object();
+                o.set("folder", Value::string(i.folder));
+                o.set("id", Value::string(i.id));
+                o.set("version", Value::string(i.version));
+                o.set("catalog", Value::string(i.catalog));
+                o.set("recorded", Value::boolean(i.recorded));
+                o.set("state", Value::string(state));
+                if (!name.empty()) o.set("catalog_name", Value::string(name));
+                o.set("updates", Value::boolean(cat::registry::updates_allowed(state)));
+                rows.items.push_back(std::move(o));
+            }
+            Result r;
+            r.kind = Result::Kind::String;
+            r.text = cat::json::write(rows);
+            return r;
         });
     }
 
@@ -964,6 +1173,8 @@ namespace core_native::catalog_natives
             std::lock_guard g{g_mu};
             if (g_stop || busy()) return nil_reason("busy");
             if (const std::string why = cat::added::remove(data, id); !why.empty()) return nil_reason(why);
+            // Its verified index and status go with it: mods installed from it stay installed, marked "removed" (CAP-8).
+            g_registry.forget(id);
             logf("catalog: removed added catalog {}", id);
             Result r;
             r.kind = Result::Kind::Bool;

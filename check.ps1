@@ -1494,14 +1494,19 @@ $catCaseIds = @('refresh-1', 'refresh-nil', 'refresh-str', 'refresh-table', 'ref
                 'dl-id-nil', 'dl-id-table', 'dl-ver-int', 'dl-ver-float', 'dl-ver-bool', 'dl-id-bare', 'dl-id-url', 'dl-id-empty',
                 'dl-id-201', 'dl-id-huge', 'dl-ver-semver', 'dl-ver-empty', 'dl-ver-lead0', 'dl-ver-ctrl', 'dl-ver-129', 'poll-none',
                 'poll-two', 'poll-nil', 'poll-float', 'poll-1\.0', 'poll-numstr', 'poll-0', 'poll--1', 'poll-2\^53', 'poll-minint', 'poll-max')
+# Catalogs-by-url story 4 (core 0.57.0): Download's (and Icon's, below) optional catalog argument.
+$catCaseIds += @('dl-four', 'dl-cat-bad', 'dl-cat-huge', 'dl-cat-unknown')
 # Mod Manager v2 story 5 (core 0.26.0): <Core>_CatalogStage's argument checks, in both worlds and off the game thread.
-$catCaseIds += @('stage-none', 'stage-one', 'stage-odd', 'stage-17', 'stage-33', 'stage-id-int', 'stage-ver-nil', 'stage-id3-table', 'stage-ver4-float',
+$catCaseIds += @('stage-none', 'stage-one', 'stage-two', 'stage-odd', 'stage-17', 'stage-49', 'stage-id-int', 'stage-ver-nil', 'stage-id3-table', 'stage-ver4-float',
                  'stage-ver-bool', 'stage-id-bare', 'stage-id-empty', 'stage-id-201', 'stage-id-huge', 'stage-ver-semver', 'stage-ver2-semver',
                  'stage-ver-129', 'stage-ver-ctrl', 'stage-dup')
 # Mod Manager v2 story 6 (core 0.27.0): <Core>_CatalogUnstage's argument checks, in both worlds and off the game thread.
 $catCaseIds += @('unstage-none', 'unstage-one', 'unstage-three', 'unstage-id-int', 'unstage-id-nil', 'unstage-id-table', 'unstage-ver-float', 'unstage-ver-bool',
                  'unstage-id-bare', 'unstage-id-empty', 'unstage-id-201', 'unstage-id-huge', 'unstage-ver-semver', 'unstage-ver-empty', 'unstage-ver-129',
                  'unstage-ver-ctrl')
+# Catalogs-by-url story 4 (core 0.57.0): Stage's (id, version, catalog) triples, Unstage's optional catalog and <Core>_CatalogInstalled.
+$catCaseIds += @('stage-cat-int', 'stage-cat-nil', 'stage-cat-bad', 'stage-cat-2nd', 'stage-cat-huge', 'stage-cat-unknown', 'stage-not-official', 'unstage-four', 'unstage-cat-int',
+                 'unstage-wrong-source', 'installed-arg', 'installed')
 # Catalogs-by-url story 3 (core 0.57.0): refresh's optional id, <Core>_CatalogList, _CatalogPreview, _CatalogAccept and _CatalogRemove, in both
 # worlds and off the game thread.
 $catCaseIds += @('refresh-nothex', 'refresh-long', 'refresh-unknown', 'list-arg', 'list', 'preview-none', 'preview-two', 'preview-int', 'preview-nil',
@@ -1517,7 +1522,8 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in 'has', 'wrap-poll-float', 'wrap-poll-max', 'wrap-dl-nul', 'wrap-dl-bare', 'wrap-stage-empty', 'wrap-stage-str', 'wrap-stage-nul',
                     'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare', 'has-icon', 'wrap-icon-nul', 'wrap-icon-bare',
                     'has-list', 'wrap-list', 'wrap-preview-num', 'wrap-preview-nul', 'wrap-preview-http', 'wrap-accept-float', 'wrap-accept-nopending',
-                    'wrap-remove-short', 'wrap-refresh-short', 'wrap-refresh-unknown') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
+                    'wrap-remove-short', 'wrap-refresh-short', 'wrap-refresh-unknown', 'has-installed', 'wrap-installed', 'wrap-dl-cat',
+                    'wrap-stage-cat', 'wrap-unstage-cat', 'wrap-resolve-bad') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
 }
 # Mod Manager v2 story 3 (core 0.24.0): the staged-change natives' bad-input group (apply.lua), in both worlds and off
 # the game thread: argument checks, and on the dev copy (nothing staged, no result) status "none none", start "nothing

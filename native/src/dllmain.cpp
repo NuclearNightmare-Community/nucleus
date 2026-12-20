@@ -371,6 +371,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(catalog_natives::g_fn_preview.c_str(), &catalog_natives::l_preview);
                 lua.register_function(catalog_natives::g_fn_accept.c_str(), &catalog_natives::l_accept);
                 lua.register_function(catalog_natives::g_fn_remove.c_str(), &catalog_natives::l_remove);
+                lua.register_function(catalog_natives::g_fn_installed.c_str(), &catalog_natives::l_installed);
                 lua.register_function(apply::g_fn_status.c_str(), &apply::l_status);
                 lua.register_function(apply::g_fn_start.c_str(), &apply::l_start);
                 lua.register_function(apply::g_fn_ack.c_str(), &apply::l_ack);

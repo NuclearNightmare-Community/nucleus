@@ -86,6 +86,8 @@ M.HAND = {
     "catalog.icon",
     -- catalogs-by-url story 3 (0.57.0): core.catalog.list, preview, accept and remove (refresh takes an optional id)
     "catalog.list", "catalog.preview", "catalog.accept", "catalog.remove",
+    -- catalogs-by-url story 4 (0.57.0): core.catalog.installed and resolve
+    "catalog.installed", "catalog.resolve",
     -- core story 55 (0.36.0): screen.open{ size } (a fixed card) and { dismiss = "outside" } (a click outside closes);
     -- ui.tabs, ui.hints (modules) and ui.device (a function on ui) are listed by the rule
     "ui.screen.size", "ui.screen.dismiss",
