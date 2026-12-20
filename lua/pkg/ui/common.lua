@@ -195,7 +195,7 @@ C.CREATESERVER_LOOK = {
     -- only one, so that Border is drawn as nothing (NoDrawType) and drawn again by the restore
     -- release 15 polish story 11: hint names the TextBlock that shows the box's hint while it is empty (V8.3.8: a sibling of the
     -- frame Button in the Overlay, over the frame's whole width, so its text sat at the frame's edge while the typed text sits
-    -- textboxPad.x in); under a frame theme its slot is padded by that inset, as the typed text's, and restored
+    -- inside the frame); under a frame theme its slot is padded by the typed text's inset (look.lua textInset), and restored
     boxes = { { frame = "Button", text = "EditableText", border = "NNWorldPresetNameField", hint = "NNWorldPresetNameHint" },
         { frame = "Button_136", text = "EditableText_0", border = "NNStartNameField" } },
     -- game-update V8.3.3 story 14: the page is rebuilt (UNNStartGameFrame NNStartSurface holds the panel Border; each choice is

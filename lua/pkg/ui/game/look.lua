@@ -527,19 +527,29 @@ local function flatBoxBorder(r, host, key, border)
     try(host, "flattening " .. key, function() C.count(); border.Background.DrawAs = 0 end)
 end
 
--- Release 15 polish story 11: a box's hint TextBlock (it spans the frame, so its text sat at the frame's edge) given the text
--- box padding on its left and right (slot padding, the typed text's inset), the whole original padding recorded (op "pad",
--- as the body's) and put back by the restore. Top and bottom stay, so the box's height is unchanged.
-local function padBoxHint(r, host, key, hint, padX)
+-- Release 15 polish story 11: a box's hint TextBlock (it spans the frame, so its text sat at the frame's edge) given the typed
+-- text's own inset on its left and right, so the hint and the text you type line up and the box's frame has the same room
+-- inside it on both. That inset (V8.3.8: 12 units, 8 px at 720p, measured in the VM) is the frame Button's NormalPadding plus the
+-- EditableText's slot padding, read as the game has them; when they can't be read the theme's textboxPad is used. Slot
+-- padding of the hint's Overlay slot is set, top and bottom kept (the box's height is unchanged); the whole original padding is
+-- recorded (op "pad", as the body's) and put back by the restore.
+local function textInset(fr, tx, fallback)
+    local function side(f) local ok, v = pcall(f) return ok and tonumber(v) or nil end
+    local l = (side(function() return fr.WidgetStyle.NormalPadding.Left end) or 0) + (side(function() return tx.Slot.Padding.Left end) or 0)
+    local r = (side(function() return fr.WidgetStyle.NormalPadding.Right end) or 0) + (side(function() return tx.Slot.Padding.Right end) or 0)
+    if l > 0 and r > 0 then return l, r end
+    return fallback, fallback
+end
+local function padBoxHint(r, host, key, hint, padL, padR)
     local okP, pad = pcall(function() local p = hint.Slot.Padding return { Left = tonumber(p.Left), Top = tonumber(p.Top), Right = tonumber(p.Right), Bottom = tonumber(p.Bottom) } end)
     if not (okP and pad and pad.Left and pad.Top and pad.Right and pad.Bottom) then
         C.warnOnce("game look hintpad " .. host .. "|" .. key, "game look %s: the slot padding of '%s' could not be read; its text keeps the game's inset", host, key)
         return
     end
-    if math.abs(pad.Left - padX) <= 0.5 and math.abs(pad.Right - padX) <= 0.5 then return end
+    if math.abs(pad.Left - padL) <= 0.5 and math.abs(pad.Right - padR) <= 0.5 then return end
     r.refs[key] = pathKey(hint)
     GL._record(r, { key = key .. "#pad", kind = "pad", name = key, pad = pad })
-    try(host, "padding " .. key, function() C.count(); hint.Slot:SetPadding({ Left = padX, Top = pad.Top, Right = padX, Bottom = pad.Bottom }) end)
+    try(host, "padding " .. key, function() C.count(); hint.Slot:SetPadding({ Left = padL, Top = pad.Top, Right = padR, Bottom = pad.Bottom }) end)
 end
 
 -- The look's buttons and boxes on the open screen, each recorded first (its archetype's path) and guarded; r.controls
@@ -589,7 +599,10 @@ local function styleControls(r, host, th, look)
                 if bd then flatBoxBorder(r, host, bx.border, bd) end
                 local hn = bx.hint and widget(r, bx.hint) or nil
                 local px = th.textboxPad and tonumber(th.textboxPad.x) or nil
-                if hn and px then padBoxHint(r, host, bx.hint, hn, px) end
+                if hn and px then
+                    local pl, pr = textInset(fr, tx, px)
+                    padBoxHint(r, host, bx.hint, hn, pl, pr)
+                end
                 local okF = flatOn(host, "styling " .. bx.frame, bcdo, fr, TH.frameArgs(ts, focused))
                 local empty = isEmpty(tx)
                 local okT = styleBoxText(host, tcdo, tx, ts, empty)
