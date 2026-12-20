@@ -2060,6 +2060,9 @@ HI.init{
 --   { title, body, ok, cancel (texts), focus ("ok" | "cancel": the button focused at the open), theme (its name),
 --     over, returnTo (as screen.open's), onOk(), onCancel() (one of them runs once, after the close and the focus
 --     hand-back: onOk for the ok button, onCancel for anything else), pre (the error prefix) }
+-- cancel = false (design language v1 story 42, core.ui.confirm's one-button form): no cancel button (hidden, so it takes no
+-- room; shown again by the next open that has one), focus on ok whatever spec.focus says, the key hints one entry (B CLOSE,
+-- no CHOOSE), and every close runs onOk.
 -- Opened again while open: its texts and callbacks change in place (the earlier ones are dropped).
 local DLG = {}
 local function dlgEl(id, suffix) return C.els[id .. ":" .. suffix] end
@@ -2132,8 +2135,10 @@ function SC._dialog(id, spec)
     X.set(dlgEl(id, "title").handle, spec.title)
     X.set(dlgEl(id, "body").handle, spec.body)
     B.setLabel(dlgEl(id, "ok").handle, spec.ok)
-    B.setLabel(dlgEl(id, "cancel").handle, spec.cancel)
-    local d = { spec = spec, result = nil }
+    local single = spec.cancel == false
+    if not single then B.setLabel(dlgEl(id, "cancel").handle, spec.cancel) end
+    X._setVisible(dlgEl(id, "cancel"), not single)
+    local d = { spec = spec, result = nil, single = single }
     DLG[id] = d
     B._internal[id .. ":ok"] = function()
         if DLG[id] ~= d then return end
@@ -2150,7 +2155,7 @@ function SC._dialog(id, spec)
     -- below closing, the menu's loss)
     rec.onClosed = function()
         if DLG[id] == d then DLG[id] = nil end
-        local f = d.result == "ok" and spec.onOk or spec.onCancel
+        local f = (d.result == "ok" or d.single) and spec.onOk or spec.onCancel
         if f then f(d.result or "close") end
     end
     if rec.open and widgetOf(rec) then return rec.handle end -- open already: its texts and callbacks changed in place
@@ -2158,12 +2163,14 @@ function SC._dialog(id, spec)
     rec.cardSpec = { material = cf.material, tint = th.white, fill = cf.fill, outline = cf.outline, outlineW = cf.outlineW, padX = cf.padX, padY = cf.padY }
     rec.backdropColor = cf.scrim
     rec.at = nil
-    if cf.hints then
+    if cf.hints and single then
+        HI._coreBar(rec, {}, "close")
+    elseif cf.hints then
         HI._coreBar(rec, { { key = "a", label = S.core("choose") } }, "cancel")
     else
         HI._coreBar(rec, nil)
     end
-    local target = dlgEl(id, spec.focus == "ok" and "ok" or "cancel")
+    local target = dlgEl(id, (single or spec.focus == "ok") and "ok" or "cancel")
     local h = SC._openWindow(id, { close = true, dismiss = "outside", over = spec.over, returnTo = spec.returnTo, internal = true,
         exactTheme = th.name, focus = target and target.id or nil }, spec.pre)
     centreRow(rec)

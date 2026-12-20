@@ -117,6 +117,12 @@ return function(X)
             case(P .. "kd-cf-label65", "confirm.open{ a 65-character confirm label }", cf{ title = "T", text = "B", confirm = ("C"):rep(65) },
                 E.err(CC .. "confirm must be a string of 1 to 64 characters, got 65 characters"))
             case(P .. "kd-cf-noconfirm", "confirm.open{ onConfirm = 5 }", cf{ title = "T", text = "B", onConfirm = 5 }, E.err(CC .. "onConfirm must be a function, got 5"))
+            case(P .. "kd-cf-cancel-type", "confirm.open{ cancel = 5 }", cf{ title = "T", text = "B", cancel = 5 }, E.err(CC .. "cancel must be a string of 1 to 64 characters, nil or false, got 5"))
+            case(P .. "kd-cf-cancel-true", "confirm.open{ cancel = true }", cf{ title = "T", text = "B", cancel = true }, E.err(CC .. "cancel must be a string of 1 to 64 characters, nil or false, got boolean"))
+            case(P .. "kd-cf-noconfirm-cancel", "confirm.open{ no onConfirm, cancel button }", f(UI.confirm.open, { title = "T", text = "B", cancel = "NO" }), E.err(CC .. "onConfirm must be a function, got nil"))
+            case(P .. "kd-cf-noconfirm-default", "confirm.open{ no onConfirm }", f(UI.confirm.open, { title = "T", text = "B" }), E.err(CC .. "onConfirm must be a function, got nil"))
+            case(P .. "kd-cf-oncancel-false", "confirm.open{ cancel = false, onCancel }", f(UI.confirm.open, { title = "T", text = "B", cancel = false, onCancel = fn }),
+                E.err(CC .. "onCancel can't be used with cancel = false (there is no cancel to run it)"))
             case(P .. "kd-cf-oncancel", "confirm.open{ onCancel = 5 }", cf{ title = "T", text = "B", onCancel = 5 }, E.err(CC .. "onCancel must be a function or nil, got 5"))
             case(P .. "kd-cf-screen", "confirm.open{ screen = {} }", cf{ title = "T", text = "B", screen = {} }, E.err(CC .. "screen must be a window handle (screen.open's) or nil, got table"))
             case(P .. "kd-cf-titlectl", "confirm.open{ a title with a newline }", cf{ title = "A\nB", text = "B" }, E.err(CC .. "title has a control byte"))
@@ -473,6 +479,82 @@ return function(X)
                     and not core().ui.confirm.isOpen(),
                     "CONFIRM %s opened in %s, CANCEL focused (%s), Enter: onCancel %d after the close, onConfirm %d", theme, tostring(S.cfTheme),
                     tostring(S.cfFocus), S.cancels, S.confirms)
+            end)
+            -- CONFIRM1 (design language v1 story 42): the one-button form, cancel = false: only the confirm button (CLOSE), focused, one
+            -- close hint; Escape, a click on the button and a click outside each run onConfirm once; then the two-button form again
+            local function openOne(label, noCallback)
+                step("kinds: confirm1 open " .. label .. " " .. theme, function()
+                    if label == "a" then S.one = 0 end -- at run time, per theme (the steps are queued before any runs)
+                    core().ui.confirm.open{ title = "ABOUT THIS MOD", text = "A LONG DESCRIPTION THAT ONLY INFORMS, SO THERE IS NOTHING TO CANCEL.",
+                        confirm = "CLOSE", cancel = false, screen = S.W,
+                        onConfirm = (not noCallback) and function() S.one = S.one + 1; S.oneOpen = core().ui.confirm.isOpen() end or nil }
+                    return msAfter(1.0), 3
+                end)
+            end
+            openOne("a")
+            step("kinds: confirm1 read " .. theme, function()
+                local els = mod("common").els
+                local okEl, cEl = els["#confirm:ok"], els["#confirm:cancel"]
+                local wOk, wC = live("#confirm:ok"), live("#confirm:cancel")
+                local bar = mod("hints")._byWindow["#confirm"]
+                S.c1 = { focus = focusId(), okVis = okEl and okEl.visible, cVis = cEl and cEl.visible,
+                    wOk = wOk and try(function() return wOk:GetVisibility() end), wC = wC and try(function() return wC:GetVisibility() end),
+                    items = bar and #bar.items, back = bar and bar.backKey }
+            end)
+            shot("th-confirm1-" .. theme)
+            key("LEFT", "confirm1 left " .. theme) -- the hidden CANCEL is no focus target
+            key("TAB", "confirm1 tab " .. theme)
+            step("kinds: confirm1 nav read " .. theme, function() S.c1.focusAfter = focusId() S.c1.open = core().ui.confirm.isOpen() end)
+            key("ESCAPE", "confirm1 escape " .. theme)
+            step("kinds: confirm1 escape check " .. theme, function()
+                local c = S.c1
+                check(c.focus == "#confirm:ok" and c.okVis ~= false and c.cVis == false and c.wC == 1 and c.wOk ~= 1 and (theme == "nightmare" and c.items == nil or c.items == 0 and c.back == "close")
+                    and c.focusAfter == "#confirm:ok" and c.open and S.one == 1 and S.oneOpen == false and not core().ui.confirm.isOpen(),
+                    "CONFIRM1 %s one button: focus %s, ok visible %s (widget %s), cancel visible %s (widget %s), %s hint items (nightmare draws no bar), B %s; Escape: onConfirm %d after the close",
+                    theme, tostring(c.focus), tostring(c.okVis), tostring(c.wOk), tostring(c.cVis), tostring(c.wC), tostring(c.items), tostring(c.back), S.one)
+            end)
+            openOne("b")
+            click("confirm1 button " .. theme, at("#confirm:ok", "Btn"))
+            step("kinds: confirm1 click check " .. theme, function()
+                check(S.one == 2 and S.oneOpen == false and not core().ui.confirm.isOpen(), "CONFIRM1 %s a click on the button: onConfirm %d (want 2), closed %s", theme, S.one, tostring(not core().ui.confirm.isOpen()))
+            end)
+            openOne("c")
+            click("confirm1 outside " .. theme, function()
+                local w = screenW("#confirm")
+                local r = w and absR(w)
+                if r then return math.floor(r.r - 40), math.floor(r.b - 40) end
+            end)
+            step("kinds: confirm1 outside check " .. theme, function()
+                check(S.one == 3 and S.oneOpen == false and not core().ui.confirm.isOpen(), "CONFIRM1 %s a click outside: onConfirm %d (want 3), closed %s", theme, S.one, tostring(not core().ui.confirm.isOpen()))
+            end)
+            openOne("d")
+            step("kinds: confirm1 close() " .. theme, function() core().ui.confirm.close() return msAfter(0.5), 2 end)
+            step("kinds: confirm1 close() check " .. theme, function()
+                check(S.one == 4 and S.oneOpen == false and not core().ui.confirm.isOpen(), "CONFIRM1 %s close(): onConfirm %d (want 4), closed %s", theme, S.one, tostring(not core().ui.confirm.isOpen()))
+            end)
+            openOne("e", true)
+            key("ENTER", "confirm1 enter without onConfirm " .. theme)
+            step("kinds: confirm1 enter check " .. theme, function()
+                check(S.one == 4 and not core().ui.confirm.isOpen(), "CONFIRM1 %s Enter on the button, no onConfirm given: closed %s, no callback ran (%d)", theme, tostring(not core().ui.confirm.isOpen()), S.one)
+            end)
+            step("kinds: confirm2 open " .. theme, function()
+                S.cancels, S.confirms = 0, 0
+                core().ui.confirm.open{ title = "DELETE THIS PRESET?", text = "TWO BUTTONS AGAIN.", confirm = "DELETE", screen = S.W,
+                    onConfirm = function() S.confirms = S.confirms + 1 end, onCancel = function() S.cancels = S.cancels + 1 end }
+                return msAfter(1.0), 3
+            end)
+            step("kinds: confirm2 read " .. theme, function()
+                local els = mod("common").els
+                local wC = live("#confirm:cancel")
+                local bar = mod("hints")._byWindow["#confirm"]
+                check(focusId() == "#confirm:cancel" and els["#confirm:cancel"].visible ~= false and wC ~= nil and try(function() return wC:GetVisibility() end) ~= 1
+                    and (theme == "nightmare" and bar == nil or bar ~= nil and bar.backKey == "cancel" and #bar.items == 1),
+                    "CONFIRM2 %s the two-button form again after a one-button one: both buttons, focus %s, B %s", theme, tostring(focusId()), bar and tostring(bar.backKey) or "no bar")
+            end)
+            shot("th-confirm2-" .. theme)
+            key("ENTER", "confirm2 cancel " .. theme)
+            step("kinds: confirm2 check " .. theme, function()
+                check(S.cancels == 1 and S.confirms == 0 and not core().ui.confirm.isOpen(), "CONFIRM2 %s Enter cancels: onCancel %d, onConfirm %d", theme, S.cancels, S.confirms)
             end)
             -- TIPLOOK: the button's tooltip widget is the theme's; hovered for the shot
             step("kinds: tiplook " .. theme, function()
