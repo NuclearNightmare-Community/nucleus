@@ -517,7 +517,11 @@ end
 -- "boxborder"): under a frame theme core's frame is the box's only one. A Border already drawn as nothing is left alone.
 local function flatBoxBorder(r, host, key, border)
     local okD, old = pcall(function() return tonumber(border.Background.DrawAs) end)
-    if not (okD and old and old ~= 0) then return end
+    if not okD or not old then
+        C.warnOnce("game look boxborder " .. host .. "|" .. key, "game look %s: the draw type of '%s' could not be read; its own thin border stays beside %s's frame", host, key, C.NAME)
+        return
+    end
+    if old == 0 then return end
     r.refs[key] = pathKey(border)
     GL._record(r, { key = key .. "#boxborder", kind = "boxborder", name = key, draw = old })
     try(host, "flattening " .. key, function() C.count(); border.Background.DrawAs = 0 end)

@@ -360,7 +360,7 @@ return function(X)
             for _, x in ipairs(borderDraws()) do
                 local nm, d = x:match("^(.-)=(.*)$")
                 local n = tonumber(d)
-                if n == nil or (want == 0 and n ~= 0) or (want ~= 0 and n == 0) then bad[#bad + 1] = x end
+                if n ~= want then bad[#bad + 1] = x end
             end
             check(#bad == 0, "%s %s%s", id, what, #bad > 0 and (": " .. table.concat(bad, ", ")) or "")
         end
@@ -422,6 +422,9 @@ return function(X)
             step("cs: s2 " .. tag .. " box hover settle", function() return msAfter(0.6), 3 end)
             step("cs: s2 " .. tag .. " box hover read", function() boxChain(tag, "hover") end)
             holdCheck("hover")
+            step("cs: s2 " .. tag .. " box border hover", function()
+                if tag == "polar-night" then borderCheck("CSBOXHOVER", 0, "with the pointer on the session name box both thin borders are still drawn as nothing") end
+            end)
             shot("s2-box-hover-" .. tag)
             step("cs: s2 " .. tag .. " box away", function() return X.request("move 4 4"), 30, "move away" end)
             step("cs: s2 " .. tag .. " box away settle", function() return msAfter(0.6), 3 end)
