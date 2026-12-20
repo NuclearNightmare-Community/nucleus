@@ -16,6 +16,7 @@
 -- and keys alike); anything else. Each drop comes back as a reject { key, why } for the caller's rate-limited log.
 local BASE = (...):gsub("%.net%.state$", "")
 local modid = require(BASE .. ".modid")
+local U = require(BASE .. ".util")
 
 local M = {}
 
@@ -29,7 +30,7 @@ M.INT_MIN = -2147483648
 M.INT_MAX = 2147483647
 M.MAX_REJECTS = 32 -- rejects reported per decode (the rest only counted)
 
-local function q(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+local q = U.quote
 M.quote = q
 
 -- ---------------------------------------------------------------- checks

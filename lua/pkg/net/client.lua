@@ -36,6 +36,7 @@ local S = require(BASE .. ".net.state")
 local P = require(BASE .. ".net.presence")
 local HM = require(BASE .. ".net.hostmods")
 local modid = require(BASE .. ".modid")
+local U = require(BASE .. ".util")
 local json = require(BASE .. ".json")
 
 local NAME, LOWER = V.name, V.name:lower()
@@ -79,16 +80,8 @@ local function fail(fn, fmt, ...)
     error(FN .. fn .. ": " .. (ok and msg or tostring(fmt)), 0)
 end
 
--- Off the game thread? The same probe as core.ui and core.settings: <Core>_Deref of a never-issued handle refuses off
--- the game thread.
-local PROBE = (1 << 53) - 1
-local function offGameThread()
-    local deref = _G[NAME .. "_Deref"]
-    if type(deref) ~= "function" then return false end
-    local ok, err = pcall(deref, PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
-M._offGameThread = offGameThread
+-- Off the game thread? (util.offGameThread; tests replace M._offGameThread)
+M._offGameThread = U.offGameThread
 
 local function enter(fn)
     if not B.bound then fail(fn, "called before connect") end
