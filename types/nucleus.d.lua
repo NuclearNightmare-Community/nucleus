@@ -206,8 +206,8 @@
 ---@field title string 1 to 64 characters on one line
 ---@field text string 1 to 400 characters (newlines allowed)
 ---@field confirm string? confirm button label, 1 to 64 characters (default CONFIRM)
----@field cancel string? cancel button label, 1 to 64 characters (default CANCEL)
----@field onConfirm fun() called after the dialog closes on confirm
+---@field cancel string|false|nil cancel button label, 1 to 64 characters (default CANCEL); false draws no cancel button (the one-button form)
+---@field onConfirm fun()? called after the dialog closes on confirm; required unless `cancel = false` (then it runs on every close)
 ---@field onCancel fun()? called after the dialog closes on cancel (button, B/Escape, click outside, or `close`)
 ---@field screen table? window handle (screen.open's) to open over and take the theme from
 

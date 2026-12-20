@@ -187,6 +187,23 @@ ok(CF._validText(("\xe6\x97\xa5"):rep(400), "p", "text", 400, true) ~= nil, "con
 raises(function() CF.open{ title = "T", text = ("b"):rep(1601), onConfirm = fn } end, CC .. "text must be a string of 1 to 400 characters, got 1601 bytes (at most 1600)", "confirm: over the byte bound")
 ok(CF._validText("LINE 1\nLINE 2", "p", "text", 400, true) == "LINE 1\nLINE 2", "confirm: the text may hold newlines")
 raises(function() CF.open{ title = "T", text = "B", onConfirm = fn, screen = {} } end, CC .. "screen must be a window handle (screen.open's) or nil, got table", "confirm: a forged screen")
+-- design language v1 story 42: the one-button form (cancel = false)
+raises(function() CF.open{ title = "T", text = "B", cancel = 5, onConfirm = fn } end, CC .. "cancel must be a string of 1 to 64 characters, nil or false, got 5", "confirm: cancel of a number")
+raises(function() CF.open{ title = "T", text = "B", cancel = true, onConfirm = fn } end, CC .. "cancel must be a string of 1 to 64 characters, nil or false, got boolean", "confirm: cancel = true")
+raises(function() CF.open{ title = "T", text = "B", cancel = {}, onConfirm = fn } end, CC .. "cancel must be a string of 1 to 64 characters, nil or false, got table", "confirm: cancel of a table")
+raises(function() CF.open{ title = "T", text = "B", cancel = "NO" } end, CC .. "onConfirm must be a function, got nil", "confirm: a cancel button and no onConfirm")
+raises(function() CF.open{ title = "T", text = "B", cancel = false, onConfirm = 5 } end, CC .. "onConfirm must be a function, got 5", "confirm: one button, onConfirm of a wrong type")
+raises(function() CF.open{ title = "T", text = "B", cancel = false, onCancel = fn } end, CC .. "onCancel can't be used with cancel = false (there is no cancel to run it)", "confirm: one button and onCancel")
+do
+    local seen
+    local saved = SC._dialog
+    SC._dialog = function(id, spec) seen = spec end
+    CF.open{ title = "T", text = "B", confirm = "CLOSE", cancel = false }
+    ok(seen and seen.cancel == false and seen.focus == "ok" and seen.ok == "CLOSE", "confirm: cancel = false opens the one-button dialog focused on the button, no onConfirm needed")
+    CF.open{ title = "T", text = "B", onConfirm = fn }
+    ok(seen and seen.cancel == "CANCEL" and seen.focus == "cancel", "confirm: without cancel = false it is the two-button dialog, CANCEL focused")
+    SC._dialog = saved
+end
 do
     local saved = SC._dialogOpen
     SC._dialogOpen = function() return true end

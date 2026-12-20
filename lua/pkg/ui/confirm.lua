@@ -1,5 +1,5 @@
 -- UI design system story 9 (CAP-1, feature ui.confirm): a confirm dialog. Exposed as core.ui.confirm:
---   open{ title = <string>, text = <string>, confirm = <string|nil>, cancel = <string|nil>, onConfirm = <function>,
+--   open{ title = <string>, text = <string>, confirm = <string|nil>, cancel = <string|nil|false>, onConfirm = <function|nil>,
 --         onCancel = <function|nil>, screen = <window|nil> } -> true
 --   close()          closes the open confirm as a cancel (onCancel runs)
 --   isOpen() -> boolean
@@ -7,6 +7,10 @@
 -- title and the button labels are 1 to 64 characters, text 1 to 400 characters, each plain UTF-8 (text may hold newlines; the
 -- others are one line); confirm defaults to core's CONFIRM, cancel to CANCEL. One confirm at a time per Lua state: an
 -- open while one is open is refused ("a confirm is already open") and the first is unchanged.
+-- cancel = false (design language v1 story 42, for a dialog that only informs): the one-button form. Only the confirm
+-- button is drawn (its label, e.g. CLOSE) and focused; the button, Enter or A, B or Escape, a click outside and `close`
+-- all close it and run onConfirm once (onConfirm is optional then, onCancel is refused: it could never run); the hint bar
+-- shows one entry, ESC (B) CLOSE. onConfirm is required in every other form.
 --
 -- The dialog is core's internal window "#confirm" (screen.lua SC._dialog, the tab reset confirm's layout): it opens in
 -- screen's theme (the window's: its player setting or theme), else the player's Theme setting, else nightmare (CAP-8's
@@ -25,8 +29,8 @@ local SC = require(BASE .. ".ui.screen")
 ---@field title string 1 to 64 characters on one line
 ---@field text string 1 to 400 characters (newlines allowed)
 ---@field confirm string? confirm button label, 1 to 64 characters (default CONFIRM)
----@field cancel string? cancel button label, 1 to 64 characters (default CANCEL)
----@field onConfirm fun() called after the dialog closes on confirm
+---@field cancel string|false|nil cancel button label, 1 to 64 characters (default CANCEL); false draws no cancel button (the one-button form)
+---@field onConfirm fun()? called after the dialog closes on confirm; required unless `cancel = false` (then it runs on every close)
 ---@field onCancel fun()? called after the dialog closes on cancel (button, B/Escape, click outside, or `close`)
 ---@field screen table? window handle (screen.open's) to open over and take the theme from
 
@@ -73,8 +77,20 @@ function CF.open(opts, ...)
     local title = CF._validText(opts.title, p, "title", CF.MAX_TITLE, false)
     local text = CF._validText(opts.text, p, "text", CF.MAX_TEXT, true)
     local okLabel = opts.confirm ~= nil and CF._validText(opts.confirm, p, "confirm", CF.MAX_LABEL, false) or St.core("confirm")
-    local cancelLabel = opts.cancel ~= nil and CF._validText(opts.cancel, p, "cancel", CF.MAX_LABEL, false) or St.core("cancel")
-    if type(opts.onConfirm) ~= "function" then C.fail("%s: onConfirm must be a function, got %s", p, C.describe(opts.onConfirm)) end
+    local single = opts.cancel == false
+    if opts.cancel ~= nil and not single and type(opts.cancel) ~= "string" then
+        C.fail("%s: cancel must be a string of 1 to %d characters, nil or false, got %s", p, CF.MAX_LABEL, C.describe(opts.cancel))
+    end
+    local cancelLabel = false -- the one-button form: no label
+    if not single then
+        cancelLabel = opts.cancel ~= nil and CF._validText(opts.cancel, p, "cancel", CF.MAX_LABEL, false) or St.core("cancel")
+    end
+    if opts.onConfirm == nil and single then
+        -- the one-button form: nothing to confirm, onConfirm may be left out
+    elseif type(opts.onConfirm) ~= "function" then
+        C.fail("%s: onConfirm must be a function, got %s", p, C.describe(opts.onConfirm))
+    end
+    if single and opts.onCancel ~= nil then C.fail("%s: onCancel can't be used with cancel = false (there is no cancel to run it)", p) end
     if opts.onCancel ~= nil and type(opts.onCancel) ~= "function" then C.fail("%s: onCancel must be a function or nil, got %s", p, C.describe(opts.onCancel)) end
     local rec = nil
     if opts.screen ~= nil then
@@ -91,7 +107,7 @@ function CF.open(opts, ...)
     local name = rec and C.themeOfWindow(rec).name or nil
     local onConfirm, onCancel = opts.onConfirm, opts.onCancel
     S.opens = S.opens + 1
-    SC._dialog(CF.ID, { title = title, body = text, ok = okLabel, cancel = cancelLabel, focus = "cancel", theme = name,
+    SC._dialog(CF.ID, { title = title, body = text, ok = okLabel, cancel = cancelLabel, focus = single and "ok" or "cancel", theme = name,
         over = rec and rec.over or nil, pre = p,
         onOk = function() S.confirms = S.confirms + 1; run(onConfirm, "onConfirm") end,
         onCancel = function() S.cancels = S.cancels + 1; run(onCancel, "onCancel") end })
