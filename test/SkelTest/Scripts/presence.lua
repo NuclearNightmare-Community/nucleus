@@ -8,6 +8,12 @@
 --     (lobby sync story 1) presence-host and presence-vanilla-host first register skeltest-both 1.0.0 (both) and
 --     skeltest-hp 1.0.0 (host-plus) through the channel and check hostMods() (HOSTMODS self ...); presence-client logs
 --     hostMods() in every world it is a client in (HOSTMODS world=<n> ..., checked within 5 s of becoming a client).
+--     (catalogs-by-url story 6) presence-host then registers a third entry, CATID, the id of a fixture mod folder the
+--     scenario installs (<Core>SkelCat, test/pair/nucleus-scenarios.ps1) with a NucleusData/sources.json record naming the
+--     fake catalog CATKEY: the host checks its own entry carries catalog = CATKEY and the other two none (HOSTCAT self), B
+--     (which never added that catalog) looks the list up with core.catalog.lobbyLookup and logs one LOBBYCAT line per
+--     entry (the two skeltest entries source=official, CATID source=untrusted catalog=CATKEY syncable=false) and that its
+--     catalog list is unchanged by it (LOBBYCAT store ...).
 --     presence-host         watches skeltest, skeltest-forge and core's own id (PRESENCEEV lines with the server
 --                           clock); logs the host's own record; at B's first "joined" step 0's line and COMPAT, at
 --                           B's step-3 events steps 1-3, at its step-4 events step 4 and COMPAT (each "PRESENCE
@@ -370,6 +376,20 @@ return function(X)
         local l, src, ver = net.hostMods()
         rcheck(src == "self" and ver == nil and hmList(l) == HOSTMODS, "HOSTMODS self source=%s list=%s", tostring(src), hmList(l))
     end
+    -- catalogs-by-url story 6: the fixture mod recorded as installed from a catalog B has not added (names: the scenario's).
+    local CATID, CATKEY = "nuclearnightmare-community.skeltest-cat", "A1B2C3D4E5F60718"
+    local HOSTMODS3 = HOSTMODS .. "," .. CATID .. "=1.0.0@both"
+    local function hostRegisterCat(net)
+        local okC, reply = core().call("net-mod", CATID .. "=1.0.0;both")
+        rcheck(okC == true, "HOSTCAT registered %s: %s", CATID, tostring(reply))
+        local l, src = net.hostMods()
+        local bad = {}
+        for _, p in ipairs(type(l) == "table" and l or {}) do
+            local want = (p.id == CATID) and CATKEY or nil
+            if p.catalog ~= want then bad[#bad + 1] = tostring(p.id) .. "=" .. tostring(p.catalog) end
+        end
+        rcheck(src == "self" and hmList(l) == HOSTMODS3 and #bad == 0, "HOSTCAT self list=%s catalog=%s others-untagged=%s", hmList(l), CATKEY, tostring(#bad == 0))
+    end
     local function hostTick(vanilla)
         local net = core().net
         local now = os.clock()
@@ -379,6 +399,7 @@ return function(X)
             if pid == nil then return end
             R.started, R.t0, R.pid = true, now, pid
             hostRegister(net)
+            if not vanilla then hostRegisterCat(net) end
             startWatches()
             local own = record(pid)
             rcheck(own == LOWER .. "=" .. V() .. ",skeltest=0.1.0", "PRESENCE host record pid=%d %s server=%s", pid, own, serverTime())
@@ -523,6 +544,33 @@ return function(X)
         return nil
     end
 
+    -- Catalogs-by-url story 6: the host's entries looked up in this machine's own catalogs; nothing is added or fetched.
+    local function catIds()
+        local rows, why = core().catalog.list()
+        if type(rows) ~= "table" then return "unavailable:" .. tostring(why) end
+        local t = {}
+        for _, r in ipairs(rows) do t[#t + 1] = tostring(r.id) end
+        return table.concat(t, ",")
+    end
+    local function lobbyCat(l, n)
+        local before = catIds()
+        local okL, rows, why = pcall(core().catalog.lobbyLookup, l)
+        local after = catIds()
+        if not okL or type(rows) ~= "table" then rcheck(false, "LOBBYCAT world=%d lookup failed: %s", n, tostring(okL and why or rows)) return end
+        local untrusted, official = 0, 0
+        for _, r in ipairs(rows) do
+            say("LOBBYCAT world=%d id=%s source=%s catalog=%s syncable=%s", n, tostring(r.id), tostring(r.source),
+                tostring(r.catalog_text or r.catalog), tostring(r.syncable))
+            if r.source == "untrusted" then untrusted = untrusted + 1 end
+            if r.source == "official" then official = official + 1 end
+        end
+        local cat = rows[3]
+        rcheck(#rows == 3 and official == 2 and untrusted == 1 and cat and cat.id == CATID and cat.source == "untrusted" and cat.catalog_text == CATKEY
+            and cat.syncable == false and cat.catalog == nil, "LOBBYCAT world=%d rows=%d official=%d untrusted=%d", n, #rows, official, untrusted)
+        rcheck(before == after and not after:find(CATKEY, 1, true) and not before:find("unavailable", 1, true),
+            "LOBBYCAT store unchanged catalogs=%s added=false", after)
+    end
+
     -- Lobby sync story 1: hostMods() in every world this machine is a client in, within 5 s of becoming one.
     local function clientHostMods(net, now)
         if net.role() ~= "client" then return end
@@ -537,8 +585,9 @@ return function(X)
         local after = now - R.hmAt
         if src == "host" then
             R.hmDone = true
-            rcheck(hmList(l) == HOSTMODS and ver == V() and after <= 5, "HOSTMODS world=%d source=%s core=%s list=%s after=%.1f server=%s",
+            rcheck(hmList(l) == HOSTMODS3 and ver == V() and after <= 5, "HOSTMODS world=%d source=%s core=%s list=%s after=%.1f server=%s",
                 R.hmN, tostring(src), tostring(ver), hmList(l), after, serverTime())
+            lobbyCat(l, R.hmN)
         elseif after > 5 then
             R.hmDone = true
             rcheck(false, "HOSTMODS world=%d not within 5 s: %s %s %s", R.hmN, hmList(l), tostring(src), tostring(ver))

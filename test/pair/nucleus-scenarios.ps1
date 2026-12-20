@@ -28,6 +28,12 @@
                presence B logs core.net.hostMods() within 5 s of becoming a client (check.ps1 presence-client: A's two
                entries, source host, A's core version). The lobby runs on the match map, so the match starts with no
                map change (docs/networking.md); a client map change is covered by the unit tests only.
+    Catalogs-by-url story 6 (lobby sync across catalogs): presence also installs the fixture mod <Core>SkelCat
+               (id nuclearnightmare-community.skeltest-cat) on the host with a NucleusData\sources.json record naming
+               it as installed from a fake catalog A1B2C3D4E5F60718; the host lists it with a "#A1B2C3D4E5F60718" tag
+               (HOSTCAT lines), and B, which never added that catalog, logs LOBBYCAT lines from core.net.hostMods() and
+               core.catalog.lobbyLookup: the two skeltest entries source=official, the fixture source=untrusted with the
+               key as text and syncable=false, and that its catalog list is unchanged (check.ps1 presence-host / -client).
     (test/SkelTest/Scripts/presence.lua)
   Friends-only lobbies only (AGENTS.md "Networking"): pair.ps1's PairDriver creates them and stops the run if the
   flags ever say otherwise. Nothing is sent to anyone but the two test accounts.
@@ -81,6 +87,42 @@ function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'ne
     # mapjoin.lua: how long the host stays in the level (the matching client 10 s less); the maptitle scenario needs the whole lobby
     if ($Stay -gt 0) { Set-Content (Join-Path $dest 'Scripts\stay.txt') $Stay -NoNewline }
     $dest
+}
+
+# Catalogs-by-url story 6 (lobby sync across catalogs): the fixture mod the host lists with a catalog tag, and the record that
+# says it was installed from a catalog B has not added. Ids and key must equal presence.lua's CATID and CATKEY.
+$script:NucleusCatId = 'nuclearnightmare-community.skeltest-cat'
+$script:NucleusCatKey = 'A1B2C3D4E5F60718'   # a fake key id: no catalog has it, nothing is ever fetched from it
+function Get-NucleusCatDataPath {
+    # Called from pair.ps1's scope ($win64: the host copy's Win64 folder); core's data folder is ue4ss\NucleusData.
+    if (-not $win64) { throw 'Get-NucleusCatDataPath: no $win64 (the host copy); call it from pair.ps1.' }
+    Join-Path $win64 'ue4ss\NucleusData\sources.json'
+}
+# A UE4SS mod folder <Core>SkelCat (mod.json id = NucleusCatId, version 1.0.0, nothing to run), staged in the temp folder, and
+# the host's NucleusData\sources.json naming it as installed from NucleusCatKey, written before the host game starts (core
+# reads it when the host first lists the mod). An existing record that is not ours is never overwritten.
+function Get-NucleusCatFixStage {
+    $dest = Join-Path (Join-Path ([IO.Path]::GetTempPath()) 'nn-nucleus-stage-catfix') "${NucleusName}SkelCat"
+    Remove-Item (Split-Path $dest) -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Join-Path $dest 'Scripts') | Out-Null
+    Set-Content (Join-Path $dest 'Scripts\main.lua') '-- catalogs-by-url story 6 fixture: nothing to run; its mod.json is what core.catalog.installed() reads' -NoNewline
+    $mod = [ordered]@{ id = $NucleusCatId; name = "${NucleusName}SkelCat"; version = '1.0.0'; scope = 'both' }
+    Set-Content (Join-Path $dest 'mod.json') ($mod | ConvertTo-Json) -NoNewline
+    $rec = Get-NucleusCatDataPath
+    if ((Test-Path $rec) -and -not (Select-String -Path $rec -SimpleMatch $NucleusCatKey -Quiet)) { throw "$rec exists and is not this fixture's record; not overwriting it." }
+    New-Item -ItemType Directory -Force (Split-Path $rec) | Out-Null
+    $r = [ordered]@{ schema = 1; mods = @([ordered]@{ id = $NucleusCatId; version = '1.0.0'; catalog = $NucleusCatKey }) }
+    Set-Content $rec ($r | ConvertTo-Json -Depth 4) -NoNewline
+    $dest
+}
+# Removes the fixture's record again (only a file that is the fixture's own), and the data folder when that leaves it empty.
+function Remove-NucleusCatRecord {
+    $rec = Get-NucleusCatDataPath
+    if ((Test-Path $rec) -and (Select-String -Path $rec -SimpleMatch $NucleusCatKey -Quiet)) {
+        Remove-Item $rec -Force
+        $d = Split-Path $rec
+        if (-not (Get-ChildItem $d -Force)) { Remove-Item $d -Force }
+    }
 }
 
 # check.ps1 on one machine's log.
@@ -207,7 +249,7 @@ $script:NucleusPairScenarios = @{
 $script:NucleusPairScenarios['presence'] = @{
     Summary = "Core story 23: A (host) = $NucleusName + SkelTest presence-host; B (VM) = $NucleusName + SkelTest presence-client: B reported with skeltest=0.1.0 within 2 s of its controller, the forge sequence (33 pairs, 9000 characters, bad pairs, a 50-report flood) changes nothing else and logs once, compatible true then false, B leaves (OpenLevel) and its record and actor go. Lobby sync story 1: B reads A's two test entries (both, host-plus) from core.net.hostMods() with source host within 5 s"
     Prereq = $NucleusNetPrereq
-    HostModPaths = { @($NucleusPairPackage, (Get-NucleusNetStage -Role 'presence-host')) }
+    HostModPaths = { @($NucleusPairPackage, (Get-NucleusNetStage -Role 'presence-host'), (Get-NucleusCatFixStage)) }
     VMSetup = {
         $client = Get-NucleusNetStage -Role 'presence-client'
         Restore-VMBaseline
@@ -231,6 +273,7 @@ $script:NucleusPairScenarios['presence'] = @{
     PlaySec = 30; LobbyMinutes = 1
     Check = {
         $nj = Get-NucleusNetNotJoined; if ($nj) { return $nj }
+        Remove-NucleusCatRecord   # the fixture's sources.json (catalogs-by-url story 6)
         $hostLog = Join-Path $outDir "$Label.host.UE4SS.log"
         $r = [ordered]@{
             Host = (Get-NucleusNetCheck $hostLog 'presence-host')
