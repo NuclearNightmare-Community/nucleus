@@ -107,7 +107,9 @@ local want = {
     "call",
     -- Mod Manager v2 story 2 (0.23.0): core.catalog, a module (refresh, download, poll)
     "catalog",
+    "catalog.accept", -- catalogs-by-url story 3 (0.57.0): accept, list, preview and remove
     "catalog.icon", -- Mod Manager v2 story 12 (0.33.0)
+    "catalog.list", "catalog.preview", "catalog.remove",
     "clock",
     -- core story 65: core.debug, a module, and debug.stats by hand
     "debug", "debug.stats", "deref",

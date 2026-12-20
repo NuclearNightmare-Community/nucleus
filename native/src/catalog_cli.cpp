@@ -23,12 +23,24 @@
 //                         Manager v2 story 6), printed like -Stage
 //   -NoPrecheck           with -Stage or -Unstage: skip the applying/interrupted checks made before the downloads (here and in
 //                         run_stage), so the ones made once apply.lock is held answer (stage.tests.ps1)
+//   -Added <mode>         catalogs added by URL (catalogs-by-url story 3; catalog/added.hpp), with -DataDir <dir> (the folder
+//                         that holds catalogs/, as <Core>Data does): list; preview -Url <u> (nothing is kept); accept -Url <u>
+//                         [-PreviewKey <key>] (a preview, then the accept <Core>_CatalogAccept starts; -PreviewKey replaces the
+//                         previewed key, as a catalog re-keyed between the two would; -PreviewName <text> likewise replaces the
+//                         previewed name, as a catalog renamed between the two would); refresh -Id <keyid>; remove -Id <keyid>;
+//                         pending -Script <ops> [-Id <keyid>]: the pending preview's rules with a clock the script moves. ops are
+//                         comma-separated: set:<job> (a finished ok preview of the catalog -Id), accept:<job> (what
+//                         <Core>_CatalogAccept checks before it queues a job, over -DataDir's store), clear (a preview that
+//                         failed or a new one started), advance:<seconds>; each prints "<op> -> <result>"
+//                         Prints the outcome ("refused" when refused before any fetch), the message, the detail lines and
+//                         "payload: <json>" (list: the list)
 // -Minisign is accepted and ignored (signatures are checked in process).
 #include <cstdio>
 #include <map>
 #include <string>
 #include <vector>
 
+#include "catalog/added.hpp"
 #include "catalog/fetch.hpp"
 #include "catalog/minisig.hpp"
 #include "catalog/text.hpp"
@@ -104,7 +116,8 @@ namespace
     Args parse_args(int argc, wchar_t** argv)
     {
         static const char* valued[] = {"index", "signature", "revoked", "revokedsignature", "keys", "keyssignature", "url", "outdir", "transport",
-                                       "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root"};
+                                       "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root", "added", "datadir", "previewkey",
+                                       "previewname", "script"};
         static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus"};
         Args a;
         for (int i = 1; i < argc; ++i)
@@ -371,6 +384,137 @@ namespace
         }
     }
 
+    // -Added <mode> (catalogs-by-url story 3): the same code <Core>_CatalogList, _CatalogPreview, _CatalogAccept,
+    // _CatalogRefresh and _CatalogRemove run, over -DataDir.
+    int run_added_mode(const Args& a)
+    {
+        const std::string mode = text::lower(a.get("added"));
+        const std::string dd = a.get("datadir");
+        if (dd.empty()) return finish("error", "-Added needs -DataDir", {});
+        const fs::path data = full_path(dd);
+        const std::atomic<bool> cancel{false};
+        std::vector<std::string> details;
+        // One line: the payload holds the verified files as they are (with their line breaks), written compact here.
+        auto payload = [&](const std::string& p) {
+            json::Value pv;
+            std::string perr;
+            details.push_back("payload: " + (json::parse(p, pv, perr, 70) ? json::write(pv) : p));
+        };
+        try
+        {
+            if (mode == "list")
+            {
+                added::Store s;
+                if (const auto problem = added::load_store(data, s); !problem.empty()) return finish("refused", problem, {});
+                payload(added::list_json(s));
+                return finish("ok", "", details);
+            }
+            if (mode == "remove")
+            {
+                const std::string id = added::normalize_id(a.get("id"));
+                if (id.empty()) return finish("error", "-Id must be 16 hex digits", {});
+                const std::string why = added::remove(data, id);
+                return why.empty() ? finish("ok", "removed", {}) : finish("refused", why, {});
+            }
+            if (mode == "refresh")
+            {
+                const std::string id = added::normalize_id(a.get("id"));
+                if (id.empty()) return finish("error", "-Id must be 16 hex digits", {});
+                added::Store s;
+                if (const auto problem = added::load_store(data, s); !problem.empty()) return finish("refused", problem, {});
+                const added::Entry* e = added::find(s, id);
+                if (!e) return finish("refused", "not added", {});
+                auto t = fetch::make_transport(transport_options(a));
+                const auto o = added::refresh(*t, data, *e, cancel);
+                payload(o.payload);
+                return finish(o.outcome, o.message, details);
+            }
+            if (mode == "pending")
+            {
+                added::PendingPreview pp;
+                added::PendingPreview::Time now = std::chrono::steady_clock::now();
+                const std::string id = added::normalize_id(a.get("id"));
+                std::string script = a.get("script");
+                size_t pos = 0;
+                while (pos <= script.size())
+                {
+                    size_t comma = script.find(',', pos);
+                    if (comma == std::string::npos) comma = script.size();
+                    const std::string op = script.substr(pos, comma - pos);
+                    pos = comma + 1;
+                    if (op.empty()) continue;
+                    const size_t colon = op.find(':');
+                    const std::string name = op.substr(0, colon);
+                    const int64_t arg = colon == std::string::npos ? 0 : std::stoll(op.substr(colon + 1));
+                    std::string result;
+                    if (name == "set")
+                    {
+                        added::Pending p;
+                        p.key_id = id;
+                        p.name = "n";
+                        pp.set(arg, p, now);
+                        result = "pending";
+                    }
+                    else if (name == "clear")
+                    {
+                        pp.clear();
+                        result = "cleared";
+                    }
+                    else if (name == "advance")
+                    {
+                        now += std::chrono::seconds(arg);
+                        result = "advanced";
+                    }
+                    else if (name == "accept")
+                    {
+                        added::Pending claimed;
+                        const std::string why = added::claim(pp, arg, now, data, claimed);
+                        result = why.empty() ? "queued" : "refused: " + why;
+                    }
+                    else
+                    {
+                        return finish("error", "-Script: unknown op " + op, {});
+                    }
+                    details.push_back(op + " -> " + result);
+                }
+                return finish("ok", "", details);
+            }
+            if (mode == "preview" || mode == "accept")
+            {
+                std::string problem;
+                const std::string url = added::normalize_url(a.get("url"), problem);
+                if (url.empty()) return finish("refused", problem, {});
+                auto t = fetch::make_transport(transport_options(a));
+                added::Pending pending;
+                const auto po = added::preview(*t, data, url, pending, cancel);
+                if (mode == "preview" || po.outcome != "ok")
+                {
+                    payload(po.payload);
+                    return finish(po.outcome, po.message, details);
+                }
+                if (!a.get("previewkey").empty())
+                {
+                    pending.key = a.get("previewkey");
+                    pending.key_id = catalog_key_id(pending.key).value_or("");
+                }
+                if (!a.get("previewname").empty()) pending.name = a.get("previewname");
+                if (const std::string why = added::accept_problem(data, pending); !why.empty()) return finish("refused", why, {});
+                const auto o = added::accept(*t, data, pending, cancel);
+                payload(o.payload);
+                return finish(o.outcome, o.message, details);
+            }
+            return finish("error", "-Added takes list, preview, accept, refresh or remove", {});
+        }
+        catch (const Reject& r)
+        {
+            return finish(r.code, r.message, details);
+        }
+        catch (const std::exception& e)
+        {
+            return finish("error", std::string{"unexpected failure: "} + e.what(), details);
+        }
+    }
+
     // -Pause <name> ..., -Enable, -PauseStatus (Mod Manager v2 story 11): the switch builders and the status core's
     // <Core>_PauseStage, <Core>_PauseEnable and <Core>_PauseStatus run, under -Root. Prints the outcome, the message,
     // "count: <n>", "missing: <n>" and the detail lines (-PauseStatus: "paused:", "count:", "mods:", "staged:").
@@ -414,6 +558,7 @@ int wmain(int argc, wchar_t** argv)
         return 0;
     }
     if (a.sw("printbuiltins")) return print_builtins();
+    if (a.values.count("added")) return run_added_mode(a);
     if (a.sw("download")) return run_download_mode(a, false);
     if (a.sw("icon")) return run_download_mode(a, true);
     if (a.sw("stage")) return run_stage_mode(a);

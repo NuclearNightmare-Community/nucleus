@@ -47,7 +47,7 @@ same("poll: native part missing", P(nil, "native part missing"), C.poll(1))
 -- ---------------------------------------------------------------- refresh
 local args
 _G.Nucleus_CatalogRefresh = function(...) args = table.pack(...) return 7 end
-same("refresh: the job", P(7), C.refresh("ignored", {}))
+same("refresh: the job", P(7), C.refresh())
 ok(args.n == 0, "refresh: no argument reaches the native", args.n)
 _G.Nucleus_CatalogRefresh = function() return nil, "busy" end
 same("refresh: busy", P(nil, "busy"), C.refresh())
@@ -271,13 +271,107 @@ st, r = C.poll(32)
 ok(st == "done" and r.outcome == "ok" and r.payload and r.payload.cached == true and r.payload.size == 900 and r.payload.sha256 == ("ab"):rep(32),
     "poll: an icon's payload { id, version, sha256, size, file, cached }", r and r.payloadError)
 
+-- ---------------------------------------------------------------- catalogs added by URL (catalogs-by-url story 3)
+ok(type(C.list) == "function" and type(C.preview) == "function" and type(C.accept) == "function" and type(C.remove) == "function", "the module has list, preview, accept and remove")
+-- refresh([id]): no id reaches the native with no argument; an id goes through whole; a bad id never reaches it
+_G.Nucleus_CatalogList, _G.Nucleus_CatalogPreview, _G.Nucleus_CatalogAccept, _G.Nucleus_CatalogRemove = nil, nil, nil, nil
+same("list: native part missing", P(nil, "native part missing"), C.list())
+same("preview: native part missing", P(nil, "native part missing"), C.preview("https://a.example/x/"))
+same("accept: native part missing", P(nil, "native part missing"), C.accept(1))
+same("remove: native part missing", P(nil, "native part missing"), C.remove("0123456789ABCDEF"))
+calls = 0
+_G.Nucleus_CatalogRefresh = function(...) calls = calls + 1; args = table.pack(...) return 40 end
+same("refresh(id): the job", P(40), C.refresh("0123456789abcdef"))
+ok(args.n == 1 and args[1] == "0123456789abcdef", "refresh(id): exactly the id reaches the native", args.n)
+same("refresh(): the job", P(40), C.refresh())
+ok(args.n == 0, "refresh(): no argument reaches the native", args.n)
+calls = 0
+for _, c in ipairs({ { "a number", 5 }, { "a table", {} }, { "short", "0123" }, { "17 digits", "0123456789abcdef0" }, { "not hex", "0123456789abcdeg" }, { "a NUL", "0123456789abcde\0" }, { "empty", "" } }) do
+    same("refresh(id): " .. c[1] .. " is refused before the native", P(nil, "bad arguments: id must be 16 hex digits"), C.refresh(c[2]))
+end
+ok(calls == 0, "refresh(id): a bad id never reaches the native", calls)
+_G.Nucleus_CatalogRefresh = function() return nil, "not added" end
+same("refresh(id): not added", P(nil, "not added"), C.refresh("0123456789abcdef"))
+-- list: the native's JSON, decoded
+_G.Nucleus_CatalogList = function(...) args = table.pack(...) return '[{"id":"ABCDEF0123456789","official":true,"url":"https://a.example/c/","name":"Official catalog","owner":"o","key":"k"},'
+    .. '{"id":"0123456789ABCDEF","official":false,"url":"https://b.example/c/","name":"B","owner":"P","key":"k2","accepted":"2026-12-20T10:00:00Z"}]' end
+local l = C.list()
+ok(type(l) == "table" and #l == 2 and l[1].official == true and l[2].official == false and l[2].id == "0123456789ABCDEF" and l[2].accepted == "2026-12-20T10:00:00Z" and l[1].accepted == nil,
+    "list: the entries, the official catalog first")
+ok(args.n == 0, "list: no argument reaches the native", args.n)
+_G.Nucleus_CatalogList = function() return nil, "catalogs/store.json is not usable: not a JSON object" end
+same("list: the store's problem", P(nil, "catalogs/store.json is not usable: not a JSON object"), C.list())
+_G.Nucleus_CatalogList = function() return "{nope" end
+local lv, lerr = C.list()
+ok(lv == nil and type(lerr) == "string" and lerr:find("^error: "), "list: garbage is an error, not a raise", lerr)
+_G.Nucleus_CatalogList = function() error("Nucleus_CatalogList: takes no arguments\nmore", 0) end
+same("list: a raised error is a reason", P(nil, "error: Nucleus_CatalogList: takes no arguments"), C.list())
+-- preview(url): the player's text goes through whole
+calls = 0
+_G.Nucleus_CatalogPreview = function(...) calls = calls + 1; args = table.pack(...) return 41 end
+same("preview: the job", P(41), C.preview("https://catalogs.example/mine/"))
+ok(args.n == 1 and args[1] == "https://catalogs.example/mine/", "preview: exactly the text reaches the native", args.n)
+calls = 0
+for _, c in ipairs({ { "nil", nil, "bad arguments: url must be a string" }, { "a number", 1, "bad arguments: url must be a string" }, { "empty", "", "bad arguments: url must be 1 to 1024 bytes" },
+    { "over 1024 bytes", ("a"):rep(1025), "bad arguments: url must be 1 to 1024 bytes" }, { "a NUL", "https://a.example/\0", "bad arguments: url must not contain a NUL byte" } }) do
+    same("preview: " .. c[1], P(nil, c[3]), C.preview(c[2]))
+end
+ok(calls == 0, "preview: bad arguments never reach the native", calls)
+_G.Nucleus_CatalogPreview = function() return nil, "bad url: not an https:// URL" end
+same("preview: the native's refusal", P(nil, "bad url: not an https:// URL"), C.preview("http://a.example/"))
+for _, why in ipairs({ "busy", "data folder unknown" }) do
+    _G.Nucleus_CatalogPreview = function() return nil, why end
+    same("preview: reason " .. why, P(nil, why), C.preview("https://a.example/x/"))
+end
+-- accept(previewJob)
+calls = 0
+_G.Nucleus_CatalogAccept = function(...) calls = calls + 1; args = table.pack(...) return 42 end
+same("accept: the job", P(42), C.accept(41))
+ok(args.n == 1 and args[1] == 41, "accept: exactly the job number reaches the native", args.n)
+calls = 0
+for _, v in ipairs({ 1.5, "1", 0, -1, 1 << 53 }) do same("accept(" .. tostring(v) .. "): refused before the native", P(nil, "bad arguments: previewJob must be a job number"), C.accept(v)) end
+same("accept(nil): refused before the native", P(nil, "bad arguments: previewJob must be a job number"), C.accept(nil))
+ok(calls == 0, "accept: bad arguments never reach the native", calls)
+for _, why in ipairs({ "no pending preview", "already added", "16 catalogs are added", "official key", "busy" }) do
+    _G.Nucleus_CatalogAccept = function() return nil, why end
+    same("accept: reason " .. why, P(nil, why), C.accept(3))
+end
+-- remove(id)
+calls = 0
+_G.Nucleus_CatalogRemove = function(...) calls = calls + 1; args = table.pack(...) return true end
+same("remove: true", P(true), C.remove("0123456789ABCDEF"))
+ok(args.n == 1 and args[1] == "0123456789ABCDEF", "remove: exactly the id reaches the native", args.n)
+calls = 0
+for _, v in ipairs({ 5, "x", "0123456789ABCDEG", "0123456789ABCDEF0" }) do same("remove(" .. tostring(v) .. "): refused before the native", P(nil, "bad arguments: id must be 16 hex digits"), C.remove(v)) end
+ok(calls == 0, "remove: bad arguments never reach the native", calls)
+for _, why in ipairs({ "not added", "official", "busy", "data folder unknown" }) do
+    _G.Nucleus_CatalogRemove = function() return nil, why end
+    same("remove: reason " .. why, P(nil, why), C.remove("0123456789ABCDEF"))
+end
+_G.Nucleus_CatalogRemove = function() return false end
+same("remove: anything but true is a failure", P(nil, "error: not removed"), C.remove("0123456789ABCDEF"))
+-- poll: the new jobs' payloads decode with the same reader
+_G.Nucleus_CatalogPoll = function() return "done", "ok", "catalog Fixture Mods by Fixture Owner (key 7EB3A6CED458B0FC) verified; 2 packages",
+    '{"url":"https://c.example/x/","name":"Fixture Mods","owner":"Fixture Owner","key":"RWR","fingerprint":"7EB3A6CED458B0FC","serial":1,"issued":"2026-12-18T12:00:00Z","packages":2,"icon":{"url":"icon.png","size":73,"width":64,"height":64},"details":["a"]}' end
+st, r = C.poll(50)
+ok(st == "done" and r.outcome == "ok" and r.payload.name == "Fixture Mods" and r.payload.packages == 2 and r.payload.icon.width == 64 and r.payload.fingerprint == "7EB3A6CED458B0FC",
+    "poll: a preview's payload { url, name, owner, key, fingerprint, serial, issued, packages, icon, details }", r and r.payloadError)
+_G.Nucleus_CatalogPoll = function() return "done", "re-keyed", "catalog Fixture Mods (key 7EB3A6CED458B0FC) is now signed by another key", '{"details":["x"],"catalog_id":"7EB3A6CED458B0FC"}' end
+st, r = C.poll(51)
+ok(st == "done" and r.outcome == "re-keyed" and r.payload.catalog_id == "7EB3A6CED458B0FC" and r.payload.index == nil, "poll: a re-keyed refresh carries no index")
+
 -- ---------------------------------------------------------------- never raises
 local garbage = { nil, true, 1, 1.5, "x", {}, function() end, ("z"):rep(1000) }
 local raised = 0
 for _, g in ipairs({ function() error("boom") end, function() return nil end, 5, "x" }) do
     _G.Nucleus_CatalogRefresh, _G.Nucleus_CatalogDownload, _G.Nucleus_CatalogPoll, _G.Nucleus_CatalogStage, _G.Nucleus_CatalogUnstage = g, g, g, g, g
     _G.Nucleus_CatalogIcon = g
+    _G.Nucleus_CatalogList, _G.Nucleus_CatalogPreview, _G.Nucleus_CatalogAccept, _G.Nucleus_CatalogRemove = g, g, g, g
     for i = 1, #garbage + 1 do
+        if not pcall(C.list) then raised = raised + 1 end
+        if not pcall(C.preview, garbage[i]) then raised = raised + 1 end
+        if not pcall(C.accept, garbage[i]) then raised = raised + 1 end
+        if not pcall(C.remove, garbage[i]) then raised = raised + 1 end
         for j = 1, #garbage + 1 do
             if not pcall(C.download, garbage[i], garbage[j]) then raised = raised + 1 end
         end

@@ -28,6 +28,12 @@ return function(X)
     local nR, nD, nP = CORE .. "_CatalogRefresh", CORE .. "_CatalogDownload", CORE .. "_CatalogPoll"
     local nS, nU = CORE .. "_CatalogStage", CORE .. "_CatalogUnstage"
     local nI = CORE .. "_CatalogIcon"
+    -- Catalogs-by-url story 3: the added-catalog natives.
+    local nL, nPv, nA, nRm = CORE .. "_CatalogList", CORE .. "_CatalogPreview", CORE .. "_CatalogAccept", CORE .. "_CatalogRemove"
+    local function Li(...) return _G[nL](...) end
+    local function Pv(...) return _G[nPv](...) end
+    local function Ac(...) return _G[nA](...) end
+    local function Rm(...) return _G[nRm](...) end
     local function Ic(...) return _G[nI](...) end
     local function Un(...) return _G[nU](...) end
     local function St(...) return _G[nS](...) end
@@ -43,10 +49,64 @@ return function(X)
     -- Argument checks of the three natives and the wrappers; P ends in "." (phase prefix).
     local function argCases(P, tag)
         local t = tag or ""
+        -- Refresh takes no argument (the official catalog) or an added catalog's key id (catalogs-by-url story 3).
+        local refreshWant = { ["1"] = ": argument 1 (id) must be a string, got an integer", nil_ = ": argument 1 (id) must be a string, got nil",
+            str = ": argument 1 (id) must be 16 hex digits, got 'x'", table = ": argument 1 (id) must be a string, got a table", two = ": takes no argument or an id" }
         for _, b in ipairs({ { "1", 1 }, { "nil", nil }, { "str", "x" }, { "table", {} }, { "two", 1, 2 } }) do
             local args = b[1] == "nil" and function() return nil end or function() return table.unpack(b, 2, math.max(#b, 2)) end
-            case(P .. "cat-refresh-" .. b[1], nR .. "(" .. b[1] .. ")" .. t, function() return R(args()) end, E.err(nR .. ": takes no arguments"))
+            case(P .. "cat-refresh-" .. b[1], nR .. "(" .. b[1] .. ")" .. t, function() return R(args()) end, E.err(nR .. refreshWant[b[1] == "nil" and "nil_" or b[1]]))
         end
+        case(P .. "cat-refresh-nothex", nR .. "(<16 characters, one not hex>)" .. t, f(R, "000000000000000g"), E.err(nR .. ": argument 1 (id) must be 16 hex digits, got '000000000000000g'"))
+        case(P .. "cat-refresh-long", nR .. "(<1 MiB id>)" .. t, f(R, ("a"):rep(1 << 20)), E.err(nR .. ": argument 1 (id) must be 16 hex digits"))
+        case(P .. "cat-refresh-unknown", nR .. "(\"0000000000000000\")" .. t, f(R, "0000000000000000"), nilReason("not added"))
+        -- Catalogs-by-url story 3: List, Preview, Accept and Remove.
+        case(P .. "cat-list-arg", nL .. "(1)" .. t, f(Li, 1), E.err(nL .. ": takes no arguments"))
+        case(P .. "cat-list", nL .. "() [the official catalog first]" .. t, f(Li), E.ret("a JSON list whose first entry is the official catalog", function(r)
+            return r.n == 1 and type(r[1]) == "string" and r[1]:sub(1, 1) == "[" and r[1]:find('"official":true', 1, true) ~= nil
+        end))
+        local pvArity = nPv .. ": expected 1 argument (url), got "
+        case(P .. "cat-preview-none", nPv .. "()" .. t, f(Pv), E.err(pvArity .. "0"))
+        case(P .. "cat-preview-two", nPv .. "(\"a\", \"b\")" .. t, f(Pv, "a", "b"), E.err(pvArity .. "2"))
+        case(P .. "cat-preview-int", nPv .. "(1)" .. t, f(Pv, 1), E.err(nPv .. ": argument 1 (url) must be a string, got an integer"))
+        case(P .. "cat-preview-nil", nPv .. "(nil)" .. t, f(Pv, nil), E.err(nPv .. ": argument 1 (url) must be a string, got nil"))
+        case(P .. "cat-preview-table", nPv .. "({})" .. t, f(Pv, {}), E.err(nPv .. ": argument 1 (url) must be a string, got a table"))
+        local function badUrl(id, what, url)
+            case(P .. "cat-preview-" .. id, nPv .. "(" .. what .. ")" .. t, f(Pv, url), E.ret("nil, \"bad url: ...\" [before any fetch]", function(r)
+                return r.n == 2 and r[1] == nil and type(r[2]) == "string" and r[2]:find("^bad url: ") ~= nil
+            end))
+        end
+        badUrl("http", "\"http://example.com/\"", "http://example.com/")
+        badUrl("empty", "\"\"", "")
+        badUrl("nohost", "\"https:///x/\"", "https:///x/")
+        badUrl("userinfo", "\"https://me@example.com/\"", "https://me@example.com/")
+        badUrl("query", "\"https://example.com/?a=1\"", "https://example.com/?a=1")
+        badUrl("fragment", "\"https://example.com/#a\"", "https://example.com/#a")
+        badUrl("long", "<300-byte URL>", "https://example.com/" .. ("a"):rep(280) .. "/")
+        badUrl("official", "the official catalog's URL", "https://nuclearnightmare-community.github.io/catalog/index.json")
+        badUrl("huge", "<1 MiB URL>", "https://example.com/" .. ("a"):rep(1 << 20))
+        local acArity = nA .. ": expected 1 argument (previewJob), got "
+        case(P .. "cat-accept-none", nA .. "()" .. t, f(Ac), E.err(acArity .. "0"))
+        case(P .. "cat-accept-two", nA .. "(1, 2)" .. t, f(Ac, 1, 2), E.err(acArity .. "2"))
+        case(P .. "cat-accept-nil", nA .. "(nil)" .. t, f(Ac, nil), E.err(nA .. ": argument 1 (previewJob) must be an integer, got nil"))
+        case(P .. "cat-accept-float", nA .. "(1.5)" .. t, f(Ac, 1.5), E.err(nA .. ": argument 1 (previewJob) must be an integer, got a float"))
+        case(P .. "cat-accept-str", nA .. "(\"1\")" .. t, f(Ac, "1"), E.err(nA .. ": argument 1 (previewJob) must be an integer, got a string"))
+        case(P .. "cat-accept-0", nA .. "(0)" .. t, f(Ac, 0), E.err(nA .. ": previewJob 0 is out of range (1.." .. MAXJOB .. ")"))
+        case(P .. "cat-accept-neg", nA .. "(-1)" .. t, f(Ac, -1), E.err(nA .. ": previewJob -1 is out of range"))
+        case(P .. "cat-accept-2^53", nA .. "(2^53)" .. t, f(Ac, 1 << 53), E.err(nA .. ": previewJob 9007199254740992 is out of range"))
+        case(P .. "cat-accept-nopending", nA .. "(" .. MAXJOB .. ") [no preview was made]" .. t, f(Ac, MAXJOB), nilReason("no pending preview"))
+        local rmArity = nRm .. ": expected 1 argument (id), got "
+        case(P .. "cat-remove-none", nRm .. "()" .. t, f(Rm), E.err(rmArity .. "0"))
+        case(P .. "cat-remove-two", nRm .. "(\"a\", \"b\")" .. t, f(Rm, "a", "b"), E.err(rmArity .. "2"))
+        case(P .. "cat-remove-int", nRm .. "(1)" .. t, f(Rm, 1), E.err(nRm .. ": argument 1 (id) must be a string, got an integer"))
+        case(P .. "cat-remove-nil", nRm .. "(nil)" .. t, f(Rm, nil), E.err(nRm .. ": argument 1 (id) must be a string, got nil"))
+        case(P .. "cat-remove-short", nRm .. "(\"x\")" .. t, f(Rm, "x"), E.err(nRm .. ": argument 1 (id) must be 16 hex digits, got 'x'"))
+        case(P .. "cat-remove-long", nRm .. "(<1 MiB id>)" .. t, f(Rm, ("a"):rep(1 << 20)), E.err(nRm .. ": argument 1 (id) must be 16 hex digits"))
+        case(P .. "cat-remove-unknown", nRm .. "(\"0000000000000000\")" .. t, f(Rm, "0000000000000000"), nilReason("not added"))
+        case(P .. "cat-remove-official", nRm .. "(<the official catalog's id>)" .. t, function()
+            local text = Li()
+            local id = type(text) == "string" and text:match('"id":"(%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x)","official":true') or "none"
+            return Rm(id)
+        end, nilReason("official"))
         local long = ("a"):rep(100) .. "." .. ("b"):rep(100)
         -- Download's argument checks, and (Mod Manager v2 story 12) Icon's: the same checks and texts under its name.
         local function idVersionCases(D, nD, k)
@@ -145,6 +205,22 @@ return function(X)
             nilReason("bad arguments: id must not contain a NUL byte"))
         case(P .. "cat-wrap-icon-bare", "core.catalog.icon(\"nucleus\", \"1.0.0\")", function() return core.catalog.icon("nucleus", "1.0.0") end,
             E.ret("nil, \"error: ... an id needs a namespace ...\"", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("an id needs a namespace", 1, true) ~= nil end))
+        -- Catalogs-by-url story 3: the wrappers check before any native call, and list reads the official catalog first.
+        case(P .. "cat-has-list", "core.has(\"catalog.list\")", function() return core.has("catalog.list") end, E.ret("true", function(r) return r[1] == true end))
+        case(P .. "cat-wrap-list", "core.catalog.list()", function() return core.catalog.list() end, E.ret("a list with the official catalog first", function(r)
+            local l = r[1]
+            return type(l) == "table" and type(l[1]) == "table" and l[1].official == true and type(l[1].id) == "string" and #l[1].id == 16 and l[1].accepted == nil
+        end))
+        case(P .. "cat-wrap-preview-num", "core.catalog.preview(5)", function() return core.catalog.preview(5) end, nilReason("bad arguments: url must be a string"))
+        case(P .. "cat-wrap-preview-nul", "core.catalog.preview(\"https://a.b/\\0\")", function() return core.catalog.preview("https://a.b/\0") end,
+            nilReason("bad arguments: url must not contain a NUL byte"))
+        case(P .. "cat-wrap-preview-http", "core.catalog.preview(\"http://a.b/\")", function() return core.catalog.preview("http://a.b/") end,
+            E.ret("nil, \"bad url: ...\"", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("^bad url: ") ~= nil end))
+        case(P .. "cat-wrap-accept-float", "core.catalog.accept(1.5)", function() return core.catalog.accept(1.5) end, nilReason("bad arguments: previewJob must be a job number"))
+        case(P .. "cat-wrap-accept-nopending", "core.catalog.accept(2^53-1)", function() return core.catalog.accept(MAXJOB) end, nilReason("no pending preview"))
+        case(P .. "cat-wrap-remove-short", "core.catalog.remove(\"zz\")", function() return core.catalog.remove("zz") end, nilReason("bad arguments: id must be 16 hex digits"))
+        case(P .. "cat-wrap-refresh-short", "core.catalog.refresh(\"zz\")", function() return core.catalog.refresh("zz") end, nilReason("bad arguments: id must be 16 hex digits"))
+        case(P .. "cat-wrap-refresh-unknown", "core.catalog.refresh(\"0000000000000000\")", function() return core.catalog.refresh("0000000000000000") end, nilReason("not added"))
         -- Mod Manager v2 story 5: core.catalog.stage checks its list before any native call.
         case(P .. "cat-wrap-stage-empty", "core.catalog.stage({})", function() return core.catalog.stage({}) end, nilReason("bad arguments: list must not be empty"))
         case(P .. "cat-wrap-stage-str", "core.catalog.stage(\"a.b\")", function() return core.catalog.stage("a.b") end,

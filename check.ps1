@@ -1502,13 +1502,22 @@ $catCaseIds += @('stage-none', 'stage-one', 'stage-odd', 'stage-17', 'stage-33',
 $catCaseIds += @('unstage-none', 'unstage-one', 'unstage-three', 'unstage-id-int', 'unstage-id-nil', 'unstage-id-table', 'unstage-ver-float', 'unstage-ver-bool',
                  'unstage-id-bare', 'unstage-id-empty', 'unstage-id-201', 'unstage-id-huge', 'unstage-ver-semver', 'unstage-ver-empty', 'unstage-ver-129',
                  'unstage-ver-ctrl')
+# Catalogs-by-url story 3 (core 0.57.0): refresh's optional id, <Core>_CatalogList, _CatalogPreview, _CatalogAccept and _CatalogRemove, in both
+# worlds and off the game thread.
+$catCaseIds += @('refresh-nothex', 'refresh-long', 'refresh-unknown', 'list-arg', 'list', 'preview-none', 'preview-two', 'preview-int', 'preview-nil',
+                 'preview-table', 'preview-http', 'preview-empty', 'preview-nohost', 'preview-userinfo', 'preview-query', 'preview-fragment', 'preview-long',
+                 'preview-official', 'preview-huge', 'accept-none', 'accept-two', 'accept-nil', 'accept-float', 'accept-str', 'accept-0',
+                 'accept-neg', 'accept-2\^53', 'accept-nopending', 'remove-none', 'remove-two', 'remove-int', 'remove-nil', 'remove-short', 'remove-long',
+                 'remove-unknown', 'remove-official')
 # Mod Manager v2 story 12 (core 0.33.0): <Core>_CatalogIcon's argument checks (Download's, under its name), in both worlds
 # and off the game thread.
 foreach ($id in @($catCaseIds | Where-Object { $_ -like 'dl-*' })) { $catCaseIds += ($id -replace '^dl-', 'icon-') }
 foreach ($p in 'menu1', 'match1') {
     foreach ($id in $catCaseIds) { $badInput += "\[$T\] OK CASE $p\.cat-$id "; $badInput += "\[$T\] OK CASE $p\.off-cat-$id " }
     foreach ($id in 'has', 'wrap-poll-float', 'wrap-poll-max', 'wrap-dl-nul', 'wrap-dl-bare', 'wrap-stage-empty', 'wrap-stage-str', 'wrap-stage-nul',
-                    'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare', 'has-icon', 'wrap-icon-nul', 'wrap-icon-bare') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
+                    'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare', 'has-icon', 'wrap-icon-nul', 'wrap-icon-bare',
+                    'has-list', 'wrap-list', 'wrap-preview-num', 'wrap-preview-nul', 'wrap-preview-http', 'wrap-accept-float', 'wrap-accept-nopending',
+                    'wrap-remove-short', 'wrap-refresh-short', 'wrap-refresh-unknown') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
 }
 # Mod Manager v2 story 3 (core 0.24.0): the staged-change natives' bad-input group (apply.lua), in both worlds and off
 # the game thread: argument checks, and on the dev copy (nothing staged, no result) status "none none", start "nothing

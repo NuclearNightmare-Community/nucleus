@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "json.hpp"
 #include "verify.hpp"
@@ -60,6 +61,10 @@ namespace catalog::fetch
     {
         fs::path out_dir;  // the last verified copy (and the attempts' temporary folders)
         std::string url;   // -Url mode: only this base, no fallback, no restart
+        // A catalog added by URL (catalogs-by-url story 3): no keys.json (never fetched), and when the base is unreachable
+        // the last verified copy in out_dir is verified again and used (source "copy"), as the official catalog does;
+        // with no copy the base is unreachable (Unreachable, not a Reject).
+        bool added = false;
     };
     struct RunResult
     {
@@ -82,8 +87,17 @@ namespace catalog::fetch
         // The kept file's extension: ".zip" for a release file, ".png" for a version's icon (Mod Manager v2 story 12).
         // The file is always downloads/<sha256><ext>; nothing else from the index becomes a path.
         std::string ext = ".zip";
+        // Redirects of this file's download are also followed to these (https) hosts, besides GitHub's: an added
+        // catalog's own host and its icon's host.
+        std::vector<std::string> hosts;
+        // For messages instead of "package <id> <version>" when set (a catalog's icon).
+        std::string label;
         // "package <id> <version>" or "icon of package <id> <version>", for messages.
-        std::string what() const { return (ext == ".png" ? "icon of package " : "package ") + id + " " + version; }
+        std::string what() const
+        {
+            if (!label.empty()) return label;
+            return (ext == ".png" ? "icon of package " : "package ") + id + " " + version;
+        }
     };
     // downloads/<sha256><ext>.
     fs::path final_file(const Plan& plan, const fs::path& downloads);

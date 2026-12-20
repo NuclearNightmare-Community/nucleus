@@ -17,9 +17,19 @@
 ---@field id string the mod id
 ---@field version string the release's version
 
+---One catalog of the list: the official one first, then the ones the player added
+---@class Nucleus.CatalogEntry
+---@field id string the catalog key's id (16 upper-case hex digits)
+---@field official boolean true only for the compiled official catalog
+---@field url string the catalog's base URL
+---@field name string its name (untrusted text for an added catalog)
+---@field owner string its owner (untrusted text for an added catalog)
+---@field key string the pinned minisign public key
+---@field accepted string|nil when the player accepted it (nil for the official catalog)
+
 ---A finished job's result
 ---@class Nucleus.CatalogResult
----@field outcome string "ok" or an error code (bad-signature, unknown-key, serial-rollback, schema-too-new, invalid-index, url-not-allowed, size-mismatch, hash-mismatch, revoked, unreachable, error, ...)
+---@field outcome string "ok" or an error code (re-keyed, key-changed and changed for catalogs added by URL; bad-signature, unknown-key, serial-rollback, schema-too-new, invalid-index, url-not-allowed, size-mismatch, hash-mismatch, revoked, unreachable, error, ...)
 ---@field message string a readable text ("" when none)
 ---@field payload? table the decoded payload of the job (its shape depends on the job)
 ---@field payloadError? string why there is no payload
@@ -545,6 +555,13 @@ function _Nucleus_Apply.status() end
 ---@class Nucleus.Catalog
 local _Nucleus_Catalog = {}
 
+--- Adds the catalog a finished ok preview showed, pinned to the key shown. Never raises.
+---@since 0.57.0
+---@param previewJob integer the number of the finished ok preview
+---@return integer|nil job # the job number, or nil with a reason
+---@return string? reason # when nil: "no pending preview", "already added", "16 catalogs are added", "official key", "busy", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+function _Nucleus_Catalog.accept(previewJob) end
+
 --- Starts downloading one release file named by the last verified catalog. Never raises.
 ---@since 0.23.0
 ---@param id string the mod id (1 to 200 bytes)
@@ -562,6 +579,12 @@ function _Nucleus_Catalog.download(id, version) end
 ---@return string? reason # when nil
 function _Nucleus_Catalog.icon(id, version) end
 
+--- Lists the official catalog and the catalogs the player added. Never raises.
+---@since 0.57.0
+---@return Nucleus.CatalogEntry[]|nil entries # the official catalog first, or nil with a reason
+---@return string? reason # when nil: "data folder unknown", the store's problem, "native part missing" or "error: <message>"
+function _Nucleus_Catalog.list() end
+
 --- Asks how a job is going. Never raises.
 ---
 --- ```lua
@@ -575,11 +598,31 @@ function _Nucleus_Catalog.icon(id, version) end
 ---@return string|Nucleus.CatalogResult|nil result # the result when done; the reason when state is nil ("unknown job", "bad job", "native part missing", "error: <message>")
 function _Nucleus_Catalog.poll(job) end
 
---- Starts fetching and verifying the catalog on core's worker; read the result with poll. Never raises.
----@since 0.23.0
+--- Starts fetching a catalog the player typed the URL of, verified against the key its own catalog block names. Keeps nothing on disk. Never raises.
+---@since 0.57.0
+---@param url string the player's own text (1 to 1024 bytes); never a URL from another player
 ---@return integer|nil job # the job number, or nil with a reason
----@return string? reason # when nil: "busy", "data folder unknown", "native part missing" or "error: <message>"
-function _Nucleus_Catalog.refresh() end
+---@return string? reason # when nil: "bad url: <why>", "busy", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+function _Nucleus_Catalog.preview(url) end
+
+--- Starts fetching and verifying a catalog on core's worker; read the result with poll. Never raises.
+---@since 0.23.0
+---@param id? string an added catalog's key id (16 hex digits); none is the official catalog
+---@return integer|nil job # the job number, or nil with a reason
+---@return string? reason # when nil: "busy", "data folder unknown", "not added", "bad arguments: <why>", "native part missing" or "error: <message>"
+function _Nucleus_Catalog.refresh(id) end
+
+--- Removes an added catalog: its entry, pinned key and files. Never raises.
+---
+--- ```lua
+--- removed:
+---     | true
+--- ```
+---@since 0.57.0
+---@param id string the catalog key's id (16 hex digits)
+---@return true|nil removed # true, or nil with a reason
+---@return string? reason # when nil: "not added", "official", "busy", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+function _Nucleus_Catalog.remove(id) end
 
 --- Stages an install of the listed mods into the change core's helper applies when the game exits (core.apply). Never raises.
 ---@since 0.26.0
