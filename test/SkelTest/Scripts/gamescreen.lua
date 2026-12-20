@@ -364,6 +364,23 @@ return function(X)
             end
             check(#bad == 0, "%s %s%s", id, what, #bad > 0 and (": " .. table.concat(bad, ", ")) or "")
         end
+        -- Release 15 polish story 11: the preset box's text inset, measured: the left edge of the typed text's EditableText and of
+        -- the hint TextBlock (NNWorldPresetNameHint, a sibling of the frame Button over its whole width) to the frame Button's left
+        -- edge. Polar Night: both the text box padding (8 at the theme's textboxPad.x); the game's look: the hint at the frame's
+        -- edge (V8.3.8 probe, inset 0). Logged as CSBOXINSET <tag> hint=<px> text=<px>, so the sheet can cite the numbers.
+        local function presetInset()
+            local s = screen()
+            local r = s and rootOf(s)
+            local fr, tx, hn = r and findIn(r, "Button"), r and findIn(r, "EditableText"), r and findIn(r, "NNWorldPresetNameHint")
+            local rf, rt, rh = fr and X.absR(fr), tx and X.absR(tx), hn and X.absR(hn)
+            if not (rf and rt and rh) then return nil end
+            return rh.l - rf.l, rt.l - rf.l, rh.r - rf.r, rt.r - rf.r
+        end
+        local function insetCheck(id, wantHint, what)
+            local hl, tl, hr, tr = presetInset()
+            say("CSBOXINSET %s hint=%s text=%s hintRight=%s textRight=%s", id, tostring(hl), tostring(tl), tostring(hr), tostring(tr))
+            check(hl ~= nil and math.abs(hl - wantHint) <= 1 and (wantHint == 0 or math.abs(hl - tl) <= 1), "%s %s: hint %s px, text %s px from the frame's left edge (want %s)", id, what, tostring(hl), tostring(tl), tostring(wantHint))
+        end
         local function walkPublic(tag, w)
             local root = prop(w.WidgetTree, "RootWidget")
             local st, n, worn = { { root, 0 } }, 0, 0
@@ -798,6 +815,9 @@ return function(X)
         shot("s10-session-polar-night-owner")
         clickOn("menu2 CONFIGURE owner", function() return prop(screen(), "Button_216") end)
         step("menu2: owner configure settle", function() return msAfter(1.0), 3 end)
+        step("menu2: preset inset check", function()
+            insetCheck("CSBOXINSET", core().ui.theme.get("polar-night").textboxPad.x, "Polar Night: the preset box's hint sits at the text box padding, level with the typed text")
+        end)
         shot("s10-preset-polar-night")
         step("menu2: owner leaves", function()
             ModRef:SetSharedVariable(OWNER_KEY, "")
@@ -810,6 +830,7 @@ return function(X)
             check(#bad == 0, "CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype (the worn strip, the labels' own colours)%s",
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
+            insetCheck("CSBOXINSETRESTORE", 0, "the owner left: the preset box's hint back at the game's own inset")
             borderCheck("CSBOXRESTORE", 4, "the owner left: both text boxes' own thin borders are drawn again (RoundedBox)")
         end)
         shot("s10-preset-nightmare")

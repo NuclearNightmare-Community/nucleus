@@ -169,7 +169,7 @@ C.CREATESERVER_CLASS = C.CREATESERVER_PKG .. "." .. C.CREATESERVER_SHORT
 --               page 1, styled while hidden) and CONFIRM WORLD SETTINGS (Create_3, primary). Never the outer CONFIRM
 --               (Create: its hover handlers colour its label), Back, Button_216, the session name (Button_136 /
 --               EditableText_0) or anything outside CreateServer_C
---   boxes       { frame, text, border }: a text box: its frame Button (drawn as the text box's frame; no hover look) and its
+--   boxes       { frame, text, border, hint }: a text box: its frame Button (drawn as the text box's frame; no hover look) and its
 --               EditableText (the text box's text, caret and selection colours; hintInk while empty)
 -- texts also holds the preset name (TextBlock_34, on page 1) in the value role.
 -- UI design system story 37: the screen's first page (Overlay_2, the START GAME page: session type, game mode, map, preset,
@@ -193,7 +193,10 @@ C.CREATESERVER_LOOK = {
     -- release 15 polish story 10: border names the game's own thin border around each box (V8.3.8: a Border, RoundedBox with an
     -- outline, around the preset box's Button and inside the session name Button_136); under a frame theme core's frame is the
     -- only one, so that Border is drawn as nothing (NoDrawType) and drawn again by the restore
-    boxes = { { frame = "Button", text = "EditableText", border = "NNWorldPresetNameField" },
+    -- release 15 polish story 11: hint names the TextBlock that shows the box's hint while it is empty (V8.3.8: a sibling of the
+    -- frame Button in the Overlay, over the frame's whole width, so its text sat at the frame's edge while the typed text sits
+    -- textboxPad.x in); under a frame theme its slot is padded by that inset, as the typed text's, and restored
+    boxes = { { frame = "Button", text = "EditableText", border = "NNWorldPresetNameField", hint = "NNWorldPresetNameHint" },
         { frame = "Button_136", text = "EditableText_0", border = "NNStartNameField" } },
     -- game-update V8.3.3 story 14: the page is rebuilt (UNNStartGameFrame NNStartSurface holds the panel Border; each choice is
     -- a UNNStartGameChoice button, its own worn strip the button's brush), so a row is the choice button (choice), its title

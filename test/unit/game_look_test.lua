@@ -1010,6 +1010,8 @@ do
         "story 8 screenNames: the buttons, their labels and the box are looked for")
     ok(sn.NNWorldPresetNameField and sn.NNStartNameField and look.boxes[1].border == "NNWorldPresetNameField" and look.boxes[2].border == "NNStartNameField",
         "release 15 story 10 screenNames: each box's own thin border (the Border around the preset box, inside the session name box) is looked for")
+    ok(sn.NNWorldPresetNameHint and look.boxes[1].hint == "NNWorldPresetNameHint" and look.boxes[2].hint == nil,
+        "release 15 story 11 screenNames: the preset box's hint TextBlock is looked for; the session name box has none")
     local NT8, NM8 = TH.themes["polar-night"], TH.themes.nightmare
     -- core's classes' default objects (fakes): what each CoreGen function did, per target
     local calls = {}

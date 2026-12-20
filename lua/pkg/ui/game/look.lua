@@ -220,7 +220,7 @@ local function screenNames(look)
         else out[b[1]] = true if b[2] then out[b[2]] = true end end
     end
     if look.buttons and look.buttons.entriesIn then out[look.buttons.entriesIn] = true end
-    for _, bx in ipairs(look.boxes or {}) do out[bx.frame] = true out[bx.text] = true if bx.border then out[bx.border] = true end end
+    for _, bx in ipairs(look.boxes or {}) do out[bx.frame] = true out[bx.text] = true if bx.border then out[bx.border] = true end if bx.hint then out[bx.hint] = true end end
     return out
 end
 GL._screenNames = screenNames
@@ -527,6 +527,21 @@ local function flatBoxBorder(r, host, key, border)
     try(host, "flattening " .. key, function() C.count(); border.Background.DrawAs = 0 end)
 end
 
+-- Release 15 polish story 11: a box's hint TextBlock (it spans the frame, so its text sat at the frame's edge) given the text
+-- box padding on its left and right (slot padding, the typed text's inset), the whole original padding recorded (op "pad",
+-- as the body's) and put back by the restore. Top and bottom stay, so the box's height is unchanged.
+local function padBoxHint(r, host, key, hint, padX)
+    local okP, pad = pcall(function() local p = hint.Slot.Padding return { Left = tonumber(p.Left), Top = tonumber(p.Top), Right = tonumber(p.Right), Bottom = tonumber(p.Bottom) } end)
+    if not (okP and pad and pad.Left and pad.Top and pad.Right and pad.Bottom) then
+        C.warnOnce("game look hintpad " .. host .. "|" .. key, "game look %s: the slot padding of '%s' could not be read; its text keeps the game's inset", host, key)
+        return
+    end
+    if math.abs(pad.Left - padX) <= 0.5 and math.abs(pad.Right - padX) <= 0.5 then return end
+    r.refs[key] = pathKey(hint)
+    GL._record(r, { key = key .. "#pad", kind = "pad", name = key, pad = pad })
+    try(host, "padding " .. key, function() C.count(); hint.Slot:SetPadding({ Left = padX, Top = pad.Top, Right = padX, Bottom = pad.Bottom }) end)
+end
+
 -- The look's buttons and boxes on the open screen, each recorded first (its archetype's path) and guarded; r.controls
 -- lists what was styled, for the focus tick.
 local function styleControls(r, host, th, look)
@@ -572,6 +587,8 @@ local function styleControls(r, host, th, look)
                 local focused = hasFocus(tx)
                 local bd = bx.border and widget(r, bx.border) or nil
                 if bd then flatBoxBorder(r, host, bx.border, bd) end
+                local hn = bx.hint and widget(r, bx.hint) or nil
+                if hn and th.textboxPad then padBoxHint(r, host, bx.hint, hn, th.textboxPad.x) end
                 local okF = flatOn(host, "styling " .. bx.frame, bcdo, fr, TH.frameArgs(ts, focused))
                 local empty = isEmpty(tx)
                 local okT = styleBoxText(host, tcdo, tx, ts, empty)
