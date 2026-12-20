@@ -84,6 +84,8 @@ M.HAND = {
     "ui.image.file", "ui.image.status",
     -- Mod Manager v2 story 12 (0.33.0): core.catalog.icon (core.catalog is a module, so by hand)
     "catalog.icon",
+    -- catalogs-by-url story 3 (0.57.0): core.catalog.list, preview, accept and remove (refresh takes an optional id)
+    "catalog.list", "catalog.preview", "catalog.accept", "catalog.remove",
     -- core story 55 (0.36.0): screen.open{ size } (a fixed card) and { dismiss = "outside" } (a click outside closes);
     -- ui.tabs, ui.hints (modules) and ui.device (a function on ui) are listed by the rule
     "ui.screen.size", "ui.screen.dismiss",
@@ -255,7 +257,7 @@ M.UI = {
 -- restart: core story 45 (core.restart, a module: mode, start; Mod Manager story 8's RESTART NOW).
 -- input: core story 44 (core.input, a module: control, release, list, state).
 -- catalog: Mod Manager v2 story 2 (core.catalog, a module: refresh, download, poll; v2 story 5 adds stage, story 6 unstage,
--- story 12 icon, hand-named "catalog.icon").
+-- story 12 icon, hand-named "catalog.icon"; catalogs-by-url story 3 list, preview, accept and remove, hand-named too).
 -- apply: Mod Manager v2 story 3 (core.apply, a module: status, start, ack).
 -- pause: Mod Manager v2 story 11 (core.pause, a module: stage, enable, status).
 -- fs: core story 67 (core.fs, a module: list, path).

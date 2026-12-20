@@ -532,7 +532,7 @@ namespace catalog::fetch
             {
                 Base res;
                 const fs::path kf = dir / L"keys.json";
-                if (download(base + "keys.json", kf, k_max_file_bytes, true))
+                if (!cfg.added && download(base + "keys.json", kf, k_max_file_bytes, true))
                 {
                     (void)download(base + "keys.json.minisig", fs::path{kf} += L".minisig", k_max_sig_bytes, false);
                     res.keys = v.check_keys_file(kf, fs::path{kf} += L".minisig");
@@ -701,9 +701,13 @@ namespace catalog::fetch
 
             if (v.backoff_changed) v.flush_state();
             if (first_reject) throw *first_reject;
-            if (url_mode) fail("error", "endpoint " + cfg.url + " is unreachable (-Url has no fallback)");
+            if (url_mode && !cfg.added) fail("error", "endpoint " + cfg.url + " is unreachable (-Url has no fallback)");
             const fs::path xf = cfg.out_dir / L"index.json";
-            if (!is_file(xf)) fail("error", "no endpoint reachable and no verified copy in " + shown(cfg.out_dir));
+            if (!is_file(xf))
+            {
+                if (cfg.added) unreach("endpoint " + cfg.url + " is unreachable and there is no verified copy");
+                fail("error", "no endpoint reachable and no verified copy in " + shown(cfg.out_dir));
+            }
 
             // Only unreachable or skipped bases: verify the last verified copy instead.
             v.note("fetch: no endpoint reachable; using the verified copy in " + shown(cfg.out_dir));
@@ -716,7 +720,7 @@ namespace catalog::fetch
                 fail("error", "the verified copy in " + shown(cfg.out_dir) + " has no revoked.json, but a revoked list was accepted before");
             }
             RunResult out;
-            if (is_file(kf)) out.keys = v.check_keys_file(kf, fs::path{kf} += L".minisig");
+            if (!cfg.added && is_file(kf)) out.keys = v.check_keys_file(kf, fs::path{kf} += L".minisig");
             out.ix = v.check_index_file(xf, fs::path{xf} += L".minisig");
             if (has_rev) out.rv = v.check_revoked_file(rf, fs::path{rf} += L".minisig");
             return out;
@@ -951,6 +955,7 @@ namespace catalog::fetch
         const std::string too_big = plan.what() + " is more than " + std::to_string(plan.size) + " bytes; the index says " +
                                     std::to_string(plan.size);
         std::vector<std::string> allowed(std::begin(k_redirect_hosts), std::end(k_redirect_hosts));
+        for (const auto& h : plan.hosts) allowed.push_back(h);
         std::string cur = plan.url;
         int hops = 0;
         uint64_t total = 0;

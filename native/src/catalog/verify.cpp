@@ -671,6 +671,187 @@ namespace catalog
         }
     } // namespace modid
 
+    // ---------------------------------------------------------------- the catalog block (catalogblock.ps1)
+    std::optional<std::string> catalog_key_id(std::string_view key)
+    {
+        if (key.size() != 56) return std::nullopt;
+        for (const char c : key)
+        {
+            if (!(text::is_alnum(c) || c == '+' || c == '/')) return std::nullopt;
+        }
+        return sig::key_id(key);
+    }
+
+    namespace
+    {
+        // Test-CatalogText
+        std::optional<std::string> catalog_text_problem(const Value* v, const char* field)
+        {
+            const std::string f = std::string{"catalog."} + field;
+            if (!is_str(v)) return f + ": not a string";
+            const size_t n = text::utf16_len(v->s);
+            if (n < 1 || n > 64) return f + ": not 1 to 64 characters";
+            for (const char32_t c : text::decode(v->s))
+            {
+                // Cc, Cf, Zl, Zp, Co (private use) and Cs (a surrogate: nothing above U+FFFF is allowed).
+                if (c <= 0x1F || (c >= 0x7F && c <= 0x9F) || c == 0x2028 || c == 0x2029 || text::is_cf(c) || (c >= 0xE000 && c <= 0xF8FF) || c > 0xFFFF ||
+                    (c >= 0xD800 && c <= 0xDFFF))
+                    return f + ": has a control, format, separator, private-use or surrogate character";
+            }
+            if (text::has_outer_space(v->s)) return f + ": starts or ends with white space";
+            if (v->s.find_first_of("<>\"\\|") != std::string::npos) return f + ": has one of < > \" \\ |";
+            return std::nullopt;
+        }
+
+        bool path_segment_ok(std::string_view seg)
+        {
+            if (seg.empty()) return false;
+            const char c = seg[0];
+            if (!(text::is_alnum(c) || c == '_' || c == '-')) return false;
+            for (const char x : seg.substr(1))
+            {
+                if (!(text::is_alnum(x) || x == '_' || x == '-' || x == '.')) return false;
+            }
+            return true;
+        }
+        bool segments_ok(std::string_view path)
+        {
+            size_t s = 0;
+            if (path.empty()) return false;
+            while (true)
+            {
+                const size_t e = path.find('/', s);
+                if (!path_segment_ok(path.substr(s, e == std::string_view::npos ? std::string_view::npos : e - s))) return false;
+                if (e == std::string_view::npos) return true;
+                s = e + 1;
+            }
+        }
+        // https://<host>[:port]/<seg>(/<seg>)* with no user info, query or fragment.
+        bool catalog_abs_url_ok(std::string_view u)
+        {
+            constexpr std::string_view pre = "https://";
+            if (u.substr(0, pre.size()) != pre) return false;
+            size_t p = pre.size();
+            const size_t hs = p;
+            while (p < u.size() && (text::is_alnum(u[p]) || u[p] == '-' || u[p] == '.')) ++p;
+            const std::string_view host = u.substr(hs, p - hs);
+            if (host.empty()) return false;
+            size_t ls = 0;
+            while (true)
+            {
+                size_t le = host.find('.', ls);
+                if (le == std::string_view::npos) le = host.size();
+                const std::string_view label = host.substr(ls, le - ls);
+                if (label.empty() || !text::is_alnum(label.front()) || !text::is_alnum(label.back())) return false;
+                if (le == host.size()) break;
+                ls = le + 1;
+            }
+            if (p < u.size() && u[p] == ':')
+            {
+                ++p;
+                const size_t ps = p;
+                int64_t port = 0;
+                while (p < u.size() && text::is_digit(u[p]) && p - ps < 6)
+                {
+                    port = port * 10 + (u[p] - '0');
+                    ++p;
+                }
+                if (p == ps || p - ps > 5 || port < 1 || port > 65535) return false;
+            }
+            if (p >= u.size() || u[p] != '/') return false;
+            return segments_ok(u.substr(p + 1));
+        }
+
+        // Test-CatalogIcon
+        std::optional<std::string> catalog_icon_problem(const Value* icon)
+        {
+            if (!icon || !icon->is_obj()) return std::string{"catalog.icon: not an object"};
+            for (const char* f : {"url", "sha256", "size", "width", "height"})
+            {
+                if (!icon->has(f)) return std::string{"catalog.icon."} + f + ": missing";
+            }
+            const Value* url = icon->get("url");
+            if (!is_str(url) || url->s.empty()) return std::string{"catalog.icon.url: not a non-empty string"};
+            const std::string& u = url->s;
+            if (u.rfind("https://", 0) == 0)
+            {
+                if (u.size() > 512 || !catalog_abs_url_ok(u))
+                    return std::string{"catalog.icon.url: not an https URL of at most 512 characters (no user info, query or fragment)"};
+            }
+            else if (u.size() > 128 || !segments_ok(u))
+            {
+                return std::string{"catalog.icon.url: not a plain relative path of at most 128 characters or an https URL"};
+            }
+            if (!text::iends(u, ".png")) return std::string{"catalog.icon.url: does not end in .png"};
+            const Value* sha = icon->get("sha256");
+            if (!is_str(sha) || !is_sha256(sha->s)) return std::string{"catalog.icon.sha256: not 64 hex digits"};
+            for (const char* f : {"size", "width", "height"})
+            {
+                if (!is_int(icon->get(f))) return std::string{"catalog.icon."} + f + ": not an integer";
+            }
+            const int64_t size = icon->get("size")->i;
+            if (size < 1 || size > k_catalog_icon_max_bytes) return "catalog.icon.size: not an integer from 1 to " + std::to_string(k_catalog_icon_max_bytes);
+            for (const char* f : {"width", "height"})
+            {
+                const int64_t n = icon->get(f)->i;
+                if (n < k_catalog_icon_min_size || n > k_catalog_icon_max_size)
+                    return std::string{"catalog.icon."} + f + ": not an integer from " + std::to_string(k_catalog_icon_min_size) + " to " + std::to_string(k_catalog_icon_max_size);
+            }
+            if (icon->get("width")->i != icon->get("height")->i) return std::string{"catalog.icon: not square (width and height differ)"};
+            return std::nullopt;
+        }
+    } // namespace
+
+    std::optional<std::string> catalog_block_problem(const Value* b)
+    {
+        if (!b || !b->is_obj()) return std::string{"catalog: missing or not an object"};
+        for (const char* f : {"name", "owner", "key"})
+        {
+            if (!b->has(f)) return std::string{"catalog."} + f + ": missing";
+        }
+        if (auto p = catalog_text_problem(b->get("name"), "name")) return p;
+        if (auto p = catalog_text_problem(b->get("owner"), "owner")) return p;
+        const Value* key = b->get("key");
+        if (!is_str(key) || !catalog_key_id(key->s)) return std::string{"catalog.key: not a minisign public key (56 base64 characters, the line of the .pub file)"};
+        if (b->has("icon")) return catalog_icon_problem(b->get("icon"));
+        return std::nullopt;
+    }
+
+    std::optional<std::string> https_url_problem(std::string_view u, size_t max)
+    {
+        const std::string bad = "not an https URL of at most " + std::to_string(max) + " bytes (no user info, fragment, space or control character): " + text::shorten(u, 80);
+        if (u.size() > max || u.substr(0, 8) != "https://") return bad;
+        for (const char c : u)
+        {
+            if (static_cast<unsigned char>(c) <= 0x20 || static_cast<unsigned char>(c) >= 0x7F || c == '\\' || c == '#') return bad;
+        }
+        const std::string_view rest = u.substr(8);
+        const size_t end = rest.find_first_of("/?");
+        const std::string_view auth = rest.substr(0, end);
+        if (auth.empty() || auth.find('@') != std::string_view::npos) return bad;
+        std::string_view host = auth;
+        const size_t colon = auth.find(':');
+        if (colon != std::string_view::npos)
+        {
+            host = auth.substr(0, colon);
+            const std::string_view ps = auth.substr(colon + 1);
+            if (ps.empty() || ps.size() > 5) return bad;
+            int64_t port = 0;
+            for (const char c : ps)
+            {
+                if (!text::is_digit(c)) return bad;
+                port = port * 10 + (c - '0');
+            }
+            if (port < 1 || port > 65535) return bad;
+        }
+        if (host.empty() || host.front() == '.' || host.back() == '.' || host.front() == '-') return bad;
+        for (const char c : host)
+        {
+            if (!(text::is_alnum(c) || c == '.' || c == '-')) return bad;
+        }
+        return std::nullopt;
+    }
+
     // ---------------------------------------------------------------- trust
     std::optional<std::string> Verifier::next_problem(const Value* nr, bool check_revoke) const
     {
@@ -753,6 +934,22 @@ namespace catalog
             }
             trusted.push_back({role->s, name, text::trim(k->get("key")->s), *kid, false});
         }
+    }
+
+    void Verifier::trust_catalog(std::string_view key)
+    {
+        const auto kid = catalog_key_id(key);
+        if (!kid) fail("invalid-index", "catalog.key: not a minisign public key (56 base64 characters, the line of the .pub file)");
+        for (const auto& k : k_builtin_keys)
+        {
+            const auto bid = sig::key_id(k.key);
+            if (bid && *bid == *kid) fail("invalid-index", "catalog.key: key id " + *kid + " is a built-in key of the official catalog; an added catalog needs its own key");
+        }
+        trusted.clear();
+        trusted.push_back({"release", "catalog", std::string{key}, *kid, false});
+        trusted.push_back({"revoke", "catalog", std::string{key}, *kid, false});
+        third_party = true;
+        pinned_key_id = *kid;
     }
 
     void Verifier::trust_saved_next()
@@ -1094,7 +1291,22 @@ namespace catalog
     {
         // --- 1-2. signature file, key id, minisign verify
         std::vector<uint8_t> bytes;
-        (void)check_signature(file, sig_path, {"release", "backup"}, "index", bytes);
+        if (adopt_block_key)
+        {
+            // A preview: the key to trust is the one the index's own block names; the signature must still verify against
+            // it. Nothing in the file is believed before that.
+            std::vector<uint8_t> raw;
+            std::optional<Value> early;
+            if (read_file(file, k_max_file_bytes, raw)) early = parse_json(raw);
+            const Value* blk = early && early->is_obj() ? early->get("catalog") : nullptr;
+            const Value* bkey = blk && blk->is_obj() ? blk->get("key") : nullptr;
+            if (!is_str(bkey) || !catalog_key_id(bkey->s))
+            {
+                fail("invalid-index", "the index has no catalog block with a minisign public key (a catalog added by URL needs an index of schema 3 with a catalog block)");
+            }
+            trust_catalog(bkey->s);
+        }
+        const TrustedKey signer = check_signature(file, sig_path, {"release", "backup"}, "index", bytes);
 
         // --- 3. JSON, schema, fields
         const auto parsed = parse_json(bytes);
@@ -1121,6 +1333,28 @@ namespace catalog
         const Value* serial = ix.get("serial");
         if (!is_int(serial) || serial->i < 0) fail("invalid-index", "field serial: missing or not a non-negative integer");
         if (!parse_iso(ix.get("issued"))) fail("invalid-index", "field issued: missing or not an ISO-8601 UTC time (yyyy-MM-ddTHH:mm:ss[.fffffff]Z)");
+        // Schema 3: the catalog block. A catalog added by URL must have one, naming the key that signed the index; the
+        // official catalog's block is validated but its key is not compared (the compiled keys decide).
+        if (third_party && schema->i < 3)
+        {
+            fail("invalid-index", "index schema " + std::to_string(schema->i) + " has no catalog block (a catalog added by URL needs schema 3)");
+        }
+        if (schema->i >= 3)
+        {
+            if (auto bp = catalog_block_problem(ix.get("catalog"))) fail("invalid-index", "field " + *bp);
+            if (third_party)
+            {
+                const std::string bid = *catalog_key_id(ix.get("catalog")->get("key")->s);
+                if (!text::iequal(bid, signer.id))
+                {
+                    fail("invalid-index", "field catalog.key: key id " + bid + " is not the key that signed the index (" + signer.id + ")");
+                }
+                if (!text::iequal(bid, pinned_key_id))
+                {
+                    fail("invalid-index", "field catalog.key: key id " + bid + " is not the pinned key " + pinned_key_id);
+                }
+            }
+        }
         const Value* packages = ix.get("packages");
         if (!packages || !packages->is_arr()) fail("invalid-index", "field packages: missing or not an array");
         std::vector<std::string> ids;
@@ -1221,6 +1455,32 @@ namespace catalog
                 const std::string& version = v.get("version")->s;
                 const std::string where = "package " + p.get("id")->s + " version " + version;
                 const std::string& url = v.get("url")->s;
+                if (third_party)
+                {
+                    // An added catalog's responsibility stops at the catalog: its files may be on any https host, so only the
+                    // URL's shape is checked here (size and SHA-256 are checked on download).
+                    if (auto up = https_url_problem(url)) fail("url-not-allowed", where + ": url is " + *up);
+                    if (const Value* shots = v.get("screenshots"))
+                    {
+                        for (size_t k = 0; k < shots->items.size(); ++k)
+                        {
+                            const std::string sat = where + " screenshots[" + std::to_string(k) + "]";
+                            const std::string& su = shots->items[k].get("url")->s;
+                            if (auto up = https_url_problem(su)) fail("url-not-allowed", sat + ": url is " + *up);
+                            const std::string path = su.substr(0, su.find_first_of("?#"));
+                            if (!(text::iends(path, ".png") || text::iends(path, ".jpg") || text::iends(path, ".jpeg")))
+                                fail("url-not-allowed", sat + ": url is not a .png, .jpg or .jpeg file");
+                        }
+                    }
+                    if (const Value* icon = v.get("icon"))
+                    {
+                        const std::string iat = where + " icon";
+                        const std::string& iu = icon->get("url")->s;
+                        if (auto up = https_url_problem(iu)) fail("url-not-allowed", iat + ": url is " + *up);
+                        if (!text::iends(iu.substr(0, iu.find_first_of("?#")), ".png")) fail("url-not-allowed", iat + ": url is not a .png file");
+                    }
+                    continue;
+                }
                 auto m = match_url(url);
                 if (!m) fail("url-not-allowed", where + ": url is not https://github.com/<repo>/releases/download/v<version>/<file>: " + url);
                 if (m->repo != repo) fail("url-not-allowed", where + ": url repo " + m->repo + " is not the package repo " + repo);

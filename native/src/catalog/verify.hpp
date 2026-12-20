@@ -48,7 +48,7 @@ namespace catalog
     extern const char* const k_builtin_fallback;
     extern const char* const k_redirect_hosts[3];
     constexpr int64_t k_supported_schema = 1;
-    constexpr int64_t k_supported_index_schema = 2;
+    constexpr int64_t k_supported_index_schema = 3; // 3: the catalog block (catalogs-by-url story 3)
     constexpr size_t k_max_endpoints = 8;
     constexpr uint64_t k_max_file_bytes = 4ull * 1024 * 1024;
     constexpr uint64_t k_max_sig_bytes = 4096;
@@ -97,6 +97,19 @@ namespace catalog
     bool is_sha256(std::string_view s);
     // [string]$x as PowerShell prints a JSON value in a message.
     std::string ps_string(const json::Value* v);
+
+    // ---------------------------------------------------------------- the catalog block (index schema 3)
+    // tools/release/catalogblock.ps1's rules (Test-CatalogBlock, Get-CatalogKeyId): everything in the block is untrusted.
+    constexpr int64_t k_catalog_icon_max_bytes = 65536;
+    constexpr int64_t k_catalog_icon_min_size = 16;
+    constexpr int64_t k_catalog_icon_max_size = 128;
+    // The key id (16 upper-case hex digits) of a 56-character base64 minisign public key; nullopt for anything else.
+    std::optional<std::string> catalog_key_id(std::string_view key);
+    // nullopt for a good block, else one message naming the field ("catalog.key: ...").
+    std::optional<std::string> catalog_block_problem(const json::Value* block);
+    // nullopt when u is an https URL on any host (no user info, no fragment, no control character or space, at most max
+    // bytes), else why not. A third-party catalog's package, screenshot and icon urls.
+    std::optional<std::string> https_url_problem(std::string_view u, size_t max = 2048);
 
     // EndpointProblem: nullopt when v is an allowed catalog base URL, else why not.
     std::optional<std::string> endpoint_problem(const json::Value* v);
@@ -154,6 +167,16 @@ namespace catalog
         bool backoff_changed = false;
         std::string set_backoff(const std::string& host, std::optional<double> seconds);
         std::optional<std::string> backed_off_until(const std::string& host);
+
+        // A catalog added by URL (catalogs-by-url story 3): trust_catalog(key) makes the key the only trusted one (roles
+        // release and revoke), refuses a built-in key, and switches the index rules to a third-party catalog's: schema 3
+        // with a catalog block whose key is the signer, package urls on any https host. adopt_block_key (a preview, which
+        // does not know the key yet) takes the key from the unverified index's own block; the signature must still verify
+        // against it, so the index can only be self-signed.
+        bool third_party = false;
+        bool adopt_block_key = false;
+        std::string pinned_key_id; // third_party: the key id the index must be signed by
+        void trust_catalog(std::string_view key);
 
         // Fetch mode holds state writes back until an endpoint's files pass.
         bool defer = false;

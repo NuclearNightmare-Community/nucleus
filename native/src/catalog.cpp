@@ -48,6 +48,35 @@
 //     owner (stage/install.hpp). Outcomes: ok, not-installed, changed, not-in-catalog, base-pack, story 2's download
 //     outcomes, applying, interrupted, error. Payload of ok: {"txn","owners":[{"id","version","name","files","kept"}],
 //     "ops"}; otherwise {"failed":<id>}.
+// Catalogs added by URL (catalogs-by-url story 3; catalog/added.hpp has the layout and rules). Data: ue4ss/<Core>Data/
+// catalogs/store.json (at most 64 KiB, 16 entries {id, url, key, name, owner, accepted}) and catalogs/<keyid>/ (state.json,
+// copy/, icons/). The player's own text is the only source of a URL or key; each added catalog is verified by the one key
+// it was accepted with (its schema 3 catalog block names it, and it must be the key that signed the index). The official
+// catalog stays compiled and never touches these. Still one job at a time ("busy").
+//   <Core>_CatalogList() -> json text | nil, reason: [{"id","official","url","name","owner","key","accepted"?}, ...], the
+//     official catalog first (its flag comes from the compiled record only). Reasons: "data folder unknown", the store's
+//     problem when catalogs/store.json is corrupt (it is left alone).
+//   <Core>_CatalogPreview(url) -> job | nil, reason: url is the player's text (a string). Reasons: "bad url: <why>" (not
+//     https, no host, user info, query or fragment, over 256 bytes, the official catalog's URL), "busy", "data folder
+//     unknown". The job fetches the catalog and verifies it against the key its own block names; it keeps nothing on disk
+//     and one pending preview in memory (a later preview replaces it; it goes stale after 10 minutes). Outcomes: ok,
+//     unreachable, invalid-index (also: no or bad catalog block, schema 1 or 2, a built-in key), bad-signature,
+//     unknown-key (the block key is not the signer), schema-too-new, url-not-allowed, error. Payload of ok: {"url","name",
+//     "owner","key","fingerprint","serial","issued","packages","icon":{url,size,width,height}|null,"details"}.
+//   <Core>_CatalogAccept(previewJob) -> job | nil, reason: previewJob is the number of a finished ok preview that is still
+//     pending. Reasons: "no pending preview" (any other number, a second accept, a stale preview), "already added",
+//     "16 catalogs are added", "official key", "busy", "data folder unknown", or the store's problem. The job fetches
+//     again, verifies with exactly the previewed key and writes the catalog's folder and entry; a key other than the
+//     previewed one is refused as outcome "key-changed" and nothing is kept. Payload of ok: refresh's.
+//   <Core>_CatalogRefresh([id]) -> job | nil, reason: no id is the official catalog (as before; schema 3 is read too); id
+//     is an added catalog's key id (16 hex digits, any case), "not added" for another. Verified against the pinned key
+//     only. Outcomes: ok, re-keyed (signed by another key: the message names the catalog, its copy is not used),
+//     unreachable (the last verified copy still verifies: the payload carries it, "source":"copy"), the verifier's codes.
+//     Payload of ok: the official refresh's plus "catalog_id", "catalog_name", "catalog_owner", "icon_file" (path of a
+//     verified PNG | null) and, when a declared icon failed a check, "icon_problem". Its revoked.json (signed by the same
+//     key) applies to its own entries only.
+//   <Core>_CatalogRemove(id) -> true | nil, reason: id is 16 hex digits. Deletes the entry and its folder. Reasons: "not
+//     added", "official", "busy", "data folder unknown".
 // Test build (CORE_CATALOG_TEST, build.ps1 -TestCatalog: native/build-test/main.dll, never packaged; build.ps1's package
 // step refuses a main.dll carrying k_test_marker): only it reads ue4ss/<Core>Data/catalog-test.json, at most 64 KiB:
 // {"keys": [{"role","name","key"}, ...] (story 2's -TrustedKeys list, trusted instead of the built-in keys),
@@ -67,9 +96,12 @@
 #include <format>
 #include <memory>
 #include <mutex>
+#include <chrono>
+#include <map>
 #include <optional>
 #include <thread>
 
+#include "catalog/added.hpp"
 #include "catalog/fetch.hpp"
 #include "catalog/json.hpp"
 #include "catalog/verify.hpp"
@@ -92,6 +124,10 @@ namespace core_native::catalog_natives
     const std::string g_fn_poll = std::string{CORE_NAME} + "_CatalogPoll";
     const std::string g_fn_stage = std::string{CORE_NAME} + "_CatalogStage";
     const std::string g_fn_unstage = std::string{CORE_NAME} + "_CatalogUnstage";
+    const std::string g_fn_list = std::string{CORE_NAME} + "_CatalogList";
+    const std::string g_fn_preview = std::string{CORE_NAME} + "_CatalogPreview";
+    const std::string g_fn_accept = std::string{CORE_NAME} + "_CatalogAccept";
+    const std::string g_fn_remove = std::string{CORE_NAME} + "_CatalogRemove";
 
     namespace
     {
@@ -118,9 +154,15 @@ namespace core_native::catalog_natives
                 Download,
                 Stage,
                 Unstage,
-                Icon
+                Icon,
+                Preview,      // catalogs added by URL
+                Accept,
+                RefreshAdded
             } kind = Kind::Refresh;
             int64_t id = 0;
+            std::string url;                 // Preview
+            cat::added::Pending pending;     // Accept
+            cat::added::Entry entry;         // RefreshAdded
             cat::fetch::Plan plan;
             std::vector<core_stage::install::Item> items; // Stage
             std::shared_ptr<const Verified> verified;     // Stage: the catalog it was asked against
@@ -136,6 +178,8 @@ namespace core_native::catalog_natives
         std::deque<Job> g_finished;
         int64_t g_next = 1;
         std::shared_ptr<const Verified> g_verified;
+        // The one pending preview (catalog/added.hpp): set by a finished ok preview, consumed by an accept that is queued.
+        cat::added::PendingPreview g_preview;
         std::atomic<bool> g_cancel{false};
         cat::fetch::Transport* g_transport = nullptr; // the running job's, under g_mu
 
@@ -369,6 +413,40 @@ namespace core_native::catalog_natives
             g_verified.reset();
         }
 
+        void finish_added(Job& job, const cat::added::Outcome& o)
+        {
+            job.outcome = o.outcome;
+            job.message = o.message;
+            job.payload = o.payload;
+        }
+
+        void run_preview(Job& job, const fs::path& data)
+        {
+            cat::added::Pending pending;
+            cat::added::Outcome o;
+            with_transport([&](cat::fetch::Transport& t) { o = cat::added::preview(t, data, job.url, pending, g_cancel); });
+            job.outcome = o.outcome;
+            job.message = o.message;
+            job.payload = o.payload;
+            std::lock_guard g{g_mu};
+            g_preview.clear(); // a failed preview leaves nothing pending
+            if (o.outcome == "ok") g_preview.set(job.id, std::move(pending), std::chrono::steady_clock::now());
+        }
+
+        void run_accept(Job& job, const fs::path& data)
+        {
+            cat::added::Outcome o;
+            with_transport([&](cat::fetch::Transport& t) { o = cat::added::accept(t, data, job.pending, g_cancel); });
+            finish_added(job, o);
+        }
+
+        void run_refresh_added(Job& job, const fs::path& data)
+        {
+            cat::added::Outcome o;
+            with_transport([&](cat::fetch::Transport& t) { o = cat::added::refresh(t, data, job.entry, g_cancel); });
+            finish_added(job, o);
+        }
+
         void run_download(Job& job, const fs::path& data)
         {
             cat::Verifier v;
@@ -473,6 +551,9 @@ namespace core_native::catalog_natives
                                    : job.kind == Job::Kind::Download ? "download"
                                    : job.kind == Job::Kind::Icon     ? "icon"
                                    : job.kind == Job::Kind::Stage    ? "stage"
+                                   : job.kind == Job::Kind::Preview  ? "preview"
+                                   : job.kind == Job::Kind::Accept   ? "accept"
+                                   : job.kind == Job::Kind::RefreshAdded ? "refresh-added"
                                                                      : "unstage";
                 try
                 {
@@ -497,6 +578,18 @@ namespace core_native::catalog_natives
                     else if (job.kind == Job::Kind::Refresh)
                     {
                         run_refresh(job, data);
+                    }
+                    else if (job.kind == Job::Kind::Preview)
+                    {
+                        run_preview(job, data);
+                    }
+                    else if (job.kind == Job::Kind::Accept)
+                    {
+                        run_accept(job, data);
+                    }
+                    else if (job.kind == Job::Kind::RefreshAdded)
+                    {
+                        run_refresh_added(job, data);
                     }
                     else if (job.kind == Job::Kind::Stage)
                     {
@@ -548,12 +641,40 @@ namespace core_native::catalog_natives
     int l_refresh(const Lua& lua)
     {
         return guarded(lua, g_fn_refresh, [&] {
-            if (lua.get_stack_size() != 0) throw ArgError(std::format("{}: takes no arguments", g_fn_refresh));
-            if (data_dir().empty()) return nil_reason("data folder unknown");
+            const int n = lua.get_stack_size();
+            if (n > 1) throw ArgError(std::format("{}: takes no argument or an id", g_fn_refresh));
+            std::string added_id;
+            if (n == 1)
+            {
+                if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (id) must be a string, got {}", g_fn_refresh, describe_first_arg(lua)));
+                const std::string in{lua.get_string(1)};
+                added_id = cat::added::normalize_id(in);
+                if (added_id.empty()) throw ArgError(std::format("{}: argument 1 (id) must be 16 hex digits, got '{}'", g_fn_refresh, echo(in)));
+                if (added_id == cat::added::official_id()) added_id.clear(); // the official catalog's own id means the official one
+            }
+            const fs::path data = data_dir();
+            if (data.empty()) return nil_reason("data folder unknown");
+            cat::added::Entry entry;
+            if (!added_id.empty())
+            {
+                cat::added::Store store;
+                if (auto problem = cat::added::load_store(data, store); !problem.empty()) return nil_reason(problem);
+                const auto* e = cat::added::find(store, added_id);
+                if (!e) return nil_reason("not added");
+                entry = *e;
+            }
             std::lock_guard g{g_mu};
             if (g_stop) return nil_reason("busy");
             if (busy()) return nil_reason("busy");
             Job job;
+            if (!added_id.empty())
+            {
+                job.kind = Job::Kind::RefreshAdded;
+                job.entry = std::move(entry);
+                const int64_t jid = queue(std::move(job));
+                logf("catalog: refresh job {} started (added catalog {})", jid, added_id);
+                return integer(jid);
+            }
             job.kind = Job::Kind::Refresh;
             const int64_t id = queue(std::move(job));
             logf("catalog: refresh job {} started", id);
@@ -757,6 +878,97 @@ namespace core_native::catalog_natives
             const int64_t id = queue(std::move(job));
             logf("catalog: unstage job {} started ({} {})", id, nid.id, version);
             return integer(id);
+        });
+    }
+
+    int l_list(const Lua& lua)
+    {
+        return guarded(lua, g_fn_list, [&] {
+            if (lua.get_stack_size() != 0) throw ArgError(std::format("{}: takes no arguments", g_fn_list));
+            const fs::path data = data_dir();
+            if (data.empty()) return nil_reason("data folder unknown");
+            cat::added::Store store;
+            if (auto problem = cat::added::load_store(data, store); !problem.empty())
+            {
+                logf("catalog: {}", problem);
+                return nil_reason(problem);
+            }
+            Result r;
+            r.kind = Result::Kind::String;
+            r.text = cat::added::list_json(store);
+            return r;
+        });
+    }
+
+    int l_preview(const Lua& lua)
+    {
+        return guarded(lua, g_fn_preview, [&] {
+            const std::string& fn = g_fn_preview;
+            require_args(lua, fn, 1, " (url)");
+            if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (url) must be a string, got {}", fn, describe_first_arg(lua)));
+            const std::string in{lua.get_string(1)};
+            std::string problem;
+            const std::string url = cat::added::normalize_url(in, problem);
+            if (url.empty()) return nil_reason(problem);
+            const fs::path data = data_dir();
+            if (data.empty()) return nil_reason("data folder unknown");
+            std::lock_guard g{g_mu};
+            if (g_stop || busy()) return nil_reason("busy");
+            g_preview.clear(); // a new preview replaces the old one at once
+            Job job;
+            job.kind = Job::Kind::Preview;
+            job.url = url;
+            const int64_t id = queue(std::move(job));
+            logf("catalog: preview job {} started ({})", id, echo(url));
+            return integer(id);
+        });
+    }
+
+    int l_accept(const Lua& lua)
+    {
+        return guarded(lua, g_fn_accept, [&] {
+            const std::string& fn = g_fn_accept;
+            require_args(lua, fn, 1, " (previewJob)");
+            if (!lua.is_integer(1)) throw ArgError(std::format("{}: argument 1 (previewJob) must be an integer, got {}", fn, describe_first_arg(lua)));
+            const int64_t pj = lua.get_integer(1);
+            if (pj < 1 || pj > k_max_job) throw ArgError(std::format("{}: previewJob {} is out of range (1..{})", fn, pj, k_max_job));
+            const fs::path data = data_dir();
+            if (data.empty()) return nil_reason("data folder unknown");
+            std::lock_guard g{g_mu};
+            if (g_stop || busy()) return nil_reason("busy");
+            // The preview is only looked at here: it is consumed once the job is queued, so a wrong job number or a refusal
+            // that can be fixed (16 catalogs, already added) keeps it.
+            cat::added::Pending claimed;
+            if (const std::string why = cat::added::claim(g_preview, pj, std::chrono::steady_clock::now(), data, claimed); !why.empty()) return nil_reason(why);
+            Job job;
+            job.kind = Job::Kind::Accept;
+            job.pending = std::move(claimed);
+            const std::string kid = job.pending.key_id;
+            const int64_t id = queue(std::move(job));
+            logf("catalog: accept job {} started (catalog {})", id, kid);
+            return integer(id);
+        });
+    }
+
+    int l_remove(const Lua& lua)
+    {
+        return guarded(lua, g_fn_remove, [&] {
+            const std::string& fn = g_fn_remove;
+            require_args(lua, fn, 1, " (id)");
+            if (!lua.is_string(1)) throw ArgError(std::format("{}: argument 1 (id) must be a string, got {}", fn, describe_first_arg(lua)));
+            const std::string in{lua.get_string(1)};
+            const std::string id = cat::added::normalize_id(in);
+            if (id.empty()) throw ArgError(std::format("{}: argument 1 (id) must be 16 hex digits, got '{}'", fn, echo(in)));
+            const fs::path data = data_dir();
+            if (data.empty()) return nil_reason("data folder unknown");
+            std::lock_guard g{g_mu};
+            if (g_stop || busy()) return nil_reason("busy");
+            if (const std::string why = cat::added::remove(data, id); !why.empty()) return nil_reason(why);
+            logf("catalog: removed added catalog {}", id);
+            Result r;
+            r.kind = Result::Kind::Bool;
+            r.boolean = true;
+            return r;
         });
     }
 
