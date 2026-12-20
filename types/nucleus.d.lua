@@ -1302,7 +1302,7 @@ function _Nucleus_Ui_Choice.setVisible(h, visible) end
 ---@class Nucleus.Ui.Confirm
 local _Nucleus_Ui_Confirm = {}
 
---- Closes the open confirm as a cancel (`onCancel` runs).
+--- Closes the open confirm as a cancel (`onCancel` runs); a one-button confirm (`cancel = false`) runs `onConfirm` instead.
 ---@since 0.41.0
 ---@param ... any no further arguments (extra ones raise)
 function _Nucleus_Ui_Confirm.close(...) end

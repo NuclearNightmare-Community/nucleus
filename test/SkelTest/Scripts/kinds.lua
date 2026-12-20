@@ -483,10 +483,11 @@ return function(X)
             -- CONFIRM1 (design language v1 story 42): the one-button form, cancel = false: only the confirm button (CLOSE), focused, one
             -- close hint; Escape, a click on the button and a click outside each run onConfirm once; then the two-button form again
             S.one = 0
-            local function openOne(label)
+            local function openOne(label, noCallback)
                 step("kinds: confirm1 open " .. label .. " " .. theme, function()
                     core().ui.confirm.open{ title = "ABOUT THIS MOD", text = "A LONG DESCRIPTION THAT ONLY INFORMS, SO THERE IS NOTHING TO CANCEL.",
-                        confirm = "CLOSE", cancel = false, screen = S.W, onConfirm = function() S.one = S.one + 1; S.oneOpen = core().ui.confirm.isOpen() end }
+                        confirm = "CLOSE", cancel = false, screen = S.W,
+                        onConfirm = (not noCallback) and function() S.one = S.one + 1; S.oneOpen = core().ui.confirm.isOpen() end or nil }
                     return msAfter(1.0), 3
                 end)
             end
@@ -501,11 +502,14 @@ return function(X)
                     items = bar and #bar.items, back = bar and bar.backKey }
             end)
             shot("th-confirm1-" .. theme)
+            key("LEFT", "confirm1 left " .. theme) -- the hidden CANCEL is no focus target
+            key("TAB", "confirm1 tab " .. theme)
+            step("kinds: confirm1 nav read " .. theme, function() S.c1.focusAfter = focusId() S.c1.open = core().ui.confirm.isOpen() end)
             key("ESCAPE", "confirm1 escape " .. theme)
             step("kinds: confirm1 escape check " .. theme, function()
                 local c = S.c1
                 check(c.focus == "#confirm:ok" and c.okVis ~= false and c.cVis == false and c.wC == 1 and c.wOk ~= 1 and (theme == "nightmare" and c.items == nil or c.items == 0 and c.back == "close")
-                    and S.one == 1 and S.oneOpen == false and not core().ui.confirm.isOpen(),
+                    and c.focusAfter == "#confirm:ok" and c.open and S.one == 1 and S.oneOpen == false and not core().ui.confirm.isOpen(),
                     "CONFIRM1 %s one button: focus %s, ok visible %s (widget %s), cancel visible %s (widget %s), %s hint items (nightmare draws no bar), B %s; Escape: onConfirm %d after the close",
                     theme, tostring(c.focus), tostring(c.okVis), tostring(c.wOk), tostring(c.cVis), tostring(c.wC), tostring(c.items), tostring(c.back), S.one)
             end)
@@ -522,6 +526,16 @@ return function(X)
             end)
             step("kinds: confirm1 outside check " .. theme, function()
                 check(S.one == 3 and S.oneOpen == false and not core().ui.confirm.isOpen(), "CONFIRM1 %s a click outside: onConfirm %d (want 3), closed %s", theme, S.one, tostring(not core().ui.confirm.isOpen()))
+            end)
+            openOne("d")
+            step("kinds: confirm1 close() " .. theme, function() core().ui.confirm.close() return msAfter(0.5), 2 end)
+            step("kinds: confirm1 close() check " .. theme, function()
+                check(S.one == 4 and S.oneOpen == false and not core().ui.confirm.isOpen(), "CONFIRM1 %s close(): onConfirm %d (want 4), closed %s", theme, S.one, tostring(not core().ui.confirm.isOpen()))
+            end)
+            openOne("e", true)
+            key("ENTER", "confirm1 enter without onConfirm " .. theme)
+            step("kinds: confirm1 enter check " .. theme, function()
+                check(S.one == 4 and not core().ui.confirm.isOpen(), "CONFIRM1 %s Enter on the button, no onConfirm given: closed %s, no callback ran (%d)", theme, tostring(not core().ui.confirm.isOpen()), S.one)
             end)
             step("kinds: confirm2 open " .. theme, function()
                 S.cancels, S.confirms = 0, 0

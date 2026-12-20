@@ -1,7 +1,7 @@
 -- UI design system story 9 (CAP-1, feature ui.confirm): a confirm dialog. Exposed as core.ui.confirm:
 --   open{ title = <string>, text = <string>, confirm = <string|nil>, cancel = <string|nil|false>, onConfirm = <function|nil>,
 --         onCancel = <function|nil>, screen = <window|nil> } -> true
---   close()          closes the open confirm as a cancel (onCancel runs)
+--   close()          closes the open confirm as a cancel (onCancel runs; the one-button form runs onConfirm)
 --   isOpen() -> boolean
 --
 -- title and the button labels are 1 to 64 characters, text 1 to 400 characters, each plain UTF-8 (text may hold newlines; the
@@ -114,7 +114,7 @@ function CF.open(opts, ...)
     return true
 end
 
----Closes the open confirm as a cancel (`onCancel` runs).
+---Closes the open confirm as a cancel (`onCancel` runs); a one-button confirm (`cancel = false`) runs `onConfirm` instead.
 ---@param ... any no further arguments (extra ones raise)
 ---@since 0.41.0
 function CF.close(...)
