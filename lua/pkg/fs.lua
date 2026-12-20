@@ -16,7 +16,9 @@
 --       The path of a folder that doesn't exist yet is still answered, except Saved itself ("saved folder unknown").
 --       reason: "bad kind: <why>", "saved folder unknown", "desktop unknown", "native part missing", "error: <message>",
 --       "bad answer".
-local V = require((...):gsub("%.fs$", "") .. ".version")
+local BASE = (...):gsub("%.fs$", "")
+local V = require(BASE .. ".version")
+local N = require(BASE .. ".native")
 
 ---@class Nucleus.Fs
 local M = {}
@@ -28,19 +30,9 @@ local MAX_ANSWER = 65536
 local LIST_KINDS = { ["saved-logs"] = true, ["saved-crashes"] = true }
 local PATH_KINDS = { saved = true, ["saved-logs"] = true, ["saved-crashes"] = true, desktop = true }
 
--- The native is looked up on every call (never cached): a hot reload registers a new one.
-local function call(key, ...)
-    local fn = _G[key]
-    if type(fn) ~= "function" then return false, "native part missing" end
-    local res = table.pack(pcall(fn, ...))
-    if not res[1] then return false, "error: " .. (tostring(res[2]):match("^[^\n]*") or "?") end
-    return true, table.unpack(res, 2, res.n)
-end
+local call = N.call
 
-local function reason(r, why)
-    if r == nil and type(why) == "string" and #why <= 1024 then return why end
-    return "bad answer"
-end
+local reason = N.reason
 
 local function isSub(s)
     if type(s) ~= "string" or #s < 1 or #s > MAX_SUB then return false end

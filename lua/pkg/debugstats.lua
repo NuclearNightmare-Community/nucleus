@@ -1,6 +1,7 @@
 -- core.debug (core story 65, Dev Tools D2a): read-only counts of what core has seen since it started. Counts only: no
 -- object, name, path or request content ever appears in them. Over core's channel op debug-stats (core's Lua state owns
 -- the fault, call and slow-tick counters; its native part owns the live weak-handle count). Never raises.
+local N = require((...):gsub("%.debugstats$", "") .. ".native")
 ---@class Nucleus.DebugStats
 local M = {}
 
@@ -20,10 +21,7 @@ local function refuse(why)
     return nil, why
 end
 
-local function count(s)
-    if type(s) ~= "string" or not s:match("^%d+$") or #s > 16 then return nil end
-    return math.tointeger(tonumber(s))
-end
+local function count(s) return N.count(s, 16) end
 
 ---@class Nucleus.DebugStatsResult
 ---@field faults integer faults caught: channel handlers that threw plus the native part's caught faults

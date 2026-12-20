@@ -16,7 +16,7 @@ local PROBE = (1 << 53) - 1 -- a handle never issued: <Core>_Deref refuses it of
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
 function M.call(key, ...)
-    local fn = rawget(_G, key)
+    local fn = _G[key]
     if type(fn) ~= "function" then return false, "native part missing" end
     local res = table.pack(pcall(fn, ...))
     if not res[1] then return false, "error: " .. (firstLine(res[2]) or "?") end

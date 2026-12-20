@@ -18,6 +18,7 @@ local BASE = (...):gsub("%.input$", "")
 local V = require(BASE .. ".version")
 local json = require(BASE .. ".json")
 local modid = require(BASE .. ".modid")
+local U = require(BASE .. ".util")
 
 local NAME, LOWER = V.name, V.name:lower()
 local I = {}
@@ -151,17 +152,9 @@ local function fail(fn, fmt, ...)
     error(LOWER .. ".input." .. fn .. ": " .. (ok and msg or tostring(fmt)), 0)
 end
 
-local PROBE = (1 << 53) - 1 -- a handle never issued: <Core>_Deref refuses it off the game thread, returns nil on it
-local function offGameThread()
-    local deref = _G[NAME .. "_Deref"]
-    if type(deref) ~= "function" then return false end
-    local ok, err = pcall(deref, PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
-
 local function enter(fn)
     if not B.bound then fail(fn, "called before connect") end
-    if offGameThread() then fail(fn, "called off the game thread") end
+    if U.offGameThread() then fail(fn, "called off the game thread") end
 end
 
 local function ownId(fn)

@@ -22,7 +22,9 @@
 --   ack(txn) -> true, or nil, reason
 --       The result was shown: forget it. reason: "no result", "txn mismatch", "delete failed: <code>", "bad txn" (not 32 lowercase hex: never
 --       passed on), "native part missing", "error: <message>".
-local V = require((...):gsub("%.apply$", "") .. ".version")
+local BASE = (...):gsub("%.apply$", "")
+local V = require(BASE .. ".version")
+local N = require(BASE .. ".native")
 
 ---@class Nucleus.Apply
 local M = {}
@@ -32,19 +34,9 @@ local STAGED = { none = true, pending = true, waiting = true, applying = true, i
 local RESULT = { none = true, applied = true, failed = true, discarded = true }
 local MAX_TEXT = 1024
 
--- The native is looked up on every call (never cached): a hot reload registers a new one.
-local function call(key, ...)
-    local fn = _G[key]
-    if type(fn) ~= "function" then return false, "native part missing" end
-    local res = table.pack(pcall(fn, ...))
-    if not res[1] then return false, "error: " .. (tostring(res[2]):match("^[^\n]*") or "?") end
-    return true, table.unpack(res, 2, res.n)
-end
+local call = N.call
 
-local function count(s)
-    if type(s) ~= "string" or not s:match("^%d+$") or #s > 9 then return nil end
-    return math.tointeger(tonumber(s))
-end
+local count = N.count
 local function text(s)
     return type(s) == "string" and #s <= MAX_TEXT and s or nil
 end

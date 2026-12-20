@@ -105,6 +105,7 @@
 --       { txn, owners = { { id, version, name, files, kept } }, ops }. reason: as stage's.
 local BASE = (...):gsub("%.catalog$", "")
 local V = require(BASE .. ".version")
+local N = require(BASE .. ".native")
 local json = require(BASE .. ".json")
 
 ---@class Nucleus.Catalog
@@ -130,14 +131,7 @@ M.MAX_JOB = (1 << 53) - 1
 M.MAX_PAIRS = 16
 M.MAX_URL = 1024 -- what preview takes at most (the native part refuses over 256 bytes after trimming)
 
--- The native is looked up on every call (never cached): a hot reload registers a new one.
-local function call(key, ...)
-    local fn = _G[key]
-    if type(fn) ~= "function" then return false, "native part missing" end
-    local res = table.pack(pcall(fn, ...))
-    if not res[1] then return false, "error: " .. (tostring(res[2]):match("^[^\n]*") or "?") end
-    return true, table.unpack(res, 2, res.n)
-end
+local call = N.call
 
 -- An optional catalog argument: nil is the official catalog; else "official" or 16 hex digits.
 local function catalogArg(v, name)
