@@ -19,6 +19,31 @@ local SKIP = { name = true, version = true, log = true, has = true, features = t
 
 -- Hand-named features. Add-only: a name, once shipped, stays (story 18: core only ever adds).
 M.HAND = {
+    -- core story 79: every function of a module the rule lists only by its own path (settings, apply, pause, fs, ui.button, ...),
+    -- generated once from the real api table; the unit test (versioning_test.lua) fails on any function path left out here
+    "apply.ack", "apply.start", "apply.status", "catalog.download", "catalog.poll", "catalog.refresh", "catalog.stage",
+    "catalog.unstage", "clock.micros", "fn.list", "fn.release", "fn.runOriginal", "fs.list", "fs.path", "input.list",
+    "input.release", "input.state", "pause.enable", "pause.stage", "pause.status", "pause.switch", "restart.mode",
+    "restart.start", "settings.describe", "settings.get", "settings.getAll", "settings.set", "settings.setFor",
+    "settings.unwatch", "settings.watch", "ui.button.create", "ui.button.isShown", "ui.button.remove",
+    "ui.button.setEnabled", "ui.button.setLabel", "ui.button.setVisible", "ui.button.stats", "ui.debug.device",
+    "ui.debug.overlaps", "ui.game.grid.create", "ui.game.grid.remove", "ui.game.grid.setMarker", "ui.game.tabs.askReset",
+    "ui.game.tabs.create", "ui.game.tabs.remove", "ui.game.tabs.select", "ui.game.tabs.selected", "ui.game.tabs.setBadge",
+    "ui.game.tabs.setKeys", "ui.game.worldTabs.askReset", "ui.game.worldTabs.create", "ui.game.worldTabs.remove",
+    "ui.game.worldTabs.select", "ui.game.worldTabs.selected", "ui.game.worldTabs.setBadge", "ui.game.worldTabs.setKeys",
+    "ui.game.worldTabs.setMarker", "ui.game.worldTabs.stats", "ui.hints.create", "ui.hints.remove", "ui.hints.set",
+    "ui.hud.find", "ui.hud.isVisible", "ui.hud.stats", "ui.hud.unwatch", "ui.hud.watch", "ui.journal.find",
+    "ui.journal.isOpen", "ui.journal.stats", "ui.journal.unwatch", "ui.journal.watch", "ui.list.create",
+    "ui.list.isShown", "ui.list.remove", "ui.list.setStyle", "ui.list.setVisible", "ui.menu.entry", "ui.menu.isOpen",
+    "ui.menu.removeEntry", "ui.menu.unwatch", "ui.menu.watch", "ui.notice.create", "ui.notice.isShown",
+    "ui.notice.remove", "ui.notice.set", "ui.notice.setVisible", "ui.panel.create", "ui.panel.isShown", "ui.panel.move",
+    "ui.panel.order", "ui.panel.remove", "ui.panel.setOrder", "ui.panel.setStyle", "ui.panel.setVisible", "ui.row.create",
+    "ui.row.isShown", "ui.row.remove", "ui.row.resetFocused", "ui.row.setLabelAlign", "ui.row.setMarker",
+    "ui.row.setStyle", "ui.row.setVisible", "ui.screen.close", "ui.screen.isOpen", "ui.screen.open", "ui.screen.top",
+    "ui.screen.unwatch", "ui.screen.watch", "ui.tabs.create", "ui.tabs.remove", "ui.tabs.select", "ui.tabs.selected",
+    "ui.tabs.setBadge", "ui.tabs.setDisabled", "ui.tabs.setKeys", "ui.text.create", "ui.text.isShown", "ui.text.remove",
+    "ui.text.set", "ui.text.setStyle", "ui.text.setVisible", "ui.text.stats", "ui.text.tagOf", "ui.theme.get",
+    "ui.theme.names",
     "map.join", -- map mods v1 story 3 (0.55.0): the join check for map-mod lobbies (the host lists the running map mod in core.net.hostMods; a client with another version or without the map is taken to the menu with a message)
     "map.title", -- map mods v1 story 6 (0.57.0): a map mod's own name (map.name) on the lobby countdown's title and the touchdown line, replacing the game's "Low Island"
     "map.mods", -- map mods v1 story 2 (0.53.0): installed map mods (mod.json "map" block) listed in Create World's MAP choice, opened with listen

@@ -85,6 +85,8 @@ return function(X)
         local core = X.core()
         local pz = function() return core.pause end
         case(P .. "pause-has", "core.has(\"pause\")", function() return core.has("pause") end, E.ret("true", function(r) return r[1] == true end))
+        -- core story 79: core.has knows pause.switch (HAND had lagged behind the api table)
+        case(P .. "pause-has-switch", "core.has(\"pause.switch\")", function() return core.has("pause.switch") end, E.ret("true", function(r) return r[1] == true end))
         case(P .. "pause-wrap-status", "core.pause.status() [dev copy]", function() return pz().status() end,
             E.ret("{ paused = false, count = 0, mods = {}, staged = \"none\" }", function(r)
                 local s = r[1]
