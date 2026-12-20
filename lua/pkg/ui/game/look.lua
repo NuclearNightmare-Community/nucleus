@@ -588,7 +588,8 @@ local function styleControls(r, host, th, look)
                 local bd = bx.border and widget(r, bx.border) or nil
                 if bd then flatBoxBorder(r, host, bx.border, bd) end
                 local hn = bx.hint and widget(r, bx.hint) or nil
-                if hn and th.textboxPad then padBoxHint(r, host, bx.hint, hn, th.textboxPad.x) end
+                local px = th.textboxPad and tonumber(th.textboxPad.x) or nil
+                if hn and px then padBoxHint(r, host, bx.hint, hn, px) end
                 local okF = flatOn(host, "styling " .. bx.frame, bcdo, fr, TH.frameArgs(ts, focused))
                 local empty = isEmpty(tx)
                 local okT = styleBoxText(host, tcdo, tx, ts, empty)

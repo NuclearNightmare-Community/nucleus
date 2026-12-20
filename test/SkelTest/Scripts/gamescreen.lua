@@ -379,7 +379,9 @@ return function(X)
         local function insetCheck(id, wantHint, what)
             local hl, tl, hr, tr = presetInset()
             say("CSBOXINSET %s hint=%s text=%s hintRight=%s textRight=%s", id, tostring(hl), tostring(tl), tostring(hr), tostring(tr))
-            check(hl ~= nil and math.abs(hl - wantHint) <= 1 and (wantHint == 0 or math.abs(hl - tl) <= 1), "%s %s: hint %s px, text %s px from the frame's left edge (want %s)", id, what, tostring(hl), tostring(tl), tostring(wantHint))
+            local ok = hl ~= nil and math.abs(hl - wantHint) <= 1 and math.abs(hr + wantHint) <= 1 -- left and right: the slot is padded on both
+            if ok and wantHint ~= 0 then ok = math.abs(hl - tl) <= 1 and math.abs(hr - tr) <= 1 end -- level with the typed text
+            check(ok, "%s %s: hint %s px, text %s px from the frame's left edge (want %s; right edges %s and %s)", id, what, tostring(hl), tostring(tl), tostring(wantHint), tostring(hr), tostring(tr))
         end
         local function walkPublic(tag, w)
             local root = prop(w.WidgetTree, "RootWidget")

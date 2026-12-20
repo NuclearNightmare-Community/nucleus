@@ -1978,8 +1978,8 @@ $createServer = $started + @(
     # Release 15 polish story 10: one frame around each text box under Polar Night, the game's border back after
     "\[$T\] OK CSBOXFRAME both text boxes' own thin borders are drawn as nothing under Polar Night \(core's frame is the only one\)$"
     "\[$T\] OK CSBOXHOVER with the pointer on the session name box both thin borders are still drawn as nothing$"
-    "\[$T\] OK CSBOXINSET Polar Night: the preset box's hint sits at the text box padding, level with the typed text: hint -?[0-9.]+ px, text -?[0-9.]+ px from the frame's left edge \(want 8\)$"
-    "\[$T\] OK CSBOXINSETRESTORE the owner left: the preset box's hint back at the game's own inset: hint -?[0-9.]+ px, text -?[0-9.]+ px from the frame's left edge \(want 0\)$"
+    "\[$T\] OK CSBOXINSET Polar Night: the preset box's hint sits at the text box padding, level with the typed text: hint -?[0-9.]+ px, text -?[0-9.]+ px from the frame's left edge \(want -?[0-9.]+; right edges -?[0-9.]+ and -?[0-9.]+\)$"
+    "\[$T\] OK CSBOXINSETRESTORE the owner left: the preset box's hint back at the game's own inset: hint -?[0-9.]+ px, text -?[0-9.]+ px from the frame's left edge \(want 0; right edges -?[0-9.]+ and -?[0-9.]+\)$"
     "\[$T\] OK CSBOXRESTORE the owner left: both text boxes' own thin borders are drawn again \(RoundedBox\)$"
     "\[$T\] OK CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype \(the worn strip, the labels' own colours\)$"
     # Game update V8.3.3 story 13: the game's own World Settings tab bar adopted (worldtabs.lua WT.steps)
