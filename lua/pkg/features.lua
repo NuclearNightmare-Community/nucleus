@@ -131,7 +131,7 @@ M.HAND = {
     "ui.badge.create", "ui.badge.set", "ui.badge.setVisible", "ui.badge.remove", "ui.badge.isShown",
     "ui.progress.create", "ui.progress.set", "ui.progress.setVisible", "ui.progress.remove", "ui.progress.isShown",
     "ui.spinner.create", "ui.spinner.setVisible", "ui.spinner.remove", "ui.spinner.isShown",
-    "ui.confirm.open", "ui.confirm.close", "ui.confirm.isOpen", "ui.confirm.single",
+    "ui.confirm.open", "ui.confirm.close", "ui.confirm.isOpen",
     "ui.tooltip.themed",
     -- UI design system story 25 (0.52.0, CAP-3, CAP-9): bound actions (button, checkbox and row.create's target and check:
     -- the handler gets the target, a click on a target that failed its check is refused) and a list's freeze
