@@ -106,6 +106,8 @@ end
 local inputReady = false
 local netReady = false
 local playersReady = false
+local hostModsTagger -- nil: not made yet (tried again every 20th call after a failure, logged once); host mod entries stay untagged meanwhile
+local hostModsWait, hostModsLogged = 0, false
 -- The current world's full name (a string, never the UObject), from the LoadMap post-hook: the settings service
 -- refuses "menu" settings outside the title screen.
 local currentWorld
@@ -500,7 +502,34 @@ local function start()
             -- story 23: presence runs on this loop, after core.net's own tick
             tick = function() if playersReady then PLAYERS.tick() end end,
             -- lobby sync story 1: the host's mod list (HostMods) is made from presence's local list
-            hostMods = function() if playersReady then return PLAYERS.localList() end return nil end,
+            -- catalogs-by-url story 6: an entry installed from an added catalog carries its key id (core's own record)
+            hostMods = function()
+                if not playersReady then return nil end
+                local list = PLAYERS.localList()
+                if hostModsTagger == nil then
+                    if hostModsWait > 0 then
+                        hostModsWait = hostModsWait - 1
+                    else
+                        local okH, HMOD = pcall(require, LOWER .. ".net.hostmods")
+                        local okC, CAT = pcall(require, LOWER .. ".catalog")
+                        if okH and okC then
+                            hostModsTagger = HMOD.tagger(CAT.installed)
+                        else
+                            hostModsWait = 19
+                            if not hostModsLogged then
+                                hostModsLogged = true
+                                log.warn("NET host mod list: the catalog tagger could not load (%s); entries stay untagged and it is tried again",
+                                    tostring(okH and CAT or HMOD):match("^[^\n]*"))
+                            end
+                        end
+                    end
+                end
+                if hostModsTagger then
+                    local okT, tagged = pcall(hostModsTagger, list)
+                    if okT then return tagged end
+                end
+                return list
+            end,
         })
         if okI then
             netReady = true

@@ -272,6 +272,36 @@ return function(X)
             nilReason("bad arguments: catalog must be 'official' or an added catalog's 16 hex digit id"))
         case(P .. "cat-wrap-resolve-bad", "core.catalog.resolve(1, {}, {})", function() return core.catalog.resolve(1, {}, {}) end,
             E.ret("nil, \"bad arguments\"", function(r) return r[1] == nil and r[2] == "bad arguments" end))
+        -- Catalogs-by-url story 6: lobbyLookup (pure Lua over list()) refuses bad input and never raises.
+        local function lookupBad(name, shown, fn, why)
+            case(P .. "cat-lobby-" .. name, "core.catalog.lobbyLookup(" .. shown .. ")", fn, E.ret("nil, \"bad arguments: " .. why .. "...\"",
+                function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:sub(1, 15 + #why) == "bad arguments: " .. why end))
+        end
+        case(P .. "cat-has-lobby", "core.has(\"catalog.lobbyLookup\")", function() return core.has("catalog.lobbyLookup") end, E.ret("true", function(r) return r[1] == true end))
+        lookupBad("str", "\"x\"", function() return core.catalog.lobbyLookup("x") end, "entries must be a table")
+        lookupBad("nil", "nil", function() return core.catalog.lobbyLookup(nil) end, "entries must be a table")
+        lookupBad("entry", "{ \"a.b\" }", function() return core.catalog.lobbyLookup({ "a.b" }) end, "entry 1 must be a table")
+        lookupBad("id", "{ { version = \"1.0.0\" } }", function() return core.catalog.lobbyLookup({ { version = "1.0.0" } }) end, "entry 1: id must be a string")
+        lookupBad("version", "{ { id = \"a.b\", version = 5 } }", function() return core.catalog.lobbyLookup({ { id = "a.b", version = 5 } }) end, "entry 1: version must be a string")
+        lookupBad("tag", "{ { ..., catalog = \"abc\" } }", function() return core.catalog.lobbyLookup({ { id = "a.b", version = "1.0.0", catalog = "abc" } }) end, "entry 1: catalog must be")
+        lookupBad("lower", "{ { ..., catalog = <lower-case key id> } }",
+            function() return core.catalog.lobbyLookup({ { id = "a.b", version = "1.0.0", catalog = "fcb058d4cea6b37e" } }) end, "entry 1: catalog must be")
+        lookupBad("states", "{}, \"ok\"", function() return core.catalog.lobbyLookup({}, "ok") end, "states must be a table or nil")
+        lookupBad("many", "33 entries", function()
+            local l = {}
+            for i = 1, 33 do l[i] = { id = "a.b" .. i, version = "1.0.0" } end
+            return core.catalog.lobbyLookup(l)
+        end, "more than 32 entries")
+        lookupBad("sparse", "{ [2] = { ... } }", function() return core.catalog.lobbyLookup({ [2] = { id = "a.b", version = "1.0.0" } }) end, "entries must be a list")
+        case(P .. "cat-lobby-official", "core.catalog.lobbyLookup({ { id = \"a.b\", version = \"1.0.0\" } })",
+            function() return core.catalog.lobbyLookup({ { id = "a.b", version = "1.0.0" } }) end,
+            E.ret("one official, syncable row", function(r) local l = r[1] return type(l) == "table" and #l == 1 and l[1].source == "official" and l[1].syncable == true end))
+        case(P .. "cat-lobby-untrusted", "core.catalog.lobbyLookup({ { ..., catalog = <key id no catalog has> } })",
+            function() return core.catalog.lobbyLookup({ { id = "a.b", version = "1.0.0", catalog = "0123456789ABCDEF" } }) end,
+            E.ret("one untrusted row naming the key id as text", function(r)
+                local l = r[1]
+                return type(l) == "table" and #l == 1 and l[1].source == "untrusted" and l[1].catalog_text == "0123456789ABCDEF" and l[1].syncable == false and l[1].catalog == nil
+            end))
         -- Mod Manager v2 story 6: core.catalog.unstage checks its arguments before any native call.
         case(P .. "cat-wrap-unstage-nul", "core.catalog.unstage(\"a.b\\0\", \"1.0.0\")", function() return core.catalog.unstage("a.b\0", "1.0.0") end,
             nilReason("bad arguments: id must not contain a NUL byte"))

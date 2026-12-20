@@ -1523,7 +1523,9 @@ foreach ($p in 'menu1', 'match1') {
                     'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare', 'has-icon', 'wrap-icon-nul', 'wrap-icon-bare',
                     'has-list', 'wrap-list', 'wrap-preview-num', 'wrap-preview-nul', 'wrap-preview-http', 'wrap-accept-float', 'wrap-accept-nopending',
                     'wrap-remove-short', 'wrap-refresh-short', 'wrap-refresh-unknown', 'has-installed', 'wrap-installed', 'wrap-dl-cat',
-                    'wrap-stage-cat', 'wrap-unstage-cat', 'wrap-resolve-bad') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
+                    'wrap-stage-cat', 'wrap-unstage-cat', 'wrap-resolve-bad',
+                    'has-lobby', 'lobby-str', 'lobby-nil', 'lobby-entry', 'lobby-id', 'lobby-version', 'lobby-tag', 'lobby-lower', 'lobby-states',
+                    'lobby-many', 'lobby-sparse', 'lobby-official', 'lobby-untrusted') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
 }
 # Mod Manager v2 story 3 (core 0.24.0): the staged-change natives' bad-input group (apply.lua), in both worlds and off
 # the game thread: argument checks, and on the dev copy (nothing staged, no result) status "none none", start "nothing
@@ -2296,6 +2298,11 @@ $presenceCommon = $started + @(
 )
 $presenceHost = $presenceCommon + @(
     "\[$T\] SCENARIO presence-host "
+    # catalogs-by-url story 6: the fixture entry, recorded as from the fake catalog A1B2C3D4E5F60718, is tagged on the host
+    "\[$T\] OK HOSTCAT registered nuclearnightmare-community\.skeltest-cat: registered"
+    "\[$T\] OK HOSTCAT self list=skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus,nuclearnightmare-community\.skeltest-cat=1\.0\.0@both catalog=A1B2C3D4E5F60718 others-untagged=true"
+    "\[$N\] NET HostMods written on ${N}Net_C_\d+: skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus,nuclearnightmare-community\.skeltest-cat=1\.0\.0@both#A1B2C3D4E5F60718\s*$"
+    "!\[$T\] FAIL HOSTCAT"
     "\[$T\] PRESENCEROLE presence-host "
     "\[$T\] PRESENCEEV joined pid=-?\d+ mod=skeltest version=0\.1\.0 previous=nil local=false server=[\d.]+"
     "\[$T\] OK PRESENCE joined b=-?\d+ $Lo=$Ver,skeltest=0\.1\.0 "
@@ -2335,9 +2342,15 @@ $presenceClient = $started + @(
     "\[$T\] OK PRESENCECL compatible raised: $Lo\.net\.compatible: only the host knows presence \(this machine is a client\)"
     # lobby sync story 1: A's two test entries with source host and A's core version, within 5 s of becoming a client
     # (world 1, the lobby; it runs on the match map, so the match starts with no map change, docs/networking.md)
-    "\[$T\] OK HOSTMODS world=1 source=host core=$Ver list=skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus after="
-    "\[$N\] NET host mods: host \(host core $Ver\): skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus\s*$"
-    "!\[$T\] FAIL HOSTMODS"
+    # (catalogs-by-url story 6: plus the fixture mod's entry, tagged with the fake catalog B has not added)
+    "\[$T\] OK HOSTMODS world=1 source=host core=$Ver list=skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus,nuclearnightmare-community\.skeltest-cat=1\.0\.0@both after="
+    "\[$N\] NET host mods: host \(host core $Ver\): skeltest-both=1\.0\.0@both,skeltest-hp=1\.0\.0@host-plus,nuclearnightmare-community\.skeltest-cat=1\.0\.0@both#A1B2C3D4E5F60718\s*$"
+    "\[$T\] LOBBYCAT world=1 id=skeltest-both source=official catalog=official syncable=true\s*$"
+    "\[$T\] LOBBYCAT world=1 id=skeltest-hp source=official catalog=official syncable=true\s*$"
+    "\[$T\] LOBBYCAT world=1 id=nuclearnightmare-community\.skeltest-cat source=untrusted catalog=A1B2C3D4E5F60718 syncable=false\s*$"
+    "\[$T\] OK LOBBYCAT world=1 rows=3 official=2 untrusted=1"
+    "\[$T\] OK LOBBYCAT store unchanged catalogs=\S* added=false"
+    "!\[$T\] FAIL (HOSTMODS|LOBBYCAT)"
     "!\[$N\] WARN NET (rejected|dropped) .*HostMods"
     "\[$T\] PRESENCECL holding ${N}Presence_C_\d+ "
     "\[$T\] OK PRESENCECL forge step=0 sent=1 "

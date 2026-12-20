@@ -110,7 +110,7 @@ local want = {
     "catalog.accept", -- catalogs-by-url story 3 (0.57.0): accept, list, preview and remove
     "catalog.icon", -- Mod Manager v2 story 12 (0.33.0)
     "catalog.installed", -- catalogs-by-url story 4 (0.57.0): installed and resolve
-    "catalog.list", "catalog.preview", "catalog.remove", "catalog.resolve",
+    "catalog.list", "catalog.lobbyLookup", "catalog.preview", "catalog.remove", "catalog.resolve",
     "clock",
     -- core story 65: core.debug, a module, and debug.stats by hand
     "debug", "debug.stats", "deref",

@@ -53,6 +53,7 @@ local MAX_MANIFEST = 65536
 ---@field version string its version
 ---@field netCompat? string the oldest version it works with over the network
 ---@field scope string SCOPE.BOTH or SCOPE.HOST_PLUS
+---@field catalog? string the 16 upper-case hex digit key id of the added catalog the host installed the mod from (catalogs-by-url story 6; nil for an official mod; untrusted text, only compared with this player's own catalog ids, see core.catalog.lobbyLookup)
 
 ---@class Nucleus.Net
 ---@field SCOPE { BOTH: string, HOST_PLUS: string } the scopes hostMods lists: BOTH = "both", HOST_PLUS = "host-plus" (a constant, since 0.40.0)

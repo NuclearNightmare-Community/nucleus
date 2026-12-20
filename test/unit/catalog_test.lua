@@ -530,5 +530,88 @@ do
     ok(set and set[1].catalog == OFFICIAL, "resolve: the Mod Manager is official only too", ids(set or {}))
 end
 
+-- ---------------------------------------------------------------- catalogs-by-url story 6: lobbyLookup (CAP-10)
+do
+    local OFF, ADDED, OTHER = "ABCDEF0123456789", "FCB058D4CEA6B37E", "0123456789ABCDEF"
+    local listCalls = 0
+    _G.Nucleus_CatalogList = function(...)
+        listCalls = listCalls + 1
+        return '[{"id":"' .. OFF .. '","official":true,"url":"https://a.example/c/","name":"Official","owner":"o","key":"k"},'
+            .. '{"id":"' .. ADDED .. '","official":false,"url":"https://b.example/c/","name":"Bunker Catalog","owner":"me","key":"k2","accepted":"2026-12-01"}]'
+    end
+    local function E(id, cat) return { id = id, version = "1.0.0", catalog = cat } end
+    local r = C.lobbyLookup({ E("o.a"), E("o.b", ADDED), E("o.c", OTHER), E("o.d", "official"), E("o.e", OFF) }, { [ADDED] = "ok" })
+    ok(type(r) == "table" and #r == 5, "lobbyLookup: one row per entry", r)
+    ok(r[1].source == "official" and r[1].catalog == "official" and r[1].syncable == true and r[1].id == "o.a" and r[1].version == "1.0.0", "lobbyLookup: no tag is official and syncable")
+    ok(r[2].source == "added" and r[2].catalog == ADDED and r[2].syncable == true and r[2].state == "ok" and r[2].catalog_name == "Bunker Catalog", "lobbyLookup: an accepted catalog is added, syncable, named from the client's record")
+    ok(r[3].source == "untrusted" and r[3].catalog == nil and r[3].catalog_text == OTHER and r[3].syncable == false, "lobbyLookup: a catalog not added is untrusted, reported as text")
+    ok(r[4].source == "official" and r[5].source == "official", "lobbyLookup: 'official' and the official catalog's own id read as official")
+    for _, st in ipairs({ "unreachable", "re-keyed", "rejected", "removed" }) do
+        local row = C.lobbyLookup({ E("o.b", ADDED) }, { [ADDED] = st })[1]
+        ok(row.source == "added" and row.syncable == false and row.state == st, "lobbyLookup: an added catalog in state " .. st .. " is not syncable")
+    end
+    local row = C.lobbyLookup({ E("o.b", ADDED) })[1]
+    ok(row.source == "added" and row.state == "unknown" and row.syncable == false, "lobbyLookup: no state given is unknown, not syncable")
+    row = C.lobbyLookup({ E("o.b", ADDED) }, { [ADDED] = 5 })[1]
+    ok(row.state == "unknown" and row.syncable == false, "lobbyLookup: a non-string state is unknown")
+    -- only list() is read, and only for a tagged entry; nothing else is called
+    listCalls = 0
+    local touched = 0
+    local watched = { "Nucleus_CatalogRefresh", "Nucleus_CatalogPreview", "Nucleus_CatalogAccept", "Nucleus_CatalogRemove", "Nucleus_CatalogStage",
+        "Nucleus_CatalogDownload", "Nucleus_CatalogInstalled", "Nucleus_CatalogIcon", "Nucleus_CatalogUnstage" }
+    local saved = {}
+    for _, k in ipairs(watched) do saved[k] = _G[k]; _G[k] = function() touched = touched + 1 end end
+    C.lobbyLookup({ E("o.a"), E("o.d", "official") })
+    ok(listCalls == 0, "lobbyLookup: untagged entries read nothing", listCalls)
+    C.lobbyLookup({ E("o.c", OTHER), E("o.b", ADDED) }, { [ADDED] = "ok" })
+    ok(listCalls == 1, "lobbyLookup: tagged entries read list() once", listCalls)
+    ok(touched == 0, "lobbyLookup: no other native is called, nothing fetched, accepted or staged", touched)
+    for k, v in pairs(saved) do _G[k] = v end
+    ok(C.lobbyLookup({}) ~= nil and #C.lobbyLookup({}) == 0, "lobbyLookup: no entries, no rows")
+    local longList = {}
+    for i = 1, 32 do longList[i] = E("o.m" .. i) end
+    ok(#C.lobbyLookup(longList) == 32, "lobbyLookup: 32 entries are fine")
+    -- bad input never raises
+    local function bad(name, ...)
+        local a, why = C.lobbyLookup(...)
+        ok(a == nil and type(why) == "string" and why:match("^bad arguments: "), "lobbyLookup: " .. name, why)
+    end
+    longList[33] = E("o.m33")
+    bad("33 entries", longList)
+    bad("a non-table", "x")
+    bad("nil", nil)
+    bad("a number", 5)
+    bad("an entry that is not a table", { "o.a" })
+    bad("no id", { { version = "1.0.0" } })
+    bad("an empty id", { { id = "", version = "1.0.0" } })
+    bad("a long id", { { id = string.rep("a", 201), version = "1.0.0" } })
+    bad("an id with a NUL", { { id = "a\0b", version = "1.0.0" } })
+    bad("a non-string id", { { id = 5, version = "1.0.0" } })
+    bad("no version", { { id = "o.a" } })
+    bad("a long version", { { id = "o.a", version = string.rep("1", 129) } })
+    bad("a lower-case tag", { E("o.a", ADDED:lower()) })
+    bad("a short tag", { E("o.a", "ABC") })
+    bad("a long tag", { E("o.a", ADDED .. "0") })
+    bad("a non-string catalog", { { id = "o.a", version = "1.0.0", catalog = 5 } })
+    bad("states not a table", { E("o.a") }, "ok")
+    bad("a sparse table", { [2] = E("o.a") })
+    bad("a table with a gap", { E("o.a"), [3] = E("o.b") })
+    bad("a table with a string key", { E("o.a"), x = E("o.b") })
+    bad("a table with 33 keys", (function() local t = {} for i = 1, 33 do t["k" .. i] = E("o.a") end return t end)())
+    bad("a table with a float key", { [1.5] = E("o.a") })
+    do
+        local a, why = C.lobbyLookup(setmetatable({}, { __pairs = function() error("boom") end }))
+        ok(a == nil and why:match("^error: .*boom"), "lobbyLookup: an internal fault is an error, not bad arguments", why)
+    end
+    -- list() unavailable: tagged entries report why, untagged need no list
+    _G.Nucleus_CatalogList = function() return nil, "data folder unknown" end
+    local a, why = C.lobbyLookup({ E("o.c", OTHER) })
+    ok(a == nil and why == "catalog list unavailable: data folder unknown", "lobbyLookup: an unavailable list is reported", why)
+    ok(#C.lobbyLookup({ E("o.a") }) == 1, "lobbyLookup: official entries need no list")
+    _G.Nucleus_CatalogList = function() error("boom") end
+    a, why = C.lobbyLookup({ E("o.c", OTHER) })
+    ok(a == nil and why:match("^catalog list unavailable: error: .*boom"), "lobbyLookup: a raising list is reported, never raised", why)
+end
+
 print(("catalog_test: %d passed, %d failed"):format(pass, fail))
 if fail > 0 then os.exit(1) end
