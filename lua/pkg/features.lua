@@ -88,6 +88,8 @@ M.HAND = {
     "catalog.list", "catalog.preview", "catalog.accept", "catalog.remove",
     -- catalogs-by-url story 4 (0.57.0): core.catalog.installed and resolve
     "catalog.installed", "catalog.resolve",
+    -- catalogs-by-url story 6 (0.57.0): core.catalog.lobbyLookup (the host's mod entries also carry a catalog field)
+    "catalog.lobbyLookup",
     -- core story 55 (0.36.0): screen.open{ size } (a fixed card) and { dismiss = "outside" } (a click outside closes);
     -- ui.tabs, ui.hints (modules) and ui.device (a function on ui) are listed by the rule
     "ui.screen.size", "ui.screen.dismiss",

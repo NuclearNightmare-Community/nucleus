@@ -51,6 +51,12 @@
 --   resolve(target, catalogs, installed[, opts]) -> set, or nil, why, info       (catalogs-by-url story 4, CAP-9)
 --       The install order for one mod and its dependencies, from the catalogs' verified indexes (pure Lua; core's native
 --       stage checks every pair again against its own verified index): see the function. Never raises.
+--   lobbyLookup(entries[, states]) -> rows, or nil, why                        (catalogs-by-url story 6, CAP-10)
+--       Classifies the host's mod entries (core.net.hostMods() items, up to 32) against this player's own catalogs: official
+--       (no tag), added (a catalog this player added; syncable through stage(id, version, catalog) while states[key id] is
+--       "ok") or untrusted (a catalog this player has not added: reported with its key id as text, never fetched). Pure
+--       Lua; the only native it reads is list(), and only when an entry carries a tag. why: "bad arguments: <why>",
+--       "catalog list unavailable: <why>".
 --   download(id, version[, catalog]) -> job, or nil, reason
 --       Starts downloading one release file named by the last verified catalog (catalog: "official", the default, or an
 --       added catalog's 16-hex key id; reason then also "catalog not refreshed" or "catalog <status>"). id and version are strings; nothing
@@ -370,6 +376,81 @@ function M.installed()
     local value, err = json.decode(text, M.CAPS)
     if type(value) ~= "table" then return nil, "error: " .. tostring(err) end
     return value
+end
+
+---One host mod entry, classified against this player's own catalogs (catalogs-by-url story 6)
+---@class Nucleus.CatalogLobbyRow
+---@field id string the host entry's id
+---@field version string the host entry's version
+---@field source "official"|"added"|"untrusted" official: no tag, or the official catalog's own id; added: a catalog this player added and accepted; untrusted: a catalog this player has not added
+---@field catalog? string "official", or the added catalog's key id (the argument for stage); nil for untrusted
+---@field catalog_name? string an added catalog's name as this player accepted it (untrusted text)
+---@field catalog_text? string untrusted only: the key id the host named, as plain text to show (never fetched, never a path)
+---@field state string "official", the added catalog's state from `states` ("unknown" when none), or "not-added"
+---@field syncable boolean true for official, and for an added catalog whose state is "ok"; always false for untrusted
+
+local LOBBY_MAX = 32
+
+---Classifies the host's mod entries against this player's own accepted catalogs, for lobby sync (CAP-10). Pure: the only
+---native it reads is list(), and only when an entry carries a catalog tag. Nothing from the host adds, fetches or accepts a
+---catalog; a tag is compared as a string with the player's own catalog ids. Never raises.
+---@param entries { id: string, version: string, catalog?: string }[] up to 32 host entries (core.net.hostMods() items; catalog is nil, "official" or 16 upper-case hex digits)
+---@param states? table<string, string> the added catalogs' states by key id (a refresh's outcome, or installed()'s `state`); a catalog with none is "unknown" and not syncable
+---@return Nucleus.CatalogLobbyRow[]|nil rows one per entry, in order, or nil with a reason
+---@return string? reason when nil: "bad arguments: <why>" or "catalog list unavailable: <why>"
+---@since 0.57.0
+function M.lobbyLookup(entries, states)
+    local ok, a, b = pcall(function()
+        if type(entries) ~= "table" then return nil, "bad arguments: entries must be a table" end
+        if states ~= nil and type(states) ~= "table" then return nil, "bad arguments: states must be a table or nil" end
+        local n = #entries
+        if n > LOBBY_MAX then return nil, ("bad arguments: %d entries, cap %d"):format(n, LOBBY_MAX) end
+        local tagged = false
+        for i = 1, n do
+            local e = entries[i]
+            if type(e) ~= "table" then return nil, ("bad arguments: entry %d must be a table"):format(i) end
+            local _, why = textArg(e.id, "id", M.MAX_ID)
+            if why then return nil, ("bad arguments: entry %d: %s"):format(i, why) end
+            _, why = textArg(e.version, "version", M.MAX_VERSION)
+            if why then return nil, ("bad arguments: entry %d: %s"):format(i, why) end
+            local c = e.catalog
+            if c ~= nil and c ~= "official" then
+                if type(c) ~= "string" or #c ~= 16 or not c:match("^[0-9A-F]+$") then
+                    return nil, ("bad arguments: entry %d: catalog must be nil, 'official' or 16 upper-case hex digits"):format(i)
+                end
+                tagged = true
+            end
+        end
+        local byId, officialId = {}, nil
+        if tagged then
+            local rows, why = M.list()
+            if not rows then return nil, "catalog list unavailable: " .. tostring(why) end
+            for _, r in ipairs(rows) do
+                if type(r) == "table" and type(r.id) == "string" then
+                    if r.official == true then officialId = r.id else byId[r.id] = r end
+                end
+            end
+        end
+        local out = {}
+        for i = 1, n do
+            local e = entries[i]
+            local c = e.catalog
+            local row = { id = e.id, version = e.version }
+            if c == nil or c == "official" or c == officialId then
+                row.source, row.catalog, row.state, row.syncable = "official", "official", "official", true
+            elseif byId[c] then
+                local st = type(states) == "table" and type(states[c]) == "string" and states[c] or "unknown"
+                row.source, row.catalog, row.state, row.syncable = "added", c, st, st == "ok"
+                if type(byId[c].name) == "string" then row.catalog_name = byId[c].name end
+            else
+                row.source, row.catalog_text, row.state, row.syncable = "untrusted", c, "not-added", false
+            end
+            out[i] = row
+        end
+        return out
+    end)
+    if not ok then return nil, "bad arguments: " .. (tostring(a):match("^[^\n]*") or "?") end
+    return a, b
 end
 
 M.MAX_DEPTH = 16

@@ -1523,7 +1523,9 @@ foreach ($p in 'menu1', 'match1') {
                     'wrap-stage-dup', 'wrap-unstage-nul', 'wrap-unstage-num', 'wrap-unstage-bare', 'has-icon', 'wrap-icon-nul', 'wrap-icon-bare',
                     'has-list', 'wrap-list', 'wrap-preview-num', 'wrap-preview-nul', 'wrap-preview-http', 'wrap-accept-float', 'wrap-accept-nopending',
                     'wrap-remove-short', 'wrap-refresh-short', 'wrap-refresh-unknown', 'has-installed', 'wrap-installed', 'wrap-dl-cat',
-                    'wrap-stage-cat', 'wrap-unstage-cat', 'wrap-resolve-bad') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
+                    'wrap-stage-cat', 'wrap-unstage-cat', 'wrap-resolve-bad',
+                    'has-lobby', 'lobby-str', 'lobby-nil', 'lobby-entry', 'lobby-id', 'lobby-version', 'lobby-tag', 'lobby-lower', 'lobby-states',
+                    'lobby-many', 'lobby-official', 'lobby-untrusted') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
 }
 # Mod Manager v2 story 3 (core 0.24.0): the staged-change natives' bad-input group (apply.lua), in both worlds and off
 # the game thread: argument checks, and on the dev copy (nothing staged, no result) status "none none", start "nothing

@@ -39,6 +39,17 @@
 ---@field catalog_name? string the added catalog's name as the player accepted it (untrusted text)
 ---@field updates boolean true when updates, installs over it and revocations may come from its catalog now
 
+---One host mod entry, classified against this player's own catalogs (catalogs-by-url story 6)
+---@class Nucleus.CatalogLobbyRow
+---@field id string the host entry's id
+---@field version string the host entry's version
+---@field source "official"|"added"|"untrusted" official: no tag, or the official catalog's own id; added: a catalog this player added and accepted; untrusted: a catalog this player has not added
+---@field catalog? string "official", or the added catalog's key id (the argument for stage); nil for untrusted
+---@field catalog_name? string an added catalog's name as this player accepted it (untrusted text)
+---@field catalog_text? string untrusted only: the key id the host named, as plain text to show (never fetched, never a path)
+---@field state string "official", the added catalog's state from `states` ("unknown" when none), or "not-added"
+---@field syncable boolean true for official, and for an added catalog whose state is "ok"; always false for untrusted
+
 ---A finished job's result
 ---@class Nucleus.CatalogResult
 ---@field outcome string "ok" or an error code (re-keyed, key-changed and changed for catalogs added by URL; bad-signature, unknown-key, serial-rollback, schema-too-new, invalid-index, url-not-allowed, size-mismatch, hash-mismatch, revoked, unreachable, error, ...)
@@ -147,6 +158,7 @@
 ---@field version string its version
 ---@field netCompat? string the oldest version it works with over the network
 ---@field scope string SCOPE.BOTH or SCOPE.HOST_PLUS
+---@field catalog? string the 16 upper-case hex digit key id of the added catalog the host installed the mod from (catalogs-by-url story 6; nil for an official mod; untrusted text, only compared with this player's own catalog ids, see core.catalog.lobbyLookup)
 
 ---@class Nucleus.PauseStaged
 ---@field mods integer how many mods the pause turns off
@@ -604,6 +616,16 @@ function _Nucleus_Catalog.installed() end
 ---@return Nucleus.CatalogEntry[]|nil entries # the official catalog first, or nil with a reason
 ---@return string? reason # when nil: "data folder unknown", the store's problem, "native part missing" or "error: <message>"
 function _Nucleus_Catalog.list() end
+
+--- Classifies the host's mod entries against this player's own accepted catalogs, for lobby sync (CAP-10). Pure: the only
+--- native it reads is list(), and only when an entry carries a catalog tag. Nothing from the host adds, fetches or accepts a
+--- catalog; a tag is compared as a string with the player's own catalog ids. Never raises.
+---@since 0.57.0
+---@param entries { id: string, version: string, catalog: string? }[] up to 32 host entries (core.net.hostMods() items; catalog is nil, "official" or 16 upper-case hex digits)
+---@param states? table<string, string> the added catalogs' states by key id (a refresh's outcome, or installed()'s `state`); a catalog with none is "unknown" and not syncable
+---@return Nucleus.CatalogLobbyRow[]|nil rows # one per entry, in order, or nil with a reason
+---@return string? reason # when nil: "bad arguments: <why>" or "catalog list unavailable: <why>"
+function _Nucleus_Catalog.lobbyLookup(entries, states) end
 
 --- Asks how a job is going. Never raises.
 ---

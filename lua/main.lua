@@ -106,6 +106,7 @@ end
 local inputReady = false
 local netReady = false
 local playersReady = false
+local hostModsTagger -- nil: not made yet; false: could not be made (host mod entries stay untagged)
 -- The current world's full name (a string, never the UObject), from the LoadMap post-hook: the settings service
 -- refuses "menu" settings outside the title screen.
 local currentWorld
@@ -500,7 +501,21 @@ local function start()
             -- story 23: presence runs on this loop, after core.net's own tick
             tick = function() if playersReady then PLAYERS.tick() end end,
             -- lobby sync story 1: the host's mod list (HostMods) is made from presence's local list
-            hostMods = function() if playersReady then return PLAYERS.localList() end return nil end,
+            -- catalogs-by-url story 6: an entry installed from an added catalog carries its key id (core's own record)
+            hostMods = function()
+                if not playersReady then return nil end
+                local list = PLAYERS.localList()
+                if hostModsTagger == nil then
+                    local okH, HMOD = pcall(require, LOWER .. ".net.hostmods")
+                    local okC, CAT = pcall(require, LOWER .. ".catalog")
+                    hostModsTagger = (okH and okC) and HMOD.tagger(CAT.installed) or false
+                end
+                if hostModsTagger then
+                    local okT, tagged = pcall(hostModsTagger, list)
+                    if okT then return tagged end
+                end
+                return list
+            end,
         })
         if okI then
             netReady = true

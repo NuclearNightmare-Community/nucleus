@@ -467,6 +467,70 @@ do
     ok(SHARED["nucleus.net.hostMods.gen"] >= g2, "init after unload: the gen doesn't go back")
 end
 
+-- ---------------------------------------------------------------- catalogs-by-url story 6: the #KEYID catalog tag
+do
+    local K1, K2 = "FCB058D4CEA6B37E", "0123456789ABCDEF"
+    ok(HM.isTag(K1) and HM.isTag(K2), "tag: 16 upper-case hex digits")
+    for _, bad in ipairs({ "", "abc", K1:lower(), K1 .. "0", K1:sub(1, 15), "official", "FCB058D4CEA6B37G", " " .. K1 }) do ok(not HM.isTag(bad), "tag: refuses '" .. bad .. "'") end
+    ok(not HM.isTag(nil) and not HM.isTag(5) and not HM.isTag({}), "tag: refuses non-strings")
+    -- encode: only a key id writes a tag
+    eq(HM.encode({ { id = "a-x", version = "1.0.0", scope = "both", catalog = K1 }, { id = "b-x", version = "1.0.0", scope = "host-plus", catalog = "official" },
+        { id = "c-x", version = "1.0.0", scope = "both", catalog = K1:lower() }, { id = "d-x", version = "1.0.0", scope = "both" } }),
+        "a-x=1.0.0@both#" .. K1 .. ",b-x=1.0.0@host-plus,c-x=1.0.0@both,d-x=1.0.0@both", "encode: #KEYID only for a key id")
+    -- decode: a tagged entry keeps its catalog; the round trip is exact
+    local l, rej = HM.decode("a-x=1.0.0@both#" .. K1 .. ",b-x=2.0.0/1.0.0@host-plus#" .. K2 .. ",c-x=1.0.0@both")
+    ok(l and #l == 3 and #rej == 0, "decode: tagged and untagged entries")
+    ok(l[1].catalog == K1 and l[2].catalog == K2 and l[2].scope == "host-plus" and l[2].netCompat == "1.0.0" and l[3].catalog == nil, "decode: the catalog of each entry")
+    eq(HM.encode(l), "a-x=1.0.0@both#" .. K1 .. ",b-x=2.0.0/1.0.0@host-plus#" .. K2 .. ",c-x=1.0.0@both", "decode/encode round trip with tags")
+    -- bad tags drop the entry only, one reject each
+    l, rej = HM.decode("ok-a=1.0.0@both,b1=1.0.0@both#abc,b2=1.0.0@both#" .. K1:lower() .. ",b3=1.0.0@both#" .. K1 .. "0,b4=1.0.0@both#official,"
+        .. "b5=1.0.0@both#,b6=1.0.0@both#" .. K1 .. "#" .. K1 .. ",b7=1.0.0@#" .. K1 .. ",b8=1.0.0@bad#" .. K1 .. ",ok-b=1.0.0@host-plus#" .. K1)
+    eq(HM.encode(l), "ok-a=1.0.0@both,ok-b=1.0.0@host-plus#" .. K1, "decode: bad tags drop their entries, the rest kept")
+    eq(#rej, 8, "decode: one reject per bad entry")
+    -- the largest legal list, tags included, fits in 8192 bytes
+    ok(HM.MAX_ENTRY == 251, "MAX_ENTRY is 251", HM.MAX_ENTRY)
+    local parts = {}
+    for i = 1, 32 do parts[i] = string.rep("a", 97) .. string.format("%02d", i) .. "." .. string.rep("b", 100) .. "=999.999.999/999.999.999@host-plus#" .. K1 end
+    ok(#parts[1] == HM.MAX_ENTRY, "the longest tagged entry is MAX_ENTRY bytes", #parts[1])
+    local big = table.concat(parts, ",")
+    local w = HM.decode(big)
+    ok(w and #w == 32 and #big == 8063 and #big <= HM.MAX_BYTES, "32 longest tagged entries fit in 8192 bytes", #big)
+    ok(w and w[32].catalog == K1, "the longest list keeps its tags")
+    ok(HM.parseEntry(parts[1] .. "0") == nil, "an entry over MAX_ENTRY is refused")
+    -- copyList keeps the catalog, as a fresh item
+    local src = { { id = "a-x", version = "1.0.0", scope = "both", catalog = K1 } }
+    local cp = HM.copyList(src)
+    ok(cp[1] ~= src[1] and cp[1].catalog == K1, "copyList: fresh items with the catalog")
+    -- withCatalogs: tags from the map, never mutates, official or bad values write nothing
+    local base = { { id = "a-x", version = "1.0.0", scope = "both" }, { id = "b-x", version = "1.0.0", scope = "both" } }
+    local t = HM.withCatalogs(base, { ["a-x"] = K1, ["b-x"] = "official" })
+    ok(t ~= base and t[1].catalog == K1 and t[2].catalog == nil and base[1].catalog == nil, "withCatalogs: tags a fresh copy, the original untouched")
+    ok(HM.withCatalogs(base, { ["b-x"] = "official", ["a-x"] = "zz" }) == base, "withCatalogs: no tag, the same list")
+    ok(HM.withCatalogs(base, nil) == base and HM.withCatalogs(nil, {}) == nil, "withCatalogs: bad arguments return the list")
+    -- catalogMap skips junk rows
+    local m = HM.catalogMap({ { id = "a-x", catalog = K1 }, { id = "b-x", catalog = "official" }, { id = 5, catalog = K1 }, "junk", { id = "c-x", catalog = K1:lower() } })
+    ok(m["a-x"] == K1 and m["b-x"] == nil and m["c-x"] == nil and next(m, next(m)) == nil, "catalogMap: key ids of valid rows only")
+    ok(next(HM.catalogMap(nil)) == nil and next(HM.catalogMap("x")) == nil, "catalogMap: non-tables are empty")
+    -- tagger: reads the record once, again only for an unseen id; a failure leaves entries untagged
+    local reads = 0
+    local tag = HM.tagger(function() reads = reads + 1 return { { id = "a-x", catalog = K1 } } end)
+    local out = tag(base)
+    ok(out[1].catalog == K1 and out[2].catalog == nil and reads == 1, "tagger: the host's record tags the entry", reads)
+    tag(base); tag(base)
+    eq(reads, 1, "tagger: the record is cached while no new id appears")
+    tag({ { id = "z-x", version = "1.0.0", scope = "both" } })
+    eq(reads, 2, "tagger: a new id rescans once")
+    tag({ { id = "z-x", version = "1.0.0", scope = "both" } })
+    eq(reads, 2, "tagger: ...and is then known")
+    ok(HM.tagger(function() error("boom") end)(base) == base, "tagger: a raising installed() leaves entries untagged")
+    ok(HM.tagger(function() return nil, "data folder unknown" end)(base) == base, "tagger: a failed installed() leaves entries untagged")
+    ok(HM.tagger(function() return {} end)(base) == base, "tagger: an empty record leaves entries untagged")
+    ok(HM.tagger(function() return {} end)("junk") == "junk", "tagger: a non-list passes through")
+    -- over the shared value, the tag survives and a bad one is dropped
+    local v = HM.decodeShared("host|0.57.0|a-x=1.0.0@both#" .. K1 .. ",b-x=1.0.0@both#nope")
+    ok(v and #v.list == 1 and v.list[1].catalog == K1, "decodeShared: a tagged entry kept, a bad tag dropped")
+end
+
 -- ---------------------------------------------------------------- features
 do
     local F = require("nucleus.features")

@@ -19,7 +19,9 @@
 --
 -- Lobby sync story 1 (Net-3, the host's mod list): the host also writes HostMods (net/hostmods.lua: its own local-list
 -- entries of scope both and host-plus, from net/players.lua through env.hostMods) through <Core>_NetSetHostMods, when
--- the actor spawns and on each local-list change; a client reads it from the actor it already holds, behind the same
+-- the actor spawns and on each local-list change (catalogs-by-url story 6: an entry installed from an added catalog ends
+-- in "#<KEYID>", the catalog's 16 upper-case hex digit key id from core's own sources.json record, read by main.lua's
+-- env.hostMods and cached; official entries carry no tag); a client reads it from the actor it already holds, behind the same
 -- CoreVersion gate (the length first), and shares only what passed the checks:
 --   <core>.net.hostMods      "<status>|<coreVersion>|<HostMods>" (net/hostmods.lua encodeShared); status self (host,
 --                            standalone), host (a client with the list), waiting, version, rejected, no-world
