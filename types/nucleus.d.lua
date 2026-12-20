@@ -16,6 +16,7 @@
 ---@class Nucleus.CatalogPair
 ---@field id string the mod id
 ---@field version string the release's version
+---@field catalog? string "official" (default) or the added catalog's 16-hex key id the pair comes from (catalogs-by-url story 4)
 
 ---One catalog of the list: the official one first, then the ones the player added
 ---@class Nucleus.CatalogEntry
@@ -26,6 +27,17 @@
 ---@field owner string its owner (untrusted text for an added catalog)
 ---@field key string the pinned minisign public key
 ---@field accepted string|nil when the player accepted it (nil for the official catalog)
+
+---One installed mod and where it came from (catalogs-by-url story 4)
+---@class Nucleus.CatalogInstalled
+---@field folder string the mod's folder under Mods/
+---@field id string the mod's id (normalized)
+---@field version string the installed version ("" when mod.json has none)
+---@field catalog string "official" or the 16 upper-case hex digit key id of the added catalog it was installed from
+---@field recorded boolean false when no record names the source (read as official, as for a mod installed before the record existed)
+---@field state string "official" | "ok" | "unreachable" | "re-keyed" | "rejected" | "removed" | "unknown"
+---@field catalog_name? string the added catalog's name as the player accepted it (untrusted text)
+---@field updates boolean true when updates, installs over it and revocations may come from its catalog now
 
 ---A finished job's result
 ---@class Nucleus.CatalogResult
@@ -566,18 +578,26 @@ function _Nucleus_Catalog.accept(previewJob) end
 ---@since 0.23.0
 ---@param id string the mod id (1 to 200 bytes)
 ---@param version string the release's version (1 to 128 bytes)
+---@param catalog? string "official" (default) or an added catalog's 16-hex key id (catalogs-by-url story 4)
 ---@return integer|nil job # the job number, or nil with a reason
----@return string? reason # when nil: "busy", "no verified catalog", "not in the catalog", "too large", "downloads folder full", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
-function _Nucleus_Catalog.download(id, version) end
+---@return string? reason # when nil: "busy", "no verified catalog", "catalog not refreshed", "catalog <status>", "not in the catalog", "too large", "downloads folder full", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+function _Nucleus_Catalog.download(id, version, catalog) end
 
 ---  Mod Manager v2 story 12: the same argument rules as download.
 --- Fetches a release's icon into core's download cache (core.ui.image shows it with { cache = <sha256> }). Never raises.
 ---@since 0.33.0
 ---@param id string the mod id (1 to 200 bytes)
 ---@param version string the release's version (1 to 128 bytes)
+---@param catalog? string "official" (default) or an added catalog's 16-hex key id
 ---@return integer|nil job # the job number, or nil with a reason (download's, plus "no icon")
 ---@return string? reason # when nil
-function _Nucleus_Catalog.icon(id, version) end
+function _Nucleus_Catalog.icon(id, version, catalog) end
+
+--- Lists the installed mods and the catalog each came from. Never raises.
+---@since 0.57.0
+---@return Nucleus.CatalogInstalled[]|nil rows # the mods with a valid id, or nil with a reason
+---@return string? reason # when nil: "data folder unknown", the store's problem, "native part missing" or "error: <message>"
+function _Nucleus_Catalog.installed() end
 
 --- Lists the official catalog and the catalogs the player added. Never raises.
 ---@since 0.57.0
@@ -624,20 +644,35 @@ function _Nucleus_Catalog.refresh(id) end
 ---@return string? reason # when nil: "not added", "official", "busy", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
 function _Nucleus_Catalog.remove(id) end
 
+--- Works out what to stage to install target and its dependencies, each from the right catalog (CAP-9): the mod's own
+--- catalog first, then the official one; core and the Mod Manager only from the official one; a dependency installed
+--- already is kept when it meets the need, else updated, and only from the catalog it was installed from (CAP-7). Pure
+--- Lua over verified data; the native stage verifies every pair again. Never raises.
+---@since 0.57.0
+---@param target { id: string, catalog: string?, version: string? } the mod to install (no version: the newest for opts.build)
+---@param catalogs table<string, table> each usable catalog's verified index (a refresh payload's index) by catalog id ("official" or a 16-hex key id)
+---@param installed Nucleus.CatalogInstalled[] installed()'s rows
+---@param opts? { build: string? } the game build whose releases are offered (none: any)
+---@return { id: string, version: string, catalog: string, flag: string, from: string|nil, name: string }[]|nil set # dependencies first, ready for stage (id, version, catalog), or nil
+---@return string? why # unsatisfiable
+---@return table? info # { name, dep?, need?, catalog? } (names are untrusted text)
+function _Nucleus_Catalog.resolve(target, catalogs, installed, opts) end
+
 --- Stages an install of the listed mods into the change core's helper applies when the game exits (core.apply). Never raises.
 ---@since 0.26.0
 ---@param list Nucleus.CatalogPair[] 1 to 16 { id, version } pairs, dependencies first
 ---@return integer|nil job # the job number, or nil with a reason
----@return string? reason # when nil: "busy", "no verified index", "applying", "interrupted", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+---@return string? reason # when nil: "busy", "no verified index", "catalog not refreshed", "catalog <status>", "wrong-source: <why>", "catalog-unavailable: <why>", "applying", "interrupted", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
 function _Nucleus_Catalog.stage(list) end
 
 --- Stages the removal of an installed (id, version) into the same change. Never raises.
 ---@since 0.27.0
 ---@param id string the installed mod's id (1 to 200 bytes)
 ---@param version string its installed version (1 to 128 bytes)
----@return integer|nil job # the job number, or nil with a reason (stage's)
+---@param catalog? string the catalog it was installed from ("official" or a 16-hex key id); none: its record decides
+---@return integer|nil job # the job number, or nil with a reason (stage's, plus "wrong-source: <why>")
 ---@return string? reason # when nil
-function _Nucleus_Catalog.unstage(id, version) end
+function _Nucleus_Catalog.unstage(id, version, catalog) end
 
 ---@class Nucleus.Client
 local _Nucleus_Client = {}

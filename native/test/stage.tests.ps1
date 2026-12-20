@@ -773,6 +773,102 @@ try {
     $applied = Apply
     $rec = [IO.File]::ReadAllText((Join-Path $data 'paused.txt'))
     Ok ([IO.File]::ReadAllText($modsTxt).Contains("HudClock : 0`r`nKeybinds") -and $rec.Contains("mod`tHudClock`tmodstxt=on`tenabledtxt=no")) 'install while paused: a 0 line, HudClock in the record' "helper: $applied; record: $rec"
+    # ---------------------------------------------------------------- catalogs-by-url story 4: the source catalog (CAP-7, CAP-8, CAP-9)
+    # The test exe has one verified index, so -Catalog only labels it: what is checked is core's record of the source
+    # (sources.json), the wrong-source and not-official refusals, the installed list (-Installed) and the removal of a mod
+    # whose catalog has no index any more (an empty index: the orphan path).
+    $K1 = 'FCB058D4CEA6B37E'
+    $K2 = '0123456789ABCDEF'
+    $sourcesFile = Join-Path $data 'sources.json'
+    function Sources { if (Test-Path -LiteralPath $sourcesFile) { Get-Content -LiteralPath $sourcesFile -Raw | ConvertFrom-Json } }
+    function Installed-Lines { Run-Exe -Installed -Root $root; @($script:out | Where-Object { $_.StartsWith('installed: ') } | ForEach-Object { $_.Substring(11) }) }
+    function Stage-From([string] $catalog, [string[]] $pairs) { Run-Exe -Stage @pairs -Catalog $catalog -Root $root @net }
+    # An index with no packages, signed: a catalog that was removed, is unreachable or was re-keyed has no index to ask.
+    $ixEmpty = Join-Path $tmp 'index-empty.json'
+    ([ordered]@{ schema = 2; serial = 8; issued = '2026-11-21T10:00:00Z'; packages = @() } | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath $ixEmpty -Encoding utf8NoBOM
+    Sign $ixEmpty 'release'
+
+    Reset-Layout
+    $l = Installed-Lines
+    Ok (($l | Where-Object { $_ -ceq "$name $CORE 0.25.0 official inferred" }).Count -eq 1) 'source: a mod with no record is read as official (inferred)' ($l -join ' | ')
+
+    # an install from an added catalog records it, and its install is read back after the apply
+    Stage-From $K1 @($HC, '0.3.0')
+    $s = Sources
+    Ok ((Outcome) -eq 'outcome: ok' -and $s.schema -eq 1 -and $s.mods.Count -eq 1 -and $s.mods[0].id -ceq $HC -and $s.mods[0].version -ceq '0.3.0' -and $s.mods[0].catalog -ceq $K1) 'source: an install from an added catalog is recorded before the plan' "$(Shown); $(Get-Content -LiteralPath $sourcesFile -Raw -ErrorAction SilentlyContinue)"
+    $l = Installed-Lines
+    Ok (-not ($l | Where-Object { $_ -like "HudClock *" })) 'source: nothing is installed before the apply' ($l -join ' | ')
+    $applied = Apply
+    $l = Installed-Lines
+    Ok (($l | Where-Object { $_ -ceq "HudClock $HC 0.3.0 $K1 recorded" }).Count -eq 1 -and ($l | Where-Object { $_ -ceq "$name $CORE 0.25.0 official inferred" }).Count -eq 1) 'source: the installed mod names its catalog (recorded), core stays official' "helper: $applied; $($l -join ' | ')"
+
+    # an update only from the catalog it came from (CAP-7): the official one is refused and nothing changes
+    $before = Snap $staged
+    Stage-From 'official' @($HC, '0.4.0')
+    Ok ((Outcome) -eq 'outcome: wrong-source' -and (Has-Line $K1) -and (Same $before (Snap $staged))) 'source: an update from another catalog is refused (wrong-source), nothing staged' (Shown)
+    Stage-From $K2 @($HC, '0.4.0')
+    Ok ((Outcome) -eq 'outcome: wrong-source' -and (Same $before (Snap $staged))) 'source: an update from a third catalog is refused too' (Shown)
+    Stage-From $K1 @($HC, '0.4.0')
+    $s = Sources
+    Ok ((Outcome) -eq 'outcome: ok' -and @($s.mods | Where-Object { $_.id -ceq $HC }).Count -eq 2) 'source: the update from its own catalog stages, both versions recorded' "$(Shown); $(Get-Content -LiteralPath $sourcesFile -Raw)"
+    $l = Installed-Lines
+    Ok (($l | Where-Object { $_ -ceq "HudClock $HC 0.3.0 $K1 recorded" }).Count -eq 1) 'source: the installed 0.3.0 keeps its source while 0.4.0 is only staged' ($l -join ' | ')
+    $applied = Apply
+    $l = Installed-Lines
+    Ok (($l | Where-Object { $_ -ceq "HudClock $HC 0.4.0 $K1 recorded" }).Count -eq 1) 'source: after the apply the installed 0.4.0 names the same catalog' "helper: $applied; $($l -join ' | ')"
+
+    # CAP-9: core and the Mod Manager only from the official catalog
+    $before = Snap $staged
+    Stage-From $K1 @($CORE, '0.31.0')
+    Ok ((Outcome) -eq 'outcome: not-official' -and (Same $before (Snap $staged))) 'source: core from an added catalog is refused (not-official)' (Shown)
+    Stage-From 'zz' @($HC, '0.4.0')
+    Ok ((Outcome) -eq 'outcome: error' -and (Same $before (Snap $staged))) 'source: a catalog that is neither official nor a key id is refused' (Shown)
+
+    # CAP-8: the catalog has no index any more (removed, unreachable, re-keyed): the mod is removed from installed.txt's record
+    $before = Snap $staged
+    Run-Exe -Unstage $HC '0.4.0' -Catalog $K1 -Root $root @net -Index $ixEmpty
+    $pl = Payload
+    Ok ((Outcome) -eq 'outcome: ok' -and $pl -and $pl.owners.Count -eq 1 -and $pl.owners[0].id -ceq $HC -and $pl.owners[0].files -ge 1) 'orphan: a mod whose catalog has no index is uninstalled from the installed record' (Shown)
+    $applied = Apply
+    Ok (-not (Test-Path -LiteralPath (Join-Path $mods 'HudClock')) -and -not [IO.File]::ReadAllText($modsTxt).Contains('HudClock')) 'orphan: its files and mods.txt line are gone after the apply' "helper: $applied"
+    # a stage of another mod prunes the record of what is no longer installed
+    Stage-From 'official' @('nuclearnightmare-community.alpha', '1.0.0')
+    $s = Sources
+    Ok ((Outcome) -eq 'outcome: ok' -and @($s.mods | Where-Object { $_.id -ceq $HC }).Count -eq 0 -and @($s.mods | Where-Object { $_.id -ceq 'nuclearnightmare-community.alpha' -and $_.catalog -ceq 'official' }).Count -eq 1) 'source: the record of an uninstalled mod is pruned at the next stage; an official install is recorded as official' "$(Shown); $(Get-Content -LiteralPath $sourcesFile -Raw)"
+    $applied = Apply
+
+    # the same id installed from the official catalog is never updated from an added one
+    Reset-Layout
+    Stage-From 'official' @($HC, '0.3.0')
+    $applied = Apply
+    $before = Snap $staged
+    Stage-From $K1 @($HC, '0.4.0')
+    Ok ((Outcome) -eq 'outcome: wrong-source' -and (Same $before (Snap $staged))) 'source: a mod installed from the official catalog is not updated from an added one' (Shown)
+    # a mod with no record at all (an install before the record existed) is official
+    Remove-Item -LiteralPath $sourcesFile -Force
+    $l = Installed-Lines
+    Ok (($l | Where-Object { $_ -ceq "HudClock $HC 0.3.0 official inferred" }).Count -eq 1) 'source: a mod with no record is read as official (inferred)' ($l -join ' | ')
+    Stage-From 'official' @($HC, '0.4.0')
+    Ok ((Outcome) -eq 'outcome: ok') 'source: ...and its update from the official catalog stages' (Shown)
+    $applied = Apply
+
+    # a corrupt record is read as empty, moved aside by the next stage, never deleted
+    [IO.File]::WriteAllText($sourcesFile, '{"schema":1,"mods":[{"id":"x"', $utf8)
+    Run-Exe -Installed -Root $root
+    Ok ((Has-Line 'sources.json: corrupt') -and (Has-Line "installed: HudClock $HC 0.4.0 official inferred")) 'source: a corrupt record is read as empty and reported' (Shown)
+    Stage-From $K1 @('nuclearnightmare-community.alpha', '1.0.0')
+    $aside = @(Get-ChildItem -LiteralPath $data -Filter 'sources.json.bad-*' -File)
+    $s = Sources
+    Ok ((Outcome) -eq 'outcome: ok' -and $aside.Count -eq 1 -and $s.mods.Count -ge 1) 'source: a stage moves a corrupt record aside and writes a new one' "$(Shown); aside: $($aside.Name -join ',')"
+    $applied = Apply
+    # untrusted record text never becomes anything: a record naming a bad catalog or version is corrupt, not believed
+    [IO.File]::WriteAllText($sourcesFile, "{`"schema`":1,`"mods`":[{`"id`":`"$HC`",`"version`":`"0.4.0`",`"catalog`":`"..\\..\\evil`"}]}", $utf8)
+    Run-Exe -Installed -Root $root
+    Ok ((Has-Line 'sources.json: corrupt') -and (Has-Line "installed: HudClock $HC 0.4.0 official inferred")) 'source: a record with a catalog that is not official or a key id is corrupt' (Shown)
+    [IO.File]::WriteAllText($sourcesFile, ('x' * 300000), $utf8)
+    Run-Exe -Installed -Root $root
+    Ok (Has-Line 'sources.json: corrupt') 'source: a record over 256 KiB is corrupt' (Shown)
+    Remove-Item -LiteralPath $sourcesFile -Force
 } catch {
     $script:failed++
     Write-Host "FAIL: runner failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"

@@ -38,8 +38,22 @@
 --   remove(id)               -> true, or nil, reason                                    (catalogs-by-url story 3)
 --       Removes an added catalog (its entry, pinned key and files). reason: "not added", "official" (the official catalog
 --       has no remove), "busy", "data folder unknown", "bad arguments: <why>".
---   download(id, version)    -> job, or nil, reason
---       Starts downloading one release file named by the last verified catalog. id and version are strings; nothing
+--   installed()              -> { row, ... }, or nil, reason                          (catalogs-by-url story 4)
+--       The mods under Mods/ and the catalog each came from: row = { folder, id, version, catalog = "official" | <16 upper-case
+--       hex key id>, recorded = true | false (false: no record, read as official, which is what every mod installed before
+--       this record existed is), state = "official" | "ok" | "unreachable" | "re-keyed" | "rejected" | "removed" |
+--       "unknown" (what the last refresh of an added catalog said; "removed": the player removed it; "unknown": not
+--       refreshed yet this session), catalog_name (untrusted text, an added catalog's accepted name), updates = true when
+--       updates, installs over it and revocations may come from its catalog now (official, or an added catalog whose last
+--       refresh was ok) }. Rows with no valid id are left out. Mods from a removed, unreachable or re-keyed catalog stay
+--       installed and running: they only lose their updates (stage refuses them) and can still be uninstalled (unstage).
+--       reason: "data folder unknown", the store's problem, "native part missing", "error: <message>".
+--   resolve(target, catalogs, installed[, opts]) -> set, or nil, why, info       (catalogs-by-url story 4, CAP-9)
+--       The install order for one mod and its dependencies, from the catalogs' verified indexes (pure Lua; core's native
+--       stage checks every pair again against its own verified index): see the function. Never raises.
+--   download(id, version[, catalog]) -> job, or nil, reason
+--       Starts downloading one release file named by the last verified catalog (catalog: "official", the default, or an
+--       added catalog's 16-hex key id; reason then also "catalog not refreshed" or "catalog <status>"). id and version are strings; nothing
 --       else reaches the native part. reason: "busy", "no verified catalog", "not in the catalog", "too large",
 --       "downloads folder full", "data folder unknown", "bad arguments: <why>", "native part missing",
 --       "error: <message>" (for example an id the normalizer refuses).
@@ -59,7 +73,11 @@
 --       revoked }; a download's: { id, version, sha256, size, file }; a stage's: { txn, owners = { { id, version, name,
 --       files, bytes }, ... }, ops }. reason: "unknown job", "bad job", "native part missing", "error: <message>".
 --   stage(list)              -> job, or nil, reason                                   (Mod Manager v2 story 5)
---       Stages an install of every (id, version) in list = { { id = <string>, version = <string> }, ... } (1 to 16, in
+--       Stages an install of every (id, version) in list = { { id = <string>, version = <string>, catalog = <string> }, ... }
+--       (catalog: "official", the default, or an added catalog's key id: each pair is resolved against that catalog only,
+--       core and the Mod Manager only against the official one; an installed mod is updated only from the catalog it came
+--       from and only while that catalog is usable: reasons "wrong-source: ...", "catalog-unavailable: ...", and the
+--       outcomes wrong-source and not-official) (1 to 16, in
 --       order: dependencies first) into the change core's helper applies when the game exits (core.apply): core's
 --       native part downloads and verifies each release zip, reads it, maps its files to install-layout paths and
 --       merges them into the staged plan. Only the ids and versions reach the native part; nothing from Lua becomes a
@@ -70,7 +88,10 @@
 --       example an id the normalizer refuses, or an id listed twice).
 --       Story 6: an installed owner makes a pair an update (the installed version's files the new release lacks are
 --       deleted; a downgrade only away from an installed version the verified revoked list names).
---   unstage(id, version)     -> job, or nil, reason                                   (Mod Manager v2 story 6)
+--   unstage(id, version[, catalog]) -> job, or nil, reason                            (Mod Manager v2 story 6)
+--       catalog (optional) must be the catalog the mod was installed from (its record), else "wrong-source: ..."; with none
+--       the record decides. A mod whose catalog was removed, is unreachable or was re-keyed is removed from installed.txt's
+--       record like a mod gone from the catalog (story 73), so it can always be uninstalled.
 --       Stages the removal of the installed (id, version) into the same change: a delete for each file the installed
 --       version owns (a file changed on disk is kept and counted) and its mods.txt line removed. Only the id and version
 --       reach the native part. Outcomes (poll): ok, not-installed, changed, not-in-catalog, base-pack (core or Mod
@@ -92,6 +113,9 @@ local KEY_STAGE, KEY_UNSTAGE = V.name .. "_CatalogStage", V.name .. "_CatalogUns
 local KEY_ICON = V.name .. "_CatalogIcon"
 local KEY_LIST, KEY_PREVIEW = V.name .. "_CatalogList", V.name .. "_CatalogPreview"
 local KEY_ACCEPT, KEY_REMOVE = V.name .. "_CatalogAccept", V.name .. "_CatalogRemove"
+local KEY_INSTALLED = V.name .. "_CatalogInstalled"
+local MID = require(BASE .. ".modid")
+local SV = require(BASE .. ".semver")
 
 -- What a payload may hold: two 4 MiB catalog files and the detail lines, nested at most 64 deep inside one wrapper.
 M.CAPS = { maxBytes = 9 * 1024 * 1024, maxDepth = 66, maxValues = 2000000, maxString = 4 * 1024 * 1024 }
@@ -109,6 +133,15 @@ local function call(key, ...)
     return true, table.unpack(res, 2, res.n)
 end
 
+-- An optional catalog argument: nil is the official catalog; else "official" or 16 hex digits.
+local function catalogArg(v, name)
+    if v == nil or v == "official" then return "official" end
+    if type(v) ~= "string" or not v:match("^%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x$") then
+        return nil, ("%s must be 'official' or an added catalog's 16 hex digit id"):format(name)
+    end
+    return v:upper()
+end
+
 -- A string argument the native can take whole: no NUL byte (the native reads C strings) and at most max bytes.
 local function textArg(v, name, max)
     if type(v) ~= "string" then return nil, ("%s must be a string"):format(name) end
@@ -121,6 +154,7 @@ end
 ---@class Nucleus.CatalogPair
 ---@field id string the mod id
 ---@field version string the release's version
+---@field catalog? string "official" (default) or the added catalog's 16-hex key id the pair comes from (catalogs-by-url story 4)
 
 ---Starts fetching and verifying a catalog on core's worker; read the result with poll. Never raises.
 ---@param id? string an added catalog's key id (16 hex digits); none is the official catalog
@@ -206,15 +240,23 @@ end
 ---Starts downloading one release file named by the last verified catalog. Never raises.
 ---@param id string the mod id (1 to 200 bytes)
 ---@param version string the release's version (1 to 128 bytes)
+---@param catalog? string "official" (default) or an added catalog's 16-hex key id (catalogs-by-url story 4)
 ---@return integer|nil job the job number, or nil with a reason
----@return string? reason when nil: "busy", "no verified catalog", "not in the catalog", "too large", "downloads folder full", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+---@return string? reason when nil: "busy", "no verified catalog", "catalog not refreshed", "catalog <status>", "not in the catalog", "too large", "downloads folder full", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
 ---@since 0.23.0
-function M.download(id, version)
+function M.download(id, version, catalog)
     local okId, whyId = textArg(id, "id", M.MAX_ID)
     if not okId then return nil, "bad arguments: " .. whyId end
     local okV, whyV = textArg(version, "version", M.MAX_VERSION)
     if not okV then return nil, "bad arguments: " .. whyV end
-    local ok, job, why = call(KEY_DOWNLOAD, id, version)
+    local ok, job, why
+    if catalog == nil then
+        ok, job, why = call(KEY_DOWNLOAD, id, version)
+    else
+        local cat, whyC = catalogArg(catalog, "catalog")
+        if not cat then return nil, "bad arguments: " .. whyC end
+        ok, job, why = call(KEY_DOWNLOAD, id, version, cat)
+    end
     if not ok then return nil, job end
     if math.type(job) == "integer" then return job end
     return nil, type(why) == "string" and why or "error: no job"
@@ -224,15 +266,23 @@ end
 ---Fetches a release's icon into core's download cache (core.ui.image shows it with { cache = <sha256> }). Never raises.
 ---@param id string the mod id (1 to 200 bytes)
 ---@param version string the release's version (1 to 128 bytes)
+---@param catalog? string "official" (default) or an added catalog's 16-hex key id
 ---@return integer|nil job the job number, or nil with a reason (download's, plus "no icon")
 ---@return string? reason when nil
 ---@since 0.33.0
-function M.icon(id, version)
+function M.icon(id, version, catalog)
     local okId, whyId = textArg(id, "id", M.MAX_ID)
     if not okId then return nil, "bad arguments: " .. whyId end
     local okV, whyV = textArg(version, "version", M.MAX_VERSION)
     if not okV then return nil, "bad arguments: " .. whyV end
-    local ok, job, why = call(KEY_ICON, id, version)
+    local ok, job, why
+    if catalog == nil then
+        ok, job, why = call(KEY_ICON, id, version)
+    else
+        local cat, whyC = catalogArg(catalog, "catalog")
+        if not cat then return nil, "bad arguments: " .. whyC end
+        ok, job, why = call(KEY_ICON, id, version, cat)
+    end
     if not ok then return nil, job end
     if math.type(job) == "integer" then return job end
     return nil, type(why) == "string" and why or "error: no job"
@@ -241,7 +291,7 @@ end
 ---Stages an install of the listed mods into the change core's helper applies when the game exits (core.apply). Never raises.
 ---@param list Nucleus.CatalogPair[] 1 to 16 { id, version } pairs, dependencies first
 ---@return integer|nil job the job number, or nil with a reason
----@return string? reason when nil: "busy", "no verified index", "applying", "interrupted", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
+---@return string? reason when nil: "busy", "no verified index", "catalog not refreshed", "catalog <status>", "wrong-source: <why>", "catalog-unavailable: <why>", "applying", "interrupted", "data folder unknown", "bad arguments: <why>", "native part missing" or "error: <message>"
 ---@since 0.26.0
 function M.stage(list)
     if type(list) ~= "table" then return nil, "bad arguments: list must be a table of { id, version }" end
@@ -261,8 +311,11 @@ function M.stage(list)
         if not okId then return nil, "bad arguments: " .. whyId end
         local okV, whyV = textArg(e.version, ("entry %d's version"):format(i), M.MAX_VERSION)
         if not okV then return nil, "bad arguments: " .. whyV end
+        local cat, whyC = catalogArg(e.catalog, ("entry %d's catalog"):format(i))
+        if not cat then return nil, "bad arguments: " .. whyC end
         args[#args + 1] = e.id
         args[#args + 1] = e.version
+        args[#args + 1] = cat
     end
     local ok, job, why = call(KEY_STAGE, table.unpack(args, 1, #args))
     if not ok then return nil, job end
@@ -273,18 +326,175 @@ end
 ---Stages the removal of an installed (id, version) into the same change. Never raises.
 ---@param id string the installed mod's id (1 to 200 bytes)
 ---@param version string its installed version (1 to 128 bytes)
----@return integer|nil job the job number, or nil with a reason (stage's)
+---@param catalog? string the catalog it was installed from ("official" or a 16-hex key id); none: its record decides
+---@return integer|nil job the job number, or nil with a reason (stage's, plus "wrong-source: <why>")
 ---@return string? reason when nil
 ---@since 0.27.0
-function M.unstage(id, version)
+function M.unstage(id, version, catalog)
     local okId, whyId = textArg(id, "id", M.MAX_ID)
     if not okId then return nil, "bad arguments: " .. whyId end
     local okV, whyV = textArg(version, "version", M.MAX_VERSION)
     if not okV then return nil, "bad arguments: " .. whyV end
-    local ok, job, why = call(KEY_UNSTAGE, id, version)
+    local ok, job, why
+    if catalog == nil then
+        ok, job, why = call(KEY_UNSTAGE, id, version)
+    else
+        local cat, whyC = catalogArg(catalog, "catalog")
+        if not cat then return nil, "bad arguments: " .. whyC end
+        ok, job, why = call(KEY_UNSTAGE, id, version, cat)
+    end
     if not ok then return nil, job end
     if math.type(job) == "integer" then return job end
     return nil, type(why) == "string" and why or "error: no job"
+end
+
+---One installed mod and where it came from (catalogs-by-url story 4)
+---@class Nucleus.CatalogInstalled
+---@field folder string the mod's folder under Mods/
+---@field id string the mod's id (normalized)
+---@field version string the installed version ("" when mod.json has none)
+---@field catalog string "official" or the 16 upper-case hex digit key id of the added catalog it was installed from
+---@field recorded boolean false when no record names the source (read as official, as for a mod installed before the record existed)
+---@field state string "official" | "ok" | "unreachable" | "re-keyed" | "rejected" | "removed" | "unknown"
+---@field catalog_name? string the added catalog's name as the player accepted it (untrusted text)
+---@field updates boolean true when updates, installs over it and revocations may come from its catalog now
+
+---Lists the installed mods and the catalog each came from. Never raises.
+---@return Nucleus.CatalogInstalled[]|nil rows the mods with a valid id, or nil with a reason
+---@return string? reason when nil: "data folder unknown", the store's problem, "native part missing" or "error: <message>"
+---@since 0.57.0
+function M.installed()
+    local ok, text, why = call(KEY_INSTALLED)
+    if not ok then return nil, text end
+    if type(text) ~= "string" then return nil, type(why) == "string" and why or "error: no list" end
+    local value, err = json.decode(text, M.CAPS)
+    if type(value) ~= "table" then return nil, "error: " .. tostring(err) end
+    return value
+end
+
+M.MAX_DEPTH = 16
+local BASE_NS = "nuclearnightmare-community"
+
+-- The ids of core and the Mod Manager (the base pack): only the official catalog ever supplies them.
+local function isBaseId(id)
+    return id == BASE_NS .. "." .. V.name:lower() or id == BASE_NS .. ".mod-manager"
+end
+
+local function findPackage(index, id)
+    local packages = type(index) == "table" and index.packages
+    if type(packages) ~= "table" then return nil end
+    for i, p in ipairs(packages) do
+        if i > 4096 then return nil end
+        if type(p) == "table" and MID.normalize(p.id) == id then return p end
+    end
+    return nil
+end
+
+-- The version of package p to offer: the exact one asked for, else the newest that meets need (nil: any) and, with
+-- opts.build, was released for that game build. Returns the version entry.
+local function pickVersion(p, want, need, build)
+    local best
+    for i, v in ipairs(type(p.versions) == "table" and p.versions or {}) do
+        if i > 4096 then break end
+        if type(v) == "table" and SV.parse(v.version) then
+            local okBuild = build == nil or (type(v.game) == "table" and v.game.build == build)
+            local okVer = want == nil and (need == nil or SV.satisfies(v.version, need)) or v.version == want
+            if okBuild and okVer and (not best or SV.compare(v.version, best.version) > 0) then best = v end
+        end
+    end
+    return best
+end
+
+---Works out what to stage to install target and its dependencies, each from the right catalog (CAP-9): the mod's own
+---catalog first, then the official one; core and the Mod Manager only from the official one; a dependency installed
+---already is kept when it meets the need, else updated, and only from the catalog it was installed from (CAP-7). Pure
+---Lua over verified data; the native stage verifies every pair again. Never raises.
+---@param target { id: string, catalog?: string, version?: string } the mod to install (no version: the newest for opts.build)
+---@param catalogs table<string, table> each usable catalog's verified index (a refresh payload's index) by catalog id ("official" or a 16-hex key id)
+---@param installed Nucleus.CatalogInstalled[] installed()'s rows
+---@param opts? { build?: string } the game build whose releases are offered (none: any)
+---@return { id: string, version: string, catalog: string, flag: string, from: string|nil, name: string }[]|nil set dependencies first, ready for stage (id, version, catalog), or nil
+---@return string? why "unsatisfiable", "wrong-source", "catalog-unavailable", "too-many" or "bad arguments"
+---@return table? info { name, dep?, need?, catalog? } (names are untrusted text)
+---@since 0.57.0
+function M.resolve(target, catalogs, installed, opts)
+    local ok, a, b, c = pcall(function()
+        if type(target) ~= "table" or type(catalogs) ~= "table" or type(installed) ~= "table" then return nil, "bad arguments", { name = "-" } end
+        local tid = MID.normalize(target.id)
+        if not tid then return nil, "bad arguments", { name = "-" } end
+        local own = catalogArg(target.catalog, "catalog")
+        if not own then return nil, "bad arguments", { name = tid } end
+        local build = type(opts) == "table" and type(opts.build) == "string" and opts.build or nil
+        local byId = {}
+        for _, r in ipairs(installed) do
+            local rid = type(r) == "table" and MID.normalize(r.id)
+            if rid and not byId[rid] then byId[rid] = r end
+        end
+        local set, chosen, visiting = {}, {}, {}
+        local function nameOf(p, id) return type(p) == "table" and type(p.name) == "string" and #p.name <= 64 and p.name or id end
+        local function fail(why, info) return nil, why, info end
+
+        -- Chooses, for id, the catalog and version: wantVersion exact, else the newest meeting need.
+        local function choose(id, from, wantVersion, need, byTarget)
+            local row = byId[id]
+            local candidates
+            if isBaseId(id) then candidates = { "official" }
+            elseif row then
+                -- installed: only its own source can update it (CAP-7), and only while that catalog is usable (CAP-8)
+                if row.catalog ~= from and byTarget then return nil, "wrong-source", { name = id, catalog = row.catalog } end
+                candidates = { row.catalog }
+            elseif from == "official" then candidates = { "official" }
+            else candidates = { from, "official" } end
+            if row and row.updates == false then return nil, "catalog-unavailable", { name = id, catalog = row.catalog } end
+            for _, cid in ipairs(candidates) do
+                local p = findPackage(catalogs[cid], id)
+                if p then
+                    local v = pickVersion(p, wantVersion, need, build)
+                    if v then return { pkg = p, ver = v, catalog = cid } end
+                end
+            end
+            return nil, "unsatisfiable", { name = id }
+        end
+
+        local function visit(id, from, wantVersion, need, byTarget, depth)
+            if depth > M.MAX_DEPTH then return fail("unsatisfiable", { name = id }) end
+            local pick, why, info = choose(id, from, wantVersion, need, byTarget)
+            if not pick then return fail(why, info) end
+            visiting[id] = true
+            for _, d in ipairs(type(pick.ver.dependsOn) == "table" and pick.ver.dependsOn or {}) do
+                local did = type(d) == "table" and MID.normalize(d.id)
+                if not did or type(d.version) ~= "string" then return fail("unsatisfiable", { name = nameOf(pick.pkg, id) }) end
+                local have = byId[did]
+                local haveVer = have and have.version
+                if chosen[did] then
+                    if not SV.satisfies(chosen[did].version, d.version) then return fail("unsatisfiable", { name = nameOf(pick.pkg, id), dep = did, need = d.version }) end
+                elseif visiting[did] then
+                    return fail("unsatisfiable", { name = nameOf(pick.pkg, id), dep = did, need = d.version })
+                elseif haveVer and SV.satisfies(haveVer, d.version) then
+                    -- the installed copy does
+                else
+                    local r1, r2, r3 = visit(did, pick.catalog, nil, d.version, false, depth + 1)
+                    if r1 == nil and r2 then return fail(r2, r3 and r3.dep == nil and { name = nameOf(pick.pkg, id), dep = did, need = d.version, catalog = r3.catalog } or r3) end
+                end
+            end
+            visiting[id] = nil
+            if not chosen[id] then
+                local row = byId[id]
+                local e = { id = id, version = pick.ver.version, catalog = pick.catalog, name = nameOf(pick.pkg, id),
+                    flag = row and "update" or "new", from = row and row.version or nil }
+                set[#set + 1] = e
+                chosen[id] = e
+            end
+            return true
+        end
+
+        local r1, r2, r3 = visit(tid, own, target.version, nil, true, 0)
+        if r1 == nil then return nil, r2, r3 end
+        if #set > M.MAX_PAIRS then return nil, "too-many", { name = set[#set].name } end
+        return set
+    end)
+    if not ok then return nil, "bad arguments", { name = "-" } end
+    return a, b, c
 end
 
 ---A finished job's result

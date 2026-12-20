@@ -36,6 +36,8 @@ return function(X)
     local function Rm(...) return _G[nRm](...) end
     local function Ic(...) return _G[nI](...) end
     local function Un(...) return _G[nU](...) end
+    local nIn = CORE .. "_CatalogInstalled" -- catalogs-by-url story 4
+    local function In(...) return _G[nIn](...) end
     local function St(...) return _G[nS](...) end
     local function R(...) return _G[nR](...) end
     local function D(...) return _G[nD](...) end
@@ -110,9 +112,13 @@ return function(X)
         local long = ("a"):rep(100) .. "." .. ("b"):rep(100)
         -- Download's argument checks, and (Mod Manager v2 story 12) Icon's: the same checks and texts under its name.
         local function idVersionCases(D, nD, k)
-            case(P .. "cat-" .. k .. "-none", nD .. "()" .. t, f(D), E.err(nD .. ": expected 2 arguments (id, version), got 0"))
-            case(P .. "cat-" .. k .. "-one", nD .. "(\"a.b\")" .. t, f(D, "a.b"), E.err(nD .. ": expected 2 arguments (id, version), got 1"))
-            case(P .. "cat-" .. k .. "-three", nD .. "(\"a.b\", \"1.0.0\", 1)" .. t, f(D, "a.b", "1.0.0", 1), E.err(nD .. ": expected 2 arguments (id, version), got 3"))
+            case(P .. "cat-" .. k .. "-none", nD .. "()" .. t, f(D), E.err(nD .. ": expected 2 or 3 arguments (id, version[, catalog]), got 0"))
+            case(P .. "cat-" .. k .. "-one", nD .. "(\"a.b\")" .. t, f(D, "a.b"), E.err(nD .. ": expected 2 or 3 arguments (id, version[, catalog]), got 1"))
+            case(P .. "cat-" .. k .. "-three", nD .. "(\"a.b\", \"1.0.0\", 1)" .. t, f(D, "a.b", "1.0.0", 1), E.err(nD .. ": argument 3 (catalog) must be a string, got an integer"))
+            case(P .. "cat-" .. k .. "-four", nD .. "(\"a.b\", \"1.0.0\", \"official\", 1)" .. t, f(D, "a.b", "1.0.0", "official", 1), E.err(nD .. ": expected 2 or 3 arguments (id, version[, catalog]), got 4"))
+            case(P .. "cat-" .. k .. "-cat-bad", nD .. "(\"a.b\", \"1.0.0\", \"nope\")" .. t, f(D, "a.b", "1.0.0", "nope"), E.err(nD .. ": argument 3 (catalog) must be 'official' or 16 hex digits, got 'nope'"))
+            case(P .. "cat-" .. k .. "-cat-huge", nD .. "(\"a.b\", \"1.0.0\", <1 MiB>)" .. t, f(D, "a.b", "1.0.0", ("a"):rep(1 << 20)), E.err(nD .. ": argument 3 (catalog) must be 'official' or 16 hex digits"))
+            case(P .. "cat-" .. k .. "-cat-unknown", nD .. "(\"a.b\", \"1.0.0\", <a catalog never refreshed>)" .. t, f(D, "a.b", "1.0.0", "0000000000000000"), nilReason("catalog not refreshed"))
             case(P .. "cat-" .. k .. "-id-int", nD .. "(1, \"1.0.0\")" .. t, f(D, 1, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got an integer"))
             case(P .. "cat-" .. k .. "-id-nil", nD .. "(nil, \"1.0.0\")" .. t, f(D, nil, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got nil"))
             case(P .. "cat-" .. k .. "-id-table", nD .. "({}, \"1.0.0\")" .. t, f(D, {}, "1.0.0"), E.err(nD .. ": argument 1 (id) must be a string, got a table"))
@@ -143,38 +149,57 @@ return function(X)
         case(P .. "cat-poll-2^53", nP .. "(2^53)" .. t, f(Pl, 1 << 53), E.err(nP .. ": job 9007199254740992 is out of range"))
         case(P .. "cat-poll-minint", nP .. "(math.mininteger)" .. t, f(Pl, math.mininteger), E.err(nP .. ": job " .. math.mininteger .. " is out of range"))
         case(P .. "cat-poll-max", nP .. "(2^53-1) [never issued]" .. t, f(Pl, MAXJOB), nilReason("unknown job"))
-        -- Mod Manager v2 story 5: <Core>_CatalogStage(id1, v1, ..., idN, vN), N 1..16.
-        local cnt = nS .. ": expected 1 to 16 (id, version) pairs (2 to 32 arguments), got "
+        -- Mod Manager v2 story 5 (triples since catalogs-by-url story 4): <Core>_CatalogStage(id1, v1, c1, ..., idN, vN, cN), N 1..16.
+        local cnt = nS .. ": expected 1 to 16 (id, version, catalog) triples (3 to 48 arguments), got "
+        local O = "official"
         case(P .. "cat-stage-none", nS .. "()" .. t, f(St), E.err(cnt .. "0"))
         case(P .. "cat-stage-one", nS .. "(\"a.b\")" .. t, f(St, "a.b"), E.err(cnt .. "1"))
-        case(P .. "cat-stage-odd", nS .. "(\"a.b\", \"1.0.0\", \"c.d\")" .. t, f(St, "a.b", "1.0.0", "c.d"), E.err(nS .. ": expected (id, version) pairs, got an odd count of 3 arguments"))
+        case(P .. "cat-stage-two", nS .. "(\"a.b\", \"1.0.0\")" .. t, f(St, "a.b", "1.0.0"), E.err(cnt .. "2"))
+        case(P .. "cat-stage-odd", nS .. "(\"a.b\", \"1.0.0\", \"official\", \"c.d\")" .. t, f(St, "a.b", "1.0.0", O, "c.d"), E.err(nS .. ": expected (id, version, catalog) triples, got 4 arguments"))
         local many = {}
-        for i = 1, 17 do many[#many + 1] = "o.m" .. i; many[#many + 1] = "1.0.0" end
-        case(P .. "cat-stage-17", nS .. "(<17 pairs>)" .. t, function() return St(table.unpack(many, 1, 34)) end, E.err(cnt .. "34"))
-        case(P .. "cat-stage-33", nS .. "(<33 arguments>)" .. t, function() return St(table.unpack(many, 1, 33)) end, E.err(cnt .. "33"))
-        case(P .. "cat-stage-id-int", nS .. "(1, \"1.0.0\")" .. t, f(St, 1, "1.0.0"), E.err(nS .. ": argument 1 (id) must be a string, got an integer"))
-        case(P .. "cat-stage-ver-nil", nS .. "(\"a.b\", nil)" .. t, f(St, "a.b", nil), E.err(nS .. ": argument 2 (version) must be a string, got nil"))
-        case(P .. "cat-stage-id3-table", nS .. "(\"a.b\", \"1.0.0\", {}, \"1.0.0\")" .. t, f(St, "a.b", "1.0.0", {}, "1.0.0"),
-            E.err(nS .. ": argument 3 (id) must be a string, got a table"))
-        case(P .. "cat-stage-ver4-float", nS .. "(\"a.b\", \"1.0.0\", \"c.d\", 1.5)" .. t, f(St, "a.b", "1.0.0", "c.d", 1.5),
-            E.err(nS .. ": argument 4 (version) must be a string, got a float"))
-        case(P .. "cat-stage-ver-bool", nS .. "(\"a.b\", true)" .. t, f(St, "a.b", true), E.err(nS .. ": argument 2 (version) must be a string, got a boolean"))
-        case(P .. "cat-stage-id-bare", nS .. "(\"nucleus\", \"1.0.0\")" .. t, f(St, "nucleus", "1.0.0"), E.err(nS .. ": argument 1 (id): an id needs a namespace"))
-        case(P .. "cat-stage-id-empty", nS .. "(\"\", \"1.0.0\")" .. t, f(St, "", "1.0.0"), E.err(nS .. ": argument 1 (id): an id must not be empty"))
-        case(P .. "cat-stage-id-201", nS .. "(<201-byte id>)" .. t, f(St, long, "1.0.0"), E.err(nS .. ": argument 1 (id): an id must be at most 200 bytes"))
-        case(P .. "cat-stage-id-huge", nS .. "(<1 MiB id>)" .. t, f(St, ("a"):rep(1 << 20), "1.0.0"), E.err(nS .. ": argument 1 (id): an id must be at most 200 bytes"))
-        case(P .. "cat-stage-ver-semver", nS .. "(\"a.b\", \"1.0\")" .. t, f(St, "a.b", "1.0"), E.err(nS .. ": argument 2 (version) is not semver: '1.0'"))
-        case(P .. "cat-stage-ver2-semver", nS .. "(\"a.b\", \"1.0.0\", \"c.d\", \"x\")" .. t, f(St, "a.b", "1.0.0", "c.d", "x"),
-            E.err(nS .. ": argument 4 (version) is not semver: 'x'"))
-        case(P .. "cat-stage-ver-129", nS .. "(\"a.b\", <129 bytes>)" .. t, f(St, "a.b", "1.0.0-" .. ("x"):rep(123)), E.err(nS .. ": argument 2 (version) must be at most 128 bytes, got 129"))
-        case(P .. "cat-stage-ver-ctrl", nS .. "(\"a.b\", \"1.0.0\\1\")" .. t, f(St, "a.b", "1.0.0\1"), E.err(nS .. ": argument 2 (version) is not semver: '1.0.0?'"))
-        case(P .. "cat-stage-dup", nS .. "(\"a.b\", \"1.0.0\", \"A.B\", \"2.0.0\")" .. t, f(St, "a.b", "1.0.0", "A.B", "2.0.0"),
-            E.err(nS .. ": argument 3 (id): a.b is listed twice"))
+        for i = 1, 17 do many[#many + 1] = "o.m" .. i; many[#many + 1] = "1.0.0"; many[#many + 1] = O end
+        case(P .. "cat-stage-17", nS .. "(<17 triples>)" .. t, function() return St(table.unpack(many, 1, 51)) end, E.err(cnt .. "51"))
+        case(P .. "cat-stage-49", nS .. "(<49 arguments>)" .. t, function() return St(table.unpack(many, 1, 49)) end, E.err(nS .. ": expected (id, version, catalog) triples, got 49 arguments"))
+        case(P .. "cat-stage-id-int", nS .. "(1, \"1.0.0\", \"official\")" .. t, f(St, 1, "1.0.0", O), E.err(nS .. ": argument 1 (id) must be a string, got an integer"))
+        case(P .. "cat-stage-ver-nil", nS .. "(\"a.b\", nil, \"official\")" .. t, f(St, "a.b", nil, O), E.err(nS .. ": argument 2 (version) must be a string, got nil"))
+        case(P .. "cat-stage-id3-table", nS .. "(\"a.b\", \"1.0.0\", \"official\", {}, \"1.0.0\", \"official\")" .. t, f(St, "a.b", "1.0.0", O, {}, "1.0.0", O),
+            E.err(nS .. ": argument 4 (id) must be a string, got a table"))
+        case(P .. "cat-stage-ver4-float", nS .. "(\"a.b\", \"1.0.0\", \"official\", \"c.d\", 1.5, \"official\")" .. t, f(St, "a.b", "1.0.0", O, "c.d", 1.5, O),
+            E.err(nS .. ": argument 5 (version) must be a string, got a float"))
+        case(P .. "cat-stage-ver-bool", nS .. "(\"a.b\", true, \"official\")" .. t, f(St, "a.b", true, O), E.err(nS .. ": argument 2 (version) must be a string, got a boolean"))
+        case(P .. "cat-stage-id-bare", nS .. "(\"nucleus\", \"1.0.0\", \"official\")" .. t, f(St, "nucleus", "1.0.0", O), E.err(nS .. ": argument 1 (id): an id needs a namespace"))
+        case(P .. "cat-stage-id-empty", nS .. "(\"\", \"1.0.0\", \"official\")" .. t, f(St, "", "1.0.0", O), E.err(nS .. ": argument 1 (id): an id must not be empty"))
+        case(P .. "cat-stage-id-201", nS .. "(<201-byte id>)" .. t, f(St, long, "1.0.0", O), E.err(nS .. ": argument 1 (id): an id must be at most 200 bytes"))
+        case(P .. "cat-stage-id-huge", nS .. "(<1 MiB id>)" .. t, f(St, ("a"):rep(1 << 20), "1.0.0", O), E.err(nS .. ": argument 1 (id): an id must be at most 200 bytes"))
+        case(P .. "cat-stage-ver-semver", nS .. "(\"a.b\", \"1.0\", \"official\")" .. t, f(St, "a.b", "1.0", O), E.err(nS .. ": argument 2 (version) is not semver: '1.0'"))
+        case(P .. "cat-stage-ver2-semver", nS .. "(\"a.b\", \"1.0.0\", \"official\", \"c.d\", \"x\", \"official\")" .. t, f(St, "a.b", "1.0.0", O, "c.d", "x", O),
+            E.err(nS .. ": argument 5 (version) is not semver: 'x'"))
+        case(P .. "cat-stage-ver-129", nS .. "(\"a.b\", <129 bytes>, \"official\")" .. t, f(St, "a.b", "1.0.0-" .. ("x"):rep(123), O), E.err(nS .. ": argument 2 (version) must be at most 128 bytes, got 129"))
+        case(P .. "cat-stage-ver-ctrl", nS .. "(\"a.b\", \"1.0.0\\1\", \"official\")" .. t, f(St, "a.b", "1.0.0\1", O), E.err(nS .. ": argument 2 (version) is not semver: '1.0.0?'"))
+        case(P .. "cat-stage-dup", nS .. "(\"a.b\", \"1.0.0\", \"official\", \"A.B\", \"2.0.0\", \"official\")" .. t, f(St, "a.b", "1.0.0", O, "A.B", "2.0.0", O),
+            E.err(nS .. ": argument 4 (id): a.b is listed twice"))
+        -- Catalogs-by-url story 4: the third argument of each pair.
+        case(P .. "cat-stage-cat-int", nS .. "(\"a.b\", \"1.0.0\", 5)" .. t, f(St, "a.b", "1.0.0", 5), E.err(nS .. ": argument 3 (catalog) must be a string, got an integer"))
+        case(P .. "cat-stage-cat-nil", nS .. "(\"a.b\", \"1.0.0\", nil)" .. t, f(St, "a.b", "1.0.0", nil), E.err(nS .. ": argument 3 (catalog) must be a string, got nil"))
+        case(P .. "cat-stage-cat-bad", nS .. "(\"a.b\", \"1.0.0\", \"nope\")" .. t, f(St, "a.b", "1.0.0", "nope"), E.err(nS .. ": argument 3 (catalog) must be 'official' or 16 hex digits, got 'nope'"))
+        case(P .. "cat-stage-cat-2nd", nS .. "(<two pairs, the second's catalog bad>)" .. t, f(St, "a.b", "1.0.0", O, "c.d", "1.0.0", "x"), E.err(nS .. ": argument 6 (catalog) must be 'official' or 16 hex digits, got 'x'"))
+        case(P .. "cat-stage-cat-huge", nS .. "(\"a.b\", \"1.0.0\", <1 MiB>)" .. t, f(St, "a.b", "1.0.0", ("a"):rep(1 << 20)), E.err(nS .. ": argument 3 (catalog) must be 'official' or 16 hex digits"))
+        case(P .. "cat-stage-cat-unknown", nS .. "(\"a.b\", \"1.0.0\", <a catalog never refreshed>)" .. t, f(St, "a.b", "1.0.0", "0000000000000000"), nilReason("catalog not refreshed"))
+        -- Catalogs-by-url story 4: Download, Icon and Unstage take an optional catalog; Installed takes none.
+        case(P .. "cat-unstage-wrong-source", nU .. "(<core's id>, \"0.0.1\", <another catalog>) [installed from the official catalog]" .. t,
+            f(Un, "nuclearnightmare-community." .. CORE:lower(), "0.0.1", "0000000000000000"),
+            E.ret("nil, \"wrong-source: ...\"", function(r) return r.n == 2 and r[1] == nil and type(r[2]) == "string" and r[2]:find("^wrong%-source: ") ~= nil end))
+        case(P .. "cat-installed-arg", nIn .. "(1)" .. t, f(In, 1), E.err(nIn .. ": takes no arguments"))
+        case(P .. "cat-installed", nIn .. "() [core is installed, from the official catalog]" .. t, f(In), E.ret("a JSON list with core, official, no record", function(r)
+            return r.n == 1 and type(r[1]) == "string" and r[1]:sub(1, 1) == "[" and r[1]:find('"catalog":"official"', 1, true) ~= nil and r[1]:find('"state":"official"', 1, true) ~= nil
+        end))
         -- Mod Manager v2 story 6: <Core>_CatalogUnstage(id, version), the checks of one Stage pair, exactly 2 arguments.
-        local cntU = nU .. ": expected 2 arguments (id, version), got "
+        local cntU = nU .. ": expected 2 or 3 arguments (id, version[, catalog]), got "
         case(P .. "cat-unstage-none", nU .. "()" .. t, f(Un), E.err(cntU .. "0"))
         case(P .. "cat-unstage-one", nU .. "(\"a.b\")" .. t, f(Un, "a.b"), E.err(cntU .. "1"))
-        case(P .. "cat-unstage-three", nU .. "(\"a.b\", \"1.0.0\", \"c.d\")" .. t, f(Un, "a.b", "1.0.0", "c.d"), E.err(cntU .. "3"))
+        case(P .. "cat-unstage-three", nU .. "(\"a.b\", \"1.0.0\", \"c.d\")" .. t, f(Un, "a.b", "1.0.0", "c.d"), E.err(nU .. ": argument 3 (catalog) must be 'official' or 16 hex digits, got 'c.d'"))
+        case(P .. "cat-unstage-four", nU .. "(\"a.b\", \"1.0.0\", \"official\", 1)" .. t, f(Un, "a.b", "1.0.0", "official", 1), E.err(cntU .. "4"))
+        case(P .. "cat-unstage-cat-int", nU .. "(\"a.b\", \"1.0.0\", 5)" .. t, f(Un, "a.b", "1.0.0", 5), E.err(nU .. ": argument 3 (catalog) must be a string, got an integer"))
         case(P .. "cat-unstage-id-int", nU .. "(1, \"1.0.0\")" .. t, f(Un, 1, "1.0.0"), E.err(nU .. ": argument 1 (id) must be a string, got an integer"))
         case(P .. "cat-unstage-id-nil", nU .. "(nil, \"1.0.0\")" .. t, f(Un, nil, "1.0.0"), E.err(nU .. ": argument 1 (id) must be a string, got nil"))
         case(P .. "cat-unstage-id-table", nU .. "({}, \"1.0.0\")" .. t, f(Un, {}, "1.0.0"), E.err(nU .. ": argument 1 (id) must be a string, got a table"))
@@ -229,6 +254,22 @@ return function(X)
             function() return core.catalog.stage({ { id = "a.b\0", version = "1.0.0" } }) end, nilReason("bad arguments: entry 1's id must not contain a NUL byte"))
         case(P .. "cat-wrap-stage-dup", "core.catalog.stage({ a.b, A.B })", function() return core.catalog.stage({ { id = "a.b", version = "1.0.0" }, { id = "A.B", version = "1.0.0" } }) end,
             E.ret("nil, \"error: ... listed twice\"", function(r) return r[1] == nil and type(r[2]) == "string" and r[2]:find("is listed twice", 1, true) ~= nil end))
+        -- Catalogs-by-url story 4: the catalog argument, installed and resolve.
+        case(P .. "cat-has-installed", "core.has(\"catalog.installed\")", function() return core.has("catalog.installed") end, E.ret("true", function(r) return r[1] == true end))
+        case(P .. "cat-wrap-installed", "core.catalog.installed()", function() return core.catalog.installed() end, E.ret("a list with core, official", function(r)
+            local l = r[1]
+            if type(l) ~= "table" then return false end
+            for _, row in ipairs(l) do if row.catalog == "official" and row.state == "official" and row.updates == true and type(row.id) == "string" then return true end end
+            return false
+        end))
+        case(P .. "cat-wrap-dl-cat", "core.catalog.download(\"a.b\", \"1.0.0\", \"nope\")", function() return core.catalog.download("a.b", "1.0.0", "nope") end,
+            nilReason("bad arguments: catalog must be 'official' or an added catalog's 16 hex digit id"))
+        case(P .. "cat-wrap-stage-cat", "core.catalog.stage({ { ..., catalog = 5 } })", function() return core.catalog.stage({ { id = "a.b", version = "1.0.0", catalog = 5 } }) end,
+            nilReason("bad arguments: entry 1's catalog must be 'official' or an added catalog's 16 hex digit id"))
+        case(P .. "cat-wrap-unstage-cat", "core.catalog.unstage(\"a.b\", \"1.0.0\", {})", function() return core.catalog.unstage("a.b", "1.0.0", {}) end,
+            nilReason("bad arguments: catalog must be 'official' or an added catalog's 16 hex digit id"))
+        case(P .. "cat-wrap-resolve-bad", "core.catalog.resolve(1, {}, {})", function() return core.catalog.resolve(1, {}, {}) end,
+            E.ret("nil, \"bad arguments\"", function(r) return r[1] == nil and r[2] == "bad arguments" end))
         -- Mod Manager v2 story 6: core.catalog.unstage checks its arguments before any native call.
         case(P .. "cat-wrap-unstage-nul", "core.catalog.unstage(\"a.b\\0\", \"1.0.0\")", function() return core.catalog.unstage("a.b\0", "1.0.0") end,
             nilReason("bad arguments: id must not contain a NUL byte"))
@@ -248,7 +289,7 @@ return function(X)
         local S = {}
         step(phase .. ": catalog refresh", function()
             case(P .. "cat-dl-unverified", nD .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(D, "nobody.nothing", "1.0.0"), nilReason("no verified catalog"))
-            case(P .. "cat-stage-unverified", nS .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(St, "nobody.nothing", "1.0.0"), nilReason("no verified index"))
+            case(P .. "cat-stage-unverified", nS .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(St, "nobody.nothing", "1.0.0", "official"), nilReason("no verified index"))
             case(P .. "cat-icon-unverified", nI .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(Ic, "nobody.nothing", "1.0.0"), nilReason("no verified catalog"))
             case(P .. "cat-unstage-unverified", nU .. "(\"nobody.nothing\", \"1.0.0\") [before any refresh]", f(Un, "nobody.nothing", "1.0.0"), nilReason("no verified index"))
             local r = table.pack(pcall(R))
@@ -259,7 +300,7 @@ return function(X)
             -- Busy until it is done: the worker takes the network round trips, so these run while it is queued or running.
             case(P .. "cat-refresh-busy", nR .. "() [while a job runs]", f(R), nilReason("busy"))
             case(P .. "cat-dl-busy", nD .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(D, "nobody.nothing", "1.0.0"), nilReason("busy"))
-            case(P .. "cat-stage-busy", nS .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(St, "nobody.nothing", "1.0.0"), nilReason("busy"))
+            case(P .. "cat-stage-busy", nS .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(St, "nobody.nothing", "1.0.0", "official"), nilReason("busy"))
             case(P .. "cat-icon-busy", nI .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs, not cached]", f(Ic, "nobody.nothing", "1.0.0"), nilReason("busy"))
             case(P .. "cat-unstage-busy", nU .. "(\"nobody.nothing\", \"1.0.0\") [while a job runs]", f(Un, "nobody.nothing", "1.0.0"), nilReason("busy"))
             case(P .. "cat-wrap-refresh-busy", "core.catalog.refresh() [while a job runs]", function() return X.core().catalog.refresh() end, nilReason("busy"))
@@ -311,7 +352,7 @@ return function(X)
             case(P .. "cat-poll-again", nP .. "(" .. S.job .. ") [kept after reading]", f(Pl, S.job), E.ret("\"done\" again", function(r) return r[1] == "done" end))
             -- Mod Manager v2 story 5: a stage of a pair no catalog has: a job (ok refresh) that ends not-in-catalog, or
             -- "no verified index"; nothing is staged either way.
-            local sr = table.pack(pcall(St, "nobody.nothing", "1.0.0"))
+            local sr = table.pack(pcall(St, "nobody.nothing", "1.0.0", "official"))
             S.stageJob = sr[1] and math.type(sr[2]) == "integer" and sr[2] or nil
             case(P .. "cat-stage-after", nS .. "(\"nobody.nothing\", \"1.0.0\") [after the refresh: " .. tostring(S.outcome) .. "]", function() return table.unpack(sr, 2, sr.n) end,
                 S.outcome == "ok" and E.ret("a job id", function(x) return x.n == 1 and math.type(x[1]) == "integer" and x[1] >= 1 end) or nilReason("no verified index"))

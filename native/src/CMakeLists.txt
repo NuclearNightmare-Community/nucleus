@@ -42,7 +42,7 @@ set(CATALOG_SRC catalog/json.cpp catalog/minisig.cpp catalog/verify.cpp catalog/
 set(STAGE_SRC stage/plan.cpp stage/apply.cpp stage/pause.cpp)
 # Mod Manager v2 story 5: the zip reader and the install stage writer (<Core>_CatalogStage), on top of the catalog and
 # stage code; core's DLL and the catalog test exe (never the helper, which only copies hashed files).
-set(INSTALL_SRC stage/zip.cpp stage/install.cpp)
+set(INSTALL_SRC stage/zip.cpp stage/install.cpp stage/sources.cpp)
 # Core story 50: images from files (the path rule, links, the strict PNG check and the staged canonical copy; miniz and
 # CNG), shared by core's DLL (image.cpp: <Core>_ImageFile) and the image test exe.
 set(IMAGE_SRC image/png.cpp image/file.cpp)

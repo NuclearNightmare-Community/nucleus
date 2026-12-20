@@ -47,6 +47,7 @@
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
 #include "stage/install.hpp"
+#include "stage/sources.hpp"
 #include "stage/pause.hpp"
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -117,8 +118,8 @@ namespace
     {
         static const char* valued[] = {"index", "signature", "revoked", "revokedsignature", "keys", "keyssignature", "url", "outdir", "transport",
                                        "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root", "added", "datadir", "previewkey",
-                                       "previewname", "script"};
-        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus"};
+                                       "previewname", "script", "catalog"};
+        static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus", "installed"};
         Args a;
         for (int i = 1; i < argc; ++i)
         {
@@ -290,6 +291,30 @@ namespace
             return finish("error", std::string{"unexpected failure: "} + e.what(), v.details);
         }
     }
+    // -Catalog <id> (catalogs-by-url story 4): the catalog the -Stage pairs (or the -Unstage pair) come from, "official" when
+    // absent; the test exe has one verified index, so this only labels it (the source record, the wrong-source check).
+    std::string stage_catalog(const Args& a)
+    {
+        const std::string c = a.get("catalog");
+        return c.empty() ? std::string{"official"} : c;
+    }
+
+    // -Installed: the installed mods under -Root and the catalog each came from (stage/sources.hpp), one line each:
+    // <folder> <id> <version> <catalog> recorded|inferred.
+    int run_installed_mode(const Args& a)
+    {
+        const std::string root = a.get("root");
+        if (root.empty()) return finish("error", "-Installed needs -Root", {});
+        core_stage::Layout l;
+        if (!core_stage::layout_from_root(full_path(root).wstring(), widen(CORE_NAME), l)) return finish("error", "-Root is not an absolute folder", {});
+        const auto rec = core_stage::sources::load(l);
+        std::vector<std::string> lines;
+        if (rec.corrupt) lines.push_back("sources.json: corrupt");
+        for (const auto& i : core_stage::sources::scan(l, rec))
+            lines.push_back("installed: " + i.folder + " " + (i.id.empty() ? "-" : i.id) + " " + (i.version.empty() ? "-" : i.version) + " " + i.catalog + " " + (i.recorded ? "recorded" : "inferred"));
+        return finish("ok", std::to_string(lines.size()) + " lines", lines);
+    }
+
     // -Unstage: verify the index (and revoked list) files, then the same removal as <Core>_CatalogUnstage, under -Root.
     int run_unstage_mode(const Args& a)
     {
@@ -317,7 +342,7 @@ namespace
             if (const std::string b = precheck ? core_stage::install::blocked(l) : std::string{}; !b.empty()) return finish(b, "refused before the job: " + b, v.details);
             auto t = fetch::make_transport(transport_options(a));
             std::atomic<bool> cancel{false};
-            const auto o = core_stage::install::run_unstage(l, ix, {nid.id, a.unstage[1]}, *t, state_file, cancel, precheck);
+            const auto o = core_stage::install::run_unstage(l, ix, {nid.id, a.unstage[1], stage_catalog(a)}, *t, state_file, cancel, precheck);
             for (const auto& d : o.details) v.note(d);
             v.note("payload: " + o.payload);
             return finish(o.outcome, o.message, v.details);
@@ -349,7 +374,7 @@ namespace
                 if (!is_semver(a.stage[k + 1])) fail("error", "-Stage version " + a.stage[k + 1] + ": not semver");
                 for (const auto& it : items)
                     if (it.id == nid.id) fail("error", "-Stage: " + nid.id + " is listed twice");
-                items.push_back({nid.id, a.stage[k + 1]});
+                items.push_back({nid.id, a.stage[k + 1], stage_catalog(a)});
             }
             if (items.size() > core_stage::install::k_max_pairs) fail("error", "-Stage: at most 16 pairs");
             core_stage::Layout l;
@@ -563,6 +588,7 @@ int wmain(int argc, wchar_t** argv)
     if (a.sw("icon")) return run_download_mode(a, true);
     if (a.sw("stage")) return run_stage_mode(a);
     if (a.sw("unstage")) return run_unstage_mode(a);
+    if (a.sw("installed")) return run_installed_mode(a);
     if (a.sw("pause") || a.sw("enable") || a.sw("pausestatus") || a.sw("switch")) return run_pause_mode(a);
 
     Verifier v;
