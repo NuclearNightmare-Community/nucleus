@@ -1008,6 +1008,8 @@ do
     local sn = GL._screenNames(look)
     ok(sn.Create_1 and sn.TextBlock_32 and sn.Create_3 and sn.TextBlock_12 and sn.Create_2 and sn.Create_4 and sn.Button and sn.EditableText,
         "story 8 screenNames: the buttons, their labels and the box are looked for")
+    ok(sn.NNWorldPresetNameField and sn.NNStartNameField and look.boxes[1].border == "NNWorldPresetNameField" and look.boxes[2].border == "NNStartNameField",
+        "release 15 story 10 screenNames: each box's own thin border (the Border around the preset box, inside the session name box) is looked for")
     local NT8, NM8 = TH.themes["polar-night"], TH.themes.nightmare
     -- core's classes' default objects (fakes): what each CoreGen function did, per target
     local calls = {}

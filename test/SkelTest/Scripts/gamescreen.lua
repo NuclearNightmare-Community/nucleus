@@ -341,6 +341,29 @@ return function(X)
             S.boxScale = sc and tonumber(sc.X) or nil
             say("CSBOX %s %s rect=%s hovered=%s focused=%s chain: %s", tag, stage, rc and string.format("%.0f,%.0f,%.0f,%.0f", rc.l, rc.t, rc.r, rc.b) or "?", tostring(try(function() return w:IsHovered() end)), tostring(try(function() return w:HasKeyboardFocus() end)), table.concat(parts, " < "))
         end
+        -- Release 15 polish story 10: the game's own thin border around a text box (V8.3.8: the Border NNWorldPresetNameField
+        -- around the preset box's Button, NNStartNameField inside the session name Button_136; the probe that found them is in the
+        -- story's result). Its brush's draw type: 0 (NoDrawType) while core's frame is the box's only one, 4 (RoundedBox) as the game's.
+        local BOX_BORDERS = { "NNWorldPresetNameField", "NNStartNameField" }
+        local function borderDraws()
+            local s = screen()
+            local r = s and rootOf(s)
+            local out = {}
+            for _, nm in ipairs(BOX_BORDERS) do
+                local w = r and findIn(r, nm)
+                out[#out + 1] = nm .. "=" .. tostring(w and try(function() return tonumber(w.Background.DrawAs) end))
+            end
+            return out
+        end
+        local function borderCheck(id, want, what)
+            local bad = {}
+            for _, x in ipairs(borderDraws()) do
+                local nm, d = x:match("^(.-)=(.*)$")
+                local n = tonumber(d)
+                if n ~= want then bad[#bad + 1] = x end
+            end
+            check(#bad == 0, "%s %s%s", id, what, #bad > 0 and (": " .. table.concat(bad, ", ")) or "")
+        end
         local function walkPublic(tag, w)
             local root = prop(w.WidgetTree, "RootWidget")
             local st, n, worn = { { root, 0 } }, 0, 0
@@ -386,6 +409,7 @@ return function(X)
                 end)
             end
             step("cs: s2 " .. tag .. " box rest", function() boxChain(tag, "rest") end)
+            shot("s10-session-" .. tag)
             holdCheck("rest")
             step("cs: s2 " .. tag .. " box hover", function()
                 local s = screen()
@@ -398,6 +422,9 @@ return function(X)
             step("cs: s2 " .. tag .. " box hover settle", function() return msAfter(0.6), 3 end)
             step("cs: s2 " .. tag .. " box hover read", function() boxChain(tag, "hover") end)
             holdCheck("hover")
+            step("cs: s2 " .. tag .. " box border hover", function()
+                if tag == "polar-night" then borderCheck("CSBOXHOVER", 0, "with the pointer on the session name box both thin borders are still drawn as nothing") end
+            end)
             shot("s2-box-hover-" .. tag)
             step("cs: s2 " .. tag .. " box away", function() return X.request("move 4 4"), 30, "move away" end)
             step("cs: s2 " .. tag .. " box away settle", function() return msAfter(0.6), 3 end)
@@ -765,6 +792,14 @@ return function(X)
             local r = s and rootOf(s)
             local bad = r and csLook(r, core().ui.theme.get("polar-night"), nil) or { "no screen" }
             check(#bad == 0, "CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            -- release 15 polish story 10: under Polar Night each text box shows core's frame only
+            borderCheck("CSBOXFRAME", 0, "both text boxes' own thin borders are drawn as nothing under Polar Night (core's frame is the only one)")
+        end)
+        shot("s10-session-polar-night-owner")
+        clickOn("menu2 CONFIGURE owner", function() return prop(screen(), "Button_216") end)
+        step("menu2: owner configure settle", function() return msAfter(1.0), 3 end)
+        shot("s10-preset-polar-night")
+        step("menu2: owner leaves", function()
             ModRef:SetSharedVariable(OWNER_KEY, "")
             return msAfter(1.0), 3
         end)
@@ -775,7 +810,11 @@ return function(X)
             check(#bad == 0, "CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype (the worn strip, the labels' own colours)%s",
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
+            borderCheck("CSBOXRESTORE", 4, "the owner left: both text boxes' own thin borders are drawn again (RoundedBox)")
         end)
+        shot("s10-preset-nightmare")
+        clickOn("menu2 CONFIRM WORLD SETTINGS 2", function() return prop(screen(), "Create_3") end)
+        step("menu2: panel closed 2", function() return msAfter(1.0), 3 end)
         clickOn("menu2 Back 2", function() return prop(screen(), "Back") end)
         step("cs: menu2 closed 2", function()
             return function() return count("closed") > S.closed3 end, 10, "menu2 closed 2"
