@@ -482,9 +482,9 @@ return function(X)
             end)
             -- CONFIRM1 (design language v1 story 42): the one-button form, cancel = false: only the confirm button (CLOSE), focused, one
             -- close hint; Escape, a click on the button and a click outside each run onConfirm once; then the two-button form again
-            S.one = 0
             local function openOne(label, noCallback)
                 step("kinds: confirm1 open " .. label .. " " .. theme, function()
+                    if label == "a" then S.one = 0 end -- at run time, per theme (the steps are queued before any runs)
                     core().ui.confirm.open{ title = "ABOUT THIS MOD", text = "A LONG DESCRIPTION THAT ONLY INFORMS, SO THERE IS NOTHING TO CANCEL.",
                         confirm = "CLOSE", cancel = false, screen = S.W,
                         onConfirm = (not noCallback) and function() S.one = S.one + 1; S.oneOpen = core().ui.confirm.isOpen() end or nil }
