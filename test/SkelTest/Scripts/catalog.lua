@@ -159,7 +159,7 @@ return function(X)
         local many = {}
         for i = 1, 17 do many[#many + 1] = "o.m" .. i; many[#many + 1] = "1.0.0"; many[#many + 1] = O end
         case(P .. "cat-stage-17", nS .. "(<17 triples>)" .. t, function() return St(table.unpack(many, 1, 51)) end, E.err(cnt .. "51"))
-        case(P .. "cat-stage-49", nS .. "(<49 arguments>)" .. t, function() return St(table.unpack(many, 1, 49)) end, E.err(nS .. ": expected (id, version, catalog) triples, got 49 arguments"))
+        case(P .. "cat-stage-49", nS .. "(<49 arguments>)" .. t, function() return St(table.unpack(many, 1, 49)) end, E.err(cnt .. "49"))
         case(P .. "cat-stage-id-int", nS .. "(1, \"1.0.0\", \"official\")" .. t, f(St, 1, "1.0.0", O), E.err(nS .. ": argument 1 (id) must be a string, got an integer"))
         case(P .. "cat-stage-ver-nil", nS .. "(\"a.b\", nil, \"official\")" .. t, f(St, "a.b", nil, O), E.err(nS .. ": argument 2 (version) must be a string, got nil"))
         case(P .. "cat-stage-id3-table", nS .. "(\"a.b\", \"1.0.0\", \"official\", {}, \"1.0.0\", \"official\")" .. t, f(St, "a.b", "1.0.0", O, {}, "1.0.0", O),
