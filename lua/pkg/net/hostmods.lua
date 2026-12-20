@@ -4,8 +4,10 @@
 --
 -- HostMods (a replicated string on <Core>Net): comma-separated entries "<id>=<version>[/<netCompat>]@<scope>[#<KEYID>]".
 -- KEYID (catalogs-by-url story 6, CAP-10) is the 16 upper-case hex digits of the key id of the added catalog the host
--- installed the mod from (core's own sources.json record); official mods carry no tag, so the official catalog and older
--- hosts are unchanged. A tag is untrusted: exactly 16 [0-9A-F] digits or the entry is dropped; it is only ever compared
+-- installed the mod from (core's own sources.json record); official mods carry no tag, so official entries read as before.
+-- An older client (before this tag) rejects a tagged entry (one reject line) and so does not see that mod in the host's
+-- list. The tag also shows the key ids of the host's added catalogs to every client in the lobby (public key ids; an
+-- accepted trade-off). A tag is untrusted: exactly 16 [0-9A-F] digits or the entry is dropped; it is only ever compared
 -- as a string with the receiver's own catalog ids. The part before the last "@" is a presence pair (net/presence.lua's parsePair: a normalized id, strict versions); scope
 -- is exactly "both" or "host-plus" (a closed set). More than 32 entries or 8192 bytes rejects the whole list; a bad
 -- entry is dropped and the rest kept; on a duplicate id the first wins.
@@ -146,7 +148,7 @@ function M.decodeShared(s)
     return { status = status, coreVersion = ver, list = list }
 end
 
--- copyList(list) -> a fresh list of fresh items { id, version, netCompat?, scope }
+-- copyList(list) -> a fresh list of fresh items { id, version, netCompat?, scope, catalog? }
 function M.copyList(list)
     local out = {}
     for i, p in ipairs(list or {}) do out[i] = { id = p.id, version = p.version, netCompat = p.netCompat, scope = p.scope, catalog = p.catalog } end
@@ -181,9 +183,12 @@ end
 
 -- tagger(installedFn) -> function(list) -> list with the catalog tags of the host's record. The record changes only
 -- with an apply (a restart), so it is read once and again only when the list holds an id not seen before; a failed or
--- empty read leaves the entries untagged (and is not retried for those ids). Never raises.
+-- empty (but successful) read leaves them untagged. Ids count as seen only after a successful read (a table); a failed
+-- read (an error, nil) keeps the previous map and is retried at the 20th call that needs it, not on every poll tick.
+-- Never raises.
+M.RETRY_CALLS = 20
 function M.tagger(installedFn)
-    local map, seen = {}, {}
+    local map, seen, wait = {}, {}, 0
     return function(list)
         if type(list) ~= "table" then return list end
         local fresh = false
@@ -191,10 +196,18 @@ function M.tagger(installedFn)
             if type(p) == "table" and type(p.id) == "string" and not seen[p.id] then fresh = true break end
         end
         if fresh then
-            local okR, rows = pcall(installedFn)
-            map = okR and M.catalogMap(rows) or {}
-            for _, p in ipairs(list) do
-                if type(p) == "table" and type(p.id) == "string" then seen[p.id] = true end
+            if wait > 0 then
+                wait = wait - 1
+            else
+                local okR, rows = pcall(installedFn)
+                if okR and type(rows) == "table" then
+                    map = M.catalogMap(rows)
+                    for _, p in ipairs(list) do
+                        if type(p) == "table" and type(p.id) == "string" then seen[p.id] = true end
+                    end
+                else
+                    wait = M.RETRY_CALLS - 1
+                end
             end
         end
         return M.withCatalogs(list, map)

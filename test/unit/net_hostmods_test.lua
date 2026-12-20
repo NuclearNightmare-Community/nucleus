@@ -526,6 +526,31 @@ do
     ok(HM.tagger(function() return nil, "data folder unknown" end)(base) == base, "tagger: a failed installed() leaves entries untagged")
     ok(HM.tagger(function() return {} end)(base) == base, "tagger: an empty record leaves entries untagged")
     ok(HM.tagger(function() return {} end)("junk") == "junk", "tagger: a non-list passes through")
+    -- tagger: a failed read marks nothing seen, is retried only every 20th call, and a later failure keeps the old tags
+    do
+        local calls, mode = 0, "fail"
+        local tg = HM.tagger(function()
+            calls = calls + 1
+            if mode == "fail" then return nil, "data folder unknown" end
+            if mode == "raise" then error("boom") end
+            return { { id = "a-x", catalog = K1 } }
+        end)
+        local L = { { id = "a-x", version = "1.0.0", scope = "both" } }
+        ok(tg(L) == L and calls == 1, "tagger: the first read fails, untagged", calls)
+        for _ = 1, 19 do tg(L) end
+        eq(calls, 1, "tagger: no read during the next 19 calls")
+        mode = "ok"
+        local t = tg(L)
+        ok(calls == 2 and t[1].catalog == K1, "tagger: the 20th call retries and the tag appears", calls)
+        tg(L); tg(L)
+        eq(calls, 2, "tagger: known ids are not read again")
+        mode = "raise"
+        local L2 = { { id = "a-x", version = "1.0.0", scope = "both" }, { id = "b-x", version = "1.0.0", scope = "both" } }
+        local t2 = tg(L2)
+        ok(calls == 3 and t2[1].catalog == K1 and t2[2].catalog == nil, "tagger: a later failure keeps the old tags", calls)
+        for _ = 1, 19 do tg(L2) end
+        eq(calls, 3, "tagger: the failure is throttled too")
+    end
     -- over the shared value, the tag survives and a bad one is dropped
     local v = HM.decodeShared("host|0.57.0|a-x=1.0.0@both#" .. K1 .. ",b-x=1.0.0@both#nope")
     ok(v and #v.list == 1 and v.list[1].catalog == K1, "decodeShared: a tagged entry kept, a bad tag dropped")

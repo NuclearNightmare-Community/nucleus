@@ -106,7 +106,8 @@ end
 local inputReady = false
 local netReady = false
 local playersReady = false
-local hostModsTagger -- nil: not made yet; false: could not be made (host mod entries stay untagged)
+local hostModsTagger -- nil: not made yet (tried again every 20th call after a failure, logged once); host mod entries stay untagged meanwhile
+local hostModsWait, hostModsLogged = 0, false
 -- The current world's full name (a string, never the UObject), from the LoadMap post-hook: the settings service
 -- refuses "menu" settings outside the title screen.
 local currentWorld
@@ -506,9 +507,22 @@ local function start()
                 if not playersReady then return nil end
                 local list = PLAYERS.localList()
                 if hostModsTagger == nil then
-                    local okH, HMOD = pcall(require, LOWER .. ".net.hostmods")
-                    local okC, CAT = pcall(require, LOWER .. ".catalog")
-                    hostModsTagger = (okH and okC) and HMOD.tagger(CAT.installed) or false
+                    if hostModsWait > 0 then
+                        hostModsWait = hostModsWait - 1
+                    else
+                        local okH, HMOD = pcall(require, LOWER .. ".net.hostmods")
+                        local okC, CAT = pcall(require, LOWER .. ".catalog")
+                        if okH and okC then
+                            hostModsTagger = HMOD.tagger(CAT.installed)
+                        else
+                            hostModsWait = 19
+                            if not hostModsLogged then
+                                hostModsLogged = true
+                                log.warn("NET host mod list: the catalog tagger could not load (%s); entries stay untagged and it is tried again",
+                                    tostring(okH and CAT or HMOD):match("^[^\n]*"))
+                            end
+                        end
+                    end
                 end
                 if hostModsTagger then
                     local okT, tagged = pcall(hostModsTagger, list)

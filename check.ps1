@@ -1525,7 +1525,7 @@ foreach ($p in 'menu1', 'match1') {
                     'wrap-remove-short', 'wrap-refresh-short', 'wrap-refresh-unknown', 'has-installed', 'wrap-installed', 'wrap-dl-cat',
                     'wrap-stage-cat', 'wrap-unstage-cat', 'wrap-resolve-bad',
                     'has-lobby', 'lobby-str', 'lobby-nil', 'lobby-entry', 'lobby-id', 'lobby-version', 'lobby-tag', 'lobby-lower', 'lobby-states',
-                    'lobby-many', 'lobby-official', 'lobby-untrusted') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
+                    'lobby-many', 'lobby-sparse', 'lobby-official', 'lobby-untrusted') { $badInput += "\[$T\] OK CASE $p\.cat-$id " }
 }
 # Mod Manager v2 story 3 (core 0.24.0): the staged-change natives' bad-input group (apply.lua), in both worlds and off
 # the game thread: argument checks, and on the dev copy (nothing staged, no result) status "none none", start "nothing
@@ -2349,7 +2349,7 @@ $presenceClient = $started + @(
     "\[$T\] LOBBYCAT world=1 id=skeltest-hp source=official catalog=official syncable=true\s*$"
     "\[$T\] LOBBYCAT world=1 id=nuclearnightmare-community\.skeltest-cat source=untrusted catalog=A1B2C3D4E5F60718 syncable=false\s*$"
     "\[$T\] OK LOBBYCAT world=1 rows=3 official=2 untrusted=1"
-    "\[$T\] OK LOBBYCAT store unchanged catalogs=\S+ added=false"
+    "\[$T\] OK LOBBYCAT store unchanged catalogs=\S* added=false"
     "!\[$T\] FAIL (HOSTMODS|LOBBYCAT)"
     "!\[$N\] WARN NET (rejected|dropped) .*HostMods"
     "\[$T\] PRESENCECL holding ${N}Presence_C_\d+ "

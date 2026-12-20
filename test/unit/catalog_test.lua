@@ -594,7 +594,15 @@ do
     bad("a long tag", { E("o.a", ADDED .. "0") })
     bad("a non-string catalog", { { id = "o.a", version = "1.0.0", catalog = 5 } })
     bad("states not a table", { E("o.a") }, "ok")
-    bad("a raising table", setmetatable({}, { __len = function() error("boom") end }))
+    bad("a sparse table", { [2] = E("o.a") })
+    bad("a table with a gap", { E("o.a"), [3] = E("o.b") })
+    bad("a table with a string key", { E("o.a"), x = E("o.b") })
+    bad("a table with 33 keys", (function() local t = {} for i = 1, 33 do t["k" .. i] = E("o.a") end return t end)())
+    bad("a table with a float key", { [1.5] = E("o.a") })
+    do
+        local a, why = C.lobbyLookup(setmetatable({}, { __pairs = function() error("boom") end }))
+        ok(a == nil and why:match("^error: .*boom"), "lobbyLookup: an internal fault is an error, not bad arguments", why)
+    end
     -- list() unavailable: tagged entries report why, untagged need no list
     _G.Nucleus_CatalogList = function() return nil, "data folder unknown" end
     local a, why = C.lobbyLookup({ E("o.c", OTHER) })

@@ -101,9 +101,10 @@ function Get-NucleusCatDataPath {
 # A UE4SS mod folder <Core>SkelCat (mod.json id = NucleusCatId, version 1.0.0, nothing to run), staged in the temp folder, and
 # the host's NucleusData\sources.json naming it as installed from NucleusCatKey, written before the host game starts (core
 # reads it when the host first lists the mod). An existing record that is not ours is never overwritten.
+function Get-NucleusCatStageRoot { Join-Path ([IO.Path]::GetTempPath()) 'nn-nucleus-stage-catfix' }
 function Get-NucleusCatFixStage {
-    $dest = Join-Path (Join-Path ([IO.Path]::GetTempPath()) 'nn-nucleus-stage-catfix') "${NucleusName}SkelCat"
-    Remove-Item (Split-Path $dest) -Recurse -Force -ErrorAction SilentlyContinue
+    $dest = Join-Path (Get-NucleusCatStageRoot) "${NucleusName}SkelCat"
+    Remove-Item (Get-NucleusCatStageRoot) -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force (Join-Path $dest 'Scripts') | Out-Null
     Set-Content (Join-Path $dest 'Scripts\main.lua') '-- catalogs-by-url story 6 fixture: nothing to run; its mod.json is what core.catalog.installed() reads' -NoNewline
     $mod = [ordered]@{ id = $NucleusCatId; name = "${NucleusName}SkelCat"; version = '1.0.0'; scope = 'both' }
@@ -115,8 +116,11 @@ function Get-NucleusCatFixStage {
     Set-Content $rec ($r | ConvertTo-Json -Depth 4) -NoNewline
     $dest
 }
-# Removes the fixture's record again (only a file that is the fixture's own), and the data folder when that leaves it empty.
+# Removes what the scenario created: the staged fixture folder (the one Get-NucleusCatFixStage made, named nn-nucleus-stage-catfix)
+# and the record (only a file that is the fixture's own), and the data folder when that leaves it empty.
 function Remove-NucleusCatRecord {
+    $root = Get-NucleusCatStageRoot
+    if ((Split-Path $root -Leaf) -eq 'nn-nucleus-stage-catfix' -and (Test-Path $root)) { Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue }
     $rec = Get-NucleusCatDataPath
     if ((Test-Path $rec) -and (Select-String -Path $rec -SimpleMatch $NucleusCatKey -Quiet)) {
         Remove-Item $rec -Force
@@ -272,18 +276,22 @@ $script:NucleusPairScenarios['presence'] = @{
     LeaveAllowed = { [bool](Find-HostLine "\[$([regex]::Escape("${NucleusName}SkelTest"))\] PRESENCE forge-done") }
     PlaySec = 30; LobbyMinutes = 1
     Check = {
-        $nj = Get-NucleusNetNotJoined; if ($nj) { return $nj }
-        Remove-NucleusCatRecord   # the fixture's sources.json (catalogs-by-url story 6)
-        $hostLog = Join-Path $outDir "$Label.host.UE4SS.log"
-        $r = [ordered]@{
-            Host = (Get-NucleusNetCheck $hostLog 'presence-host')
-            Client = (Get-NucleusNetCheck $vmLogPath 'presence-client' -Target vm)
-            Join = (Get-NucleusPresenceJoin $hostLog)
-            Leave = (Get-NucleusPresenceLeave $hostLog $vmLogPath)
-            Session = $result.Outcome
+        # catalogs-by-url story 6: the fixture's sources.json and staged folder go away however this returns (an early
+        # return when B never joined, or an error); a run aborted before Check leaves them for the next run to reuse.
+        try {
+            $nj = Get-NucleusNetNotJoined; if ($nj) { return $nj }
+            $hostLog = Join-Path $outDir "$Label.host.UE4SS.log"
+            $r = [ordered]@{
+                Host = (Get-NucleusNetCheck $hostLog 'presence-host')
+                Client = (Get-NucleusNetCheck $vmLogPath 'presence-client' -Target vm)
+                Join = (Get-NucleusPresenceJoin $hostLog)
+                Leave = (Get-NucleusPresenceLeave $hostLog $vmLogPath)
+                Session = $result.Outcome
+            }
+            $r.Verdict = if ($r.Host.Verdict -eq 'PASS' -and $r.Client.Verdict -eq 'PASS' -and $r.Join.Verdict -eq 'PASS' -and $r.Leave.Verdict -eq 'PASS' -and $result.Outcome -eq 'PASS') { 'PASS' } else { 'FAIL' }
+            $r
         }
-        $r.Verdict = if ($r.Host.Verdict -eq 'PASS' -and $r.Client.Verdict -eq 'PASS' -and $r.Join.Verdict -eq 'PASS' -and $r.Leave.Verdict -eq 'PASS' -and $result.Outcome -eq 'PASS') { 'PASS' } else { 'FAIL' }
-        $r
+        finally { Remove-NucleusCatRecord }
     }
 }
 $script:NucleusPairScenarios['presence-vanilla'] = @{

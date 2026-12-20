@@ -291,7 +291,8 @@ return function(X)
             local l = {}
             for i = 1, 33 do l[i] = { id = "a.b" .. i, version = "1.0.0" } end
             return core.catalog.lobbyLookup(l)
-        end, "33 entries, cap 32")
+        end, "more than 32 entries")
+        lookupBad("sparse", "{ [2] = { ... } }", function() return core.catalog.lobbyLookup({ [2] = { id = "a.b", version = "1.0.0" } }) end, "entries must be a list")
         case(P .. "cat-lobby-official", "core.catalog.lobbyLookup({ { id = \"a.b\", version = \"1.0.0\" } })",
             function() return core.catalog.lobbyLookup({ { id = "a.b", version = "1.0.0" } }) end,
             E.ret("one official, syncable row", function(r) local l = r[1] return type(l) == "table" and #l == 1 and l[1].source == "official" and l[1].syncable == true end))

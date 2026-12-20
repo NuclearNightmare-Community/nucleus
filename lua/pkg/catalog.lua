@@ -387,7 +387,7 @@ end
 ---@field catalog_name? string an added catalog's name as this player accepted it (untrusted text)
 ---@field catalog_text? string untrusted only: the key id the host named, as plain text to show (never fetched, never a path)
 ---@field state string "official", the added catalog's state from `states` ("unknown" when none), or "not-added"
----@field syncable boolean true for official, and for an added catalog whose state is "ok"; always false for untrusted
+---@field syncable boolean eligible by catalog state only: true for official, and for an added catalog whose state is "ok"; always false for untrusted. It does not promise an install: stage still refuses a mod the catalog does not list, a revoked release and one for another game build
 
 local LOBBY_MAX = 32
 
@@ -397,14 +397,20 @@ local LOBBY_MAX = 32
 ---@param entries { id: string, version: string, catalog?: string }[] up to 32 host entries (core.net.hostMods() items; catalog is nil, "official" or 16 upper-case hex digits)
 ---@param states? table<string, string> the added catalogs' states by key id (a refresh's outcome, or installed()'s `state`); a catalog with none is "unknown" and not syncable
 ---@return Nucleus.CatalogLobbyRow[]|nil rows one per entry, in order, or nil with a reason
----@return string? reason when nil: "bad arguments: <why>" or "catalog list unavailable: <why>"
+---@return string? reason when nil: "bad arguments: <why>", "catalog list unavailable: <why>" or "error: <message>"
 ---@since 0.57.0
 function M.lobbyLookup(entries, states)
     local ok, a, b = pcall(function()
         if type(entries) ~= "table" then return nil, "bad arguments: entries must be a table" end
         if states ~= nil and type(states) ~= "table" then return nil, "bad arguments: states must be a table or nil" end
-        local n = #entries
-        if n > LOBBY_MAX then return nil, ("bad arguments: %d entries, cap %d"):format(n, LOBBY_MAX) end
+        local n = 0
+        for _ in pairs(entries) do
+            n = n + 1
+            if n > LOBBY_MAX then return nil, ("bad arguments: more than %d entries"):format(LOBBY_MAX) end
+        end
+        for k in pairs(entries) do
+            if math.type(k) ~= "integer" or k < 1 or k > n then return nil, "bad arguments: entries must be a list (keys 1 to n, no gaps)" end
+        end
         local tagged = false
         for i = 1, n do
             local e = entries[i]
@@ -449,7 +455,7 @@ function M.lobbyLookup(entries, states)
         end
         return out
     end)
-    if not ok then return nil, "bad arguments: " .. (tostring(a):match("^[^\n]*") or "?") end
+    if not ok then return nil, "error: " .. (tostring(a):match("^[^\n]*") or "?") end
     return a, b
 end
 
