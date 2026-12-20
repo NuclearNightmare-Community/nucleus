@@ -1975,6 +1975,9 @@ $createServer = $started + @(
     "\[$T\] OK CSMENU2 closed "
     "\[$T\] OK CSOPENED 14 menu2: "
     "\[$T\] OK CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's$"
+    # Release 15 polish story 10: one frame around each text box under Polar Night, the game's border back after
+    "\[$T\] OK CSBOXFRAME both text boxes' own thin borders are drawn as nothing under Polar Night"
+    "\[$T\] OK CSBOXRESTORE the owner left: both text boxes' own thin borders are drawn again"
     "\[$T\] OK CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype \(the worn strip, the labels' own colours\)$"
     # Game update V8.3.3 story 13: the game's own World Settings tab bar adopted (worldtabs.lua WT.steps)
     "\[$T\] OK WTSETUP "

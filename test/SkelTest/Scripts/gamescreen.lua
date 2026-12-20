@@ -341,56 +341,28 @@ return function(X)
             S.boxScale = sc and tonumber(sc.X) or nil
             say("CSBOX %s %s rect=%s hovered=%s focused=%s chain: %s", tag, stage, rc and string.format("%.0f,%.0f,%.0f,%.0f", rc.l, rc.t, rc.r, rc.b) or "?", tostring(try(function() return w:IsHovered() end)), tostring(try(function() return w:HasKeyboardFocus() end)), table.concat(parts, " < "))
         end
-        -- Release 15 polish story 10: what draws a text box's second border. CSFRAME <tag> <name> lines: the frame Button's
-        -- brushes, its subtree and each ancestor's children (class, rect, and an Image's or Border's brush).
-        local function brushLine(x, cls)
-            local function col(c) return c and string.format("%.2f,%.2f,%.2f,%.2f", c.R, c.G, c.B, c.A) or "?" end
-            local function br(b)
-                if not b then return "?" end
-                local res = try(function() return b.ResourceObject end)
-                return string.format("draw=%s res=%s tint=%s", tostring(try(function() return b.DrawAs end)), v(res) and fname(res) or "none", col(try(function() return b.TintColor.SpecifiedColor end)))
-            end
-            if cls == "Image" then return " " .. br(try(function() return x.Brush end)) .. " opacity=" .. col(try(function() return x.ColorAndOpacity end)) end
-            if cls == "Border" then return " " .. br(try(function() return x.Background end)) .. " brushColor=" .. col(try(function() return x.BrushColor end)) end
-            if cls == "Button" then return " normal: " .. br(try(function() return x.WidgetStyle.Normal end)) end
-            return ""
-        end
-        local function frameProbe(tag, name)
+        -- Release 15 polish story 10: the game's own thin border around a text box (V8.3.8: the Border NNWorldPresetNameField
+        -- around the preset box's Button, NNStartNameField inside the session name Button_136; the probe that found them is in the
+        -- story's result). Its brush's draw type: 0 (NoDrawType) while core's frame is the box's only one, 4 (RoundedBox) as the game's.
+        local BOX_BORDERS = { "NNWorldPresetNameField", "NNStartNameField" }
+        local function borderDraws()
             local s = screen()
             local r = s and rootOf(s)
-            local w = r and findIn(r, name)
-            if not w then say("CSFRAME %s %s not found", tag, name) return end
-            local function line(x, ind, why)
-                local cls = try(function() return x:GetClass():GetFName():ToString() end) or "?"
-                local rc = X.absR(x)
-                say("CSFRAME %s %s %s%s [%s] vis=%s rect=%s%s", tag, name, string.rep(" ", ind), fname(x) .. (why or ""), cls, tostring(try(function() return x:GetVisibility() end)),
-                    rc and string.format("%.0f,%.0f,%.0f,%.0f", rc.l, rc.t, rc.r, rc.b) or "-", brushLine(x, cls))
-                return cls
+            local out = {}
+            for _, nm in ipairs(BOX_BORDERS) do
+                local w = r and findIn(r, nm)
+                out[#out + 1] = nm .. "=" .. tostring(w and try(function() return tonumber(w.Background.DrawAs) end))
             end
-            line(w, 0, " (the frame)")
-            local okC, c = pcall(function() return w:GetChildrenCount() end)
-            for i = 0, (okC and c or 0) - 1 do
-                local okW, ch = pcall(function() return w:GetChildAt(i) end)
-                if okW and v(ch) then
-                    line(ch, 2, " (child)")
-                    local ok2, c2 = pcall(function() return ch:GetChildrenCount() end)
-                    for j = 0, (ok2 and c2 or 0) - 1 do
-                        local okX, gc = pcall(function() return ch:GetChildAt(j) end)
-                        if okX and v(gc) then line(gc, 4, " (grandchild)") end
-                    end
-                end
+            return out
+        end
+        local function borderCheck(id, want, what)
+            local bad = {}
+            for _, x in ipairs(borderDraws()) do
+                local nm, d = x:match("^(.-)=(.*)$")
+                local n = tonumber(d)
+                if n == nil or (want == 0 and n ~= 0) or (want ~= 0 and n == 0) then bad[#bad + 1] = x end
             end
-            local cur = w
-            for up = 1, 4 do
-                cur = try(function() return cur:GetParent() end)
-                if not v(cur) then break end
-                line(cur, 0, " (ancestor " .. up .. ")")
-                local ok3, c3 = pcall(function() return cur:GetChildrenCount() end)
-                for i = 0, math.min(ok3 and c3 or 0, 12) - 1 do
-                    local okS, sib = pcall(function() return cur:GetChildAt(i) end)
-                    if okS and v(sib) then line(sib, 2, " (sibling)") end
-                end
-            end
+            check(#bad == 0, "%s %s%s", id, what, #bad > 0 and (": " .. table.concat(bad, ", ")) or "")
         end
         local function walkPublic(tag, w)
             local root = prop(w.WidgetTree, "RootWidget")
@@ -436,7 +408,8 @@ return function(X)
                     check(S.boxScale ~= nil and math.abs(S.boxScale - 1) < 0.0005, "CSBOXHOLD %s the session name box's render scale is %s (want 1)", stage, tostring(S.boxScale))
                 end)
             end
-            step("cs: s2 " .. tag .. " box rest", function() boxChain(tag, "rest") frameProbe(tag, "Button_136") end)
+            step("cs: s2 " .. tag .. " box rest", function() boxChain(tag, "rest") end)
+            shot("s10-session-" .. tag)
             holdCheck("rest")
             step("cs: s2 " .. tag .. " box hover", function()
                 local s = screen()
@@ -737,7 +710,6 @@ return function(X)
             check(has and #bad == 0, "CSBTNFOCUS SAVE WORLD PRESET key-focused (%s) shows the focused state (the accent frame)%s", tostring(has),
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
         end)
-        step("menu2: preset box probe", function() frameProbe("polar-night", "Button") end)
         shot("cs-states")
         -- Game-update V8.3.3 story 50 (GBBACK): a probe bar on the screen with back = { gameButton = "Create_3" } (the
         -- panel's CONFIRM). A real click on its BACK closes the CONFIGURE panel through the game's own confirm: Overlay_2
@@ -817,6 +789,14 @@ return function(X)
             local r = s and rootOf(s)
             local bad = r and csLook(r, core().ui.theme.get("polar-night"), nil) or { "no screen" }
             check(#bad == 0, "CSBTNOWNER Auto with an owner on polar-night: the buttons and the box drawn as core's%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            -- release 15 polish story 10: under Polar Night each text box shows core's frame only
+            borderCheck("CSBOXFRAME", 0, "both text boxes' own thin borders are drawn as nothing under Polar Night (core's frame is the only one)")
+        end)
+        shot("s10-session-polar-night-owner")
+        clickOn("menu2 CONFIGURE owner", function() return prop(screen(), "Button_216") end)
+        step("menu2: owner configure settle", function() return msAfter(1.0), 3 end)
+        shot("s10-preset-polar-night")
+        step("menu2: owner leaves", function()
             ModRef:SetSharedVariable(OWNER_KEY, "")
             return msAfter(1.0), 3
         end)
@@ -827,7 +807,11 @@ return function(X)
             check(#bad == 0, "CSBTNRESTORE the owner left on the open: every button and the preset box back from its archetype (the worn strip, the labels' own colours)%s",
                 #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", S.themeWas == nil and "auto" or S.themeWas)
+            borderCheck("CSBOXRESTORE", 4, "the owner left: both text boxes' own thin borders are drawn again (RoundedBox)")
         end)
+        shot("s10-preset-nightmare")
+        clickOn("menu2 CONFIRM WORLD SETTINGS 2", function() return prop(screen(), "Create_3") end)
+        step("menu2: panel closed 2", function() return msAfter(1.0), 3 end)
         clickOn("menu2 Back 2", function() return prop(screen(), "Back") end)
         step("cs: menu2 closed 2", function()
             return function() return count("closed") > S.closed3 end, 10, "menu2 closed 2"

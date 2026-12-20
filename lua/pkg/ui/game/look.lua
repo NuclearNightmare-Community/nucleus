@@ -220,7 +220,7 @@ local function screenNames(look)
         else out[b[1]] = true if b[2] then out[b[2]] = true end end
     end
     if look.buttons and look.buttons.entriesIn then out[look.buttons.entriesIn] = true end
-    for _, bx in ipairs(look.boxes or {}) do out[bx.frame] = true out[bx.text] = true end
+    for _, bx in ipairs(look.boxes or {}) do out[bx.frame] = true out[bx.text] = true if bx.border then out[bx.border] = true end end
     return out
 end
 GL._screenNames = screenNames
@@ -512,6 +512,17 @@ local function flatOn(host, what, cdo, btn, args)
     return try(host, what, function() C.count(); cdo:StyleFlat(btn, table.unpack(args)) end)
 end
 
+-- Release 15 polish story 10: the game's own thin border around a text box (a Border whose brush is a RoundedBox with an
+-- outline) drawn as nothing (NoDrawType, in place, as flatChoice does the buttons'), its old draw type recorded (op
+-- "boxborder"): under a frame theme core's frame is the box's only one. A Border already drawn as nothing is left alone.
+local function flatBoxBorder(r, host, key, border)
+    local okD, old = pcall(function() return tonumber(border.Background.DrawAs) end)
+    if not (okD and old and old ~= 0) then return end
+    r.refs[key] = pathKey(border)
+    GL._record(r, { key = key .. "#boxborder", kind = "boxborder", name = key, draw = old })
+    try(host, "flattening " .. key, function() C.count(); border.Background.DrawAs = 0 end)
+end
+
 -- The look's buttons and boxes on the open screen, each recorded first (its archetype's path) and guarded; r.controls
 -- lists what was styled, for the focus tick.
 local function styleControls(r, host, th, look)
@@ -555,6 +566,8 @@ local function styleControls(r, host, th, look)
                 GL._record(r, { key = bx.frame .. "#style", kind = "bstyle", name = bx.frame, archetype = fpath })
                 GL._record(r, { key = bx.text .. "#box", kind = "tstyle", name = bx.text, archetype = tpath })
                 local focused = hasFocus(tx)
+                local bd = bx.border and widget(r, bx.border) or nil
+                if bd then flatBoxBorder(r, host, bx.border, bd) end
                 local okF = flatOn(host, "styling " .. bx.frame, bcdo, fr, TH.frameArgs(ts, focused))
                 local empty = isEmpty(tx)
                 local okT = styleBoxText(host, tcdo, tx, ts, empty)
@@ -1260,6 +1273,9 @@ local function restoreOp(r, host, op)
                 local br = w.WidgetStyle[st]
                 C.count(); br.DrawAs = d
             end
+        elseif op.kind == "boxborder" then
+            -- story 10: the game's thin border around a text box drawn again
+            C.count(); w.Background.DrawAs = op.draw
         elseif op.kind == "stretch" then
             C.count(); w:SetStretchDirection(op.value)
         elseif op.kind == "vis" then
