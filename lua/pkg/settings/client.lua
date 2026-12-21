@@ -36,16 +36,8 @@ local function fail(fn, fmt, ...)
     error(FN .. fn .. ": " .. (ok and msg or tostring(fmt)), 0)
 end
 
-local function q(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
-
--- Off the game thread? The same probe as core.ui: <Core>_Deref of a never-issued handle refuses off the game thread.
-local PROBE = (1 << 53) - 1
-local function offGameThread()
-    local deref = _G[NAME .. "_Deref"]
-    if type(deref) ~= "function" then return false end
-    local ok, err = pcall(deref, PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
+local U = require(BASE .. ".util")
+local q, offGameThread = U.quote, U.offGameThread -- (offGameThread: the same probe as core.ui)
 
 local function enter(fn)
     if not B.bound then fail(fn, "called before connect") end

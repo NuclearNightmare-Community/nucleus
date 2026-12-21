@@ -22,7 +22,7 @@ local function finite(n) return type(n) == "number" and n == n and n ~= math.hug
 M.finite = finite
 
 -- Printable, at most 64 bytes: for problems and error details that echo untrusted text.
-local function q(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+local q = require((...):gsub("%.settings%.schema$", "") .. ".util").quote
 M.quote = q
 
 M.MAX_PROBLEM = 256 -- bytes per problem string in a description
