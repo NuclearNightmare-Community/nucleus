@@ -1,6 +1,6 @@
 -- Core v0 story 80: the shared helpers (lua/pkg/util.lua, lua/pkg/native.lua) have no copies. Fails when a converted file
 -- defines one of the helper names as a local function (or a local assigned a function literal), so a copy can't come back.
--- Converted: lua/main.lua and lua/pkg/{net,input,settings,unverified,map,apply,pause,fs,catalog,restart,fn,debugstats,input}.
+-- Converted: lua/main.lua and lua/pkg/{net,input,settings,unverified,map,apply,pause,fs,catalog,restart,fn,debugstats}.
 -- Not covered on purpose: lua/pkg/ui/ (the review's story 8) and lua/pkg/client.lua (the copy each dependent loads on its own).
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/nocopies_test.lua
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
@@ -70,6 +70,10 @@ local function slurp(rel)
     local s = fh:read("a")
     fh:close()
     return s
+end
+-- The liveness UFunction is called only from util.lua: a second caller is a second alive.
+for _, rel in ipairs(FILES) do
+    ok(not slurp(rel):find("KismetSystemLibrary:IsValid\"", 1, true), rel .. " calls KismetSystemLibrary:IsValid itself (use util.alive)")
 end
 for _, rel in ipairs(FILES) do
     ok(not slurp(rel):find("off the game thread\", 1, true)", 1, true), rel .. " probes the refusal text itself")

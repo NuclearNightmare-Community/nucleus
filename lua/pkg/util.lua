@@ -27,6 +27,7 @@ function M.quote(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
 local KSL_ISVALID, KSL_CDO = "/Script/Engine.KismetSystemLibrary:IsValid", "/Script/Engine.Default__KismetSystemLibrary"
 local ksl = { fn = nil, cdo = nil }
 local warned = {}
+local aliveWarned = false -- (its own flag: a tryOnce key can never suppress alive's one warning)
 -- The wrapper types UE4SS gives a UObject (ui/common.lua's gate): anything else is not an object at all.
 local WRAPPERS = {
     UObject = true, AActor = true, UClass = true, UFunction = true, UStruct = true,
@@ -64,8 +65,8 @@ function M.alive(o)
     if not valid(o) then return false end
     local ok, r = pcall(kslIsValid, o)
     if not ok then
-        if not warned.alive then
-            warned.alive = true
+        if not aliveWarned then
+            aliveWarned = true
             local msg = ("KismetSystemLibrary:IsValid raised for a %s (%s); answered not alive"):format(t, firstLine(r))
             if M.log and M.log.warn then pcall(M.log.warn, "%s", msg) else print("[util] " .. msg .. "\n") end
         end
@@ -75,9 +76,14 @@ function M.alive(o)
 end
 
 -- ---------------------------------------------------------------- the game thread
+local coreName
 function M.offGameThread()
-    local ok, v = pcall(require, BASE .. ".version")
-    return ok and type(v) == "table" and v.name ~= nil and native.offGameThread(v.name) or false
+    if not coreName then
+        local ok, v = pcall(require, BASE .. ".version")
+        coreName = ok and type(v) == "table" and type(v.name) == "string" and v.name or nil
+        if not coreName then return false end
+    end
+    return native.offGameThread(coreName)
 end
 
 -- ---------------------------------------------------------------- try
@@ -110,7 +116,7 @@ function M.loop(ms, st, fn, strict)
             if handle then pcall(CancelDelayedAction, handle) end
             return
         end
-        return fn()
+        fn() -- (the result is dropped: a tick can't stop its loop by returning true; use stopLoop)
     end)
     if not ok then
         st.running = false

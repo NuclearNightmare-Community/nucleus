@@ -403,20 +403,9 @@ function M.role(...)
 end
 
 -- ---------------------------------------------------------------- presence (core story 23)
-local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
-local KSL_ISVALID = "/Script/Engine.KismetSystemLibrary:IsValid"
 local PS_CLASS = "/Script/Engine.PlayerState"
-local UOBJECT_WRAPPERS = { UObject = true, AActor = true, UClass = true, UStruct = true, UWorld = true }
--- Liveness: UE4SS's own gate, then the KismetSystemLibrary:IsValid UFunction (it checks the garbage flag).
-function M._alive(o)
-    if type(o) ~= "userdata" then return false end
-    local okT, t = pcall(function() return o:type() end)
-    if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
-    local okV, v = pcall(function() return o:IsValid() end)
-    if not (okV and v == true) then return false end
-    local ok, r = pcall(function() return StaticFindObject(KSL_ISVALID)(StaticFindObject(KSL_CDO), o) end)
-    return ok and r == true
-end
+-- Liveness: util.alive (type gate, address, then the garbage flag); tests replace M._alive.
+M._alive = U.alive
 -- A UE4SS object value (userdata); tests replace it.
 function M._isObjectValue(v) return type(v) == "userdata" end
 -- A PlayerState (or a subclass)?
