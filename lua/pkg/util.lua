@@ -98,10 +98,11 @@ function M.tryOnce(key, log, f, ...)
 end
 
 -- ---------------------------------------------------------------- loop
--- loop(ms, st, fn): starts fn on the game thread every ms; a tick of a retired generation cancels its own loop. st is
--- any table ({ gen, running, handle } are made when missing). Restarting retires the previous generation first.
--- Returns true, or false, reason (st.running false).
-function M.loop(ms, st, fn)
+-- loop(ms, st, fn, strict): starts fn on the game thread every ms; a tick of a retired generation cancels its own loop.
+-- st is any table ({ gen, running, handle } are made when missing). Restarting retires the previous generation first.
+-- strict: a registration that returns no integer handle can't be cancelled, so it counts as a failure (its generation is
+-- retired and it never works). Returns true, or false, reason (st.running false).
+function M.loop(ms, st, fn, strict)
     st.gen = (st.gen or 0) + 1
     local mine, handle = st.gen, nil
     local ok, res = pcall(LoopInGameThreadWithDelay, ms, function()
@@ -115,7 +116,12 @@ function M.loop(ms, st, fn)
         st.running = false
         return false, firstLine(res)
     end
-    if math.type(res) == "integer" then handle, st.handle = res, res end
+    if math.type(res) == "integer" then
+        handle, st.handle = res, res
+    elseif strict then
+        st.gen, st.running = st.gen + 1, false
+        return false, "LoopInGameThreadWithDelay returned " .. tostring(res)
+    end
     st.running = true
     return true
 end

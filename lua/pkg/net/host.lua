@@ -495,28 +495,16 @@ end
 -- ---------------------------------------------------------------- the loop
 function M.start()
     if loop.handle then return true end
-    loop.gen = loop.gen + 1
-    local mine = loop.gen
-    local handle
-    local ok, res = pcall(LoopInGameThreadWithDelay, M.POLL_MS, function()
-        if mine ~= loop.gen then
-            if handle then pcall(CancelDelayedAction, handle) end
-            return
-        end
+    local ok, why = U.loop(M.POLL_MS, loop, function()
         local okT, err = pcall(M.tick)
         if not okT then limited("tick", "NET tick failed: %s", firstLine(err)) end
         if extraTick then
             local okE, errE = pcall(extraTick)
             if not okE then limited("tick:presence", "NET presence tick failed: %s", firstLine(errE)) end
         end
-    end)
-    if ok and math.type(res) == "integer" then
-        handle = res
-        loop.handle = res
-        return true
-    end
-    loop.gen = loop.gen + 1
-    log.error("NET loop could not start: %s", ok and ("LoopInGameThreadWithDelay returned " .. tostring(res)) or firstLine(res))
+    end, true)
+    if ok then return true end
+    log.error("NET loop could not start: %s", why)
     return false
 end
 

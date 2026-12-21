@@ -98,5 +98,15 @@ _G.LoopInGameThreadWithDelay = function() error("no loop\nhere", 0) end
 local okL, why = U.loop(1, st, function() end)
 ok(okL == false and why == "no loop" and st.running == false, "loop: a failed registration reports its first line", why)
 
+-- strict: a registration without an integer handle is a failure and never works
+local calls2 = 0
+_G.LoopInGameThreadWithDelay = function(ms, fn) registered[#registered + 1] = { ms = ms, fn = fn } return true end
+local st2 = {}
+local okS, whyS = U.loop(5, st2, function() calls2 = calls2 + 1 end, true)
+ok(okS == false and st2.running == false and whyS == "LoopInGameThreadWithDelay returned true", "loop strict: no handle is a failure", whyS)
+registered[#registered].fn()
+ok(calls2 == 0, "loop strict: the failed registration never ticks")
+ok(U.loop(5, {}, function() end) == true, "loop lenient: no handle still runs")
+
 print(("util_test: %d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

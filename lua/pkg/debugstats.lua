@@ -21,7 +21,6 @@ local function refuse(why)
     return nil, why
 end
 
-local function count(s) return N.count(s, 16) end
 
 ---@class Nucleus.DebugStatsResult
 ---@field faults integer faults caught: channel handlers that threw plus the native part's caught faults
@@ -43,7 +42,7 @@ function M.stats(...)
     if not ok then return nil, type(reply) == "string" and reply:sub(1, 160) or "bad answer" end
     if type(reply) ~= "string" or #reply > 256 then return nil, "bad answer" end
     local f, h, c, s, rest = reply:match("^faults=(%d+) handles=(%d+) calls=(%d+) slowTicks=(%d+)(.*)$")
-    f, h, c, s = count(f), count(h), count(c), count(s)
+    f, h, c, s = N.count(f, 16), N.count(h, 16), N.count(c, 16), N.count(s, 16)
     if not (f and h and c and s) or (rest ~= "" and rest ~= " nativeMissing=1") then return nil, "bad answer" end
     local out = { faults = f, handles = h, calls = c, slowTicks = s }
     if rest ~= "" then out.nativeMissing = true end

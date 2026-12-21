@@ -286,30 +286,14 @@ end
 
 local function startPoll()
     if poll.running then return end
-    poll.running = true
-    poll.gen = poll.gen + 1
-    local mine = poll.gen
-    local handle
-    local ok, res = pcall(LoopInGameThreadWithDelay, POLL_MS, function()
-        if mine ~= poll.gen then
-            if handle then pcall(CancelDelayedAction, handle) end
-            return
-        end
+    local ok, why = U.loop(POLL_MS, poll, function()
         local okT, err = pcall(tickWatches)
         if not okT and not poll.warned then
             poll.warned = true
             if B.log then pcall(B.log.warn, "%s.net poll failed: %s (further failures not logged)", NAME, tostring(err):match("^[^\n]*")) end
         end
-    end)
-    if ok and math.type(res) == "integer" then
-        handle = res
-        poll.handle = res
-    else
-        -- A loop registered with an unusable handle can't be cancelled: retire its generation so it stops working.
-        poll.running = false
-        poll.gen = poll.gen + 1
-        if B.log then pcall(B.log.warn, "%s.net poll could not start: %s", NAME, ok and ("LoopInGameThreadWithDelay returned " .. tostring(res)) or tostring(res)) end
-    end
+    end, true)
+    if not ok and B.log then pcall(B.log.warn, "%s.net poll could not start: %s", NAME, why) end
 end
 
 -- ---------------------------------------------------------------- the API

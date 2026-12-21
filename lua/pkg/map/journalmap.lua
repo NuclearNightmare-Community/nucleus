@@ -510,22 +510,14 @@ local loop = { gen = 0, running = false, handle = nil }
 function M.running() return loop.running end
 function M.start()
     if loop.running then return true end
-    loop.gen = loop.gen + 1
-    local gen, handle = loop.gen, nil
-    local ok, res = pcall(LoopInGameThreadWithDelay, M.TICK_MS, function()
-        if gen ~= loop.gen then
-            if handle then pcall(CancelDelayedAction, handle) end
-            return
-        end
+    local ok, why = UT.loop(M.TICK_MS, loop, function()
         local okT, errT = pcall(tick)
         if not okT then fault("tick", errT) end
     end)
     if not ok then
-        log.error("MAP the Journal map loop could not start: %s", firstLine(res))
+        log.error("MAP the Journal map loop could not start: %s", why)
         return false
     end
-    if math.type(res) == "integer" then handle = res loop.handle = res end
-    loop.running = true
     return true
 end
 function M.stop()
