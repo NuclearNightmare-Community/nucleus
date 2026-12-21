@@ -77,7 +77,7 @@
 --       invalid-index, url-not-allowed, size-mismatch, hash-mismatch, revoked, error) and, for downloads, unreachable.
 --       A refresh's ok payload: { source = "network" | "copy", base, index_issued, revoked_issued, details, index,
 --       revoked }; a download's: { id, version, sha256, size, file }; a stage's: { txn, owners = { { id, version, name,
---       files, bytes }, ... }, ops }. reason: "unknown job", "bad job", "native part missing", "error: <message>".
+--       files, bytes }, ... }, ops }. reason: "unknown job", "evicted", "bad job", "native part missing", "error: <message>".
 --   stage(list)              -> job, or nil, reason                                   (Mod Manager v2 story 5)
 --       Stages an install of every (id, version) in list = { { id = <string>, version = <string>, catalog = <string> }, ... }
 --       (catalog: "official", the default, or an added catalog's key id: each pair is resolved against that catalog only,
@@ -614,7 +614,7 @@ end
 ---Asks how a job is going. Never raises.
 ---@param job integer a job number from refresh, download, icon, stage or unstage
 ---@return "running"|"done"|nil state "running", "done", or nil with a reason
----@return Nucleus.CatalogResult|string|nil result the result when done; the reason when state is nil ("unknown job", "bad job", "native part missing", "error: <message>")
+---@return Nucleus.CatalogResult|string|nil result the result when done; the reason when state is nil ("unknown job", "evicted", "bad job", "native part missing", "error: <message>")
 ---@since 0.23.0
 function M.poll(job)
     if math.type(job) ~= "integer" or job < 1 or job > M.MAX_JOB then return nil, "bad job" end

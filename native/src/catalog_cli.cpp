@@ -34,6 +34,10 @@
 //                         failed or a new one started), advance:<seconds>; each prints "<op> -> <result>"
 //                         Prints the outcome ("refused" when refused before any fetch), the message, the detail lines and
 //                         "payload: <json>" (list: the list)
+//   -Results <ops>        the finished-job lists (catalog/results.hpp, story 78), a job being just an id: comma-separated ops
+//                         w:<id> (a worker job finished), s:<id> (a synchronous answer), poll:<id>; poll prints
+//                         "poll:<id> -> done|evicted|unknown" (the next id to issue is the highest id added + 1); w and s print
+//                         "dropped-unpolled" when a result nobody polled was dropped; the op "w:<a>-<b>" adds a range
 // -Minisign is accepted and ignored (signatures are checked in process).
 #include <cstdio>
 #include <map>
@@ -44,6 +48,7 @@
 #include "catalog/fetch.hpp"
 #include "catalog/minisig.hpp"
 #include "catalog/registry.hpp"
+#include "catalog/results.hpp"
 #include "catalog/text.hpp"
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
@@ -119,7 +124,7 @@ namespace
     {
         static const char* valued[] = {"index", "signature", "revoked", "revokedsignature", "keys", "keyssignature", "url", "outdir", "transport",
                                        "statefile", "package", "id", "version", "trustedkeys", "minisign", "proxy", "pincert", "modid", "root", "added", "datadir", "previewkey",
-                                       "previewname", "script", "catalog"};
+                                       "previewname", "script", "catalog", "results"};
         static const char* flags[] = {"fetch", "printbuiltins", "download", "icon", "noprecheck", "enable", "pausestatus", "installed", "registry"};
         Args a;
         for (int i = 1; i < argc; ++i)
@@ -294,6 +299,61 @@ namespace
     }
     // -Registry (catalogs-by-url story 4): checks catalog/registry.hpp's rules (what core remembers about the added catalogs)
     // on payloads like a refresh's; prints one "ok: ..." or "FAIL: ..." line per check and ends ok only when none failed.
+    // -Results <ops>: the finished-job lists (catalog/results.hpp) driven by a script of ids.
+    int run_results_mode(const Args& a)
+    {
+        struct J
+        {
+            int64_t id = 0;
+        };
+        ::catalog::results::Results<J> r;
+        int64_t next = 1;
+        std::vector<std::string> lines;
+        const std::string ops = a.get("results");
+        size_t pos = 0;
+        while (pos <= ops.size())
+        {
+            size_t comma = ops.find(',', pos);
+            if (comma == std::string::npos) comma = ops.size();
+            const std::string op = ops.substr(pos, comma - pos);
+            pos = comma + 1;
+            if (op.empty()) continue;
+            const size_t colon = op.find(':');
+            if (colon == std::string::npos) return finish("error", "-Results: bad op " + op, {});
+            const std::string name = op.substr(0, colon), arg = op.substr(colon + 1);
+            int64_t lo = 0, hi = 0;
+            try
+            {
+                const size_t dash = arg.find('-');
+                lo = std::stoll(arg.substr(0, dash));
+                hi = dash == std::string::npos ? lo : std::stoll(arg.substr(dash + 1));
+            }
+            catch (...)
+            {
+                return finish("error", "-Results: bad id in " + op, {});
+            }
+            if (lo < 1 || hi < lo || hi - lo > 1000) return finish("error", "-Results: bad id range in " + op, {});
+            if (name == "w" || name == "s")
+            {
+                bool dropped = false;
+                for (int64_t id = lo; id <= hi; ++id)
+                {
+                    if (name == "w") dropped = r.add_worker(J{id}) || dropped;
+                    else r.add_sync(J{id});
+                    next = std::max(next, id + 1);
+                }
+                lines.push_back(op + " -> " + (dropped ? "dropped-unpolled" : "kept"));
+            }
+            else if (name == "poll")
+            {
+                const auto f = r.find(lo, next);
+                lines.push_back(op + " -> " + (f.job ? "done" : f.evicted ? "evicted" : "unknown"));
+            }
+            else return finish("error", "-Results: unknown op " + op, {});
+        }
+        return finish("ok", "", lines);
+    }
+
     int run_registry_mode()
     {
         std::vector<std::string> lines;
@@ -642,6 +702,7 @@ int wmain(int argc, wchar_t** argv)
     if (a.sw("unstage")) return run_unstage_mode(a);
     if (a.sw("installed")) return run_installed_mode(a);
     if (a.sw("registry")) return run_registry_mode();
+    if (a.values.count("results")) return run_results_mode(a);
     if (a.sw("pause") || a.sw("enable") || a.sw("pausestatus") || a.sw("switch")) return run_pause_mode(a);
 
     Verifier v;
