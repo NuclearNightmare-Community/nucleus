@@ -23,6 +23,8 @@
       the pinned key (re-keyed in three ways, serial rollback, unreachable with the verified copy), icon checks (hash, size,
       PNG header), a lookalike of the official name, the 16-entry cap, corrupt stores, remove, and schema 3 on the
       built-in path
+    - finished-job lists (-Results, story 78): worker results and synchronous answers kept apart, an issued id that is gone
+      answers evicted, a never-issued one unknown, polled worker results go first over the cap
     - bounds: an index nested 65 deep is invalid-index; an unpinned certificate (the fixture server's, without
       -PinCert, so Windows' own checks apply) makes every base unreachable
   Prints ok:/FAIL: lines and exits 1 on any failure. Needs minisign on PATH (winget install jedisct1.minisign) and this
@@ -667,6 +669,20 @@ try {
     Run-Exe -Fetch -OutDir (Join-Path $tmp 'fetch-unpinned') -Proxy "127.0.0.1:$port" -TrustedKeys $trustFile
     Ok ((Outcome) -eq 'outcome: error' -and (Has-Line 'no endpoint reachable and no verified copy') -and
         (Has-Line 'endpoint: https://nuclearnightmare-community.github.io/catalog/ unreachable: network error')) 'an unpinned self-signed certificate is refused by Windows'' checks: unreachable' (Shown)
+    # Finished-job lists (story 78; catalog/results.hpp, what <Core>_CatalogPoll reads): a worker result is not pushed out by
+    # synchronous answers, an id that was issued and is gone is "evicted", one never issued "unknown"
+    Run-Exe -Results 'w:1,s:2-21,poll:1,poll:2,poll:13,poll:14,poll:21,poll:22'
+    Ok ((Outcome) -eq 'outcome: ok' -and (Has-Line 'poll:1 -> done') -and (Has-Line 'poll:2 -> evicted') -and (Has-Line 'poll:13 -> evicted') -and (Has-Line 'poll:14 -> done') -and
+        (Has-Line 'poll:21 -> done') -and (Has-Line 'poll:22 -> unknown')) '20 synchronous answers during a stage leave the stage result pollable; the oldest answers are evicted' (Shown)
+    Run-Exe -Results 'w:1-32,poll:5,w:33,poll:5,poll:1,poll:33'
+    Ok ((Outcome) -eq 'outcome: ok' -and (Has-Line 'w:33 -> kept') -and (Has-Line 'poll:5 -> evicted') -and (Has-Line 'poll:1 -> done') -and (Has-Line 'poll:33 -> done')) 'over the cap a polled worker result goes first, an unpolled one stays' (Shown)
+    Run-Exe -Results 'w:1-33,poll:1,poll:2,poll:33,poll:99'
+    Ok ((Outcome) -eq 'outcome: ok' -and (Has-Line 'w:1-33 -> dropped-unpolled') -and (Has-Line 'poll:1 -> evicted') -and (Has-Line 'poll:2 -> done') -and
+        (Has-Line 'poll:99 -> unknown')) 'with nothing polled the oldest unpolled worker result is dropped (reported) and answers evicted' (Shown)
+    Run-Exe -Results 'w:1,poll:1,poll:1'
+    Ok ((Outcome) -eq 'outcome: ok' -and @($script:out | Where-Object { $_ -eq 'poll:1 -> done' }).Count -eq 2) 'a polled worker result can be polled again' (Shown)
+    Run-Exe -Results 'x:1'
+    Ok ((Outcome) -eq 'outcome: error') 'an unknown -Results op is an error' (Shown)
 } catch {
     $script:failed++
     Write-Host "FAIL: runner failure: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
