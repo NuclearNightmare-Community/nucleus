@@ -189,7 +189,6 @@ M.CABIN = {
 }
 
 local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
-local KSL_ISVALID = "/Script/Engine.KismetSystemLibrary:IsValid"
 local HELPERS = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
 local GSL_CDO = "/Script/Engine.Default__GameplayStatics"
 local GS_CLASS = "/Game/FirstPerson/Blueprints/BP_FirstPersonGameState.BP_FirstPersonGameState_C"
@@ -197,8 +196,8 @@ M.START_FN = M.markerClass("Start") .. ":ReceiveBeginPlay"
 M.GS_FN = GS_CLASS .. ":ReceiveBeginPlay"
 
 -- ---------------------------------------------------------------- pure checks (unit-tested)
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
-local function quote(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+local UT = require(BASE .. ".util")
+local firstLine, quote = UT.firstLine, UT.quote
 M.quote = quote
 
 -- Printable ASCII text of at most max bytes; empty allowed only with allowEmpty.
@@ -727,29 +726,8 @@ end
 -- own IsValid() holds (not null, not the placeholder; says nothing about liveness); then the UFunction, which stays the
 -- liveness test. A refusal is an answer (false, no log); a UFunction error on a value that passed the gate is one WARN
 -- per session, and false.
-local UOBJECT_WRAPPERS = {
-    UObject = true, AActor = true, UClass = true, UFunction = true, UStruct = true,
-    UEnum = true, UWorld = true, UInterface = true, UDataTable = true,
-}
-local aliveWarned = false
-function M.alive(o)
-    if type(o) ~= "userdata" then return false end
-    local okT, t = pcall(function() return o:type() end)
-    if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
-    local okV, v = pcall(function() return o:IsValid() end)
-    if not (okV and v == true) then return false end
-    local ok, r = pcall(function() return StaticFindObject(KSL_ISVALID)(StaticFindObject(KSL_CDO), o) end)
-    if not ok then
-        if not aliveWarned then
-            aliveWarned = true
-            pcall(log.warn, "MAPSETUP alive: KismetSystemLibrary:IsValid raised for a %s (%s); answered false (logged once per session)", t, firstLine(r))
-        end
-        return false
-    end
-    return r == true
-end
-local function alive(o) return M.alive(o) end
-local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
+M.alive = UT.alive -- (tests replace M.alive)
+local try = UT.try
 local function pathOf(o) local full = o:GetFullName() return full:match("^%S+%s+(.+)$") or full end
 local function fname(o) return try(function() return o:GetFName():ToString() end) or "?" end
 local function str(v)
@@ -818,7 +796,7 @@ local function loadClass(key, allowLoad)
     local h = classes[key]
     if h ~= nil then
         local c = try(function() return REF.deref(h) end)
-        if alive(c) then return c end
+        if M.alive(c) then return c end
         pcall(REF.free, h)
         classes[key] = nil
     end
@@ -826,7 +804,7 @@ local function loadClass(key, allowLoad)
     local p = M.GAME[key] or extraClasses[key]
     local helpers = StaticFindObject(HELPERS)
     local okG, cls = pcall(function() return helpers:GetAsset({ PackageName = FName(p[1]), AssetName = FName(p[2]) }) end)
-    if not okG or not alive(cls) then return nil, okG and "not found" or firstLine(cls) end
+    if not okG or not M.alive(cls) then return nil, okG and "not found" or firstLine(cls) end
     local okR, hr = pcall(REF.ref, cls)
     if okR then classes[key] = hr else log.warn("MAPSETUP no weak handle for %s: %s", p[2], firstLine(hr)) end
     return cls
@@ -859,7 +837,7 @@ local function markersOf(kind, wp)
     local cp = M.markerClass(kind)
     local out = {}
     for _, a in ipairs(FindAllOf(M.markerShort(kind)) or {}) do
-        if alive(a) and try(function() return a:GetClass():GetFullName():find(cp, 1, true) ~= nil end) and worldOf(a) == wp then
+        if M.alive(a) and try(function() return a:GetClass():GetFullName():find(cp, 1, true) ~= nil end) and worldOf(a) == wp then
             out[#out + 1] = a
         end
     end
@@ -918,7 +896,7 @@ end
 local function spawnAt(world, cls, m, what, r0, at0)
     local at, r = at0 or xyz(m:K2_GetActorLocation()), r0 or rot(m:K2_GetActorRotation())
     local okS, a = pcall(function() return world:SpawnActor(cls, at, r) end)
-    if not okS or not alive(a) then
+    if not okS or not M.alive(a) then
         fail("WIRE %s marker=%s: spawn at %s failed (%s)", what, fname(m), vec(at), okS and "no actor" or firstLine(a))
         return nil
     end
@@ -1012,7 +990,7 @@ local KIND_SECTION = { Item = "items", Intel = "intel", Computer = "computer", L
 SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     local list, over = {}, false
     for _, ps in ipairs(FindAllOf("PlayerStart") or {}) do
-        if alive(ps) and worldOf(ps) == W.world then
+        if M.alive(ps) and worldOf(ps) == W.world then
             if #list >= M.LIMIT.starts then over = true break end
             list[#list + 1] = { name = fname(ps), tag = str(try(function() return ps.PlayerStartTag end)) or "", path = pathOf(ps) }
         end
@@ -1021,11 +999,11 @@ SECTIONS[#SECTIONS + 1] = { "service", { "service" }, function(world, cls)
     if over then problem = (problem and problem .. ", " or "") .. string.format("more than %d PlayerStarts", M.LIMIT.starts) end
     if problem then fail("WIRE PlayerStarts: %s; %d go into the *Starts arrays", problem, #starts) end
     local sm = W.startMarker and StaticFindObject(W.startMarker)
-    if not alive(sm) then return fail("WIRE GameStartService_C: the start marker is gone") end
+    if not M.alive(sm) then return fail("WIRE GameStartService_C: the start marker is gone") end
     local svc, at, r = spawnAt(world, cls.service, sm, "GameStartService_C")
     if not svc then return end
     local objs = {}
-    for _, s in ipairs(starts) do local o = StaticFindObject(s.path) if alive(o) then objs[#objs + 1] = o end end
+    for _, s in ipairs(starts) do local o = StaticFindObject(s.path) if M.alive(o) then objs[#objs + 1] = o end end
     local bad = {}
     for _, prop in ipairs(M.STARTS) do
         local n = setArray(svc, prop, objs)
@@ -1208,7 +1186,7 @@ SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls
                     pcall(function() intel.UniqueIdentifer = e.id end)
                     if mgr then pcall(function() intel.ObjectiveManager = mgr end) end
                     local gotId = str(try(function() return intel.UniqueIdentifer end))
-                    local gotMgr = mgr ~= nil and alive(try(function() return intel.ObjectiveManager end))
+                    local gotMgr = mgr ~= nil and M.alive(try(function() return intel.ObjectiveManager end))
                     W.spawned[pathOf(e.m)] = pathOf(intel)
                     if gotId == e.id and gotMgr then ok("WIRE intel BP_CM_V4_C %s in %q at %s (manager true)", e.id, area, vec(iat))
                     else fail("WIRE intel BP_CM_V4_C %s in %q: UniqueIdentifer=%q manager=%s", e.id, area, tostring(gotId), tostring(gotMgr)) end
@@ -1230,7 +1208,7 @@ SECTIONS[#SECTIONS + 1] = { "intel", { "manager", "intel" }, function(world, cls
                 if rep ~= true then pcall(function() sp.a:SetReplicates(true) end) end
                 local rep2 = try(function() return sp.a.bReplicates end)
                 local gotId = str(try(function() return sp.a["Unique Identifier"] end))
-                local gotMgr = alive(try(function() return sp.a.ObjectiveManager end))
+                local gotMgr = M.alive(try(function() return sp.a.ObjectiveManager end))
                 W.spawned[pathOf(sp.l.m)] = pathOf(sp.a)
                 if gotId == g.e.id and gotMgr and n == #others and rep2 == true then
                     ok("WIRE classified Lever_Classified_C %s in %q marker=%s at %s Levers=%d manager=true bReplicates=true (spawned with %s)", g.e.id, area, sp.l.name, vec(sp.at), n, tostring(rep))
@@ -1253,9 +1231,9 @@ local function computerCheck(cm, wp)
     local start = try(function() return cm.ReinforcementStart end)
     local why
     if not okN then why = "LocationName " .. whyN
-    elseif not alive(landing) then why = "no Landing set"
+    elseif not M.alive(landing) then why = "no Landing set"
     elseif kindOf(landing) ~= "Landing" or worldOf(landing) ~= wp then why = "Landing " .. quote(fname(landing)) .. " is not a Landing marker in this level"
-    elseif not alive(start) then why = "no ReinforcementStart set"
+    elseif not M.alive(start) then why = "no ReinforcementStart set"
     elseif worldOf(start) ~= wp then why = "ReinforcementStart " .. quote(fname(start)) .. " is not in this level" end
     return name, landing, start, why
 end
@@ -1323,11 +1301,11 @@ SECTIONS[#SECTIONS + 1] = { "computer", { "radio" }, function(world, cls)
                 local gotHeli = try(function() return xyz(radio.HelicopterLocation) end)
                 local gotStart = try(function() return radio.ReinformantLocation end)
                 W.spawned[pathOf(cm)] = pathOf(radio)
-                if gotName == name and gotHeli and dist(gotHeli, landAt) <= M.EPS and alive(gotStart) and pathOf(gotStart) == pathOf(start) then
+                if gotName == name and gotHeli and dist(gotHeli, landAt) <= M.EPS and M.alive(gotStart) and pathOf(gotStart) == pathOf(start) then
                     ok("WIRE BP_Radio_C %q HelicopterLocation=%s ReinformantLocation=%s", name, vec(gotHeli), fname(start))
                 else
                     fail("WIRE BP_Radio_C %q: Location Name=%q HelicopterLocation=%s ReinformantLocation=%s", name, tostring(gotName),
-                        gotHeli and vec(gotHeli) or "?", alive(gotStart) and fname(gotStart) or "none")
+                        gotHeli and vec(gotHeli) or "?", M.alive(gotStart) and fname(gotStart) or "none")
                 end
                 posCheck(radio, at, r, "BP_Radio_C", cm)
             end
@@ -1343,7 +1321,7 @@ local function leverPick(ms)
     if W.levers then return W.levers end
     local sm = W.startMarker and StaticFindObject(W.startMarker)
     local rule
-    if alive(sm) then
+    if M.alive(sm) then
         rule = { min = try(function() return sm.LeversMin end), max = try(function() return sm.LeversMax end), groupMin = try(function() return sm.LeverGroupMin end) }
     end
     local levers = {}
@@ -1476,7 +1454,7 @@ end
 local function doorGeometry(d)
     if try(function() return d.DoorOpen end) ~= false then return nil, "the door is not closed" end
     local leaf = try(function() return d.SM_Door_1_L end)
-    if not alive(leaf) then return nil, "no leaf component SM_Door_1_L" end
+    if not M.alive(leaf) then return nil, "no leaf component SM_Door_1_L" end
     local inverse = try(function() return d.Inverse end)
     local pivot = try(function() return xyz(leaf:K2_GetComponentLocation()) end)
     -- the leaf's world bounds centre through KismetSystemLibrary:GetComponentBounds (reading leaf.Bounds.Origin gives
@@ -1496,9 +1474,9 @@ local G = { calls = {}, said = {}, errored = {} }
 -- The local player's pawn on this machine (a client's interacting character is always this one), or nil.
 local function localPawn()
     for _, pc in ipairs(FindAllOf("PlayerController") or {}) do
-        if alive(pc) and try(function() return pc:IsLocalController() end) == true then
+        if M.alive(pc) and try(function() return pc:IsLocalController() end) == true then
             local p = try(function() return pc.Pawn end)
-            if alive(p) then return p end
+            if M.alive(p) then return p end
         end
     end
 end
@@ -1508,7 +1486,7 @@ end
 -- PrimaryInteractionClient also guards the prediction). Anything unreadable leaves the call alone.
 function M.gateCan(door)
     if next(W.oneWay or {}) == nil then return false end
-    if not alive(door) then return false end
+    if not M.alive(door) then return false end
     local dp = try(function() return pathOf(door) end)
     local entry = dp and W.oneWay[dp]
     if not entry then return false end
@@ -1518,7 +1496,7 @@ function M.gateCan(door)
     local ch
     if W.host then ch = try(function() return door.Character end) else ch = localPawn() end
     -- the character: a live object of the game's character class (the AI's calls set none)
-    if not alive(ch) then return false end
+    if not M.alive(ch) then return false end
     local cp = try(function() return ch:GetClass():GetFullName() end)
     if type(cp) ~= "string" or not cp:find(M.CHAR_CLASS, 1, true) then return false end
     local loc = try(function() return xyz(ch:K2_GetActorLocation()) end)
@@ -1532,7 +1510,7 @@ function M.gateCan(door)
 end
 -- The end of one of the door's interaction functions (the game's own, called after its body): a new call sequence starts.
 function M.gateEnd(door)
-    if not alive(door) then return end
+    if not M.alive(door) then return end
     local dp = try(function() return pathOf(door) end)
     if dp and G.calls[dp] then G.calls[dp] = 0 end
 end
@@ -1549,7 +1527,7 @@ local function argOf(a)
 end
 local function hookFn(fnPath, cb)
     local fn = StaticFindObject(fnPath)
-    if not alive(fn) then return false, "not found" end
+    if not M.alive(fn) then return false, "not found" end
     local key = tostring(try(function() return fn:GetAddress() end))
     if doorHooked[fnPath] == key then return true end
     local okH, e = pcall(RegisterHook, fnPath, cb)
@@ -1636,7 +1614,7 @@ SECTIONS[#SECTIONS + 1] = { "scanner", { "scanner" }, function(world, cls, phase
     for _, m in ipairs(markersOf("Scanner", W.world)) do
         local d = try(function() return m.Door end)
         local entry = {}
-        if alive(d) then
+        if M.alive(d) then
             local k = kindOf(d)
             entry = { path = pathOf(d), kind = k, world = worldOf(d) == W.world }
             if phase == "beginplay" and k == "Door" and W.deferred[KIND_SECTION.Door] then return "defer" end
@@ -1648,7 +1626,7 @@ SECTIONS[#SECTIONS + 1] = { "scanner", { "scanner" }, function(world, cls, phase
         local doorPath, why = M.checkScannerDoor(p.entry, W.spawned)
         local door = doorPath and StaticFindObject(doorPath)
         if not doorPath then fail("WIRE scanner marker=%s: %s; skipped", fname(m), why)
-        elseif not alive(door) then fail("WIRE scanner marker=%s: the spawned door is gone; skipped", fname(m))
+        elseif not M.alive(door) then fail("WIRE scanner marker=%s: the spawned door is gone; skipped", fname(m))
         else
             local sc, at, r = spawnAt(world, cls.scanner, m, M.GAME.scanner[2])
             if sc then
@@ -1658,7 +1636,7 @@ SECTIONS[#SECTIONS + 1] = { "scanner", { "scanner" }, function(world, cls, phase
                 local rep2 = try(function() return sc.bReplicates end)
                 local okD, errD = pcall(function() sc.Door = door end)
                 local gotDoor = try(function() return sc.Door end)
-                local doorOk = okD and alive(gotDoor) and pathOf(gotDoor) == doorPath
+                local doorOk = okD and M.alive(gotDoor) and pathOf(gotDoor) == doorPath
                 local okL, errL = pcall(function() sc:ToggleEquipment(false) end)
                 local okU, errU = pcall(function() sc:ToggleEquipment(true) end)
                 local locked = try(function() return door["Locked?"] end)
@@ -1761,7 +1739,7 @@ SECTIONS[#SECTIONS + 1] = { "pump", { "pump" }, function(world, cls)
             W.spawned[pathOf(m)] = pathOf(p)
             local rep = try(function() return p.bReplicates end)
             local fuel = try(function() return p.Fuel end)
-            local hasComp = alive(try(function() return p.NN_GasPump end))
+            local hasComp = M.alive(try(function() return p.NN_GasPump end))
             if rep == true and type(fuel) == "number" and fuel >= 0 and fuel <= M.FUEL_MAX and hasComp then
                 ok("WIRE pump %s marker=%s at %s bReplicates=true Fuel=%.2f NN_GasPump=ok", M.GAME.pump[2], fname(m), vec(at), fuel)
             else
@@ -1849,7 +1827,7 @@ local function readActorList(gm, prop, cap, withKind)
     local out = {}
     for i = 1, math.min(n, cap + 1) do
         local e = try(function() return gm[prop][i] end)
-        if alive(e) then
+        if M.alive(e) then
             local ent = { path = pathOf(e), world = worldOf(e) == W.world }
             if withKind then ent.kind = kindOf(e) end
             out[#out + 1] = ent
@@ -1863,7 +1841,7 @@ local LIGHT_COMPONENT = "/Script/Engine.LocalLightComponent" -- the base of the 
 local function lightClassOf(a)
     for _, k in ipairs({ "spot", "point", "rect" }) do
         local c = StaticFindObject(LIGHT_CLASS[k])
-        if alive(c) and try(function() return a:IsA(c) end) == true then return k end
+        if M.alive(c) and try(function() return a:IsA(c) end) == true then return k end
     end
     return "other"
 end
@@ -1873,13 +1851,13 @@ end
 local function lightComponents(a)
     local out, seen = {}, {}
     local function add(c)
-        if not alive(c) then return end
+        if not M.alive(c) then return end
         local path = try(function() return pathOf(c) end)
         if path and not seen[path] then seen[path] = true out[#out + 1] = c end
     end
     add(try(function() return a.LightComponent end))
     local lc = StaticFindObject(LIGHT_COMPONENT)
-    local comps = alive(lc) and try(function() return a:K2_GetComponentsByClass(lc) end)
+    local comps = M.alive(lc) and try(function() return a:K2_GetComponentsByClass(lc) end)
     local n = comps and try(function() return comps:GetArrayNum() end)
     if type(n) == "number" then
         for i = 1, math.min(n, 64) do add(try(function() return comps[i] end)) end
@@ -1910,11 +1888,11 @@ local function wireLights(gen, gm, p, listedBy)
     local sorted, doors, gone = {}, {}, 0
     for _, path in ipairs(lp) do
         local o = StaticFindObject(path)
-        if alive(o) then sorted[#sorted + 1] = { path = path, class = lightClassOf(o), obj = o } else gone = gone + 1 end
+        if M.alive(o) then sorted[#sorted + 1] = { path = path, class = lightClassOf(o), obj = o } else gone = gone + 1 end
     end
     for _, path in ipairs(dp) do
         local o = StaticFindObject(path)
-        if alive(o) then doors[#doors + 1] = o else gone = gone + 1 end
+        if M.alive(o) then doors[#doors + 1] = o else gone = gone + 1 end
     end
     if gone > 0 then return fail("WIRE BP_GeneratorGameplayNew_C marker=%s: %d of %d lights and doors are gone; skipped", fname(gm), gone, #lp + #dp) end
     local byPath = {}
@@ -1967,7 +1945,7 @@ SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, p
         else
             for i = 1, n do
                 local e = try(function() return gm.Equipment[i] end)
-                if alive(e) then
+                if M.alive(e) then
                     local k = kindOf(e)
                     entries[#entries + 1] = { path = pathOf(e), kind = k, world = worldOf(e) == W.world }
                     if phase == "beginplay" and k and KIND_SECTION[k] and W.deferred[KIND_SECTION[k]] then return "defer" end
@@ -2002,7 +1980,7 @@ SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, p
             elseif not eq then fail("WIRE BP_GeneratorGameplayNew_C marker=%s: %s; skipped", fname(gm), why)
             else
                 local objs = {}
-                for _, ap in ipairs(eq) do local o = StaticFindObject(ap) if alive(o) then objs[#objs + 1] = o end end
+                for _, ap in ipairs(eq) do local o = StaticFindObject(ap) if M.alive(o) then objs[#objs + 1] = o end end
                 if #objs ~= #eq then fail("WIRE BP_GeneratorGameplayNew_C marker=%s: %d of %d Equipment objects are gone; skipped", fname(gm), #eq - #objs, #eq)
                 else
                     local gen, at, r = spawnAt(world, cls.generator, gm, "BP_GeneratorGameplayNew_C")
@@ -2033,7 +2011,7 @@ function M.checkHour(h)
 end
 SECTIONS[#SECTIONS + 1] = { "sky", { "sky" }, function(world, cls)
     for _, a in ipairs(FindAllOf(M.GAME.sky[2]) or {}) do
-        if alive(a) and worldOf(a) == W.world then
+        if M.alive(a) and worldOf(a) == W.world then
             return ok("WIRE sky: the level already has %s %s; not spawning another", M.GAME.sky[2], pathOf(a))
         end
     end
@@ -2237,7 +2215,7 @@ end
 SECTIONS[#SECTIONS + 1] = { "weather", { "weather" }, function(world, cls)
     if not W.skyMarker then return end
     for _, a in ipairs(FindAllOf(M.GAME.weather[2]) or {}) do
-        if alive(a) and worldOf(a) == W.world then
+        if M.alive(a) and worldOf(a) == W.world then
             return ok("WIRE weather: the level already has %s %s; not spawning another", M.GAME.weather[2], pathOf(a))
         end
     end
@@ -2261,7 +2239,7 @@ local function runSections(world, phase)
                 if not c and phase == "beginplay" and k == "service" then
                     local p = M.GAME.service
                     local f = StaticFindObject(p[1] .. "." .. p[2])
-                    if alive(f) then c = f end
+                    if M.alive(f) then c = f end
                 end
                 if not c then missing = { k, why } break end
                 cls[k] = c
@@ -2292,7 +2270,7 @@ function M.runItems(world) return M.runSection(world, "items") end
 -- Story 69 (the items scenario's waypoint cost measure): the same seam for another section, "waypoints" (it needs the
 -- waypoint class, loaded here the way the map load does).
 function M.runSection(world, name)
-    if not alive(world) then return nil, "no live world" end
+    if not M.alive(world) then return nil, "no live world" end
     newWorld(pathOf(world))
     W.started, W.host, W.startName = true, true, name .. "-test"
     local known = false
@@ -2385,7 +2363,7 @@ local function areaNameTick()
     end
     for _, mgr in ipairs(FindAllOf(M.GAME.manager[2]) or {}) do
         if W.areaHandled >= M.LIMIT.markers then break end
-        local path = alive(mgr) and worldOf(mgr) == W.world and try(function() return pathOf(mgr) end)
+        local path = M.alive(mgr) and worldOf(mgr) == W.world and try(function() return pathOf(mgr) end)
         if path and not W.areaDone[path] then
             local d, e = describePath(path)
             if not d then
@@ -2422,7 +2400,7 @@ end
 local function loadAsset(p)
     local helpers = StaticFindObject(HELPERS)
     local okG, o = pcall(function() return helpers:GetAsset({ PackageName = FName(p[1]), AssetName = FName(p[2]) }) end)
-    if okG and alive(o) then return o end
+    if okG and M.alive(o) then return o end
     return nil
 end
 local function cabinTick()
@@ -2434,7 +2412,7 @@ local function cabinTick()
         local list = {}
         for _, ps in ipairs(FindAllOf("PlayerStart") or {}) do
             if #list >= M.LIMIT.starts then break end
-            if alive(ps) and worldOf(ps) == W.world and M.startTag(str(try(function() return ps.PlayerStartTag end))) == "corrective" then list[#list + 1] = pathOf(ps) end
+            if M.alive(ps) and worldOf(ps) == W.world and M.startTag(str(try(function() return ps.PlayerStartTag end))) == "corrective" then list[#list + 1] = pathOf(ps) end
         end
         if #list ~= 1 then
             C.done = true
@@ -2443,7 +2421,7 @@ local function cabinTick()
         C.start = list[1]
     end
     local st = StaticFindObject(C.start)
-    if not alive(st) then
+    if not M.alive(st) then
         C.done = true -- dropped: not looked up again
         return cabinLine("sound: the Corrective lobby start %s is gone; no cabin sound in this world", quote(C.start))
     end
@@ -2463,7 +2441,7 @@ local function cabinTick()
         local loc = { X = at.X + sp.delta.X, Y = at.Y + sp.delta.Y, Z = at.Z + sp.delta.Z }
         local okS, ac = pcall(function() return gsl:SpawnSoundAtLocation(st, wave, loc, { Pitch = 0, Yaw = 0, Roll = 0 }, 1.0, 1.0, 0.0, att, nil, true) end)
         local where = string.format("(%.2f,%.2f,%.2f)", loc.X, loc.Y, loc.Z)
-        if okS and alive(ac) then
+        if okS and M.alive(ac) then
             log.info("OK CABIN sound %s at %s: %s (%s, %s)", sp.name, where, pathOf(ac), M.CABIN.wave[2], M.CABIN.attenuation[2])
         else
             cabinLine("sound %s at %s: SpawnSoundAtLocation gave %s (no audio device?)", sp.name, where, okS and tostring(ac) or firstLine(ac))
@@ -2505,7 +2483,7 @@ local function lightsTick()
     local gens = {}
     for _, g in ipairs(FindAllOf(M.GAME.generator[2]) or {}) do
         if #gens >= M.LIMIT.markers then break end
-        if alive(g) and worldOf(g) == W.world then gens[#gens + 1] = g end
+        if M.alive(g) and worldOf(g) == W.world then gens[#gens + 1] = g end
     end
     for _, p in ipairs(todo) do
         local gen
@@ -2519,7 +2497,7 @@ local function lightsTick()
             local sorted, gone = {}, 0
             for _, path in ipairs(p.lights) do
                 local o = StaticFindObject(path)
-                if alive(o) then sorted[#sorted + 1] = { path = path, class = lightClassOf(o), obj = o } else gone = gone + 1 end
+                if M.alive(o) then sorted[#sorted + 1] = { path = path, class = lightClassOf(o), obj = o } else gone = gone + 1 end
             end
             local byPath = {}
             for _, e in ipairs(sorted) do byPath[e.path] = e.obj end
@@ -2573,7 +2551,7 @@ local function oneWayTick()
     local doors = {}
     for _, d in ipairs(FindAllOf(M.GAME.door[2]) or {}) do
         if #doors >= M.LIMIT.markers then break end
-        if alive(d) and worldOf(d) == W.world then doors[#doors + 1] = d end
+        if M.alive(d) and worldOf(d) == W.world then doors[#doors + 1] = d end
     end
     for _, p in ipairs(todo) do
         local door
@@ -2608,7 +2586,7 @@ local function fuelTick()
     for i = #W.fuel, 1, -1 do
         local e = W.fuel[i]
         local a = try(function() return REF.deref(e.h) end)
-        if not alive(a) then
+        if not M.alive(a) then
             table.remove(W.fuel, i)
             pcall(REF.free, e.h)
             log.warn("FUEL %s marker=%s gone; dropped from the keeper", e.cls, e.marker)
@@ -2652,7 +2630,7 @@ local function lookTick()
     -- the spawned (replicated) copy of a class in this world not yet handled: the actor, or nil
     local function fresh(kind, wanted)
         for _, a in ipairs(FindAllOf(M.GAME[kind][2]) or {}) do
-            local path = alive(a) and worldOf(a) == W.world and try(function() return pathOf(a) end)
+            local path = M.alive(a) and worldOf(a) == W.world and try(function() return pathOf(a) end)
             if path and M.spawnedName(fname(a)) and ((wanted == "any" and true) or (not W.looked[path])) then return a, path end
         end
     end
@@ -2735,7 +2713,7 @@ end
 -- then the per-world state may still be the previous world's, and the loop stops).
 local loopHandle
 function M.start(world)
-    local wp = alive(world) and try(function() return pathOf(world) end) or nil
+    local wp = M.alive(world) and try(function() return pathOf(world) end) or nil
     if not W.started or not wp or wp ~= W.world then M.stop() return false end
     if loopHandle then return true end
     local okL, h = pcall(LoopInGameThreadWithDelay, M.TICK_MS, function()
@@ -2754,7 +2732,7 @@ function M.looping() return loopHandle ~= nil end
 -- ---------------------------------------------------------------- hooks
 -- The Start marker's ReceiveBeginPlay (every machine; only the host spawns).
 function M.onStartBeginPlay(marker)
-    if not alive(marker) then return end
+    if not M.alive(marker) then return end
     local world = marker:GetWorld()
     local wp = pathOf(world)
     if W.world ~= wp then newWorld(wp) end
@@ -2774,7 +2752,7 @@ end
 
 -- The game state's ReceiveBeginPlay: the ORDER line (did GameStartService_C exist first?).
 function M.onGameStateBeginPlay(gs)
-    if not alive(gs) then return end
+    if not M.alive(gs) then return end
     local wp = worldOf(gs)
     if W.world ~= wp or not W.started or W.orderLogged then return end
     W.orderLogged = true
@@ -2783,8 +2761,8 @@ function M.onGameStateBeginPlay(gs)
     for k in pairs(W.done) do done[#done + 1] = k end
     table.sort(done)
     log.info("ORDER game state BeginPlay: start marker began first=true GameStartService_C present=%s spawned before it: %s (isHost=%s)",
-        tostring(alive(svc)), table.concat(done, ","), tostring(W.host))
-    if W.host and not alive(svc) then fail("WIRE GameStartService_C was not there at the game state's BeginPlay; the countdown won't start") end
+        tostring(M.alive(svc)), table.concat(done, ","), tostring(W.host))
+    if W.host and not M.alive(svc) then fail("WIRE GameStartService_C was not there at the game state's BeginPlay; the countdown won't start") end
 end
 
 -- Core story 57: the evac pairs to the native part, once per world with the Start marker (every machine). The radio's
@@ -2822,7 +2800,7 @@ end
 
 -- The LoadMap post-hook (world: the loaded UWorld, or nil when travel failed).
 function M.onLoadMap(world)
-    if not alive(world) then
+    if not M.alive(world) then
         log.info("MAPSETUP LoadMap gave no world (the travel failed); nothing to set up")
         publish("none") -- W stays as it is
         return
@@ -2863,7 +2841,7 @@ end
 local hooked = {}
 local function hookOnce(fnPath, cb)
     local fn = StaticFindObject(fnPath)
-    if not alive(fn) then return false end
+    if not M.alive(fn) then return false end
     local key = tostring(try(function() return fn:GetAddress() end))
     if hooked[fnPath] == key then return true end
     local okH, e = pcall(RegisterHook, fnPath, function(ctx)

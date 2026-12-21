@@ -59,9 +59,8 @@ local HELPERS = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
 local log = { info = print, warn = print, error = print, debug = function() end }
 function M.init(env) if env and env.log then log = env.log end end
 
-local function alive(o) return SETUP.alive(o) end
-local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local UT = require(BASE .. ".util")
+local try, firstLine = UT.try, UT.firstLine
 local function pathOf(o) local full = o:GetFullName() return full:match("^%S+%s+(.+)$") or full end
 local function fname(o) return try(function() return o:GetFName():ToString() end) or "?" end
 local function str(v)
@@ -105,7 +104,7 @@ end
 local function markersOf(kind, wp)
     local cp, out = SETUP.markerClass(kind), {}
     for _, a in ipairs(FindAllOf(SETUP.markerShort(kind)) or {}) do
-        if alive(a) and try(function() return a:GetClass():GetFullName():find(cp, 1, true) ~= nil end) and worldOf(a) == wp then
+        if SETUP.alive(a) and try(function() return a:GetClass():GetFullName():find(cp, 1, true) ~= nil end) and worldOf(a) == wp then
             out[#out + 1] = a
         end
     end
@@ -118,7 +117,7 @@ end
 local function getAsset(pkg, name)
     local helpers = StaticFindObject(HELPERS)
     local ok, o = pcall(function() return helpers:GetAsset({ PackageName = FName(pkg), AssetName = FName(name) }) end)
-    if ok and alive(o) then return o end
+    if ok and SETUP.alive(o) then return o end
     return nil, ok and "not found" or firstLine(o)
 end
 
@@ -234,8 +233,8 @@ function M.pictureTick()
     local cls = t and try(function() return t:GetClass():GetFName():ToString() end)
     if not t or cls ~= "Texture2D" then return missingPicture(d, "didn't load (" .. tostring(t and (cls or "class unreadable") or why) .. ")") end
     local m = StaticFindObject(d.marker)
-    local okK = alive(m) and pcall(function() m.KeepPicture = t end)
-    if not (okK and alive(try(function() return m.KeepPicture end))) then return missingPicture(d, "couldn't be kept from GC (the Map marker's KeepPicture)") end
+    local okK = SETUP.alive(m) and pcall(function() m.KeepPicture = t end)
+    if not (okK and SETUP.alive(try(function() return m.KeepPicture end))) then return missingPicture(d, "couldn't be kept from GC (the Map marker's KeepPicture)") end
     W.picLoaded = d.picture
     log.info("MAP picture %s loaded (%s x %s)", d.picture, tostring(try(function() return t:Blueprint_GetSizeX() end)), tostring(try(function() return t:Blueprint_GetSizeY() end)))
 end
@@ -244,7 +243,7 @@ end
 local function picture(d)
     if W.picMiss or W.picLoaded ~= d.picture then return nil end
     local t = StaticFindObject(d.picture)
-    if alive(t) then return t end
+    if SETUP.alive(t) then return t end
     missingPicture(d, "is no longer in memory")
     return nil
 end
@@ -271,12 +270,12 @@ function M.centreIcons(ui)
     local imagePath = try(function() return pathOf(ui.Image) end)
     for _, cn in ipairs({ "CanvasPanel_15", "CanvasPanel_52" }) do
         local c = try(function() return ui[cn] end)
-        local n = (alive(c) and try(function() return c:GetChildrenCount() end)) or 0
+        local n = (SETUP.alive(c) and try(function() return c:GetChildrenCount() end)) or 0
         if type(n) ~= "number" then n = 0 end
         for i = 0, n - 1 do
             local ch = try(function() return c:GetChildAt(i) end)
-            if imagePath and alive(ch) and try(function() return pathOf(ch) end) == imagePath then ch = nil end
-            local slot = alive(ch) and try(function() return ch.Slot end)
+            if imagePath and SETUP.alive(ch) and try(function() return pathOf(ch) end) == imagePath then ch = nil end
+            local slot = SETUP.alive(ch) and try(function() return ch.Slot end)
             local ok, p, a = pcall(function() local q = slot:GetPosition() local al = slot:GetAlignment() return { X = q.X, Y = q.Y }, { X = al.X, Y = al.Y } end)
             if ok and near(p.X, M.PROJ.ox) and near(p.Y, M.PROJ.oy) then
                 local key = try(function() return pathOf(ch) end) or tostring(ch)
@@ -305,7 +304,7 @@ function M.centreTick()
     local keep = {}
     for _, path in ipairs(W.mapUIs) do
         local ui = StaticFindObject(path)
-        if alive(ui) then
+        if SETUP.alive(ui) then
             keep[#keep + 1] = path
             local r = M.centreIcons(ui)
             if r.fixed > 0 then log.info("MAP centred %d icon(s) added after Construct", r.fixed) end
@@ -357,7 +356,7 @@ function M.onMapWidgetConstruct(mw)
     local L = M.layout(d)
     if L.full then return "picture only" end
     local ui = mw.MapUI
-    if not alive(ui) then return "no MapUI" end
+    if not SETUP.alive(ui) then return "no MapUI" end
     applyView(ui, L)
     return string.format("view zoom %.2f pan (%.1f,%.1f)", L.zoom, L.tx, L.ty)
 end
@@ -421,7 +420,7 @@ local hooked = {}
 local function hookOnce(cls, what, body)
     local fnPath = cls[1] .. "." .. cls[2] .. ":Construct"
     local fn = StaticFindObject(fnPath)
-    if not alive(fn) then return false end
+    if not SETUP.alive(fn) then return false end
     local key = tostring(try(function() return fn:GetAddress() end))
     if hooked[fnPath] == key then return true end
     local okH, e = pcall(RegisterHook, fnPath, function(ctx)
@@ -484,7 +483,7 @@ function M.flagsTick()
                 local p = { X = at.X, Y = at.Y, Z = at.Z }
                 return m:GetWorld():SpawnActor(cls, p, { Pitch = 0, Yaw = 0, Roll = 0 }), p
             end)
-            if okA and alive(a) then
+            if okA and SETUP.alive(a) then
                 local okS, errS = pcall(function() a.Name = name a.RUName = name end)
                 local gotN, gotR = str(try(function() return a.Name end)), str(try(function() return a.RUName end))
                 if okS and gotN == name and gotR == name then
@@ -541,7 +540,7 @@ end
 function M.onLoadMap(world)
     newWorld(nil, false) -- first: whatever happens below, the previous world's state is gone
     M.clearMinimap() -- the previous world's HUD minimap row (game update V8.3.6 story 14); this world gets its own below
-    if not alive(world) then M.stop() return end
+    if not SETUP.alive(world) then M.stop() return end
     local wp = pathOf(world)
     if #markersOf(M.KIND.start, wp) == 0 then newWorld(wp, false) M.stop() return end
     newWorld(wp, true)

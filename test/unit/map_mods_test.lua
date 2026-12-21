@@ -253,6 +253,7 @@ _G.StaticFindObject = function(path)
     if path == "/Script/Engine.Default__KismetSystemLibrary" then return ksl end
     return nil
 end
+CH.alive = function(o) return o ~= nil and not o._dead and not deadAll end -- (the fakes are tables; story 80: util.alive gates on userdata)
 local opened = {}
 local clock = 1000
 local env = { log = log, maps = MAPS, now = function() return clock end,
