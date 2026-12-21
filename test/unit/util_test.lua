@@ -171,6 +171,15 @@ do
     os.rename = realRename
     ok(t == "old" and how == "read" and not exists(target), "recover: rename fails, the .bak is read")
 
+    -- text over the cap is refused by name, not as a read-back mismatch; recover refuses bad arguments
+    local capOk, capWhy = U.atomicWrite(target, ("x"):rep(11), 10)
+    ok(capOk == nil and capWhy == "larger than 10 bytes" and not exists(target .. ".tmp"), "atomicWrite: over the cap", capWhy)
+    ok(U.recover(nil, 10) == nil and U.recover(target) == nil, "recover: bad arguments")
+    -- from the killed state (target missing, .bak present) a new write wins over the stale .bak on the next read
+    clean(); put(target .. ".bak", "old")
+    ok(U.atomicWrite(target, "new", 100) == true and U.recover(target, 100) == "new", "atomicWrite: after a kill, the new text wins over the stale .bak")
+    clean()
+
     -- a kill at every step of a replace: the next read finds the old or the new text, never none
     local KILL = {}
     local function step(n, counter) counter.n = counter.n + 1 if counter.n == n then error(KILL, 0) end end

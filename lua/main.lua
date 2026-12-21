@@ -414,7 +414,7 @@ local function start()
                 log = log, modsDir = modsDir, core = NAME, readFile = readFile,
                 setting = function() return coreSetting("unverified") end,
                 running = game.get,
-                writeFile = function(path, text) return U.atomicWrite(path, text, 65536) end,
+                writeFile = function(path, text) return U.atomicWrite(path, text, require(LOWER .. ".unverified").MAX_FILE) end,
                 recover = function(path, cap) return U.recover(path, cap) end,
                 loop = function(fn) return LoopInGameThreadWithDelay(1000, fn) end,
                 -- One themed confirm (core's own UI, following the Theme setting) once the title menu is up; false until then.

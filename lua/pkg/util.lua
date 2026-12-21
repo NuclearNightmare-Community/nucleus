@@ -161,6 +161,7 @@ local readFile = M.readFile
 function M.atomicWrite(target, text, cap)
     if type(target) ~= "string" or type(text) ~= "string" then return nil, "bad arguments" end
     cap = math.type(cap) == "integer" and cap or #text
+    if #text > cap then return nil, string.format("larger than %d bytes", cap) end
     local tmp, bak = target .. ".tmp", target .. ".bak"
     local f, oerr = io.open(tmp, "wb")
     if not f then return nil, "open tmp: " .. tostring(oerr) end
@@ -190,6 +191,7 @@ function M.atomicWrite(target, text, cap)
 end
 
 function M.recover(target, cap)
+    if type(target) ~= "string" or math.type(cap) ~= "integer" then return nil, "bad arguments" end
     local text, why = readFile(target, cap)
     if why ~= "missing" then return text, why end
     local btext = readFile(target .. ".bak", cap)
