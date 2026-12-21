@@ -50,7 +50,10 @@ function M.init(env)
     end
     E = env
     answers, pending, order, shown, logged, looping, waitLogged = {}, {}, {}, {}, {}, false, {}
-    local text = E.readFile(answersPath(), policy.MAX_FILE)
+    -- A save killed between its renames leaves only answers.json.bak: put it back before reading.
+    local text
+    if type(E.recover) == "function" then text = U.try(E.recover, answersPath(), policy.MAX_FILE) end
+    text = text or E.readFile(answersPath(), policy.MAX_FILE)
     if text then
         local map, note = policy.parseAnswers(text)
         answers = map

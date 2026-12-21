@@ -14,6 +14,12 @@
 --   tryOnce(key, log, f, ...)  as try, and logs the first failure per key once (log.warn)
 --   loop(ms, st, fn)       a gen-counted LoopInGameThreadWithDelay: st = { gen, running, handle }
 --   stopLoop(st)           retire the loop's generation (its next tick cancels itself)
+--   readFile(p, cap)       whole file up to cap bytes -> text | nil, "missing" | "unreadable" | "larger than N bytes"
+--   atomicWrite(p, text, cap)  crash-safe replace: p.tmp written, flushed, closed and read back; p -> p.bak; p.tmp -> p;
+--                          p.bak removed. -> true | nil, reason. A failure leaves the previous file; a kill at any step
+--                          leaves p, or p.bak (the old text) for recover, never neither.
+--   recover(p, cap)        readFile(p) with the .bak fallback: p missing and p.bak present -> .bak renamed back to p.
+--                          -> text | nil, why, "restored" | "read" (how the text came back; nil when p itself was read)
 local M = {}
 local BASE = (...):gsub("%.util$", "")
 local native = require(BASE .. ".native")
@@ -136,6 +142,60 @@ function M.stopLoop(st)
     st.gen = (st.gen or 0) + 1
     st.running = false
     if st.handle then pcall(CancelDelayedAction, st.handle) st.handle = nil end
+end
+
+-- ---------------------------------------------------------------- files
+-- (io and os are looked up per call: the unit tests replace os.rename to fail one step.)
+function M.readFile(p, cap)
+    local f = io.open(p, "rb")
+    if not f then return nil, "missing" end
+    local ok, text = pcall(f.read, f, cap + 1)
+    pcall(f.close, f)
+    if not ok then return nil, "unreadable" end
+    text = text or ""
+    if #text > cap then return nil, string.format("larger than %d bytes", cap) end
+    return text
+end
+local readFile = M.readFile
+
+function M.atomicWrite(target, text, cap)
+    if type(target) ~= "string" or type(text) ~= "string" then return nil, "bad arguments" end
+    cap = math.type(cap) == "integer" and cap or #text
+    local tmp, bak = target .. ".tmp", target .. ".bak"
+    local f, oerr = io.open(tmp, "wb")
+    if not f then return nil, "open tmp: " .. tostring(oerr) end
+    local okW, werr = pcall(function()
+        assert(f:write(text))
+        assert(f:flush())
+    end)
+    local okC = pcall(f.close, f)
+    if not okW or not okC then os.remove(tmp) return nil, "write tmp: " .. tostring(werr) end
+    local back = readFile(tmp, cap)
+    if back ~= text then os.remove(tmp) return nil, "tmp read back differs" end
+    local hadTarget = io.open(target, "rb")
+    if hadTarget then
+        hadTarget:close()
+        os.remove(bak) -- a stale .bak from an interrupted write; the target is newer
+        local okB, berr = os.rename(target, bak)
+        if not okB then os.remove(tmp) return nil, "rename to .bak: " .. tostring(berr) end
+    end
+    local okT, terr = os.rename(tmp, target)
+    if not okT then
+        if hadTarget then os.rename(bak, target) end
+        os.remove(tmp)
+        return nil, "rename tmp: " .. tostring(terr)
+    end
+    if hadTarget then os.remove(bak) end
+    return true
+end
+
+function M.recover(target, cap)
+    local text, why = readFile(target, cap)
+    if why ~= "missing" then return text, why end
+    local btext = readFile(target .. ".bak", cap)
+    if not btext then return nil, why end
+    local okR = os.rename(target .. ".bak", target)
+    return btext, nil, okR and "restored" or "read"
 end
 
 return M
