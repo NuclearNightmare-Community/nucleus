@@ -19,6 +19,7 @@
 local BASE = (...):gsub("%.unverified%.service$", "")
 local policy = require(BASE .. ".unverified")
 local json = require(BASE .. ".json")
+local U = require(BASE .. ".util")
 
 local M = {}
 M.FOLDER = "^[A-Za-z0-9_-]+$"
@@ -37,7 +38,7 @@ local looping = false
 
 local function warn(fmt, ...) if E and E.log then pcall(E.log.warn, fmt, ...) end end
 local function info(fmt, ...) if E and E.log then pcall(E.log.info, fmt, ...) end end
-local function quote(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+local quote = U.quote
 
 local function answersPath() return E.modsDir .. "\\" .. E.core .. "\\" .. M.ANSWERS end
 
