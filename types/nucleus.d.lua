@@ -621,7 +621,7 @@ function _Nucleus_Catalog.list() end
 --- native it reads is list(), and only when an entry carries a catalog tag. Nothing from the host adds, fetches or accepts a
 --- catalog; a tag is compared as a string with the player's own catalog ids. Never raises.
 ---@since 0.57.0
----@param entries { id: string, version: string, catalog: string? }[] up to 32 host entries (core.net.hostMods() items; catalog is nil, "official" or 16 upper-case hex digits)
+---@param entries { id: string, version: string, catalog: string }[] up to 32 host entries (core.net.hostMods() items; catalog is nil, "official" or 16 upper-case hex digits)
 ---@param states? table<string, string> the added catalogs' states by key id (a refresh's outcome, or installed()'s `state`); a catalog with none is "unknown" and not syncable
 ---@return Nucleus.CatalogLobbyRow[]|nil rows # one per entry, in order, or nil with a reason
 ---@return string? reason # when nil: "bad arguments: <why>", "catalog list unavailable: <why>" or "error: <message>"
@@ -671,10 +671,10 @@ function _Nucleus_Catalog.remove(id) end
 --- already is kept when it meets the need, else updated, and only from the catalog it was installed from (CAP-7). Pure
 --- Lua over verified data; the native stage verifies every pair again. Never raises.
 ---@since 0.57.0
----@param target { id: string, catalog: string?, version: string? } the mod to install (no version: the newest for opts.build)
+---@param target { id: string, catalog: string, version: string } the mod to install (no version: the newest for opts.build)
 ---@param catalogs table<string, table> each usable catalog's verified index (a refresh payload's index) by catalog id ("official" or a 16-hex key id)
 ---@param installed Nucleus.CatalogInstalled[] installed()'s rows
----@param opts? { build: string?, revoked: table<string, table>? } the game build whose releases are offered (none: any); revoked: each catalog's verified revoked list by catalog id (a refresh payload's revoked), whose revoked releases are never offered
+---@param opts? { build: string, revoked: table<string, table> } the game build whose releases are offered (none: any); revoked: each catalog's verified revoked list by catalog id (a refresh payload's revoked), whose revoked releases are never offered
 ---@return { id: string, version: string, catalog: string, flag: string, from: string|nil, name: string }[]|nil set # dependencies first, ready for stage (id, version, catalog), or nil
 ---@return string? why # unsatisfiable
 ---@return table? info # { name, dep?, need?, catalog? } (names are untrusted text)
