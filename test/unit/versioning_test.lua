@@ -237,6 +237,9 @@ local want = {
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible",
     "ui.theme", -- UI design system story 1: core.ui.theme (get, names), a module, by the rule
     "ui.tooltip.themed" } -- UI design system story 9: every element's tooltip in its theme's widget
+-- core story 79: the functions of the modules the rule lists only by their path, hand-named (the unit test below checks the list against the api table)
+for n in ([[apply.ack apply.start apply.status catalog.download catalog.poll catalog.refresh catalog.stage catalog.unstage clock.micros fn.list fn.release fn.runOriginal fs.list fs.path input.list input.release input.state pause.enable pause.stage pause.status pause.switch restart.mode restart.start settings.describe settings.get settings.getAll settings.set settings.setFor settings.unwatch settings.watch ui.button.create ui.button.isShown ui.button.remove ui.button.setEnabled ui.button.setLabel ui.button.setVisible ui.button.stats ui.debug.device ui.debug.overlaps ui.game.grid.create ui.game.grid.remove ui.game.grid.setMarker ui.game.tabs.askReset ui.game.tabs.create ui.game.tabs.remove ui.game.tabs.select ui.game.tabs.selected ui.game.tabs.setBadge ui.game.tabs.setKeys ui.game.worldTabs.askReset ui.game.worldTabs.create ui.game.worldTabs.remove ui.game.worldTabs.select ui.game.worldTabs.selected ui.game.worldTabs.setBadge ui.game.worldTabs.setKeys ui.game.worldTabs.setMarker ui.game.worldTabs.stats ui.hints.create ui.hints.remove ui.hints.set ui.hud.find ui.hud.isVisible ui.hud.stats ui.hud.unwatch ui.hud.watch ui.journal.find ui.journal.isOpen ui.journal.stats ui.journal.unwatch ui.journal.watch ui.list.create ui.list.isShown ui.list.remove ui.list.setStyle ui.list.setVisible ui.menu.entry ui.menu.isOpen ui.menu.removeEntry ui.menu.unwatch ui.menu.watch ui.notice.create ui.notice.isShown ui.notice.remove ui.notice.set ui.notice.setVisible ui.panel.create ui.panel.isShown ui.panel.move ui.panel.order ui.panel.remove ui.panel.setOrder ui.panel.setStyle ui.panel.setVisible ui.row.create ui.row.isShown ui.row.remove ui.row.resetFocused ui.row.setLabelAlign ui.row.setMarker ui.row.setStyle ui.row.setVisible ui.screen.close ui.screen.isOpen ui.screen.open ui.screen.top ui.screen.unwatch ui.screen.watch ui.tabs.create ui.tabs.remove ui.tabs.select ui.tabs.selected ui.tabs.setBadge ui.tabs.setDisabled ui.tabs.setKeys ui.text.create ui.text.isShown ui.text.remove ui.text.set ui.text.setStyle ui.text.setVisible ui.text.stats ui.text.tagOf ui.theme.get ui.theme.names]]):gmatch("%S+") do want[#want + 1] = n end
+table.sort(want)
 eq(table.concat(declared, ","), table.concat(want, ","), "declared(): the 0.45.0 feature list (UI design system story 25's ui.bound, ui.list.freeze, ui.list.isFrozen and ui.list.setFrozen hand-named; UI design system story 9's new kinds and ui.tooltip.themed hand-named; UI design system story 8's ui.button.variant hand-named; UI design system story 5's ui.game.tabs.theme and ui.game.grid.align hand-named; story 58's ui.device.family and ui.hints.steamglyphs hand-named; UI design system story 3's ui.screen.title, ui.place.area, ui.place.tab, ui.game.tabs.othersTab, ui.hints.gameBack and ui.debug.audit hand-named; UI design system story 1's ui.screen.theme and ui.style.theme hand-named and ui.theme by the rule; CGS story 23's ui.game.tabs.reset and ui.game.grid.marker hand-named; lobby sync story 1's net.hostMods and net.watchHostMods hand-named; CGS story 22's ui.game.grid by the rule; story 60's ui.game.keys, ui.hints.game and fn.enemyTooltip.optionalStatus, ui.game.tabs and ui.game's functions by the rule; story 59's ui.row.marker and ui.tabs.reset, map.setup, ui.journal.regions, ui.look, story 24's, story 50's, story 4's, story 22's, story 23's, story 27's, story 31's, story 32's, story 33's, story 38's, story 43's, story 44's, story 46's, story 47's, story 48's, story 55's, v2 story 4's, v2 story 9's and v2 story 12's names hand-named; settings, net, fn, restart, input, catalog, apply, pause, ui.focus, ui.device, ui.tabs, ui.hints), sorted")
 -- UI design system story 1: a core before it answers false for ui.theme, ui.screen.theme and ui.style.theme; this one true.
 do
@@ -607,7 +610,7 @@ if core then
     eq(table.concat(core.features(), ","), table.concat(declared, ","), "AC 4: core.features() equals declared() (the READY line)")
     for _, n in ipairs(core.features()) do ok(core.has(n) == true, "AC 4: core.has('" .. n .. "')") end
     for _, n in ipairs({ "ui.text", "ui.panel", "ui.button", "ui.journal" }) do ok(core.has(n) == true, "AC 4: the story's names: " .. n) end
-    for i, bad in ipairs({ "ui.nosuch", "ui.text.create", "version", "name", "log", "has", "features", "", string.rep("u", 300), 42, {}, true, false }) do
+    for i, bad in ipairs({ "ui.nosuch", "ui.text.nosuch", "version", "name", "log", "has", "features", "", string.rep("u", 300), 42, {}, true, false }) do
         local okH, v = pcall(core.has, bad)
         ok(okH and v == false, "AC 4/5: core.has(bad " .. i .. ") is false without error", tostring(v))
     end
@@ -625,6 +628,27 @@ if core then
     ok(LINES[#LINES]:find("^%[Dep%] WARN DEPRECATED channel op 'deprecated%-test'; use 'version' instead%.") ~= nil, "AC 8: tagged with the dependent, names the replacement", LINES[#LINES])
     local ok3 = core.call("version"); ok(ok3, "the replacement works")
     eq(linesMatching("DEPRECATED") - before, 1, "AC 8: the replacement logs nothing")
+    -- story 79: every function on the real api table answers true from core.has (HAND had lagged: pause.switch, ...)
+    do
+        local skip = { name = true, version = true, log = true, has = true, features = true }
+        local paths = {}
+        local function walk(t, prefix)
+            for k, v in pairs(t) do
+                if type(k) == "string" and not (prefix == "" and skip[k]) then
+                    local path = prefix == "" and k or (prefix .. "." .. k)
+                    if type(v) == "function" then paths[#paths + 1] = path
+                    elseif type(v) == "table" then walk(v, path) end
+                end
+            end
+        end
+        walk(core, "")
+        table.sort(paths)
+        ok(#paths > 0, "story 79: the api table has function paths")
+        local missing = {}
+        for _, p in ipairs(paths) do if core.has(p) ~= true then missing[#missing + 1] = p end end
+        ok(#missing == 0, "story 79: core.has knows every function on the api table", table.concat(missing, ", "))
+        ok(core.has("pause.switch") == true, "story 79: core.has('pause.switch') is true")
+    end
     -- the old surface is all still there (guard: core only ever adds)
     for _, k in ipairs({ "name", "version", "log", "call", "ref", "deref", "free", "clock" }) do ok(core[k] ~= nil, "api keeps " .. k) end
 end
