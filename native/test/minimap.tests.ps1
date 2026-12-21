@@ -12,6 +12,8 @@
       displacement) changed still matches, with another table: the scan reads the table from the function's own operands.
     level / picture / rect: the checks <Core>_MinimapRow runs before storing anything (path inside the map's own
       /Game/Mods/<Mod>/ folder, bounded, no "..", finite rectangle, at least 1 m).
+    unload (story 77): the shutdown's wait for calls inside the hook (minimap/unload.hpp): freed once they leave, kept (leaked)
+      with one ERROR line naming the count when 500 ms pass with one still inside.
   Prints ok:/FAIL: lines and exits 1 on any failure. Under NN_CI=1, or when the exe isn't built, it skips with one SKIP line;
   without a game copy the scan cases skip with one SKIP line (the row cases still run).
 .EXAMPLE
@@ -78,6 +80,12 @@ Bad 'picture: an empty object name' @('picture', '/Game/Mods/Bunker/T_a.', $lv) 
 Bad 'picture: a dash in the object name' @('picture', '/Game/Mods/Bunker/T_a.T-a', $lv) 'object name'
 Bad 'picture: 257 characters' @('picture', ('/Game/Mods/Bunker/' + ('a' * 100) + '.' + ('b' * 138)), $lv) 'cap 256'
 Bad 'picture: empty' @('picture', '', $lv) 'empty'
+
+# ---- the shutdown's wait (story 77): a call still inside the hook after the wait leaks the detour and logs one ERROR
+Is 'unload: nothing inside the hook -> the detour is freed, no wait' @('unload', '0', '-1') 'free sleeps=0'
+Is 'unload: a call leaves after 3 ms -> the detour is freed' @('unload', '2', '3') 'free sleeps=3'
+$o = Mm @('unload', '2', '-1')
+Ok ($script:code -eq 0 -and $o.StartsWith('leak remaining=2 sleeps=500 ') -and $o.Contains('2 call(s) inside') -and $o.Contains('500 ms') -and $o.Contains('kept, not freed')) 'unload: a call still inside after 500 ms -> the detour leaks, the line names the count' "got '$o' (exit $script:code)"
 Bad 'picture: with a bad level' @('picture', $pic, '/Game/Maps/Gameplay') 'own folder'
 Is 'rect: Bunker-sized' @('rect', '-9000', '-8000', '9000', '8000') 'ok'
 Is 'rect: exactly 1 m on each axis' @('rect', '0', '0', '100', '100') 'ok'

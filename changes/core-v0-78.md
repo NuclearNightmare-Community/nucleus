@@ -1,0 +1,3 @@
+### Fixed
+
+- Catalog results are kept until Lua polls them (core story 78, from the architecture review 2026-12-20). Finished worker jobs (refresh, download, stage, unstage, add a catalog) and the synchronous answers (a cached icon, a revoked version) are now held in separate lists, so more than 8 cached-icon answers while a stage runs can no longer push the stage's result out before it is polled. A worker result stays until it is polled, or until 32 are held (polled ones go first; dropping an unpolled one is logged once). `core.catalog.poll` answers `nil, "evicted"` for a job that was issued but whose result is gone, apart from `nil, "unknown job"` for one that never existed; both are the same kind of refusal as before (`state == nil` and a reason string).

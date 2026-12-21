@@ -637,7 +637,7 @@ function _Nucleus_Catalog.lobbyLookup(entries, states) end
 ---@since 0.23.0
 ---@param job integer a job number from refresh, download, icon, stage or unstage
 ---@return "done"|"running"|nil state # "running", "done", or nil with a reason
----@return string|Nucleus.CatalogResult|nil result # the result when done; the reason when state is nil ("unknown job", "bad job", "native part missing", "error: <message>")
+---@return string|Nucleus.CatalogResult|nil result # the result when done; the reason when state is nil ("unknown job", "evicted", "bad job", "native part missing", "error: <message>")
 function _Nucleus_Catalog.poll(job) end
 
 --- Starts fetching a catalog the player typed the URL of, verified against the key its own catalog block names. Keeps nothing on disk. Never raises.

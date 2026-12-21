@@ -142,6 +142,8 @@ do
 end
 _G.Nucleus_CatalogPoll = function() return nil, "unknown job" end
 same("poll: unknown job", P(nil, "unknown job"), C.poll(99))
+_G.Nucleus_CatalogPoll = function() return nil, "evicted" end
+same("poll: evicted passes through as a refusal", P(nil, "evicted"), C.poll(99))
 _G.Nucleus_CatalogPoll = function() error("Nucleus_CatalogPoll: job 0 is out of range (1..9007199254740991)", 0) end
 same("poll: a raised error is a reason", P(nil, "error: Nucleus_CatalogPoll: job 0 is out of range (1..9007199254740991)"), C.poll(1))
 _G.Nucleus_CatalogPoll = function() return 42 end
