@@ -1986,7 +1986,7 @@ local function versionCases(phase)
         case(P .. "ver-has-known-" .. n, "core.has('" .. n .. "') [AC 4 names]", has(n), isTrue)
     end
     case(P .. "ver-has-unknown", "core.has('ui.nosuch')", has("ui.nosuch"), isFalse)
-    case(P .. "ver-has-fn", "core.has('ui.text.create') [a function of a module is not a feature]", has("ui.text.create"), isFalse)
+    case(P .. "ver-has-fn", "core.has('ui.text.nosuch') [no such function on a module; story 79: ui.text.create itself is a feature]", has("ui.text.nosuch"), isFalse)
     case(P .. "ver-has-num", "core.has(42)", has(42), isFalse)
     case(P .. "ver-has-empty", "core.has('')", has(""), isFalse)
     case(P .. "ver-has-300", "core.has(<300 chars>)", has(string.rep("u", 300)), isFalse)
