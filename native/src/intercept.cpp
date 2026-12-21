@@ -140,6 +140,7 @@ namespace core_native::intercept
         std::array<std::atomic<UFunction*>, k_allow_n> g_hot{}; // per allowlist entry: the function its rules are on, or null
         std::atomic<bool> g_any_suspended{false};
         std::atomic<bool> g_warned_callback{false};
+        std::atomic<bool> g_warned_tick{false};
 
 
         // At most 64 printable bytes of untrusted text, for an error message.
@@ -752,6 +753,7 @@ namespace core_native::intercept
         catch (...)
         {
             // Never throw from an engine hook (UE4SS would remove it); nothing here can, short of a broken mutex.
+            if (!g_warned_tick.exchange(true)) logf("intercept: WARN the tick callback caught an exception; suspended rules stay suspended until the next tick (logged once)");
         }
     }
 

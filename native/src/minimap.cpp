@@ -20,6 +20,7 @@
 #include "core_config.hpp"
 #include "minimap/row.hpp"
 #include "minimap/scan.hpp"
+#include "minimap/unload.hpp"
 
 // After the UE4SS headers, so their own Windows setup wins.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -421,7 +422,15 @@ namespace core_native::minimap
                     return;
                 }
                 g_tramp_addr.store(0, std::memory_order_release);
-                for (int i = 0; i < 500 && g_inflight.load(std::memory_order_acquire) > 0; ++i) Sleep(1);
+                const UnloadWait wait = wait_inflight(g_inflight, 500, [] { Sleep(1); });
+                if (!wait.free_detour)
+                {
+                    // Same as the unHook failure above: a call is still inside the hook, so keep the detour object (never free its
+                    // trampoline). That saves the trampoline only; the DLL itself is not pinned. Release first: a throwing log must not free it.
+                    (void)g_det.release();
+                    logf("ERROR minimap: {}", wait.error);
+                    return;
+                }
                 g_det.reset();
                 logf("minimap: hook removed ({} hit(s) of the registered row)", g_hits.load());
             }

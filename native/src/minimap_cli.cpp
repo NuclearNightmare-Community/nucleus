@@ -5,6 +5,8 @@
 //       (VAs at the header's ImageBase) or "fail matches=<n> <why>"
 //   level <text>              "ok" or "bad <problem>"
 //   picture <text> <level>    "ok" or "bad <problem>"
+//   unload <inflight> <releaseAfterMs>   (story 77) the shutdown's wait with <inflight> calls inside the hook, released after
+//       <releaseAfterMs> sleeps (-1 never): "free" or "leak remaining=<n> <error line>"
 //   rect <minX> <minY> <maxX> <maxY>    "ok" or "bad <problem>" (nan and inf are read as such)
 // Exit 0 when the arguments were usable, 2 otherwise ("usage: <why>"), 3 when the exe can't be read.
 #include <cstdio>
@@ -15,6 +17,7 @@
 
 #include "minimap/row.hpp"
 #include "minimap/scan.hpp"
+#include "minimap/unload.hpp"
 
 namespace
 {
@@ -109,6 +112,21 @@ namespace
         return end && end != s && *end == '\0';
     }
 
+    int do_unload(const char* inflight, const char* releaseAfter)
+    {
+        double n = 0, rel = 0;
+        if (!num(inflight, n) || !num(releaseAfter, rel) || !(n >= 0 && n <= 1e6) || !(rel >= -1 && rel <= 1e6)) return usage("unload takes <inflight> <releaseAfterMs>");
+        std::atomic<int> g{static_cast<int>(n)};
+        int sleeps = 0;
+        const auto w = wait_inflight(g, 500, [&] {
+            ++sleeps;
+            if (rel >= 0 && sleeps >= static_cast<int>(rel)) g.store(0);
+        });
+        if (w.free_detour) std::printf("free sleeps=%d\n", sleeps);
+        else std::printf("leak remaining=%d sleeps=%d %s\n", w.remaining, sleeps, w.error.c_str());
+        return 0;
+    }
+
     int report(const std::string& why)
     {
         if (why.empty()) std::printf("ok\n");
@@ -119,12 +137,17 @@ namespace
 
 int main(int argc, char** argv)
 {
-    if (argc < 2) return usage("scan <exe> | level <text> | picture <text> <level> | rect <minX> <minY> <maxX> <maxY>");
+    if (argc < 2) return usage("scan <exe> | level <text> | picture <text> <level> | unload <inflight> <releaseAfterMs> | rect <minX> <minY> <maxX> <maxY>");
     const std::string cmd = argv[1];
     if (cmd == "scan")
     {
         if (argc != 3) return usage("scan takes one path");
         return do_scan(argv[2]);
+    }
+    if (cmd == "unload")
+    {
+        if (argc != 4) return usage("unload takes <inflight> <releaseAfterMs>");
+        return do_unload(argv[2], argv[3]);
     }
     if (cmd == "level")
     {
