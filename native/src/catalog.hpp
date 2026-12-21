@@ -4,7 +4,7 @@
 //   <Core>_CatalogRefresh()                 -> job | nil, "busy" | nil, "data folder unknown"
 //   <Core>_CatalogDownload(id, version[, catalog]) -> job | nil, reason
 //   <Core>_CatalogIcon(id, version[, catalog]) -> job | nil, reason   (Mod Manager v2 story 12: a version's icon PNG)
-//   <Core>_CatalogPoll(job)                 -> "running" | "done", outcome, message, payloadJson | nil, "unknown job"
+//   <Core>_CatalogPoll(job)                 -> "running" | "done", outcome, message, payloadJson | nil, "unknown job" | nil, "evicted"
 //   <Core>_CatalogStage(id1, v1, c1, ..., idN, vN, cN) -> job | nil, reason   (Mod Manager v2 story 5; stage/install.hpp)
 //   <Core>_CatalogUnstage(id, version[, catalog]) -> job | nil, reason   (Mod Manager v2 story 6; stage/install.hpp)
 // Catalogs added by URL (catalogs-by-url story 3; catalog/added.hpp, catalog.cpp's header comment):

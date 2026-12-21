@@ -63,6 +63,7 @@ namespace core_native::tabkeys
         void* g_table[k_slots + k_extra + 1]{}; // [0] the RTTI locator (vt[-1]), [1..] the copied slots
         std::atomic<KeyDownFn> g_orig_keydown{nullptr};
         std::atomic<bool> g_armed{false};
+        std::atomic<bool> g_warned_disarm{false};
         std::atomic<uint64_t> g_prev{0}, g_next{0}, g_keys_seen{0};
         std::atomic<uint64_t> g_y{0}, g_x{0}; // core story 59: Y / Gamepad_FaceButton_Top, X / Gamepad_FaceButton_Left
         std::atomic<uint64_t> g_back{0};      // UI design system story 3: Escape / Gamepad_FaceButton_Right
@@ -349,6 +350,8 @@ namespace core_native::tabkeys
         }
         catch (...)
         {
+            // Disarm runs before the DLL unloads: say so, once, if the vtable may not have been restored.
+            if (!g_warned_disarm.exchange(true)) logf("ERROR tab keys: disarming threw; the vtable may not have been restored (logged once)");
         }
     }
 } // namespace core_native::tabkeys

@@ -33,7 +33,10 @@
 //     keeps nothing) into downloads/<sha256>.png, which counts toward the 512 MiB cap. Outcomes are Download's. Payload
 //     of ok: {"id","version","sha256","size","file","cached":true|false}. Only the verified 64-hex sha becomes a path.
 //   <Core>_CatalogPoll(job) -> "running" | "done", outcome, message, payloadJson; nil, "unknown job" for a job that
-//     never existed or is no longer kept (the last 8 finished jobs are).
+//     never existed, nil, "evicted" for one that was issued but whose result is no longer held. Worker jobs (everything
+//     but a cached icon and a revoked answer, which are synchronous) keep their result until it is polled; at most 32
+//     are held, polled ones going first (an unpolled one dropped for it is logged once); the last 8 synchronous answers
+//     are kept apart, so they cannot push a worker result out (catalog/results.hpp, story 78).
 //   <Core>_CatalogStage(id1, v1, c1, ..., idN, vN, cN) -> job, or nil, reason before anything is fetched (Mod Manager v2 story 5;
 //     catalogs-by-url story 4: each c is "official" or an added catalog's key id and the pair resolves against that catalog only):
 //     N 1..16 (id, version, catalog) triples, each id through the normalizer (at most 200 bytes), each version semver (at most 128
@@ -116,6 +119,7 @@
 #include "catalog/fetch.hpp"
 #include "catalog/json.hpp"
 #include "catalog/registry.hpp"
+#include "catalog/results.hpp"
 #include "catalog/verify.hpp"
 #include "core_config.hpp"
 #include "stage/install.hpp"
@@ -150,7 +154,6 @@ namespace core_native::catalog_natives
         using cat::json::Value;
 
         constexpr int64_t k_max_job = (int64_t{1} << 53) - 1;
-        constexpr size_t k_kept = 8;
         constexpr size_t k_max_version = 128;
 
         // The verified catalog downloads and stages use (an ok refresh's).
@@ -186,7 +189,8 @@ namespace core_native::catalog_natives
         bool g_stop = false;
         std::optional<Job> g_pending;
         int64_t g_running = 0;
-        std::deque<Job> g_finished;
+        cat::results::Results<Job> g_results; // finished jobs, kept until polled (catalog/results.hpp)
+        bool g_warned_unpolled = false;
         int64_t g_next = 1;
         std::shared_ptr<const Verified> g_verified;
         // Catalogs-by-url story 4: each added catalog's verified index and revoked list (set by an ok or unreachable-with-copy
@@ -707,8 +711,11 @@ namespace core_native::catalog_natives
                 logf("catalog: {} job {} done: {}: {}", what, job.id, job.outcome, job.message);
                 std::lock_guard g{g_mu};
                 g_running = 0;
-                g_finished.push_back(std::move(job));
-                while (g_finished.size() > k_kept) g_finished.pop_front();
+                if (g_results.add_worker(std::move(job)) && !g_warned_unpolled)
+                {
+                    g_warned_unpolled = true;
+                    logf("catalog: WARN {} finished jobs were never polled; the oldest result was dropped (it now answers evicted)", cat::results::k_worker_cap);
+                }
             }
         }
 
@@ -816,8 +823,7 @@ namespace core_native::catalog_natives
                 job.payload = cat::fetch::download_payload(*plan, nullptr);
                 const int64_t id = job.id;
                 logf("catalog: download job {} refused: {}", id, plan->revoked);
-                g_finished.push_back(std::move(job));
-                while (g_finished.size() > k_kept) g_finished.pop_front();
+                g_results.add_sync(std::move(job));
                 return integer(id);
             }
             Job job;
@@ -885,8 +891,7 @@ namespace core_native::catalog_natives
                 job.payload = fin->payload;
                 logf("catalog: icon job {} done without the worker: {}: {}", job.id, job.outcome, job.message);
                 const int64_t id = job.id;
-                g_finished.push_back(std::move(job));
-                while (g_finished.size() > k_kept) g_finished.pop_front();
+                g_results.add_sync(std::move(job));
                 return integer(id);
             }
             if (busy()) return nil_reason("busy");
@@ -1199,15 +1204,15 @@ namespace core_native::catalog_natives
                 r.text = "running";
                 return r;
             }
-            for (const auto& j : g_finished)
+            const auto found = g_results.find(job, g_next);
+            if (found.job)
             {
-                if (j.id != job) continue;
                 Result r;
                 r.kind = Result::Kind::Texts;
-                r.texts = {"done", j.outcome, j.message, j.payload};
+                r.texts = {"done", found.job->outcome, found.job->message, found.job->payload};
                 return r;
             }
-            return nil_reason("unknown job");
+            return nil_reason(found.evicted ? "evicted" : "unknown job");
         });
     }
 
