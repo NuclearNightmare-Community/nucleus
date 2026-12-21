@@ -57,7 +57,6 @@ M.SPAWN_EVERY_US = 1000000
 M.MAX_VERSION = 64 -- a longer replicated CoreVersion is never copied into Lua
 
 local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
-local KSL_ISVALID = "/Script/Engine.KismetSystemLibrary:IsValid"
 local HELPERS = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
 
 local log = { info = function() end, warn = function() end, error = function() end, debug = function() end }
@@ -69,21 +68,11 @@ local now = function() return clock.micros() end
 local allow -- the per-minute limiter (per key, or per actor for whole-state rejects)
 
 local function q(s) return S.quote(s) end
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
-local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
+local U = require(BASE .. ".util")
+local firstLine, try = U.firstLine, U.try
 
--- Liveness: UE4SS's own gate first (a UObject wrapper, not null), then the UFunction, which checks the garbage flag.
-local UOBJECT_WRAPPERS = { UObject = true, AActor = true, UClass = true, UStruct = true, UWorld = true }
-function M.alive(o)
-    if type(o) ~= "userdata" then return false end
-    local okT, t = pcall(function() return o:type() end)
-    if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
-    local okV, v = pcall(function() return o:IsValid() end)
-    if not (okV and v == true) then return false end
-    local ok, r = pcall(function() return StaticFindObject(KSL_ISVALID)(StaticFindObject(KSL_CDO), o) end)
-    return ok and r == true
-end
-local function alive(o) return M.alive(o) end -- (tests replace M.alive)
+-- Liveness: util.alive (the type gate, then the UFunction that checks the garbage flag); tests replace M.alive.
+M.alive = U.alive
 local function pathOf(o) local full = o:GetFullName() return full:match("^%S+%s+(.+)$") or full end
 -- A replicated FString's length without copying it (UE4SS FString:Len()); a Lua string's own. nil: unreadable.
 local function lenOf(v)
@@ -199,13 +188,13 @@ function M.world() return W end
 local function netClass()
     if clsRef ~= nil then
         local c = try(function() return M.REF.deref(clsRef) end)
-        if alive(c) then return c end
+        if M.alive(c) then return c end
         pcall(M.REF.free, clsRef)
         clsRef = nil
     end
     local helpers = StaticFindObject(HELPERS)
     local okG, cls = pcall(function() return helpers:GetAsset({ PackageName = FName(M.CLASS_PKG), AssetName = FName(M.CLASS_ASSET) }) end)
-    if not okG or not alive(cls) then return nil, okG and "not found" or firstLine(cls) end
+    if not okG or not M.alive(cls) then return nil, okG and "not found" or firstLine(cls) end
     local okR, h = pcall(M.REF.ref, cls)
     if okR then clsRef = h end
     return cls
@@ -214,7 +203,7 @@ end
 local function heldActor()
     if W.actor == nil then return nil end
     local a = try(function() return M.REF.deref(W.actor) end)
-    if alive(a) then return a end
+    if M.alive(a) then return a end
     pcall(M.REF.free, W.actor)
     W.actor, W.actorName = nil, nil
     W.gone = true
@@ -258,7 +247,7 @@ local function spawn(world)
     local a, err
     if cls then
         local okS, r = pcall(function() return world:SpawnActor(cls, { X = 0, Y = 0, Z = -50000 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
-        if okS and alive(r) then a = r else err = okS and "SpawnActor returned no actor" or firstLine(r) end
+        if okS and M.alive(r) then a = r else err = okS and "SpawnActor returned no actor" or firstLine(r) end
     else
         err = "class " .. M.CLASS .. " " .. tostring(why) .. " (is LogicMods/" .. NAME .. ".pak installed?)"
     end
@@ -282,7 +271,7 @@ local function spawn(world)
     writeActor(a)
     log.info("NET spawned %s in %s (host, try %d) replicates=%s alwaysRelevant=%s owner=%s state=%d bytes", W.actorName, tostring(W.world), W.spawnTries,
         tostring(try(function() return a.bReplicates end)), tostring(try(function() return a.bAlwaysRelevant end)),
-        alive(try(function() return a:GetOwner() end)) and "set" or "none", #(W.written or ""))
+        M.alive(try(function() return a:GetOwner() end)) and "set" or "none", #(W.written or ""))
     return true
 end
 
@@ -294,7 +283,7 @@ function M.onLoadMap(world)
     W = { role = "none", T = S.new(), status = "no-state" }
     share() -- the previous world's role and values are gone even if what follows fails
     refreshHostMods()
-    if not alive(world) then
+    if not M.alive(world) then
         log.info("NET LoadMap gave no world; role none")
         return
     end
@@ -324,7 +313,7 @@ local function classOk(a)
     return type(cp) == "string" and (cp == M.CLASS or cp:match("^%S+%s+(.+)$") == M.CLASS)
 end
 local function acceptable(a)
-    if not alive(a) or not classOk(a) then return false end
+    if not M.alive(a) or not classOk(a) then return false end
     if try(function() return a:HasAuthority() end) ~= false then return false end -- a locally spawned one isn't the host's
     local wp = try(function() return pathOf(a:GetWorld()) end)
     return wp == W.world
@@ -478,7 +467,7 @@ local function hostTick()
     if not W.world then return end
     -- The world exists while it is current (a miss would mean a full scan, so the tries are capped).
     local world = StaticFindObject(W.world)
-    if not alive(world) then
+    if not M.alive(world) then
         W.spawnTries = (W.spawnTries or 0) + 1
         W.nextSpawn = now() + M.SPAWN_EVERY_US
         return
@@ -506,28 +495,16 @@ end
 -- ---------------------------------------------------------------- the loop
 function M.start()
     if loop.handle then return true end
-    loop.gen = loop.gen + 1
-    local mine = loop.gen
-    local handle
-    local ok, res = pcall(LoopInGameThreadWithDelay, M.POLL_MS, function()
-        if mine ~= loop.gen then
-            if handle then pcall(CancelDelayedAction, handle) end
-            return
-        end
+    local ok, why = U.loop(M.POLL_MS, loop, function()
         local okT, err = pcall(M.tick)
         if not okT then limited("tick", "NET tick failed: %s", firstLine(err)) end
         if extraTick then
             local okE, errE = pcall(extraTick)
             if not okE then limited("tick:presence", "NET presence tick failed: %s", firstLine(errE)) end
         end
-    end)
-    if ok and math.type(res) == "integer" then
-        handle = res
-        loop.handle = res
-        return true
-    end
-    loop.gen = loop.gen + 1
-    log.error("NET loop could not start: %s", ok and ("LoopInGameThreadWithDelay returned " .. tostring(res)) or firstLine(res))
+    end, true)
+    if ok then return true end
+    log.error("NET loop could not start: %s", why)
     return false
 end
 

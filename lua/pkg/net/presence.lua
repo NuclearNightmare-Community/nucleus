@@ -17,6 +17,7 @@
 -- machine's ("<PlayerId or ->:<report>"), then one "<PlayerId>:<report>" per client player, in PlayerId order.
 local BASE = (...):gsub("%.net%.presence$", "")
 local modid = require(BASE .. ".modid")
+local U = require(BASE .. ".util")
 
 local M = {}
 
@@ -33,7 +34,7 @@ M.RATE_GAP_US = 1000000 -- at most one report per player per second
 M.RATE_PER_MIN = 10     -- and ten per player per minute
 M.MINUTE_US = 60000000
 
-local function q(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+local q = U.quote
 M.quote = q
 
 -- ---------------------------------------------------------------- versions

@@ -46,6 +46,7 @@
 local BASE = (...):gsub("%.fn$", "")
 local V = require(BASE .. ".version")
 local refm = require(BASE .. ".ref")
+local U = require(BASE .. ".util")
 
 local NAME = V.name
 local F = {}
@@ -159,15 +160,13 @@ local S = {
     log = nil,
 }
 
-local PROBE = (1 << 53) - 1 -- a handle never issued: <Core>_Deref refuses it off the game thread, returns nil on it
-
 local function native(suffix)
     local fn = _G[NAME .. suffix]
     if type(fn) ~= "function" then error(NAME .. "'s native part is not loaded (" .. NAME .. suffix .. " missing)", 0) end
     return fn
 end
 
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local firstLine = U.firstLine
 -- Core story 60: a STATUS line that could not be hidden or shown again (fill above): one WARN per Lua state.
 F._onStatusFail = function(err, hide)
     if F._statusWarned then return end
@@ -206,13 +205,9 @@ local function rethrow(op, suffix, err)
     error("fn." .. op .. ": " .. msg, 0)
 end
 
-local function offGameThread()
-    local ok, err = pcall(native("_Deref"), PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
-
 local function enter(op)
-    if offGameThread() then fail(op, "called off the game thread") end
+    native("_Deref") -- a missing native part raises its own error, as before
+    if U.offGameThread() then fail(op, "called off the game thread") end
 end
 
 -- ---------------------------------------------------------------- list

@@ -39,7 +39,7 @@ M.MAX_LOGGED = 16
 M.STOCK_KEYS = { "cravassemap", "smallmap", "forestmap" }
 M.STOCK_NAMES = { "tower island", "low island", "unmarked island", "beardmore glacier" }
 
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local firstLine = require(BASE .. ".util").firstLine
 local function shown(v) return (tostring(v):sub(1, 64):gsub("[^\32-\126]", "?")) end
 
 local function isStockKey(l)

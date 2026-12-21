@@ -99,15 +99,7 @@ local S = { started = false, maps = nil, cur = nil, loop = nil, endCur = nil, en
 M._S = S
 local ENV
 
-local function alive(o)
-    if o == nil then return false end
-    local ok, r = pcall(function()
-        local fn = StaticFindObject("/Script/Engine.KismetSystemLibrary:IsValid")
-        local cdo = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-        return fn(cdo, o)
-    end)
-    return ok and r == true
-end
+M.alive = require(BASE .. ".util").alive -- (tests replace M.alive: their fakes are tables)
 
 local function now() return (ENV and ENV.now or os.time)() end
 
@@ -117,7 +109,7 @@ local function tickScreen(key, pickerName)
     local cur = S[key]
     if not cur then return true end
     local w = ENV.deref(cur.h)
-    if w == nil or not alive(w) then
+    if w == nil or not M.alive(w) then
         pcall(ENV.free, cur.h)
         S[key] = nil
         -- The end screen's Retry travels while the screen is alive, so a choice left on a screen that closed some other way
@@ -126,7 +118,7 @@ local function tickScreen(key, pickerName)
         return true
     end
     local okP, picker = pcall(function() return w[pickerName] end)
-    if not (okP and picker ~= nil and alive(picker)) then return false end -- not constructed yet
+    if not (okP and picker ~= nil and M.alive(picker)) then return false end -- not constructed yet
     local where = key == "endCur" and "the end screen's Next Location" or "Create World's MAP choice"
     -- Every tick, idempotently: if the game rebuilds the picker's Items after our add, the names are added again.
     local items = M._itemsOf(picker)
@@ -224,7 +216,7 @@ end
 
 local function openLevelReal(entry)
     local g = FindFirstOf("BP_GameInstance_C")
-    if not alive(g) then error("no game instance", 0) end
+    if not M.alive(g) then error("no game instance", 0) end
     local gsl = StaticFindObject("/Script/Engine.Default__GameplayStatics")
     gsl:OpenLevel(g, FName(entry.level), true, "listen")
 end
@@ -248,7 +240,7 @@ end
 -- the event's post-hook is the fallback.
 local function hookOne(path, what, pre, post)
     local fn = StaticFindObject(path)
-    if not alive(fn) then
+    if not M.alive(fn) then
         if not S.warnedMissing[path] then
             S.warnedMissing[path] = true
             ENV.log.warn("MAPCHOICE %s is not loaded (%s); a map mod may not open", what, path)

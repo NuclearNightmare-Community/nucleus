@@ -36,6 +36,7 @@ local S = require(BASE .. ".net.state")
 local P = require(BASE .. ".net.presence")
 local HM = require(BASE .. ".net.hostmods")
 local modid = require(BASE .. ".modid")
+local U = require(BASE .. ".util")
 local json = require(BASE .. ".json")
 
 local NAME, LOWER = V.name, V.name:lower()
@@ -79,16 +80,8 @@ local function fail(fn, fmt, ...)
     error(FN .. fn .. ": " .. (ok and msg or tostring(fmt)), 0)
 end
 
--- Off the game thread? The same probe as core.ui and core.settings: <Core>_Deref of a never-issued handle refuses off
--- the game thread.
-local PROBE = (1 << 53) - 1
-local function offGameThread()
-    local deref = _G[NAME .. "_Deref"]
-    if type(deref) ~= "function" then return false end
-    local ok, err = pcall(deref, PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
-M._offGameThread = offGameThread
+-- Off the game thread? (util.offGameThread; tests replace M._offGameThread)
+M._offGameThread = U.offGameThread
 
 local function enter(fn)
     if not B.bound then fail(fn, "called before connect") end
@@ -293,30 +286,14 @@ end
 
 local function startPoll()
     if poll.running then return end
-    poll.running = true
-    poll.gen = poll.gen + 1
-    local mine = poll.gen
-    local handle
-    local ok, res = pcall(LoopInGameThreadWithDelay, POLL_MS, function()
-        if mine ~= poll.gen then
-            if handle then pcall(CancelDelayedAction, handle) end
-            return
-        end
+    local ok, why = U.loop(POLL_MS, poll, function()
         local okT, err = pcall(tickWatches)
         if not okT and not poll.warned then
             poll.warned = true
             if B.log then pcall(B.log.warn, "%s.net poll failed: %s (further failures not logged)", NAME, tostring(err):match("^[^\n]*")) end
         end
-    end)
-    if ok and math.type(res) == "integer" then
-        handle = res
-        poll.handle = res
-    else
-        -- A loop registered with an unusable handle can't be cancelled: retire its generation so it stops working.
-        poll.running = false
-        poll.gen = poll.gen + 1
-        if B.log then pcall(B.log.warn, "%s.net poll could not start: %s", NAME, ok and ("LoopInGameThreadWithDelay returned " .. tostring(res)) or tostring(res)) end
-    end
+    end, true)
+    if not ok and B.log then pcall(B.log.warn, "%s.net poll could not start: %s", NAME, why) end
 end
 
 -- ---------------------------------------------------------------- the API
@@ -426,20 +403,9 @@ function M.role(...)
 end
 
 -- ---------------------------------------------------------------- presence (core story 23)
-local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
-local KSL_ISVALID = "/Script/Engine.KismetSystemLibrary:IsValid"
 local PS_CLASS = "/Script/Engine.PlayerState"
-local UOBJECT_WRAPPERS = { UObject = true, AActor = true, UClass = true, UStruct = true, UWorld = true }
--- Liveness: UE4SS's own gate, then the KismetSystemLibrary:IsValid UFunction (it checks the garbage flag).
-function M._alive(o)
-    if type(o) ~= "userdata" then return false end
-    local okT, t = pcall(function() return o:type() end)
-    if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
-    local okV, v = pcall(function() return o:IsValid() end)
-    if not (okV and v == true) then return false end
-    local ok, r = pcall(function() return StaticFindObject(KSL_ISVALID)(StaticFindObject(KSL_CDO), o) end)
-    return ok and r == true
-end
+-- Liveness: util.alive (type gate, address, then the garbage flag); tests replace M._alive.
+M._alive = U.alive
 -- A UE4SS object value (userdata); tests replace it.
 function M._isObjectValue(v) return type(v) == "userdata" end
 -- A PlayerState (or a subclass)?

@@ -36,16 +36,8 @@ local function fail(fn, fmt, ...)
     error(FN .. fn .. ": " .. (ok and msg or tostring(fmt)), 0)
 end
 
-local function q(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
-
--- Off the game thread? The same probe as core.ui: <Core>_Deref of a never-issued handle refuses off the game thread.
-local PROBE = (1 << 53) - 1
-local function offGameThread()
-    local deref = _G[NAME .. "_Deref"]
-    if type(deref) ~= "function" then return false end
-    local ok, err = pcall(deref, PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
+local U = require(BASE .. ".util")
+local q, offGameThread = U.quote, U.offGameThread -- (offGameThread: the same probe as core.ui)
 
 local function enter(fn)
     if not B.bound then fail(fn, "called before connect") end
@@ -161,15 +153,7 @@ end
 
 local function startPoll()
     if poll.running then return end
-    poll.running = true
-    poll.gen = poll.gen + 1
-    local gen = poll.gen
-    local handle
-    local ok, res = pcall(LoopInGameThreadWithDelay, POLL_MS, function()
-        if gen ~= poll.gen then
-            if handle then pcall(CancelDelayedAction, handle) end
-            return
-        end
+    local ok, why = U.loop(POLL_MS, poll, function()
         local okT, err = pcall(function()
             if B.folder and readRev() ~= cache.rev then
                 local okR, code, detail = refresh()
@@ -183,16 +167,8 @@ local function startPoll()
             poll.warned = true
             if B.log then pcall(B.log.warn, "settings poll failed: %s (further failures not logged)", tostring(err):match("^[^\n]*")) end
         end
-    end)
-    if ok and math.type(res) == "integer" then
-        handle = res
-        poll.handle = res
-    else
-        -- A loop registered with an unusable handle can't be cancelled: retire its generation so it stops working.
-        poll.running = false
-        poll.gen = poll.gen + 1
-        if B.log then pcall(B.log.warn, "settings poll could not start: %s", ok and ("LoopInGameThreadWithDelay returned " .. tostring(res)) or tostring(res)) end
-    end
+    end, true)
+    if not ok and B.log then pcall(B.log.warn, "settings poll could not start: %s", why) end
 end
 
 -- ---------------------------------------------------------------- the API

@@ -38,7 +38,7 @@ M.FAIL_QUIET_S = 30      -- failures right after a message are the same failure
 M.MAX_WORLD = 400
 M.DEFAULT_MAP = "/Game/Maps/Startup/GraphicsWarmup" -- the game's default map: where the engine lands when a join's travel fails
 
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
+local firstLine = require(BASE .. ".util").firstLine
 local function q(s) return P.quote(s) end
 
 -- ---------------------------------------------------------------- pure

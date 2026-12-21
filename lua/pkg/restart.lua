@@ -13,20 +13,15 @@
 --              started", "command line too long", "start failed: <win32 code>", "native part missing", or
 --              "error: <message>" when the native raised.
 -- Arguments are ignored: nothing a caller passes reaches the natives (they take none).
-local V = require((...):gsub("%.restart$", "") .. ".version")
+local BASE = (...):gsub("%.restart$", "")
+local V = require(BASE .. ".version")
+local N = require(BASE .. ".native")
 
 ---@class Nucleus.Restart
 local M = {}
 local KEY_MODE, KEY_START = V.name .. "_RestartMode", V.name .. "_RestartStart"
 
--- The native is looked up on every call (never cached): a hot reload registers a new one.
-local function call(key)
-    local fn = _G[key]
-    if type(fn) ~= "function" then return false, "native part missing" end
-    local ok, a, b = pcall(fn)
-    if not ok then return false, "error: " .. (tostring(a):match("^[^\n]*") or "?") end
-    return true, a, b
-end
+local call = N.call
 
 ---Tells how the game was launched, so it can be started again the same way. Never raises.
 ---@return "steam"|"direct"|nil mode "steam" (a Steam install) or "direct" (a dev copy); nil when it can't restart

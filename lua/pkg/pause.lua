@@ -29,7 +29,9 @@
 --   status() -> { paused = bool, count = n, mods = { <name>, ... }, staged = "none" | "pause" | "enable" | "mod" | "other" },
 --       or nil, reason ("native part missing", "error: <message>", "bad answer"). paused: the record exists (the mods
 --       it lists are off); staged: the change waiting for the restart ("other": an install, update or uninstall).
-local V = require((...):gsub("%.pause$", "") .. ".version")
+local BASE = (...):gsub("%.pause$", "")
+local V = require(BASE .. ".version")
+local N = require(BASE .. ".native")
 
 ---@class Nucleus.Pause
 local M = {}
@@ -39,26 +41,13 @@ local KEY_SWITCH = V.name .. "_PauseSwitch"
 local MAX_NAMES = 256
 local STAGED = { none = true, pause = true, enable = true, mod = true, other = true }
 
--- The native is looked up on every call (never cached): a hot reload registers a new one.
-local function call(key, ...)
-    local fn = _G[key]
-    if type(fn) ~= "function" then return false, "native part missing" end
-    local res = table.pack(pcall(fn, ...))
-    if not res[1] then return false, "error: " .. (tostring(res[2]):match("^[^\n]*") or "?") end
-    return true, table.unpack(res, 2, res.n)
-end
+local call = N.call
 
-local function count(s)
-    if type(s) ~= "string" or not s:match("^%d+$") or #s > 9 then return nil end
-    return math.tointeger(tonumber(s))
-end
+local count = N.count
 local function isName(s)
     return type(s) == "string" and #s <= 64 and s:match("^[A-Za-z][A-Za-z0-9_-]*$") ~= nil
 end
-local function reason(r, why)
-    if r == nil and type(why) == "string" and #why <= 1024 then return why end
-    return "bad answer"
-end
+local reason = N.reason
 
 -- names: a plain array of 1 to 256 names. Its keys are counted with pairs (stopping past the cap), so a huge or
 -- sparse table costs at most 257 steps.

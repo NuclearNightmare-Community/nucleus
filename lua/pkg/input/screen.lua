@@ -21,7 +21,7 @@ SC.CATS = { "General", "Movement", "Inventory", "Vehicle", "Imposter" }
 SC.SELECTORS = { "InputKeySelector_128", "InputKeySelector" } -- slot 0, slot 1
 local COLLAPSED = 1
 
-local function try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return nil end
+local try = require(BASE .. ".util").try
 local function valid(o)
     if type(o) ~= "userdata" then return false end
     local ok, v = pcall(function() return o:IsValid() end)

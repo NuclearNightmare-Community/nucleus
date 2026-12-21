@@ -59,7 +59,6 @@ M.MAX_VERSION = 64 -- a longer replicated CoreVersion is never copied into Lua
 M.MAX_CONNECTIONS = 256 -- NetDriver.ClientConnections entries looked at per poll
 
 local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
-local KSL_ISVALID = "/Script/Engine.KismetSystemLibrary:IsValid"
 local GSL_CDO = "/Script/Engine.Default__GameplayStatics"
 local HELPERS = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
 
@@ -71,21 +70,11 @@ local now = function() return clock.micros() end
 local allow -- story 22's per-minute limiter (net/state.lua): one line per key per minute
 
 local function q(s) return P.quote(s) end
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
-local function try(f) local ok, v = pcall(f) if ok then return v end return nil end
+local U = require(BASE .. ".util")
+local firstLine, try = U.firstLine, U.try
 
--- Liveness: UE4SS's own gate first (a UObject wrapper, not null), then the UFunction, which checks the garbage flag.
-local UOBJECT_WRAPPERS = { UObject = true, AActor = true, UClass = true, UStruct = true, UWorld = true }
-function M.alive(o)
-    if type(o) ~= "userdata" then return false end
-    local okT, t = pcall(function() return o:type() end)
-    if not (okT and type(t) == "string" and UOBJECT_WRAPPERS[t]) then return false end
-    local okV, v = pcall(function() return o:IsValid() end)
-    if not (okV and v == true) then return false end
-    local ok, r = pcall(function() return StaticFindObject(KSL_ISVALID)(StaticFindObject(KSL_CDO), o) end)
-    return ok and r == true
-end
-local function alive(o) return M.alive(o) end -- (tests replace M.alive)
+-- Liveness: util.alive (the type gate, then the UFunction that checks the garbage flag); tests replace M.alive.
+M.alive = U.alive
 local function pathOf(o) local full = o:GetFullName() return full:match("^%S+%s+(.+)$") or full end
 local function nameOf(o) return try(function() return o:GetFName():ToString() end) or "?" end
 local function lenOf(v)
@@ -215,7 +204,7 @@ end
 local function worldObj()
     if W.worldRef ~= nil then
         local w = try(function() return M.REF.deref(W.worldRef) end)
-        if alive(w) then return w end
+        if M.alive(w) then return w end
     end
     return nil
 end
@@ -228,13 +217,13 @@ end
 local function presenceClass()
     if clsRef ~= nil then
         local c = try(function() return M.REF.deref(clsRef) end)
-        if alive(c) then return c end
+        if M.alive(c) then return c end
         pcall(M.REF.free, clsRef)
         clsRef = nil
     end
     local helpers = StaticFindObject(HELPERS)
     local okG, cls = pcall(function() return helpers:GetAsset({ PackageName = FName(M.CLASS_PKG), AssetName = FName(M.CLASS_ASSET) }) end)
-    if not okG or not alive(cls) then return nil, okG and "not found" or firstLine(cls) end
+    if not okG or not M.alive(cls) then return nil, okG and "not found" or firstLine(cls) end
     local okR, h = pcall(M.REF.ref, cls)
     if okR then clsRef = h end
     return cls
@@ -242,7 +231,7 @@ end
 
 local function readPid(pc)
     local ps = try(function() return pc.PlayerState end)
-    if not alive(ps) then return nil end
+    if not M.alive(ps) then return nil end
     local id = math.tointeger(try(function() return ps:GetPlayerId() end))
     if id ~= nil and id >= P.INT_MIN and id <= P.INT_MAX then return id end
     return nil
@@ -251,7 +240,7 @@ end
 local function refreshLocalPid(world)
     if W.localPid ~= nil then return end
     local pc = try(function() return StaticFindObject(GSL_CDO):GetPlayerController(world, 0) end)
-    if not alive(pc) then return end
+    if not M.alive(pc) then return end
     local pid = readPid(pc)
     if pid ~= nil then
         W.localPid = pid
@@ -265,7 +254,7 @@ end
 function M.onReport(ctx, report, len)
     if W.role ~= "host" then return end
     local a = try(function() return ctx:get() end)
-    if not alive(a) then return end
+    if not M.alive(a) then return end
     local path = try(function() return pathOf(a) end)
     local e = path and W.byActor and W.byActor[path]
     if not e then
@@ -274,7 +263,7 @@ function M.onReport(ctx, report, len)
     end
     -- Identity: the owning connection's player state, read here; never anything in the report.
     local owner = try(function() return a:GetOwner() end)
-    if not alive(owner) or try(function() return pathOf(owner) end) ~= e.pcPath then
+    if not M.alive(owner) or try(function() return pathOf(owner) end) ~= e.pcPath then
         limited("presence:" .. e.pcPath, "PRESENCE ignored a report on %s: its owner is not %s any more", tostring(e.actorName), q(e.pcName))
         return
     end
@@ -337,7 +326,7 @@ local function leave(e)
     local destroyed = "none"
     if e.actor ~= nil then
         local a = try(function() return M.REF.deref(e.actor) end)
-        if alive(a) then
+        if M.alive(a) then
             local ok = pcall(function() a:K2_DestroyActor() end)
             destroyed = ok and tostring(e.actorName) or ("failed: " .. tostring(e.actorName))
         end
@@ -360,7 +349,7 @@ local function spawnFor(world, pc, e)
     local a, err
     if cls then
         local okS, r = pcall(function() return world:SpawnActor(cls, { X = 0, Y = 0, Z = -50000 }, { Pitch = 0, Yaw = 0, Roll = 0 }) end)
-        if okS and alive(r) then a = r else err = okS and "SpawnActor returned no actor" or firstLine(r) end
+        if okS and M.alive(r) then a = r else err = okS and "SpawnActor returned no actor" or firstLine(r) end
     else
         err = "class " .. M.CLASS .. " " .. tostring(why) .. " (is LogicMods/" .. NAME .. ".pak installed?)"
     end
@@ -386,7 +375,7 @@ local function spawnFor(world, pc, e)
     local owner = try(function() return a:GetOwner() end)
     log.info("PRESENCE spawned %s for %s (player %s, try %d) replicates=%s alwaysRelevant=%s owner=%s server=%s us=%d", e.actorName, q(e.pcName),
         e.pid ~= nil and tostring(e.pid) or "?", e.tries, tostring(try(function() return a.bReplicates end)), tostring(try(function() return a.bAlwaysRelevant end)),
-        alive(owner) and nameOf(owner) or "none", serverTime(world), now())
+        M.alive(owner) and nameOf(owner) or "none", serverTime(world), now())
 end
 
 local function hostTick()
@@ -396,12 +385,12 @@ local function hostTick()
     -- This poll's client controllers, by path (UObjects only within this tick).
     local seen, order = {}, {}
     local d = try(function() return world.NetDriver end)
-    if alive(d) then
+    if M.alive(d) then
         local n = math.tointeger(try(function() return d.ClientConnections:GetArrayNum() end)) or 0
         for i = 1, math.min(n, M.MAX_CONNECTIONS) do
             local c = try(function() return d.ClientConnections[i] end)
-            local pc = alive(c) and try(function() return c.PlayerController end) or nil
-            if alive(pc) then
+            local pc = M.alive(c) and try(function() return c.PlayerController end) or nil
+            if M.alive(pc) then
                 local path = try(function() return pathOf(pc) end)
                 if path and not seen[path] then seen[path] = pc; order[#order + 1] = path end
             end
@@ -433,7 +422,7 @@ local function hostTick()
             if e.pid == nil then e.pid = readPid(pc) end
             if e.actor ~= nil then
                 local a = try(function() return M.REF.deref(e.actor) end)
-                if not alive(a) then
+                if not M.alive(a) then
                     pcall(M.REF.free, e.actor)
                     if e.actorPath then W.byActor[e.actorPath] = nil end
                     e.actor, e.actorPath = nil, nil
@@ -462,13 +451,13 @@ local function classOk(a)
 end
 -- Mine: the right class, in this world, not spawned here, owned by this machine's player controller.
 local function mine(a, world)
-    if not alive(a) or not classOk(a) then return false end
+    if not M.alive(a) or not classOk(a) then return false end
     if try(function() return a:HasAuthority() end) ~= false then return false end
     if try(function() return pathOf(a:GetWorld()) end) ~= W.world then return false end
     local owner = try(function() return a:GetOwner() end)
-    if not alive(owner) then return false end
+    if not M.alive(owner) then return false end
     local pc = try(function() return StaticFindObject(GSL_CDO):GetPlayerController(world, 0) end)
-    if not alive(pc) then return false end
+    if not M.alive(pc) then return false end
     local op, pp = try(function() return pathOf(owner) end), try(function() return pathOf(pc) end)
     return op ~= nil and op == pp
 end
@@ -496,10 +485,10 @@ local function checkCands(world)
     local keep = {}
     for _, c in ipairs(W.cands or {}) do
         local a = try(function() return M.REF.deref(c.h) end)
-        if W.actor == nil and alive(a) and mine(a, world) then
+        if W.actor == nil and M.alive(a) and mine(a, world) then
             pcall(M.REF.free, c.h)
             hold(a, "NotifyOnNewObject")
-        elseif W.actor == nil and alive(a) and now() - c.at < M.CANDIDATE_US then
+        elseif W.actor == nil and M.alive(a) and now() - c.at < M.CANDIDATE_US then
             keep[#keep + 1] = c -- its owner may not have replicated yet
         else
             pcall(M.REF.free, c.h)
@@ -521,7 +510,7 @@ end
 local function heldActor()
     if W.actor == nil then return nil end
     local a = try(function() return M.REF.deref(W.actor) end)
-    if alive(a) then return a end
+    if M.alive(a) then return a end
     log.info("PRESENCE my %s went away", tostring(W.actorName))
     forgetActor()
     W.sent, W.sendAt = nil, nil -- a new actor gets the list again
@@ -588,7 +577,7 @@ function M.onLoadMap(world)
     forgetWorld()
     W = { role = "none", clients = {}, byActor = {}, count = 0, records = {}, cands = {} }
     share() -- the previous world's records are gone even if what follows fails
-    if not alive(world) then return end
+    if not M.alive(world) then return end
     W.world = try(function() return pathOf(world) end)
     local okR, h = pcall(M.REF.ref, world)
     if okR then W.worldRef = h end

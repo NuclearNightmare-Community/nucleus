@@ -1,6 +1,7 @@
 -- core.debug (core story 65, Dev Tools D2a): read-only counts of what core has seen since it started. Counts only: no
 -- object, name, path or request content ever appears in them. Over core's channel op debug-stats (core's Lua state owns
 -- the fault, call and slow-tick counters; its native part owns the live weak-handle count). Never raises.
+local N = require((...):gsub("%.debugstats$", "") .. ".native")
 ---@class Nucleus.DebugStats
 local M = {}
 
@@ -20,10 +21,6 @@ local function refuse(why)
     return nil, why
 end
 
-local function count(s)
-    if type(s) ~= "string" or not s:match("^%d+$") or #s > 16 then return nil end
-    return math.tointeger(tonumber(s))
-end
 
 ---@class Nucleus.DebugStatsResult
 ---@field faults integer faults caught: channel handlers that threw plus the native part's caught faults
@@ -45,7 +42,7 @@ function M.stats(...)
     if not ok then return nil, type(reply) == "string" and reply:sub(1, 160) or "bad answer" end
     if type(reply) ~= "string" or #reply > 256 then return nil, "bad answer" end
     local f, h, c, s, rest = reply:match("^faults=(%d+) handles=(%d+) calls=(%d+) slowTicks=(%d+)(.*)$")
-    f, h, c, s = count(f), count(h), count(c), count(s)
+    f, h, c, s = N.count(f, 16), N.count(h, 16), N.count(c, 16), N.count(s, 16)
     if not (f and h and c and s) or (rest ~= "" and rest ~= " nativeMissing=1") then return nil, "bad answer" end
     local out = { faults = f, handles = h, calls = c, slowTicks = s }
     if rest ~= "" then out.nativeMissing = true end

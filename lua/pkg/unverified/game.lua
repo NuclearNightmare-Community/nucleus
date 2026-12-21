@@ -5,6 +5,7 @@
 --        a widget-tree child found by name in a bounded walk (the way Mod Manager reads it). Only while the menu is up.
 -- get() -> { version, build } (either nil while unknown). The build is read once; the version is looked up on every call
 -- until it is found, then kept (a running game doesn't change its version).
+local UT = require((...):gsub("%.unverified%.game$", "") .. ".util")
 local M = {}
 M.APPMANIFEST = "appmanifest_2909110.acf"
 M.MAX_MANIFEST = 65536
@@ -60,12 +61,7 @@ end
 -- The title menu's footer text through UE4SS (game thread), nil when the menu is not up. Never raises.
 function M.liveFooter()
     local okAll, text = pcall(function()
-        local function alive(o)
-            local cdo = StaticFindObject("/Script/Engine.Default__KismetSystemLibrary")
-            local fn = StaticFindObject("/Script/Engine.KismetSystemLibrary:IsValid")
-            if cdo == nil or fn == nil then return false end
-            return fn(cdo, o) == true -- the UFunction (AGENTS.md): UE4SS's own IsValid only checks the address
-        end
+        local alive = UT.alive
         local function find(w, depth, seen)
             local okV, valid = pcall(function() return w ~= nil and w:IsValid() end)
             if not (okV and valid) then return nil end

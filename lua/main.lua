@@ -7,6 +7,8 @@ local NAME = scriptDir:match("([^/\\]+)[/\\][Ss]cripts$")
 local LOWER = NAME:lower()
 local V = require(LOWER .. ".version")
 local log = require(LOWER .. ".log").new(NAME)
+local U = require(LOWER .. ".util")
+U.bind(log)
 -- Story 18: the feature names core.has answers for, listed in the READY line (a player's log shows what their core
 -- supports). Loaded under pcall: a missing file costs the list, not the start-up.
 local okFeat, FEAT = pcall(require, LOWER .. ".features")
@@ -150,9 +152,7 @@ local function str(v)
 end
 
 -- Echoes at most 64 printable bytes of untrusted text back into a reply or the log.
-local function quote(s)
-    return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?"))
-end
+local quote = U.quote
 
 -- The channel. Runs in core's Lua state on the caller's thread (callers must be on the game thread).
 -- Requests come from any mod, so nothing in them is trusted: every malformed request gets a clean err: reply.
@@ -667,13 +667,7 @@ local function start()
     -- V8.3 (measured), so a new widget of either class (NotifyOnNewObject) arms a 1 s poll that finds them by class.
     local function startMapTitle(maps)
         local TITLE = require(LOWER .. ".map.title")
-        local KSL, KSL_ISVALID = "/Script/Engine.Default__KismetSystemLibrary", "/Script/Engine.KismetSystemLibrary:IsValid"
-        local function alive(o) -- the UFunction check (AGENTS.md): FindAllOf keeps returning an object until the next GC
-            if o == nil then return false end
-            local cdo, fn = StaticFindObject(KSL), StaticFindObject(KSL_ISVALID)
-            if cdo == nil or fn == nil then return false end
-            return fn(cdo, o) == true -- ksl:IsValid(o) would reach UE4SS's own method and test ksl, not o
-        end
+        local alive = U.alive -- the UFunction check (AGENTS.md): FindAllOf keeps returning an object until the next GC
         local ok = TITLE.start({
             log = log, maps = maps,
             find = function()

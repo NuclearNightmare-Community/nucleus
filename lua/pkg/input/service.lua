@@ -38,7 +38,6 @@ M.PMKS_CLASS = "/Script/EnhancedInput.PlayerMappableKeySettings"
 M.TRANSIENT = "/Engine/Transient"
 local SBL = "/Script/Engine.Default__SubsystemBlueprintLibrary"
 local ARH = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
-local KSL_ISVALID, KSL_CDO = "/Script/Engine.KismetSystemLibrary:IsValid", "/Script/Engine.Default__KismetSystemLibrary"
 local OPTS = { bIgnoreAllPressedKeysUntilRelease = true, bForceImmediately = true, bNotifyUserSettings = false }
 local CATSET = { General = true, Movement = true, Inventory = true, Vehicle = true, Imposter = true }
 local TRIGGERED = 1      -- ETriggerEvent::Triggered
@@ -52,8 +51,8 @@ local E = { log = nil, ref = nil, deref = nil, free = nil, now = os.clock }
 -- Seams (the unit tests replace them).
 M._keyCheck = function(name, want) return I.keyCheck(name, want) end
 
-local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
-local function try(f, ...) local ok, v = pcall(f, ...) if ok then return v end return nil end
+local UT = require(BASE .. ".util")
+local firstLine, try = UT.firstLine, UT.try
 local function U(x)
     if type(x) == "userdata" then
         local ok, v = pcall(function() return x:get() end)
@@ -66,17 +65,12 @@ local function valid(o)
     local ok, v = pcall(function() return o:IsValid() end)
     return ok and v == true
 end
--- Valid and not marked as garbage (FindAllOf keeps returning destroyed actors until the next GC; AGENTS.md).
-local function alive(o)
-    if not valid(o) then return false end
-    local ok, r = pcall(function() return StaticFindObject(KSL_ISVALID)(StaticFindObject(KSL_CDO), o) end)
-    return ok and r == true
-end
+local alive = UT.alive -- valid and not marked as garbage (FindAllOf keeps returning destroyed actors until the next GC)
 local function found(path)
     local o = StaticFindObject(path)
     return valid(o) and o or nil
 end
-local function quote(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+local quote = UT.quote
 local function warnOnce(key, fmt, ...)
     if S.warned[key] then return end
     S.warned[key] = true
@@ -583,13 +577,7 @@ function M.init(env)
 end
 
 -- Lua stopping (core's OnUnload): every control's context released now, as far as the game thread allows.
-local PROBE = (1 << 53) - 1 -- a handle never issued: <Core>_Deref refuses it off the game thread, returns nil on it
-local function offGameThread()
-    local deref = rawget(_G, NAME .. "_Deref")
-    if type(deref) ~= "function" then return false end
-    local ok, err = pcall(deref, PROBE)
-    return not ok and tostring(err):find("off the game thread", 1, true) ~= nil
-end
+local offGameThread = UT.offGameThread
 
 function M.unload()
     if offGameThread() then
