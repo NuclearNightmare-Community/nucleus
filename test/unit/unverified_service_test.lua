@@ -274,5 +274,22 @@ do
     ok(#f.text <= 400 and #f.title <= 64, "within the confirm's caps")
     ok(not PF.forgetOptions("N\nx", 2, y, n).text:find("%c"), "odd characters in the core name are not echoed")
 end
+
+-- a save killed between its renames leaves only unverified.txt.bak: init restores it through env.recover
+do
+    local aPath = "M\\Nucleus\\" .. S.ANSWERS
+    local f2 = { [aPath .. ".bak"] = "x" }
+    local recovered = 0
+    local env = { log = { info = function() end, warn = function() end }, modsDir = "M", core = "Nucleus",
+        setting = function() return "ask" end, running = function() return running end,
+        readFile = function(p) return f2[p] end, writeFile = function() return true end,
+        recover = function(p) recovered = recovered + 1; f2[p] = f2[p .. ".bak"]; f2[p .. ".bak"] = nil; return f2[p], nil, "restored" end }
+    S.init(env)
+    eq("recover is asked for the answers file", recovered, 1)
+    eq("the restored file was read", f2[aPath], "x")
+    env.recover = function() error("boom") end
+    S.init(env)
+    ok(true, "a raising recover does not fail init")
+end
 print(string.format("unverified service: %d passed, %d failed", pass, fail))
 os.exit(fail == 0 and 0 or 1)

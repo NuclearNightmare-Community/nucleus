@@ -414,18 +414,8 @@ local function start()
                 log = log, modsDir = modsDir, core = NAME, readFile = readFile,
                 setting = function() return coreSetting("unverified") end,
                 running = game.get,
-                writeFile = function(path, text)
-                    local tmp = path .. ".tmp"
-                    local f, e = io.open(tmp, "wb")
-                    if not f then return nil, "open: " .. tostring(e) end
-                    local okW = pcall(function() assert(f:write(text)); assert(f:flush()) end)
-                    pcall(f.close, f)
-                    if not okW then os.remove(tmp) return nil, "write failed" end
-                    os.remove(path)
-                    local okM, eM = os.rename(tmp, path)
-                    if not okM then return nil, "rename: " .. tostring(eM) end
-                    return true
-                end,
+                writeFile = function(path, text) return U.atomicWrite(path, text, require(LOWER .. ".unverified").MAX_FILE) end,
+                recover = function(path, cap) return U.recover(path, cap) end,
                 loop = function(fn) return LoopInGameThreadWithDelay(1000, fn) end,
                 -- One themed confirm (core's own UI, following the Theme setting) once the title menu is up; false until then.
                 ask = function(rec, onRun, onOff)

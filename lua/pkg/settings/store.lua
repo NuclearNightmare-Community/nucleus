@@ -12,6 +12,7 @@
 -- describe(folder), set(folder, key, value) for core's own use and the unit tests.
 local BASE = (...):gsub("%.settings%.store$", "")
 local json = require(BASE .. ".json")
+local U = require(BASE .. ".util")
 local schema = require(BASE .. ".settings.schema")
 
 local M = {}
@@ -32,17 +33,7 @@ M.validFolder = validFolder
 
 local function path(folder, file) return E.modsDir .. "\\" .. folder .. "\\" .. file end
 
--- Reads a whole file up to cap bytes. -> text | nil, "missing" | reason
-local function readFile(p, cap)
-    local f = io.open(p, "rb")
-    if not f then return nil, "missing" end
-    local ok, text = pcall(f.read, f, cap + 1)
-    pcall(f.close, f)
-    if not ok then return nil, "unreadable" end
-    text = text or ""
-    if #text > cap then return nil, string.format("larger than %d bytes", cap) end
-    return text
-end
+local readFile = U.readFile
 M._readFile = readFile
 
 local function warn(fmt, ...) if E and E.log then pcall(E.log.warn, fmt, ...) end end
@@ -63,15 +54,10 @@ function M.rev() return rev end
 -- one info line; corrupt or invalid: defaults with one WARN (once per folder per session each). A missing file with a
 -- .bak beside it (a write interrupted between its renames) is restored from the .bak first.
 local function loadValues(st)
-    local target, bak = path(st.folder, "settings.json"), path(st.folder, "settings.json.bak")
-    local text, why = readFile(target, M.MAX_VALUES_FILE)
-    if why == "missing" then
-        local btext = readFile(bak, M.MAX_VALUES_FILE)
-        if btext then
-            local okR = os.rename(bak, target)
-            info("settings: %s: settings.json was missing; restored it from settings.json.bak%s", st.folder, okR and "" or " (rename failed; read the .bak)")
-            text, why = btext, nil
-        end
+    local target = path(st.folder, "settings.json")
+    local text, why, how = U.recover(target, M.MAX_VALUES_FILE)
+    if how then
+        info("settings: %s: settings.json was missing; restored it from settings.json.bak%s", st.folder, how == "restored" and "" or " (rename failed; read the .bak)")
     end
     local values = {}
     -- The values file's problems, rebuilt on every read (a later good write clears them); the WARNs stay once per session.
@@ -206,8 +192,8 @@ function M.describe(folder)
     return desc, orders
 end
 
--- Writes the values that differ from the defaults, in declaration order: tmp written, flushed, closed, re-read and
--- compared; target -> .bak; tmp -> target; .bak removed. -> true | nil, reason. On failure the previous file stays.
+-- Writes the values that differ from the defaults, in declaration order, through util.atomicWrite (tmp, read back,
+-- .bak, rename). -> true | nil, reason. On failure the previous file stays.
 local function writeValues(st, values)
     local keys, out = {}, {}
     for _, d in ipairs(st.manifest.settings) do
@@ -217,32 +203,7 @@ local function writeValues(st, values)
     local text, why = json.encodeFlat(out, keys)
     if not text then return nil, "encode: " .. why end
     if #text > M.MAX_VALUES_FILE then return nil, "values file would be " .. #text .. " bytes" end
-    local target, tmp, bak = path(st.folder, "settings.json"), path(st.folder, "settings.json.tmp"), path(st.folder, "settings.json.bak")
-    local f, oerr = io.open(tmp, "wb")
-    if not f then return nil, "open tmp: " .. tostring(oerr) end
-    local okW, werr = pcall(function()
-        assert(f:write(text))
-        assert(f:flush())
-    end)
-    local okC = pcall(f.close, f)
-    if not okW or not okC then os.remove(tmp) return nil, "write tmp: " .. tostring(werr) end
-    local back = readFile(tmp, M.MAX_VALUES_FILE)
-    if back ~= text then os.remove(tmp) return nil, "tmp read back differs" end
-    local hadTarget = io.open(target, "rb")
-    if hadTarget then
-        hadTarget:close()
-        os.remove(bak) -- a stale .bak from an interrupted write; the target is newer
-        local okB, berr = os.rename(target, bak)
-        if not okB then os.remove(tmp) return nil, "rename to .bak: " .. tostring(berr) end
-    end
-    local okT, terr = os.rename(tmp, target)
-    if not okT then
-        if hadTarget then os.rename(bak, target) end
-        os.remove(tmp)
-        return nil, "rename tmp: " .. tostring(terr)
-    end
-    if hadTarget then os.remove(bak) end
-    return true
+    return U.atomicWrite(path(st.folder, "settings.json"), text, M.MAX_VALUES_FILE)
 end
 
 -- set(folder, key, value) -> entry, orders | nil, code, detail. The menu window reads the current world from init's world().
