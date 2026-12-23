@@ -1,4 +1,4 @@
--- nucleus.modid: core's mod id normalizer (_bmad-output/specs/spec-distribution-v0/mod-ids.md, "Normalizer"; distribution
+-- nucleus.modid: core's mod id normalizer (_bmad-output/initiative-nuclear-nightmare/tickets/epic-distribution-v0/mod-ids.md, "Normalizer"; distribution
 -- story 13). The Lua twin of tools/release/modid.ps1 in the workspace: both run the shared cases in
 -- test/unit/fixtures/modid-cases.json (a byte-identical copy of tools/release/tests/modid-cases.json) with identical
 -- results and messages. Pure: no UE4SS, usable in core's state, a dependent's state (require("nucleus.modid")) and

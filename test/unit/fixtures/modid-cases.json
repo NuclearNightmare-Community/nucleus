@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared cases for the mod id normalizer (_bmad-output/specs/spec-distribution-v0/mod-ids.md, Normalizer). Canonical: tools/release/tests/modid-cases.json; byte-identical copy: mods/Nucleus/test/unit/fixtures/modid-cases.json. A case has id (accepted, normalized) or error (refused, exact message).",
+  "_comment": "Shared cases for the mod id normalizer (_bmad-output/initiative-nuclear-nightmare/tickets/epic-distribution-v0/mod-ids.md, Normalizer). Canonical: tools/release/tests/modid-cases.json; byte-identical copy: mods/Nucleus/test/unit/fixtures/modid-cases.json. A case has id (accepted, normalized) or error (refused, exact message).",
   "max": 200,
   "cases": [
     {

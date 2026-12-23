@@ -1,4 +1,4 @@
-// Core's native part (docs: _bmad-output/specs/spec-core-v0/api-contract.md, "C++ natives").
+// Core's native part (docs: _bmad-output/initiative-nuclear-nightmare/tickets/epic-core-v0/api-contract.md, "C++ natives").
 //
 // Registers <Core>_NativeVersion, <Core>_ClockMicros, <Core>_Ref, <Core>_Deref, <Core>_RefFree and the objectives natives
 // (objectives.cpp: <Core>_SetObjectives, <Core>_DescribeObjectives, <Core>_SetTraitorTaskState) and the function
