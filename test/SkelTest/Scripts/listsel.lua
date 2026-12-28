@@ -26,6 +26,9 @@
 --   LSRCLICK  a plain click on ls.hr3's own area (a row of a reorderable list) selects it once
 --   LSGAP     story 41: polar-night: the SelBar's right edge is left of the checkbox's left edge, row content starts >= 7 units in
 --             from the row's left edge, nightmare's offset is smaller; LSGEO lines carry the numbers
+--   LSBDHOOK  core story 75: the backdrop hook is registered before the window's drop-down is first opened
+--   LSOUTSIDE core story 75: a real click opens the drop-down's list, one real click outside closes it, onChange not
+--             called; shots ls-<theme>-ddopen / -ddclosed
 -- shots: ls-<theme>-hover3, ls-<theme>-click4 (the contact sheet the user looks at: the light is a surface fill, the
 -- band the row's focus band; they must differ).
 return function(X)
@@ -141,6 +144,7 @@ return function(X)
             local function sid(i) return "ls." .. i end
             step("listsel " .. T .. ": open", function()
                 S.n = {}
+                S.ddOpens = require(LOW .. ".ui.dropdown")._S.opens
                 S.W = UI.screen.open{ id = "LSEL", close = true, theme = T, title = "LIST SELECTION " .. T:upper() }
                 S.dp = UI.panel.create{ id = "ls.dp", place = { screen = S.W, corner = "top-right" }, layout = "vertical" }
                 UI.text.create{ id = "ls.dpt", text = "DETAILS", place = { panel = S.dp }, style = { font = "heading", minWidth = 300 } }
@@ -178,6 +182,7 @@ return function(X)
                 local np = UI.panel.create{ id = "ls.np", place = { screen = S.W, corner = "bottom-right" }, layout = "vertical" }
                 UI.button.create{ id = "ls.nameA", label = "NAME NO HOVER", place = { panel = np }, onClick = function() hit("nameA") end, style = { background = "none", hover = "none" } }
                 UI.button.create{ id = "ls.nameB", label = "NAME HOVER", place = { panel = np }, onClick = function() hit("nameB") end, style = { background = "none" } }
+                S.dd = UI.dropdown.create{ id = "ls.dd", options = { "ONE", "TWO", "THREE" }, selected = 1, onChange = function() hit("dd") end, place = { panel = np } }
                 S.f0 = FO().stats()
                 return msAfter(2), 5
             end)
@@ -189,6 +194,11 @@ return function(X)
                 local h38, h56 = height("ls.hr2"), height("ls.r2")
                 check(math.abs(h38 - 38) <= 1.0 and math.abs(h56 - 56) <= 1.0, "LSROWH %s rows of a list with rowHeight 38 (text only) measure %.1f units, of rowHeight 56 (a button inside) %.1f (content %s)", T, h38, h56, tostring(C().els["ls.r2"] and C().els["ls.r2"].contentH))
                 check(n("focus") == 1 and S.lastRow == "ls.r1" and focusOn("ls.b1"), "LSOPEN %s: onFocus once with row 1 (%d, %s), its button focused", T, n("focus"), tostring(S.lastRow))
+            end)
+            step("listsel " .. T .. ": backdrop hook", function()
+                local opens = require(LOW .. ".ui.dropdown")._S.opens - S.ddOpens
+                check(SCR()._backdropHooked() and opens == 0, "LSBDHOOK %s: the backdrop hook is registered (%s) before the drop-down's first open (%d opens so far)",
+                    T, tostring(SCR()._backdropHooked()), opens)
             end)
             local function hover(i)
                 step("listsel " .. T .. ": move " .. i, function()
@@ -396,6 +406,30 @@ return function(X)
             key("ENTER", "enter without an entry", function()
                 check(not focusOn("ls.entry") and focusOn("ls.b3"), "LSNOENTRY %s: Enter on a row of a list without entry does not move focus into the panel (focus %s)", T, tostring(SCR().stats().focus))
             end)
+            -- core story 75: a real click opens the drop-down, one real click outside its list closes it
+            step("listsel " .. T .. ": dropdown click", function()
+                local x, y = centre("ls.dd")
+                if not check(x ~= nil, "LSPOINT %s the drop-down has a point to click", T) then return end
+                return request(string.format("click %d %d", x, y)), 40, "click the drop-down"
+            end)
+            step("listsel " .. T .. ": settle dropdown", function() return msAfter(1.0), 4 end)
+            step("listsel " .. T .. ": shot ddopen", function() return request("shot ls-" .. T .. "-ddopen"), 30, "screenshot ddopen" end)
+            step("listsel " .. T .. ": click outside", function()
+                S.ddWasOpen = UI.dropdown.isOpen(S.dd)
+                local rec = C().windows["#dd"]
+                local w = rec and SCR()._widgetOf(rec)
+                local all, card = w and X.absR(w), w and try(function() return X.absR(w.Card) end)
+                if not check(S.ddWasOpen and all ~= nil and card ~= nil, "LSPOINT %s the list is open with a card to click outside of (open %s)", T, tostring(S.ddWasOpen)) then return end
+                local x, y = math.floor(all.l + 20), math.floor((all.t + all.b) / 2)
+                if not check(x < card.l or x > card.r or y < card.t or y > card.b, "LSPOINT %s the point is outside the list's card", T) then return end
+                return request(string.format("click %d %d", x, y)), 40, "click outside"
+            end)
+            step("listsel " .. T .. ": settle outside", function() return msAfter(1.0), 4 end)
+            step("listsel " .. T .. ": closed outside", function()
+                check(S.ddWasOpen and not UI.dropdown.isOpen(S.dd) and n("dd") == 0, "LSOUTSIDE %s: one click outside closed the list (was open %s, open %s), onChange %d",
+                    T, tostring(S.ddWasOpen), tostring(UI.dropdown.isOpen(S.dd)), n("dd"))
+            end)
+            step("listsel " .. T .. ": shot ddclosed", function() return request("shot ls-" .. T .. "-ddclosed"), 30, "screenshot ddclosed" end)
             step("listsel " .. T .. ": close", function()
                 local st, f0 = FO().stats(), S.f0
                 check(st.faults == f0.faults and st.rowFocusThrows == f0.rowFocusThrows, "LSSTATS %s: no new fault (faults %d, onFocus throws %d)", T, st.faults - f0.faults, st.rowFocusThrows - f0.rowFocusThrows)

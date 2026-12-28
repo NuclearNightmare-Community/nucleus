@@ -4067,7 +4067,7 @@ do
 
     -- the backdrop: dismiss closes the top window (reason close); no dismiss: stays; commit first
     local BDF = "Nucleus_OnBackdrop"
-    ok(hookCount(BDF) == 0, "55 dismiss: no backdrop hook before a window uses dismiss")
+    ok(hookCount(BDF) == 1 and SC._backdropHooked(), "75 dismiss: the UI tick registered the backdrop hook before a window uses dismiss", hookCount(BDF))
     local WP = SC.open{ id = "P55", dismiss = "outside" }
     local pw2 = T.screenOf("P55")
     ok(hookCount(BDF) == 1, "55 dismiss: the backdrop hook registered once")
@@ -7446,6 +7446,60 @@ do
     F.objects["/Script/AssetRegistry.Default__AssetRegistryHelpers"].GetAsset = realGetAsset
     DD.remove(h); DD.remove(h2)
     SC.close(W)
+end
+-- ---------------------------------------------------------------- core story 75: the backdrop hook warmed up on a UI tick
+-- Each case starts as a fresh Lua state would for screen.lua: no hook, the warm-up not done, only the case's elements.
+do
+    local BDF = "Nucleus_OnBackdrop"
+    local A = require("nucleus.ui.assets") -- (the file's A is something else by here)
+    local realOrder, realHook, realClassOf, realGet = C.order, RegisterHook, X._classOf, A.get
+    local mats = {}
+    A.get = function(key, ...) if key == "mat:wornPanel" then mats[#mats + 1] = key return {} end return realGet(key, ...) end
+    local function fresh(els)
+        for i = #F.hooks, 1, -1 do if F.hooks[i].path:find(BDF, 1, true) then table.remove(F.hooks, i) end end
+        SC._resetBackdrop()
+        for k in pairs(mats) do mats[k] = nil end
+        C.order = els
+    end
+    local function ticks(n) for _ = 1, n do tick() end end
+    for _, kind in ipairs({ "dropdown", "button", "checkbox", "choice", "row", "slider", "textbox", "notice", "filterline" }) do
+        fresh({ { kind = kind, place = { host = "nowhere" }, removed = false } })
+        ok(not SC._backdropHooked(), "75 " .. kind .. ": nothing registered before a UI tick")
+        ticks(1)
+        ok(hookCount(BDF) == 1 and SC._backdropHooked() and #mats == 1, "75 " .. kind .. ": the first UI tick registers the hook and loads the card's material", hookCount(BDF) .. "/" .. #mats)
+        ticks(5)
+        ok(hookCount(BDF) == 1 and #mats == 1, "75 " .. kind .. ": registered and loaded once, then idle", hookCount(BDF) .. "/" .. #mats)
+        local w = SC.open{ id = "B75", dismiss = "outside" }
+        ticks(2)
+        ok(hookCount(BDF) == 1, "75 " .. kind .. ": a later window with dismiss adds no second hook", hookCount(BDF))
+        C.order = realOrder
+        SC.close(w)
+    end
+    fresh({ { kind = "text", place = { host = "nowhere" } }, { kind = "image", place = { host = "nowhere" } }, { kind = "button", removed = true, place = { host = "nowhere" } } })
+    ticks(3)
+    ok(hookCount(BDF) == 0 and #mats == 0, "75 no opener (text, image, a removed button): no hook, no material", hookCount(BDF))
+    fresh({ { kind = "dropdown", place = { host = "nowhere" } } })
+    C.inDispatch = C.inDispatch + 1
+    ticks(3)
+    ok(hookCount(BDF) == 0 and #mats == 0, "75 a tick inside core's dispatch: nothing registered or loaded", hookCount(BDF))
+    C.inDispatch = C.inDispatch - 1
+    ticks(1)
+    ok(hookCount(BDF) == 1 and #mats == 1, "75 the next tick outside does it", hookCount(BDF))
+    -- the window class can't be loaded: a bounded number of tries
+    fresh({ { kind = "dropdown", place = { host = "nowhere" } } })
+    local asked = 0
+    X._classOf = function(kind) if kind == "screen" then asked = asked + 1 return nil end return realClassOf(kind) end
+    ticks(60)
+    ok(hookCount(BDF) == 0 and asked >= 1 and asked <= 20, "75 no window class: at most 20 tries", asked)
+    X._classOf = realClassOf
+    -- RegisterHook throws: one WARN, not tried again
+    fresh({ { kind = "button", place = { host = "nowhere" } } })
+    local calls, warns = 0, countLogs("windows: RegisterHook(")
+    RegisterHook = function(p, f) if p:find(BDF, 1, true) then calls = calls + 1 error("boom") end return realHook(p, f) end
+    ticks(5)
+    ok(calls == 1 and countLogs("windows: RegisterHook(") == warns + 1, "75 RegisterHook throws: tried once, one WARN", calls)
+    RegisterHook, C.order, A.get = realHook, realOrder, realGet
+    SC._resetBackdrop()
 end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

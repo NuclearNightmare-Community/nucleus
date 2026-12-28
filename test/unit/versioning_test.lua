@@ -102,6 +102,7 @@ ok(S.parse("1.2.3").major == 1 and S.parse(">=1.2.3") == nil and S.parse(5) == n
 local F = require("nucleus.features")
 local declared = F.declared()
 local want = {
+    "alive", -- core story 84 (0.58.0): core.alive
     -- Mod Manager v2 story 3 (0.24.0): core.apply, a module (status, start, ack)
     "apply",
     "call",
@@ -236,7 +237,8 @@ local want = {
     "ui.textbox", "ui.textbox.create", "ui.textbox.get", "ui.textbox.isShown", "ui.textbox.remove", "ui.textbox.set",
     "ui.textbox.setEnabled", "ui.textbox.setTooltip", "ui.textbox.setVisible",
     "ui.theme", -- UI design system story 1: core.ui.theme (get, names), a module, by the rule
-    "ui.tooltip.themed" } -- UI design system story 9: every element's tooltip in its theme's widget
+    "ui.tooltip.themed", -- UI design system story 9: every element's tooltip in its theme's widget
+    "world", "world.get", "world.unwatch", "world.watch" } -- core story 84 (0.58.0): core.world, a module, by hand
 -- core story 79: the functions of the modules the rule lists only by their path, hand-named (the unit test below checks the list against the api table)
 for n in ([[apply.ack apply.start apply.status catalog.download catalog.poll catalog.refresh catalog.stage catalog.unstage clock.micros fn.list fn.release fn.runOriginal fs.list fs.path input.list input.release input.state pause.enable pause.stage pause.status pause.switch restart.mode restart.start settings.describe settings.get settings.getAll settings.set settings.setFor settings.unwatch settings.watch ui.button.create ui.button.isShown ui.button.remove ui.button.setEnabled ui.button.setLabel ui.button.setVisible ui.button.stats ui.debug.device ui.debug.overlaps ui.game.grid.create ui.game.grid.remove ui.game.grid.setMarker ui.game.tabs.askReset ui.game.tabs.create ui.game.tabs.remove ui.game.tabs.select ui.game.tabs.selected ui.game.tabs.setBadge ui.game.tabs.setKeys ui.game.worldTabs.askReset ui.game.worldTabs.create ui.game.worldTabs.remove ui.game.worldTabs.select ui.game.worldTabs.selected ui.game.worldTabs.setBadge ui.game.worldTabs.setKeys ui.game.worldTabs.setMarker ui.game.worldTabs.stats ui.hints.create ui.hints.remove ui.hints.set ui.hud.find ui.hud.isVisible ui.hud.stats ui.hud.unwatch ui.hud.watch ui.journal.find ui.journal.isOpen ui.journal.stats ui.journal.unwatch ui.journal.watch ui.list.create ui.list.isShown ui.list.remove ui.list.setStyle ui.list.setVisible ui.menu.entry ui.menu.isOpen ui.menu.removeEntry ui.menu.unwatch ui.menu.watch ui.notice.create ui.notice.isShown ui.notice.remove ui.notice.set ui.notice.setVisible ui.panel.create ui.panel.isShown ui.panel.move ui.panel.order ui.panel.remove ui.panel.setOrder ui.panel.setStyle ui.panel.setVisible ui.row.create ui.row.isShown ui.row.remove ui.row.resetFocused ui.row.setLabelAlign ui.row.setMarker ui.row.setStyle ui.row.setVisible ui.screen.close ui.screen.isOpen ui.screen.open ui.screen.top ui.screen.unwatch ui.screen.watch ui.tabs.create ui.tabs.remove ui.tabs.select ui.tabs.selected ui.tabs.setBadge ui.tabs.setDisabled ui.tabs.setKeys ui.text.create ui.text.isShown ui.text.remove ui.text.set ui.text.setStyle ui.text.setVisible ui.text.stats ui.text.tagOf ui.theme.get ui.theme.names]]):gmatch("%S+") do want[#want + 1] = n end
 table.sort(want)

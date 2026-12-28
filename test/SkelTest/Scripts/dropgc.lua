@@ -12,6 +12,9 @@
 --     DDGC time       the click took at most 16 ms
 --     DDGC modmanager, DDGC createworld   a Mod Manager filter list and a Create World picker's list, opened after a
 --                     collection, hold as many options as a plain open, at once
+--     DDGC modmanager outside, DDGC createworld outside, DDGC modmanager-nightmare outside   (core story 75) one real
+--                     click outside the open list closes it
+--                     Shots: ddgc-mm-closed, ddgc-cw-closed, ddgc-mm-nightmare and ddgc-mm-nightmare-closed too.
 --                     Shots: ddgc-normal and ddgc-gc (the same list, plain and after a collection), ddgc-mm, ddgc-cw.
 --                     check.ps1 also refuses any "ui screen##dd attach left" line.
 return function(X, GS)
@@ -334,6 +337,29 @@ return function(X, GS)
             end
             return best
         end
+        -- core story 75: one real click at the screen's lower right, away from the options, closes the open list
+        local function outside(name, shotName)
+            step("ddgc: " .. name .. " click outside", function()
+                local n = shown()
+                local all = X.absR(menu())
+                if not check(n > 0 and all ~= nil and all.r > all.l, "DDGC %s outside: a list is open to click outside of (%d options)", name, n) then return end
+                local x, y = math.floor(all.r - 40), math.floor(all.b - 40)
+                for _, w in ipairs(FindAllOf(OPTW) or {}) do
+                    local r = alive(w) and X.absR(w)
+                    if r and x >= r.l - 40 and x <= r.r + 40 and y >= r.t - 40 and y <= r.b + 40 then
+                        check(false, "DDGC %s outside: the point to click is on the list", name)
+                        return
+                    end
+                end
+                return request(string.format("click %d %d", x, y)), 40, "click outside"
+            end)
+            settle(name .. " outside", 1)
+            step("ddgc: " .. name .. " closed outside", function()
+                local n = shown()
+                check(n == 0, "DDGC %s outside: one click outside closed the list (%d options still shown)", name, n)
+            end)
+            shot(shotName .. "-closed")
+        end
         local function otherList(name, shotName)
             local plain, plainShown, plainFocused
             gc(name .. " first") -- so the plain count holds no widget of an earlier, closed list
@@ -368,7 +394,7 @@ return function(X, GS)
                     "DDGC %s after a collection: %d options shown, %d focused (plain open %s, %s)", name, n, focused, tostring(plainShown), tostring(plainFocused))
             end)
             shot(shotName)
-            step("ddgc: " .. name .. " close", function() return request("key ESCAPE"), 30, "close the list" end)
+            outside(name, shotName)
             settle(name .. " done", 1)
         end
         local function clickOn(label, finder)
@@ -399,6 +425,29 @@ return function(X, GS)
         otherList("modmanager", "ddgc-mm")
         step("ddgc: mod manager closed", function() return request("key ESCAPE"), 30, "close Mod Manager" end)
         settle("menu again", 2)
+        -- core story 75: the Mod Manager list in the Nightmare theme too
+        step("ddgc: nightmare", function()
+            local ok, err = pcall(core().settings.setFor, CORE, "theme", "nightmare")
+            check(ok, "DDGC theme set to nightmare %s", ok and "" or tostring(err))
+            return msAfter(2), 6
+        end)
+        clickOn("MANAGE MODS", function() return entry("MANAGE MODS") end)
+        settle("mod manager nightmare", 4)
+        step("ddgc: modmanager-nightmare open", function()
+            local w = control()
+            if not check(w ~= nil, "DDGC modmanager-nightmare has a drop-down on screen") then return end
+            w:Nucleus_OnDropdownClicked()
+            return msAfter(1.5), 6
+        end)
+        shot("ddgc-mm-nightmare")
+        outside("modmanager-nightmare", "ddgc-mm-nightmare")
+        step("ddgc: nightmare mod manager closed", function() return request("key ESCAPE"), 30, "close Mod Manager" end)
+        settle("menu after nightmare", 2)
+        step("ddgc: polar night again", function()
+            local ok, err = pcall(core().settings.setFor, CORE, "theme", "polar-night")
+            check(ok, "DDGC theme back to polar-night %s", ok and "" or tostring(err))
+            return msAfter(2), 6
+        end)
         clickOn("START GAME", function() return U8.prop(menu(), U8.START) end)
         step("ddgc: create screen", function() return function() return U8.liveOf(U8.CS_SHORT) ~= nil end, 30, "Create World" end)
         settle("create screen", 2)

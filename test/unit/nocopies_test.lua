@@ -1,15 +1,15 @@
 -- Core v0 story 80: the shared helpers (lua/pkg/util.lua, lua/pkg/native.lua) have no copies. Fails when a converted file
 -- defines one of the helper names as a local function (or a local assigned a function literal), so a copy can't come back.
--- Converted: lua/main.lua and lua/pkg/{net,input,settings,unverified,map,apply,pause,fs,catalog,restart,fn,debugstats}.
+-- Converted: lua/main.lua and lua/pkg/{net,input,settings,unverified,map,apply,pause,fs,catalog,restart,fn,debugstats,world,ref}.
 -- Not covered on purpose: lua/pkg/ui/ (the review's story 8) and lua/pkg/client.lua (the copy each dependent loads on its own).
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  lua test/unit/nocopies_test.lua
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
 
-local NAMES = { "firstLine", "quote", "alive", "offGameThread", "try", "tryOnce", "count", "reason", "call" }
+local NAMES = { "firstLine", "quote", "alive", "offGameThread", "try", "tryOnce", "count", "reason", "call", "worldPackage" }
 
 local FILES = {
     "lua/main.lua", "lua/pkg/apply.lua", "lua/pkg/pause.lua", "lua/pkg/fs.lua", "lua/pkg/catalog.lua", "lua/pkg/restart.lua",
-    "lua/pkg/fn.lua", "lua/pkg/debugstats.lua", "lua/pkg/input.lua",
+    "lua/pkg/fn.lua", "lua/pkg/debugstats.lua", "lua/pkg/input.lua", "lua/pkg/world.lua", "lua/pkg/ref.lua",
     "lua/pkg/net/client.lua", "lua/pkg/net/host.lua", "lua/pkg/net/hostmods.lua", "lua/pkg/net/players.lua",
     "lua/pkg/net/presence.lua", "lua/pkg/net/state.lua",
     "lua/pkg/input/screen.lua", "lua/pkg/input/service.lua",
@@ -58,7 +58,7 @@ local searcher = function(name)
 end
 table.insert(package.searchers, 2, searcher)
 local U, N = require("nucleus.util"), require("nucleus.native")
-for _, k in ipairs({ "firstLine", "quote", "alive", "offGameThread", "try", "tryOnce", "loop", "stopLoop" }) do
+for _, k in ipairs({ "firstLine", "quote", "worldPackage", "alive", "offGameThread", "try", "tryOnce", "loop", "stopLoop" }) do
     ok(type(U[k]) == "function", "util." .. k)
 end
 for _, k in ipairs({ "call", "count", "reason", "offGameThread" }) do ok(type(N[k]) == "function", "native." .. k) end

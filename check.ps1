@@ -469,6 +469,29 @@ $badInput += @(
     "\[$NT\] native: REFUSED ${N}_SetObjectives: member Description \(name prefix 'Description_'\) is missing from STaskProperties"
     "\[$N\] native: REFUSED ${N}_SetObjectives: .* isn't in the host's world \(net mode: standalone\)"
 )
+# Core story 84: core.world and core.alive. skeleton and the net roles log a WORLD watch line per world (judged against
+# core's NET world lines below); bad-input runs every world-* and alive-* case in the menu and the match.
+$world = @("\[$T\] WORLD watching", "!\[$T\] WORLD watch MISSED", "!\[$N\] WARN WORLD ", "!\[$T\] (WARN|ERROR) $N\.world")
+$skeleton += $world
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'world-get', 'world-get-arg', 'world-watch-none', 'world-watch-str', 'world-watch-two', 'world-unwatch-str',
+                    'world-unwatch-none', 'world-unwatch-two', 'world-unwatch-unknown', 'world-watch-ok', 'world-unwatch-ok',
+                    'world-unwatch-again', 'world-watch-65', 'off-world-get', 'off-world-watch', 'off-world-unwatch',
+                    'alive-none', 'alive-nil', 'alive-number', 'alive-string', 'alive-table', 'alive-function', 'alive-handle',
+                    'alive-freed', 'alive-pc', 'off-alive') {
+        $badInput += "\[$T\] OK CASE $p\.$([regex]::Escape($id)) "
+    }
+}
+$badInput += @(
+    "\[$T\] OK CASE pre-world-get "
+    "\[$T\] OK CASE match1\.world-faulty "
+    "\[$T\] OK CASE match1\.alive-spawned "
+    "\[$T\] OK CASE match1\.alive-destroyed "
+    "#1|\[$T\] ERROR $N\.world watch \d+ failed: world watcher raises on purpose"
+    "#1|\[$T\] WARN $N\.alive: called off the game thread"
+    "!\[$N\] WARN WORLD "
+    "!\[$T\] WARN $N\.world"
+)
 # UI helpers in game (stories 7-10): what run.ps1 -Scenario ui proves unattended. END result=PASS already means every
 # check the test made passed; these name the ones the stories' acceptance criteria rest on, plus core's own lines.
 $ui = $started + @(
@@ -2293,6 +2316,9 @@ $netClient = $started + @(
     "!\[$N\] WARN NET (ignoring|dropped)"
     "!\[$N\] ERROR"
 )
+# Core story 84: the host's and the joined machine's WORLD watch lines (the two maps are compared by the story's verify script).
+$netHost += $world + "\[$T\] WORLD watch role=host map=/Game/\S+ sameFrame=true "
+$netClient += $world + "\[$T\] WORLD watch role=client map=/Game/\S+ sameFrame=true "
 # Core story 23: the presence pair-run roles (test/pair/nucleus-scenarios.ps1). presence-host judges the host's log of
 # the presence run (join, the forge sequence, B's leave), presence-client B's, presence-vanilla-host the host's log with
 # an unmodded B. The cross-machine timings (join within 2 s of the controller, leave within 2 s) are computed by the
@@ -2731,7 +2757,7 @@ $unverified += @(
 # Design language story 33 (CAP-17, UI-28): the listsel scenario, once per theme (test/SkelTest/Scripts/listsel.lua).
 $listsel = $started + @("\[$T\] SCENARIO listsel ")
 foreach ($th in 'nightmare', 'polar-night') {
-    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS', 'LSROWCLICK', 'LSDRAG', 'LSRCLICK') {
+    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS', 'LSROWCLICK', 'LSDRAG', 'LSRCLICK', 'LSBDHOOK', 'LSOUTSIDE') {
         $listsel += "\[$T\] OK $id $([regex]::Escape($th))[: ]"
     }
 }
@@ -2748,6 +2774,10 @@ $dropdownGc = $started + @(
     "\[$T\] OK DDGC time "
     "\[$T\] OK DDGC modmanager after a collection"
     "\[$T\] OK DDGC createworld after a collection"
+    "\[$T\] OK DDGC modmanager outside: "
+    "\[$T\] OK DDGC createworld outside: "
+    "\[$T\] OK DDGC modmanager-nightmare outside: "
+    "ui window backdrop hook registered on "
     "!\[$T\] FAIL "
     "!ui screen##dd attach left "
     "!WARN drop-downs: their lists"
@@ -2960,6 +2990,25 @@ if ($Scenario -eq 'net-client') {
         if ($null -ne $hold -and $null -ne $at -and ($at - $hold) -le 1000000) { Write-Host ("ok:   B read {0}={1} {2:N0} us after core first held the actor (limit 1 s)" -f $k[0], $k[1], ($at - $hold)) }
         else { Write-Host "FAIL: B's read of $($k[0])=$($k[1]) (us=$at) is not within 1 s of core first holding the actor (us=$hold)"; $failed++ }
     }
+}
+if ($Scenario -in 'skeleton', 'net-host', 'net-client') {
+    # Core story 84: after the watch began, one WORLD watch line per core NET world line, same order, role and map, each
+    # from the frame of the load. (The line for the world already loaded at watch time is first=true.)
+    $watching = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match "\[$T\] WORLD watching\s*$") { $watching = $i; break } }
+    $after = if ($watching -ge 0) { @($lines | Select-Object -Skip ($watching + 1)) } else { @() }
+    $net = @($after | ForEach-Object { if ($_ -match "\[$N\] NET world (/\S+?)\.\S+ role=(\S+)") { "$($Matches[2]) $($Matches[1])" } })
+    $loads = @($after | ForEach-Object { if ($_ -match "\[$T\] WORLD watch role=(\S+) map=(\S+) sameFrame=\S+ first=false") { "$($Matches[1]) $($Matches[2])" } })
+    $late = @($after | Where-Object { $_ -match "\[$T\] WORLD watch .* sameFrame=false first=false" })
+    if ($net.Count -gt 0 -and ($net -join '|') -ceq ($loads -join '|') -and $late.Count -eq 0) { Write-Host "ok:   one WORLD watch line per NET world line, in order, in the load's frame ($($net.Count))" }
+    else { Write-Host "FAIL: WORLD watch lines ($($loads -join ' | '); $($late.Count) late) differ from NET world lines ($($net -join ' | '))"; $failed++ }
+}
+if ($Scenario -eq 'skeleton') {
+    $all = @($lines | ForEach-Object { if ($_ -match "\[$T\] WORLD watch role=(\S+) map=(\S+) ") { "$($Matches[1]) $($Matches[2])" } })
+    $want = 'standalone /Game/Maps/NewMainMenu', 'host /Game/Maps/SmallLoweIsland/SmallMap', 'standalone /Game/Maps/NewMainMenu', 'host /Game/Maps/SmallLoweIsland/SmallMap'
+    $tail = @($all | Select-Object -Last 4)
+    if (($tail -join '|') -ceq ($want -join '|')) { Write-Host 'ok:   the last four WORLD watch lines are menu, Tower Island, menu, Tower Island' }
+    else { Write-Host "FAIL: the last four WORLD watch lines are $($tail -join ' | ')"; $failed++ }
 }
 if ($Scenario -eq 'menu') {
     # Story 21: no menu hook before a MainMenu_C exists. The test logs STARTUP while none is in the viewport, just before
