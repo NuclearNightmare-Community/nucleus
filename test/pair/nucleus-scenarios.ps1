@@ -419,7 +419,7 @@ if ('$ClientRole' -eq 'mapjoin-client-outdated') {
     Invoke-VMDeploy -Path (Get-NucleusMapPak)
 }
 "@)
-        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -eq 'mapjoin-client-missing') { ' -ClickNotice' } else { '' }) }))
+        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -in 'mapjoin-client-missing', 'mapjoin-client-outdated') { ' -ClickNotice' } else { '' }) }))
         VMRestore = (& $block @'
 Stop-NucleusMenuKeyJob
 Invoke-VMDeploy -Remove -Path (Get-NucleusNetRemovePaths)

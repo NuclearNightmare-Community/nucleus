@@ -214,7 +214,7 @@ if ($Test) {
         if (-not (Test-Path -LiteralPath $repak)) { throw "repak not found at $repak (tools/README.md)" }
         New-Item -ItemType Directory -Force $oldFixtureDir | Out-Null
         [IO.File]::WriteAllText($oldFixtureJson, ('{ "_fixture": "nucleus-skeltest-mapmod", "id": "nuclearnightmare-community.demomapold", "name": "' + $oldFixture + '", "version": "0.0.1", "scope": "both", ' +
-            '"dependsOn": [ { "id": "nuclearnightmare-community.nucleus", "version": "^0.54.0" } ], "map": { "level": "/Game/Mods/' + $oldFixture + '/Maps/L_' + $oldFixture + '", "name": "Old Demo Map (test)" } }'), [Text.UTF8Encoding]::new($false))
+            '"dependsOn": [ { "id": "nuclearnightmare-community.' + $name.ToLowerInvariant() + '", "version": "^0.54.0" } ], "map": { "level": "/Game/Mods/' + $oldFixture + '/Maps/L_' + $oldFixture + '", "name": "Old Demo Map (test)" } }'), [Text.UTF8Encoding]::new($false))
         $packSrc = Join-Path ([IO.Path]::GetTempPath()) "$name-mapold-pak-$PID"
         try {
             New-Item -ItemType Directory -Force (Join-Path $packSrc "NuclearNightmare\Content\Mods\$oldFixture") | Out-Null

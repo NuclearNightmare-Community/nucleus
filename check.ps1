@@ -2671,8 +2671,9 @@ $mjClientOutdated = $mjClientCommon + @(
     "\[$T\] SCENARIO mapjoin-client-outdated "
     "\[$N\] WARN MAPMODS skipped DemoMap: not offered: built for "
     "\[$N\] native: mapguard: /Game/Mods/DemoMap/Maps/L_DemoMap not loaded"
-    "\[$N\] JOIN message shown: Map needs an update"
+    "\[$N\] JOIN message shown: Map needs an update \(its level was not loaded\)"   # not the start notice B shows before it joins
     "!\[$N\] JOIN message shown: (Couldn't join|Map mod missing)"
+    "!\[$N\] WARN JOIN the join message was not shown"
     "\[$T\] OK MAPJOIN the outdated-map client is back on the title menu "
     "\[$T\] OK MAPJOIN the outdated-map client never loaded the fixture's level"
 )

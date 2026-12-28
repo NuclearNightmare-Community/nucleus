@@ -239,7 +239,7 @@ function M._showTick()
         return false
     end
     S.pending, S.shown, S.lastFail = nil, S.shown + 1, now()
-    pcall(ENV.log.info, "JOIN message shown: %s", p.title)
+    pcall(ENV.log.info, "JOIN message shown: %s%s", p.title, p.loading and " (its level was not loaded)" or "")
     return true
 end
 
@@ -266,7 +266,7 @@ local function queue(kind, info, keep)
         pcall(ENV.log.warn, "JOIN no message could be built for %s", tostring(kind))
         return false
     end
-    S.pending = { kind = kind, title = title, text = text, at = now(), keep = keep }
+    S.pending = { kind = kind, loading = type(info) == "table" and info.loading == true, title = title, text = text, at = now(), keep = keep }
     S.menuTicks, S.showErr = 0, nil
     startShow()
     return true
@@ -412,7 +412,7 @@ function M.refused(level)
     if not e then return false end
     S.lastRefused = now()
     pcall(ENV.log.info, "JOIN the level of a refused map was not loaded")
-    return queue("refused", { maps = { e }, own = own(), loading = true }, M.FAIL_KEEP_S)
+    return queue("refused", { maps = { e }, own = own(), loading = true }, M.NOTICE_KEEP_S)
 end
 
 function M.start(env)
