@@ -96,9 +96,10 @@ local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
 
 local recs = {}   -- id -> rec
 WT.handleOf = setmetatable({}, { __mode = "k" })
-local S = { dots = 0, dotRemoves = 0, polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, faceRestores = 0, edges = 0, edgeRestores = 0, skips = 0 }
+local S = { dots = 0, dotRemoves = 0, polls = 0, syncs = 0, clicks = 0, keySelects = 0, arranges = 0, moved = 0, misses = 0, badges = 0, restores = 0, faces = 0, faceRestores = 0, edges = 0, edgeRestores = 0, skips = 0, frames = 0, frameMs = 0 }
 local started = false -- the screen ticker, the open and close watcher and the poll loop of this Lua state
 local loopHandle = nil
+local frameHandle = nil -- story 18: the every-frame look loop, only while tab faces are recorded
 
 local function pre(fn) return C.UI .. ".game.worldTabs." .. fn end
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
@@ -736,10 +737,15 @@ end
 
 -- Story 47: the game's tab faces under a frame theme (Polar Night) drawn as Mod Manager's tabs. V8.3.3's tabs draw their face as a Box
 -- brush of the worn strip (M_NN_WornStrip); the screen's flat strips left those brushes without an image, and a Box with no image is
--- drawn as a white box (VM, game update story 28), which that story answered by putting the strip back. Now each of the three
--- states' brush is a flat tint of the theme (gameScreen.tab: Normal clear, Hovered and Pressed a plate tint; its image off), each
--- label has the tab role's font and the ink of its state (idle, hot under the pointer, selected on the shown tab), and the game's own
+-- drawn as a white box (VM, game update story 28), which that story answered by putting the strip back. Each label has the tab
+-- role's font and the ink of its state (idle, hot under the pointer or focused, selected on the shown tab), and the game's own
 -- selection marker (an Image of the tab's Overlay, drawn on the selected tab) is the accent underline: bottom edge, underlineH high.
+-- The face (release 15 polish story 18): the game's native menu class (UNNPolishedMenuWidget) writes one brush into each tab's
+-- Normal, Hovered and Pressed states and fades its tint, so a look kept in those brushes flashes. Every state is therefore the
+-- same plain white Box with no image, and the plate is the button's BackgroundColor, which only core writes and Slate multiplies
+-- with the brush's tint: the theme's hover (pressed) plate while the pointer is on the tab, or while an unshown tab has the
+-- keyboard or pad focus, else alpha 0. Whatever the game fades the tint to, no tab is lighter than the plate. A frame loop
+-- keeps it up to date while faces are recorded (the 100 ms poll would leave a stale plate on screen).
 -- Every value is recorded first, per tab widget, and written back by restoreFaces (a theme switch, a closed or lost screen, remove).
 -- Never written under nightmare or auto.
 local BOX, NO_DRAW = 1, 0
@@ -753,11 +759,10 @@ end
 local function sameColor(x, y) return x ~= nil and y ~= nil and math.abs(x.r - y.r) < 1e-3 and math.abs(x.g - y.g) < 1e-3 and math.abs(x.b - y.b) < 1e-3 and math.abs(x.a - y.a) < 1e-3 end
 local function inkKey(c) return string.format("%.4f,%.4f,%.4f,%.4f", c.r, c.g, c.b, c.a) end
 
--- A tab's face colour per state (nil: clear). Pure.
-function WT._faceColor(tab, state)
-    if state == "Hovered" then return tab.hover end
-    if state == "Pressed" then return tab.pressed end
-    return nil
+-- A tab's plate (nil: none): the pressed or hover colour under the pointer, or on a focused tab that isn't the shown one. Pure.
+function WT._plateOf(tab, selected, hovered, focused, pressed)
+    if not (hovered or (focused and not selected)) then return nil end
+    return pressed and tab.pressed or tab.hover
 end
 -- A label's ink: the shown tab's selected one, else hot under the pointer, else idle. Pure.
 function WT._inkOf(tab, selected, hovered)
@@ -777,6 +782,8 @@ local function faceRecord(rec, i, tab, label, marker)
     local f = rec.faces[i]
     if f and f.addr == addr and f.tab == C.pathOf(tab) then return f end -- an address alone may be a new widget's
     f = { addr = addr, tab = C.pathOf(tab), brushes = {} }
+    local okB, bg = pcall(function() return colorOf(tab.BackgroundColor) end)
+    f.bg = okB and bg or nil
     for _, state in ipairs(TAB_STATES) do
         local ok, snap = pcall(function()
             local br = tab.WidgetStyle[state]
@@ -810,24 +817,36 @@ local function faceRecord(rec, i, tab, label, marker)
     return f
 end
 
-local function writeFace(rec, tab, f, tabTheme)
+-- The plate first, then the white brushes: a white Box is never drawn without its background written. A tab whose background
+-- can't be read (so couldn't be put back) or written keeps the game's brushes.
+local function writeFace(rec, tab, f, plate)
+    -- no plate: white at alpha 0 (nothing drawn); the brushes' own tint is theme.WHITE (untinted)
+    local white = C.TH.WHITE
+    local want = plate or { r = white.r, g = white.g, b = white.b, a = 0 }
+    local okB, errB = pcall(function()
+        if not f.bg then error("its background colour can't be read", 0) end
+        if not sameColor(colorOf(tab.BackgroundColor), want) then
+            C.count(); tab:SetBackgroundColor({ R = want.r, G = want.g, B = want.b, A = want.a })
+            S.faces = S.faces + 1
+        end
+    end)
+    if not okB then
+        C.warnOnce("worldtabs background " .. rec.id, "game world tab bar '%s': drawing the face of the game's tab flat failed: %s", rec.id, firstLine(errB))
+        return
+    end
     for state in pairs(f.brushes) do
-        local want = WT._faceColor(tabTheme, state)
         local ok, err = pcall(function()
+            local WHITE = C.TH.WHITE
             local br = tab.WidgetStyle[state]
-            if want == nil then
-                if tonumber(br.DrawAs) ~= NO_DRAW then C.count(); br.DrawAs = NO_DRAW; S.faces = S.faces + 1 end
-                return
-            end
             if C.valid(br.ResourceObject) then C.count(); br.ResourceObject = nil end
             if C.valid(br.ResourceObject) then -- the image would show through the tint: this state draws nothing
                 C.count(); br.DrawAs = NO_DRAW
                 error("its image stayed", 0)
             end
             local sc = br.TintColor.SpecifiedColor
-            if tonumber(br.DrawAs) ~= BOX or not sameColor(colorOf(sc), want) then
+            if tonumber(br.DrawAs) ~= BOX or not sameColor(colorOf(sc), WHITE) then
                 C.count(); br.DrawAs = BOX
-                sc.R, sc.G, sc.B, sc.A = want.r, want.g, want.b, want.a
+                sc.R, sc.G, sc.B, sc.A = WHITE.r, WHITE.g, WHITE.b, WHITE.a
                 S.faces = S.faces + 1
             end
         end)
@@ -868,15 +887,27 @@ local function writeMarker(rec, f, marker, tabTheme)
     if not ok then C.warnOnce("worldtabs marker " .. rec.id, "game world tab bar '%s': drawing a tab's selection marker as the underline failed: %s", rec.id, firstLine(err)) end
 end
 
+-- Story 18: the frame loop is cancelled once no bar has a recorded face.
+local function stopFrameLoop()
+    for _, rec in pairs(recs) do if not rec.removed and next(rec.faces) ~= nil then return end end
+    local h = frameHandle
+    frameHandle = nil
+    if h and type(CancelDelayedAction) == "function" then pcall(CancelDelayedAction, h) end
+end
+
 -- Puts every recorded value back (a widget that is gone is skipped).
 -- dropOnly: the screen is closed or lost, so its widgets are gone with it: the records go, nothing is looked up (a missed
 -- StaticFindObject scans every live object).
 local function restoreFaces(rec, dropOnly)
-    if dropOnly then rec.faces = {} return end
+    if dropOnly then rec.faces = {} stopFrameLoop() return end
     for i, f in pairs(rec.faces) do
         rec.faces[i] = nil
         local tab = C.found(f.tab)
         if tab and C.alive(tab) then
+            if f.bg then
+                local ok, err = pcall(function() C.count(); tab:SetBackgroundColor({ R = f.bg.r, G = f.bg.g, B = f.bg.b, A = f.bg.a }) end)
+                if not ok then C.warnOnce("worldtabs background restore " .. rec.id, "game world tab bar '%s': putting the game's tab background back failed: %s", rec.id, firstLine(err)) end
+            end
             for state, old in pairs(f.brushes) do
                 local ok, err = pcall(function()
                     local br = tab.WidgetStyle[state]
@@ -917,9 +948,17 @@ local function restoreFaces(rec, dropOnly)
         end
         S.faceRestores = S.faceRestores + 1
     end
+    stopFrameLoop()
 end
 WT._restoreFaces = restoreFaces
 
+-- A flag of the tab's button; one that can't be read counts as false.
+local function flag(tab, fn)
+    local ok, v = pcall(C.call0, tab, fn)
+    return ok and v == true
+end
+
+local startFrameLoop -- defined below (the frame loop calls keepFaces)
 local function keepFaces(rec, bar)
     local th = C.TH.themes[C.themeNameOfHost(HOST)]
     local tabTheme = th and th.gameScreen and th.gameScreen.frame and th.gameScreen.tab
@@ -938,17 +977,43 @@ local function keepFaces(rec, bar)
         if style ~= nil and type(style) ~= "string" then
             local label, marker = labelOf(tab), markerOf(bar, i)
             local f = faceRecord(rec, i, tab, label, marker)
-            writeFace(rec, tab, f, tabTheme)
+            local hovered, focused = flag(tab, "IsHovered"), flag(tab, "HasKeyboardFocus")
+            writeFace(rec, tab, f, WT._plateOf(tabTheme, shown == i, hovered, focused, flag(tab, "IsPressed")))
             if label then
-                local okH, hov = pcall(function() return tab:IsHovered() or tab:HasKeyboardFocus() end) -- the pointer or the keyboard or pad focus
-                local ink = WT._inkOf(tabTheme, shown == i, okH and hov == true)
+                local ink = WT._inkOf(tabTheme, shown == i, hovered or focused)
                 if ink then writeLabel(rec, f, label, tabTheme, ink) end
             end
             if marker then writeMarker(rec, f, marker, tabTheme) end
         end
     end
+    if next(rec.faces) ~= nil then startFrameLoop() end
 end
 WT._keepFaces = keepFaces
+
+-- Story 18: one frame of the look, for every bar with recorded faces on the open screen (reads for four tabs; a write only on a
+-- change). A bar the last lookup missed is left to the slower loops, so the lookup's throttle counts their calls, not frames.
+local function frameTick()
+    local t0 = os.clock()
+    for _, rec in pairs(recs) do
+        if not rec.removed and next(rec.faces) ~= nil then
+            local ok, err = pcall(function()
+                local s = G._poll(HOST)
+                if not s or (rec.openPath == C.pathOf(s) and (rec.miss or 0) > 0) then return end
+                local bar = barOf(rec, s)
+                if bar then keepFaces(rec, bar) end
+            end)
+            if not ok then C.warnOnce("worldtabs frame " .. rec.id, "game world tab bar '%s': drawing the game's tabs in the theme's look failed: %s", rec.id, firstLine(err)) end
+        end
+    end
+    S.frames, S.frameMs = S.frames + 1, S.frameMs + (os.clock() - t0) * 1000
+    stopFrameLoop()
+end
+
+function startFrameLoop()
+    if frameHandle or type(LoopInGameThreadWithDelay) ~= "function" then return end
+    local ok, h = pcall(LoopInGameThreadWithDelay, 1, frameTick)
+    if ok then frameHandle = h else C.warnOnce("worldtabs frameloop", "game world tab bars: the look's frame loop could not start: %s", firstLine(h)) end
+end
 
 local function poll(rec)
     if rec.removed then return end
@@ -1475,6 +1540,7 @@ local function teardown(rec)
     rec.removed = true
     rec.vbar.removed = true
     recs[rec.id] = nil
+    stopFrameLoop()
     T._virtual[rec.id] = nil
     freeItems(rec)
     for _, a in pairs(rec.applied) do if a.ref then pcall(C.free, a.ref) end end
@@ -1507,6 +1573,7 @@ function WT._unload()
     for _, rec in pairs(recs) do if not rec.removed then list[#list + 1] = rec end end
     for _, rec in ipairs(list) do pcall(teardown, rec) end
     stopLoop()
+    stopFrameLoop()
 end
 
 ---Diagnostic counters (core.ui.game.worldTabs.stats); not semver API.
@@ -1525,6 +1592,6 @@ function WT._reset()
     for k in pairs(T._virtual) do T._virtual[k] = nil end
     X._setBoxManager(HOST, CONTAINER, nil)
     for k in pairs(C.ownTheme) do C.ownTheme[k] = nil end
-    started, loopHandle = false, nil
+    started, loopHandle, frameHandle = false, nil, nil
 end
 return WT
