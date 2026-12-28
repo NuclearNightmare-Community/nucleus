@@ -2683,7 +2683,7 @@ $unverified += @(
 # Design language story 33 (CAP-17, UI-28): the listsel scenario, once per theme (test/SkelTest/Scripts/listsel.lua).
 $listsel = $started + @("\[$T\] SCENARIO listsel ")
 foreach ($th in 'nightmare', 'polar-night') {
-    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS', 'LSROWCLICK', 'LSDRAG', 'LSRCLICK') {
+    foreach ($id in 'LSROWH', 'LSOPEN', 'LSHOVER', 'LSCLICK', 'LSKEYUP', 'LSENTER', 'LSBACK', 'LSRIGHT', 'LSNOENTRY', 'LSSTATS', 'LSROWCLICK', 'LSDRAG', 'LSRCLICK', 'LSBDHOOK', 'LSOUTSIDE') {
         $listsel += "\[$T\] OK $id $([regex]::Escape($th))[: ]"
     }
 }
@@ -2700,6 +2700,9 @@ $dropdownGc = $started + @(
     "\[$T\] OK DDGC time "
     "\[$T\] OK DDGC modmanager after a collection"
     "\[$T\] OK DDGC createworld after a collection"
+    "\[$T\] OK DDGC modmanager outside: "
+    "\[$T\] OK DDGC createworld outside: "
+    "\[$T\] OK DDGC modmanager-nightmare outside: "
     "!\[$T\] FAIL "
     "!ui screen##dd attach left "
     "!WARN drop-downs: their lists"

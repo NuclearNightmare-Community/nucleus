@@ -1607,6 +1607,34 @@ local function ensureBackdropHook()
 end
 SC._ensureBackdropHook = ensureBackdropHook
 
+-- Core story 75: the click that opens a list runs inside a hook, where no hook can be registered and nothing is loaded,
+-- so the first list of a state couldn't be closed by a click outside until the next UI tick. From that tick instead,
+-- outside any hook, as soon as an element that opens a list (a drop-down, a game choice list) or can open a confirm (a
+-- button, a checkbox) exists: the backdrop hook, and each theme's confirm card material. WARM.done: nothing left to do
+-- or to try (WARM_TRIES UI ticks for what can't be loaded).
+local WARM, WARM_TRIES = { done = false, tries = 0 }, 20
+local OPENERS = { dropdown = true, button = true, checkbox = true }
+local function warmUp()
+    if WARM.done or X._inHook() or A.hooked() then return end
+    local found = false
+    for _, el in ipairs(C.order) do
+        if OPENERS[el.kind] and not el.removed then found = true break end
+    end
+    if not found then return end
+    WARM.tries = WARM.tries + 1
+    ensureBackdropHook()
+    local pending = not BD.hooked
+    for _, th in pairs(theme.themes) do
+        local m = th.confirm.material
+        if m ~= "none" and not A.get("mat:" .. m) then pending = true end
+    end
+    WARM.done = not pending or WARM.tries >= WARM_TRIES
+end
+H._host{ poll = function() end, reset = function() end, dispatch = function() warmUp() return nil end }
+-- unit tests and scenario drivers only
+function SC._backdropHooked() return BD.hooked end
+function SC._resetBackdrop() BD.hooked, BD.tries, WARM.done, WARM.tries = false, 0, false, 0 end
+
 local function newHandle(id)
     return setmetatable({}, {
         __index = { id = id },
