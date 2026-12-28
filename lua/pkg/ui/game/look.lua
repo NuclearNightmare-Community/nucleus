@@ -1237,6 +1237,16 @@ local function pinnedBar(r, look)
     return nil
 end
 
+-- Whether the body and the footer are stacked in one VerticalBox (World Settings since game V8.3.3): the footer then takes
+-- its own room below the body, and padding the body for it would leave a blank band of the footer's height.
+local function stacked(sc, ft)
+    local ok, same = pcall(function()
+        local a, b = sc:GetParent(), ft:GetParent()
+        return C.valid(a) and C.valid(b) and classNameOf(a) == "VerticalBox" and C.pathOf(a) == C.pathOf(b)
+    end)
+    return ok and same == true
+end
+
 -- The scrolling body's bottom padding fitted to the footer (any theme), and (story 14) its top padding raised by the
 -- pinned tab bar's height plus the theme's gameBarGap, the bar sitting in that room. Re-checked on every sync (the
 -- key-hint bar joins the footer after the open). The whole original padding is recorded once, put back by the restore.
@@ -1253,7 +1263,7 @@ local function fit(r, host, th)
     if not r.savedKey[key] then GL._record(r, { key = key, kind = "pad", name = look.scroll, pad = { Left = pad.Left, Top = pad.Top, Right = pad.Right, Bottom = pad.Bottom } }) end
     local orig
     for _, op in ipairs(r.saved) do if op.key == key then orig = op.pad end end
-    local want = GL._fitPad(orig.Bottom, fh, okB and fb or 0, th.gameScreen.footerGap)
+    local want = stacked(sc, ft) and orig.Bottom or GL._fitPad(orig.Bottom, fh, okB and fb or 0, th.gameScreen.footerGap)
     local wantTop = orig.Top
     local bar = pinnedBar(r, look)
     if bar then

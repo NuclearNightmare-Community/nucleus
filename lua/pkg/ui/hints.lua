@@ -80,6 +80,7 @@ local TABS = require(BASE .. ".ui.tabs") -- UI design system story 3: the game-s
 local theme = require(BASE .. ".ui.theme")
 local GL = require(BASE .. ".ui.game.look") -- UI design system story 5: the footer's rule on a restyled game screen
 local HL = require(BASE .. ".ui.help") -- UI design system story 50: a game bar's help line
+local HR = require(BASE .. ".ui.game.helprows") -- release 15 polish story 14: the game's own rows feed it
 
 ---@class Nucleus.Ui.HintItem
 ---@field key "a"|"x"|"y"|"lb"|"rb"|"lbrb"|"dpad"|"kb" the pad glyph shown ("kb": the keyboard chip only)
@@ -479,7 +480,16 @@ local function boolCall(w, fn)
     local ok, yes = pcall(C.call0, w, fn)
     return ok and yes == true
 end
-local function helpTick(host)
+local HR_HOST = "createServer"
+-- again: also hide a game "?" drawn again since the first look. The screen is scanned outside hooks only (the texts come
+-- from the game's tooltip getters, which make widgets); inside one, the entries already scanned are used.
+local function gameRows(host, again)
+    if C.inDispatch > 0 or X._inHook() then return HR.focusHover(HR.entries(host)) end
+    local okS, screen = pcall(G._poll, host)
+    if not okS or screen == nil then return nil end
+    return HR.focusHover(HR.sync(host, screen, again))
+end
+local function helpTick(host, again)
     local bar = byGame[host]
     if not (bar and not bar.removed and bar.helpLine and bar.helpParts and bar.el) then return end
     local th = C.themeOf(bar.el)
@@ -494,6 +504,15 @@ local function helpTick(host)
                 if not focusRow and boolCall(rw, "HasFocusedDescendants") then focusRow = el end
                 if not hoverRow and boolCall(rw, "IsHovered") then hoverRow = el end
             end
+        end
+    end
+    -- release 15 polish story 14: the game's own rows on World Settings (helprows.lua)
+    if host == HR_HOST then
+        local okG, gameFocus, gameHover = pcall(gameRows, host, again)
+        if okG then
+            focusRow, hoverRow = focusRow or gameFocus, hoverRow or gameHover
+        else
+            C.warnOnce("help game rows " .. host, "help line on %s: reading the game's rows failed: %s", host, firstLine(gameFocus))
         end
     end
     bar.helpState = bar.helpState or {}
@@ -577,8 +596,13 @@ local function buildGame(bar, w)
     local ruleExtra = (gs.frame and okR) and (gs.ruleH + th.hints.gap) or 0
     if bar.helpLine then
         local okL, errL = pcall(HL.attachGame, bar, w, th, ruleExtra)
-        if not okL then C.warnOnce("hint game help:" .. bar.id, "hint bar '%s': its help line could not be made (%s)", bar.id, firstLine(errL)) end
+        if not okL then
+            C.warnOnce("hint game help:" .. bar.id, "hint bar '%s': its help line could not be made (%s)", bar.id, firstLine(errL))
+            pcall(HL.freeGame, bar, w, ruleExtra) -- an old panel's parts would let the next tick hide the "?" with no line
+            HR.restore(bar.host) -- no line: the game's "?" are back
+        end
     else
+        HR.restore(bar.host)
         HL.freeGame(bar, w, ruleExtra) -- a line that was there hands its padding back
     end
     bar.pending = false
@@ -668,7 +692,12 @@ X.KIND.hintbar = {
         if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
     end,
     style = function() end, -- the panel's own Background stays transparent (CoreGen's default)
-    removed = function(el) if el.hintBar then freeBuilt(el.hintBar) end end,
+    removed = function(el)
+        local bar = el.hintBar
+        if not bar then return end
+        freeBuilt(bar)
+        if bar.helpLine then HR.restore(bar.host) end
+    end,
 }
 
 -- Swaps the glyphs of a built bar to device (and, core story 58, the pad family) (no rebuild, no size change); a texture
@@ -774,7 +803,7 @@ local function gameTick(host)
     if not bar or bar.removed then return end
     local w = bar.el and not bar.el.removed and X._liveWidget(bar.el) or nil
     if not w then return end
-    if bar.helpLine then pcall(helpTick, host) end
+    if bar.helpLine then pcall(helpTick, host, true) end
     if bar.pending then
         local ok, err = pcall(buildGame, bar, w)
         if not ok then C.warnOnce("hint build:" .. bar.id, "hint bar '%s': building it failed: %s", bar.id, firstLine(err)) end
@@ -917,6 +946,7 @@ function HI._createGame(opts, id, p)
         HL.tickers[host] = helpLine and function() helpTick(host) end or nil
         local w = bar.el and X._liveWidget(bar.el)
         if w then pcall(buildGame, bar, w) end
+        if not helpLine then HR.restore(host) end
         if changedLine then rowsAgain(host) end
         return bar.handle
     end
@@ -1041,6 +1071,7 @@ function HI.remove(h, ...)
         if byGame[bar.host] == bar then byGame[bar.host] = nil end
         if bar.helpLine then
             HL.lines[bar.host], HL.tickers[bar.host] = nil, nil
+            HR.restore(bar.host) -- the game's "?" are back
             rowsAgain(bar.host) -- their "?" is back
         end
         if bar.el and not bar.el.removed then X._remove(bar.el) end
@@ -1061,6 +1092,11 @@ function HI.remove(h, ...)
     end
     if rec and rec.title then pcall(HI.panelDefault, rec) end -- UI design system story 3: a panel keeps a footer
     if rec and cb.changed then pcall(cb.changed, rec) end
+end
+
+-- client.lua's OnUnload chain: the game's "?" go back with the mod.
+function HI._unload()
+    for host in pairs(byGame) do pcall(HR.restore, host) end
 end
 
 function HI.stats()
