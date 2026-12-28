@@ -425,6 +425,7 @@ function C.connect(opts)
                     pcall(U.hud._summary)
                     pcall(U.entry._unload) -- story 21: the entry leaves the live menu with its mod
                     pcall(U["game.worldtabs"]._unload) -- game update V8.3.3 story 13: the game's tab labels go back
+                    pcall(U.hints._unload) -- release 15 polish story 14: the game's "?" go back
                     pcall(U["game.look"]._unload) -- UI design system story 5: an owned game screen's theme is cleared (story 6: core restores)
                     if type(prev) == "function" then return prev(...) end
                 end

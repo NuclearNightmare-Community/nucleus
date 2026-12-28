@@ -565,17 +565,6 @@ local function padOf(slot)
     return nil
 end
 
--- The widget named name under root (a bounded walk), or nil.
-local function namedUnder(root, name)
-    local queue, head = { root }, 1
-    while queue[head] and head <= EDGE_WALK do
-        local w = queue[head]
-        head = head + 1
-        if nameOf(w) == name then return w end
-        for _, c in ipairs(childrenOf(w)) do queue[#queue + 1] = c end
-    end
-    return nil
-end
 
 
 -- The marker column in units of a theme, from the host's theme when the row's own can't be read.
@@ -657,7 +646,7 @@ local function padGroup(rec, g, i, col, rows)
     for _, c in ipairs(kids) do
         local row = rows[nameOf(c) or ""]
         if row and not row.check then
-            local label = namedUnder(c, row.label)
+            local label = C.namedUnder(c, row.label, EDGE_WALK)
             local okK, key = pcall(function() return label and C.pathOf(label) end)
             if not (label and okK and key) then
                 done = false

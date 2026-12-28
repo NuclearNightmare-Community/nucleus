@@ -597,6 +597,22 @@ function C.liveWidget(w, top)
     return nil
 end
 function C.pathOf(o) return (o:GetFullName():gsub("^%S+ ", "")) end
+-- The widget named name under root (breadth first, at most max widgets looked at), or nil.
+function C.namedUnder(root, name, max)
+    local queue, head = { root }, 1
+    while queue[head] and head <= (max or 256) do
+        local w = queue[head]
+        head = head + 1
+        local okN, n = pcall(function() return w:GetFName():ToString() end)
+        if okN and n == name then return w end
+        local okC, count = pcall(function() return w:GetChildrenCount() end)
+        for i = 0, (okC and tonumber(count) or 0) - 1 do
+            local ok, c = pcall(function() return w:GetChildAt(i) end)
+            if ok and C.valid(c) then queue[#queue + 1] = c end
+        end
+    end
+    return nil
+end
 function C.addr(o) return o:GetAddress() end
 function C.count() C.stats.uobjectCalls = C.stats.uobjectCalls + 1 end
 

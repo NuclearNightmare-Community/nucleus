@@ -354,6 +354,17 @@ local function screen(path)
     return s, by
 end
 
+do -- release 15 polish story 14: body and footer stacked in one VerticalBox (World Settings): no room is reserved for the footer
+    local s0, w0 = screen("/Engine/Transient.CreateServer_C_9")
+    local box = W("VerticalBox_9", "VerticalBox", { w0.ScrollBox_54, w0.VerticalBox_1 })
+    w0.ScrollBox_54.GetParent = function() return box end
+    w0.VerticalBox_1.GetParent = function() return box end
+    GL._reset()
+    GL.sync(HOST, s0, "polar-night")
+    ok(w0.ScrollBox_54.Slot.Padding.Bottom == 154, "stacked: the body keeps the game's padding", w0.ScrollBox_54.Slot.Padding.Bottom)
+    GL.restore(HOST, s0)
+    GL._reset()
+end
 local s1, w1 = screen("/Engine/Transient.CreateServer_C_1")
 warns = {}
 GL._reset()

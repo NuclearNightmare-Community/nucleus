@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -2695,6 +2695,31 @@ $orphan = $started + @("\[$T\] SCENARIO orphan ")
 foreach ($id in 'ORPHSTART', 'ORPHREFRESH', 'ORPHFIX', 'ORPHJOBok', 'ORPHOK', 'ORPHPAYLOAD', 'ORPHPLAN', 'ORPHLINE', 'ORPHKEEP', 'ORPHCLEAN',
                 'ORPHJOBhand', 'ORPHHAND', 'ORPHHANDPLAN', 'ORPHJOBver', 'ORPHVER', 'ORPHVERPLAN') { $orphan += "\[$T\] OK $id " }
 $orphan += @("!\[$T\] FAIL ORPH", "\[$T\] END result=PASS")
+# Release 15 polish story 14: the game's own rows in the help line (worldhelp.lua; VM). END result=PASS already means every
+# check the test made passed; these name the ones the acceptance criteria rest on.
+$worldHelp = $started + @(
+    "\[$T\] SCENARIO worldhelp "
+    "\[$T\] OK WHREAD "
+    "\[$T\] OK WHHOVER nightmare tab "
+    "\[$T\] OK WHFOCUS nightmare tab "
+    "\[$T\] OK WHHOVER polar-night tab "
+    "\[$T\] OK WHFOCUS polar-night tab "
+    "\[$T\] OK WHHOVER polar-night SAVE WORLD PRESET"
+    "\[$T\] OK WHNOQ polar-night tab 4"
+    "\[$T\] OK WHCOVER "
+    "\[$T\] OK WHBAND polar-night tab4"
+    "!\[$N\] WARN .*help of the game"
+    "!\[$N\] WARN .*row help can't be read"
+    "\[$T\] END result=PASS"
+)
+$worldHelpStock = $started + @(
+    "\[$T\] SCENARIO worldhelp-stock "
+    "#2|\[$T\] OK WHTIP "
+    "#8|\[$T\] OK WHALLQ "
+    "\[$T\] OK WHNOQ own bar"
+    "\[$T\] OK WHHOVER own bar"
+    "\[$T\] END result=PASS"
+)
 $expect = @{
     'orphan' = $orphan
     'modswitch' = $modswitch
@@ -2722,6 +2747,8 @@ $expect = @{
     'pausemenu' = $pauseMenu
     'winmatch' = $winMatch
     'nativerow' = $nativeRow
+    'worldhelp' = $worldHelp
+    'worldhelp-stock' = $worldHelpStock
     'intercept' = $intercept
     'controls' = $controls
     'controls-restart' = $controlsRestart

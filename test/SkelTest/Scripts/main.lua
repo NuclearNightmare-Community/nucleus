@@ -6838,6 +6838,9 @@ SETS.WM = dofile(scriptDir .. "\\winmatch.lua")({ case = case, E = E, step = ste
 -- Core story 33: the game-style rows' bad-input cases and the nativerow scenario (nativerow.lua; gamescreen.lua's helpers).
 SETS.NR = dofile(scriptDir .. "\\nativerow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
+-- Release 15 polish story 14: the game's own rows in the help line (worldhelp.lua; scenarios worldhelp, worldhelp-stock).
+SETS.WH = dofile(scriptDir .. "\\worldhelp.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
+    absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
 -- Core story 43: function interception's bad-input cases and the intercept scenario (intercept.lua; gamescreen.lua's helpers).
 SETS.FN = dofile(scriptDir .. "\\intercept.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, scriptDir = scriptDir }, SETS.GAME)
@@ -7326,6 +7329,10 @@ client.connect{
         elseif SCENARIO == "nativerow" then
             -- Core story 33: game-style rows and the game's picker in the create-server screen's list (its cases in menu1)
             SETS.NR.build()
+        elseif SCENARIO == "worldhelp" then
+            SETS.WH.build()
+        elseif SCENARIO == "worldhelp-stock" then
+            SETS.WH.buildStock()
         elseif SCENARIO == "intercept" then
             -- Core story 43: function interception on the create-world screen's cards (two passes around a Ctrl+R)
             SETS.FN.build()
