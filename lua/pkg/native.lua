@@ -40,4 +40,14 @@ function M.offGameThread(name)
     return not ok and tostring(err):find(M.OFF_THREAD_TEXT, 1, true) ~= nil
 end
 
+-- Map service story 29: the levels <name>_MapGuard stops from loading (replaces the whole list). true | false, why.
+function M.mapGuard(name, levels) return M.call(tostring(name) .. "_MapGuard", levels) end
+
+-- The level the guard last stopped (then forgotten), or nil. A missing or broken native is nil.
+function M.mapGuardTake(name)
+    local ok, level = M.call(tostring(name) .. "_MapGuardTake")
+    if ok and type(level) == "string" and #level <= 200 then return level end
+    return nil
+end
+
 return M

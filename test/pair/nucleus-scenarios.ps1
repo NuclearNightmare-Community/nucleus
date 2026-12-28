@@ -58,7 +58,7 @@ $script:NucleusName = (Get-Content (Join-Path $NucleusRepo 'mod.json') -Raw | Co
 $script:NucleusPairPackage = Join-Path $NucleusRepo 'build\package'
 
 # Where Get-NucleusNetStage stages a role (no checks, no side effects).
-function Get-NucleusNetStagePath([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')] [string] $Role) {
+function Get-NucleusNetStagePath([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')] [string] $Role) {
     Join-Path (Join-Path ([IO.Path]::GetTempPath()) "nn-nucleus-stage-$Role") "${NucleusName}SkelTest"
 }
 
@@ -74,7 +74,7 @@ function Get-NucleusNetRemovePaths {
 
 # The test dependent staged with its role: a copy of test/SkelTest named <Core>SkelTest (it takes core's name from its
 # folder) with scenario.txt, exactly what deploy.ps1 -Test -Scenario <role> installs. Returns the folder.
-function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')] [string] $Role, [int] $Stay = 0) {
+function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')] [string] $Role, [int] $Stay = 0) {
     if (-not (Test-Path (Join-Path $NucleusPairPackage "Mods\$NucleusName\mod.json"))) { throw "No $NucleusName package at $NucleusPairPackage; build it with build.ps1 (not while a game runs)." }
     if (-not (Test-Path (Join-Path $NucleusPairPackage "LogicMods\$NucleusName.pak"))) { throw "No $NucleusName.pak in $NucleusPairPackage\LogicMods; rebuild." }
     $dest = Get-NucleusNetStagePath -Role $Role
@@ -334,13 +334,28 @@ function Get-NucleusMapPak {
     if (-not $pak) { throw 'the mapjoin scenarios need the map kit''s build\paks\DemoMap_P.pak (set NN_MAP_KIT, or map-kit.json, or C:\nn-maps\kit)' }
     $pak
 }
-function Get-NucleusMapStage([Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version) {
+# Map service story 29 (mapjoin-outdated): B's DemoMap cooked on the marker classes before 0.56.0 (a local copy, never in a repo).
+function Get-NucleusOldMapPak {
+    $paks = @()
+    if ($env:NN_OLD_MAP_PAK) { $paks += $env:NN_OLD_MAP_PAK }
+    foreach ($w in $Workspace, $MainCheckout) { if ($w) { $paks += Join-Path $w 'dumps\map-old\DemoMap_P.pak' } }
+    $pak = $paks | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $pak) { throw 'mapjoin-outdated needs a DemoMap_P.pak cooked on the markers before 0.56.0 at dumps\map-old\DemoMap_P.pak (or NN_OLD_MAP_PAK)' }
+    $pak
+}
+# -Old: the fixture's mod.json needs ^0.54.0 instead (an older map mod).
+function Get-NucleusMapStage([Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version, [switch] $Old) {
     $dest = Join-Path (Join-Path ([IO.Path]::GetTempPath()) "nn-nucleus-stage-map-$Version") 'DemoMap'
     Remove-Item (Split-Path $dest) -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force (Join-Path $dest 'Scripts') | Out-Null
     $json = Get-Content (Join-Path $NucleusRepo 'test\SkelTest\fixture\DemoMap.mod.json') -Raw
     $new = $json -replace '"version"\s*:\s*"[^"]*"', "`"version`": `"$Version`""
     if ($new -eq $json -and $Version -ne '0.0.1') { throw 'the fixture mod.json has no version to set' }
+    if ($Old) {
+        $older = $new.Replace('"version": ">=0.56.0"', '"version": "^0.54.0"')
+        if ($older -ceq $new) { throw 'the fixture mod.json has no need >=0.56.0 to make old' }
+        $new = $older
+    }
     Set-Content (Join-Path $dest 'mod.json') $new -NoNewline
     Set-Content (Join-Path $dest 'Scripts\main.lua') '-- placeholder: a map mod has no Lua; this file only lets pair.ps1 treat the folder as a mod' -NoNewline
     $dest
@@ -395,7 +410,10 @@ Restore-VMBaseline
 Invoke-VMDeploy -UE4SS On
 & (Join-Path `$Workspace 'tools/vm/vm-deploy.ps1') -Path `$NucleusPairPackage -First
 Invoke-VMDeploy -Path `$client
-if ('$ClientMapVersion') {
+if ('$ClientRole' -eq 'mapjoin-client-outdated') {
+    Invoke-VMDeploy -Path (Get-NucleusMapStage -Version '$ClientMapVersion' -Old)
+    Invoke-VMDeploy -Path (Get-NucleusOldMapPak)
+} elseif ('$ClientMapVersion') {
     Invoke-VMDeploy -Path (Get-NucleusMapStage -Version '$ClientMapVersion')
     Invoke-VMDeploy -Path (Get-NucleusMapPak)
 }
@@ -452,6 +470,8 @@ $script:NucleusPairScenarios['mapjoin-old'] = New-NucleusMapJoinScenario -Client
     -Summary "Map mods v1 story 3: as mapjoin, but B's DemoMap mod.json says 0.9.0: B is taken to the main menu with a message naming the map, 1.0.0 and 0.9.0."
 $script:NucleusPairScenarios['mapjoin-missing'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client-missing' -ClientMapVersion '' `
     -Summary "Map mods v1 story 3: as mapjoin, but B has no DemoMap: the join fails, B ends on the main menu with a message (the game's failure events are logged: the README's measurement)."
+$script:NucleusPairScenarios['mapjoin-outdated'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client-outdated' -ClientMapVersion '1.0.0' `
+    -Summary 'B holds the fixture map built for an older core: B keeps running and is told on the title menu (map service story 29)'
 $script:NucleusPairScenarios['maptitle'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client' -ClientMapVersion '1.0.0' -Stay 120 `
     -Summary "Map mods v1 story 6: as mapjoin (A host, B VM, both with DemoMap 1.0.0, friends-only, 1 minute lobby), staying to the touchdown line: both logs show core's MAPTITLE lines: the countdown title and the touchdown text carry the fixture's map.name 'Demo Map (test)' instead of Low Island."
 # Into pair.ps1's table (it checks that no built-in scenario is replaced); a test may dot-source this file without it.

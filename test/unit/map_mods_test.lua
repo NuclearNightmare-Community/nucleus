@@ -3,7 +3,7 @@
 -- lua/pkg/map/choice.lua (the pure pick/missing, the screen tick over fake widgets, the create-session success hook).
 -- Run from the repo root with any standalone Lua 5.3 or 5.4:  texlua test/unit/map_mods_test.lua
 local ROOT = (arg and arg[0] or ""):match("^(.*)[/\\]test[/\\]unit[/\\][^/\\]+$") or "."
-local VERSION = { name = "Nucleus", version = "0.57.0", floor = "0.1.0" }
+local VERSION = { name = "Nucleus", version = "0.57.0", floor = "0.1.0", mapFloor = "0.56.0" }
 package.preload["nucleus.version"] = function() return VERSION end
 table.insert(package.searchers, 2, function(name)
     local rest = name:match("^nucleus%.(.+)$")
@@ -51,9 +51,12 @@ local function fakeFs(spec)
     end
     return fs, { mods = MODSDIR, paks = PAKS }
 end
-local function mj(folder, name, extra)
+local function dep(need) return ('"dependsOn": [ { "id": "nuclearnightmare-community.nucleus", "version": "%s" } ]'):format(need) end
+local DEP = dep(">=0.56.0")
+local function mj(folder, name, extra, need)
     local m = ('"map": { "level": "/Game/Mods/%s/Maps/L_%s", "name": "%s", "credits": "CREDITS.md" }'):format(folder, folder, name)
-    return '{ "id": "x.' .. folder:lower() .. '", "version": "1.2.3", ' .. m .. (extra or "") .. " }"
+    local d = need == false and "" or (dep(need or ">=0.56.0") .. ", ")
+    return '{ "id": "x.' .. folder:lower() .. '", "version": "1.2.3", ' .. d .. m .. (extra or "") .. " }"
 end
 local function scan(spec) local fs, paths = fakeFs(spec) return MODS.scan(fs, paths) end
 local function names(r) local t = {} for _, m in ipairs(r.maps) do t[#t + 1] = m.name end return table.concat(t, "|") end
@@ -141,7 +144,7 @@ do
     local r0 = scan({ modsTxt = "Bunker : 1\n", mods = { Bunker = { json = mj("Bunker", "The Bunker") } }, paks = { "Bunker_P.pak" } })
     eq(r0.maps[1] and r0.maps[1].region, nil, "an absent region: valid, region nil")
     eq(#r0.maps, 1, "an absent region: the map is kept")
-    local function one(v) return scan({ modsTxt = "Bunker : 1\n", mods = { Bunker = { json = '{ "map": { "level": "/Game/Mods/Bunker/L", "name": "The Bunker", "region": ' .. v .. ' } }' } }, paks = { "Bunker_P.pak" } }) end
+    local function one(v) return scan({ modsTxt = "Bunker : 1\n", mods = { Bunker = { json = '{ ' .. DEP .. ', "map": { "level": "/Game/Mods/Bunker/L", "name": "The Bunker", "region": ' .. v .. ' } }' } }, paks = { "Bunker_P.pak" } }) end
     eq(one('"Antarctica"').maps[1] and one('"Antarctica"').maps[1].region, "Antarctica", "a good region is kept")
     eq(#one('"' .. string.rep("r", 64) .. '"').maps, 1, "a 64-character region is valid")
     for label, v in pairs({
@@ -188,6 +191,71 @@ do -- the cap
     local r = scan(spec)
     eq(#r.maps, MODS.MAX_MAPS, "at most MAX_MAPS maps")
     eq(#r.skipped, 5, "the rest skipped with a reason")
+end
+-- ---------------------------------------------------------------- matrix: a map built for another core (map service story 29)
+do
+    local function one(need, extra)
+        local spec = { modsTxt = "Bunker : 1\n", mods = { Bunker = { json = mj("Bunker", "The Bunker", nil, need) } }, paks = { "Bunker_P.pak" } }
+        for k, v in pairs(extra or {}) do spec[k] = v end
+        return scan(spec)
+    end
+    local function listed(need) local r = one(need) return #r.maps == 1 and #r.refused == 0 end
+    ok(listed(">=0.56.0"), "need at the floor: listed")
+    ok(listed("^0.57.0"), "caret need at the running version: listed")
+    ok(listed("0.57.0"), "bare need: listed")
+    local function refused(need, kind, needWant, label)
+        local r = one(need)
+        eq(#r.maps, 0, label .. ": not listed")
+        local e = r.refused[1] or {}
+        eq(e.kind, kind, label .. ": kind")
+        eq(e.need, needWant, label .. ": need")
+        eq(e.level, "/Game/Mods/Bunker/Maps/L_Bunker", label .. ": its level is guarded")
+        eq(e.on, true, label .. ": on")
+        local why, quiet = skippedWhy(r, "Bunker")
+        ok(why ~= nil and quiet == false and #r.skipped == 1, label .. ": one logged line", tostring(why))
+    end
+    refused("^0.54.0", "old", "0.54.0", "old caret need")
+    refused(">=0.6.0", "old", "0.6.0", "old need")
+    refused(false, "old", nil, "no dependsOn")
+    refused("0.5 - 1", "old", nil, "unreadable need")
+    refused(">=9.0.0", "newer", "9.0.0", "a newer core is needed")
+    -- shapes of dependsOn
+    local function json(d) return '{ ' .. d .. ' "map": { "level": "/Game/Mods/Bunker/L", "name": "The Bunker" } }' end
+    local function shape(d, label)
+        local r = scan({ modsTxt = "Bunker : 1\n", mods = { Bunker = { json = json(d) } }, paks = { "Bunker_P.pak" } })
+        ok(#r.maps == 0 and #r.refused == 1 and r.refused[1].kind == "old", "refused: " .. label)
+    end
+    shape("", "no key")
+    shape('"dependsOn": [],', "empty list")
+    shape('"dependsOn": "nucleus",', "a string")
+    shape('"dependsOn": null,', "null")
+    shape('"dependsOn": [ 5, "x", null ],', "junk entries")
+    shape('"dependsOn": [ { "id": "other.mod", "version": ">=0.57.0" } ],', "only another mod")
+    shape('"dependsOn": [ { "id": "nuclearnightmare-community.nucleus" } ],', "no version")
+    shape('"dependsOn": [ { "id": "nuclearnightmare-community.nucleus", "version": 5 } ],', "a number version")
+    shape('"dependsOn": [ { "id": "nuclearnightmare-community.nucleus", "version": ">=' .. string.rep("9", 200) .. '.0.0" } ],', "an oversize need")
+    shape('"dependsOn": [ { "id": "nuclearnightmare-community.nucleus", "version": ">=0.57.0" }, { "id": "nuclearnightmare-community.nucleus", "version": "^0.54.0" } ],', "one of two needs old")
+    -- on or off, a refused map with its pak present is guarded; a disabled or missing pak is not
+    local off = one("^0.54.0", { modsTxt = "Bunker : 0\n" })
+    ok(#off.refused == 1 and off.refused[1].on == false and select(2, skippedWhy(off, "Bunker")) == true, "off: guarded, quiet")
+    local dis = one("^0.54.0", { paks = { "Bunker_P.pak.disabled" } })
+    eq(#dis.refused + #dis.maps, 0, "pak disabled: neither listed nor guarded")
+    eq(#one("^0.54.0", { paks = {} }).refused, 0, "no pak: not guarded")
+    -- a refused map takes no name or MAX_MAPS slot
+    local r = scan({ modsTxt = "Alpha : 1\nBeta : 1\n", mods = { Alpha = { json = mj("Alpha", "Same Name", nil, "^0.54.0") }, Beta = { json = mj("Beta", "Same Name") } },
+        paks = { "Alpha_P.pak", "Beta_P.pak" } })
+    eq(names(r), "Same Name", "the current map keeps the name a refused one had")
+    local many = { modsTxt = "", mods = {}, paks = {} }
+    for i = 1, MODS.MAX_REFUSED + 3 do
+        local f = ("R%02d"):format(i)
+        many.modsTxt = many.modsTxt .. f .. " : 1\n"
+        many.mods[f] = { json = mj(f, "Map " .. i, nil, "^0.54.0") }
+        many.paks[#many.paks + 1] = f .. "_P.pak"
+    end
+    eq(#scan(many).refused, MODS.MAX_REFUSED, "at most MAX_REFUSED refused levels")
+    eq(MODS.judgeNeed({}, nil), nil, "judgeNeed without a core judges nothing")
+    eq(MODS.core().id, "nuclearnightmare-community.nucleus", "core's id comes from version.lua's name")
+    eq(MODS.core().mapFloor, "0.56.0", "and the floor")
 end
 -- ---------------------------------------------------------------- hostile folder names and shapes
 do

@@ -9,6 +9,7 @@ local V = require(LOWER .. ".version")
 local log = require(LOWER .. ".log").new(NAME)
 local U = require(LOWER .. ".util")
 U.bind(log)
+local NATIVE = require(LOWER .. ".native")
 -- Story 18: the feature names core.has answers for, listed in the READY line (a player's log shows what their core
 -- supports). Loaded under pcall: a missing file costs the list, not the start-up.
 local okFeat, FEAT = pcall(require, LOWER .. ".features")
@@ -586,7 +587,7 @@ local function start()
     -- installed and on). Its message is core's confirm on the title menu, with core's UI bound to this state the way the
     -- game-screen look binds it. The failure hooks only note a failed join on the menu (HandleTravelError and
     -- HandleNetworkError); they are registered once the game instance's functions exist.
-    local function startMapJoin(maps)
+    local function startMapJoin(maps, refused)
         local JOIN = require(LOWER .. ".map.join")
         local function bindUi()
             local UC = require(LOWER .. ".ui.common")
@@ -599,6 +600,7 @@ local function start()
             log = log, maps = maps, key = LOWER .. ".net.hostMods",
             role = function() return NET.role() end,
             worldName = function() return currentWorld end,
+            refused = refused,
             getShared = function(k) return ModRef:GetSharedVariable(k) end,
             addHost = function(payload) return PLAYERS.op("net-mod", payload) end,
             removeHost = function(id) return PLAYERS.op("net-mod-off", id) end,
@@ -693,6 +695,17 @@ local function start()
     end
 
     RegisterLoadMapPostHook(function(_, world)
+        -- Map service story 29: the native guard stopped this load (the world is still the old one): nothing below ran
+        -- for a new world, only the message
+        local stopped = NATIVE.mapGuardTake(NAME)
+        if stopped then
+            log.warn("MAPMODS a refused level was not loaded: %s", stopped)
+            if mapJoin then
+                local okR, errR = pcall(mapJoin.refused, stopped)
+                if not okR then log.error("MAPMODS the refused map's message failed: %s", tostring(errR):match("^[^\n]*")) end
+            end
+            return
+        end
         local okW, name = pcall(function() return world:get():GetFullName() end)
         currentWorld = okW and type(name) == "string" and name or nil
         if mapReady then
@@ -753,7 +766,17 @@ local function start()
                 end
                 -- Map mods v1 story 3 (CAP-3): the join check also runs with no map mod installed (a client without the
                 -- map is told why its join failed)
-                if netReady and playersReady then startMapJoin(r.maps) end
+                -- Map service story 29: a refused map's level is never loaded, whatever travels to it (armed before any travel;
+                -- the native guard), and the title menu says why
+                local levels = {}
+                for _, e in ipairs(r.refused) do levels[#levels + 1] = e.level end
+                local okG, errG = NATIVE.mapGuard(NAME, levels)
+                if not okG then log.error("MAPMODS the level guard could not be set: %s", tostring(errG))
+                elseif #levels > 0 then log.info("MAPMODS %d refused level(s) are guarded", #levels) end
+                if netReady and playersReady then
+                    startMapJoin(r.maps, r.refused)
+                    if mapJoin then mapJoin.notice() end
+                end
                 if #r.maps == 0 then return end
                 startMapTitle(r.maps) -- map mods v1 story 6
                 local CH = require(LOWER .. ".map.choice")
