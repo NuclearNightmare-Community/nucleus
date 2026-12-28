@@ -68,11 +68,13 @@
 ---@field ref fun(obj: userdata): integer makes a weak handle (see Nucleus.Ref.ref)
 ---@field deref fun(handle: integer|nil): userdata|nil turns a handle back into its object (see Nucleus.Ref.deref)
 ---@field free fun(handle: integer|nil) releases a handle (see Nucleus.Ref.free)
+---@field alive fun(value: any): boolean tells whether a value is a live UObject (see Nucleus.Ref.alive)
 ---@field has fun(name: string): boolean tells whether core has a feature
 ---@field features fun(): string[] lists core's feature names, sorted
 ---@field ui Nucleus.Ui the UI helpers
 ---@field settings Nucleus.Settings this mod's settings
 ---@field net Nucleus.Net the net state and presence
+---@field world Nucleus.World which world this machine is in
 ---@field fn Nucleus.Fn function interception
 ---@field restart Nucleus.Restart relaunching the game
 ---@field catalog Nucleus.Catalog the signed mod catalog
@@ -1033,6 +1035,13 @@ function _Nucleus_Pause.switch(name, on) end
 
 ---@class Nucleus.Ref
 local _Nucleus_Ref = {}
+
+---  alive(value) -> boolean: util.alive (type gate, address, garbage flag) behind a thread guard. Never raises.
+--- Tells whether a value is a live UObject (core.alive). Never raises; false for anything else, and off the game thread.
+---@since 0.58.0
+---@param value any
+---@return boolean alive # false for a non-object, a destroyed object, or a call off the game thread
+function _Nucleus_Ref.alive(value) end
 
 ---  deref(handle) -> obj or nil. nil once the object is gone, its slot reused, or the handle freed.
 --- Turns a weak handle back into its object while it is still alive.
@@ -2528,6 +2537,38 @@ function _Nucleus_Ui_Theme.get(name, ...) end
 ---@param ... any ignored; extra arguments raise
 ---@return string[] names
 function _Nucleus_Ui_Theme.names(...) end
+
+---@class Nucleus.World
+local _Nucleus_World = {}
+
+--- Tells this machine's part and the level it is in. Game thread, after connect.
+---
+--- ```lua
+--- role:
+---     | "none"
+---     | "standalone"
+---     | "host"
+---     | "client"
+--- ```
+---@since 0.58.0
+---@param ... any ignored; extra arguments raise
+---@return "client"|"host"|"none"|"standalone" role # what core.net.role() gives now
+---@return string|nil map # the level's package path ("/Game/..."), or nil with no loaded world
+function _Nucleus_World.get(...) end
+
+--- Removes a watch.
+---@since 0.58.0
+---@param id integer the id watch returned
+---@param ... any ignored; extra arguments raise
+---@return boolean removed # false when there was no such watch
+function _Nucleus_World.unwatch(id, ...) end
+
+--- Watches worlds: fn(role, map) runs once per loaded world, the current one included (never inside watch; under pcall, on the game thread).
+---@since 0.58.0
+---@param fn fun(role: "client"|"host"|"none"|"standalone", map: string) the watcher
+---@param ... any ignored; extra arguments raise
+---@return integer id # the id for unwatch (at most MAX_WATCHES watches)
+function _Nucleus_World.watch(fn, ...) end
 
 ---@class Nucleus.Ui
 ---@field badge Nucleus.Ui.Badge

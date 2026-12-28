@@ -27,6 +27,8 @@ local okNet, NET = pcall(require, LOWER .. ".net.host")
 -- <Core>Presence actors on the host and the client's report; answers the channel ops net-mod and net-mod-off. Ticked
 -- on story 22's loop and reset from the same LoadMap post-hook.
 local okPl, PLAYERS = pcall(require, LOWER .. ".net.players")
+-- core.world's owner (lua/pkg/world.lua, core story 84): one record per loaded world, published after the net role.
+local okWorld, WORLD = pcall(require, LOWER .. ".world")
 -- core.input's owner (lua/pkg/input/service.lua, core story 44): every dependent's controls in the game's Controls menu;
 -- answers the channel ops input-control, input-release, input-state and input-list. Loaded here, started in start(),
 -- ticked on its own loop and told of each map load from the LoadMap post-hook.
@@ -75,6 +77,17 @@ local REV_KEY = LOWER .. ".settings.rev"
 local settingsRev = math.tointeger(ModRef:GetSharedVariable(REV_KEY)) or 0
 ModRef:SetSharedVariable(REV_KEY, settingsRev)
 local settingsReady = false
+-- <core>.world (core story 84, add-only): "<n>|<role>|<map>", no world until the first map load and after OnUnload.
+local worldReady = false
+if okWorld then
+    local okO, errO = pcall(WORLD.open, {
+        log = log, get = function(k) return ModRef:GetSharedVariable(k) end, set = function(k, v) ModRef:SetSharedVariable(k, v) end,
+    })
+    worldReady = okO
+    if not okO then log.error("world record could not start: %s; core.world has no map on this machine", U.firstLine(errO)) end
+else
+    log.error("world record did not load (%s); core.world has no map on this machine", U.firstLine(WORLD))
+end
 -- <core>.ui.theme (UI design system story 1, CAP-8, add-only): the player's Theme setting, core's own "theme" setting
 -- ("auto" | "nightmare" | "polar-night"; mod.json). Published at start and after every settings write; every mod's core.ui
 -- reads it when one of its windows opens (common.lua C.playerTheme; anything else there counts as auto, with one WARN).
@@ -720,6 +733,11 @@ local function start()
             local okS, errS = pcall(NET.start)
             if not okS then log.error("net loop could not start: %s", tostring(errS):match("^[^\n]*")) end
         end
+        -- Core story 84: one more world, with the role just decided, before any dependent's LoadMap hook runs.
+        if worldReady then
+            local okW2, errW = pcall(function() WORLD.load(netReady and NET.role() or "none", currentWorld) end)
+            if not okW2 then log.error("world record LoadMap part failed: %s", U.firstLine(errW)) end
+        end
         -- Story 44: the input service's controls are added again in this world; its loop and the Controls page poll
         -- start here once (game thread).
         if inputReady then
@@ -780,6 +798,7 @@ local function start()
         pcall(function() ModRef:SetSharedVariable(SETUP_KEY, "none") end)
         if jmapReady then pcall(JMAP.stop) end
         if netReady then pcall(NET.stop); pcall(NET.unload) end
+        if worldReady then pcall(WORLD.close) end
         if playersReady then pcall(PLAYERS.stop); pcall(PLAYERS.unload) end
         if inputReady then pcall(INPUT.unload) end
         if mapChoice then pcall(mapChoice.stop) end

@@ -26,6 +26,13 @@ ok(U.quote(("x"):rep(100)) == ("x"):rep(64), "quote: 64 byte cap")
 ok(U.quote("a\1b\255c") == "a?b?c", "quote: unprintable bytes", U.quote("a\1b\255c"))
 ok(U.quote(nil) == "nil" and U.quote({}):sub(1, 6) == "table:", "quote: any value")
 
+-- worldPackage: a world's full name to its package path
+ok(U.worldPackage("World /Game/Maps/SmallLoweIsland/SmallMap.SmallMap") == "/Game/Maps/SmallLoweIsland/SmallMap", "worldPackage: a stock map")
+ok(U.worldPackage("World /Game/Mods/DemoMap/Maps/L_DemoMap.L_DemoMap") == "/Game/Mods/DemoMap/Maps/L_DemoMap", "worldPackage: a map mod")
+ok(U.worldPackage("World /Engine/Maps/Entry.Entry") == nil, "worldPackage: outside /Game/")
+ok(U.worldPackage(nil) == nil and U.worldPackage(5) == nil and U.worldPackage("") == nil and U.worldPackage("x") == nil, "worldPackage: junk")
+ok(U.worldPackage("World /Game/" .. ("a"):rep(U.MAX_WORLD) .. ".a") == nil, "worldPackage: over the cap")
+
 -- alive: tables stand in for userdata (isUObject replaced).
 local function obj(ty, valid) return { type = function() return ty end, IsValid = function() return valid end } end
 U.isUObject = function(v) return type(v) == "table" and v.type ~= nil end

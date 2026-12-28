@@ -7,6 +7,7 @@ local V = require(BASE .. ".version")
 local semver = require(BASE .. ".semver")
 local logm = require(BASE .. ".log")
 local refm = require(BASE .. ".ref")
+local utilm = require(BASE .. ".util")
 local clockm = require(BASE .. ".clock")
 local featm = require(BASE .. ".features")
 local deprecate = require(BASE .. ".deprecate")
@@ -16,6 +17,8 @@ local setOk, settingsm = pcall(require, BASE .. ".settings.client")
 local netOk, netm = pcall(require, BASE .. ".net.client")
 -- lobby sync story 1: the scope rule for net-mod's ";<scope>" (net/hostmods.lua checkScope)
 local hmOk, hmm = pcall(require, BASE .. ".net.hostmods")
+-- core.world (core story 84). The same: a failure here costs core.world, not connect.
+local worldOk, worldm = pcall(require, BASE .. ".world")
 -- core.fn (core story 43). The same: a failure here costs core.fn, not connect.
 local fnOk, fnm = pcall(require, BASE .. ".fn")
 -- core.restart (core story 45, Mod Manager story 8). The same: a failure here costs core.restart, not connect.
@@ -90,11 +93,13 @@ local FLOOR = V.floor -- the oldest need this core still serves (mod.json "compa
 ---@field ref fun(obj: userdata): integer makes a weak handle (see Nucleus.Ref.ref)
 ---@field deref fun(handle: integer|nil): userdata|nil turns a handle back into its object (see Nucleus.Ref.deref)
 ---@field free fun(handle: integer|nil) releases a handle (see Nucleus.Ref.free)
+---@field alive fun(value: any): boolean tells whether a value is a live UObject (see Nucleus.Ref.alive)
 ---@field has fun(name: string): boolean tells whether core has a feature
 ---@field features fun(): string[] lists core's feature names, sorted
 ---@field ui Nucleus.Ui the UI helpers
 ---@field settings Nucleus.Settings this mod's settings
 ---@field net Nucleus.Net the net state and presence
+---@field world Nucleus.World which world this machine is in
 ---@field fn Nucleus.Fn function interception
 ---@field restart Nucleus.Restart relaunching the game
 ---@field catalog Nucleus.Catalog the signed mod catalog
@@ -401,10 +406,11 @@ function C.connect(opts)
         end
         done = true
         boundLog = log
+        utilm.bind(log) -- core.alive's warnings carry this mod's tag
         log.info("CONNECT ok %s %s (%s)", NAME, version, reply)
         local api = {
             name = NAME, version = version, log = log, call = C.call,
-            ref = refm.ref, deref = refm.deref, free = refm.free,
+            ref = refm.ref, deref = refm.deref, free = refm.free, alive = refm.alive,
             clock = clockm,
         }
         if uiOk then
@@ -459,6 +465,14 @@ function C.connect(opts)
             if not okP then log.warn("%s.net presence: registration failed: %s", NAME, tostring(errP)) end
         else
             log.error("%s's net client failed to load (%s); core.net is not available.", NAME, tostring(netm))
+        end
+        -- Core story 84: core.world, after core.net so a watcher's role is the one core.net.role() gives.
+        if worldOk then
+            local okB, errB = pcall(worldm.bind, { log = log, role = api.net and netm.role or nil })
+            if okB then api.world = worldm.API
+            else log.error("%s's world client could not start (%s); core.world is not available.", NAME, tostring(errB)) end
+        else
+            log.error("%s's world module failed to load (%s); core.world is not available.", NAME, tostring(worldm))
         end
         -- Core story 43: core.fn, function interception over core's natives (rules are the mod's own; its Lua stopping
         -- releases them).
