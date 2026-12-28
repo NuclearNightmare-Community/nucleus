@@ -349,7 +349,8 @@ function Get-NucleusMapStage([Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\
     Remove-Item (Split-Path $dest) -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force (Join-Path $dest 'Scripts') | Out-Null
     $json = Get-Content (Join-Path $NucleusRepo 'test\SkelTest\fixture\DemoMap.mod.json') -Raw
-    $new = $json -replace '"version"\s*:\s*"[^"]*"', "`"version`": `"$Version`""
+    # the first "version" only: the mod's own; dependsOn's (the Nucleus need) stays
+    $new = ([regex]'"version"\s*:\s*"[^"]*"').Replace($json, "`"version`": `"$Version`"", 1)
     if ($new -eq $json -and $Version -ne '0.0.1') { throw 'the fixture mod.json has no version to set' }
     if ($Old) {
         $older = $new.Replace('"version": ">=0.56.0"', '"version": "^0.54.0"')
