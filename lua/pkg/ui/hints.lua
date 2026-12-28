@@ -481,10 +481,10 @@ local function boolCall(w, fn)
     return ok and yes == true
 end
 local HR_HOST = "createServer"
--- again: also hide a game "?" drawn again since the first look. The screen is read outside hooks only (the texts come from
--- the game's tooltip getters, which make widgets).
+-- again: also hide a game "?" drawn again since the first look. The screen is scanned outside hooks only (the texts come
+-- from the game's tooltip getters, which make widgets); inside one, the entries already scanned are used.
 local function gameRows(host, again)
-    if C.inDispatch > 0 or X._inHook() then return nil end
+    if C.inDispatch > 0 or X._inHook() then return HR.focusHover(HR.entries(host)) end
     local okS, screen = pcall(G._poll, host)
     if not okS or screen == nil then return nil end
     return HR.focusHover(HR.sync(host, screen, again))
@@ -598,6 +598,7 @@ local function buildGame(bar, w)
         local okL, errL = pcall(HL.attachGame, bar, w, th, ruleExtra)
         if not okL then
             C.warnOnce("hint game help:" .. bar.id, "hint bar '%s': its help line could not be made (%s)", bar.id, firstLine(errL))
+            pcall(HL.freeGame, bar, w, ruleExtra) -- an old panel's parts would let the next tick hide the "?" with no line
             HR.restore(bar.host) -- no line: the game's "?" are back
         end
     else

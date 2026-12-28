@@ -392,13 +392,26 @@ return function(X, GS)
         end)
         themePass("nightmare")
         themePass("polar-night")
-        step("wh: coverage", function()
-            local missed, hidden = {}, {}
+        queueStep("wh: coverage", function(add)
+            local missed, names, shown = {}, {}, {}
             for _, e in ipairs(S.game) do
-                if not (S.covered["nightmare" .. e.name] and S.covered["polar-night" .. e.name]) then missed[#missed + 1] = e.row or e.name end
+                if not (S.covered["nightmare" .. e.name] and S.covered["polar-night" .. e.name]) then
+                    missed[#missed + 1] = e
+                    names[#names + 1] = e.row or e.name
+                end
             end
-            say("WHCOVER game \"?\" probed on no tab (rows another mod collapsed): %d %s", #missed, table.concat(missed, ","))
-            check(#missed <= 2, "WHCOVER every game row was probed but the collapsed ones (%d not: %s)", #missed, table.concat(missed, ","))
+            say("WHCOVER game \"?\" probed on no tab (rows another mod collapsed): %d %s", #missed, table.concat(names, ","))
+            -- each missed row must be drawn on no tab (and be there to look at)
+            for i = 1, 4 do
+                add(function() selectTab(i) return pause(1.0) end)
+                add(function()
+                    for _, e in ipairs(missed) do
+                        local a = areaOf(e)
+                        if not a or drawn(a) then shown[#shown + 1] = (e.row or e.name) .. (a and " drawn on tab " or " not found on tab ") .. i end
+                    end
+                end)
+            end
+            add(function() check(#shown == 0, "WHCOVER every game row was probed but the collapsed ones (%s)", table.concat(shown, ", ")) end)
         end)
         clickStep("CONFIRM WORLD SETTINGS", function() return prop(screen(), "Create_3") end)
         settle("confirm", 1.5)

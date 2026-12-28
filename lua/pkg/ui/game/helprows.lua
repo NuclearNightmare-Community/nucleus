@@ -1,7 +1,7 @@
 -- Release 15 polish story 14: the game's own rows on Create World's World Settings feed a game bar's help line (ui/help.lua,
 -- ui/hints.lua). Their "?" shows its help in a tooltip the game builds on demand: the screen class's Bindings pair the "?"
 -- TextBlock (ObjectName, PropertyName "ToolTipWidget") with a function GetToolTipWidget[_N] (FunctionName) that returns a
--- W_ToolTip3_C whose Description is the text. Read at runtime, so no game text or pinned name table is kept here (a game
+-- W_ToolTip3_C that draws Get_CostLabel_Text() (its Description in the game's language). Read at runtime, so no game text or pinned name table is kept here (a game
 -- patch that renumbers the functions moves the pairs with them). One scan per screen open: the "?"s under the World
 -- Settings panel (look.panel; the first page's are left alone), the widget a pointer or focus rests on (the row's overlay,
 -- look.rows; for one outside a row, SAVE WORLD PRESET's, the nearest ancestor that also holds look.save) and the text.
@@ -17,7 +17,7 @@ local BINDINGS_MAX = 256
 local UP_MAX = 16
 local TEXT_MAX = 2000
 
-HR.screens = {} -- host -> { path, entries }
+HR.screens = {} -- host -> { path, screen (weak handle), entries, hidden }
 
 local function firstLine(e) return (tostring(e):match("^[^\n]*")) end
 
@@ -119,8 +119,9 @@ local function readText(screen, fn)
     C.count()
     local tip = C.call0(screen, fn)
     if not alive(tip) then error("it returned no widget", 0) end
-    local s = HR.clean(str(tip.Description))
-    if not s then error("its Description is empty or no text", 0) end
+    -- what the tooltip draws: LocalizedText(Description), so other game languages keep their translation
+    local s = HR.clean(str(C.call0(tip, "Get_CostLabel_Text")))
+    if not s then error("its text is empty or no text", 0) end
     return s
 end
 
@@ -177,10 +178,14 @@ function HR.sync(host, screen, again)
     local ok, path = pcall(C.pathOf, screen)
     if not ok then return {} end
     local st = HR.screens[host]
-    local fresh = not (st and st.path == path)
+    -- the path alone can repeat (the class unloaded and loaded again restarts its numbering): the old handle must still resolve
+    local fresh = not (st and st.path == path and st.screen and C.deref(st.screen) ~= nil)
     if fresh then
-        if st then free(st.entries) end
-        st = { path = path, entries = HR.scan(host, screen), hidden = false }
+        if st then
+            free(st.entries)
+            if st.screen then pcall(C.free, st.screen) end
+        end
+        st = { path = path, screen = C.ref(screen), entries = HR.scan(host, screen), hidden = false }
         HR.screens[host] = st
     end
     if again or not st.hidden then
@@ -193,6 +198,12 @@ function HR.sync(host, screen, again)
         st.hidden = true
     end
     return st.entries
+end
+
+-- The entries already scanned for host (none before a sync); reads nothing, so it is safe inside a hook.
+function HR.entries(host)
+    local st = HR.screens[host]
+    return st and st.entries or {}
 end
 
 -- The entries holding keyboard or pad focus, and the one under the pointer (nil for none).

@@ -92,7 +92,9 @@ local function screenOf(o)
             s.calls[#s.calls + 1] = name
             if text == false then error("boom " .. name) end
             if text == "none" then return nil end
-            return { Description = type(text) == "string" and ftext(text) or text }
+            -- Description is the English source; the tooltip draws Get_CostLabel_Text (the game's language)
+            local drawn = type(text) == "string" and ftext((o and o.drawn and o.drawn[name]) or text) or text
+            return { Description = type(text) == "string" and ftext(text) or text, Get_CostLabel_Text = function() return drawn end }
         end
     end
     for name, w in pairs(s.w) do if name:find("TextBlock") then s[name] = w end end
@@ -155,6 +157,21 @@ local ea = HR.sync("createServer", a)
 local oldQ = ea[1].q
 local eb = HR.sync("createServer", b)
 ok(eb ~= ea and #b.calls == 3 and oldQ.freed == true and b.w.TextBlock_57.vis == 2, "a new screen: read again, hidden again, stale handles dropped")
+
+-- the line shows what the tooltip draws, not the Description behind it
+reset()
+e = HR.sync("createServer", screenOf({ drawn = { GetToolTipWidget_16 = "Translated difficulty help." } }))
+ok(byName(e, "TextBlock_57").help.en == "Translated difficulty help.", "the drawn (localized) text", byName(e, "TextBlock_57").help.en)
+
+-- the same path again after the old screen is gone (its class unloaded and loaded again): read again
+reset()
+a, b = screenOf(), screenOf()
+ea = HR.sync("createServer", a)
+oldQ = ea[1].q
+ok(HR.entries("createServer") == ea, "entries: the scanned ones, no read")
+a.dead = true
+eb = HR.sync("createServer", b)
+ok(eb ~= ea and #b.calls == 3 and oldQ.freed == true and b.w.TextBlock_57.vis == 2, "same path, another screen: read again", #b.calls)
 
 -- ---------------------------------------------------------------- faults
 reset()
