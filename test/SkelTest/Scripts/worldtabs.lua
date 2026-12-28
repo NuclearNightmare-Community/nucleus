@@ -902,6 +902,143 @@ return function(X)
             ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
             return msAfter(2.0), 6
         end)
+        -- release 15 polish story 20: focus follows the keys. Run under Polar Night and again under Nightmare:
+        --   WTFOCUSTAB    a focused tab, E, Q (wrap) and E (wrap): after each only the shown tab's button has focus; under Polar
+        --                 Night no tab draws a plate it shouldn't; the game's selection marker is drawn on the shown tab only
+        --   WTFOCUSENTER  ENTER keeps the shown tab
+        --   WTFOCUSDOWN   DOWN lands inside the shown group
+        --   WTFOCUSROW    a row focused, E twice: focus on a drawn control of each new group, inside the scroll box
+        --   WTFOCUSTYPE   the preset name box focused: Q and E change neither the tab nor the focus
+        local function focusedUnder(w, left)
+            left = left or { 600 }
+            left[1] = left[1] - 1
+            if left[1] < 0 or not w then return nil end
+            if try(function() return w:HasKeyboardFocus() end) == true then return w end
+            local n = try(function() return w:GetChildrenCount() end)
+            if n then
+                for i = 0, n - 1 do
+                    local found = focusedUnder(try(function() return w:GetChildAt(i) end), left)
+                    if found then return found end
+                end
+                return nil
+            end
+            local t = try(function() return w.WidgetTree end)
+            local r = t and prop(t, "RootWidget")
+            return r and focusedUnder(r, left) or nil
+        end
+        local function tabFocus()
+            local out = {}
+            for i = 1, 4 do if tabFace(i).foc then out[#out + 1] = i end end
+            return table.concat(out, ",")
+        end
+        local function inGroup(i) return try(function() return grp(i):HasFocusedDescendants() end) == true end
+        local function tabState(mode, k)
+            local bad = {}
+            if shownIndex() ~= k then bad[#bad + 1] = "shown " .. tostring(shownIndex()) end
+            if tabFocus() ~= tostring(k) then bad[#bad + 1] = "focused tabs '" .. tabFocus() .. "'" end
+            for i = 1, 4 do
+                local f = tabFace(i)
+                if mode == "polar-night" then
+                    local fault = plateFault(f, i, k)
+                    if fault ~= "" then bad[#bad + 1] = "tab " .. i .. " " .. fault end
+                end
+                local mv = f.marker and f.marker.vis
+                local on = mv ~= nil and mv ~= 1 and mv ~= 2
+                if on ~= (i == k) then bad[#bad + 1] = "tab " .. i .. " marker visibility " .. tostring(mv) end
+            end
+            return table.concat(bad, "; ")
+        end
+        local function focusSteps(mode)
+            local tag = "wt: focus " .. mode .. " "
+            step(tag .. "theme", function()
+                ModRef:SetSharedVariable(LOW .. ".ui.theme", mode)
+                core().ui.game.worldTabs.select(W.h, "expedition")
+                return msAfter(2.0), 6
+            end)
+            step(tag .. "on tab", function()
+                local b = bar()
+                focusOn(b and try(function() return b.Tabs[1] end))
+                return msAfter(0.6), 3
+            end)
+            local function press(key, k, what)
+                keyPress(key, mode .. " " .. what)
+                step(tag .. what .. " check", function()
+                    local fault = tabState(mode, k)
+                    check(fault == "", "WTFOCUSTAB %s %s: only tab %d is shown, focused and marked%s", mode, what, k, fault ~= "" and (": " .. fault) or "")
+                end)
+            end
+            press("E", 2, "E")
+            H.shot("wt-focus-tab-" .. mode)
+            press("Q", 1, "Q")
+            press("Q", 4, "Q wrap")
+            press("E", 1, "E wrap")
+            press("E", 2, "E again")
+            keyPress("ENTER", mode .. " enter")
+            step(tag .. "enter check", function()
+                check(shownIndex() == 2 and tabFocus() == "2", "WTFOCUSENTER %s ENTER on the focused tab keeps Crew (shown %s, focused tabs '%s')", mode, tostring(shownIndex()), tabFocus())
+            end)
+            keyPress("DOWN", mode .. " down")
+            step(tag .. "down check", function()
+                check(shownIndex() == 2 and tabFocus() == "" and inGroup(2), "WTFOCUSDOWN %s DOWN enters Crew's rows (shown %s, focused tabs '%s', in the group %s)", mode,
+                    tostring(shownIndex()), tabFocus(), tostring(inGroup(2)))
+            end)
+            step(tag .. "row", function()
+                local w = mod("game.worldtabs")._firstControl(grp(2))
+                W.rowFocused = focusOn(w)
+                return msAfter(0.6), 3
+            end)
+            for n, k in ipairs({ 3, 4 }) do
+                keyPress("E", mode .. " from a row " .. n)
+                step(tag .. "row " .. n .. " check", function()
+                    local w = focusedUnder(grp(k))
+                    local rect = w and absRect(w)
+                    local r = H.screen() and rootOf(H.screen())
+                    local sb = r and findIn(r, "ScrollBox_54")
+                    local view = sb and absRect(sb)
+                    local inside = rect and view and rect.r > rect.l and rect.b > rect.t and rect.t >= view.t - 1 and rect.b <= view.b + 1 and rect.l >= view.l - 1 and rect.r <= view.r + 1
+                    check(W.rowFocused and shownIndex() == k and w ~= nil and inside == true and tabFocus() == "",
+                        "WTFOCUSROW %s E from a row: %s shown, focus on its %s at %s, inside the scroll box %s (focused tabs '%s')", mode, W.tabs[k], w and fname(w) or "nothing",
+                        rect and string.format("%.0f,%.0f..%.0f,%.0f", rect.l, rect.t, rect.r, rect.b) or "?", view and string.format("%.0f,%.0f..%.0f,%.0f", view.l, view.t, view.r, view.b) or "?", tabFocus())
+                end)
+                H.shot("wt-focus-row" .. n .. "-" .. mode)
+            end
+            local function nameBox()
+                local r = H.screen() and rootOf(H.screen())
+                return r and findIn(r, "EditableText") or nil, r and findIn(r, "WidgetSwitcher_Preset") or nil
+            end
+            step(tag .. "name box", function()
+                local box, sw = nameBox()
+                W.switchWas = sw and try(function() return sw:GetActiveWidgetIndex() end)
+                if sw then try(function() sw:SetActiveWidgetIndex(0) end) end
+                return msAfter(0.6), 3
+            end)
+            step(tag .. "name box focus", function()
+                focusOn((nameBox()))
+                return msAfter(1.0), 3
+            end)
+            step(tag .. "type before", function()
+                local box = nameBox()
+                W.typeShown, W.typeBox = shownIndex(), box and try(function() return box:HasKeyboardFocus() end) == true
+            end)
+            keyPress("Q", mode .. " typing Q")
+            keyPress("E", mode .. " typing E")
+            keyPress("E", mode .. " typing E again")
+            step(tag .. "type check", function()
+                local box, sw = nameBox()
+                local still = box and try(function() return box:HasKeyboardFocus() end) == true
+                check(W.typeBox and still and shownIndex() == W.typeShown, "WTFOCUSTYPE %s Q and E with the name box focused: tab %s -> %s, the box focused %s -> %s", mode,
+                    tostring(W.typeShown), tostring(shownIndex()), tostring(W.typeBox), tostring(still))
+                if sw and W.switchWas then try(function() sw:SetActiveWidgetIndex(W.switchWas) end) end
+                focusOn(prop(H.screen(), "Create_3"))
+                return msAfter(0.5), 3
+            end)
+        end
+        for _, mode in ipairs({ "polar-night", "nightmare" }) do focusSteps(mode) end
+        step("wt: focus theme back", function()
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
+            core().ui.game.worldTabs.select(W.h, "enemies")
+            return msAfter(2.0), 6
+        end)
         -- story 18: the outside pixel sweep (test/tabhover-sweep.ps1) drops tabsweep-hold.txt next to this file; only then
         -- does the run stop here, once per theme, until the sweep has captured the tabs. A plain run goes straight on.
         local function fileThere(name) local f = io.open(DIR .. "\\" .. name, "r") if f then f:close() return true end return false end
