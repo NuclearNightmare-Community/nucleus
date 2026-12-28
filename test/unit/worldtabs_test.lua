@@ -725,6 +725,9 @@ do
         local tab = obj("tab" .. i, { WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1) }, hov = false,
             GetClass = cls("NNWorldSettingsTab"), GetChildrenCount = function() return 1 end, GetChildAt = function() return lbl end, GetAddress = function() return 100 + i end })
         tab.IsHovered = function(self) return self.hov end
+        tab.BackgroundColor = { R = 1, G = 1, B = 1, A = 1 }
+        tab.bgSets = 0
+        tab.SetBackgroundColor = function(self, c) self.bgSets = self.bgSets + 1; self.BackgroundColor = { R = c.R, G = c.G, B = c.B, A = c.A } end
         bar.Tabs[i] = tab
         local m = obj("mk" .. i, { ColorAndOpacity = { R = 1, G = 1, B = 1, A = 1 }, Brush = { ResourceObject = strip, ImageSize = { X = 8, Y = 8 } }, Slot = { VerticalAlignment = 0, HorizontalAlignment = 0 } })
         m.SetBrushResourceObject = function(self, r) self.Brush.ResourceObject = r or { ok = false } end
@@ -748,20 +751,39 @@ do
     local rec = { id = "wt47", faces = {}, removed = false }
     local function near(a, b) return math.abs(a - b) < 1e-3 end
     ok(WT._inkOf(TT, true, true) == TT.selected and WT._inkOf(TT, false, true) == TT.hot and WT._inkOf(TT, false, false) == TT.idle, "story 47 inkOf: selected, then hot, then idle")
-    ok(WT._faceColor(TT, "Normal") == nil and WT._faceColor(TT, "Hovered") == TT.hover and WT._faceColor(TT, "Pressed") == TT.pressed, "story 47 faceColor: Normal clear, Hovered and Pressed tinted")
+    -- release 15 polish story 18: the plate, per pointer, focus, selection and press
+    ok(WT._plateOf(TT, false, false, false, false) == nil and WT._plateOf(TT, true, false, false, false) == nil, "story 18 plateOf: at rest no plate")
+    ok(WT._plateOf(TT, false, true, false, false) == TT.hover and WT._plateOf(TT, true, true, true, false) == TT.hover, "story 18 plateOf: the pointer on any tab gives the hover plate")
+    ok(WT._plateOf(TT, false, false, true, false) == TT.hover and WT._plateOf(TT, true, false, true, false) == nil, "story 18 plateOf: focus plates an unshown tab, never the shown one")
+    ok(WT._plateOf(TT, false, true, false, true) == TT.pressed and WT._plateOf(TT, true, true, true, true) == TT.pressed and WT._plateOf(TT, false, false, true, true) == TT.pressed
+        and WT._plateOf(TT, true, false, true, true) == nil and WT._plateOf(TT, false, false, false, true) == nil, "story 18 plateOf: pressed only under the pointer or on a focused unshown tab")
     -- nightmare: nothing written
     themeName = "nightmare"
     WT._keepFaces(rec, bar)
-    ok(next(rec.faces) == nil and bar.Tabs[1].WidgetStyle.Normal.DrawAs == 1 and bar.Tabs[1].WidgetStyle.Normal.ResourceObject == strip and bar.Markers[1].ColorAndOpacity.G == 1,
-        "story 47 nightmare: no tab brush, label or marker is written")
+    ok(next(rec.faces) == nil and bar.Tabs[1].WidgetStyle.Normal.DrawAs == 1 and bar.Tabs[1].WidgetStyle.Normal.ResourceObject == strip and bar.Markers[1].ColorAndOpacity.G == 1
+        and bar.Tabs[1].bgSets == 0, "story 47 nightmare: no tab brush, background, label or marker is written")
     -- polar-night: flat
     themeName = "polar-night"
     WT._keepFaces(rec, bar)
     local t1 = bar.Tabs[1].WidgetStyle
-    ok(t1.Normal.DrawAs == 0, "story 47 polar-night: Normal clear (nothing drawn)", t1.Normal.DrawAs)
-    ok(t1.Hovered.DrawAs == 1 and not (t1.Hovered.ResourceObject and t1.Hovered.ResourceObject.ok) and near(t1.Hovered.TintColor.SpecifiedColor.A, 0.6) and near(t1.Hovered.TintColor.SpecifiedColor.B, 0.3), "story 47 polar-night: Hovered a flat plate tint, its image off")
-    ok(t1.Pressed.DrawAs == 1 and near(t1.Pressed.TintColor.SpecifiedColor.A, 1), "story 47 polar-night: Pressed the plate")
-    ok(near(bar.Tabs[2].WidgetStyle.Hovered.TintColor.SpecifiedColor.R, 0.1), "story 47 polar-night: every tab")
+    -- every state of tab i a plain white Box with no image
+    local function plain(i)
+        for _, st in ipairs({ "Normal", "Hovered", "Pressed" }) do
+            local br = bar.Tabs[i].WidgetStyle[st]
+            local c = br.TintColor.SpecifiedColor
+            if not (br.DrawAs == 1 and not (br.ResourceObject and br.ResourceObject.ok) and c.R == 1 and c.G == 1 and c.B == 1 and c.A == 1) then return false end
+        end
+        return true
+    end
+    local function bgIs(i, want)
+        local c = bar.Tabs[i].BackgroundColor
+        if want == nil then return c.A == 0 end
+        return near(c.R, want.r) and near(c.G, want.g) and near(c.B, want.b) and near(c.A, want.a)
+    end
+    local function allClear(but) for i = 1, nTabs do if i ~= but and not bgIs(i, nil) then return false end end return true end
+    ok(plain(1) and plain(2) and plain(3) and plain(4), "story 18 polar-night: every state of every tab a plain white Box, its image off")
+    ok(allClear(), "story 18 polar-night: at rest nothing is drawn (background alpha 0)")
+    ok(#loops > 0, "story 18: the frame loop starts once faces are recorded")
     local l1, l2 = reg["lbl1"], reg["lbl2"]
     ok(near(l2.ColorAndOpacity.SpecifiedColor.R, 1) and near(l1.ColorAndOpacity.SpecifiedColor.R, 0.6), "story 47 polar-night: the shown tab's label selected ink, the others idle", l1.ColorAndOpacity.SpecifiedColor.R)
     ok(#setFonts == nTabs and setFonts[1] == "SemiBold", "story 47 polar-night: the tab role's font, once per label")
@@ -771,14 +793,66 @@ do
     local m1 = bar.Markers[1]
     ok(m1.Brush.ResourceObject.ok == false and near(m1.ColorAndOpacity.R, 0.8) and m1.Slot.VerticalAlignment == 3 and m1.Slot.HorizontalAlignment == 0 and m1.Brush.ImageSize.Y == 2,
         "story 47 polar-night: the marker an accent underline at the bottom edge", m1.Brush.ImageSize.Y)
-    -- a brush the game gave its image back: cleared again, never an empty brush
-    bar.Tabs[1].WidgetStyle.Normal.DrawAs, bar.Tabs[1].WidgetStyle.Normal.ResourceObject = 1, strip
+    -- story 18: the game's native menu class rewrites the brushes (one faded brush copied into every state): the drawn result
+    -- (tint x background) is unchanged under alpha 0, and the next pass makes the brushes plain again
+    ok(bgIs(1, TT.hover) and allClear(1), "story 18 hover: the hover plate on the hovered tab only")
+    for _, st in ipairs({ "Normal", "Hovered", "Pressed" }) do
+        local br = bar.Tabs[2].WidgetStyle[st]
+        br.DrawAs, br.ResourceObject = 1, strip
+        local c = br.TintColor.SpecifiedColor
+        c.R, c.G, c.B, c.A = 0.75, 0.75, 0.76, 0.9
+    end
+    ok(bgIs(2, nil), "story 18 game rewrite: the background, which the game never writes, still draws nothing")
+    local writes = bar.Tabs[1].bgSets
     WT._keepFaces(rec, bar)
-    ok(bar.Tabs[1].WidgetStyle.Normal.DrawAs == 0, "story 47 polar-night: a face the game redrew is cleared again")
+    ok(plain(2) and bgIs(2, nil) and bgIs(1, TT.hover), "story 18 game rewrite: the next pass makes the brushes plain again")
+    ok(bar.Tabs[1].bgSets == writes, "story 18: an unchanged background is not written again")
+    bar.Tabs[1].IsPressed = function() return true end
+    WT._keepFaces(rec, bar)
+    ok(bgIs(1, TT.pressed), "story 18 pressed: the pressed plate")
+    bar.Tabs[1].IsPressed = nil
+    bar.Tabs[1].hov = false
+    -- focus: the shown tab (2) draws as at rest, an unshown one gets the hover plate; an unreadable flag counts as false
+    bar.Tabs[2].HasKeyboardFocus = function() return true end
+    WT._keepFaces(rec, bar)
+    ok(allClear(), "story 18 focus on the shown tab: as at rest")
+    bar.Tabs[2].HasKeyboardFocus = nil
+    bar.Tabs[3].HasKeyboardFocus = function() return true end
+    WT._keepFaces(rec, bar)
+    ok(bgIs(3, TT.hover) and allClear(3), "story 18 focus on an unshown tab: the hover plate")
+    bar.Tabs[3].HasKeyboardFocus = function() error("gone") end
+    bar.Tabs[3].IsHovered = function() error("gone") end
+    WT._keepFaces(rec, bar)
+    ok(allClear(), "story 18 unreadable flags count as false")
+    bar.Tabs[3].HasKeyboardFocus, bar.Tabs[3].IsHovered = nil, function(self) return self.hov end
+    -- the frame loop draws a change without a poll, and stops once no face is recorded
+    WT._recs.wt47 = rec
+    local frame = loops[#loops]
+    bar.Tabs[4].hov = true
+    local realPoll, realBarOf = G._poll, X._namedOf
+    local scr = { path = "frameScreen" }
+    G._poll = function() return scr end
+    X._namedOf = function() return bar end
+    bar.ok = true
+    rec.openPath, rec.miss, rec.applied, rec.badges, rec.markers, rec.dots = scr.path, 0, {}, {}, {}, {}
+    local n0 = WT._S.frames
+    frame()
+    ok(bgIs(4, TT.hover) and WT._S.frames == n0 + 1, "story 18 frame loop: a hover is drawn in the next frame")
+    bar.Tabs[4].hov = false
+    frame()
+    ok(bgIs(4, nil), "story 18 frame loop: and taken off in the next frame")
+    G._poll, X._namedOf = realPoll, realBarOf
+    WT._recs.wt47 = nil
     -- the theme goes back to the game's own: everything as it was
     themeName = "nightmare"
+    local nc = #cancelled
     WT._keepFaces(rec, bar)
     ok(next(rec.faces) == nil, "story 47 switch: the records are gone")
+    ok(#cancelled > nc, "story 18 switch: the frame loop is cancelled")
+    for i = 1, nTabs do
+        local c = bar.Tabs[i].BackgroundColor
+        ok(c.R == 1 and c.G == 1 and c.B == 1 and c.A == 1, "story 18 switch: the background is back", i)
+    end
     ok(t1.Normal.DrawAs == 1 and t1.Normal.ResourceObject == strip and t1.Hovered.ResourceObject == strip and near(t1.Hovered.TintColor.SpecifiedColor.A, 1) and near(t1.Hovered.TintColor.SpecifiedColor.R, 1),
         "story 47 switch: the brushes' draw type, image and tint are back")
     ok(near(l1.ColorAndOpacity.SpecifiedColor.R, 0.5) and l1.Font.FontObject == reg["font1"] and l1.Font.Size == 20, "story 47 switch: the label's colour and font are back")
