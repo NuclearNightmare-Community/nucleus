@@ -403,7 +403,7 @@ return function(X)
                 if not colNear(tint, tok.face) then bad[#bad + 1] = s .. " face " .. fmt(tint) end
                 if tok.outlineW > 0 and not (colNear(oc, tok.outline) and near(ow, tok.outlineW)) then bad[#bad + 1] = s .. " outline " .. fmt(oc) .. "/" .. tostring(ow) end
                 if tok.outlineW == 0 and ow ~= nil and ow > 0 and oc and oc.a > 0 then bad[#bad + 1] = s .. " an outline" end
-                if not colNear(fg, tok.label) then bad[#bad + 1] = s .. " label " .. fmt(fg) end
+                if not colNear(fg, tok.foreground or tok.label) then bad[#bad + 1] = s .. " label " .. fmt(fg) end
             elseif s ~= "Disabled" then
                 -- nightmare: the game's faces at their tints (SetFaceTints; the disabled button's Normal at the disabled one)
                 local want = (disabled and s == "Normal") and bs.disabled.face or tok.face
