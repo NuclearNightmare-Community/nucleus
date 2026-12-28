@@ -152,6 +152,10 @@ def judge_polar(fr):
                     bad.append((f, k, f['mean'][k], 'the shown tab has a plate'))
                 elif abs(f['mean'][k] - plate[k]) > TOL:
                     bad.append((f, k, f['mean'][k], 'neither rest nor the plate'))
+            # once the key press has drawn, every frame has exactly the expected plate (a missing or blinking one fails)
+            if f['ms'] - frames[0]['ms'] > LAG and plated != expect:
+                k = (expect or plated)[0]
+                bad.append((f, k, f['mean'][k], f'plate on {[n + 1 for n in plated]}, want {[n + 1 for n in expect]}'))
             if len(plated) > 1:
                 bad.append((f, plated[1], f['mean'][plated[1]], f'{len(plated)} tabs with a plate'))
         end = frames[-1]
