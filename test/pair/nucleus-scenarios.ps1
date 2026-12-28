@@ -376,11 +376,16 @@ function Get-NucleusMapJoinPlayers {
 # B returns to NewMainMenu with the game's "press any key" screen up (a client that joined by lobby id never passed it), and
 # core's message needs the title menu behind it: a background job watches B's log and presses Enter once, when the
 # menu world has loaded a second time. Only the scenarios whose B ends on the menu use it.
-function Start-NucleusMenuKeyJob([switch] $ClickNotice) {
+# -Outdated (mapjoin-client-outdated): that client's refused level load leaves it on the press-any-key screen, where one posted
+# Enter did nothing, so the job clicks in the game window (which also brings it to the front), and presses Enter only if that
+# didn't do it, until core's stopped-load message is logged; then it sends nothing more (the message is a modal confirm over
+# the game's own CONNECTION NOTICE, and a key would answer it) and takes the <Label>-message screenshot (B never joins, so
+# AfterJoin doesn't run). Each step goes to <Label>-keyjob.keys.log next to the VM log. Points are for the VM's game window.
+function Start-NucleusMenuKeyJob([switch] $ClickNotice, [switch] $Outdated) {
     $ws = $Workspace
     $label = "$Label-keyjob"
-    $script:NucleusKeyJob = Start-Job -ArgumentList $ws, $label, [bool]$ClickNotice -ScriptBlock {
-        param($ws, $label, $click)
+    $script:NucleusKeyJob = Start-Job -ArgumentList $ws, $label, [bool]$ClickNotice, [bool]$Outdated, $Label, $NucleusName -ScriptBlock {
+        param($ws, $label, $click, $outdated, $runLabel, $core)
         $deadline = (Get-Date).AddMinutes(8)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep 4
@@ -388,6 +393,40 @@ function Start-NucleusMenuKeyJob([switch] $ClickNotice) {
             $path = Get-ChildItem -Path (Join-Path $env:NN_MAIN_CHECKOUT 'dumps') -Recurse -Filter "$label.UE4SS.log" -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $path) { continue }
             $n = @(Select-String -Path $path.FullName -Pattern 'MAPJOIN world \d+ /Game/Maps/NewMainMenu').Count
+            if ($n -ge 2 -and $outdated) {
+                $keys = Join-Path $path.DirectoryName "$label.keys.log"
+                function Note([string] $t) { Add-Content -LiteralPath $keys "$(Get-Date -Format 'HH:mm:ss') $t" }
+                function Send([string] $script, [hashtable] $a) {
+                    try { Note "$(& (Join-Path $ws "tools\vm\$script") @a 6>&1 | Out-String)".Trim() } catch { Note "$script failed: $_" }
+                }
+                $shown = "\[$([regex]::Escape($core))\] JOIN message shown: .* \(its level was not loaded\)"
+                Note "second menu load seen ($n)"
+                function Test-Shown {
+                    try { & (Join-Path $ws 'tools\vm\vm-log.ps1') -Label $label *> $null } catch { Note "vm-log failed: $_" }
+                    Select-String -Path $path.FullName -Pattern $shown -Quiet
+                }
+                for ($i = 1; $i -le 8; $i++) {
+                    Start-Sleep 8
+                    $up = Test-Shown
+                    if (-not $up) {
+                        Note "try ${i}: not shown yet; click the window's centre"
+                        Send 'vm-click.ps1' @{ X = 642; Y = 383 }
+                        # the click alone can open the title menu, and Enter would then answer the message's button
+                        Start-Sleep 5
+                        $up = Test-Shown
+                        if (-not $up) { Note "try ${i}: still not shown; Enter"; Send 'vm-key.ps1' @{ Key = 'ENTER'; Foreground = $true } }
+                    }
+                    if ($up) {
+                        Note "try ${i}: the message is logged as shown; nothing more is sent"
+                        Start-Sleep 3
+                        Send 'vm-screenshot.ps1' @{ Label = "$runLabel-message" }
+                        return 'message shown'
+                    }
+                }
+                Note 'gave up: the message was never logged'
+                Send 'vm-screenshot.ps1' @{ Label = "$runLabel-gaveup" }
+                return 'message not shown'
+            }
             if ($n -ge 2) { Start-Sleep 6; & (Join-Path $ws 'tools\vm\vm-key.ps1') -Key ENTER; if ($click) { Start-Sleep 12; & (Join-Path $ws 'tools\vm\vm-click.ps1') -X 1152 -Y 585; 1..3 | ForEach-Object { Start-Sleep 8; & (Join-Path $ws 'tools\vm\vm-key.ps1') -Key ENTER } }; return "enter sent" }
         }
         'no second menu load seen'
@@ -419,7 +458,7 @@ if ('$ClientRole' -eq 'mapjoin-client-outdated') {
     Invoke-VMDeploy -Path (Get-NucleusMapPak)
 }
 "@)
-        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -in 'mapjoin-client-missing', 'mapjoin-client-outdated') { ' -ClickNotice' } else { '' }) }))
+        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -eq 'mapjoin-client-missing') { ' -ClickNotice' } elseif ($ClientRole -eq 'mapjoin-client-outdated') { ' -Outdated' } else { '' }) }))
         VMRestore = (& $block @'
 Stop-NucleusMenuKeyJob
 Invoke-VMDeploy -Remove -Path (Get-NucleusNetRemovePaths)
