@@ -94,7 +94,7 @@ return function(X)
             if outW > 0 and not (colNear8(oc, tok.outline) and near8(ow, outW)) then bad[#bad + 1] = name .. "." .. s .. " outline " .. fmt8(oc) .. "/" .. tostring(ow) end
             if not frame then
                 local fg = try(function() return col8(w.WidgetStyle[FG8[s]].SpecifiedColor) end)
-                if not colNear8(fg, tok.label) then bad[#bad + 1] = name .. "." .. s .. " label " .. fmt8(fg) end
+                if not colNear8(fg, tok.foreground or tok.label) then bad[#bad + 1] = name .. "." .. s .. " label " .. fmt8(fg) end
             end
         end
         return bad

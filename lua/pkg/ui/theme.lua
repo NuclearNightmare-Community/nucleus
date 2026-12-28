@@ -44,6 +44,22 @@ function M.srgb(hex, a)
     return { r = round4(lin(tonumber(r, 16))), g = round4(lin(tonumber(g, 16))), b = round4(lin(tonumber(b, 16))), a = a or 1 }
 end
 local srgb = M.srgb
+local function enc(v) -- lin's inverse: a linear channel as drawn, 0..1
+    if v <= 0.0031308 then return v * 12.92 end
+    return 1.055 * v ^ (1 / 2.4) - 0.055
+end
+-- Design language story 49: Slate draws the text and images of a disabled widget at this share of their alpha
+-- (SlateElementPixelShader.usf, DrawDisabledEffect); a button's Disabled face brush is drawn as it is.
+M.SLATE_DISABLED_ALPHA = 0.45
+-- The foreground to give Slate so that a disabled label is drawn as want on the opaque face (Slate blends the drawn,
+-- sRGB values); each channel clamped to what a colour can hold.
+function M.disabledForeground(want, face)
+    local function ch(w, f)
+        local d = enc(f) + (enc(w) - enc(f)) / M.SLATE_DISABLED_ALPHA
+        return round4(lin(math.max(0, math.min(1, d)) * 255))
+    end
+    return { r = ch(want.r, face.r), g = ch(want.g, face.g), b = ch(want.b, face.b), a = want.a }
+end
 local function rgba(r, g, b, a) return { r = r, g = g, b = b, a = a == nil and 1 or a } end -- an already linear colour
 local function copy(c) return { r = c.r, g = c.g, b = c.b, a = c.a } end
 local function alpha(c, a) return { r = c.r, g = c.g, b = c.b, a = a } end
@@ -827,6 +843,11 @@ local function build(d)
         for k, s in pairs(states) do
             out[k] = { material = s.material, face = named(s.face), outline = named(s.outline), outlineW = s.outlineW,
                 label = named(s.label), shift = s.shift }
+            -- story 49: label is what is drawn; foreground is what Slate is given to draw it, known on an opaque face
+            if k == "disabled" then
+                local o = out[k]
+                o.foreground = o.face.a == 1 and M.disabledForeground(o.label, o.face) or copy(o.label)
+            end
         end
         t.buttonStyle[v] = out
     end
@@ -979,7 +1000,7 @@ M.lookAlias = { game = "nightmare", plain = "polar-night" }
 -- UI design system story 8: WBP_<Core>Button StyleFlat's arguments after its Target (pure; button.lua for core's own
 -- buttons and game/look.lua for the game's, so both draw from one list): per state normal (focused: the focused state
 -- instead, the focus look), hover, pressed, disabled { face, outline, outlineW, label (the foreground) }, then the
--- pressed shift. bs: a theme's buttonStyle[variant].
+-- pressed shift. bs: a theme's buttonStyle[variant]. A state's foreground, when it has one, is given instead of label.
 local function stateArgs(out, s, face, outline, w, label)
     for _, v in ipairs({ face.r, face.g, face.b, face.a, outline.r, outline.g, outline.b, outline.a, w, label.r, label.g, label.b, label.a }) do
         out[#out + 1] = v
@@ -996,7 +1017,7 @@ M.journalButton = {
 function M.flatArgs(bs, focused)
     local out = {}
     for _, s in ipairs({ focused and bs.focused or bs.normal, bs.hover, bs.pressed, bs.disabled }) do
-        stateArgs(out, s, s.face, s.outline, s.outlineW, s.label)
+        stateArgs(out, s, s.face, s.outline, s.outlineW, s.foreground or s.label)
     end
     out[#out + 1] = bs.pressed.shift
     return out

@@ -127,6 +127,20 @@ for _, name in ipairs(theme.names) do
             for _, state in ipairs({ "normal", "hover", "pressed", "focused" }) do
                 check(th, string.format("flat %s button, %s", variant, state), bs[state].label, bs[state].face)
             end
+            -- design language story 49: what Slate draws of a disabled label (the foreground StyleFlat gets, at 0.45 of
+            -- its alpha over the face, in sRGB) is the label's token and reaches 3:1
+            local function enc(v) return v <= 0.0031308 and v * 12.92 or 1.055 * v ^ (1 / 2.4) - 0.055 end
+            local function dec(v) return v <= 0.04045 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4 end
+            local args, face, want = theme.flatArgs(bs, false), bs.disabled.face, bs.disabled.label
+            local at = 3 * 13 + 9 -- the fourth state's foreground: after its face, outline and width
+            local drawn, off = { a = 1 }, 0
+            for i, k in ipairs({ "r", "g", "b" }) do
+                drawn[k] = dec(enc(face[k]) + 0.45 * (enc(args[at + i]) - enc(face[k])))
+                off = math.max(off, math.abs(enc(drawn[k]) - enc(want[k])))
+            end
+            ok(off < 0.005, string.format("%s: flat %s button, disabled: drawn as the label token", name, variant), off)
+            local r = theme.contrast(drawn, face)
+            ok(r >= MIN, string.format("%s: flat %s button, disabled: drawn label on its face", name, variant), string.format("%.2f:1", r))
         end
     end
 end
