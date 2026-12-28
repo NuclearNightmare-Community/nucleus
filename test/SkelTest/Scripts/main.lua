@@ -684,6 +684,7 @@ local function offThreadCases(phase)
                 SETS.PA.offThread(P) -- Mod Manager v2 story 11
                 SETS.FS.offThread(P) -- core story 67: the folder listing natives
                 SETS.ST.offThread(P) -- core story 65: the debug-stats native
+                SETS.DG.offThread(P) -- release 15 polish story 17
                 SETS.IMG.offThread(P) -- core story 50
                 SETS.PC.offThread(P) -- core story 55: the game-screen key natives
                 SETS.EV.offThread(P) -- core story 57: the evac native
@@ -2258,6 +2259,7 @@ local function badInputCases(phase)
     SETS.PA.badInput(phase) -- Mod Manager v2 story 11
     SETS.FS.badInput(phase) -- core story 67: the folder listing natives and core.fs
     SETS.ST.badInput(phase) -- core story 65: core.debug.stats
+    SETS.DG.badInput(phase) -- release 15 polish story 17: <Core>_Keep
     SETS.IMG.cases(phase) -- core story 50
     SETS.PC.cases(phase) -- core story 55
     SETS.EV.cases(phase) -- core story 57
@@ -6865,6 +6867,10 @@ SETS.CT = dofile(scriptDir .. "\\controls.lua")({ case = case, E = E, step = ste
 SETS.LSEL = dofile(scriptDir .. "\\listsel.lua")({ step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
 
+-- Release 15 polish story 17: <Core>_Keep's keep-* cases and the dropdown-gc scenario (dropgc.lua).
+SETS.DG = dofile(scriptDir .. "\\dropgc.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, absR = absR, request = request, waitWorld = waitWorld }, SETS.GAME)
+
 -- Core story 50: images from files (image.lua): the img-* cases (bad-input and image) and the image scenario.
 SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, after = after, WLL = WLL, scriptDir = scriptDir })
@@ -7344,6 +7350,8 @@ client.connect{
             SETS.CAT.orphan() -- core story 73: uninstall of a mod the catalog lacks, from installed.txt (VM only)
         elseif SCENARIO == "modswitch" then
             SETS.MSW.build() -- core story 68: one mod's switch, seven sessions (VM only)
+        elseif SCENARIO == "dropdown-gc" then
+            SETS.DG.build() -- release 15 polish story 17: a drop-down's list after a garbage collection
         elseif SCENARIO == "listsel" then
             SETS.LSEL.build() -- design language story 33: one selection for a list with a side panel
         elseif SCENARIO == "scope-host" then

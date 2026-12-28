@@ -22,12 +22,14 @@ namespace core_native::intercept
     extern const std::string g_fn_release;   // <Core>_FnRelease
     extern const std::string g_fn_suspend;   // <Core>_FnSuspend
     extern const std::string g_fn_list;      // <Core>_FnList
+    extern const std::string g_fn_keep;      // <Core>_Keep
     extern const size_t g_allow_count;       // functions on the allowlist
 
     int l_intercept(const Lua& lua);
     int l_release(const Lua& lua);
     int l_suspend(const Lua& lua);
     int l_list(const Lua& lua);
+    int l_keep(const Lua& lua);
 
     // The ProcessLocalScriptFunction pre-callback (registered once, non-readonly). Catches everything.
     void plsf_pre(RC::Unreal::Hook::TCallbackIterationData<void>& data, RC::Unreal::UObject* context, RC::Unreal::FFrame& stack, void* result);
