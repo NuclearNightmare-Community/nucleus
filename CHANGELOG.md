@@ -4,6 +4,21 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-27
+
+### Fixed
+
+- Polar Night: a disabled standard or primary button's label is drawn in its state's token (`disabled`, on a primary button `placeholder`; at least 3:1 on its face). Slate draws the text of a disabled widget at 0.45 of its alpha, which left it at about 1.8:1; the theme now gives the button a foreground that draws as the token (`theme.disabledForeground`, `buttonStyle.*.disabled.foreground`).
+  For players: the text on greyed-out buttons in the Polar Night theme is readable again.
+- The help line on Create World's World Settings now covers the game's own rows and SAVE WORLD PRESET: it shows their help for the hovered or focused row, and their "?" popups are hidden while the line is there (`ui/game/helprows.lua`).
+  For players: with a mod that adds a help line, every row on World Settings now explains itself in that line, the game's own rows included.
+- World Settings no longer leaves a blank band above CONFIRM WORLD SETTINGS under a restyled screen: the list was padded for a footer the game now stacks below it (`ui/game/look.lua` `fit`).
+  For players: the World Settings list is taller, without the empty space above CONFIRM WORLD SETTINGS.
+- A drop-down's list is drawn by the click that opens it, after a garbage collection too: the list and option widget classes and every asset the open list draws are now referenced by the game instance (new native `Nucleus_Keep`; `ui/dropdown.lua`). Before, a collection unloaded them, the list opened empty until the next UI tick, a second click closed it and keyboard or pad focus was lost.
+  For players: drop-down lists open at once every time.
+- Polar Night: Create World's Expedition, Crew, Enemies and Supplies tabs no longer flash grey while the pointer moves, and the selected tab gets no plate when the pointer is elsewhere. The game's menu class rewrites the tabs' button brushes, so the plate is now the button's `BackgroundColor` over plain white brushes, updated every frame while the screen is open (`core.ui.game.worldTabs`).
+  For players: the tabs on Create World stay still in the Polar Night theme; only the tab you point at or move to lights up.
+
 ## [0.57.0] - 2026-12-27
 
 ### Added
