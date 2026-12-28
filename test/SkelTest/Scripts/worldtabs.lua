@@ -902,6 +902,40 @@ return function(X)
             ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
             return msAfter(2.0), 6
         end)
+        -- story 18: the outside pixel sweep (test/tabhover-sweep.ps1) drops tabsweep-hold.txt next to this file; only then
+        -- does the run stop here, once per theme, until the sweep has captured the tabs. A plain run goes straight on.
+        local function fileThere(name) local f = io.open(DIR .. "\\" .. name, "r") if f then f:close() return true end return false end
+        for _, mode in ipairs({ "polar-night", "nightmare" }) do
+            step("wt: tabsweep " .. mode .. " theme", function()
+                if not fileThere("tabsweep-hold.txt") then return end
+                ModRef:SetSharedVariable(LOW .. ".ui.theme", mode)
+                core().ui.game.worldTabs.select(W.h, "expedition")
+                return msAfter(2.0), 6
+            end)
+            step("wt: tabsweep " .. mode, function()
+                if not fileThere("tabsweep-hold.txt") then return end
+                local b = bar()
+                local rects = {}
+                for i = 1, 4 do
+                    local r = b and absRect(try(function() return b.Tabs[i] end))
+                    rects[i] = r and string.format("%d,%d,%d,%d", math.floor(r.l), math.floor(r.t), math.floor(r.r), math.floor(r.b)) or "0,0,0,0"
+                end
+                local br = absRect(prop(H.screen(), "Create_3"))
+                focusOn(b and try(function() return b.Tabs[1] end))
+                local done = "tabsweep-done-" .. mode .. ".txt"
+                say("TABSWEEP READY %s tabs=%s btn=%s", mode, table.concat(rects, ";"),
+                    br and string.format("%d,%d,%d,%d", math.floor(br.l), math.floor(br.t), math.floor(br.r), math.floor(br.b)) or "0,0,0,0")
+                return function() return fileThere(done) end, 300, "tabsweep " .. mode
+            end)
+        end
+        step("wt: tabsweep theme back", function()
+            if not fileThere("tabsweep-hold.txt") then return end
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
+            core().ui.game.worldTabs.select(W.h, "enemies")
+            return msAfter(2.0), 6
+        end)
+        -- After the sweep on purpose: these steps show the tabs in the game's own look and then switch back on the open
+        -- screen, after which a tab brush cleared by core can still be drawn with the game's image on hover (story 47's restyle).
         -- release 15 polish story 20: focus follows the keys. Run under Polar Night and again under Nightmare:
         --   WTFOCUSTAB    a focused tab, E, Q (wrap) and E (wrap): after each only the shown tab's button has focus; under Polar
         --                 Night no tab draws a plate it shouldn't; the game's selection marker is drawn on the shown tab only
@@ -1038,38 +1072,6 @@ return function(X)
         step("wt: focus theme back", function()
             ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
             core().ui.game.worldTabs.select(W.h, "expedition")
-            return msAfter(2.0), 6
-        end)
-        -- story 18: the outside pixel sweep (test/tabhover-sweep.ps1) drops tabsweep-hold.txt next to this file; only then
-        -- does the run stop here, once per theme, until the sweep has captured the tabs. A plain run goes straight on.
-        local function fileThere(name) local f = io.open(DIR .. "\\" .. name, "r") if f then f:close() return true end return false end
-        for _, mode in ipairs({ "polar-night", "nightmare" }) do
-            step("wt: tabsweep " .. mode .. " theme", function()
-                if not fileThere("tabsweep-hold.txt") then return end
-                ModRef:SetSharedVariable(LOW .. ".ui.theme", mode)
-                core().ui.game.worldTabs.select(W.h, "expedition")
-                return msAfter(2.0), 6
-            end)
-            step("wt: tabsweep " .. mode, function()
-                if not fileThere("tabsweep-hold.txt") then return end
-                local b = bar()
-                local rects = {}
-                for i = 1, 4 do
-                    local r = b and absRect(try(function() return b.Tabs[i] end))
-                    rects[i] = r and string.format("%d,%d,%d,%d", math.floor(r.l), math.floor(r.t), math.floor(r.r), math.floor(r.b)) or "0,0,0,0"
-                end
-                local br = absRect(prop(H.screen(), "Create_3"))
-                focusOn(b and try(function() return b.Tabs[1] end))
-                local done = "tabsweep-done-" .. mode .. ".txt"
-                say("TABSWEEP READY %s tabs=%s btn=%s", mode, table.concat(rects, ";"),
-                    br and string.format("%d,%d,%d,%d", math.floor(br.l), math.floor(br.t), math.floor(br.r), math.floor(br.b)) or "0,0,0,0")
-                return function() return fileThere(done) end, 300, "tabsweep " .. mode
-            end)
-        end
-        step("wt: tabsweep theme back", function()
-            if not fileThere("tabsweep-hold.txt") then return end
-            ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
-            core().ui.game.worldTabs.select(W.h, "enemies")
             return msAfter(2.0), 6
         end)
         -- story 53 (V8.3.3: the rows sit in the tab groups, one level inside VerticalBox_202): a focused picker arrow takes the
