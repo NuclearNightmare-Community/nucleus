@@ -58,7 +58,7 @@ $script:NucleusName = (Get-Content (Join-Path $NucleusRepo 'mod.json') -Raw | Co
 $script:NucleusPairPackage = Join-Path $NucleusRepo 'build\package'
 
 # Where Get-NucleusNetStage stages a role (no checks, no side effects).
-function Get-NucleusNetStagePath([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')] [string] $Role) {
+function Get-NucleusNetStagePath([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')] [string] $Role) {
     Join-Path (Join-Path ([IO.Path]::GetTempPath()) "nn-nucleus-stage-$Role") "${NucleusName}SkelTest"
 }
 
@@ -74,7 +74,7 @@ function Get-NucleusNetRemovePaths {
 
 # The test dependent staged with its role: a copy of test/SkelTest named <Core>SkelTest (it takes core's name from its
 # folder) with scenario.txt, exactly what deploy.ps1 -Test -Scenario <role> installs. Returns the folder.
-function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')] [string] $Role, [int] $Stay = 0) {
+function Get-NucleusNetStage([Parameter(Mandatory)] [ValidateSet('net-host', 'net-client', 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')] [string] $Role, [int] $Stay = 0) {
     if (-not (Test-Path (Join-Path $NucleusPairPackage "Mods\$NucleusName\mod.json"))) { throw "No $NucleusName package at $NucleusPairPackage; build it with build.ps1 (not while a game runs)." }
     if (-not (Test-Path (Join-Path $NucleusPairPackage "LogicMods\$NucleusName.pak"))) { throw "No $NucleusName.pak in $NucleusPairPackage\LogicMods; rebuild." }
     $dest = Get-NucleusNetStagePath -Role $Role
@@ -334,13 +334,29 @@ function Get-NucleusMapPak {
     if (-not $pak) { throw 'the mapjoin scenarios need the map kit''s build\paks\DemoMap_P.pak (set NN_MAP_KIT, or map-kit.json, or C:\nn-maps\kit)' }
     $pak
 }
-function Get-NucleusMapStage([Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version) {
+# Map service story 29 (mapjoin-outdated): B's DemoMap cooked on the marker classes before 0.56.0 (a local copy, never in a repo).
+function Get-NucleusOldMapPak {
+    $paks = @()
+    if ($env:NN_OLD_MAP_PAK) { $paks += $env:NN_OLD_MAP_PAK }
+    foreach ($w in $Workspace, $MainCheckout) { if ($w) { $paks += Join-Path $w 'dumps\map-old\DemoMap_P.pak' } }
+    $pak = $paks | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $pak) { throw 'mapjoin-outdated needs a DemoMap_P.pak cooked on the markers before 0.56.0 at dumps\map-old\DemoMap_P.pak (or NN_OLD_MAP_PAK)' }
+    $pak
+}
+# -Old: the fixture's mod.json needs ^0.54.0 instead (an older map mod).
+function Get-NucleusMapStage([Parameter(Mandatory)] [ValidatePattern('^\d+\.\d+\.\d+$')] [string] $Version, [switch] $Old) {
     $dest = Join-Path (Join-Path ([IO.Path]::GetTempPath()) "nn-nucleus-stage-map-$Version") 'DemoMap'
     Remove-Item (Split-Path $dest) -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force (Join-Path $dest 'Scripts') | Out-Null
     $json = Get-Content (Join-Path $NucleusRepo 'test\SkelTest\fixture\DemoMap.mod.json') -Raw
-    $new = $json -replace '"version"\s*:\s*"[^"]*"', "`"version`": `"$Version`""
+    # the first "version" only: the mod's own; dependsOn's (the Nucleus need) stays
+    $new = ([regex]'"version"\s*:\s*"[^"]*"').Replace($json, "`"version`": `"$Version`"", 1)
     if ($new -eq $json -and $Version -ne '0.0.1') { throw 'the fixture mod.json has no version to set' }
+    if ($Old) {
+        $older = $new.Replace('"version": ">=0.56.0"', '"version": "^0.54.0"')
+        if ($older -ceq $new) { throw 'the fixture mod.json has no need >=0.56.0 to make old' }
+        $new = $older
+    }
     Set-Content (Join-Path $dest 'mod.json') $new -NoNewline
     Set-Content (Join-Path $dest 'Scripts\main.lua') '-- placeholder: a map mod has no Lua; this file only lets pair.ps1 treat the folder as a mod' -NoNewline
     $dest
@@ -360,11 +376,16 @@ function Get-NucleusMapJoinPlayers {
 # B returns to NewMainMenu with the game's "press any key" screen up (a client that joined by lobby id never passed it), and
 # core's message needs the title menu behind it: a background job watches B's log and presses Enter once, when the
 # menu world has loaded a second time. Only the scenarios whose B ends on the menu use it.
-function Start-NucleusMenuKeyJob([switch] $ClickNotice) {
+# -Outdated (mapjoin-client-outdated): that client's refused level load leaves it on the press-any-key screen, where one posted
+# Enter did nothing, so the job clicks in the game window (which also brings it to the front), and presses Enter only if that
+# didn't do it, until core's stopped-load message is logged; then it sends nothing more (the message is a modal confirm over
+# the game's own CONNECTION NOTICE, and a key would answer it) and takes the <Label>-message screenshot (B never joins, so
+# AfterJoin doesn't run). Each step goes to <Label>-keyjob.keys.log next to the VM log. Points are for the VM's game window.
+function Start-NucleusMenuKeyJob([switch] $ClickNotice, [switch] $Outdated) {
     $ws = $Workspace
     $label = "$Label-keyjob"
-    $script:NucleusKeyJob = Start-Job -ArgumentList $ws, $label, [bool]$ClickNotice -ScriptBlock {
-        param($ws, $label, $click)
+    $script:NucleusKeyJob = Start-Job -ArgumentList $ws, $label, [bool]$ClickNotice, [bool]$Outdated, $Label, $NucleusName -ScriptBlock {
+        param($ws, $label, $click, $outdated, $runLabel, $core)
         $deadline = (Get-Date).AddMinutes(8)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep 4
@@ -372,6 +393,40 @@ function Start-NucleusMenuKeyJob([switch] $ClickNotice) {
             $path = Get-ChildItem -Path (Join-Path $env:NN_MAIN_CHECKOUT 'dumps') -Recurse -Filter "$label.UE4SS.log" -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $path) { continue }
             $n = @(Select-String -Path $path.FullName -Pattern 'MAPJOIN world \d+ /Game/Maps/NewMainMenu').Count
+            if ($n -ge 2 -and $outdated) {
+                $keys = Join-Path $path.DirectoryName "$label.keys.log"
+                function Note([string] $t) { Add-Content -LiteralPath $keys "$(Get-Date -Format 'HH:mm:ss') $t" }
+                function Send([string] $script, [hashtable] $a) {
+                    try { Note "$(& (Join-Path $ws "tools\vm\$script") @a 6>&1 | Out-String)".Trim() } catch { Note "$script failed: $_" }
+                }
+                $shown = "\[$([regex]::Escape($core))\] JOIN message shown: .* \(its level was not loaded\)"
+                Note "second menu load seen ($n)"
+                function Test-Shown {
+                    try { & (Join-Path $ws 'tools\vm\vm-log.ps1') -Label $label *> $null } catch { Note "vm-log failed: $_" }
+                    Select-String -Path $path.FullName -Pattern $shown -Quiet
+                }
+                for ($i = 1; $i -le 8; $i++) {
+                    Start-Sleep 8
+                    $up = Test-Shown
+                    if (-not $up) {
+                        Note "try ${i}: not shown yet; click the window's centre"
+                        Send 'vm-click.ps1' @{ X = 642; Y = 383 }
+                        # the click alone can open the title menu, and Enter would then answer the message's button
+                        Start-Sleep 5
+                        $up = Test-Shown
+                        if (-not $up) { Note "try ${i}: still not shown; Enter"; Send 'vm-key.ps1' @{ Key = 'ENTER'; Foreground = $true } }
+                    }
+                    if ($up) {
+                        Note "try ${i}: the message is logged as shown; nothing more is sent"
+                        Start-Sleep 3
+                        Send 'vm-screenshot.ps1' @{ Label = "$runLabel-message" }
+                        return 'message shown'
+                    }
+                }
+                Note 'gave up: the message was never logged'
+                Send 'vm-screenshot.ps1' @{ Label = "$runLabel-gaveup" }
+                return 'message not shown'
+            }
             if ($n -ge 2) { Start-Sleep 6; & (Join-Path $ws 'tools\vm\vm-key.ps1') -Key ENTER; if ($click) { Start-Sleep 12; & (Join-Path $ws 'tools\vm\vm-click.ps1') -X 1152 -Y 585; 1..3 | ForEach-Object { Start-Sleep 8; & (Join-Path $ws 'tools\vm\vm-key.ps1') -Key ENTER } }; return "enter sent" }
         }
         'no second menu load seen'
@@ -395,12 +450,15 @@ Restore-VMBaseline
 Invoke-VMDeploy -UE4SS On
 & (Join-Path `$Workspace 'tools/vm/vm-deploy.ps1') -Path `$NucleusPairPackage -First
 Invoke-VMDeploy -Path `$client
-if ('$ClientMapVersion') {
+if ('$ClientRole' -eq 'mapjoin-client-outdated') {
+    Invoke-VMDeploy -Path (Get-NucleusMapStage -Version '$ClientMapVersion' -Old)
+    Invoke-VMDeploy -Path (Get-NucleusOldMapPak)
+} elseif ('$ClientMapVersion') {
     Invoke-VMDeploy -Path (Get-NucleusMapStage -Version '$ClientMapVersion')
     Invoke-VMDeploy -Path (Get-NucleusMapPak)
 }
 "@)
-        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -eq 'mapjoin-client-missing') { ' -ClickNotice' } else { '' }) }))
+        BeforeJoin = (& $block $(if ($ClientRole -eq 'mapjoin-client') { '$null' } else { '$env:NN_MAIN_CHECKOUT = $MainCheckout; Start-NucleusMenuKeyJob' + $(if ($ClientRole -eq 'mapjoin-client-missing') { ' -ClickNotice' } elseif ($ClientRole -eq 'mapjoin-client-outdated') { ' -Outdated' } else { '' }) }))
         VMRestore = (& $block @'
 Stop-NucleusMenuKeyJob
 Invoke-VMDeploy -Remove -Path (Get-NucleusNetRemovePaths)
@@ -452,6 +510,8 @@ $script:NucleusPairScenarios['mapjoin-old'] = New-NucleusMapJoinScenario -Client
     -Summary "Map mods v1 story 3: as mapjoin, but B's DemoMap mod.json says 0.9.0: B is taken to the main menu with a message naming the map, 1.0.0 and 0.9.0."
 $script:NucleusPairScenarios['mapjoin-missing'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client-missing' -ClientMapVersion '' `
     -Summary "Map mods v1 story 3: as mapjoin, but B has no DemoMap: the join fails, B ends on the main menu with a message (the game's failure events are logged: the README's measurement)."
+$script:NucleusPairScenarios['mapjoin-outdated'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client-outdated' -ClientMapVersion '1.0.0' `
+    -Summary 'B holds the fixture map built for an older core: B keeps running and is told on the title menu (map service story 29)'
 $script:NucleusPairScenarios['maptitle'] = New-NucleusMapJoinScenario -ClientRole 'mapjoin-client' -ClientMapVersion '1.0.0' -Stay 120 `
     -Summary "Map mods v1 story 6: as mapjoin (A host, B VM, both with DemoMap 1.0.0, friends-only, 1 minute lobby), staying to the touchdown line: both logs show core's MAPTITLE lines: the countdown title and the touchdown text carry the fixture's map.name 'Demo Map (test)' instead of Low Island."
 # Into pair.ps1's table (it checks that no built-in scenario is replaced); a test may dot-source this file without it.

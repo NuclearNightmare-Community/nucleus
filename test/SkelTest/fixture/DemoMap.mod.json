@@ -4,6 +4,7 @@
   "name": "DemoMap",
   "version": "0.0.1",
   "scope": "both",
+  "dependsOn": [ { "id": "nuclearnightmare-community.nucleus", "version": ">=0.56.0" } ],
   "map": {
     "level": "/Game/Mods/DemoMap/Maps/L_DemoMap",
     "name": "Demo Map (test)",

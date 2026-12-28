@@ -8,7 +8,7 @@
   "scope": "client",
   "game": { "version": "V8.3.8", "build": "27470737", "unverified": "allow" },
   "ue4ss": "v3.0.1-1181-g83330635",
-  "compat": { "floor": "0.1.0" },
+  "compat": { "floor": "0.1.0", "mapFloor": "0.56.0" },
   "dependsOn": [],
   "settings": {
     "theme": { "type": "enum", "values": [ "auto", "nightmare", "polar-night" ],

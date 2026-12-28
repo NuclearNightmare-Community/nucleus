@@ -22,8 +22,8 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
-                 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+                 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
     [switch] $NoRegion # mapmod: the fixture had no map.region
@@ -1705,10 +1705,17 @@ foreach ($p in 'menu1', 'match1') {
                     'join-load-unstarted', 'join-start-nonsense', 'join-start-nomaps',
                     'mt-shown-ok', 'mt-shown-stock', 'mt-shown-unknown', 'mt-shown-hostile', 'mt-shown-long', 'mt-shown-nil', 'mt-shown-num', 'mt-shown-nomaps',
                     'mt-shown-junkmaps', 'mt-text-ok', 'mt-text-dated', 'mt-text-nostock', 'mt-text-badname', 'mt-text-junk', 'mt-text-long', 'mt-hook-junk', 'mt-tick-junk', 'mt-start-nonsense',
-                    'mt-start-nomaps') {
+                    'mt-start-nomaps',
+                    # map service story 29: the guard natives, the judge and the refused-map messages
+                    'guard-none', 'guard-two', 'guard-nil', 'guard-str', 'guard-num', 'guard-entrynum', 'guard-entrytable', 'guard-keyed',
+                    'guard-65', 'guard-long', 'guard-stock', 'guard-nofolder', 'guard-dotdot', 'guard-option', 'guard-nul', 'guard-second', 'guard-ok',
+                    'guard-empty', 'take-none', 'take-arg', 'judge-nil', 'judge-junk', 'judge-nocore', 'refused-text-ok', 'refused-text-junk',
+                    'refused-text-nomaps', 'refused-unknown', 'notice-unstarted') {
         $badInput += "\[$T\] OK CASE $p\.mm-$id "
     }
+    foreach ($id in 'guard', 'guard-bad', 'take') { $badInput += "\[$T\] OK CASE $p\.off-mm-$id " }
 }
+$badInput += "!\[$N\] native: mapguard: "
 $badInput += "\[$T\] OK MMVALID "
 $badInput += "!\[$N\] (WARN|ERROR) (MAPCHOICE|MAPMODS)"   # no map mod is installed in this run: nothing to start, nothing to warn about
 # Core story 58 (core 0.45.0): <Core>_PadGlyph and <Core>_PadFamily's bad-input group (test/SkelTest/Scripts/padglyph.lua
@@ -2578,9 +2585,39 @@ $mapMod = $started + @(
     "\[$T\] OK MMENDSETUP "
     "\[$N\] MAPTITLE countdown title set to 'Demo Map \(test\)'"
     "\[$N\] MAPTITLE touchdown text '.*' -> 'Demo Map \(test\), Test Region \(.*\)'"
-    "!\[$N\] (WARN|ERROR) (MAPCHOICE|MAPMODS)"
+    # Map service story 29: the second fixture (built for an older core) is refused, said on the title menu and listed nowhere
+    "#1|\[$N\] WARN MAPMODS skipped DemoMapOld: not offered: built for nuclearnightmare-community\.$($name.ToLowerInvariant()) 0\.54\.0"
+    "\[$N\] MAPMODS 1 refused level\(s\) are guarded"
+    "#1|\[$N\] JOIN message shown: Map needs an update"
+    "\[$T\] OK MMNOTICE "
+    "\[$T\] OK MMOLDLISTED "
+    "\[$T\] OK MMENDOLD stock "
+    "\[$T\] OK MMENDOLD mod "
+    "!\[$N\] native: mapguard: "
+    "!\[$N\] (WARN|ERROR) (MAPCHOICE|MAPMODS(?! skipped DemoMapOld: ))"
     "!\[$T\] FAIL MM"
     "!\[$T\] ERROR"
+    "\[$T\] END result=PASS"
+)
+# Map service story 29: the fixture map mod with its level cooked on older marker classes and a mod.json needing ^0.54.0
+# (run.ps1 -Scenario mapold -Target vm): the title menu says why, the map isn't offered, OpenLevel to its level (listen and
+# solo) is stopped by the native guard with the game still on the menu, and a stock world is created afterwards.
+$mapOld = $started + @(
+    "\[$T\] SCENARIO mapold "
+    "#1|\[$N\] WARN MAPMODS skipped DemoMap: not offered: built for nuclearnightmare-community\.$($name.ToLowerInvariant()) 0\.54\.0"
+    "\[$N\] MAPMODS 1 refused level\(s\) are guarded"
+    "#2|\[$N\] native: mapguard: /Game/Mods/DemoMap/Maps/L_DemoMap not loaded"
+    "#2|\[$N\] WARN MAPMODS a refused level was not loaded: /Game/Mods/DemoMap/Maps/L_DemoMap"
+    "#3|\[$N\] JOIN message shown: Map needs an update"
+    "!\[$N\] JOIN message shown: (Couldn't join|Map mod missing)"
+    "\[$T\] OK MONOTICE "
+    "\[$T\] OK MOSTAY listen "
+    "\[$T\] OK MOSTAY solo "
+    "\[$T\] OK MOREFUSED listen "
+    "\[$T\] OK MOREFUSED solo "
+    "\[$T\] OK MOLISTED "
+    "\[$T\] OK MOSTOCKWORLD "
+    "!\[$T\] FAIL MO"
     "\[$T\] END result=PASS"
 )
 # Game update V8.3.3 story 75: the Item marker's names. One launch written for the VM (run.ps1 -Scenario items -Target vm): Shotgun and
@@ -2654,6 +2691,17 @@ $mjClientOld = $mjClientCommon + @(
     "\[$N\] JOIN message shown: Different map version"
     "\[$T\] OK MAPJOIN client is back on the title menu after the map "
     "!\[$N\] (WARN|ERROR) JOIN (?!map mod)"
+)
+# Map service story 29: B holds the old DemoMap (old pak, need ^0.54.0), A the current one: B keeps running and is told.
+$mjClientOutdated = $mjClientCommon + @(
+    "\[$T\] SCENARIO mapjoin-client-outdated "
+    "\[$N\] WARN MAPMODS skipped DemoMap: not offered: built for "
+    "\[$N\] native: mapguard: /Game/Mods/DemoMap/Maps/L_DemoMap not loaded"
+    "\[$N\] JOIN message shown: Map needs an update \(its level was not loaded\)"   # not the start notice B shows before it joins
+    "!\[$N\] JOIN message shown: (Couldn't join|Map mod missing)"
+    "!\[$N\] WARN JOIN the join message was not shown"
+    "\[$T\] OK MAPJOIN the outdated-map client is back on the title menu "
+    "\[$T\] OK MAPJOIN the outdated-map client never loaded the fixture's level"
 )
 $mjClientMissing = $mjClientCommon + @(
     "\[$T\] SCENARIO mapjoin-client-missing "
@@ -2791,6 +2839,8 @@ $expect = @{
     'mapjoin-client' = $mjClient
     'mapjoin-client-old' = $mjClientOld
     'mapjoin-client-missing' = $mjClientMissing
+    'mapjoin-client-outdated' = $mjClientOutdated
+    'mapold' = $mapOld
     'net-host'  = $netHost
     'net-vanilla-host' = $netHost
     'net-client' = $netClient

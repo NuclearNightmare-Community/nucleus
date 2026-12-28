@@ -11,7 +11,12 @@
 --                  FriendsOnly), the Theme setting is Nucleus (UI design system story 46: the game's pickers are drop-downs
 --                  there), the fixture map is chosen by real clicks on the MAP picker's drop-down and its list (MMDDPICK ok;
 --                  when that path fails the box's own next-arrow handler is used and MMDDFALLBACK is logged), a real click
---                  on Create, the host lands in the fixture's level and <core>.map.setup reaches done.
+--                  on Create, the host lands in the fixture's level and <core>.map.setup reaches done. A second fixture map
+--                  mod built for an older core (DemoMapOld, map service story 29) is listed neither there nor in Next Location.
+--   buildOld()     the mapold scenario (map service story 29; the fixture DemoMap with a pak cooked on older marker classes
+--                  and need ^0.54.0): core says why on the title menu, doesn't offer it, and opening its level anyway
+--                  (OpenLevel, listen and solo) leaves the game running on the menu with the message; a stock world can
+--                  still be created.
 -- Never keeps a UObject across steps: each step finds what it needs again; only strings and counts are kept.
 return function(X, GS)
     local MM = {}
@@ -96,6 +101,47 @@ return function(X, GS)
             end), E.ret("skipped, not listed", function(r) return type(r[1]) == "table" and #r[1].maps == 0 and #r[1].skipped == 1 and r[1].skipped[1].quiet == false end))
             case(P .. "gamefs", "map.mods.gameFs(<the Mods folder>)", f(function() return mods().gameFs(nil) end),
                 E.ret("a file system and paths, or nil and a reason", function(r) return (type(r[1]) == "table" and type(r[2]) == "table") or (r[1] == nil and type(r[2]) == "string") end))
+            -- map service story 29: the guard natives (every argument check is one clean error; the list is left empty), the
+            -- judge and the refused-map messages
+            local nG, nT = CORE .. "_MapGuard", CORE .. "_MapGuardTake"
+            local function G(...) return _G[nG](...) end
+            local function Tk(...) return _G[nT](...) end
+            local function gerr(text) return E.err(nG .. ": " .. text) end
+            local L = "/Game/Mods/GuardTest/Maps/L_GuardTest"
+            case(P .. "guard-none", nG .. "()", f(G), gerr("expected 1 argument (levels), got 0"))
+            case(P .. "guard-two", nG .. "({}, {})", f(G, {}, {}), gerr("expected 1 argument (levels), got 2"))
+            case(P .. "guard-nil", nG .. "(nil)", f(G, nil), gerr("argument 1 (levels) must be a table, got nil"))
+            case(P .. "guard-str", nG .. "('x')", f(G, "x"), gerr("argument 1 (levels) must be a table, got a string"))
+            case(P .. "guard-num", nG .. "(5)", f(G, 5), gerr("argument 1 (levels) must be a table, got an integer"))
+            case(P .. "guard-entrynum", nG .. "({ 5 })", f(G, { 5 }), gerr("every level must be a string"))
+            case(P .. "guard-entrytable", nG .. "({ {} })", f(G, { {} }), gerr("every level must be a string"))
+            case(P .. "guard-keyed", nG .. "({ a = level })", f(G, { a = L }), gerr("levels must be a list"))
+            local many = {}
+            for i = 1, 65 do many[i] = L end
+            case(P .. "guard-65", nG .. "(<65 levels>)", f(G, many), gerr("more than 64 levels"))
+            case(P .. "guard-long", nG .. "({ <201 bytes> })", f(G, { "/Game/Mods/G/" .. string.rep("a", 201) }), gerr("a level is over 200 bytes"))
+            case(P .. "guard-stock", nG .. "({ '/Game/Maps/SmallMap' })", f(G, { "/Game/Maps/SmallMap" }), gerr("a level is not a package path"))
+            case(P .. "guard-nofolder", nG .. "({ '/Game/Mods/x' })", f(G, { "/Game/Mods/x" }), gerr("a level is not a package path"))
+            case(P .. "guard-dotdot", nG .. "({ '/Game/Mods/a/../b' })", f(G, { "/Game/Mods/a/../b" }), gerr("a level is not a package path"))
+            case(P .. "guard-option", nG .. "({ level?listen })", f(G, { L .. "?listen" }), gerr("a level is not a package path"))
+            case(P .. "guard-nul", nG .. "({ '' })", f(G, { "" }), gerr("a level is not a package path"))
+            case(P .. "guard-second", nG .. "({ level, 'x' }) [nothing taken]", f(G, { L, "x" }), gerr("a level is not a package path"))
+            case(P .. "guard-ok", nG .. "({ level, level })", f(G, { L, L }), E.ret("no result", function(r) return r.n == 0 end))
+            case(P .. "guard-empty", nG .. "({}) [cleared]", f(G, {}), E.ret("no result", function(r) return r.n == 0 end))
+            case(P .. "take-none", nT .. "()", f(Tk), E.ret("nil", function(r) return r.n == 1 and r[1] == nil end))
+            case(P .. "take-arg", nT .. "(1)", f(Tk, 1), E.err(nT .. ": expected 0 arguments, got 1"))
+            local jn = function(...) return mods().judgeNeed(...) end
+            local CO = { id = "nuclearnightmare-community.nucleus", version = "0.57.0", mapFloor = "0.56.0" }
+            case(P .. "judge-nil", "map.mods.judgeNeed(nil, core)", f(jn, nil, CO), E.ret("old", function(r) return type(r[1]) == "table" and r[1].kind == "old" end))
+            case(P .. "judge-junk", "map.mods.judgeNeed({ dependsOn = { 5, print } }, core)", f(jn, { dependsOn = { 5, print } }, CO), E.ret("old", function(r) return type(r[1]) == "table" and r[1].kind == "old" end))
+            case(P .. "judge-nocore", "map.mods.judgeNeed({}, nil)", f(jn, {}, nil), isNil())
+            local jt = function(...) return require(LOWER .. ".map.join").text(...) end
+            case(P .. "refused-text-ok", "map.join.text('refused', <a map>)", f(jt, "refused", { maps = { { name = MAP_NAME, kind = "old" } }, own = "0.57.0" }),
+                E.ret("a title and a text", function(r) return type(r[1]) == "string" and type(r[2]) == "string" and r[2]:find(MAP_NAME, 1, true) ~= nil end))
+            case(P .. "refused-text-junk", "map.join.text('refused', { maps = { 5, { name = 'a<b' } } })", f(jt, "refused", { maps = { 5, { name = "a<b" } } }), isNil())
+            case(P .. "refused-text-nomaps", "map.join.text('refused', { maps = 5 })", f(jt, "refused", { maps = 5 }), isNil())
+            case(P .. "refused-unknown", "map.join.refused(5) [no raise]", f(function() return require(LOWER .. ".map.join").refused(5) end), E.ret("false", function(r) return r[1] == false end))
+            case(P .. "notice-unstarted", "map.join.notice() [no raise]", f(function() return require(LOWER .. ".map.join").notice() end), E.ret("a boolean", function(r) return type(r[1]) == "boolean" end))
             -- choice: pick and missing never raise and only ever match a listed name
             local maps = { { name = MAP_NAME, level = MAP_LEVEL, folder = "DemoMap" } }
             local pick = function(...) return choice().pick(...) end
@@ -193,25 +239,42 @@ return function(X, GS)
         end)
     end
 
-    function MM.build()
-        local S = {}
-        local function menuLive() return liveOf(U.MENU_SHORT) end
-        local function screen() return liveOf(U.CS_SHORT) end
-        local function items(box)
-            local out = {}
-            pcall(function() box.Items:ForEach(function(_, el) out[#out + 1] = str(el:get()) or "?" end) end)
-            return out
+    local OLD_NAME = "Old Demo Map (test)"
+    local function shotStep(prefix, label) step(prefix .. ": shot " .. label, function() return X.request("shot " .. label), 30, "screenshot " .. label end) end
+    -- core's confirm over the title menu is its internal window: the only core screen widget on screen there
+    local function dialogOpen()
+        for _, w in ipairs(FindAllOf(require(LOWER .. ".ui.common").SCREEN_SHORT) or {}) do
+            if U.v(w) and try(function() return w:IsInViewport() end) == true then return true end
         end
-        local function shownOf(box) return str(try(function() return box.SelectedOption end)) end
-        say("MAPMODFIXTURE map '%s' at %s", MAP_NAME, MAP_LEVEL)
-        X.waitWorld("mapmod", "NewMainMenu", 120)
-        -- The press-any-key screen takes keys only once it is up (the menu scenario's way).
-        step("mapmod: startup screen", function()
+        return false
+    end
+    -- Waits for core's notice, takes its screenshot and closes it (Escape: CLOSE).
+    local function notice(prefix, tag, what)
+        step(prefix .. ": " .. tag .. " notice", function()
+            local deadline = os.clock() + 60
+            return function() return dialogOpen() or os.clock() > deadline end, 70, "core's notice"
+        end)
+        step(prefix .. ": " .. tag .. " notice settle", function() return U.msAfter(1.5), 5 end)
+        step(prefix .. ": " .. tag .. " notice check", function() check(dialogOpen(), "%s", what) end)
+        shotStep(prefix, prefix .. "-notice-" .. tag)
+        step(prefix .. ": " .. tag .. " notice close", function()
+            if not dialogOpen() then return end
+            local done = X.request("key ESCAPE")
+            local deadline = os.clock() + 15
+            return function() return (done() and not dialogOpen()) or os.clock() > deadline end, 30, "the notice closed"
+        end)
+        step(prefix .. ": " .. tag .. " notice closed", function() check(not dialogOpen(), "%s", what .. " and is closed by Escape") end)
+    end
+    -- The press-any-key screen takes keys only once it is up (the menu scenario's way).
+    local function toMenu(prefix)
+        local function menuLive() return liveOf(U.MENU_SHORT) end
+        X.waitWorld(prefix, "NewMainMenu", 120)
+        step(prefix .. ": startup screen", function()
             local deadline = os.clock() + 60
             return function() return liveOf("UI_Startup_C") ~= nil or menuLive() ~= nil or os.clock() > deadline end, 65, "startup screen"
         end)
-        step("mapmod: startup settle", function() return U.msAfter(2), 4 end)
-        step("mapmod: startup", function()
+        step(prefix .. ": startup settle", function() return U.msAfter(2), 4 end)
+        step(prefix .. ": startup", function()
             if menuLive() then return end
             local done = X.request("key ENTER")
             local deadline, tries = os.clock() + 15, 1
@@ -225,8 +288,31 @@ return function(X, GS)
                 return false
             end, 70, "menu after Enter"
         end)
-        step("mapmod: menu", function() return function() return menuLive() ~= nil end, 90, "the main menu" end)
-        step("mapmod: settle", function() return U.msAfter(3), 10 end)
+        step(prefix .. ": menu", function() return function() return menuLive() ~= nil end, 90, "the main menu" end)
+        step(prefix .. ": settle", function() return U.msAfter(3), 10 end)
+    end
+
+    function MM.offThread(P)
+        local nG, nT = CORE .. "_MapGuard", CORE .. "_MapGuardTake"
+        case(P .. "off-mm-guard", nG .. "({}) [off thread]", function() return _G[nG]({}) end, E.err(nG .. " refused: called off the game thread"))
+        case(P .. "off-mm-guard-bad", nG .. "(5) [off thread]", function() return _G[nG](5) end, E.err(nG .. " refused: called off the game thread"))
+        case(P .. "off-mm-take", nT .. "() [off thread]", function() return _G[nT]() end, E.err(nT .. " refused: called off the game thread"))
+    end
+
+    function MM.build()
+        local S = {}
+        local function menuLive() return liveOf(U.MENU_SHORT) end
+        local function screen() return liveOf(U.CS_SHORT) end
+        local function items(box)
+            local out = {}
+            pcall(function() box.Items:ForEach(function(_, el) out[#out + 1] = str(el:get()) or "?" end) end)
+            return out
+        end
+        local function shownOf(box) return str(try(function() return box.SelectedOption end)) end
+        say("MAPMODFIXTURE map '%s' at %s", MAP_NAME, MAP_LEVEL)
+        toMenu("mapmod")
+        -- Map service story 29: DemoMapOld is refused, so core's notice is up on the title menu
+        notice("mapmod", "start", "MMNOTICE core's notice about the refused map is open on the title menu")
         -- story 46: the Theme setting on Nucleus before the Create World screen opens
         step("mapmod: theme polar-night", function()
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", "polar-night")
@@ -262,6 +348,9 @@ return function(X, GS)
             for _, n in ipairs(STOCK) do if not first[n] then stockOk = false end end
             check(stockOk, "MMSTOCK the game's four maps are first and unchanged (%s)", table.concat(it, " | "))
             check(#it == 5 and it[5] == MAP_NAME, "MMLISTED the fixture map is the fifth option, once (%d options; fifth '%s')", #it, tostring(it[5]))
+            local oldListed = false
+            for _, n in ipairs(it) do if n == OLD_NAME then oldListed = true end end
+            check(not oldListed, "MMOLDLISTED the map built for an older core is not in Create World's MAP choice (%s)", table.concat(it, " | "))
             S.options = #it
         end)
         step("mapmod: friends-only", function()
@@ -591,7 +680,6 @@ return function(X, GS)
             end
             return best
         end
-        local function shotStep(label) step("mapmod: shot " .. label, function() return X.request("shot " .. label), 30, "screenshot " .. label end) end
         local function endLeg(tag, pick, worldPart)
             step("mapmod: " .. tag .. " end game", function()
                 if S.abort then return end
@@ -607,8 +695,11 @@ return function(X, GS)
                 local stockOk = #it >= 4
                 for _, n in ipairs(STOCK) do if not first[n] then stockOk = false end end
                 check(stockOk and #it == 5 and it[5] == MAP_NAME, "MMENDLIST %s the end screen's Next Location lists the game's four maps, then the fixture map, once (%s)", tag, table.concat(it, " | "))
+                local oldListed = false
+                for _, n in ipairs(it) do if n == OLD_NAME then oldListed = true end end
+                check(not oldListed, "MMENDOLD %s the map built for an older core is not in Next Location", tag)
             end)
-            shotStep("mapmod-end-" .. tag)
+            shotStep("mapmod", "mapmod-end-" .. tag)
             step("mapmod: " .. tag .. " end choose", function()
                 if S.abort then return end
                 local box, listed = endBox(), false
@@ -624,7 +715,7 @@ return function(X, GS)
                 end
                 return U.msAfter(1.5), 5
             end)
-            shotStep("mapmod-end-" .. tag .. "-chosen")
+            shotStep("mapmod", "mapmod-end-" .. tag .. "-chosen")
             step("mapmod: " .. tag .. " end retry", function()
                 if S.abort then return end
                 local box = endBox()
@@ -654,6 +745,99 @@ return function(X, GS)
         step("mapmod: end mod setup check", function()
             if S.abort then return end
             check(type(S.setup) == "string" and S.setup:find("^done .*L_DemoMap") ~= nil, "MMENDSETUP the map service's setup reached done on the fixture's level after the end screen's travel (%s)", tostring(S.setup))
+        end)
+    end
+
+    function MM.buildOld()
+        local S = {}
+        local function menuLive() return liveOf(U.MENU_SHORT) end
+        local function screen() return liveOf(U.CS_SHORT) end
+        say("MAPOLDFIXTURE map '%s' at %s, cooked on older marker classes", MAP_NAME, MAP_LEVEL)
+        toMenu("mapold")
+        notice("mapold", "start", "MONOTICE core's notice about the refused map is open on the title menu")
+        -- the level opened anyway, the way a hosted map (listen) and a plain OpenLevel do
+        for _, leg in ipairs({ { tag = "listen", options = "listen" }, { tag = "solo", options = "" } }) do
+            local tag = leg.tag
+            step("mapold: " .. tag .. " open", function()
+                local g = FindFirstOf("BP_GameInstance_C")
+                if not check(g ~= nil, "MOOPEN %s the game instance is there", tag) then S.abort = true return end
+                say("MAPOLD OpenLevel %s options='%s'", MAP_LEVEL, leg.options)
+                StaticFindObject("/Script/Engine.Default__GameplayStatics"):OpenLevel(g, FName(MAP_LEVEL), true, leg.options)
+                return U.msAfter(8), 20
+            end)
+            -- a stopped load goes on to the game's default map and from there to the title menu, which takes a moment
+            step("mapold: " .. tag .. " menu back", function()
+                if S.abort then return end
+                local deadline = os.clock() + 60
+                return function() return menuLive() ~= nil or os.clock() > deadline end, 70, "the title menu after the stopped load"
+            end)
+            step("mapold: " .. tag .. " still running", function()
+                if S.abort then return end
+                local w = X.worldName()
+                check(w:find("NewMainMenu", 1, true) ~= nil, "MOSTAY %s the game is still on the title menu (%s)", tag, w:match("/Game/[^ ]+") or w)
+                check(menuLive() ~= nil, "MOMENU %s the title menu is up", tag)
+            end)
+            notice("mapold", tag, "MOREFUSED " .. tag .. " core's notice about the stopped load is open")
+            -- what stays on screen afterwards (the game has its own notice for a failed travel)
+            step("mapold: " .. tag .. " after settle", function() if S.abort then return end return U.msAfter(2), 8 end)
+            shotStep("mapold", "mapold-after-" .. tag)
+        end
+        step("mapold: click START GAME", function()
+            local w = prop(menuLive(), U.START)
+            local r = w and X.absR(w)
+            if not check(r ~= nil and r.r > r.l, "MOPOINT START GAME has a screen rectangle") then S.abort = true return end
+            local x, y = center(r)
+            return X.request(string.format("click %d %d", x, y)), 40, "click START GAME"
+        end)
+        step("mapold: screen", function()
+            if S.abort then return end
+            return function() return screen() ~= nil end, 30, "the Create World screen"
+        end)
+        step("mapold: options settle", function() if S.abort then return end return U.msAfter(3), 8 end)
+        step("mapold: options", function()
+            if S.abort then return end
+            local box = prop(screen(), "MultipleSelectBox_12")
+            local it = {}
+            pcall(function() box.Items:ForEach(function(_, el) it[#it + 1] = str(el:get()) or "?" end) end)
+            local listed = false
+            for _, n in ipairs(it) do if n == MAP_NAME then listed = true end end
+            check(#it == 4 and not listed, "MOLISTED Create World's MAP choice holds the game's four maps only (%s)", table.concat(it, " | "))
+        end)
+        step("mapold: friends-only", function()
+            if S.abort then return end
+            local s = screen()
+            local box = prop(s, "MultipleSelectBox_4")
+            if not check(box ~= nil, "MOFRIENDS the session type box found") then S.abort = true return end
+            local dir, clicks = U.BOX_NEXT, 0
+            while str(try(function() return box.SelectedOption end)) ~= "Friends-Only" and clicks < 6 do
+                local before = str(try(function() return box.SelectedOption end))
+                pcall(function() box[dir](box) end)
+                clicks = clicks + 1
+                if str(try(function() return box.SelectedOption end)) == before then dir = U.BOX_PREV end
+            end
+            local fo = try(function() return s.FriendsOnly end)
+            if not check(fo == true, "MOFRIENDS the screen is Friends-Only (FriendsOnly=%s)", tostring(fo)) then S.abort = true end
+        end)
+        step("mapold: click Create", function()
+            if S.abort then check(false, "MOCREATE Create not clicked: an earlier step failed (a public session is never made)") return end
+            local s = screen()
+            local r = try(function() return s.FriendsOnly end) == true and X.absR(prop(s, "Create")) or nil
+            if not check(r ~= nil and r.r > r.l, "MOCREATE Create is Friends-Only and on screen") then S.abort = true return end
+            local x, y = center(r)
+            return X.request(string.format("click %d %d", x, y)), 40, "click Create"
+        end)
+        step("mapold: stock world", function()
+            if S.abort then return end
+            return function()
+                local w = X.worldName()
+                return w ~= "" and not w:find("NewMainMenu", 1, true) and not w:find("GraphicsWarmup", 1, true)
+            end, 180, "a stock world after Create"
+        end)
+        step("mapold: stock settle", function() if S.abort then return end return U.msAfter(10), 20 end)
+        step("mapold: stock check", function()
+            if S.abort then return end
+            local w = X.worldName()
+            check(w:find("/Game/Maps/", 1, true) ~= nil and not w:find("NewMainMenu", 1, true), "MOSTOCKWORLD a stock world was created after the refused loads (%s)", w:match("/Game/[^ ]+") or w)
         end)
     end
 

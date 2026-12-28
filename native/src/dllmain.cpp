@@ -11,7 +11,8 @@
 // <Core>_ImageFile) and the pause natives (pause.cpp, Mod Manager v2 story 11: <Core>_PauseStage, <Core>_PauseEnable,
 // <Core>_PauseStatus) and the evac native (evac.cpp, core story 57: <Core>_MapEvac) and the pad glyph natives
 // (padglyph.cpp, core story 58: <Core>_PadGlyph, <Core>_PadFamily) and the menu style writer (menustyle.cpp, UI design
-// system story 10, core-internal: <Core>_MenuStyle) into every Lua
+// system story 10, core-internal: <Core>_MenuStyle) and the map guard (mapguard.cpp, map service story 29: <Core>_MapGuard,
+// <Core>_MapGuardTake) into every Lua
 // mod's state in on_lua_start, before that mod's main.lua runs. <Core> is CORE_NAME (core_config.hpp, generated from mod.json
 // "name"); nothing here spells the name. Weak handles are FWeakObjectPtr (GUObjectArray index + serial number), so a
 // handle never resolves to an object that took over a freed object's slot or address.
@@ -53,6 +54,7 @@
 #include "evac.hpp"
 #include "image.hpp"
 #include "intercept.hpp"
+#include "mapguard.hpp"
 #include "menustyle.hpp"
 #include "minimap.hpp"
 #include "objectives.hpp"
@@ -392,6 +394,8 @@ class CoreNative : public CppUserModBase
                 lua.register_function(minimap::g_fn_row.c_str(), &minimap::l_row); // game update V8.3.6 story 14
                 lua.register_function(minimap::g_fn_clear.c_str(), &minimap::l_clear);
                 lua.register_function(minimap::g_fn_status.c_str(), &minimap::l_status);
+                lua.register_function(mapguard::g_fn_set.c_str(), &mapguard::l_set); // map service story 29
+                lua.register_function(mapguard::g_fn_take.c_str(), &mapguard::l_take);
             }
             catch (const std::exception& e)
             {
@@ -439,6 +443,7 @@ class CoreNative : public CppUserModBase
             }
             const size_t intercepts = intercept::release_all();
             evac::clear(); // core story 57
+            mapguard::clear(); // map service story 29
             tabkeys::disarm(); // core story 55: the CommonInput preprocessor gets its own vtable back
             minimap::shutdown(); // game update V8.3.6 story 14: the lookup gets its own code back
             padglyph::shutdown(); // core story 58: Steam Input stops if core started it
@@ -477,6 +482,8 @@ class CoreNative : public CppUserModBase
         // Game update V8.3.6 story 14: the minimap lookup (found by signature now, hooked on the first game-thread tick).
         minimap::init();
         m_hooks.push_back(Hook::RegisterEngineTickPreCallback(&minimap::tick_pre, {false, true, owner, STR("minimap_tick_pre")}));
+        // Map service story 29: the refused map levels (mapguard.cpp). Not read-only: it prevents the load of a guarded level.
+        m_hooks.push_back(Hook::RegisterLoadMapPreCallback(&mapguard::load_map_pre, {false, false, owner, STR("mapguard_loadmap_pre")}));
     }
 };
 

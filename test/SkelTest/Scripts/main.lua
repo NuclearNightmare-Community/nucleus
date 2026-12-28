@@ -685,6 +685,7 @@ local function offThreadCases(phase)
                 SETS.PM.offThread(P) -- core story 62
                 SETS.WM.offThread(P) -- core story 64
                 SETS.FN.offThread(P) -- core story 43
+                SETS.MM.offThread(P) -- map service story 29
                 SETS.CT.offThread(P) -- core story 44
                 SETS.CAT.offThread(P) -- Mod Manager v2 story 2
                 SETS.AP.offThread(P) -- Mod Manager v2 story 3
@@ -7344,6 +7345,8 @@ client.connect{
             SETS.WM.build()
         elseif SCENARIO == "mapmod" then
             SETS.MM.build() -- map mods v1 story 2: a map mod in Create World's MAP choice, hosted through it
+        elseif SCENARIO == "mapold" then
+            SETS.MM.buildOld() -- map service story 29: a map built for an older core
         elseif SCENARIO == "items" then
             SETS.IT.build() -- game update V8.3.3 story 75: Item markers by name, picked up, fired and reloaded
         elseif SCENARIO == "gameinsert" then
