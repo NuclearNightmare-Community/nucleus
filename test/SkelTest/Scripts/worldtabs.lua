@@ -229,9 +229,11 @@ return function(X)
     --   WTKEYS     real E and Q presses: the game's tab steps with wrap and onSelect('<id>', 'keys')
     --   WTTHEME    the Theme setting on Auto with the bar's owner named polar-night: Create World drawn in the Nucleus look, no core
     --              tab widget on the screen; shot wt-polar-night
-    --   WTTABFLAT  (story 47) the four game tabs flat in the Nucleus tab look: Normal clear, Hovered and Pressed a Box with no image in the
-    --              theme's plate tints, the labels in the tab role's inks, the shown tab's marker the accent underline; shots
+    --   WTTABFLAT  (story 47; release 15 polish story 18) the four game tabs flat in the Nucleus tab look: every state a plain white Box
+    --              with no image, the button's BackgroundColor the theme's plate when due and clear otherwise, the labels in the tab role's inks, the shown tab's marker the accent underline; shots
     --              wt-tabhover-polar-night (a tab hovered) and, with the game's own look, wt-stock (WTTABLOOK: the worn strip stays)
+    --   WTHOVERMOVE (story 18) the pointer moved in steps across the tabs, each tab's drawn plate judged every game tick; WTTABRESTORE
+    --              Nightmare on the open screen puts BackgroundColor and the brushes back; the pixel check is test/tabhover-sweep.ps1
     --   WTREMOVE   remove puts a badge's label back and the elements back in VerticalBox_202; the owner is cleared
     --   (game update V8.3.3 story 15, one left edge: marker rows on Expedition, Crew and Enemies; after each tab's click)
     --   WTEDGE     per tab: the left of each game label read from the live geometry against the marker row's label (game rows that
@@ -351,6 +353,12 @@ return function(X)
                 out.states[state] = { draw = br and tonumber(try(function() return br.DrawAs end)), image = v(res) and fname(res) or nil,
                     a = c and tonumber(c.A), r = c and tonumber(c.R), g = c and tonumber(c.G), b = c and tonumber(c.B) }
             end
+            local bg = t and try(function() return t.BackgroundColor end)
+            out.bg = bg and { r = tonumber(try(function() return bg.R end)), g = tonumber(try(function() return bg.G end)),
+                b = tonumber(try(function() return bg.B end)), a = tonumber(try(function() return bg.A end)) } or nil
+            out.hov = t ~= nil and try(function() return t:IsHovered() end) == true
+            out.foc = t ~= nil and try(function() return t:HasKeyboardFocus() end) == true
+            out.prs = t ~= nil and try(function() return t:IsPressed() end) == true
             local lc = l and try(function() return l.ColorAndOpacity.SpecifiedColor end)
             out.label = lc and { r = lc.R, g = lc.G, b = lc.B } or nil
             local m = b and try(function() return b.Markers[i] end)
@@ -458,6 +466,34 @@ return function(X)
         end
         local function focusOn(w) return w ~= nil and try(function() w:SetKeyboardFocus() return true end) == true end
         local function near(a, b) return a ~= nil and b ~= nil and math.abs(a - b) < 0.02 end
+        local DIR = debug.getinfo(1, "S").source:sub(2):match("^(.*)[\\/]")
+        -- release 15 polish story 18: what tab i may draw now under the Nucleus look. Every state is a plain white Box (no image),
+        -- and the button's BackgroundColor is the plate: the hover (pressed) colour when the pointer is on the tab or it is
+        -- unshown and focused, else clear. shown: the shown tab's index. Returns the faults ("" when it draws right).
+        local function plateFault(f, i, shown)
+            local tt = mod("theme").themes["polar-night"].gameScreen.tab
+            local due = f.hov or (f.foc and i ~= shown)
+            local want = due and (f.prs and tt.pressed or tt.hover) or nil
+            local out = {}
+            for _, state in ipairs({ "Normal", "Hovered", "Pressed" }) do
+                local s = f.states[state]
+                if not (s and s.draw == 1 and s.image == nil) then
+                    out[#out + 1] = string.format("%s draw %s image %s", state, tostring(s and s.draw), tostring(s and s.image))
+                end
+            end
+            local bg = f.bg
+            if not bg then
+                out[#out + 1] = "background unreadable"
+            elseif want then
+                if not (near(bg.r, want.r) and near(bg.g, want.g) and near(bg.b, want.b) and near(bg.a, want.a)) then
+                    out[#out + 1] = string.format("background %.2f,%.2f,%.2f,%.2f want the %s plate", bg.r, bg.g, bg.b, bg.a, f.prs and "pressed" or "hover")
+                end
+            elseif not near(bg.a, 0) then
+                out[#out + 1] = string.format("background alpha %.2f want 0", bg.a or -1)
+            end
+            return table.concat(out, ", ")
+        end
+        local function shownIndex() for i = 1, 4 do if drawn(grp(i)) then return i end end return nil end
         -- the focus look's reads off the widgets: the arrow button's background, the row's strip colour
         local function arrowBg(tabI)
             local row, r = rowKind(tabI, false)
@@ -570,11 +606,12 @@ return function(X)
             for i = 1, 4 do
                 local f = tabFace(i)
                 local n, h, p = f.states.Normal, f.states.Hovered, f.states.Pressed
-                if n.draw ~= 0 then flat[#flat + 1] = string.format("tab %d Normal draw %s (want none)", i, tostring(n.draw)) end
-                for _, st in ipairs({ { "Hovered", h, tt.hover }, { "Pressed", p, tt.pressed } }) do
+                local fault = plateFault(f, i, 1)
+                if fault ~= "" then flat[#flat + 1] = "tab " .. i .. " " .. fault end
+                for _, st in ipairs({ { "Normal", n }, { "Hovered", h }, { "Pressed", p } }) do
                     local s2 = st[2]
-                    if s2.draw ~= 1 or s2.image ~= nil or not (near(s2.r, st[3].r) and near(s2.g, st[3].g) and near(s2.b, st[3].b) and near(s2.a, st[3].a)) then
-                        flat[#flat + 1] = string.format("tab %d %s draw %s image %s tint %s,%s,%s,%s", i, st[1], tostring(s2.draw), tostring(s2.image), tostring(s2.r), tostring(s2.g), tostring(s2.b), tostring(s2.a))
+                    if not (near(s2.r, 1) and near(s2.g, 1) and near(s2.b, 1) and near(s2.a, 1)) then
+                        flat[#flat + 1] = string.format("tab %d %s tint %s,%s,%s,%s", i, st[1], tostring(s2.r), tostring(s2.g), tostring(s2.b), tostring(s2.a))
                     end
                 end
                 local want = (i == 1) and tt.selected or tt.idle -- Expedition is the first tab and shown
@@ -587,9 +624,10 @@ return function(X)
                         flat[#flat + 1] = "tab 1 marker " .. (m and string.format("%.2f,%.2f,%.2f align %s h %s", m.r, m.g, m.b, tostring(m.va), tostring(m.h)) or "none")
                     end
                 end
-                print(string.format("WTFLAT polar-night tab %d: N %s H %s,%s P %s label %s", i, tostring(n.draw), tostring(h.draw), tostring(h.image), tostring(p.draw), f.label and string.format("%.2f", f.label.r) or "?"))
+                print(string.format("WTFLAT polar-night tab %d: N %s H %s,%s P %s bg a %s hov %s focus %s label %s", i, tostring(n.draw), tostring(h.draw), tostring(h.image), tostring(p.draw),
+                    tostring(f.bg and f.bg.a), tostring(f.hov), tostring(f.foc), f.label and string.format("%.2f", f.label.r) or "?"))
             end
-            check(#flat == 0, "WTTABFLAT the four tabs draw flat in the Nucleus tab look (clear, plate tint on hover and press, tab-role inks, the shown tab's accent underline)%s", #flat > 0 and (": " .. table.concat(flat, "; ")) or "")
+            check(#flat == 0, "WTTABFLAT the four tabs draw flat in the Nucleus tab look (plain white Box brushes, the plate in BackgroundColor only when due, tab-role inks, the shown tab's accent underline)%s", #flat > 0 and (": " .. table.concat(flat, "; ")) or "")
             pickerValue("polar-night")
             presetValue("polar-night")
             local bad = {}
@@ -784,36 +822,118 @@ return function(X)
             local f = tabFace(3)
             check(f.label ~= nil and near(f.label.r, tt.hot.r) and near(f.label.g, tt.hot.g) and near(f.label.b, tt.hot.b),
                 "WTTABHOVER the hovered unselected tab's label is the hot ink (%s)", f.label and string.format("%.2f,%.2f,%.2f", f.label.r, f.label.g, f.label.b) or "none")
+            local fault = plateFault(f, 3, shownIndex())
+            check(f.hov and fault == "", "WTTABPLATE the hovered tab draws the hover plate (hovered %s)%s", tostring(f.hov), fault ~= "" and (": " .. fault) or "")
         end)
         H.shot("wt-tabhover-polar-night")
-        -- release 15 polish story 9, the hover flicker: the pointer rests on Enemies, sampled eight times 150 ms apart: only Enemies is hot, the
-        -- shown tab keeps the selected ink, the others stay idle
-        W.samples = {}
-        for n = 1, 8 do
-            step("wt: hover sample " .. n, function()
-                local shown = shownList()
-                local idx = ({ expedition = 1, crew = 2, enemies = 3, supplies = 4 })[shown]
-                local row = {}
-                for i = 1, 4 do local l = tabFace(i).label row[i] = l and { r = l.r, g = l.g, b = l.b } or nil end
-                W.samples[n] = { row = row, shown = idx }
-                return msAfter(0.15), 2
+        step("wt: tab hover away", function() return X.request("move 4 4"), 40, "move away" end)
+        -- release 15 polish story 18: the pointer moves in steps across the four tabs while every game tick judges each tab's drawn
+        -- plate against the pointer and the focus (WTHOVERMOVE). A fault counts when the same tab is wrong two ticks running:
+        -- the sampler may run before the module's frame loop in the tick the pointer arrives.
+        local MOVES = 24
+        step("wt: hover move start", function()
+            W.move = { ticks = 0, hovered = {}, bad = {}, n = 0, was = {} }
+            local m = W.move
+            local function judge()
+                local shown = shownIndex()
+                if not shown then return end
+                m.ticks = m.ticks + 1
+                for i = 1, 4 do
+                    local f = tabFace(i)
+                    if f.hov then m.hovered[i] = true end
+                    local fault = plateFault(f, i, shown)
+                    if fault ~= "" and m.was[i] then
+                        m.n = m.n + 1
+                        if #m.bad < 6 then m.bad[#m.bad + 1] = string.format("tick %d tab %d (hovered %s focus %s): %s", m.ticks, i, tostring(f.hov), tostring(f.foc), fault) end
+                    end
+                    m.was[i] = fault ~= ""
+                end
+            end
+            m.loop = LoopInGameThreadWithDelay(1, function()
+                local ok, err = pcall(judge)
+                if not ok and not m.err then m.err = tostring(err) end
+            end)
+        end)
+        for n = 0, MOVES do
+            step("wt: hover move " .. n, function()
+                local b = bar()
+                local r1 = b and absRect(try(function() return b.Tabs[1] end))
+                local r4 = b and absRect(try(function() return b.Tabs[4] end))
+                if not (r1 and r4) then say("WTHOVERMOVE no tab geometry") return nil end
+                local x = r1.l - 10 + (r4.r + 10 - (r1.l - 10)) * n / MOVES
+                return X.request(string.format("move %d %d", math.floor(x), math.floor((r1.t + r1.b) / 2))), 30, "hover move " .. n
             end)
         end
-        step("wt: hover samples check", function()
-            local tt = mod("theme").themes["polar-night"].gameScreen.tab
+        step("wt: hover move check", function()
+            local m = W.move
+            if m.loop then pcall(CancelDelayedAction, m.loop) m.loop = nil end
+            local seen = 0
+            for i = 1, 4 do if m.hovered[i] then seen = seen + 1 end end
+            check(m.n == 0 and not m.err and m.ticks > MOVES and seen == 4, "WTHOVERMOVE %d pointer moves across the tabs, %d ticks judged, %d of 4 tabs hovered, %d fault(s)%s%s", MOVES + 1,
+                m.ticks, seen, m.n, #m.bad > 0 and (": " .. table.concat(m.bad, "; ")) or "", m.err and (" sampler error: " .. m.err) or "")
+            local st = core().ui.game.worldTabs.stats()
+            say("WTFRAMECOST %s frame-loop ticks, %s ms in them (%.3f ms a tick)", tostring(st.frames), tostring(st.frameMs),
+                (tonumber(st.frames) or 0) > 0 and st.frameMs / st.frames or 0)
+        end)
+        step("wt: hover move away", function() return X.request("move 4 4"), 40, "move away" end)
+        -- story 18: the Theme setting on Nightmare with the screen open puts every recorded value back, BackgroundColor included
+        step("wt: tab restore nightmare", function()
+            W.themeOpen = ModRef:GetSharedVariable(LOW .. ".ui.theme")
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", "nightmare")
+            return msAfter(2.0), 6
+        end)
+        step("wt: tab restore check", function()
             local bad = {}
-            for n, smp in ipairs(W.samples) do
-                for i = 1, 4 do
-                    local want = (i == smp.shown) and tt.selected or (i == 3 and tt.hot or tt.idle)
-                    local got = smp.row[i]
-                    if not (got and near(got.r, want.r) and near(got.g, want.g) and near(got.b, want.b)) then
-                        bad[#bad + 1] = string.format("#%d tab %d %s want %.2f,%.2f,%.2f", n, i, got and string.format("%.2f,%.2f,%.2f", got.r, got.g, got.b) or "none", want.r, want.g, want.b)
+            local shown = shownIndex()
+            for i = 1, 4 do
+                local f = tabFace(i)
+                local bg = f.bg
+                if not (bg and near(bg.r, 1) and near(bg.g, 1) and near(bg.b, 1) and near(bg.a, 1)) then
+                    bad[#bad + 1] = string.format("tab %d background %s", i, bg and string.format("%.2f,%.2f,%.2f,%.2f", bg.r, bg.g, bg.b, bg.a) or "unreadable")
+                end
+                for _, state in ipairs({ "Normal", "Hovered", "Pressed" }) do -- the shown tab draws no face in the game (tab 1 was recorded while shown)
+                    local s = f.states[state]
+                    if i ~= shown and i ~= 1 and not (s.draw == 1 and tostring(s.image):find("M_NN_WornStrip", 1, true) and near(s.r, 1) and near(s.g, 1) and near(s.b, 1) and near(s.a, 1)) then
+                        bad[#bad + 1] = string.format("tab %d %s draw %s image %s tint %s,%s,%s,%s", i, state, tostring(s.draw), tostring(s.image), tostring(s.r), tostring(s.g), tostring(s.b), tostring(s.a))
                     end
                 end
             end
-            check(#bad == 0, "WTHOVERFLICKER 8 samples with the pointer on Enemies: only it is hot, the shown tab selected, the rest idle%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            check(#bad == 0, "WTTABRESTORE Nightmare on the open screen: every tab's BackgroundColor and worn strip are back%s", #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
+            return msAfter(2.0), 6
         end)
-        step("wt: tab hover away", function() return X.request("move 4 4"), 40, "move away" end)
+        -- story 18: the outside pixel sweep (test/tabhover-sweep.ps1) drops tabsweep-hold.txt next to this file; only then
+        -- does the run stop here, once per theme, until the sweep has captured the tabs. A plain run goes straight on.
+        local function fileThere(name) local f = io.open(DIR .. "\\" .. name, "r") if f then f:close() return true end return false end
+        for _, mode in ipairs({ "polar-night", "nightmare" }) do
+            step("wt: tabsweep " .. mode .. " theme", function()
+                if not fileThere("tabsweep-hold.txt") then return end
+                ModRef:SetSharedVariable(LOW .. ".ui.theme", mode)
+                core().ui.game.worldTabs.select(W.h, "expedition")
+                return msAfter(2.0), 6
+            end)
+            step("wt: tabsweep " .. mode, function()
+                if not fileThere("tabsweep-hold.txt") then return end
+                local b = bar()
+                local rects = {}
+                for i = 1, 4 do
+                    local r = b and absRect(try(function() return b.Tabs[i] end))
+                    rects[i] = r and string.format("%d,%d,%d,%d", math.floor(r.l), math.floor(r.t), math.floor(r.r), math.floor(r.b)) or "0,0,0,0"
+                end
+                local br = absRect(prop(H.screen(), "Create_3"))
+                focusOn(b and try(function() return b.Tabs[1] end))
+                local done = "tabsweep-done-" .. mode .. ".txt"
+                say("TABSWEEP READY %s tabs=%s btn=%s", mode, table.concat(rects, ";"),
+                    br and string.format("%d,%d,%d,%d", math.floor(br.l), math.floor(br.t), math.floor(br.r), math.floor(br.b)) or "0,0,0,0")
+                return function() return fileThere(done) end, 300, "tabsweep " .. mode
+            end)
+        end
+        step("wt: tabsweep theme back", function()
+            if not fileThere("tabsweep-hold.txt") then return end
+            ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
+            core().ui.game.worldTabs.select(W.h, "enemies")
+            return msAfter(2.0), 6
+        end)
         -- story 53 (V8.3.3: the rows sit in the tab groups, one level inside VerticalBox_202): a focused picker arrow takes the
         -- accent and goes idle when the focus moves on; a focused check box row's strip takes rowFocus and goes idle again
         step("wt: rowlook arrow tab", function()
