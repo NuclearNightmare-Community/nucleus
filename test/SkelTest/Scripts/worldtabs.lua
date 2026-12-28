@@ -1037,7 +1037,7 @@ return function(X)
         for _, mode in ipairs({ "polar-night", "nightmare" }) do focusSteps(mode) end
         step("wt: focus theme back", function()
             ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
-            core().ui.game.worldTabs.select(W.h, "enemies")
+            core().ui.game.worldTabs.select(W.h, "expedition")
             return msAfter(2.0), 6
         end)
         -- story 18: the outside pixel sweep (test/tabhover-sweep.ps1) drops tabsweep-hold.txt next to this file; only then
