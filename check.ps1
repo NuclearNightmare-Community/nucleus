@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -135,6 +135,15 @@ foreach ($p in 'menu1', 'match1') {
                     'restart-start-1', 'restart-start-nil', 'restart-start-str', 'restart-start-table', 'restart-start-true', 'restart-start-two') {
         $badInput += "\[$T\] OK CASE $p\.$id "
     }
+}
+# Release 15 polish story 17: <Core>_Keep, in both worlds and off the game thread.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'none', 'one', 'three', 'object-nil', 'object-str', 'object-float', 'object-uobject', 'gi-nil', 'gi-table', 'object-0',
+                    'object-neg', 'gi-huge', 'object-unknown', 'object-freed', 'gi-freed', 'context-asset', 'context-world', 'world', 'level',
+                    'package', 'cdo', 'script', 'gi-object', 'class', 'again', 'font') {
+        $badInput += "\[$T\] OK CASE $p\.keep-$id "
+    }
+    $badInput += "\[$T\] OK CASE $p\.off-keep "
 }
 # Map service story 17: core's map setup alive() against real UE4SS values (refused: a missing member's placeholder, a
 # struct value, a TArray, an out-array entry, nil, a number, a string, a table; live: actor, class, function, world, object).
@@ -2680,6 +2689,22 @@ foreach ($th in 'nightmare', 'polar-night') {
 }
 $listsel += "\[$T\] OK LSGAP polar-night: " # design language story 41: Polar Night only
 $listsel += @("!\[$T\] FAIL LS","\[$T\] END result=PASS")
+# Release 15 polish story 17: a drop-down's list after a garbage collection (test/SkelTest/Scripts/dropgc.lua).
+$dropdownGc = $started + @(
+    "\[$T\] SCENARIO dropdown-gc "
+    "\[$T\] OK DDGC kept "
+    "#23|\[$T\] OK DDGC open \d+ "
+    "\[$T\] OK DDGC realclick "
+    "\[$T\] OK DDGC second "
+    "\[$T\] OK DDGC summary 23/23 "
+    "\[$T\] OK DDGC time "
+    "\[$T\] OK DDGC modmanager after a collection"
+    "\[$T\] OK DDGC createworld after a collection"
+    "!\[$T\] FAIL "
+    "!ui screen##dd attach left "
+    "!WARN drop-downs: their lists"
+    "\[$T\] END result=PASS"
+)
 # Core story 68: the modswitch scenario (test/SkelTest/Scripts/modswitch.lua), seven sessions in one VM run: the MS* lines of
 # every session (the numbers are the session) and one END at the end.
 $modswitch = $started + @("\[$T\] SCENARIO modswitch ")
@@ -2756,6 +2781,7 @@ $expect = @{
     'controls-restart' = $controlsRestart
     'image'     = $image
     'listsel'   = $listsel
+    'dropdown-gc' = $dropdownGc
     'soak'      = $soak
     'manual'    = $manual
     'bad-input' = $badInput

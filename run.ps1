@@ -38,6 +38,8 @@
   links.ps1 through -AfterPublish: links don't survive the copy); the restore puts <name>Data back.
   themes (UI design system story 30): in the VM the run also stages Mod Manager (its deploy.ps1 -Staged; -ModManager
   names the checkout, default <workspace>\mods\mod-manager) so the LOBBYMM steps click its real MANAGE MODS.
+  dropdown-gc (release 15 polish story 17; VM only, like the others it takes screenshots): a drop-down's list opened after
+  CollectGarbage and 75 s idle; the run also stages Mod Manager (-ModManager).
   worldhelp (release 15 polish story 14): in the VM the run also stages Custom Game Settings (its deploy.ps1 -Staged);
   worldhelp-stock is the same screen without it.
   controls and controls-restart (core story 44) run in that order: before controls the copy's
@@ -49,7 +51,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'modswitch', 'orphan', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak')]
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 1150 s for modswitch (seven game sessions, x1.5 in the VM: 1725 s), 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -61,7 +63,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Core story 43: intercept presses Ctrl+R, which only the VM run enables (Invoke-NNBSpRun -HotReload); never on the host.
 if ($Scenario -eq 'intercept' -and $Target -ne 'vm') { Write-Host 'refused: the intercept scenario runs only in the VM (-Target vm): it needs UE4SS''s hot reload, which only the VM run turns on.'; exit 1 }
-$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 1200 } 'worldhelp' { 1200 } 'worldhelp-stock' { 600 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } default { 420 } }
+$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 1200 } 'worldhelp' { 1200 } 'worldhelp-stock' { 600 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } 'dropdown-gc' { 900 } default { 420 } }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $here     = $PSScriptRoot
 $name     = (Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json).name
@@ -92,6 +94,7 @@ $controlsSav = {
 }
 
 if ($Scenario -eq 'worldhelp' -and $Target -ne 'vm') { Write-Host 'refused: the worldhelp scenario stages Custom Game Settings; it is run only in the VM (-Target vm)'; exit 1 }
+if ($Scenario -eq 'dropdown-gc' -and $Target -ne 'vm') { Write-Host 'refused: the dropdown-gc scenario clicks and takes screenshots; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'orphan' -and $Target -ne 'vm') { Write-Host 'refused: the orphan scenario seeds fixture mods and an installed.txt record and stages a plan; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'modswitch' -and $Target -ne 'vm') { Write-Host 'refused: the modswitch scenario closes the game seven times and is run only in the VM (-Target vm)'; exit 1 }
 if ($Target -eq 'vm') {
@@ -135,7 +138,8 @@ if ($Target -eq 'vm') {
         $switchArgs = @{ DataDirs = "${name}Data" }
     }
     $mmDir = $null
-    if ($Scenario -eq 'themes') {
+    # Release 15 polish story 17: dropdown-gc opens one of Mod Manager's own lists too.
+    if ($Scenario -in 'themes', 'dropdown-gc') {
         $mmDir = if ($ModManager) { (Resolve-Path $ModManager).Path } else { Join-Path $root 'mods\mod-manager' }
         if (-not (Test-Path (Join-Path $mmDir 'deploy.ps1'))) { Write-Host "refused: no Mod Manager checkout at $mmDir (-ModManager)"; exit 1 }
         $vmMods += 'ModManager'

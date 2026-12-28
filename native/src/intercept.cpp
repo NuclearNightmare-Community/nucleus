@@ -12,6 +12,7 @@
 //   <Core>_FnRelease(id) -> boolean                            game thread
 //   <Core>_FnSuspend(id, on)                                   game thread
 //   <Core>_FnList() -> string                                  any thread
+//   <Core>_Keep(object, gameInstance) -> true                  game thread (below: "keeping an asset loaded")
 // The owner of a rule is the calling Lua mod (get_mod_ref), never an argument.
 //
 // The callback's hot path returns at once when no rule exists (an atomic count), off the game thread, or when the
@@ -73,6 +74,7 @@ namespace core_native::intercept
     const std::string g_fn_release = std::string{CORE_NAME} + "_FnRelease";
     const std::string g_fn_suspend = std::string{CORE_NAME} + "_FnSuspend";
     const std::string g_fn_list = std::string{CORE_NAME} + "_FnList";
+    const std::string g_fn_keep = std::string{CORE_NAME} + "_Keep";
 
     namespace
     {
@@ -383,6 +385,58 @@ namespace core_native::intercept
                 it->second.added = added;
                 it->second.gi = gi_weak;
                 it->second.offset = offset;
+            }
+        }
+
+        // ------------------------------------------------------------------ keeping an asset loaded (<Core>_Keep)
+        // Release 15 polish story 17: core keeps what a drop-down's list draws (widget classes, fonts, textures, materials,
+        // sounds) loaded the same way, with entries that are never removed: a click may not load anything, and a garbage
+        // collection unloads whatever only weak handles hold. Only top-level assets, so nothing of a world is ever kept.
+        constexpr const CharType* k_world_class = STR("/Script/Engine.World");
+        constexpr size_t k_max_kept = 256;
+        std::vector<uint64_t> g_kept; // the entries core added for Keep (hold_key); game thread only
+
+        // nullptr when obj is a top-level asset of a /Game/ or /Engine/ package, else why it isn't. obj proven live.
+        auto not_an_asset(UObject* obj) -> const char*
+        {
+            if (obj->HasAnyFlags(static_cast<EObjectFlags>(RF_ClassDefaultObject | RF_ArchetypeObject | RF_Transient)))
+            {
+                return "it is a default object, an archetype or transient";
+            }
+            UObject* pkg = obj->GetOuterPrivate();
+            if (!pkg || pkg->GetOuterPrivate() || !pkg->GetClassPrivate() || to_string(pkg->GetClassPrivate()->GetName()) != "Package")
+            {
+                return "its outer is not a package";
+            }
+            const std::string name = to_string(pkg->GetName());
+            if ((!name.starts_with("/Game/") && !name.starts_with("/Engine/")) || name == "/Engine/Transient")
+            {
+                return "its package is not under /Game/ or /Engine/";
+            }
+            auto* world = UObjectGlobals::StaticFindObject<UClass*>(nullptr, nullptr, k_world_class);
+            if (!world || obj->IsA(world)) return "it is a world";
+            return nullptr;
+        }
+
+        // 1 = raw is in the game instance's ReferencedObjects, 0 = it isn't, -1 = SEH fault or not a sane array.
+        int referenced_raw(UObject* gi, int32_t offset, UObject* raw, unsigned long* fault)
+        {
+            *fault = 0;
+            __try
+            {
+                const auto* a = reinterpret_cast<const RawArray*>(reinterpret_cast<const uint8_t*>(gi) + offset);
+                if (a->num < 0 || a->num > a->max || (a->num > 0 && !a->data)) return -1;
+                auto* const* items = static_cast<UObject* const*>(a->data);
+                for (int32_t i = 0; i < a->num; ++i)
+                {
+                    if (items[i] == raw) return 1;
+                }
+                return 0;
+            }
+            __except (seh_filter(GetExceptionCode()))
+            {
+                *fault = GetExceptionCode();
+                return -1;
             }
         }
 
@@ -798,6 +852,59 @@ namespace core_native::intercept
     }
 
     // ------------------------------------------------------------------ the natives
+
+    // <Core>_Keep(object, gameInstance) -> true once the game instance references the object. Both are weak handles
+    // (<Core>_Ref). Idempotent per object; there is no release.
+    int l_keep(const Lua& lua)
+    {
+        const std::string& fn = g_fn_keep;
+        return guarded(lua, fn, [&] {
+            require_game_thread(fn);
+            require_args(lua, fn, 2, " (object, gameInstance)");
+            // Arguments are taken from the bottom of the stack: each read removes argument 1.
+            if (!lua.is_integer(1)) throw ArgError(std::format("{}: argument 1 (object) must be an integer handle, got {}", fn, describe_first_arg(lua)));
+            const int64_t object = lua.get_integer(1);
+            if (!lua.is_integer(1)) throw ArgError(std::format("{}: argument 2 (gameInstance) must be an integer handle, got {}", fn, describe_first_arg(lua)));
+            const int64_t context = lua.get_integer(1);
+            if (object < 1 || object > k_max_id) throw ArgError(std::format("{}: object handle {} is out of range (1..{})", fn, object, k_max_id));
+            if (context < 1 || context > k_max_id) throw ArgError(std::format("{}: gameInstance handle {} is out of range (1..{})", fn, context, k_max_id));
+
+            FWeakObjectPtr weak{}, gi_weak{};
+            UObject* obj = handle_object(fn, "object", object, &weak);
+            UObject* gi = handle_object(fn, "gameInstance", context, &gi_weak);
+            auto [gi_class, arr] = gi_layout();
+            if (!gi->IsA(gi_class) || gi->HasAnyFlags(static_cast<EObjectFlags>(RF_ClassDefaultObject | RF_ArchetypeObject)))
+            {
+                throw ArgError(std::format("{}: gameInstance {} is not a game instance", fn, quote(to_string(gi->GetName()))));
+            }
+            if (const char* why = not_an_asset(obj))
+            {
+                throw ArgError(std::format("{}: object {} is not an asset ({})", fn, quote(to_string(obj->GetName())), why));
+            }
+
+            Result r;
+            r.kind = Result::Kind::Bool;
+            unsigned long fault{};
+            const int held = referenced_raw(gi, arr->GetOffset_Internal(), obj, &fault);
+            if (held < 0)
+            {
+                if (fault) log_fault(fn, "reading the game instance's references", fault, static_cast<uint64_t>(object));
+                throw ArgError(std::format("{}: internal error: the game instance's references can't be read (logged); nothing was added", fn));
+            }
+            if (held == 0)
+            {
+                const uint64_t key = hold_key(weak);
+                const bool known = std::find(g_kept.begin(), g_kept.end(), key) != g_kept.end();
+                if (!known && g_kept.size() >= k_max_kept) throw ArgError(std::format("{}: too many kept objects ({})", fn, k_max_kept));
+                if (!known) g_kept.push_back(key);
+                FScriptArrayHelper helper(arr, arr->ContainerPtrToValuePtr<void>(gi));
+                const int32_t i = helper.AddValue();
+                *reinterpret_cast<UObject**>(helper.GetRawPtr(i)) = obj;
+            }
+            r.boolean = true;
+            return r;
+        });
+    }
 
     // <Core>_FnIntercept(path, target, action, value) -> id
     int l_intercept(const Lua& lua)

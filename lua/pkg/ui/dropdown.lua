@@ -42,6 +42,7 @@ local X = require(BASE .. ".ui.text")
 local A = require(BASE .. ".ui.assets")
 local St = require(BASE .. ".ui.strings")
 local SC = require(BASE .. ".ui.screen")
+local N = require(BASE .. ".native")
 local theme = require(BASE .. ".ui.theme")
 
 ---@class Nucleus.Ui.DropdownOpts
@@ -558,6 +559,99 @@ local function onOption(ctx)
 end
 DD._onDropdown, DD._onOption = onDropdown, onOption
 
+-- ---------------------------------------------------------------- what the open list draws stays loaded
+-- A garbage collection unloads whatever only weak handles hold, and the click hook may load nothing: the screen, list and
+-- option classes and every asset the open list (and its control, open) draws, in every built theme, are referenced by
+-- the game instance (<Core>_Keep). Kept once, the weak handles in text.lua and assets.lua stay good.
+local KEEP_CLASSES = { "screen", "list", "ddoption" }
+local KEEP_TRIES = 20 -- UI ticks an item that can't be loaded is tried again
+
+function DD._drawnAssets()
+    local seen, out = {}, {}
+    local function add(key)
+        if key and not seen[key] then seen[key] = true; out[#out + 1] = key end
+    end
+    local names = {}
+    for name in pairs(theme.themes) do names[#names + 1] = name end
+    table.sort(names)
+    add("font:Engine")
+    for _, name in ipairs(names) do
+        local th = theme.themes[name]
+        local d = th.dropdown
+        local lt = d.list
+        for _, r in ipairs({ d.value, d.count, lt.label, lt.count }) do add("font:" .. r.font) end
+        if d.face ~= "flat" then add("mat:strip"); add("mat:selection") end
+        if lt.focus.face == "selection" then add("mat:selection") end
+        if lt.material and lt.material ~= "none" then add("mat:" .. lt.material) end
+        add(d.chevron.art == "arrow" and "tex:arrow-right" or ("art:" .. d.chevron.art))
+        add("art:tick")
+        for _, s in pairs({ th.sound.pressed, th.sound.hovered }) do
+            if type(s) == "string" then add("snd:" .. s) end
+        end
+    end
+    return out
+end
+
+local keep = { done = false, held = {}, tries = {}, warned = false }
+
+local function keepWarn(fmt, ...)
+    if keep.warned then return end
+    keep.warned = true
+    C.log.warn("drop-downs: their lists' classes and assets can't be kept loaded (a list may open late after a garbage collection): " .. fmt, ...)
+end
+
+-- One pass, outside any hook. keep.done: nothing left to try in this Lua state.
+local function keepDrawn()
+    if keep.done or X._inHook() or A.hooked() then return end
+    local name = C.NAME .. "_Keep"
+    if type(_G[name]) ~= "function" then
+        keep.done = true
+        keepWarn("%s is missing", name)
+        return
+    end
+    local okG, gi = pcall(FindFirstOf, "GameInstance")
+    if not (okG and C.valid(gi)) then
+        keep.tries.gi = (keep.tries.gi or 0) + 1
+        if keep.tries.gi >= KEEP_TRIES then keep.done = true; keepWarn("no game instance") end
+        return
+    end
+    local okH, giRef = pcall(C.ref, gi)
+    if not okH then
+        keep.done = true
+        keepWarn("%s", firstLine(giRef))
+        return
+    end
+    local pending = false
+    local function one(key, get)
+        if keep.held[key] then return end
+        local tries = keep.tries[key] or 0
+        if tries >= KEEP_TRIES then return end
+        local okO, o = pcall(get)
+        if not (okO and o) then
+            keep.tries[key] = tries + 1
+            pending = true
+            if tries + 1 >= KEEP_TRIES then keepWarn("%s could not be loaded", key) end
+            return
+        end
+        local okR, h = pcall(C.ref, o)
+        local okK, got = false, h
+        if okR then
+            okK, got = N.call(name, h, giRef)
+            pcall(C.free, h)
+        end
+        if okK and got == true then keep.held[key] = true
+        else
+            keep.tries[key] = KEEP_TRIES -- refused: not tried again
+            keepWarn("%s: %s", key, okK and "refused" or firstLine(got))
+        end
+    end
+    for _, kind in ipairs(KEEP_CLASSES) do one("class:" .. kind, function() return X._classOf(kind) end) end
+    for _, key in ipairs(DD._drawnAssets()) do one(key, function() return (A.get(key)) end) end
+    pcall(C.free, giRef)
+    keep.done = not pending
+end
+DD._keep, DD._keepDrawn = keep, keepDrawn
+
 -- From the UI poll (never inside a hook), once a drop-down exists and the classes are loaded: both hooks, and the
 -- option class loaded beforehand (the list opens inside the click hook, where only the cache is read).
 local function ensureHooks()
@@ -575,9 +669,10 @@ local function ensureHooks()
     X._classOf("screen")
     A.get("art:tick")
     A.get("art:chevron")
+    keepDrawn()
 end
 H._host{ poll = function() end, reset = function() end, dispatch = function()
-    if S.hooked and S.optionHooked then return nil end
+    if S.hooked and S.optionHooked and keep.done then return nil end
     for _, el in ipairs(C.order) do
         if el.kind == "dropdown" and not el.removed then ensureHooks() return nil end
     end

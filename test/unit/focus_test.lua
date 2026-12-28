@@ -7316,5 +7316,136 @@ do
     RegisterHook = rh
     ok(S41.rowClickHooked == true and S41.rowClickTries == nT + 1 and countLogs("OnRowClick") == nW + 1, "story 41 old pak: one WARN, tried once", countLogs("OnRowClick") - nW)
 end
+-- Release 15 polish story 17: what an open drop-down list draws is kept by the game instance (<Core>_Keep), so a garbage
+-- collection between the drop-down's setup and a click takes none of it and the list is drawn in the click hook. The fake
+-- collection unloads every listed class and asset that Keep was not given (and drops the weak handles to them); GetAsset
+-- loads it again.
+do
+    local DD = require("nucleus.ui.dropdown")
+    local CLICK = "WBP_NucleusDropdown_C:Nucleus_OnDropdownClicked"
+    local classes = { LISTCLASS, SCREENCLASS, T.OPTCLASS }
+    local gi = obj({ __class = "GameInstance" }, "/Engine/Transient.GameInstance_0")
+    local kept, entries, calls, refuse = {}, 0, 0, false
+    local realGetAsset = F.objects["/Script/AssetRegistry.Default__AssetRegistryHelpers"].GetAsset
+    local unloaded = {}
+    F.objects["/Script/AssetRegistry.Default__AssetRegistryHelpers"].GetAsset = function(self, a)
+        local p = a.PackageName .. "." .. a.AssetName
+        local o = unloaded[p]
+        if o then unloaded[p] = nil; o.__alive = true; F.objects[p] = o end
+        return realGetAsset(self, a)
+    end
+    local function collect()
+        -- the closed list's widgets go with their window
+        for id, el in pairs(C.els) do
+            if id:sub(1, 4) == "#dd:" then local w = X._liveWidget(el) if w then w.__alive = false end end
+        end
+        local all = {}
+        for _, c in ipairs(classes) do all[#all + 1] = c end
+        for _, a in pairs(F.assets) do all[#all + 1] = a end
+        local n = 0
+        for _, o in ipairs(all) do
+            if o.__alive and not kept[o] then
+                n = n + 1
+                unloaded[o.__path] = o
+                kill(o)
+                for h, v in pairs(handles) do if v == o then handles[h] = nil end end
+            end
+        end
+        return n
+    end
+    local function reload()
+        for p, o in pairs(unloaded) do o.__alive = true; F.objects[p] = o; unloaded[p] = nil end
+    end
+    local function keepFake(h, g)
+        calls = calls + 1
+        if refuse then error("Nucleus_Keep: refused by the test", 0) end
+        assert(handles[g] == gi, "Keep: not the game instance")
+        local o = assert(handles[h], "Keep: unknown handle")
+        if not kept[o] then kept[o] = true; entries = entries + 1 end
+        return true
+    end
+    local function resetKeep()
+        local k = DD._keep or {} -- (absent without the fix)
+        k.done, k.warned, k.held, k.tries = false, false, {}, {}
+    end
+    local function ticks(n) for _ = 1, n do tick() end end
+    local dw
+    local function click() clock = clock + 300000; T.fire(CLICK, dw) end -- past the 250 ms repeat window
+    local W = SC.open{ id = "K17", theme = "polar-night" }
+    local function options(n) local t = {} for i = 1, n do t[i] = "K" .. i end return t end
+    local function drawn(n)
+        if not X._liveWidget(C.els["#dd:list"]) then return false, "no list" end
+        for i = 1, n do if not X._liveWidget(C.els["#dd:o" .. i]) then return false, "no option " .. i end end
+        return true
+    end
+    ok(countLogs("can't be kept loaded") <= 1, "r15-17 keep unavailable: at most one WARN so far (no Nucleus_Keep)", countLogs("can't be kept loaded"))
+    resetKeep()
+    local warned = countLogs("can't be kept loaded")
+    local h = DD.create{ id = "k17", options = options(8), selected = 3, onChange = function() end, place = { screen = W, corner = "top-left" } }
+    ticks(3)
+    dw = T.tagged("k17")
+    ok(countLogs("can't be kept loaded") == warned + 1 and (DD._keep or {}).done == true, "r15-17 keep unavailable: one WARN, not tried again")
+    click()
+    ok(DD.isOpen(h) and drawn(8), "r15-17 keep unavailable: the drop-down still opens", select(2, drawn(8)))
+    DD.close(h)
+    ticks(1)
+    -- the control: without Keep the fake collection leaves the click with nothing to draw
+    collect()
+    ticks(1) -- as in the game: the UI tick reloads the window class (flushDeferred), never the list class
+    click()
+    ok(DD.isOpen(h) and not drawn(8), "r15-17 control: after a collection with nothing kept, the click draws no list")
+    ticks(2)
+    DD.close(h)
+    reload()
+    ticks(2)
+    -- with Keep
+    Nucleus_Keep, FindFirstOf = keepFake, function(c) return c == "GameInstance" and gi or nil end
+    resetKeep()
+    ticks(25)
+    ok((DD._keep or {}).done == true and kept[LISTCLASS] and kept[SCREENCLASS] and kept[T.OPTCLASS], "r15-17 keep: the screen, list and option classes are kept")
+    local n0, e0 = calls, entries
+    local h2 = DD.create{ id = "k17b", options = options(3), onChange = function() end, place = { screen = W, corner = "bottom-left" } }
+    ticks(5)
+    ok(calls == n0 and entries == e0 and entries == calls, "r15-17 kept once: several drop-downs and ticks, one entry per object", calls .. "/" .. entries)
+    resetKeep() -- another Lua state (or a hot reload): it asks again, the native adds nothing
+    ticks(25)
+    ok(calls > n0 and entries == e0, "r15-17 kept once: another state adds no entry", entries - e0)
+    for round = 1, 3 do
+        collect()
+        local gets = F.getAssets
+        click()
+        ok(DD.isOpen(h) and drawn(8), "r15-17 R1: after a collection the click draws the list and all 8 options, round " .. round, select(2, drawn(8)))
+        ok(F.getAssets == gets and SC.stats().focus == "#dd:o3", "r15-17 R1: nothing loaded in the hook, focus on the current option, round " .. round,
+            (F.getAssets - gets) .. " " .. tostring(SC.stats().focus))
+        local o = T.tagged("#dd:o3")
+        ok(o and o.TickMark.tex and o.Label.font, "r15-17 R1: the first frame has the tick and the font, round " .. round)
+        DD.close(h)
+        ticks(1)
+    end
+    -- refused: one WARN, the drop-down works as before
+    reload()
+    refuse = true
+    resetKeep()
+    local w0 = countLogs("can't be kept loaded")
+    ticks(3)
+    ok(countLogs("can't be kept loaded") == w0 + 1 and (DD._keep or {}).done == true, "r15-17 keep refused: one WARN, not tried again", countLogs("can't be kept loaded") - w0)
+    click()
+    ok(DD.isOpen(h) and drawn(8), "r15-17 keep refused: the drop-down still opens")
+    DD.close(h)
+    -- a class that never loads: one WARN after the last try
+    Nucleus_Keep, refuse = keepFake, false
+    local realClassOf = X._classOf
+    X._classOf = function(kind) if kind == "list" then return nil end return realClassOf(kind) end
+    resetKeep()
+    local w1 = countLogs("can't be kept loaded")
+    ticks(25)
+    X._classOf = realClassOf
+    ok(countLogs("can't be kept loaded") == w1 + 1 and (DD._keep or {}).done == true, "r15-17 keep, a class never loads: one WARN, not tried again",
+        countLogs("can't be kept loaded") - w1)
+    Nucleus_Keep, FindFirstOf = nil, nil
+    F.objects["/Script/AssetRegistry.Default__AssetRegistryHelpers"].GetAsset = realGetAsset
+    DD.remove(h); DD.remove(h2)
+    SC.close(W)
+end
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

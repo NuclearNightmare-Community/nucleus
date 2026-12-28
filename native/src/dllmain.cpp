@@ -3,7 +3,7 @@
 // Registers <Core>_NativeVersion, <Core>_ClockMicros, <Core>_Ref, <Core>_Deref, <Core>_RefFree and the objectives natives
 // (objectives.cpp: <Core>_SetObjectives, <Core>_DescribeObjectives, <Core>_SetTraitorTaskState) and the function
 // interception natives (intercept.cpp, core story 43: <Core>_FnIntercept, <Core>_FnRelease, <Core>_FnSuspend,
-// <Core>_FnList) and the restart natives (restart.cpp, core story 45 / Mod Manager story 8: <Core>_RestartMode,
+// <Core>_FnList, <Core>_Keep) and the restart natives (restart.cpp, core story 45 / Mod Manager story 8: <Core>_RestartMode,
 // <Core>_RestartStart, which start the relaunch helper bin/<Core>Restart.exe) and the catalog natives (catalog.cpp, Mod Manager
 // v2 story 2: <Core>_CatalogRefresh, <Core>_CatalogDownload, <Core>_CatalogPoll, run on a background worker; story 5:
 // <Core>_CatalogStage; story 12: <Core>_CatalogIcon) and the staged-change
@@ -359,6 +359,7 @@ class CoreNative : public CppUserModBase
                 lua.register_function(intercept::g_fn_release.c_str(), &intercept::l_release);
                 lua.register_function(intercept::g_fn_suspend.c_str(), &intercept::l_suspend);
                 lua.register_function(intercept::g_fn_list.c_str(), &intercept::l_list);
+                lua.register_function(intercept::g_fn_keep.c_str(), &intercept::l_keep); // release 15 polish story 17
                 lua.register_function(restart::g_fn_mode.c_str(), &restart::l_mode);
                 lua.register_function(restart::g_fn_start.c_str(), &restart::l_start);
                 lua.register_function(catalog_natives::g_fn_refresh.c_str(), &catalog_natives::l_refresh);
