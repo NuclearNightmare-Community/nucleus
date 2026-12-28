@@ -12,7 +12,9 @@
 -- Game thread only, after connect. Caller bugs raise one clean error "<core>.world.<fn>: <problem>". Watchers run under
 -- pcall on the game thread: from this state's LoadMap post-hook (core registered its own first, so the record is already
 -- published; all mods' LoadMap post-hooks run in registration order), and from a 250 ms poll that runs only while a watch
--- exists (the first call, and a reloaded core, whose hook then runs last). No watcher gets a game object.
+-- exists (the first call, and a reloaded core, whose hook then runs last). From the hook a watcher runs through core.ui's
+-- callDependent: core.ui called there registers no hook (unsafe while the hooks run) and attaches on a later tick.
+-- No watcher gets a game object.
 local BASE = (...):gsub("%.world$", "")
 local V = require(BASE .. ".version")
 local U = require(BASE .. ".util")
@@ -90,7 +92,7 @@ function M.close()
 end
 
 -- ---------------------------------------------------------------- the dependent's side
-local B = { bound = false } -- log, role, getShared, offGameThread
+local B = { bound = false } -- log, role, getShared, inHook
 local watches, order, nextId = {}, {}, 0
 local poll = { gen = 0, running = false, handle = nil }
 local hooked = false
@@ -134,14 +136,14 @@ local function roleNow(r)
 end
 
 -- Calls every watcher that hasn't had this world. A copy of the ids: a watch made by a watcher waits for the next call.
-local function dispatch(r)
+local function dispatch(r, run)
     if not r or not r.map then return end
     local ids = { table.unpack(order) }
     for _, id in ipairs(ids) do
         local w = watches[id]
         if w and w.n ~= r.n then
             w.n = r.n
-            local ok, err = pcall(w.fn, roleNow(r), r.map)
+            local ok, err = (run or pcall)(w.fn, roleNow(r), r.map)
             if not ok and not w.faulted then
                 w.faulted = true
                 if B.log and B.log.error then
@@ -162,7 +164,7 @@ M._tick = tick
 local function onLoadMap(world)
     if #order == 0 then return end
     local r = read()
-    if r and r.map and r.map == U.worldPackage(world:get():GetFullName()) then dispatch(r) end
+    if r and r.map and r.map == U.worldPackage(world:get():GetFullName()) then dispatch(r, B.inHook) end
 end
 
 local function stopPoll()
@@ -227,10 +229,10 @@ end
 -- The api table connect hands out (core.world).
 M.API = { get = M.get, watch = M.watch, unwatch = M.unwatch }
 
--- bind{ log, role, getShared }: called by connect (from its game-thread loop, so never while LoadMap hooks are running).
+-- bind{ log, role, getShared, inHook }: inHook(fn, ...) runs a watcher from the hook and returns as pcall does. Called by connect (from its game-thread loop, so never while LoadMap hooks are running).
 function M.bind(b)
     B = {
-        bound = true, log = b.log, role = b.role,
+        bound = true, log = b.log, role = b.role, inHook = b.inHook,
         getShared = b.getShared or function(k) return ModRef:GetSharedVariable(k) end,
     }
     if not hooked then

@@ -468,7 +468,8 @@ function C.connect(opts)
         end
         -- Core story 84: core.world, after core.net so a watcher's role is the one core.net.role() gives.
         if worldOk then
-            local okB, errB = pcall(worldm.bind, { log = log, role = api.net and netm.role or nil })
+            local okB, errB = pcall(worldm.bind, { log = log, role = api.net and netm.role or nil,
+                inHook = api.ui and uiErr.common.callDependent or nil })
             if okB then api.world = worldm.API
             else log.error("%s's world client could not start (%s); core.world is not available.", NAME, tostring(errB)) end
         else

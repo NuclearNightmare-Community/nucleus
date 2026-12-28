@@ -628,7 +628,7 @@ Unit tests: `texlua test/unit/json_test.lua` (the reader's strictness and caps, 
 | `core.world.unwatch(id)` | `true`, or `false` when there is no such watch |
 | `core.alive(value)` | `true` for a live game object; `false` for anything else, a destroyed object, or a call off the game thread. Never raises |
 
-Core's own state publishes one record per load in the shared variable `nucleus.world` (`<n>|<role>|<map>`), right after it has decided the net role. A dependent's watchers run from its own map-load hook, registered at `connect` and so after core's, in the same frame; a 250 ms poll (only while a watch exists) makes the first call and covers a reloaded core. The full contract, with the maps and the limits, is in the workspace's `api-contract.md`. `core.alive` can't tell when a kept reference's address now belongs to another object: keep a handle (`core.ref`) and call `core.deref`.
+Core's own state publishes one record per load in the shared variable `nucleus.world` (`<n>|<role>|<map>`), right after it has decided the net role. A dependent's watchers run from its own map-load hook, registered at `connect` and so after core's, in the same frame; a 250 ms poll (only while a watch exists) makes the first call and covers a reloaded core. From the hook, `core.ui` behaves as inside a control's callback (`onClick`): elements attach on a later tick, so open windows from a later tick, not from the watcher. The full contract, with the maps and the limits, is in the workspace's `api-contract.md`. `core.alive` can't tell when a kept reference's address now belongs to another object: keep a handle (`core.ref`) and call `core.deref`.
 
 ## Host replicated state (`core.net`, core story 22, core 0.11.0)
 

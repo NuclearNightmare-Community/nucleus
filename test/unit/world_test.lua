@@ -273,6 +273,26 @@ do
     eq(joined(inner), "host " .. TOWER, "it gets the current world on the next poll")
 end
 
+-- a watcher called from the LoadMap hook runs through inHook (core.ui's callDependent); the poll's calls don't
+do
+    reset()
+    newCore()
+    newDep()
+    local depth, seen = 0, {}
+    DEP.bind({ log = depLog, role = function() return netRole end, inHook = function(fn, ...)
+        depth = depth + 1
+        local r = table.pack(pcall(fn, ...))
+        depth = depth - 1
+        return table.unpack(r, 1, r.n)
+    end })
+    load_("standalone", MENU)
+    DEP.watch(function() seen[#seen + 1] = depth error("in hook boom", 0) end)
+    poll()
+    load_("host", TOWER)
+    eq(joined(seen), "0,1", "the poll's call plain, the hook's call inside inHook")
+    ok(#depLog.errors == 1 and depLog.errors[1]:find("in hook boom", 1, true), "an error through inHook is still logged once", #depLog.errors)
+end
+
 -- ---------------------------------------------------------------- bad record (R16)
 do
     for i, v in ipairs({ false, 5, ("x"):rep(600), "nonsense" }) do
