@@ -5712,7 +5712,7 @@ do
     ok(C.els.S8s.flatOn and ws.flat and #ws.flat == 53 and n(ws.flat[1], S.normal.face.r) and n(ws.flat[5], S.normal.outline.r) and ws.flat[9] == 1
         and n(ws.flat[10], S.normal.label.r) and n(ws.flat[14], S.hover.face.r) and n(ws.flat[18], S.hover.outline.r) and ws.flat[22] == 2
         and n(ws.flat[27], S.pressed.face.r) and ws.flat[35] == 2 and n(ws.flat[40], S.disabled.face.r) and n(ws.flat[44], S.disabled.outline.r)
-        and n(ws.flat[49], S.disabled.label.r) and ws.flat[53] == 1,
+        and n(ws.flat[49], S.disabled.foreground.r) and ws.flat[53] == 1,
         "story 8 polar-night button: every state from the token table (normal, hover, pressed 1 lower, disabled)")
     ok(ws.labelFg == true and ws.labelLook and ws.labelLook[2] == NU.type.button.size, "story 8 polar-night button: the button role's label in the style's foreground")
     ok(wp.flat and n(wp.flat[1], P.normal.face.r) and wp.flat[8] == 0 and n(wp.flat[10], NU.color.primaryInk.r) and n(wp.flat[14], P.hover.face.r),
