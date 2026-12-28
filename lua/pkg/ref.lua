@@ -1,6 +1,8 @@
 -- Weak handles over core's natives (api-contract.md, "C++ natives"). Dependents keep handles, never UObjects.
 -- The natives validate everything themselves; these wrappers only turn a non-object into a clean error.
-local V = require((...):gsub("%.ref$", "") .. ".version")
+local BASE = (...):gsub("%.ref$", "")
+local V = require(BASE .. ".version")
+local U = require(BASE .. ".util")
 
 ---@class Nucleus.Ref
 local M = {}
@@ -39,6 +41,26 @@ end
 ---@since 0.1.0
 function M.free(handle)
     if handle ~= nil then native("_RefFree")(handle) end
+end
+
+local offThreadWarned = false
+
+-- alive(value) -> boolean: util.alive (type gate, address, garbage flag) behind a thread guard. Never raises.
+---Tells whether a value is a live UObject (core.alive). Never raises; false for anything else, and off the game thread.
+---@param value any
+---@return boolean alive false for a non-object, a destroyed object, or a call off the game thread
+---@since 0.58.0
+function M.alive(value)
+    if not U.isUObject(value) then return false end
+    if U.offGameThread() then
+        if not offThreadWarned then
+            offThreadWarned = true
+            local msg = NAME .. ".alive: called off the game thread; answered false (further calls not logged)"
+            if U.log and U.log.warn then pcall(U.log.warn, "%s", msg) else print("[" .. NAME .. "] WARN " .. msg .. "\n") end
+        end
+        return false
+    end
+    return U.alive(value) == true
 end
 
 return M

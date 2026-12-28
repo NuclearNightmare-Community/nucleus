@@ -119,6 +119,12 @@ if SCENARIO == "bad-input" then
     end
 end
 
+-- Core story 84: core.world before connect (bad-input; reported by world.lua). In a field of PRE_CONNECT.
+if SCENARIO == "bad-input" then
+    local okM, m = pcall(require, CORE:lower() .. ".world")
+    PRE_CONNECT.world = okM and table.pack(pcall(m.get)) or { false, "require failed: " .. tostring(m) }
+end
+
 -- 4. The objectives natives called during main.lua, before the first engine tick (bad-input): allowed, so each must
 -- get as far as the lookup and fail there cleanly ("no object at ..."). Reported as cases once the scenario runs.
 local PRE_NATIVE = {}
@@ -673,6 +679,7 @@ local function offThreadCases(phase)
                 objectivesOffThreadCases(P)
                 SETS.offThread(P)
                 SETS.NET.offThread(P) -- core story 22
+                SETS.WD.offThread(P, hud) -- core story 84
                 SETS.PRES.offThread(P) -- core story 23
                 SETS.GAME.offThread(P) -- core story 31
                 SETS.PM.offThread(P) -- core story 62
@@ -2052,6 +2059,9 @@ SETS.PEER = CORE .. "SkelPeer"
 -- kept in a field: main.lua is at the 200-locals limit).
 SETS.NET = dofile(scriptDir .. "\\net.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, intFn = intFn, pc = pc, valid = valid })
+-- Core story 84: core.world and core.alive (world.lua): the watcher of skeleton and the net roles, and their cases.
+SETS.WD = dofile(scriptDir .. "\\world.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, pc = pc, after = after, MENU_MAP = MENU_MAP, MATCH_MAP = MATCH_MAP })
 -- Core story 23: player presence's bad-input cases and the pair-run roles presence-host / presence-client /
 -- presence-vanilla-host (presence.lua next to this file).
 SETS.PRES = dofile(scriptDir .. "\\presence.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
@@ -2367,6 +2377,8 @@ local function buildBadInput()
     step("menu1: widget to destroy", function() return createWidget("menu1") end)
     step("menu1: keep widget", function() S.prev, S.cur = S.cur, nil end)
     badInputCases("menu1")
+    SETS.WD.preConnect(PRE_CONNECT.world) -- core story 84
+    SETS.WD.badInput("menu1")
     RS.beforeTravel("menu1")
     travel("match1", MATCH_MAP, "listen")
     waitWorld("match1", "SmallMap", 150)
@@ -2377,6 +2389,7 @@ local function buildBadInput()
     destroyedCase("match1")
     RS.cases("match1")
     badInputCases("match1")
+    SETS.WD.badInput("match1") -- core story 84
     refCost("match1", 200)
     clockChecks("match1")
     step("summary", function()
@@ -7306,7 +7319,11 @@ client.connect{
         core = api
         if SCENARIO == "manual" then profile(true) startManual() return end
         -- Core story 22: the pair-run roles run on their own loop (no steps, no travel: PairDriver drives the session).
-        if SCENARIO == "net-host" or SCENARIO == "net-client" then SETS.NET.run(SCENARIO) return end
+        if SCENARIO == "net-host" or SCENARIO == "net-client" then
+            SETS.WD.start() -- core story 84: the world watcher's lines on both machines
+            SETS.NET.run(SCENARIO)
+            return
+        end
         if SCENARIO:match("^presence%-") then SETS.PRES.run(SCENARIO) return end -- core story 23
         if SCENARIO:match("^mapjoin%-") then SETS.MJ.run(SCENARIO) return end -- map mods v1 story 3
         if SCENARIO == "bad-input" then buildBadInput()
@@ -7375,7 +7392,10 @@ client.connect{
                 end
                 buildUi() buildButtons()
             else buildSoak() end
-        else buildSkeleton() end
+        else
+            SETS.WD.start() -- core story 84: one WORLD watch line per world (check.ps1)
+            buildSkeleton()
+        end
         -- The runner: a game-thread loop registered here on the game thread, cancelled once finished. Never
         -- LoopAsync + ExecuteInGameThread (core's ui/hud.lua: the pinned UE4SS can lose such callbacks).
         local runner

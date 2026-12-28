@@ -449,6 +449,20 @@
       "file": "ui/themes.lua",
       "path": "ui.theme",
       "exclude": []
+    },
+    {
+      "module": "nucleus.world",
+      "class": "Nucleus.World",
+      "file": "world.lua",
+      "path": "world",
+      "exclude": [
+        "encode",
+        "decode",
+        "open",
+        "load",
+        "close",
+        "bind"
+      ]
     }
   ]
 }

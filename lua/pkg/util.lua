@@ -4,6 +4,7 @@
 --
 --   firstLine(e)           first line of tostring(e) (an error message in one log line)
 --   quote(s)               at most 64 printable bytes of untrusted text, the rest "?"
+--   worldPackage(fullName) "World /Game/Maps/X.X" -> "/Game/Maps/X", or nil (only /Game/, at most MAX_WORLD bytes)
 --   alive(o)               true when o is a live UObject: a UE4SS wrapper type, a valid address, and not marked garbage
 --                          (KismetSystemLibrary:IsValid as a UFunction; UE4SS's own o:IsValid() only checks the address,
 --                          and FindAllOf keeps returning destroyed actors until the next GC). Logs one warning if it raises.
@@ -28,6 +29,15 @@ function M.firstLine(e) return (tostring(e):match("^[^\n]*")) end
 local firstLine = M.firstLine
 
 function M.quote(s) return (tostring(s):sub(1, 64):gsub("[^%w%p ]", "?")) end
+
+-- The package of a world's full name ("World /Game/Maps/X.X"), or nil.
+M.MAX_WORLD = 400
+function M.worldPackage(name)
+    if type(name) ~= "string" or #name == 0 or #name > M.MAX_WORLD then return nil end
+    local pkg = name:match("(/[%w_/%-]+)%.[%w_%-]+$")
+    if pkg and pkg:sub(1, 6) == "/Game/" then return pkg end
+    return nil
+end
 
 -- ---------------------------------------------------------------- alive
 local KSL_ISVALID, KSL_CDO = "/Script/Engine.KismetSystemLibrary:IsValid", "/Script/Engine.Default__KismetSystemLibrary"

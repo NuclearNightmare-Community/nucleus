@@ -142,6 +142,8 @@ M.HAND = {
     "ui.hints.gameButton",
     -- core story 65: core.debug.stats (core.debug is a module, so its function's path by hand)
     "debug.stats",
+    -- core story 84 (0.58.0): core.world (a module, so every function's path by hand); core.alive is listed by the rule
+    "world.get", "world.watch", "world.unwatch",
     -- core story 58 (0.45.0): core.ui.device()'s second value (the pad family; debug.device("gamepad:<family>")) and
     -- Steam's own glyphs for that pad in key-hint bars (Kenney's stay the fallback)
     "ui.device.family", "ui.hints.steamglyphs",
@@ -291,7 +293,8 @@ M.UI = {
 -- pause: Mod Manager v2 story 11 (core.pause, a module: stage, enable, status).
 -- fs: core story 67 (core.fs, a module: list, path).
 -- debug: core story 65 (core.debug, a module: stats, hand-named "debug.stats").
-M.BASE = { call = "function", ref = "function", deref = "function", free = "function", clock = "module", settings = "module", net = "module", fn = "module",
+-- world: core story 84 (core.world, a module: get, watch, unwatch); alive: core story 84 (core.alive).
+M.BASE = { call = "function", ref = "function", deref = "function", free = "function", alive = "function", clock = "module", settings = "module", net = "module", world = "module", fn = "module",
     restart = "module", input = "module", catalog = "module", apply = "module", pause = "module", fs = "module", debug = "module" }
 
 -- buildUi(U) -> ui table, missing: U maps module names to loaded modules. A function missing from its module is left

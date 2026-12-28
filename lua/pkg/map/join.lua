@@ -35,20 +35,16 @@ M.TICK_MS = 500
 M.MENU = "NewMainMenu"
 M.FAIL_KEEP_S = 120      -- a failed join's message is dropped if the menu isn't up by then
 M.FAIL_QUIET_S = 30      -- failures right after a message are the same failure
-M.MAX_WORLD = 400
 M.DEFAULT_MAP = "/Game/Maps/Startup/GraphicsWarmup" -- the game's default map: where the engine lands when a join's travel fails
 
-local firstLine = require(BASE .. ".util").firstLine
+local U = require(BASE .. ".util")
+local firstLine = U.firstLine
 local function q(s) return P.quote(s) end
 
 -- ---------------------------------------------------------------- pure
--- The package of a world's full name ("World /Game/Maps/X.X"), or nil.
-function M.worldPackage(name)
-    if type(name) ~= "string" or #name == 0 or #name > M.MAX_WORLD then return nil end
-    local pkg = name:match("(/[%w_/%-]+)%.[%w_%-]+$")
-    if pkg and pkg:sub(1, 6) == "/Game/" then return pkg end
-    return nil
-end
+-- The package of a world's full name, or nil (util.lua).
+M.MAX_WORLD = U.MAX_WORLD
+M.worldPackage = U.worldPackage
 
 local function isMenu(name) return type(name) == "string" and name:find(M.MENU, 1, true) ~= nil end
 M.isMenu = isMenu
