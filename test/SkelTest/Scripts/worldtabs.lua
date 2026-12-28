@@ -1028,6 +1028,7 @@ return function(X)
                 local still = box and try(function() return box:HasKeyboardFocus() end) == true
                 check(W.typeBox and still and shownIndex() == W.typeShown, "WTFOCUSTYPE %s Q and E with the name box focused: tab %s -> %s, the box focused %s -> %s", mode,
                     tostring(W.typeShown), tostring(shownIndex()), tostring(W.typeBox), tostring(still))
+                try(function() box:SetText(FText("")) end) -- the posted Q and E typed into it
                 if sw and W.switchWas then try(function() sw:SetActiveWidgetIndex(W.switchWas) end) end
                 focusOn(prop(H.screen(), "Create_3"))
                 return msAfter(0.5), 3
