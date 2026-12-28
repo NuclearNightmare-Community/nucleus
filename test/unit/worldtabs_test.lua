@@ -722,7 +722,7 @@ do
         local lbl = obj("lbl" .. i, { ColorAndOpacity = { SpecifiedColor = { R = 0.5, G = 0.5, B = 0.5, A = 1 } }, Font = { FontObject = obj("font" .. i), Size = 20, LetterSpacing = 0, TypefaceFontName = { ToString = function() return "Bold" end } }, GetClass = cls("TextBlock"), GetChildrenCount = function() return 0 end })
         lbl.SetFont = function(self, f) self.Font = { FontObject = f.FontObject, Size = f.Size, LetterSpacing = f.LetterSpacing, TypefaceFontName = { ToString = function() return f.TypefaceFontName end } } end
         lbl.SetColorAndOpacity = function(self, c) self.ColorAndOpacity = { SpecifiedColor = { R = c.SpecifiedColor.R, G = c.SpecifiedColor.G, B = c.SpecifiedColor.B, A = c.SpecifiedColor.A } } end
-        local tab = obj("tab" .. i, { WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1) }, hov = false,
+        local tab = obj("tab" .. i, { WidgetStyle = { Normal = brush(1, strip), Hovered = brush(1, strip), Pressed = brush(1), Disabled = brush(1, strip) }, hov = false,
             GetClass = cls("NNWorldSettingsTab"), GetChildrenCount = function() return 1 end, GetChildAt = function() return lbl end, GetAddress = function() return 100 + i end })
         tab.IsHovered = function(self) return self.hov end
         tab.BackgroundColor = { R = 1, G = 1, B = 1, A = 1 }
@@ -768,7 +768,7 @@ do
     local t1 = bar.Tabs[1].WidgetStyle
     -- every state of tab i a plain white Box with no image
     local function plain(i)
-        for _, st in ipairs({ "Normal", "Hovered", "Pressed" }) do
+        for _, st in ipairs({ "Normal", "Hovered", "Pressed", "Disabled" }) do
             local br = bar.Tabs[i].WidgetStyle[st]
             local c = br.TintColor.SpecifiedColor
             if not (br.DrawAs == 1 and not (br.ResourceObject and br.ResourceObject.ok) and c.R == 1 and c.G == 1 and c.B == 1 and c.A == 1) then return false end

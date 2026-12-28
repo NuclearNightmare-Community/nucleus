@@ -750,7 +750,7 @@ end
 -- Never written under nightmare or auto.
 local BOX, NO_DRAW = 1, 0
 local V_BOTTOM, H_FILL = 3, 0
-local TAB_STATES = { "Normal", "Hovered", "Pressed", "Disabled" } -- Disabled is cleared like Normal (a missing one is skipped)
+local TAB_STATES = { "Normal", "Hovered", "Pressed", "Disabled" } -- all drawn alike (a missing one is skipped)
 local function colorOf(c)
     local r, g, b, a = tonumber(c.R), tonumber(c.G), tonumber(c.B), tonumber(c.A)
     if r and g and b and a then return { r = r, g = g, b = b, a = a } end
