@@ -630,6 +630,7 @@ local function keepDrawn()
         if not (okO and o) then
             keep.tries[key] = tries + 1
             pending = true
+            if tries + 1 >= KEEP_TRIES then keepWarn("%s could not be loaded", key) end
             return
         end
         local okR, h = pcall(C.ref, o)

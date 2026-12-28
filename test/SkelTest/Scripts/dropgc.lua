@@ -74,9 +74,19 @@ return function(X, GS)
             case(P .. "cdo", nK .. "(<a default object>, <gi>)", f(h.cdo, h.gi), E.err("is not an asset (it is a default object"))
             case(P .. "script", nK .. "(<a /Script/ class>, <gi>)", f(h.script, h.gi), E.err("is not an asset (it is a default object, an archetype or transient)")) -- a native class is transient
             case(P .. "gi-object", nK .. "(<gi>, <gi>) [transient, not an asset]", f(h.gi, h.gi), E.err("is not an asset"))
-            case(P .. "class", nK .. "(<core's list class>, <gi>)", f(h.asset, h.gi), held)
-            case(P .. "again", nK .. "(<the same>, <gi>)", f(h.asset, h.gi), held)
-            case(P .. "font", nK .. "(<engine font>, <gi>)", f(h.font, h.gi), held)
+            local function entries(o)
+                local n = 0
+                gi.ReferencedObjects:ForEach(function(_, e)
+                    local x = e:get()
+                    if v(x) and x:GetAddress() == o:GetAddress() then n = n + 1 end
+                end)
+                return n
+            end
+            local once = E.ret("true and one entry in the game instance", function(r) return r[1] == true and r[2] == 1 end)
+            local function keptOnce(x, o) return function() return K(x, h.gi), entries(o) end end
+            case(P .. "class", nK .. "(<core's list class>, <gi>)", keptOnce(h.asset, asset), once)
+            case(P .. "again", nK .. "(<the same>, <gi>)", keptOnce(h.asset, asset), once)
+            case(P .. "font", nK .. "(<engine font>, <gi>)", keptOnce(h.font, font), once)
             for _, x in pairs(h) do _G[nF](x) end
         end)
     end
@@ -169,17 +179,25 @@ return function(X, GS)
                 collected(label)
                 local x, y = centreOf(widgetOf("ddgc.d"))
                 if not check(x ~= nil, "DDGC realclick the drop-down has a point to click") then return end
+                local inHook
+                local fn = C().DROPDOWN_CLICK_FN
+                local pre, post = RegisterHook(fn, function()
+                    if not inHook then inHook = { drawn() }; inHook[3] = SCR().stats().focus end
+                end)
                 local n0 = DD()._S.opens
                 local done = request(string.format("click %d %d", x, y))
                 local deadline = os.clock() + 25
                 return function()
                     if DD()._S.opens > n0 then
-                        local l, n = drawn()
-                        check(l == 1 and n == N, "DDGC realclick the list is drawn: list=%d options=%d/%d", l, n, N)
+                        UnregisterHook(fn, pre, post)
+                        local l, n, fo = table.unpack(inHook or { 0, 0 }, 1, 3)
+                        check(l == 1 and n == N and fo == "#dd:o" .. SEL, "DDGC realclick the list is drawn in the click hook: list=%d options=%d/%d focus=%s",
+                            l, n, N, tostring(fo))
                         judge(label .. " (real click)", l, n)
                         return true
                     end
                     if os.clock() > deadline and done() then
+                        UnregisterHook(fn, pre, post)
                         check(false, "DDGC realclick the click did not open the list")
                         return true
                     end
@@ -295,6 +313,18 @@ return function(X, GS)
             end
             return n
         end
+        local function shown()
+            local n, focused = 0, 0
+            for _, w in ipairs(FindAllOf(OPTW) or {}) do
+                if alive(w) and alive(try(function() return w:GetParent() end)) and try(function() return w:IsVisible() end) then
+                    n = n + 1
+                    if try(function() return w:HasKeyboardFocus() end) == true or try(function() return w:HasFocusedDescendants() end) == true then
+                        focused = focused + 1
+                    end
+                end
+            end
+            return n, focused
+        end
         local function control()
             local best, by, bx
             for _, w in ipairs(FindAllOf(DDW) or {}) do
@@ -305,7 +335,7 @@ return function(X, GS)
             return best
         end
         local function otherList(name, shotName)
-            local plain
+            local plain, plainShown, plainFocused
             gc(name .. " first") -- so the plain count holds no widget of an earlier, closed list
             step("ddgc: " .. name .. " plain open", function()
                 local w = control()
@@ -315,6 +345,7 @@ return function(X, GS)
             end)
             step("ddgc: " .. name .. " plain count", function()
                 plain = options()
+                plainShown, plainFocused = shown()
                 return request("key ESCAPE"), 30, "close the list"
             end)
             settle(name .. " closed", 1)
@@ -330,6 +361,11 @@ return function(X, GS)
                 check(plain ~= nil and plain > 0 and before == 0 and n == plain,
                     "DDGC %s after a collection: %d options in the click (plain open %s, %d before the click) %.1f ms", name, n, tostring(plain), before, dt)
                 return msAfter(1), 5
+            end)
+            step("ddgc: " .. name .. " shown and focus", function()
+                local n, focused = shown()
+                check(n > 0 and n == plainShown and focused == 1 and plainFocused == 1,
+                    "DDGC %s after a collection: %d options shown, %d focused (plain open %s, %s)", name, n, focused, tostring(plainShown), tostring(plainFocused))
             end)
             shot(shotName)
             step("ddgc: " .. name .. " close", function() return request("key ESCAPE"), 30, "close the list" end)

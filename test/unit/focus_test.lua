@@ -7432,6 +7432,16 @@ do
     click()
     ok(DD.isOpen(h) and drawn(8), "r15-17 keep refused: the drop-down still opens")
     DD.close(h)
+    -- a class that never loads: one WARN after the last try
+    Nucleus_Keep, refuse = keepFake, false
+    local realClassOf = X._classOf
+    X._classOf = function(kind) if kind == "list" then return nil end return realClassOf(kind) end
+    resetKeep()
+    local w1 = countLogs("can't be kept loaded")
+    ticks(25)
+    X._classOf = realClassOf
+    ok(countLogs("can't be kept loaded") == w1 + 1 and (DD._keep or {}).done == true, "r15-17 keep, a class never loads: one WARN, not tried again",
+        countLogs("can't be kept loaded") - w1)
     Nucleus_Keep, FindFirstOf = nil, nil
     F.objects["/Script/AssetRegistry.Default__AssetRegistryHelpers"].GetAsset = realGetAsset
     DD.remove(h); DD.remove(h2)
