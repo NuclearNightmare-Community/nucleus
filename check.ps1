@@ -2708,8 +2708,8 @@ $worldHelp = $started + @(
     "\[$T\] OK WHNOQ polar-night tab 4"
     "\[$T\] OK WHCOVER "
     "\[$T\] OK WHBAND polar-night tab4"
-    "!\[$N\] WARN .*help of the game"
-    "!\[$N\] WARN .*row help can't be read"
+    "!\] WARN .*help of the game"
+    "!\] WARN .*row help can't be read"
     "\[$T\] END result=PASS"
 )
 $worldHelpStock = $started + @(
