@@ -2703,6 +2703,7 @@ $dropdownGc = $started + @(
     "\[$T\] OK DDGC modmanager outside: "
     "\[$T\] OK DDGC createworld outside: "
     "\[$T\] OK DDGC modmanager-nightmare outside: "
+    "ui window backdrop hook registered on "
     "!\[$T\] FAIL "
     "!ui screen##dd attach left "
     "!WARN drop-downs: their lists"

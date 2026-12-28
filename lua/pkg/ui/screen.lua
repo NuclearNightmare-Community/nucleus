@@ -1602,18 +1602,19 @@ local function ensureBackdropHook()
     BD.tries = BD.tries + 1
     local ok, err = pcall(RegisterHook, C.BACKDROP_FN, onBackdrop)
     BD.hooked = true -- once only (a retry could double the hook)
-    if ok then C.log.debug("ui window backdrop hook registered on %s", C.BACKDROP_FN)
+    if ok then C.log.info("ui window backdrop hook registered on %s", C.BACKDROP_FN)
     else C.warnOnce("backdrop hook", "windows: RegisterHook(%s) failed (is %s's pak current?): %s; a click outside a popup doesn't close it", C.BACKDROP_FN, C.NAME, tostring(err):match("^[^\n]*")) end
 end
 SC._ensureBackdropHook = ensureBackdropHook
 
 -- Core story 75: the click that opens a list runs inside a hook, where no hook can be registered and nothing is loaded,
 -- so the first list of a state couldn't be closed by a click outside until the next UI tick. From that tick instead,
--- outside any hook, as soon as an element that opens a list (a drop-down, a game choice list) or can open a confirm (a
--- button, a checkbox) exists: the backdrop hook, and each theme's confirm card material. WARM.done: nothing left to do
+-- outside any hook, as soon as an element that opens a list (a drop-down, a game choice list) or can open a confirm (any
+-- element with a callback: OPENERS; a title menu entry is not in C.order) exists: the backdrop hook, and each theme's confirm card material. WARM.done: nothing left to do
 -- or to try (WARM_TRIES UI ticks for what can't be loaded).
 local WARM, WARM_TRIES = { done = false, tries = 0 }, 20
-local OPENERS = { dropdown = true, button = true, checkbox = true }
+local OPENERS = { dropdown = true, button = true, checkbox = true, choice = true, row = true, slider = true, textbox = true,
+    notice = true, filterline = true }
 local function warmUp()
     if WARM.done or X._inHook() or A.hooked() then return end
     local found = false

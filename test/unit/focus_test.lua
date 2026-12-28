@@ -7462,7 +7462,7 @@ do
         C.order = els
     end
     local function ticks(n) for _ = 1, n do tick() end end
-    for _, kind in ipairs({ "dropdown", "button", "checkbox" }) do
+    for _, kind in ipairs({ "dropdown", "button", "checkbox", "choice", "row", "slider", "textbox", "notice", "filterline" }) do
         fresh({ { kind = kind, place = { host = "nowhere" }, removed = false } })
         ok(not SC._backdropHooked(), "75 " .. kind .. ": nothing registered before a UI tick")
         ticks(1)
@@ -7497,7 +7497,7 @@ do
     local calls, warns = 0, countLogs("windows: RegisterHook(")
     RegisterHook = function(p, f) if p:find(BDF, 1, true) then calls = calls + 1 error("boom") end return realHook(p, f) end
     ticks(5)
-    ok(calls == 1 and countLogs("windows: RegisterHook(") <= warns + 1, "75 RegisterHook throws: tried once, one WARN at most", calls)
+    ok(calls == 1 and countLogs("windows: RegisterHook(") == warns + 1, "75 RegisterHook throws: tried once, one WARN", calls)
     RegisterHook, C.order, A.get = realHook, realOrder, realGet
     SC._resetBackdrop()
 end

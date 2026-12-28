@@ -144,7 +144,6 @@ return function(X)
             local function sid(i) return "ls." .. i end
             step("listsel " .. T .. ": open", function()
                 S.n = {}
-                core().log.debugEnabled = true -- core story 75: the hook's log line, before the first open
                 S.ddOpens = require(LOW .. ".ui.dropdown")._S.opens
                 S.W = UI.screen.open{ id = "LSEL", close = true, theme = T, title = "LIST SELECTION " .. T:upper() }
                 S.dp = UI.panel.create{ id = "ls.dp", place = { screen = S.W, corner = "top-right" }, layout = "vertical" }
