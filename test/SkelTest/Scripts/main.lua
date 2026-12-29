@@ -2287,6 +2287,7 @@ local function badInputCases(phase)
     SETS.TH.cases(phase) -- UI design system story 1: themes
     SETS.PN.cases(phase) -- UI design system story 3: the panel, areas, named tabs, the audit
     SETS.KD.cases(phase) -- UI design system story 9: the new kinds
+    SETS.EX.cases(phase) -- core story 83: every core.ui function refuses extra arguments
     offThreadCases(phase)
 end
 
@@ -6917,6 +6918,8 @@ SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, 
 -- UI design system story 50: the help line (help.lua): the menu scenario's window steps and nativerow's Create World steps.
 SETS.HP = dofile(scriptDir .. "\\help.lua")({ step = step, check = check, CORE = CORE, core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
 
+-- Core story 83: every core.ui function refuses extra arguments (extraargs.lua): the extra-<path> cases.
+SETS.EX = dofile(scriptDir .. "\\extraargs.lua")({ case = case, E = E, step = step, check = check, CORE = CORE, core = function() return core end })
 -- Core story 60: tabs over a game screen's own rows (gametabs.lua): the gt-* bad-input cases.
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- CGS story 22: a game screen's HorizontalBox laid out as rows (gamegrid.lua): the gg-* bad-input cases.
@@ -6939,6 +6942,11 @@ SETS.KD = dofile(scriptDir .. "\\kinds.lua")({ case = case, E = E, step = step, 
 SETS.TS = dofile(scriptDir .. "\\thscreens.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
     request = request, absR = absR, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver, readMapKey = readMapKey,
     mapKey = function() return JS.key end, MENU_MAP = MENU_MAP, MATCH_MAP = MATCH_MAP })
+
+-- Core story 83 (dependents, VM only): the released dependents' UI after every core.ui function refuses extra arguments.
+SETS.DP = dofile(scriptDir .. "\\dependents.lua")({ step = step, check = check, say = say, CORE = CORE, request = request, absR = absR,
+    waitWorld = waitWorld, travel = travel, touchdown = touchdown, readMapKey = readMapKey, mapKey = function() return JS.key end,
+    MATCH_MAP = MATCH_MAP })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).
@@ -7378,6 +7386,8 @@ client.connect{
             SETS.SCOPE() -- distribution story 14: the host gate on SkelPeer
         elseif SCENARIO == "unverified" then
             SETS.UV() -- game update V8.3.3 story 44: the unverified-version policy
+        elseif SCENARIO == "dependents" then
+            SETS.DP.build() -- core story 83: the released dependents' UI (VM only)
         elseif SCENARIO == "themes" then
             SETS.TS.build() -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal
         elseif SCENARIO == "journal" then

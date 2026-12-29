@@ -309,6 +309,7 @@ end
 -- ---------------------------------------------------------------- public
 
 ---Lists the drawn widgets whose on-screen rectangle intersects an element's (core.ui.debug.overlaps).
+---Unsupported: a layout diagnostic that walks a mod's widgets; milliseconds per call. It may change in any release.
 ---@param h table the element handle
 ---@param ... any ignored; extra arguments raise
 ---@return table[]? list entries { path, class, rect = { l, t, r, b }, element? }; empty when nothing overlaps; nil when it can't check
@@ -826,6 +827,7 @@ end
 
 local AUDIT_KEYS = { screen = true, host = true, label = true }
 ---Walks a window's (or a game screen's) elements, logs one line each and each rule fault (core.ui.debug.audit).
+---Unsupported: the UI audit used by test drivers and screenshots. It may change in any release.
 ---@param opts Nucleus.Ui.AuditOpts
 ---@param ... any ignored; extra arguments raise
 ---@return Nucleus.Ui.AuditResult result

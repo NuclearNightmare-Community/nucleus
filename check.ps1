@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -134,6 +134,15 @@ foreach ($p in 'menu1', 'match1') {
                     'restart-mode-1', 'restart-mode-nil', 'restart-mode-str', 'restart-mode-table', 'restart-mode-true', 'restart-mode-two',
                     'restart-start-1', 'restart-start-nil', 'restart-start-str', 'restart-start-table', 'restart-start-true', 'restart-start-two') {
         $badInput += "\[$T\] OK CASE $p\.$id "
+    }
+}
+# Core story 83: every core.ui function, found by walking core.ui, refuses extra arguments (one extra-<path> case each, as
+# many as features.lua's UI table), and the elements and window made for them are unchanged.
+foreach ($p in 'menu1', 'match1') {
+    $badInput += "\[$T\] OK EXTRAARGS $p cases=(\d+) of \1\b", "\[$T\] OK EXTRAKEPT $p "
+    foreach ($id in 'button\.create', 'button\.setVisible', 'text\.stats', 'text\.set', 'button\.remove', 'game\.tabs\.selected',
+                    'screen\.close', 'hints\.set', 'game\.worldTabs\.stats', 'debug\.audit', 'text\.tagOf') {
+        $badInput += "\[$T\] OK CASE $p\.extra-$id "
     }
 }
 # Release 15 polish story 17: <Core>_Keep, in both worlds and off the game thread.
@@ -2412,6 +2421,29 @@ $presenceClient = $started + @(
 # there resolve polar-night, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
 # (JAUTO). Every th-* audit has no fault, the shots are taken, and no game look piece is missing or failing. The pause
 # menu's PTHEME waits for core story 62 (its skip line). Story 10 adds the menu buttons' lines (below).
+# Core story 83 (VM only): the five released dependents that use core.ui connect and open their UI, with no
+# extra-argument error from any of them.
+$dependents = $started + @(
+    "\[$T\] SCENARIO dependents "
+    "\[ModManager\] CONNECT ok $N "
+    "\[Waypoints\] CONNECT ok $N "
+    "\[CustomGameSettings\] CONNECT ok $N "
+    "\[HudClock\] CONNECT ok $N "
+    "\[DevTools\] CONNECT ok $N "
+    "\[$T\] OK DEPSHOWN ModManager Manage Mods window"
+    "\[$T\] OK DEPSHOWN CustomGameSettings World Settings rows"
+    "\[$T\] OK DEPSHOWN CustomGameSettings enemy popup"
+    "\[$T\] OK DEPSHOWN HudClock clock on the HUD"
+    "\[$T\] OK DEPSHOWN Waypoints panel in the Journal"
+    "\[$T\] OK DEPSHOWN DevTools window"
+    "\[${N}SkelPeer\] PEERLOAD create ok=true hook=true"
+    "\[${N}SkelPeer\] PEERLOAD shown"
+    "\[$T\] OK DEPLOAD "
+    "!\.ui\.[\w.]+: expected .*argument"
+    "!expected (at most )?\d+ arguments?"
+    "!PEERLOAD (failed|create ok=false)"
+    "\[$T\] END result=PASS"
+)
 $themes = $started + @(
     "\[$T\] SCENARIO themes "
     "\[$T\] OK MENUTHEME "
@@ -2848,6 +2880,7 @@ $expect = @{
     'ui'        = $ui
     'journal'   = $journal
     'themes'    = $themes
+    'dependents' = $dependents
     'menu'      = $menuChecks
     'createserver' = $createServer
     'gameinsert' = $gameInsert

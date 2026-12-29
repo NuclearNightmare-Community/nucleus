@@ -983,6 +983,7 @@ end
 function B.setTooltip(h, ...) return X._setTooltipOf("button", h, (...), 1 + select("#", ...)) end
 
 ---Diagnostic counters of the button hook.
+---Unsupported: internal counters. It may change in any release.
 ---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
 ---@since 0.3.0
 function B.stats()

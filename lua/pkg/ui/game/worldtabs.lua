@@ -1416,8 +1416,8 @@ end
 ---@since 0.53.0
 function WT.select(h, ...)
     C.enter("game.worldTabs.select")
-    local rec = recOf(h, "select")
     argc("select", 2, 1 + select("#", ...), "handle, id")
+    local rec = recOf(h, "select")
     local id = tabIdArg((...), "select", rec)
     rec.retry, rec.retryN = nil, nil -- a newer request replaces a skipped one
     -- the stored selection is trusted only after this open's first poll (it may be the previous open's)
@@ -1435,8 +1435,8 @@ end
 ---@since 0.53.0
 function WT.selected(h, ...)
     C.enter("game.worldTabs.selected")
-    local rec = recOf(h, "selected")
     argc("selected", 1, 1 + select("#", ...), "handle")
+    local rec = recOf(h, "selected")
     return rec.vbar.selected
 end
 
@@ -1448,9 +1448,9 @@ end
 ---@since 0.53.0
 function WT.setBadge(h, ...)
     C.enter("game.worldTabs.setBadge")
-    local rec = recOf(h, "setBadge")
     local n = 1 + select("#", ...)
     if n ~= 3 and n ~= 2 then C.fail("%s: expected 2 or 3 arguments (handle, id, text or nil), got %d", pre("setBadge"), n) end
+    local rec = recOf(h, "setBadge")
     local id, text = ...
     tabIdArg(id, "setBadge", rec)
     local b = WT._validBadge(text, pre("setBadge"))
@@ -1470,9 +1470,9 @@ end
 ---@since 0.53.0
 function WT.setMarker(h, ...)
     C.enter("game.worldTabs.setMarker")
-    local rec = recOf(h, "setMarker")
     local n = 1 + select("#", ...)
     if n ~= 3 then C.fail("%s: expected 3 arguments (handle, id, on), got %d", pre("setMarker"), n) end
+    local rec = recOf(h, "setMarker")
     local id, on = ...
     tabIdArg(id, "setMarker", rec)
     if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setMarker"), C.describe(on)) end
@@ -1490,8 +1490,8 @@ end
 ---@since 0.53.0
 function WT.setKeys(h, ...)
     C.enter("game.worldTabs.setKeys")
-    local rec = recOf(h, "setKeys")
     argc("setKeys", 2, 1 + select("#", ...), "handle, on")
+    local rec = recOf(h, "setKeys")
     local on = (...)
     if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
     rec.keys, rec.vbar.keys = on, on
@@ -1504,8 +1504,8 @@ end
 ---@since 0.53.0
 function WT.askReset(h, ...)
     C.enter("game.worldTabs.askReset")
-    local rec = recOf(h, "askReset")
     argc("askReset", 1, 1 + select("#", ...), "handle")
+    local rec = recOf(h, "askReset")
     if type(rec.onReset) ~= "function" then C.fail("%s: game world tab bar '%s' has no onReset (create it with onReset)", pre("askReset"), rec.id) end
     if not rec.keys then return false end -- the confirm opens from the key loop, which runs for a bar with keys on only
     pcall(poll, rec) -- the confirm is for the tab shown now
@@ -1577,6 +1577,7 @@ function WT._unload()
 end
 
 ---Diagnostic counters (core.ui.game.worldTabs.stats); not semver API.
+---Unsupported: internal counters. It may change in any release.
 ---@param ... any ignored; extra arguments raise
 ---@return table<string, any> stats a copy
 ---@since 0.53.0
