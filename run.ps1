@@ -96,7 +96,7 @@ $controlsSav = {
 if ($Scenario -eq 'worldhelp' -and $Target -ne 'vm') { Write-Host 'refused: the worldhelp scenario stages Custom Game Settings; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'dropdown-gc' -and $Target -ne 'vm') { Write-Host 'refused: the dropdown-gc scenario clicks and takes screenshots; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'shadow' -and $Target -ne 'vm') { Write-Host 'refused: the shadow scenario is judged by its screenshots; it is run only in the VM (-Target vm)'; exit 1 }
-if ($Scenario -eq 'dependents' -and $Target -ne 'vm') { Write-Host 'refused: the dependents scenario stages the five released mods that use core.ui; it is run only in the VM (-Target vm)'; exit 1 }
+if ($Scenario -eq 'dependents' -and $Target -ne 'vm') { Write-Host 'refused: the dependents scenario stages the five mods (as checked out in `mods/`) that use core.ui; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'orphan' -and $Target -ne 'vm') { Write-Host 'refused: the orphan scenario seeds fixture mods and an installed.txt record and stages a plan; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'modswitch' -and $Target -ne 'vm') { Write-Host 'refused: the modswitch scenario closes the game seven times and is run only in the VM (-Target vm)'; exit 1 }
 if ($Target -eq 'vm') {

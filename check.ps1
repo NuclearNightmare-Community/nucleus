@@ -2449,13 +2449,8 @@ $presenceClient = $started + @(
     "\[$T\] END result=PASS"
     "!\[$N\] ERROR"
 )
-# UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua). With the
-# setting on Nucleus core's own state restyles each at its next open (MENUTHEME, HUDTHEME, JTHEME) and the elements
-# there resolve polar-night, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
-# (JAUTO). Every th-* audit has no fault, the shots are taken, and no game look piece is missing or failing. The pause
-# menu's PTHEME waits for core story 62 (its skip line). Story 10 adds the menu buttons' lines (below).
-# Core story 83 (VM only): the five released dependents that use core.ui connect and open their UI, with no
-# extra-argument error from any of them.
+# Core story 83 (VM only): the five mods that use core.ui (as checked out in mods/) connect and open their UI,
+# with no extra-argument error in the log. An error a mod catches with pcall and doesn't log can't show here.
 $dependents = $started + @(
     "\[$T\] SCENARIO dependents "
     "\[ModManager\] CONNECT ok $N "
@@ -2479,6 +2474,11 @@ $dependents = $started + @(
     "!native: FAULT"
     "\[$T\] END result=PASS"
 )
+# UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua). With the
+# setting on Nucleus core's own state restyles each at its next open (MENUTHEME, HUDTHEME, JTHEME) and the elements
+# there resolve polar-night, a pinned nightmare one too (MENUPIN, JTHEME); on Auto the next Journal keeps the game's look
+# (JAUTO). Every th-* audit has no fault, the shots are taken, and no game look piece is missing or failing. The pause
+# menu's PTHEME waits for core story 62 (its skip line). Story 10 adds the menu buttons' lines (below).
 $themes = $started + @(
     "\[$T\] SCENARIO themes "
     "\[$T\] OK MENUTHEME "
