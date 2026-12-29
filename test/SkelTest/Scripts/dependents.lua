@@ -1,5 +1,5 @@
 -- <Core>SkelTest's part for core story 83's VM-only scenario `dependents` (run.ps1 -Target vm), loaded by main.lua with
--- dofile. The five released dependents that use core.ui (Mod Manager, Waypoints, Custom Game Settings, HUD Clock,
+-- dofile. The five dependents (as checked out in mods/) that use core.ui (Mod Manager, Waypoints, Custom Game Settings, HUD Clock,
 -- Dev Tools) are installed by their own deploy.ps1 -Staged; this driver opens the UI of each and looks for drawn core
 -- widgets tagged with that mod's name. check.ps1 adds that each mod connected and no log line has an extra-argument
 -- error.
