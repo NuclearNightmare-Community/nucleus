@@ -175,8 +175,28 @@ do
     ok(F.exact("t.va", va, C) == va, "exact: a function with ... is returned as it is")
 end
 
--- Off the game thread and before connect say so first, also with extra arguments.
+-- Off the game thread and before connect say so first, also with extra arguments: every function, as one with `...`
+-- checks itself and has to keep the order (the full review of story 83 found one that didn't).
 do
+    local function everyFunction(what, want)
+        for _, e in ipairs(F.UI) do
+            local path, f, raw = e[1], get(e[1]), U[e[2]] and U[e[2]][e[3]]
+            if f and raw then
+                local info = debug.getinfo(raw, "u")
+                local names = {}
+                for k = 1, info.nparams do names[k] = debug.getlocal(raw, k) end
+                local max = info.isvararg and (MORE[path] or info.nparams) or info.nparams
+                local okC, err = call(path, f, names, max + 1)
+                ok(not okC and err == want(path), path .. ": " .. what .. " comes before an extra argument", err)
+            end
+        end
+    end
+    Nucleus_Deref = function() error("Nucleus_Deref refused: called off the game thread", 0) end
+    everyFunction("off the game thread", function(p) return "nucleus.ui." .. p .. " called off the game thread" end)
+    Nucleus_Deref = nil
+    C.bound = false
+    everyFunction("before connect", function(p) return "nucleus.ui: " .. p .. " called before connect" end)
+    C.bound = true
     Nucleus_Deref = function() error("Nucleus_Deref refused: called off the game thread", 0) end
     says("off the game thread", "nucleus.ui.text.stats called off the game thread", ui.text.stats, 1)
     Nucleus_Deref = nil

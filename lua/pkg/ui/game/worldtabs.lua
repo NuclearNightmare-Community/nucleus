@@ -1706,6 +1706,7 @@ end
 ---@return table<string, any> stats a copy
 ---@since 0.53.0
 function WT.stats(...)
+    C.enter("game.worldTabs.stats")
     if select("#", ...) > 0 then C.fail("%s: expected 0 arguments, got %d", pre("stats"), select("#", ...)) end
     local out = {}
     for k, v in pairs(S) do out[k] = v end
