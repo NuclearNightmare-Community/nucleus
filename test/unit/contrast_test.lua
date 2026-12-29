@@ -203,5 +203,13 @@ do
     end
 end
 
+-- design language story 47 (DESIGN C36): the help line's body is the theme's `text` colour, 4.5:1 on the panel
+for name, th in pairs(theme.themes) do
+    local ink, want = th.help.font.color, th.color.text
+    ok(ink.r == want.r and ink.g == want.g and ink.b == want.b and ink.a == want.a, name .. ": the help line is drawn in `text`")
+    local r = theme.contrast(over(ink, ground(th)), ground(th))
+    ok(r >= 4.5, name .. ": the help line on the panel (text 4.5:1)", string.format("%.2f:1", r))
+end
+
 print(string.format("contrast_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

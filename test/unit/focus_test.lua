@@ -5028,6 +5028,15 @@ do
     ok(gtext.text:sub(-7) == "\u{2026}more" and gbox.ho == thN.height, "50 game: a long text is cut to one line", gtext.text)
     HL.gameShow(bar, thg, nil)
     ok(gtext.text == "", "50 game: no text empties the line")
+    -- design language story 47: a theme change keeps the box, and the text takes the new theme's colour
+    do
+        local thp = theme.themes["polar-night"]
+        HL.attachGame(bar, pw, thp, 0)
+        local got, want = gtext.color and gtext.color.SpecifiedColor, thp.color.text
+        ok(made.TextBlock == gtext and got and got.R == want.r and got.G == want.g and got.B == want.b,
+            "47 game: built again in another theme: the same text, in that theme's text colour")
+        HL.attachGame(bar, pw, thg, 0)
+    end
     -- story 71: the bar outlives the panel; a box that still resolves but hangs in another panel's layers is not reused
     do
         local oldBox = bar.helpParts.box

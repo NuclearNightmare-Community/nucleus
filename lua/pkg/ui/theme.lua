@@ -974,6 +974,7 @@ function M.buildKinds(t, d, named, copy)
     -- the slot; padX is its inset from the zone face's edge.
     local hPadY = d.space.xs
     t.help = { lines = 1, lineH = hLineH, padY = hPadY, padX = d.space.s, height = hLineH + 2 * hPadY, gap = d.space.s, font = roleCopy(hm) }
+    t.help.font.color = copy(col.text) -- DESIGN C36: the body is `text`, not the meta role's colour (dim in Polar Night)
     check("the help line's text", t.help.font.color, col.panel)
     for _, role in ipairs({ "paper-ink", "paper-ink-quiet" }) do
         check("the " .. role .. " role on the lightest paper", col[role], M.paper.lightest)
