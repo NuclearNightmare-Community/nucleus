@@ -662,6 +662,87 @@ return function(X)
             for i = 1, 2 do pcall(ui.button.remove, S.pn.gears[i]) pcall(ui.row.remove, S.pn.rows[i]) end
             S.pn = nil
         end)
+        -- Core story 53: no solid chip behind a button StyleFlat doesn't draw in a Polar Night row. A window of its own:
+        -- a list row with a faceless name, a checkbox, a labelled dimmed and a selected button, and a button in a layout
+        -- row. Each is focused from the keys and what is drawn is read back (the Btn's Normal brush: draw-as, tint,
+        -- outline) and shot (pn-53-*); then the faceless name in nightmare (nm-53-name).
+        local function open53(theme)
+            local ui = core().ui
+            local W = ui.screen.open{ id = "th53", size = { w = 1100, h = 620 }, theme = theme }
+            local fn = function() end
+            local h = { window = W }
+            h.list = ui.list.create{ id = "th53.list", place = { screen = W, absolute = { anchor = "top-left", x = 0, y = 40 } }, size = { 800, 160 } }
+            local r = ui.row.create{ id = "th53.row", place = { list = h.list } }
+            local bare = { background = "none", hover = "none", padding = "none" }
+            h.name = ui.button.create{ id = "th53.name", label = "MOD NAME", style = bare, place = { row = r }, onClick = fn }
+            h.check = ui.checkbox.create{ id = "th53.check", place = { row = r }, onChange = fn }
+            h.dim = ui.button.create{ id = "th53.dim", label = "DIMMED", dimmed = true, place = { row = r }, onClick = fn }
+            h.sel = ui.button.create{ id = "th53.sel", label = "SELECTED", selected = true, place = { row = r }, onClick = fn }
+            local lr = ui.row.create{ id = "th53.plain", place = { screen = W, absolute = { anchor = "top-left", x = 0, y = 260 } } }
+            h.panel = ui.button.create{ id = "th53.panel", label = "PANEL NAME", style = bare, place = { row = lr }, onClick = fn }
+            return h
+        end
+        -- What the focused button draws: its Btn's Normal brush, and the list row's background.
+        local function drawn53(id)
+            local w = widget("th53." .. id)
+            local function br() return w.Btn.WidgetStyle.Normal end
+            return {
+                draw = try(function() return br().DrawAs end),
+                tint = try(function() return col(br().TintColor.SpecifiedColor) end),
+                line = try(function() return col(br().OutlineSettings.Color.SpecifiedColor) end),
+                width = try(function() return br().OutlineSettings.Width end),
+                band = try(function() return col(widget("th53.row").Background.BrushColor) end),
+            }
+        end
+        local function bare53(d) return d.draw == 0 or (d.tint ~= nil and d.tint.a < 0.01) end
+        local function noLine53(d) return d.width ~= nil and (d.width < 0.01 or (d.line ~= nil and d.line.a < 0.01)) end
+        local function framed53(d, line) return d.draw == 4 and d.width ~= nil and math.abs(d.width - 2) < 0.01 and colNear(d.line, line) end
+        local function say53(d) return string.format("draw=%s tint=%s outline=%s width=%s band=%s", tostring(d.draw), fmt(d.tint), fmt(d.line), tostring(d.width), fmt(d.band)) end
+        local function case53(id, shot, judge)
+            step("themes: 53 focus " .. shot, function() core().ui.focus(S.h53[id]) return msAfter(0.8), 3 end)
+            step("themes: 53 read " .. shot, function() judge(drawn53(id), core().ui.theme.get("polar-night")) end)
+            step("themes: 53 shot " .. shot, function() return request("shot " .. shot), 30, "screenshot " .. shot end)
+        end
+        step("themes: 53 open polar-night", function()
+            S.h53 = open53("polar-night")
+            return msAfter(1.5), 4
+        end)
+        step("themes: 53 key down", function() return request("key DOWN"), 20, "DOWN served" end) -- the keys mode's looks
+        case53("name", "pn-53-name", function(d, T)
+            check(bare53(d) and noLine53(d) and colNear(d.band, T.color.rowFocus),
+                "PNFOCUS53 name: a focused faceless name in a list row draws no chip and no frame, the row its band (%s)", say53(d))
+        end)
+        case53("check", "pn-53-check", function(d, T)
+            check(colNear(d.tint, T.color.accent), "PNFOCUS53 checkbox: a focused check box in a row keeps its mark (%s)", say53(d))
+        end)
+        case53("dim", "pn-53-dim", function(d, T)
+            check(framed53(d, T.color.accent) and not colNear(d.tint, T.color.accent),
+                "PNFOCUS53 dimmed: a focused dimmed button shows the accent frame and no solid block (%s)", say53(d))
+        end)
+        case53("sel", "pn-53-selected", function(d, T)
+            check(framed53(d, T.color.accentInk) and colNear(d.tint, T.color.accent),
+                "PNFOCUS53 selected: a focused selected button keeps its face with an accent-ink frame (%s)", say53(d))
+        end)
+        case53("panel", "pn-53-panel", function(d, T)
+            check(framed53(d, T.color.accent) and bare53(d),
+                "PNFOCUS53 panel: a focused faceless button in a layout row shows the accent frame on a clear face (%s)", say53(d))
+        end)
+        step("themes: 53 open nightmare", function()
+            core().ui.screen.close(S.h53.window)
+            S.h53 = open53("nightmare")
+            return msAfter(1.5), 4
+        end)
+        step("themes: 53 key down nightmare", function() return request("key DOWN"), 20, "DOWN served" end)
+        step("themes: 53 focus nm-53-name", function() core().ui.focus(S.h53.name) return msAfter(0.8), 3 end)
+        step("themes: 53 read nm-53-name", function()
+            local d = drawn53("name")
+            check(bare53(d) and noLine53(d), "NMFOCUS53 name: nightmare draws no chip and no frame behind a focused name (%s)", say53(d))
+        end)
+        step("themes: 53 shot nm-53-name", function() return request("shot nm-53-name"), 30, "screenshot nm-53-name" end)
+        step("themes: 53 close", function()
+            core().ui.screen.close(S.h53.window)
+            S.h53 = nil
+        end)
         step("themes: reopen nightmare", function()
             core().ui.screen.close(S.W)
             S.W = core().ui.screen.open{ id = "th", size = { w = 1100, h = 620 }, theme = "nightmare" }

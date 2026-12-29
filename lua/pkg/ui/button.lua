@@ -319,6 +319,7 @@ B._ownColors = ownColors
 B._applyColors = applyColors
 
 local function iconOnly(el) return el.icon ~= nil and el.label == "" end
+B._iconOnly = iconOnly
 
 -- B._faceColors(el) -> normal, hover, pressed: the faces styleBase draws with SetColors (not the game's strip, StyleFlat,
 -- the selected face, the focus face or the chip). Story 24: an icon-only button in the game look has no face (its icon
@@ -533,11 +534,32 @@ local function styleFlat(el, w, journal)
     el.flatOn, el.gameLook, el.gameFace = true, nil, false
     return true
 end
--- Focus (focus.lua's "frame" look): the focused state on (on) or the normal one back. False when el isn't drawn flat.
+-- Core story 53: the frame on a button StyleFlat doesn't draw: its current face (the selected one while selected) in
+-- every state, the focused state's outline (on the selected accent face, where the accent wouldn't show, the accent's
+-- ink). False when the pak has no StyleFlat. Raises on a failed widget read.
+local function frameFace(el, w)
+    local th = X._themeOf(el)
+    local fo = th.buttonStyle[el.variant or "standard"].focused
+    local face = el.selected and el.style.hover or (B._faceColors(el))
+    local s = { face = face, outline = el.selected and th.color.accentInk or fo.outline, outlineW = fo.outlineW,
+        label = fo.label, shift = 0 }
+    local args = flatArgs({ normal = s, hover = s, pressed = s, disabled = s }, false)
+    local btn = w.Btn
+    return X._setter("StyleFlat", function() C.count(); w:StyleFlat(btn, table.unpack(args)) end)
+end
+-- Focus (focus.lua's "frame" look): the focused state on (on) or the normal one back. A button drawn flat takes its
+-- theme's focused state; any other one the frame over its own face, and its own style again (off). False when the pak
+-- has no StyleFlat.
 function B._focusFrame(el, w, on)
-    if not el.flatOn then return false end
     if (el.frameOn == true) == (on == true) then return true end
-    if not callFlat(el, w, on) then return false end
+    if el.flatOn then
+        if not callFlat(el, w, on) then return false end
+    elseif on then
+        if not frameFace(el, w) then return false end
+    else
+        style(el, w, false) -- a fresh style; it clears frameOn
+        return true
+    end
     el.frameOn = on or nil
     return true
 end

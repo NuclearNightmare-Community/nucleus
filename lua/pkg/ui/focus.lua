@@ -411,10 +411,30 @@ local CHIP_KINDS = { button = true, checkbox = true, choice = true, slider = tru
 --   "face"  a dimmed button or a faceless game-look icon-only one (story 28): the focus face, then its focus look
 --   "frame" UI design system story 8: in a theme with control frames (Polar Night), a button drawn by StyleFlat or a text
 --           box, in both input modes: its own focused state (the 2-unit accent frame: B._focusFrame, TB._focusFrame),
---           never the chip or the underline, and no SetFocusLook
---   "hover" anything else focused: its focus look (story 27's hover look) only
+--           never the chip or the underline, and no SetFocusLook. Core story 53: in the keys mode also a labelled button
+--           StyleFlat doesn't draw, inside a row, that is dimmed or selected, or faceless (background "none", hover
+--           "none") in a row without a band (the frame over the face it has; accent-ink on a selected button's accent face)
+--   "hover" anything else focused: its focus look (story 27's hover look) only; core story 53: so a faceless button in a
+--           row with the band, which shows focus by the band and its accent bar alone
 -- The mouse mode never shows a chip; lone controls and BACK never do.
 local VALUE_KINDS = { choice = true, slider = true, textbox = true }
+-- UI design system story 3 (CAP-3, MM note 4): the focused-row band is drawn only on a list's rows and on a grip row (a
+-- row focused itself), never on a layout row (a row of buttons), a panel or a window
+local function banded(row, el)
+    return row == el or (row.panel ~= nil and row.panel.kind == "list" and not row.panel.removed)
+end
+-- Core story 53: in a theme with control frames (Polar Night, flat) a labelled button inside a row never gets the retired
+-- solid chip where StyleFlat doesn't draw it: dimmed or selected, the frame; faceless, nothing extra under a band and
+-- the frame without one. nil: not one of these (an icon-only one, one with its own background: the chip, as before).
+local function framedLook(el, row)
+    if el.kind ~= "button" or B._iconOnly(el) then return nil end
+    local th = C.themeOf(el)
+    if not (th.flat and th.controlFrames) then return nil end
+    if el.dimmed or el.selected then return "frame" end
+    local s = el.style
+    if s and s.a == 0 and s.hoverNone then return banded(row, el) and "hover" or "frame" end
+    return nil
+end
 local function lookOf(el, on)
     if not on then return "off" end
     -- (a text box only once it is framed: an old pak without SetFrame keeps story 1's look and its SetFocusLook)
@@ -425,6 +445,8 @@ local function lookOf(el, on)
     -- UI design system story 1: no chip in a theme whose chip is alpha 0 (nightmare: the control's own focus look, the
     -- game's selection material, as the game's hover)
     if not F._noChip and mode == "keys" and CHIP_KINDS[el.kind] == true and rowOf(el) ~= nil then
+        local framed = framedLook(el, rowOf(el))
+        if framed then return framed end
         local th = C.themeOf(el)
         if th.focusChipSolid.a > 0 then return "chip" end
         if VALUE_KINDS[el.kind] and not th.flat then return "sel" end
@@ -572,6 +594,12 @@ local function setLook(el, on)
             el.underOn = (okU and want) or nil
         end
     end
+    -- core story 53: a focus face goes first (its restore re-styles the button, which would take a new frame off again)
+    if el.faceOn and look ~= "face" then
+        local okS, errS = pcall(X.KIND[el.kind].style, el, w, false) -- it clears faceOn
+        el.faceOn = nil
+        if not okS then C.warnOnce("focus face restore", "button '%s': restoring its own look failed: %s", el.id, firstLine(errS)) end
+    end
     -- UI design system story 8: the focused state on (look "frame") or off (any other look)
     if look == "frame" or el.frameOn then
         local want = look == "frame"
@@ -581,11 +609,6 @@ local function setLook(el, on)
             if okR and drawn == true and want then S.frames = (S.frames or 0) + 1 end
             if not okR then C.warnOnce("focus frame", "'%s': its focused state failed (is %s's pak current?): %s", el.id, C.NAME, firstLine(errR)) end
         end
-    end
-    if el.faceOn and look ~= "face" then
-        local okS, errS = pcall(X.KIND[el.kind].style, el, w, false) -- it clears faceOn
-        el.faceOn = nil
-        if not okS then C.warnOnce("focus face restore", "button '%s': restoring its own look failed: %s", el.id, firstLine(errS)) end
     end
     if look == "chip" then chipOn(el, w) end
     if look == "sel" then selOn(el, w) end
@@ -718,9 +741,7 @@ F._rowLook = rowLook
 -- (removed, or its widget gone) is forgotten without a call.
 local function setRow(rec, el)
     local row = rowOf(el)
-    -- UI design system story 3 (CAP-3, MM note 4): the focused-row band is drawn only on a list's rows and on a grip row
-    -- (a row focused itself), never on a layout row (a row of buttons), a panel or a window
-    if row and row ~= el and not (row.panel and row.panel.kind == "list" and not row.panel.removed) then row = nil end
+    if row and not banded(row, el) then row = nil end -- a list's rows and grip rows only (banded, above)
     local cur = rec.lookRowId
     -- story 38 (C24): focus moved from a side list's selected row into that list's side panel: the row keeps its band
     if not row and cur and el then
