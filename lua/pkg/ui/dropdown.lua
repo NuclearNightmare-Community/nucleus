@@ -464,10 +464,14 @@ function DD._open(el)
     rec.ddId = el.id
     bind(el, rec, list)
     local host = C.hostOf(el)
-    local over = C.gameScreen(host) and host or nil
-    -- over a game screen: focus goes back to the control (its live widget), not the screen, after any close
+    local onScreen = C.gameScreen(host)
+    local win = C.windowOfHost(host)
+    -- in a window: the list opens over whatever that window is over (match, a game screen, or nothing: the title menu)
+    local over = onScreen and host or (win and win.over) or nil
+    -- directly on a game screen: focus goes back to the control (its live widget), not the screen, after any close; in a
+    -- window the window hands focus back to it
     local returnTo = nil
-    if over then
+    if onScreen then
         local w = X._liveWidget(el)
         if w then returnTo = w end
     end

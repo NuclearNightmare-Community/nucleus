@@ -6107,6 +6107,19 @@ do
         ok(openWith("createServer") and seen.over == "createServer" and seen.returnTo ~= nil and seen.returnTo == T.tagged("d9")
             and seen.internal == true and seen.dismiss == "outside", "story 9 dd over a game screen: returnTo is the drop-down's widget (focus back on the control)")
         ok(openWith(savedHost) and seen.over == nil and seen.returnTo == nil, "story 9 dd in a window: no over, no returnTo")
+        -- design language ticket 55: a window over something passes its over on to the list; returnTo stays unset (the
+        -- window hands focus back to the control itself)
+        local wr = C.windowOfHost(savedHost)
+        local savedOver = wr.over
+        for _, over in ipairs({ "match", "pauseMenu", "createServer" }) do
+            wr.over = over
+            seen = nil
+            ok(openWith(savedHost) and seen.over == over and seen.returnTo == nil,
+                "design language 55: in a window over " .. over .. " the list opens over it, no returnTo", seen and tostring(seen.over))
+        end
+        wr.over = savedOver
+        ok(openWith("pauseMenu") and seen.over == "pauseMenu" and seen.returnTo == T.tagged("d9"),
+            "design language 55: directly on the pause menu: over it, returnTo the control")
         DD.setEnabled(dd, false); DD.setEnabled(dd, true)
     end
 

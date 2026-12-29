@@ -6855,7 +6855,7 @@ SETS.PM = dofile(scriptDir .. "\\pausemenu.lua")({ case = case, E = E, step = st
 -- Core story 64: windows over the match (winmatch.lua; gamescreen.lua's helpers): the wm-* bad-input cases and the winmatch scenario.
 SETS.WM = dofile(scriptDir .. "\\winmatch.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver,
-    MATCH_MAP = MATCH_MAP }, SETS.GAME)
+    MATCH_MAP = MATCH_MAP, absR = absR }, SETS.GAME)
 -- Core story 33: the game-style rows' bad-input cases and the nativerow scenario (nativerow.lua; gamescreen.lua's helpers).
 SETS.NR = dofile(scriptDir .. "\\nativerow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, HP = function() return SETS.HP end }, SETS.GAME)
