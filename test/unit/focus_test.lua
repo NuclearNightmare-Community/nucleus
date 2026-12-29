@@ -7501,5 +7501,112 @@ do
     RegisterHook, C.order, A.get = realHook, realOrder, realGet
     SC._resetBackdrop()
 end
+-- ---------------------------------------------------------------- core story 53: no solid chip in a Polar Night row
+-- A labelled button StyleFlat doesn't draw: dimmed or selected the frame over its face (accent-ink on the accent face);
+-- faceless nothing extra under a band, else the frame. Everything else keeps its chip; nightmare and mouse mode unchanged.
+do
+    T.restoreNightmare()
+    FO._noChip = false
+    local NU = theme.themes["polar-night"]
+    local fo, ink = NU.buttonStyle.standard.focused, NU.color.accentInk
+    local BARE = { background = "none", hover = "none", padding = "none" }
+    local function build(id, th)
+        local W = SC.open{ id = id, theme = th }
+        local L = LS.create{ id = id .. "l", place = { screen = W, corner = "top-left" }, size = { 700, 300 } }
+        local r = RS.create{ id = id .. "r", place = { list = L } }
+        local function btn(k, spec)
+            spec.id, spec.place, spec.onClick = id .. k, spec.place or { row = r }, function() end
+            return B.create(spec)
+        end
+        btn("n", { label = "NAME", style = BARE })
+        CK.create{ id = id .. "c", place = { row = r }, onChange = function() end }
+        btn("d", { label = "DIM", dimmed = true })
+        btn("s", { label = "SEL", selected = true })
+        btn("o", { label = "OWN", style = { background = { r = 0.2, g = 0.1, b = 0.1, a = 1 } } })
+        btn("g", { icon = { icon = "gear" }, iconSize = 28, dimmed = true })
+        btn("t", { label = "GO" })
+        local lr = RS.create{ id = id .. "p", place = { screen = W, corner = "bottom-right" } }
+        btn("pn", { label = "PANEL NAME", style = BARE, place = { row = lr } })
+        tick()
+        return W
+    end
+    local function focus(id) SC.focus(C.els[id].handle) return T.agree(id) end
+    local function frameIs(w, face, outline)
+        local f = w.flat
+        if not f then return false end
+        for _, at in ipairs({ 0, 13, 26, 39 }) do -- normal, hover, pressed, disabled
+            if not (T.near(f[at + 1], face.r) and T.near(f[at + 4], face.a) and T.near(f[at + 5], outline.r) and T.near(f[at + 8], outline.a) and f[at + 9] == fo.outlineW) then return false end
+        end
+        return f[53] == 0
+    end
+    FO._input("keys")
+    local W = build("S53", "polar-night")
+    local function want(id, look) ok(FO._lookOf(C.els["S53" .. id], true) == look, "53 polar-night keys " .. id .. ": " .. look, FO._lookOf(C.els["S53" .. id], true)) end
+    want("n", "hover") want("pn", "frame") want("d", "frame") want("s", "frame") want("t", "frame")
+    want("o", "chip") want("g", "chip") want("c", "chip")
+    -- R-1: the faceless name under the band: nothing drawn behind or around it
+    local n = T.tagged("S53n")
+    n.flat, n.colors = nil, nil
+    ok(focus("S53n") and C.els["S53n"].chipOn == nil and C.els["S53n"].frameOn == nil and n.flat == nil and n.colors == nil
+        and C.els["S53r"].selBg == "solid" and T.tagged("S53r").bg and T.near(T.tagged("S53r").bg[1], NU.color.rowFocus.r), "53 R-1 faceless name in a list row: no chip, no frame, the row's band")
+    -- R-2: the same in a layout row (no band)
+    local pn = T.tagged("S53pn")
+    ok(focus("S53pn") and C.els["S53pn"].chipOn == nil and C.els["S53pn"].frameOn == true and C.els["S53p"].selBg == nil
+        and pn.flat and pn.flat[4] == 0 and T.near(pn.flat[5], fo.outline.r) and pn.flat[9] == 2, "53 R-2 faceless name in a layout row: a transparent face, the accent frame")
+    -- R-3: dimmed, over its own face; unfocused its look again
+    local d, ds = T.tagged("S53d"), C.els["S53d"].style
+    ok(focus("S53d") and C.els["S53d"].frameOn == true and C.els["S53d"].chipOn == nil and frameIs(d, ds, fo.outline), "53 R-3 dimmed: the frame over its dimmed face, no chip")
+    d.colors = nil
+    ok(focus("S53n") and C.els["S53d"].frameOn == nil and d.colors and T.near(d.colors[1], ds.r) and T.near(d.colors[4], ds.a), "53 R-3 dimmed unfocused: its own style again")
+    ok(C.els["S53pn"].frameOn == nil, "53 R-2 unfocused: no frame left")
+    -- R-4: selected, the accent face with an accent-ink outline
+    local sw, ss = T.tagged("S53s"), C.els["S53s"].style
+    ok(focus("S53s") and C.els["S53s"].frameOn == true and frameIs(sw, ss.hover, ink), "53 R-4 selected: the frame over the accent face, outline accent-ink")
+    ok(sw.content and T.near(sw.content[1], ink.r), "53 R-4 selected: the label stays the accent's ink")
+    sw.colors = nil
+    ok(focus("S53n") and C.els["S53s"].frameOn == nil and sw.colors and T.near(sw.colors[1], ss.hover.r), "53 R-4 selected unfocused: the selected face again")
+    -- a re-style while focused: its own look at once, the tick puts the frame back
+    ok(focus("S53d"), "53 re-style: on the dimmed button")
+    X.KIND.button.style(C.els["S53d"], d, false)
+    ok(C.els["S53d"].frameOn == nil, "53 re-style: the frame's record cleared")
+    d.flat = nil
+    tick()
+    ok(C.els["S53d"].frameOn == true and frameIs(d, ds, fo.outline), "53 re-style: the tick puts the frame back")
+    local calls = d.flatCalls
+    tick()
+    ok(d.flatCalls == calls, "53 tick: framed already, no widget call")
+    -- R-7: mouse mode: the frame goes, story 28's face on the dimmed one, no chip; keys again: the frame, not wiped
+    FO._input("mouse")
+    want("n", "hover") want("pn", "hover") want("d", "face") want("s", "hover") want("t", "frame") want("o", "hover")
+    ok(C.els["S53d"].frameOn == nil and C.els["S53d"].faceOn == true, "53 R-7 mouse: the dimmed button's focus face, no frame")
+    FO._input("keys")
+    ok(C.els["S53d"].frameOn == true and C.els["S53d"].faceOn == nil and frameIs(d, ds, fo.outline), "53 keys again: the face gone first, the frame stays")
+    tick()
+    ok(C.els["S53d"].frameOn == true, "53 keys again: the frame still on after a tick")
+    -- R-5 / R-6 drawn
+    ok(focus("S53t") and C.els["S53t"].frameOn == true, "53 R-5 theme-face button: its focused state")
+    ok(focus("S53o") and C.els["S53o"].chipOn ~= nil and C.els["S53o"].frameOn == nil, "53 R-6 own background: the chip", tostring(C.els["S53o"].chipOn))
+    ok(focus("S53c") and C.els["S53c"].chipOn ~= nil and C.els["S53c"].frameOn == nil, "53 R-6 checkbox: the chip")
+    SC.close(W)
+    -- R-7: nightmare, keys: as before
+    local N = build("N53")
+    for id, look in pairs({ n = "hover", pn = "hover", d = "face", s = "hover", t = "hover", o = "hover", g = "face" }) do
+        ok(FO._lookOf(C.els["N53" .. id], true) == look, "53 R-7 nightmare keys " .. id .. ": " .. look, FO._lookOf(C.els["N53" .. id], true))
+    end
+    SC.close(N)
+    -- R-3 error: a pak without StyleFlat: one WARN, nothing drawn, focus moves
+    local W2 = build("E53", "polar-night")
+    local e = T.tagged("E53d")
+    e.StyleFlat = nil
+    X._resetSetters()
+    C.forgetWarning("theme setters")
+    local nW = countLogs("the theme setter StyleFlat failed")
+    ok(focus("E53d") and C.els["E53d"].frameOn == nil and C.els["E53d"].chipOn == nil, "53 no StyleFlat: nothing drawn, focus moved")
+    tick()
+    ok(countLogs("the theme setter StyleFlat failed") == nW + 1, "53 no StyleFlat: one WARN", countLogs("the theme setter StyleFlat failed") - nW)
+    SC.close(W2)
+    X._resetSetters()
+end
+
 print(string.format("focus_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

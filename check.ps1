@@ -1198,6 +1198,13 @@ $menuChecks += @(
     "\[$T\] OK PNTICK polar-night: a ticked box is drawn in the accent "
     "\[$T\] OK PNTAB polar-night: the current tab's underline is the accent "
     "\[$T\] OK PNBANNER polar-night: the error banner stays red "
+    # core story 53: no solid chip behind a button StyleFlat doesn't draw in a Polar Night row; shots pn-53-*, nm-53-name
+    "\[$T\] OK PNFOCUS53 name: "
+    "\[$T\] OK PNFOCUS53 checkbox: "
+    "\[$T\] OK PNFOCUS53 dimmed: "
+    "\[$T\] OK PNFOCUS53 selected: "
+    "\[$T\] OK PNFOCUS53 panel: "
+    "\[$T\] OK NMFOCUS53 name: "
     # UI design system story 27 (bound actions across Lua states): SkelPeer's button with a target and a check reading a
     # shared flag: its handler ran once (check true, the target handed over), and a false check, then a raising one, refused
     # the click with one core WARN each and no handler run
