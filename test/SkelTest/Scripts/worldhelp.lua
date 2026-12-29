@@ -4,6 +4,8 @@
 --                    every game row and every mod row drawn there is hovered and then focused and the line must show one
 --                    line (a game row: its "?"'s text, read by calling the screen's tooltip getter); SAVE WORLD PRESET
 --                    too; no "?" drawn anywhere; under Nightmare and Polar Night, a shot per tab; the band's geometry.
+--                    Design language story 47: the line is drawn in the theme's `text`, on the bar and in a Nucleus window
+--                    (shots wh-<theme>-window).
 --   worldhelp-stock  No Custom Game Settings. Every "?" is drawn and hovering one opens the game's tooltip; the band's
 --                    geometry without a bar. Then this mod's own bar with a help line: the "?" go away and the line shows
 --                    a game row's help; remove it: they are back and the tooltip opens again.
@@ -299,6 +301,53 @@ return function(X, GS)
         end
     end
 
+    -- Design language story 47 (DESIGN C36): the newest help line's TextBlock is drawn in the theme's `text` colour.
+    local function lineColour(id, theme, where)
+        local t = X.HP().newest("TextBlock", CORE .. "HelpText_")
+        local c = t and try(function() local s = t.ColorAndOpacity.SpecifiedColor return { r = s.R, g = s.G, b = s.B } end)
+        local want = mod("theme").themes[theme].color.text
+        local function near(a, b) return type(a) == "number" and math.abs(a - b) <= 0.005 end
+        check(c ~= nil and near(c.r, want.r) and near(c.g, want.g) and near(c.b, want.b),
+            "%s %s %s: the help line is drawn %.3f,%.3f,%.3f (text %.3f,%.3f,%.3f)", id, theme, where,
+            c and tonumber(c.r) or -1, c and tonumber(c.g) or -1, c and tonumber(c.b) or -1, want.r, want.g, want.b)
+    end
+
+    -- A Nucleus window with a help line, shot under both themes. After the theme passes: its TextBlock outlives the close
+    -- until a GC and would be read in place of the bar's.
+    local function windowPass()
+        local HELP = "HP taken from a standard enemy hit."
+        step("wh: help window", function()
+            local ui = core().ui
+            S.W = ui.screen.open{ id = "wh-hlw", size = { w = 800, h = 360 }, helpLine = true }
+            local list = ui.list.create{ id = "wh-hlw.l", place = { screen = S.W, corner = "top-left" }, size = { 640, 160 } }
+            local row = ui.row.create{ id = "wh-hlw.r", place = { list = list }, help = HELP }
+            ui.text.create{ id = "wh-hlw.n", text = "ENEMY DAMAGE", place = { row = row, fill = 1 } }
+            S.wbtn = ui.button.create{ id = "wh-hlw.b", label = "GO", place = { row = row }, onClick = function() end }
+            ui.hints.create{ id = "wh-hlw.h", place = { screen = S.W }, items = { { key = "a", label = "SELECT" } } }
+            return msAfter(1.5), 4
+        end)
+        for _, theme in ipairs({ "nightmare", "polar-night" }) do
+            step("wh: window theme " .. theme, function()
+                ModRef:SetSharedVariable(LOWER .. ".ui.theme", theme)
+                return msAfter(2.5), 6
+            end)
+            step("wh: window focus " .. theme, function()
+                core().ui.focus(S.wbtn)
+                return msAfter(1.0), 4
+            end)
+            step("wh: window check " .. theme, function()
+                local t = lineText()
+                check(shows(t, HELP), "WHWLINE %s: the window's line shows the row's help (%q)", theme, tostring(t))
+                lineColour("WHWCOL", theme, "window")
+            end)
+            shot("wh-" .. theme .. "-window")
+        end
+        step("wh: window close", function()
+            core().ui.screen.close(S.W)
+            return msAfter(1.0), 3
+        end)
+    end
+
     local function themePass(theme)
         step("wh: theme " .. theme, function()
             ModRef:SetSharedVariable(LOWER .. ".ui.theme", theme)
@@ -329,6 +378,7 @@ return function(X, GS)
                     local q = drawnQuestions()
                     check(#q == 0, "WHNOQ %s tab %d: no \"?\" drawn (%d: %s)", theme, i, #q, table.concat(q, " "))
                     geom(theme .. " tab" .. i)
+                    lineColour("WHCOL", theme, "tab " .. i)
                     -- the shot: the pointer back on the tab's first row, so the line shows
                     local first
                     for _, e in ipairs(S.game) do local a = e.row and areaOf(e) if a and drawn(a) then first = a break end end
@@ -413,6 +463,7 @@ return function(X, GS)
             end
             add(function() check(#shown == 0, "WHCOVER every game row was probed but the collapsed ones (%s)", table.concat(shown, ", ")) end)
         end)
+        windowPass()
         clickStep("CONFIRM WORLD SETTINGS", function() return prop(screen(), "Create_3") end)
         settle("confirm", 1.5)
         step("wh: end", function() ModRef:SetSharedVariable(LOWER .. ".ui.theme", "auto") end)
