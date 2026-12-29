@@ -451,6 +451,36 @@ for _, m in ipairs(warns) do if m:find("styling the game's check boxes failed", 
 ok(okT and k == 1 and ps46.check.styled == nil and ps46.border.res == nil, "ticket 46: a pak without StyleCheckBox: one WARN, the rest styled", table.concat(warns, " | "))
 RS.stop()
 BCDO.StyleCheckBox = styleFn
+-- check boxes the game adds at runtime (no archetype): another box's archetype stands in only when the nine brushes equal
+local function checkStyle(tex, size)
+    local ws = {}
+    for _, k in ipairs({ "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage", "CheckedImage", "CheckedHoveredImage",
+        "CheckedPressedImage", "UndeterminedImage", "UndeterminedHoveredImage", "UndeterminedPressedImage" }) do
+        ws[k] = { ResourceObject = tex, TintColor = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 } }, ImageSize = { X = size, Y = size } }
+    end
+    return ws
+end
+RS._reset() ALL = {} setting("polar-night") RS.start()
+warns = {}
+local wa, pa, aa = checkWindow()
+local tex = mat("checkbox_ticked")
+pa.check.WidgetStyle, aa.WidgetStyle = checkStyle(tex, 25), checkStyle(tex, 25)
+local same, differs = W("NN_Same", "CheckBox"), W("NN_Differs", "CheckBox")
+same.WidgetStyle, differs.WidgetStyle = checkStyle(tex, 25), checkStyle(tex, 25)
+differs.WidgetStyle.CheckedPressedImage.ImageSize.X = 30
+local kids = wa.WidgetTree.RootWidget.kids
+kids[#kids + 1] = same
+kids[#kids + 1] = differs
+notifyCb(wa)
+RS.tick()
+ok(same.styled and same.styled.on.name == "T_CheckboxOn", "ticket 46: a box without an archetype, brushes equal another box's: styled")
+local na = 0
+for _, m in ipairs(warns) do if m:find("has no archetype", 1, true) then na = na + 1 end end
+ok(differs.styled == nil and na == 1 and table.concat(warns, " "):find("NN_Differs", 1, true) ~= nil, "ticket 46: brushes unlike every archetype: left alone, one WARN", table.concat(warns, " | "))
+setting("nightmare")
+RS.tick()
+ok(same.styled == nil and same.copiedFrom == aa and differs.copiedFrom == nil, "ticket 46: the runtime box is restored from the stand-in archetype")
+RS.stop()
 RS._reset()
 print(string.format("game_restyle_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

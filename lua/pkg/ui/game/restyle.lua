@@ -236,11 +236,43 @@ local function styleText(rec, nm, tb, th)
     return true
 end
 
-local function styleCheck(rec, nm, box, th, ownerClass)
-    if rec.savedKey[nm .. "#checkbox"] then return end
+local CHECK_BRUSHES = { "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage", "CheckedImage",
+    "CheckedHoveredImage", "CheckedPressedImage", "UndeterminedImage", "UndeterminedHoveredImage", "UndeterminedPressedImage" }
+
+-- A check box's nine brushes (texture, tint, image size) as one string; nil when any of it can't be read.
+local function checkBrushes(box)
+    local ok, s = pcall(function()
+        local parts = {}
+        for _, k in ipairs(CHECK_BRUSHES) do
+            local b = box.WidgetStyle[k]
+            local res, c = b.ResourceObject, b.TintColor.SpecifiedColor
+            parts[#parts + 1] = string.format("%s %.4f %.4f %.4f %.4f %.2f %.2f", C.valid(res) and X.pathKey(res) or "-",
+                c.R, c.G, c.B, c.A, b.ImageSize.X, b.ImageSize.Y)
+        end
+        return table.concat(parts, "|")
+    end)
+    return ok and s or nil
+end
+
+local function checkArchetype(ownerClass, nm)
     local path = ownerClass and (ownerClass .. ":WidgetTree." .. nm) or nil
     local arch = path and C.found(path) or nil
-    if not (arch and C.alive(arch)) then
+    if arch and C.alive(arch) then return arch, path end
+end
+
+-- A check box the game adds at runtime has no archetype of its own: another check box's of the same window stands in,
+-- only when its brushes equal this box's, so the restore puts back what was there.
+local function styleCheck(rec, nm, box, th, ownerClass, siblings)
+    if rec.savedKey[nm .. "#checkbox"] then return end
+    local arch, path = checkArchetype(ownerClass, nm)
+    if not arch then
+        local mine = checkBrushes(box)
+        for _, e in ipairs(mine and siblings or {}) do
+            local other, otherPath = checkArchetype(ownerClass, e[1])
+            if other and checkBrushes(other) == mine then path = otherPath break end
+        end
+    end
+    if not path then
         C.warnOnce("game restyle archetype " .. tostring(ownerClass) .. "|" .. nm, "game restyle: the check box '%s' of %s has no archetype; it is not styled", nm, tostring(ownerClass))
         return
     end
@@ -258,7 +290,7 @@ local function applyWalk(rec, found, th, ownerClass)
     if n > 0 or #rec.saved > (rec.checks or 0) then
         for _, e in ipairs(found.text) do styleText(rec, e[1], e[2], th) end
     end
-    for _, e in ipairs(found.check) do styleCheck(rec, e[1], e[2], th, ownerClass) end
+    for _, e in ipairs(found.check) do styleCheck(rec, e[1], e[2], th, ownerClass, found.check) end
     return n
 end
 
