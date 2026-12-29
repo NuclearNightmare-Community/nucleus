@@ -126,7 +126,7 @@ return function(X)
         settle(5) -- the mods connect and add their menu entries
 
         click("MANAGE MODS", function() return menuButton("MANAGE MODS") end)
-        shown("ModManager", "Manage Mods window", nil, 30)
+        shown("ModManager", "Manage Mods window", function(e) return e.id == "#screen:main" end, 30)
         shot("dep-manage-mods")
         key("ESCAPE")
         settle(3)
