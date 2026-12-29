@@ -997,8 +997,8 @@ end
 ---@since 0.38.0
 function GT.select(h, ...)
     C.enter("game.tabs.select")
-    local rec = recOf(h, "select")
     argc("select", 2, 1 + select("#", ...), "handle, id")
+    local rec = recOf(h, "select")
     local id = (...)
     if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("select"), C.describe(id)) end
     local t
@@ -1018,8 +1018,8 @@ end
 ---@since 0.38.0
 function GT.selected(h, ...)
     C.enter("game.tabs.selected")
-    local rec = recOf(h, "selected")
     argc("selected", 1, 1 + select("#", ...), "handle")
+    local rec = recOf(h, "selected")
     return rec.bar.selected
 end
 
@@ -1031,9 +1031,9 @@ end
 ---@since 0.38.0
 function GT.setBadge(h, ...)
     C.enter("game.tabs.setBadge")
-    local rec = recOf(h, "setBadge")
     local n = 1 + select("#", ...)
     if n ~= 3 and n ~= 2 then C.fail("%s: expected 2 or 3 arguments (handle, id, text or nil), got %d", pre("setBadge"), n) end
+    local rec = recOf(h, "setBadge")
     local ok, err = pcall(T.setBadge, rec.bar.handle, ...)
     if not ok then error(GT._rename(err, "setBadge"), 0) end
 end
@@ -1045,8 +1045,8 @@ end
 ---@since 0.38.0
 function GT.setKeys(h, ...)
     C.enter("game.tabs.setKeys")
-    local rec = recOf(h, "setKeys")
     argc("setKeys", 2, 1 + select("#", ...), "handle, on")
+    local rec = recOf(h, "setKeys")
     local on = (...)
     if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
     rec.keys = on
@@ -1064,8 +1064,8 @@ end
 ---@since 0.53.0
 function GT.askReset(h, ...)
     C.enter("game.tabs.askReset")
-    local rec = recOf(h, "askReset")
     argc("askReset", 1, 1 + select("#", ...), "handle")
+    local rec = recOf(h, "askReset")
     if type(rec.onReset) ~= "function" then C.fail("%s: game tab bar '%s' has no onReset (create it with onReset)", pre("askReset"), rec.id) end
     return T._askReset(rec.bar) == true
 end

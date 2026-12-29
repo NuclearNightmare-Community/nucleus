@@ -30,6 +30,7 @@ end
 ---@field nativeMissing? boolean true when the native part lacks the handle count (handles is then 0)
 
 ---Reads core's debug counts: a fresh table of non-negative integers each call. Takes no arguments; never raises.
+---Unsupported: read-only counts for diagnostic tools (Dev Tools); the counted things are internal. It may change in any release.
 ---@param ... any no argument is accepted; any argument returns nil, "takes no arguments"
 ---@return Nucleus.DebugStatsResult|nil stats the counts, or nil with a reason
 ---@return string? reason when nil: "takes no arguments", "core is not connected", the channel's reply, or "bad answer"

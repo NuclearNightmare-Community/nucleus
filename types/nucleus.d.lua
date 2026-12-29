@@ -731,6 +731,7 @@ function _Nucleus_Clock.micros() end
 local _Nucleus_DebugStats = {}
 
 --- Reads core's debug counts: a fresh table of non-negative integers each call. Takes no arguments; never raises.
+--- Unsupported: read-only counts for diagnostic tools (Dev Tools); the counted things are internal. It may change in any release.
 ---@since 0.55.0
 ---@param ... any no argument is accepted; any argument returns nil, "takes no arguments"
 ---@return Nucleus.DebugStatsResult|nil stats # the counts, or nil with a reason
@@ -1290,6 +1291,7 @@ function _Nucleus_Ui_Button.setTooltip(h, ...) end
 function _Nucleus_Ui_Button.setVisible(h, visible) end
 
 --- Diagnostic counters of the button hook.
+--- Unsupported: internal counters. It may change in any release.
 ---@since 0.3.0
 ---@return table<string, any> stats # diagnostic counters (a copy; not part of the semver API)
 function _Nucleus_Ui_Button.stats() end
@@ -1433,6 +1435,7 @@ function _Nucleus_Ui_Confirm.open(opts, ...) end
 local _Nucleus_Ui_Debug = {}
 
 --- Walks a window's (or a game screen's) elements, logs one line each and each rule fault (core.ui.debug.audit).
+--- Unsupported: the UI audit used by test drivers and screenshots. It may change in any release.
 ---@since 0.41.0
 ---@param opts Nucleus.Ui.AuditOpts
 ---@param ... any ignored; extra arguments raise
@@ -1440,6 +1443,7 @@ local _Nucleus_Ui_Debug = {}
 function _Nucleus_Ui_Debug.audit(opts, ...) end
 
 --- Lists the drawn widgets whose on-screen rectangle intersects an element's (core.ui.debug.overlaps).
+--- Unsupported: a layout diagnostic that walks a mod's widgets; milliseconds per call. It may change in any release.
 ---@since 0.2.0
 ---@param h table the element handle
 ---@param ... any ignored; extra arguments raise
@@ -1743,6 +1747,7 @@ function _Nucleus_Ui_GameWorldTabs.setKeys(h, ...) end
 function _Nucleus_Ui_GameWorldTabs.setMarker(h, ...) end
 
 --- Diagnostic counters (core.ui.game.worldTabs.stats); not semver API.
+--- Unsupported: internal counters. It may change in any release.
 ---@since 0.53.0
 ---@param ... any ignored; extra arguments raise
 ---@return table<string, any> stats # a copy
@@ -1786,6 +1791,7 @@ function _Nucleus_Ui_Hud.find(...) end
 function _Nucleus_Ui_Hud.isVisible(...) end
 
 --- Diagnostic counters of the HUD poller.
+--- Unsupported: internal counters and timings. It may change in any release.
 ---@since 0.2.0
 ---@return table<string, any> stats # diagnostic counters (a copy; not part of the semver API)
 function _Nucleus_Ui_Hud.stats() end
@@ -1879,6 +1885,7 @@ function _Nucleus_Ui_Journal.find(...) end
 function _Nucleus_Ui_Journal.isOpen(...) end
 
 --- Diagnostic counters of the Journal host.
+--- Unsupported: internal counters. It may change in any release.
 ---@since 0.3.0
 ---@return table<string, any> stats # diagnostic counters (a copy; not part of the semver API)
 function _Nucleus_Ui_Journal.stats() end
@@ -2201,6 +2208,7 @@ function _Nucleus_Ui_Screen.close(h, ...) end
 ---  swap their glyphs at once. Returns the device now. Core story 58: "gamepad:<family>" (a family of F.FAMILIES) sets the
 ---  pad family too; plain "gamepad" overrides it to none (Kenney's glyphs).
 --- Overrides device() for tests (core.ui.debug.device); key hints swap their glyphs at once.
+--- Unsupported: overrides the last-used input device so a test can act as a gamepad without one. It may change in any release.
 ---@since 0.36.0
 ---@param ... any ignored; extra arguments raise
 ---@return "gamepad"|"keyboard" device # the device now
@@ -2431,8 +2439,7 @@ function _Nucleus_Ui_Text.remove(h) end
 ---@since 0.2.0
 ---@param h table element handle
 ---@param text string|number|nil new text (nil: empty)
----@param ... any no further arguments (extra ones raise)
-function _Nucleus_Ui_Text.set(h, text, ...) end
+function _Nucleus_Ui_Text.set(h, text) end
 
 --- Replaces the element's style.
 ---@since 0.2.0
@@ -2453,12 +2460,14 @@ function _Nucleus_Ui_Text.setTooltip(h, ...) end
 function _Nucleus_Ui_Text.setVisible(h, visible) end
 
 --- Diagnostic counters of the UI layer.
+--- Unsupported: internal counters. It may change in any release.
 ---@since 0.2.0
 ---@return table<string, any> stats # diagnostic counters (a copy; not part of the semver API)
 function _Nucleus_Ui_Text.stats() end
 
 ---  The tag a widget of this mod's element carries (for tests and diagnostics).
 --- The widget tag this mod's element `id` carries (for tests and diagnostics).
+--- Unsupported: returns core's internal widget tag of an id, for tests. It may change in any release.
 ---@since 0.2.0
 ---@param id string element id
 ---@return string tag

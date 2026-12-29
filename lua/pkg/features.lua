@@ -297,8 +297,29 @@ M.UI = {
 M.BASE = { call = "function", ref = "function", deref = "function", free = "function", alive = "function", clock = "module", settings = "module", net = "module", world = "module", fn = "module",
     restart = "module", input = "module", catalog = "module", apply = "module", pause = "module", fs = "module", debug = "module" }
 
+-- Core story 83: a core.ui function refuses extra arguments. A function without `...` can't see them, so it is wrapped
+-- here, its own signature the limit; one with `...` checks itself (its messages stay as they are). An explicit nil counts.
+-- path is e.g. "button.create"; C is nucleus.ui.common (C.enter: before connect or off the game thread says so first).
+function M.exact(path, f, C)
+    local info = debug.getinfo(f, "u")
+    if info.isvararg then return f end
+    local max, names = info.nparams, {}
+    for k = 1, max do names[k] = debug.getlocal(f, k) end
+    local want = string.format("%d argument%s", max, max == 1 and "" or "s")
+    if max > 0 then want = want .. " (" .. table.concat(names, ", ") .. ")" end
+    return function(...)
+        local n = select("#", ...)
+        if n > max then
+            C.enter(path)
+            C.fail("%s.%s: expected %s, got %d", C.UI, path, want, n)
+        end
+        return f(...)
+    end
+end
+
 -- buildUi(U) -> ui table, missing: U maps module names to loaded modules. A function missing from its module is left
--- out (and named in missing), so the generated feature list never claims it.
+-- out (and named in missing), so the generated feature list never claims it. Every function goes through M.exact when U
+-- has `common` (client.lua's does; the stubs of declared() don't, and nothing calls those).
 function M.buildUi(U)
     local ui, missing = {}, {}
     for _, e in ipairs(M.UI) do
@@ -310,7 +331,7 @@ function M.buildUi(U)
                 if last then t[last] = t[last] or {}; t = t[last] end
                 last = part
             end
-            t[last] = f
+            t[last] = U.common and M.exact(path, f, U.common) or f
         else
             missing[#missing + 1] = path
         end

@@ -160,8 +160,8 @@ end
 ---@since 0.3.0
 function PN.order(h, ...)
     C.enter("panel.order")
-    local el = C.element(h, "panel.order", "panel")
     if select("#", ...) > 0 then C.fail("%s.panel.order: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "panel.order", "panel")
     local out = {}
     for _, ch in ipairs(el.children) do out[#out + 1] = ch.handle end
     return out
@@ -217,8 +217,8 @@ PN._applyOrder = applyOrder
 ---@since 0.3.0
 function PN.setOrder(h, list, ...)
     C.enter("panel.setOrder")
-    local el = C.element(h, "panel.setOrder", "panel")
     if select("#", ...) > 0 then C.fail("%s.panel.setOrder: expected 2 arguments (handle, order), got %d", C.UI, 2 + select("#", ...)) end
+    local el = C.element(h, "panel.setOrder", "panel")
     local order = readOrder(el, list)
     C.listChanged(el) -- core story 38: a drag or a carry in a list is cancelled first (it never calls onReorder)
     applyOrder(el, order)
@@ -232,8 +232,8 @@ end
 ---@since 0.3.0
 function PN.move(h, child, index, ...)
     C.enter("panel.move")
-    local el = C.element(h, "panel.move", "panel")
     if select("#", ...) > 0 then C.fail("%s.panel.move: expected 3 arguments (handle, child, index), got %d", C.UI, 3 + select("#", ...)) end
+    local el = C.element(h, "panel.move", "panel")
     local cel = C.element(child, "panel.move")
     if cel.panel ~= el then C.fail("%s.panel.move: '%s' is not a child of panel '%s'", C.UI, cel.id, el.id) end
     local n = #el.children

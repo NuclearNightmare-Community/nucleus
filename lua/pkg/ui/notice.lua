@@ -388,8 +388,8 @@ end
 ---@since 0.37.0
 function N.set(h, ...)
     C.enter("notice.set")
-    local el = notice(h, "set")
     argc("set", 2, 1 + select("#", ...), "handle, changes")
+    local el = notice(h, "set")
     local ch = (...)
     local p = pre("set")
     if type(ch) ~= "table" then C.fail("%s: changes must be a table { level, text, action }, got %s", p, C.describe(ch)) end
@@ -417,8 +417,8 @@ end
 ---@since 0.37.0
 function N.setVisible(h, ...)
     C.enter("notice.setVisible")
-    local el = notice(h, "setVisible")
     argc("setVisible", 2, 1 + select("#", ...), "handle, visible")
+    local el = notice(h, "setVisible")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s: visible must be a boolean, got %s", pre("setVisible"), C.describe(v)) end
     X._setVisible(el, v)
@@ -443,8 +443,8 @@ end
 ---@since 0.37.0
 function N.isShown(h, ...)
     C.enter("notice.isShown")
-    local el = notice(h, "isShown")
     argc("isShown", 1, 1 + select("#", ...), "handle")
+    local el = notice(h, "isShown")
     return X._shown(el)
 end
 

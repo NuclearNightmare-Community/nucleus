@@ -1109,8 +1109,8 @@ end
 ---@since 0.36.0
 function T.select(h, ...)
     C.enter("tabs.select")
-    local el = bar(h, "select")
     argc("select", 2, 1 + select("#", ...), "handle, id")
+    local el = bar(h, "select")
     local id = (...)
     if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("select"), C.describe(id)) end
     local t = tabOf(el, id)
@@ -1126,8 +1126,8 @@ end
 ---@since 0.36.0
 function T.selected(h, ...)
     C.enter("tabs.selected")
-    local el = bar(h, "selected")
     argc("selected", 1, 1 + select("#", ...), "handle")
+    local el = bar(h, "selected")
     return el.selected
 end
 
@@ -1139,9 +1139,9 @@ end
 ---@since 0.36.0
 function T.setBadge(h, ...)
     C.enter("tabs.setBadge")
-    local el = bar(h, "setBadge")
     local n = 1 + select("#", ...)
     if n ~= 3 and n ~= 2 then C.fail("%s: expected 2 or 3 arguments (handle, id, text or nil), got %d", pre("setBadge"), n) end
+    local el = bar(h, "setBadge")
     local id, text = ...
     if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("setBadge"), C.describe(id)) end
     local t = tabOf(el, id)
@@ -1161,8 +1161,8 @@ end
 ---@since 0.36.0
 function T.setDisabled(h, ...)
     C.enter("tabs.setDisabled")
-    local el = bar(h, "setDisabled")
     argc("setDisabled", 3, 1 + select("#", ...), "handle, id, disabled")
+    local el = bar(h, "setDisabled")
     local id, off = ...
     if type(id) ~= "string" then C.fail("%s: id must be a tab id (a string), got %s", pre("setDisabled"), C.describe(id)) end
     local t = tabOf(el, id)
@@ -1187,8 +1187,8 @@ end
 ---@since 0.36.0
 function T.setKeys(h, ...)
     C.enter("tabs.setKeys")
-    local el = bar(h, "setKeys")
     argc("setKeys", 2, 1 + select("#", ...), "handle, on")
+    local el = bar(h, "setKeys")
     local on = (...)
     if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
     if on == el.keys then return end
@@ -1204,8 +1204,8 @@ end
 ---@since 0.37.0
 function T.reset(h, ...)
     C.enter("tabs.reset")
-    local el = bar(h, "reset")
     argc("reset", 1, 1 + select("#", ...), "handle")
+    local el = bar(h, "reset")
     if type(el.onReset) ~= "function" then C.fail("%s: tab bar '%s' has no onReset (create it with onReset)", pre("reset"), el.id) end
     return T._resetOpen(el)
 end

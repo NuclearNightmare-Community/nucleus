@@ -48,6 +48,7 @@ pwsh -File native/test/image.tests.ps1        # images from files (core story 50
 | `image` | core story 50 (core 0.33.0, UI-19, CAP-15), one launch written for the VM (`-Target vm`; it moves the copy's `ue4ss/<name>Data` aside and puts it back, and makes the link fixtures in the VM after publish). `deploy.ps1 -Scenario image` generates the PNG fixtures (`test/SkelTest/img/make.ps1`: our own generated pictures, never committed) into the test dependent's `img/`, the cache fixtures into `<name>Data/downloads/`, and on the host the links (`test/SkelTest/img/links.ps1`: a junction and a hard link, a file symlink when Windows permits one). At the title screen: the `img-*` group (as in `bad-input`); window `IMG` with a list row of two file images (48 and 32) and a text, a 256x128 picture (`maxPx = 1024`) and a cache image: each brush is a Texture2D of the file's size, each box its requested size within 1 unit, status `ok`, one texture for two images of one file (`IMGOK`, `IMGSHARED`, `IMGIMPORTS`), screenshot `img-window`; every escape, link and bad-file row shows the placeholder with status `failed` and its reason (`IMGBAD`; one `WARN` per file and reason), screenshot `img-bad`; after removing everything the file cache is empty (`IMGEMPTY`); 200 create/set/remove cycles over three files and a garbage collection leave the cache empty and every texture taken gone (`IMGCHURN`, `IMGSTAGED`, `IMGGC`). **Status 2026-11-23 (0.33.0):** passed in the VM at 1280x720 on V8.2.3 build 26601774 (END result=PASS checks=88 failures=0; check.ps1 all passed; screenshots sp-img-window.png, sp-img-bad.png); bad-input not yet run with the img-* cases |
 | `soak` | story 7 AC 7 unattended: menu, match, Enter at touchdown, then 10 minutes idle in the match with one element and one watcher; `check.ps1` fails any steady-state slow tick and any event-free minute window whose steady maximum is 500 us or more or whose poll average is 100 us or more. `run.ps1` gives it 1000 s |
 | `manual` | for hand testing (below), not for `run.ps1`: `check.ps1` only checks that nothing broke |
+| `dependents` | VM only (core story 83): the five released mods that use `core.ui` (Mod Manager, Waypoints, Custom Game Settings, HUD Clock, Dev Tools), each installed by its own `deploy.ps1 -Staged` from the workspace's `mods/`, connect and open their UI (title menu, Create World and an enemy popup, the HUD and Journal on Tower Island, Dev Tools' window) with no extra-argument error. The second test dependent makes its first `core.ui` call from a `core.world` watcher during the map load and checks the element is shown |
 
 ## Tests in the VM
 
@@ -193,6 +194,12 @@ Core only ever adds: no public API (natives, `nucleus.*` modules, channel ops, `
 - **0.3.0** (stories 13-15): `core.ui.journal`, `core.ui.panel`, `core.ui.button`, `place = { panel = ... }`.
 - **0.2.0**: `core.ui` (see "UI helpers").
 - **0.1.0**: the walking skeleton (natives, channel, `connect`, `log`, `ref`, `semver`).
+
+## Extra arguments and unsupported functions (core story 83)
+
+Every `core.ui` function refuses more arguments than it documents: `nucleus.ui.<path>: expected <n> argument(s) (<names>), got <m>`, raised before any element is read or changed. An explicit `nil` counts. `lua/pkg/features.lua` (`exact`) wraps the fixed-signature functions; one that takes `...` counts for itself, so a new one must. `test/unit/ui_args_test.lua` and the `extra-<path>` cases of `bad-input` walk the table, so a function without the check fails by name.
+
+Functions kept for tests and diagnostics carry `Unsupported: <why>. It may change in any release.` in their doc comment (list: the workspace's `api-contract.md`, "Unsupported functions"; `test/unit/api_docs_test.ps1` compares them).
 
 ## API reference and editor support (API docs story 2)
 

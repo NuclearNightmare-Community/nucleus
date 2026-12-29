@@ -398,8 +398,8 @@ end
 ---@since 0.10.0
 function SL.get(h, ...)
     C.enter("slider.get")
-    local el = C.element(h, "slider.get", "slider")
     if select("#", ...) > 0 then C.fail("%s.slider.get: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "slider.get", "slider")
     return el.value
 end
 
@@ -410,9 +410,9 @@ end
 ---@since 0.10.0
 function SL.set(h, ...)
     C.enter("slider.set")
-    local el = C.element(h, "slider.set", "slider")
     local n = select("#", ...)
     if n ~= 1 then C.fail("%s.slider.set: expected 2 arguments (handle, value or nil), got %d", C.UI, 1 + n) end
+    local el = C.element(h, "slider.set", "slider")
     local v = validValue((...), el.min, el.max, C.UI .. ".slider.set", "value", true)
     if v ~= nil then v = snap(v, el.min, el.max, el.step) end -- min + k * step, as a drag or a commit would give
     if v == el.value then return end -- no UObject call
@@ -428,9 +428,9 @@ end
 ---@since 0.10.0
 function SL.setDefault(h, defaultValue, ...)
     C.enter("slider.setDefault")
-    local el = C.element(h, "slider.setDefault", "slider")
     local pre = C.UI .. ".slider.setDefault"
     if select("#", ...) > 1 then C.fail("%s: expected 2 or 3 arguments (handle, defaultValue, hint), got %d", pre, 2 + select("#", ...)) end
+    local el = C.element(h, "slider.setDefault", "slider")
     local d = snap(validValue(defaultValue, el.min, el.max, pre, "defaultValue", false), el.min, el.max, el.step)
     -- An omitted hint keeps the current one; an explicit nil clears it.
     local hint = el.hint

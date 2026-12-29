@@ -550,6 +550,7 @@ function H.unwatch(token, ...)
 end
 
 ---Diagnostic counters of the HUD poller.
+---Unsupported: internal counters and timings. It may change in any release.
 ---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
 ---@since 0.2.0
 function H.stats()

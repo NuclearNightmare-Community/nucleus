@@ -3478,9 +3478,8 @@ end
 ---Changes the text shown.
 ---@param h table element handle
 ---@param text string|number|nil new text (nil: empty)
----@param ... any no further arguments (extra ones raise)
 ---@since 0.2.0
-function X.set(h, text, ...)
+function X.set(h, text)
     C.enter("text.set")
     local el = C.element(h, "text.set", "text")
     local cap = el.wrap and CAPS.wrapped or CAPS.text -- core story 47
@@ -3545,8 +3544,8 @@ end
 function X._setTooltipOf(kind, h, tip, nargs)
     local fn = kind .. ".setTooltip"
     C.enter(fn)
-    local el = C.element(h, fn, kind)
     if nargs > 2 then C.fail("%s.%s: expected 2 arguments (handle, tooltip), got %d", C.UI, fn, nargs) end
+    local el = C.element(h, fn, kind)
     local t = S.validateTooltip(tip, C.UI .. "." .. fn)
     X._checkTipHost(kind, C.hostOf(el), t ~= nil)
     el.tooltip = t
@@ -3655,6 +3654,7 @@ placeImpl = function(el, pl)
 end
 
 ---Diagnostic counters of the UI layer.
+---Unsupported: internal counters. It may change in any release.
 ---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
 ---@since 0.2.0
 function X.stats()
@@ -3671,6 +3671,7 @@ end
 
 -- The tag a widget of this mod's element carries (for tests and diagnostics).
 ---The widget tag this mod's element `id` carries (for tests and diagnostics).
+---Unsupported: returns core's internal widget tag of an id, for tests. It may change in any release.
 ---@param id string element id
 ---@return string tag
 ---@since 0.2.0

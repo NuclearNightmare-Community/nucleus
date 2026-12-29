@@ -89,8 +89,8 @@ end
 ---@since 0.41.0
 function SP.setVisible(h, ...)
     C.enter("spinner.setVisible")
-    local el = spin(h, "setVisible")
     if select("#", ...) ~= 1 then C.fail("%s: expected 2 arguments (handle, visible), got %d", pre("setVisible"), 1 + select("#", ...)) end
+    local el = spin(h, "setVisible")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s: visible must be a boolean, got %s", pre("setVisible"), C.describe(v)) end
     X._setVisible(el, v)
@@ -114,8 +114,8 @@ end
 ---@since 0.41.0
 function SP.isShown(h, ...)
     C.enter("spinner.isShown")
-    local el = spin(h, "isShown")
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (handle), got %d", pre("isShown"), 1 + select("#", ...)) end
+    local el = spin(h, "isShown")
     return X._shown(el)
 end
 

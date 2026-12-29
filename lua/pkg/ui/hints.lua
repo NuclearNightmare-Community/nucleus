@@ -1037,9 +1037,9 @@ end
 ---@since 0.36.0
 function HI.set(h, ...)
     C.enter("hints.set")
-    local bar = barOf(h, "set")
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s: expected 2 arguments (handle, items), got %d", pre("set"), n) end
+    local bar = barOf(h, "set")
     bar.items = HI._validItems((...), pre("set"))
     warm(bar.items)
     if bar.game then
