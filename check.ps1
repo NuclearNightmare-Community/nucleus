@@ -2442,6 +2442,8 @@ $dependents = $started + @(
     "!\.ui\.[\w.]+: expected .*argument"
     "!expected (at most )?\d+ arguments?"
     "!PEERLOAD (failed|create ok=false)"
+    "!\[${N}SkelPeer\] ERROR"
+    "!native: FAULT"
     "\[$T\] END result=PASS"
 )
 $themes = $started + @(

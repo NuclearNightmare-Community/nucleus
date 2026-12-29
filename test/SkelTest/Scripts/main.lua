@@ -777,10 +777,11 @@ panelCases = function(P, f, okRet)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        pcase("panel-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", f(fn, nil, arg), E.err(pre .. "expected a panel handle, got nil"))
-        pcase("panel-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", f(fn, 42, arg), E.err(pre .. "expected a panel handle, got 42"))
-        pcase("panel-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bpa' }, ...) [forged]", f(fn, forged, arg), E.err(pre .. "not a panel handle"))
-        pcase("panel-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", f(fn, k[1], arg), E.err(pre .. "not a panel handle ('bk1' is a text element)"))
+        local function g(h) if key == "remove" or key == "isshown" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        pcase("panel-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected a panel handle, got nil"))
+        pcase("panel-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected a panel handle, got 42"))
+        pcase("panel-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bpa' }, ...) [forged]", g(forged), E.err(pre .. "not a panel handle"))
+        pcase("panel-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", g(k[1]), E.err(pre .. "not a panel handle ('bk1' is a text element)"))
     end
     pcase("panel-setvis-yes", "ui.panel.setVisible(p, 'yes')", f(PN.setVisible, pa, "yes"), E.err(UI .. ".panel.setVisible: visible must be a boolean, got string"))
     pcase("panel-setstyle-str", "ui.panel.setStyle(p, 'dim')", f(PN.setStyle, pa, "dim"), E.err(UI .. ".panel: style must be a table"))
@@ -886,10 +887,11 @@ buttonCases = function(P, f)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        case(P .. "button-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", f(fn, nil, arg), E.err(pre .. "expected a button handle, got nil"))
-        case(P .. "button-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", f(fn, 42, arg), E.err(pre .. "expected a button handle, got 42"))
-        case(P .. "button-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bb' }, ...) [forged]", f(fn, { id = "bb" }, arg), E.err(pre .. "not a button handle"))
-        case(P .. "button-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", f(fn, th, arg), E.err(pre .. "not a button handle ('btx' is a text element)"))
+        local function g(h) if key == "remove" or key == "isshown" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        case(P .. "button-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected a button handle, got nil"))
+        case(P .. "button-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected a button handle, got 42"))
+        case(P .. "button-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bb' }, ...) [forged]", g({ id = "bb" }), E.err(pre .. "not a button handle"))
+        case(P .. "button-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", g(th), E.err(pre .. "not a button handle ('btx' is a text element)"))
     end
     T.remove(th)
     case(P .. "button-remove-ok", "ui.button.remove(b) [control]", f(B.remove, bb), E.none)
@@ -1294,11 +1296,12 @@ local function uiCases(phase)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        case(P .. key .. "-h-table", "ui." .. name .. "({}, ...)", f(fn, {}, arg), E.err(pre .. "not an element handle"))
-        case(P .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", f(fn, nil, arg), E.err(pre .. "expected an element handle, got nil"))
-        case(P .. key .. "-h-num", "ui." .. name .. "(42, ...)", f(fn, 42, arg), E.err(pre .. "expected an element handle, got 42"))
-        case(P .. key .. "-h-str", "ui." .. name .. "('bi', ...)", f(fn, "bi", arg), E.err(pre .. "expected an element handle, got 'bi'"))
-        case(P .. key .. "-h-forged", "ui." .. name .. "({ id = 'bi' }, ...) [forged]", f(fn, forged, arg), E.err(pre .. "not an element handle"))
+        local function g(h) if key == "remove" or key == "isshown" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        case(P .. key .. "-h-table", "ui." .. name .. "({}, ...)", g({}), E.err(pre .. "not an element handle"))
+        case(P .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected an element handle, got nil"))
+        case(P .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected an element handle, got 42"))
+        case(P .. key .. "-h-str", "ui." .. name .. "('bi', ...)", g("bi"), E.err(pre .. "expected an element handle, got 'bi'"))
+        case(P .. key .. "-h-forged", "ui." .. name .. "({ id = 'bi' }, ...) [forged]", g(forged), E.err(pre .. "not an element handle"))
     end
 
     -- UI-3 intents (story 9 AC 6), through place(h, intent).

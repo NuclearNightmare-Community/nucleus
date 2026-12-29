@@ -120,9 +120,24 @@ return function(X)
         return table.concat(rows, ";"), #rows
     end
 
+    -- Core's own elements of the window (its BACK button stays registered for a reopen) go too: a later phase's
+    -- text.stats control counts this mod's elements.
+    local function sweepUp(phase, start)
+        local C, T = require(LOW .. ".ui.common"), require(LOW .. ".ui.text")
+        local made = {}
+        for id in pairs(C.els) do if not start[id] then made[#made + 1] = id end end
+        table.sort(made)
+        for _, id in ipairs(made) do if C.els[id] then pcall(T._remove, C.els[id]) end end
+        local left = {}
+        for id in pairs(C.els) do if not start[id] then left[#left + 1] = tostring(id) end end
+        check(#left == 0, "EXTRAARGS %s removed core's own elements (%s); left: %s", phase, table.concat(made, " "), table.concat(left, " "))
+    end
+
     function EX.cases(phase)
         step(phase .. ": extra argument cases", function()
             local H = {}
+            local start = {}
+            for id in pairs(require(LOW .. ".ui.common").els) do start[id] = true end
             make(phase, H)
             local before, count = snapshot()
             local made = 0
@@ -164,6 +179,7 @@ return function(X)
             check(count > 0 and before == after and open, "EXTRAKEPT %s elements=%d after=%d unchanged=%s window open=%s",
                 phase, count, countAfter, tostring(before == after), tostring(open))
             remove(H)
+            sweepUp(phase, start)
         end)
     end
 
