@@ -440,10 +440,11 @@ local function moveFocus(rec)
         if w then
             setFocus(rec, w)
             -- the tabs share one scroll box: the old tab's offset may leave this setting out of sight
-            pcall(function()
+            local ok, err = pcall(function()
                 local scroll = X._gameBox(HOST, s, CONTAINER):GetParent()
                 if classNameOf(scroll) == "ScrollBox" then C.count(); scroll:ScrollWidgetIntoView(w, false, 0, 0) end
             end)
+            if not ok then C.warnOnce("worldtabs focus scroll " .. rec.id, "game world tab bar '%s': scrolling the focused setting into view failed: %s", rec.id, firstLine(err)) end
             if flag(g, "HasFocusedDescendants") then rec.focusMove = nil return end
         end
     end

@@ -1000,9 +1000,11 @@ return function(X)
                     local fault = tabState(mode, k)
                     check(fault == "", "WTFOCUSTAB %s %s: only tab %d is shown, focused and marked%s", mode, what, k, fault ~= "" and (": " .. fault) or "")
                 end)
+                -- the game's own look has no plate to read: what is drawn after every press is shot
+                if mode == "nightmare" then H.shot("wt-focus-tab-" .. mode .. "-" .. what:lower():gsub(" ", "-")) end
             end
             press("E", 2, "E")
-            H.shot("wt-focus-tab-" .. mode)
+            if mode == "polar-night" then H.shot("wt-focus-tab-" .. mode) end
             press("Q", 1, "Q")
             press("Q", 4, "Q wrap")
             press("E", 1, "E wrap")
