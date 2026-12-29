@@ -175,6 +175,13 @@ function M.judgeNeed(root, core)
     return worst
 end
 
+-- The levels the native guard stops: every refused map's, turned on or off (a host's map is reached either way).
+function M.guardLevels(refused)
+    local levels = {}
+    for _, e in ipairs(refused) do levels[#levels + 1] = e.level end
+    return levels
+end
+
 local function join(a, b) return a .. "\\" .. b end
 
 -- Whether Content/Paks has <folder>_P.pak: true (on), false (only ".pak.disabled"), nil (neither).

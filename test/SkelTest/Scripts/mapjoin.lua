@@ -190,11 +190,11 @@ return function(X)
             local back = R.label and (R.menus or 0) >= 2 and R.menuAt or (not R.label and R.menuAfterClientAt)
             if back and now - back >= 90 then
                 rcheck(true, "MAPJOIN the %s client is back on the title menu (events seen: %s)", R.label or "missing-map", tostring(R.firstEvent ~= nil))
-                rcheck(not R.inMap, "MAPJOIN the %s client never loaded the fixture's level", R.label or "missing-map")
+                rcheck(not R.mapAt, "MAPJOIN the %s client never loaded the fixture's level", R.label or "missing-map")
                 finish()
             end
             -- the outdated-map client waits for the menu (its checks above); only the missing-map one ends on the events
-            if R.firstEvent and now - R.firstEvent >= 40 and not R.label then rcheck(not R.inMap, "MAPJOIN the missing-map client never loaded the fixture's level") finish() end
+            if R.firstEvent and now - R.firstEvent >= 40 and not R.label then rcheck(not R.mapAt, "MAPJOIN the missing-map client never loaded the fixture's level") finish() end
             if R.label and now - R.t0 >= 600 then rcheck(false, "MAPJOIN the %s client never got back to the menu", R.label) finish("no-menu") end
             if R.worlds and now - R.t0 >= 150 and not R.firstEvent and not R.label then
                 say("MAPJOIN no failure event within 150 s")

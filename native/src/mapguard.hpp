@@ -1,6 +1,7 @@
 // The map guard (map service story 29): a map cooked on older marker classes closes the game while its level loads, so
 // core's map scan (lua/pkg/map/mods.lua) refuses such a map and hands its level here; a LoadMap pre-callback then stops
-// the engine from loading it, whatever travels there (a hosted map, OpenLevel, joining a host). LoadMap returns false,
+// the engine from loading it, whatever travels there through LoadMap (a hosted map, OpenLevel, joining a host; a seamless travel doesn't call it,
+// and the game uses none). LoadMap returns false,
 // the old world stays, and the engine reports a failed travel.
 //
 // Natives (core's own, registered into every Lua state; only core's main.lua calls them):

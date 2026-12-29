@@ -1717,7 +1717,7 @@ foreach ($p in 'menu1', 'match1') {
                     'mt-start-nomaps',
                     # map service story 29: the guard natives, the judge and the refused-map messages
                     'guard-none', 'guard-two', 'guard-nil', 'guard-str', 'guard-num', 'guard-entrynum', 'guard-entrytable', 'guard-keyed',
-                    'guard-65', 'guard-long', 'guard-stock', 'guard-nofolder', 'guard-dotdot', 'guard-option', 'guard-nul', 'guard-second', 'guard-ok',
+                    'guard-65', 'guard-long', 'guard-stock', 'guard-nofolder', 'guard-dotdot', 'guard-option', 'guard-nul', 'guard-emptystr', 'guard-second', 'guard-ok',
                     'guard-empty', 'take-none', 'take-arg', 'judge-nil', 'judge-junk', 'judge-nocore', 'refused-text-ok', 'refused-text-junk',
                     'refused-text-nomaps', 'refused-unknown', 'notice-unstarted') {
         $badInput += "\[$T\] OK CASE $p\.mm-$id "
@@ -2654,21 +2654,23 @@ $mapMod = $started + @(
     "\[$T\] END result=PASS"
 )
 # Map service story 29: the fixture map mod with its level cooked on older marker classes and a mod.json needing ^0.54.0
-# (run.ps1 -Scenario mapold -Target vm): the title menu says why, the map isn't offered, OpenLevel to its level (listen and
-# solo) is stopped by the native guard with the game still on the menu, and a stock world is created afterwards.
+# (run.ps1 -Scenario mapold -Target vm): the title menu says why, the map isn't offered, OpenLevel to its level (listen,
+# solo and another spelling) is stopped by the native guard with the game still on the menu, and a stock world is created afterwards.
 $mapOld = $started + @(
     "\[$T\] SCENARIO mapold "
     "#1|\[$N\] WARN MAPMODS skipped DemoMap: not offered: built for nuclearnightmare-community\.$($name.ToLowerInvariant()) 0\.54\.0"
     "\[$N\] MAPMODS 1 refused level\(s\) are guarded"
-    "#2|\[$N\] native: mapguard: /Game/Mods/DemoMap/Maps/L_DemoMap not loaded"
-    "#2|\[$N\] WARN MAPMODS a refused level was not loaded: /Game/Mods/DemoMap/Maps/L_DemoMap"
-    "#3|\[$N\] JOIN message shown: Map needs an update"
+    "#3|\[$N\] native: mapguard: /Game/Mods/DemoMap/Maps/L_DemoMap not loaded"
+    "#3|\[$N\] WARN MAPMODS a refused level was not loaded: /Game/Mods/DemoMap/Maps/L_DemoMap"
+    "#4|\[$N\] JOIN message shown: Map needs an update"
     "!\[$N\] JOIN message shown: (Couldn't join|Map mod missing)"
     "\[$T\] OK MONOTICE "
     "\[$T\] OK MOSTAY listen "
     "\[$T\] OK MOSTAY solo "
+    "\[$T\] OK MOSTAY spelled "
     "\[$T\] OK MOREFUSED listen "
     "\[$T\] OK MOREFUSED solo "
+    "\[$T\] OK MOREFUSED spelled "
     "\[$T\] OK MOLISTED "
     "\[$T\] OK MOSTOCKWORLD "
     "!\[$T\] FAIL MO"
