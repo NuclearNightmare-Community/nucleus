@@ -42,7 +42,9 @@
 -- StyleFlat on its Btn (flat faces, the accent frame on hover, pressed 1 unit lower, a disabled state of its own) with
 -- its label in the style's foreground colours (SetLabelForeground); keyboard and pad focus is its focused state
 -- (B._focusFrame, from focus.lua), never the chip. A dimmed, selected or icon-only button and one with its own
--- style.background keep story 15's faces. nightmare keeps the game's strip and selection material (primary equals
+-- style.background keep story 15's faces. In keys mode, though, a labelled dimmed or selected button in a row
+-- shows the frame (accent-ink on a selected one), and a labelled faceless one nothing extra in a list row or the frame
+-- elsewhere (design language story 6.53). nightmare keeps the game's strip and selection material (primary equals
 -- standard); a disabled one is the strip at the disabled state's tint, not a fade.
 --
 -- Where: only on hosts where the game shows a cursor ("journal", story 13), directly or in a panel there. On the HUD
