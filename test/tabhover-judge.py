@@ -137,9 +137,9 @@ def judge_polar(fr):
              ''.join(f"; f{f['i']:03d} tab{k + 1} {m:.0f} ({why})" for f, k, m, why in bad[:3]))
 
     # keyboard phases, pointer off the tabs. The arrows move focus and the game shows the focused tab with them; Q and E
-    # change the shown tab and leave focus on the first one, which is then focused and unshown: it has the plate.
+    # change the shown tab and core moves focus to it (story 20), so no tab is focused and unshown: no plate anywhere.
     keys = {'right-2': (1, []), 'right-3': (2, []), 'left-2': (1, []), 'left-1': (0, []),
-            'e-2': (1, [0]), 'e-3': (2, [0]), 'q-2': (1, [0]), 'q-1': (0, [])}
+            'e-2': (1, []), 'e-3': (2, []), 'q-2': (1, []), 'q-1': (0, [])}
     for state, (shown, expect) in keys.items():
         frames = fr.phase(state)
         bad = []
