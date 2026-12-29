@@ -302,8 +302,12 @@ return function(X, GS)
     end
 
     -- Design language story 47 (DESIGN C36): the newest help line's TextBlock is drawn in the theme's `text` colour.
-    local function lineColour(id, theme, where)
-        local t = X.HP().newest("TextBlock", CORE .. "HelpText_")
+    -- owner: the mod whose line it is (each mod numbers its own widgets, so the newest of all would mix them up).
+    local function lineOf(owner)
+        return X.HP().newest("TextBlock", CORE .. "HelpText_" .. owner .. "_")
+    end
+    local function lineColour(id, theme, where, owner)
+        local t = lineOf(owner)
         local c = t and try(function() local s = t.ColorAndOpacity.SpecifiedColor return { r = s.R, g = s.G, b = s.B } end)
         local want = mod("theme").themes[theme].color.text
         local function near(a, b) return type(a) == "number" and math.abs(a - b) <= 0.005 end
@@ -316,13 +320,14 @@ return function(X, GS)
     -- until a GC and would be read in place of the bar's.
     local function windowPass()
         local HELP = "HP taken from a standard enemy hit."
+        local mine = CORE .. "SkelTest"
         step("wh: help window", function()
             local ui = core().ui
             S.W = ui.screen.open{ id = "wh-hlw", size = { w = 800, h = 360 }, helpLine = true }
             local list = ui.list.create{ id = "wh-hlw.l", place = { screen = S.W, corner = "top-left" }, size = { 640, 160 } }
             local row = ui.row.create{ id = "wh-hlw.r", place = { list = list }, help = HELP }
             ui.text.create{ id = "wh-hlw.n", text = "ENEMY DAMAGE", place = { row = row, fill = 1 } }
-            S.wbtn = ui.button.create{ id = "wh-hlw.b", label = "GO", place = { row = row }, onClick = function() end }
+            ui.button.create{ id = "wh-hlw.b", label = "GO", place = { row = row }, onClick = function() end }
             ui.hints.create{ id = "wh-hlw.h", place = { screen = S.W }, items = { { key = "a", label = "SELECT" } } }
             return msAfter(1.5), 4
         end)
@@ -331,14 +336,19 @@ return function(X, GS)
                 ModRef:SetSharedVariable(LOWER .. ".ui.theme", theme)
                 return msAfter(2.5), 6
             end)
-            step("wh: window focus " .. theme, function()
-                core().ui.focus(S.wbtn)
-                return msAfter(1.0), 4
+            step("wh: window hover " .. theme, function()
+                local el = mod("common").els["wh-hlw.b"]
+                local w = el and el.ref and try(function() return core().deref(el.ref) end)
+                local r = w and rect(w)
+                if not check(r ~= nil and r.r > r.l, "WHPOINT %s the window's button has a rectangle", theme) then return end
+                return req(string.format("move %d %d", center(r)))
             end)
+            settle("window " .. theme, 1.0)
             step("wh: window check " .. theme, function()
-                local t = lineText()
+                local w = lineOf(mine)
+                local t = w and str(try(function() return w:GetText() end))
                 check(shows(t, HELP), "WHWLINE %s: the window's line shows the row's help (%q)", theme, tostring(t))
-                lineColour("WHWCOL", theme, "window")
+                lineColour("WHWCOL", theme, "window", mine)
             end)
             shot("wh-" .. theme .. "-window")
         end
@@ -378,7 +388,7 @@ return function(X, GS)
                     local q = drawnQuestions()
                     check(#q == 0, "WHNOQ %s tab %d: no \"?\" drawn (%d: %s)", theme, i, #q, table.concat(q, " "))
                     geom(theme .. " tab" .. i)
-                    lineColour("WHCOL", theme, "tab " .. i)
+                    lineColour("WHCOL", theme, "tab " .. i, "CustomGameSettings")
                     -- the shot: the pointer back on the tab's first row, so the line shows
                     local first
                     for _, e in ipairs(S.game) do local a = e.row and areaOf(e) if a and drawn(a) then first = a break end end

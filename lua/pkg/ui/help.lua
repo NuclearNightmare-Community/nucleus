@@ -339,7 +339,16 @@ function HL.attachGame(bar, w, th, ruleExtra)
     -- Story 71 (story 53's HELPDIAG, GC timing): the bar outlives the panel, and after a rebuild the old panel's box can still
     -- resolve (not collected yet) while it hangs in the old layers. Reuse it only in this panel's layers.
     if box and not HL._inLayers(box, layers) then box = nil end
-    if not box then
+    if box then
+        pcall(function() C.count(); box:SetHeightOverride(ht.height) end)
+        -- design language story 47: a theme change keeps this box, so its text takes the new theme's font and colour here
+        local t = C.deref(h.text)
+        if t then
+            local okL, miss = pcall(function() return not look(t, ht) end)
+            if okL then h.fontMiss = miss
+            else C.warnOnce("help game look " .. tostring(bar.id), "hint bar '%s': its help line kept its old look (%s)", tostring(bar.id), (tostring(miss):match("^[^\n]*"))) end
+        end
+    else
         freeParts(h)
         local text, fontOk
         box, text, fontOk = newParts(w, ht)
