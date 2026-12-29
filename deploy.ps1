@@ -41,8 +41,8 @@
 param(
     [Parameter(Mandatory)] [string] $Instance,
     [switch] $Test,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client',
-                 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak', 'manual', 'net-host', 'net-client',
+                 'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')]
     [string] $Scenario = 'skeleton',
     [switch] $Remove,
     [switch] $Staged,
@@ -126,6 +126,16 @@ if ((Test-Path -LiteralPath $fixtureJson) -and ((Get-Content -LiteralPath $fixtu
     Remove-Item -LiteralPath $fixturePak -Force -ErrorAction SilentlyContinue
     $lines = @($lines | Where-Object { $_ -notmatch ('^\s*' + $fixtureName + '\s*:') })
 }
+# Map service story 29: mapmod's second fixture, a map mod built for an older core (mapmod: listed nowhere), removed likewise.
+$oldFixture    = 'DemoMapOld'
+$oldFixtureDir = Join-Path $modsDir $oldFixture
+$oldFixturePak = Join-Path $inst 'NuclearNightmare\Content\Paks\DemoMapOld_P.pak'
+$oldFixtureJson = Join-Path $oldFixtureDir 'mod.json'
+if ((Test-Path -LiteralPath $oldFixtureJson) -and ((Get-Content -LiteralPath $oldFixtureJson -Raw) -match '"_fixture"\s*:\s*"nucleus-skeltest-mapmod"')) {
+    Remove-Item -LiteralPath $oldFixtureDir -Recurse -Force
+    Remove-Item -LiteralPath $oldFixturePak -Force -ErrorAction SilentlyContinue
+    $lines = @($lines | Where-Object { $_ -notmatch ('^\s*' + $oldFixture + '\s*:') })
+}
 
 if ($Remove) {
     Set-Content $modsTxt $lines
@@ -168,7 +178,7 @@ if ($Test) {
     # The test takes core's name from its installed folder name (<name>SkelTest), so the source folder is name-free.
     Copy-Item (Join-Path $here 'test\SkelTest') (Join-Path $modsDir $testName) -Recurse -Force
     Set-Content (Join-Path $modsDir "$testName\Scripts\scenario.txt") $Scenario -NoNewline
-    if ($Scenario -eq 'mapmod') {
+    if ($Scenario -in 'mapmod', 'mapold') {
         # Map mods v1 story 2: a map mod installed the way the Mod Manager does (its folder with mod.json, its pak in the
         # base Content\Paks, a mods.txt line). The pak is the map kit's DemoMap_P.pak (NN_MAP_KIT, the workspace's
         # map-kit.json, C:\nn-maps\kit); never copied into this repo.
@@ -179,11 +189,40 @@ if ($Test) {
         $kits += 'C:\nn-maps\kit'
         $srcPak = $kits | ForEach-Object { Join-Path $_ 'build\paks\DemoMap_P.pak' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         if (-not $srcPak) { throw 'mapmod needs the map kit''s build\paks\DemoMap_P.pak (set NN_MAP_KIT, or map-kit.json, or C:\nn-maps\kit)' }
+        # Map service story 29, mapold: the fixture's level cooked on older marker classes (the game would close while it
+        # loaded), with a mod.json that says so. The pak is a local copy, never in a repo.
+        if ($Scenario -eq 'mapold') {
+            $srcPak = if ($env:NN_OLD_MAP_PAK) { $env:NN_OLD_MAP_PAK } else { Join-Path $root 'dumps\map-old\DemoMap_P.pak' }
+            if (-not (Test-Path -LiteralPath $srcPak)) { throw "mapold needs a DemoMap_P.pak cooked on the markers before 0.56.0 at $srcPak (or NN_OLD_MAP_PAK)" }
+        }
         New-Item -ItemType Directory -Force $fixtureDir | Out-Null
         Copy-Item (Join-Path $here 'test\SkelTest\fixture\DemoMap.mod.json') $fixtureJson -Force
+        if ($Scenario -eq 'mapold') {
+            $text = [IO.File]::ReadAllText($fixtureJson)
+            $new = $text.Replace('"version": ">=0.56.0"', '"version": "^0.54.0"')
+            if ($new -ceq $text) { throw 'the fixture mod.json has no need >=0.56.0 to make old' }
+            [IO.File]::WriteAllText($fixtureJson, $new, [Text.UTF8Encoding]::new($false))
+        }
         if ($NoRegion) { Set-Content -LiteralPath $fixtureJson ((Get-Content -LiteralPath $fixtureJson -Raw) -replace '(?m)^\s*"region"\s*:[^\r\n]*\r?\n', '') -NoNewline }
         New-Item -ItemType Directory -Force (Split-Path $fixturePak) | Out-Null
         Copy-Item -LiteralPath $srcPak $fixturePak -Force
+    }
+    if ($Scenario -eq 'mapmod') {
+        # Map service story 29: a second map mod, on, its pak present, needing ^0.54.0: listed neither in Create World nor
+        # in Next Location. Its pak holds only a text file (its level is never loaded).
+        $repak = Join-Path $root 'tools\repak\repak.exe'
+        if (-not (Test-Path -LiteralPath $repak)) { throw "repak not found at $repak (tools/README.md)" }
+        New-Item -ItemType Directory -Force $oldFixtureDir | Out-Null
+        [IO.File]::WriteAllText($oldFixtureJson, ('{ "_fixture": "nucleus-skeltest-mapmod", "id": "nuclearnightmare-community.demomapold", "name": "' + $oldFixture + '", "version": "0.0.1", "scope": "both", ' +
+            '"dependsOn": [ { "id": "nuclearnightmare-community.' + $name.ToLowerInvariant() + '", "version": "^0.54.0" } ], "map": { "level": "/Game/Mods/' + $oldFixture + '/Maps/L_' + $oldFixture + '", "name": "Old Demo Map (test)" } }'), [Text.UTF8Encoding]::new($false))
+        $packSrc = Join-Path ([IO.Path]::GetTempPath()) "$name-mapold-pak-$PID"
+        try {
+            New-Item -ItemType Directory -Force (Join-Path $packSrc "NuclearNightmare\Content\Mods\$oldFixture") | Out-Null
+            Set-Content (Join-Path $packSrc "NuclearNightmare\Content\Mods\$oldFixture\readme.txt") 'fixture pak of the mapmod scenario'
+            New-Item -ItemType Directory -Force (Split-Path $oldFixturePak) | Out-Null
+            & $repak pack --version V11 $packSrc $oldFixturePak | Out-Null
+            if ($LASTEXITCODE) { throw "repak pack failed ($LASTEXITCODE)" }
+        } finally { Remove-Item $packSrc -Recurse -Force -ErrorAction SilentlyContinue }
     }
     if ($Scenario -eq 'modswitch') {
         # Core story 68: two fixture mods, both on: A with Lua, enabled.txt and a tiny pak (repak, uncompressed V11), B with Lua and enabled.txt.
@@ -243,9 +282,13 @@ if ($Test) {
             $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$sn : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$sn : 1" }
         }
     }
-    if ($Scenario -eq 'mapmod') {
-        $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
-        $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$fixtureName : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$fixtureName : 1" }
+    if ($Scenario -in 'mapmod', 'mapold') {
+        $mapFixtures = @($fixtureName)
+        if ($Scenario -eq 'mapmod') { $mapFixtures += $oldFixture }
+        foreach ($fx in $mapFixtures) {
+            $i = [Array]::FindIndex([string[]]$lines, [Predicate[string]]{ param($l) $l -match '^\s*Keybinds\s*:' })
+            $lines = if ($i -ge 0) { @($lines[0..($i-1)]) + "$fx : 1" + @($lines[$i..($lines.Count-1)]) } else { @($lines) + "$fx : 1" }
+        }
     }
     if ($Scenario -in 'ui', 'bad-input', 'menu', 'intercept', 'scope-host', 'unverified') {
         Copy-Item (Join-Path $here 'test\SkelPeer') (Join-Path $modsDir $peerName) -Recurse -Force

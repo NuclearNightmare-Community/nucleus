@@ -15,6 +15,9 @@
 --           (BP_GameInstance_C:HandleTravelError / HandleNetworkError while the client was on the title menu): back on the
 --           menu, core's confirm says a map mod is missing. The failure carries no map name, so the message doesn't name
 --           the map unless a validated folder is passed to note().
+--   a map built for another core (map service story 29): map.mods refuses it (not listed), this module says why on the
+--           title menu (once at start for the maps that are on, M.notice) and again after the native guard stopped its
+--           level from loading (M.refused), where that message wins over the "missing map" one.
 -- Everything from the host (id, version, list) arrives through net.hostMods's decode and is only compared with the locally
 -- installed map mods: never a path, a travel URL, a load or an allocation. The only outside text shown is a validated
 -- version (strict "major.minor.patch") or a folder name of 1-64 of A-Za-z0-9_-, as plain text.
@@ -24,9 +27,11 @@
 --   M.judge(maps, pkg, hostList, status) -> { kind = "ok"|"mismatch"|"absent"|"none"|"wait", ... }
 --   M.text(kind, info)       -> title, text | nil
 --   M.start(env) / M.onLoadMap(fullName) / M.note(info) / M.stop()
+--   M.notice() / M.refused(level)   env.refused = map.mods' refused list
 local BASE = (...):gsub("%.map%.join$", "")
 local MODS = require(BASE .. ".map.mods")
 local P = require(BASE .. ".net.presence")
+local SV = require(BASE .. ".semver")
 local HM = require(BASE .. ".net.hostmods")
 local M = {}
 
@@ -35,6 +40,9 @@ M.TICK_MS = 500
 M.MENU = "NewMainMenu"
 M.FAIL_KEEP_S = 120      -- a failed join's message is dropped if the menu isn't up by then
 M.FAIL_QUIET_S = 30      -- failures right after a message are the same failure
+M.NOTICE_KEEP_S = 1800   -- the start notice waits this long for the title menu (the startup screen needs a key press)
+M.MAX_TEXT = 400         -- core.ui.confirm's cap
+M.NAMES_BYTES = 90       -- names quoted in one refused-map message before "and N more"
 M.DEFAULT_MAP = "/Game/Maps/Startup/GraphicsWarmup" -- the game's default map: where the engine lands when a join's travel fails
 
 local U = require(BASE .. ".util")
@@ -95,10 +103,77 @@ function M.judge(maps, pkg, hostList, status)
     return { kind = "absent", name = e.name, reason = "the host's list has no entry for " .. q(e.id) }
 end
 
--- The message for a mismatch ({ name, hostVersion, ownVersion }) or a missing map ({ folder } optional): a title of at
--- most 64 and a text of at most 400 characters. Untrusted parts are re-validated here; anything that fails is left out.
+-- '"A", "B" and 2 more': the valid names, as many as fit NAMES_BYTES (at least one). Returns the text and the count.
+local function nameList(names, budget)
+    local shown, len = {}, 0
+    for _, n in ipairs(names) do
+        if #shown > 0 and len + #n > budget then break end
+        shown[#shown + 1] = '"' .. n .. '"'
+        len = len + #n
+    end
+    local out = table.concat(shown, ", ")
+    if #names > #shown then out = out .. " and " .. (#names - #shown) .. " more" end
+    return out, #names
+end
+
+local function plainVersion(v) return type(v) == "string" and #v <= 32 and P.parseVersion(v) and v or nil end
+
+-- info: { maps = { { name, kind = "old"|"newer", need }, ... }, own = <core's version>, loading = a load was stopped }
+local function refusedText(info)
+    if type(info.maps) ~= "table" then return nil end
+    local core = require(BASE .. ".version").name
+    local old, newer, need = {}, {}, nil
+    for i = 1, MODS.MAX_REFUSED do
+        local e = info.maps[i]
+        if e == nil then break end
+        local name = type(e) == "table" and MODS.validName(e.name) or nil
+        if name then
+            local n = e.kind == "newer" and plainVersion(e.need) or nil
+            if n then
+                newer[#newer + 1] = name
+                if not need or SV.compare(n, need) == 1 then need = n end
+            else
+                old[#old + 1] = name
+            end
+        end
+    end
+    if #old + #newer == 0 then return nil end
+    local title
+    if #old > 0 and #newer > 0 then title = "Maps can't be used"
+    elseif #newer > 0 then title = core .. " needs an update"
+    else title = #old > 1 and "Maps need an update" or "Map needs an update" end
+    local effect = info.loading and "it wasn't loaded" or "it isn't listed"
+    local many = info.loading and "they weren't loaded" or "they aren't listed"
+    local function body(budget)
+        local parts = {}
+        if #old > 0 then
+            local list, n = nameList(old, budget)
+            parts[#parts + 1] = string.format("%s %s built for an older %s, so %s.\n\nInstall a newer version of the map%s.",
+                (n > 1 and "The maps " or "The map ") .. list, n > 1 and "were" or "was", core, n > 1 and many or effect, n > 1 and "s" or "")
+        end
+        if #newer > 0 then
+            local list, n = nameList(newer, budget)
+            local own = plainVersion(info.own)
+            parts[#parts + 1] = string.format("%s %s %s %s or newer%s, so %s.\n\nUpdate %s to %s, then start the game again.",
+                (n > 1 and "The maps " or "The map ") .. list, n > 1 and "need" or "needs", core, need,
+                own and (" (you have " .. own .. ")") or "", n > 1 and many or effect, core, need)
+        end
+        return table.concat(parts, "\n\n")
+    end
+    local text = body(M.NAMES_BYTES)
+    if utf8.len(text) > M.MAX_TEXT then text = body(0) end -- one name per group
+    if utf8.len(text) > M.MAX_TEXT then
+        text = string.format("%d installed maps can't be used with this %s.\n\nUpdate %s and the maps.", #old + #newer, core, core)
+    end
+    return title, text
+end
+
+-- The message for a mismatch ({ name, hostVersion, ownVersion }), a missing map ({ folder } optional) or refused maps
+-- (refusedText above): a title of at most 64 and a text of at most 400 characters. Untrusted
+-- parts are re-validated here; anything that fails is left out.
 function M.text(kind, info)
     info = type(info) == "table" and info or {}
+    if kind == "refused" then return refusedText(info) end
     if kind == "mismatch" then
         local name = MODS.validName(info.name)
         local hv = type(info.hostVersion) == "string" and P.parseVersion(info.hostVersion) and info.hostVersion or nil
@@ -119,7 +194,7 @@ function M.text(kind, info)
 end
 
 -- ---------------------------------------------------------------- state
-local S = { started = false, gen = 0, hostId = nil, pending = nil, shown = 0, lastFail = -1e9, logged = {},
+local S = { started = false, gen = 0, hostId = nil, pending = nil, shown = 0, lastFail = -1e9, lastRefused = -1e9, refusedMaps = {}, logged = {},
     check = nil, show = nil }
 M._S = S
 local ENV
@@ -160,7 +235,7 @@ function M._showTick()
         return false
     end
     S.pending, S.shown, S.lastFail = nil, S.shown + 1, now()
-    pcall(ENV.log.info, "JOIN message shown: %s", p.title)
+    pcall(ENV.log.info, "JOIN message shown: %s%s", p.title, p.loading and " (its level was not loaded)" or "")
     return true
 end
 
@@ -187,7 +262,7 @@ local function queue(kind, info, keep)
         pcall(ENV.log.warn, "JOIN no message could be built for %s", tostring(kind))
         return false
     end
-    S.pending = { title = title, text = text, at = now(), keep = keep }
+    S.pending = { kind = kind, loading = type(info) == "table" and info.loading == true, title = title, text = text, at = now(), keep = keep }
     S.menuTicks, S.showErr = 0, nil
     startShow()
     return true
@@ -273,6 +348,8 @@ function M.onLoadMap(fullName)
     -- client connection is still there (measured in the first pair run: GraphicsWarmup with role client, then the menu;
     -- none of the game's failure events fired). The same world with another role, or after another world, is not a join.
     if pkg == M.DEFAULT_MAP and role == "client" and cameFromMenu then
+        -- the map was refused, not missing: that message is queued (or just shown) and stays
+        if (S.pending and S.pending.kind == "refused") or now() - S.lastRefused < M.FAIL_QUIET_S then return true end
         pcall(ENV.log.info, "JOIN a join from the title menu ended in the default map as a client: the lobby's map could not be loaded")
         queue("missing", {}, M.FAIL_KEEP_S)
         return true
@@ -308,6 +385,32 @@ function M.note(info)
     return queue("missing", info, M.FAIL_KEEP_S)
 end
 
+local function own() local ok, v = pcall(require, BASE .. ".version") return ok and type(v) == "table" and v.version or nil end
+
+-- The start notice: the refused maps that are on, shown once when the title menu is up.
+function M.notice()
+    if not S.started then return false end
+    local on = {}
+    for _, e in ipairs(S.refusedMaps) do
+        if type(e) == "table" and e.on then on[#on + 1] = e end
+    end
+    if #on == 0 then return false end
+    return queue("refused", { maps = on, own = own() }, M.NOTICE_KEEP_S)
+end
+
+-- The native guard stopped a refused level from loading (any travel): the message for that map, shown on the title menu.
+function M.refused(level)
+    if not S.started or type(level) ~= "string" then return false end
+    local e
+    for _, r in ipairs(S.refusedMaps) do
+        if type(r) == "table" and r.level == level then e = r break end
+    end
+    if not e then return false end
+    S.lastRefused = now()
+    pcall(ENV.log.info, "JOIN the level of a refused map was not loaded")
+    return queue("refused", { maps = { e }, own = own(), loading = true }, M.NOTICE_KEEP_S)
+end
+
 function M.start(env)
     if S.started then return true end
     -- no map mod installed is fine: a client without the map still needs the failed join's message (CAP-3)
@@ -320,6 +423,7 @@ function M.start(env)
     ENV = env
     S.maps = env.maps
     S.started, S.lastFail, S.logged, S.pending = true, -1e9, {}, nil
+    S.refusedMaps, S.lastRefused = type(env.refused) == "table" and env.refused or {}, -1e9
     return true
 end
 

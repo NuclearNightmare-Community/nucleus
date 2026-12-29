@@ -10,18 +10,29 @@
 --
 --   M.validate(folder, root) -> entry | nil, why     root: a decoded mod.json object; entry { folder, level, name, region|nil,
 --                                                    credits, version, id } (plain strings). Never raises.
---   M.scan(fs, paths)        -> { maps = { entry, ... }, skipped = { { folder, why, quiet }, ... } }
+--   M.judgeNeed(root, core)  -> nil (the map is for this core) | { kind = "old"|"newer", need = "x.y.z"|nil, why }
+--   M.scan(fs, paths[, core]) -> { maps = { entry, ... }, skipped = { { folder, why, quiet }, ... }, refused = { ... } }
 --                                fs: { listDir(path) -> { dirs, files } | nil, err; readFile(path, maxBytes) -> text | nil,
 --                                err; exists(path) -> boolean }; paths: { mods = <ue4ss/Mods>, paks = <Content/Paks> }.
 --                                Maps are ordered by folder name; a duplicate shown name (or a stock map's) is skipped.
 --                                quiet: an off or paks-less mod (not worth a log line).
+-- A map cooked on older marker classes closes the game while its level loads, so every map mod is judged by the minimum
+-- its own mod.json asks of core (map service story 29): the dependsOn entry for core's id through
+-- semver.check(running version, need, map floor). No entry or an unreadable need is refused (nothing shows the map was
+-- built on the current markers), a need below the map floor is "old", one above the running version "newer". A refused
+-- map whose pak is present (not .disabled) is never listed; refused = { { folder, name, level, kind, need, on } } (at
+-- most MAX_REFUSED), on or off, so its level can be guarded. core = { id, version, mapFloor }; default: version.lua.
 --   M.gameFs(modsDir)        -> fs, paths | nil, why  the adapter over IterateGameDirectories and io (game thread)
 local BASE = (...):gsub("%.map%.mods$", "")
 local J = require(BASE .. ".json")
+local SV = require(BASE .. ".semver")
 local M = {}
 
 M.MAX_JSON = 65536
 M.MAX_MAPS = 16
+M.MAX_REFUSED = 64      -- the native guard's cap
+M.MAX_DEPS = 64         -- dependsOn entries looked at
+M.NAMESPACE = "nuclearnightmare-community"
 M.MAX_ENTRIES = 4096
 M.MAX_MODS_TXT = 262144
 M.MAX_NAME = 64         -- characters (the shown name)
@@ -128,6 +139,42 @@ function M.parseModsTxt(text)
     return on
 end
 
+-- The core this scan judges maps for, from version.lua (generated from mod.json); nil when it can't be read.
+function M.core()
+    local ok, v = pcall(require, BASE .. ".version")
+    if not ok or type(v) ~= "table" or type(v.name) ~= "string" then return nil end
+    return { id = M.NAMESPACE .. "." .. v.name:lower(), version = v.version, mapFloor = v.mapFloor }
+end
+
+local function old(why) return { kind = "old", why = why } end
+
+-- Whether the map mod's mod.json says it was built for this core. Never raises; root and core are input.
+function M.judgeNeed(root, core)
+    if type(core) ~= "table" or type(core.id) ~= "string" then return nil end
+    local deps = type(root) == "table" and root.dependsOn or nil
+    local found = 0
+    local worst
+    if type(deps) == "table" then
+        for i = 1, M.MAX_DEPS do
+            local d = deps[i]
+            if d == nil then break end
+            if type(d) == "table" and type(d.id) == "string" and #d.id <= 200 and d.id:lower() == core.id then
+                found = found + 1
+                local okC, kind = SV.check(core.version, d.version, core.mapFloor)
+                if not okC then
+                    local n = SV.parseNeed(d.version)
+                    local need = n and string.format("%d.%d.%d", n.major, n.minor, n.patch) or nil
+                    if kind == "core-too-old" then worst = { kind = "newer", need = need, why = "it needs " .. core.id .. " " .. tostring(need) .. " or newer" }
+                    elseif kind == "mod-too-old" then worst = worst or { kind = "old", need = need, why = "built for " .. core.id .. " " .. tostring(need) .. ", older than " .. tostring(core.mapFloor) }
+                    else worst = worst or old("its " .. core.id .. " need can't be read") end
+                end
+            end
+        end
+    end
+    if found == 0 then return old("its mod.json has no dependsOn entry for " .. core.id) end
+    return worst
+end
+
 local function join(a, b) return a .. "\\" .. b end
 
 -- Whether Content/Paks has <folder>_P.pak: true (on), false (only ".pak.disabled"), nil (neither).
@@ -143,10 +190,11 @@ local function pakState(files, folder)
     return state
 end
 
-function M.scan(fs, paths)
-    local out = { maps = {}, skipped = {} }
+function M.scan(fs, paths, core)
+    local out = { maps = {}, skipped = {}, refused = {} }
     local function skip(folder, why, quiet) out.skipped[#out.skipped + 1] = { folder = shown(folder), why = why, quiet = quiet or false } end
     if type(fs) ~= "table" or type(paths) ~= "table" or type(paths.mods) ~= "string" then return out end
+    if core == nil then core = M.core() end
     local onLines = {}
     local mt = join(paths.mods, "mods.txt")
     if fs.exists(mt) then
@@ -176,21 +224,25 @@ function M.scan(fs, paths)
                     if not entry then skip(folder, why)
                     else
                         local on = fs.exists(join(join(paths.mods, folder), "enabled.txt")) or onLines[folder] == true
-                        if not on then skip(folder, "turned off", true)
+                        if pakFiles == nil then
+                            local pl = type(paths.paks) == "string" and fs.listDir(paths.paks) or nil
+                            pakFiles = type(pl) == "table" and type(pl.files) == "table" and pl.files or {}
+                        end
+                        local ps = pakState(pakFiles, folder)
+                        local bad = ps == true and M.judgeNeed(root, core) or nil
+                        if bad then
+                            if #out.refused < M.MAX_REFUSED then
+                                out.refused[#out.refused + 1] = { folder = folder, name = entry.name, level = entry.level, kind = bad.kind, need = bad.need, on = on }
+                            end
+                            skip(folder, "not offered: " .. bad.why, not on)
+                        elseif not on then skip(folder, "turned off", true)
+                        elseif ps ~= true then skip(folder, ps == false and "its pak is disabled" or "no " .. folder .. "_P.pak in Content/Paks", true)
                         else
-                            if pakFiles == nil then
-                                local pl = type(paths.paks) == "string" and fs.listDir(paths.paks) or nil
-                                pakFiles = type(pl) == "table" and type(pl.files) == "table" and pl.files or {}
-                            end
-                            local ps = pakState(pakFiles, folder)
-                            if ps ~= true then skip(folder, ps == false and "its pak is disabled" or "no " .. folder .. "_P.pak in Content/Paks", true)
-                            else
-                                local key = lowerKey(entry.name)
-                                if M.isStockName(entry.name) then skip(folder, "map.name is a stock map's name")
-                                elseif seen[key] then skip(folder, "map.name is already taken by " .. seen[key])
-                                elseif #out.maps >= M.MAX_MAPS then skip(folder, "more than " .. M.MAX_MAPS .. " map mods")
-                                else seen[key] = folder; out.maps[#out.maps + 1] = entry end
-                            end
+                            local key = lowerKey(entry.name)
+                            if M.isStockName(entry.name) then skip(folder, "map.name is a stock map's name")
+                            elseif seen[key] then skip(folder, "map.name is already taken by " .. seen[key])
+                            elseif #out.maps >= M.MAX_MAPS then skip(folder, "more than " .. M.MAX_MAPS .. " map mods")
+                            else seen[key] = folder; out.maps[#out.maps + 1] = entry end
                         end
                     end
                 end

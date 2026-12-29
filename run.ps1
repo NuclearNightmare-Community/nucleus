@@ -51,7 +51,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak')]
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 1150 s for modswitch (seven game sessions, x1.5 in the VM: 1725 s), 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -63,7 +63,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Core story 43: intercept presses Ctrl+R, which only the VM run enables (Invoke-NNBSpRun -HotReload); never on the host.
 if ($Scenario -eq 'intercept' -and $Target -ne 'vm') { Write-Host 'refused: the intercept scenario runs only in the VM (-Target vm): it needs UE4SS''s hot reload, which only the VM run turns on.'; exit 1 }
-$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 1200 } 'worldhelp' { 1200 } 'worldhelp-stock' { 600 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } 'dropdown-gc' { 900 } default { 420 } }
+$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'mapold' { 600 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 1200 } 'worldhelp' { 1200 } 'worldhelp-stock' { 600 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } 'dropdown-gc' { 900 } default { 420 } }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $here     = $PSScriptRoot
 $name     = (Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json).name
@@ -122,7 +122,9 @@ if ($Target -eq 'vm') {
     # Map mods v1 story 2: the fixture map mod (deploy.ps1 stages Mods\DemoMap and Content\Paks\DemoMap_P.pak)
     $vmBase = @()
     if ($Scenario -eq 'unverified') { $vmMods += "${name}UvOld", "${name}UvOpt", "${name}UvOk", "${name}UvAsk" }
-    if ($Scenario -eq 'mapmod') { $vmMods += 'DemoMap'; $vmBase = @('DemoMap_P.pak') }
+    if ($Scenario -eq 'mapmod') { $vmMods += 'DemoMap', 'DemoMapOld'; $vmBase = @('DemoMap_P.pak', 'DemoMapOld_P.pak') }
+    # Map service story 29: the fixture map mod with a pak cooked on older marker classes.
+    if ($Scenario -eq 'mapold') { $vmMods += 'DemoMap'; $vmBase = @('DemoMap_P.pak') }
     # Core story 68: the modswitch scenario's seven game sessions in one run (-RepeatUntilEnd; each session stages a change, asks
     # for "close", and core's apply helper applies it after the exit). The two fixture mods and the fixture pak under both names
     # are saved and put back by the VM restore; core's data folder too (the staged plan, paused.txt).

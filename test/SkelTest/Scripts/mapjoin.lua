@@ -10,6 +10,8 @@
 --                           failure events; ends after 25 s in the level (it must stay).
 --   mapjoin-client-old      (B, the fixture's mod.json at another version) as above; ends 40 s after it is back on the
 --                           title menu (core must take it there).
+--   mapjoin-client-outdated (B with the fixture built for an older core and its old-marker pak; map service story 29) as
+--                           mapjoin-client-missing, ending 90 s after it is back on the title menu.
 --   mapjoin-client-missing  (B without the fixture) as above; the level never loads; ends 40 s after the first failure
 --                           event it sees, or 150 s after the first world.
 -- The game's failure events (HandleTravelError, HandleNetworkError, ShowFailureMessage, with their arguments) are logged
@@ -113,6 +115,7 @@ return function(X)
             R.inMap = type(w) == "string" and w:find("L_DemoMap", 1, true) ~= nil
             R.inMenu = type(w) == "string" and w:find("NewMainMenu", 1, true) ~= nil
             R.worlds = (R.worlds or 0) + 1
+            if R.inMenu then R.menus, R.menuAt = (R.menus or 0) + 1, now end
             local role = try(function() return core().net.role() end)
             if role == "client" and not R.inMap then R.sawClientWorld = true end
             if R.inMenu and R.sawClientWorld and not R.inMap then R.menuAfterClientAt = R.menuAfterClientAt or now end
@@ -183,13 +186,17 @@ return function(X)
                 finish()
             elseif now - R.t0 > 900 then rcheck(false, "MAPJOIN client never got back to the menu") finish("no-menu") end
         else -- missing
-            if R.menuAfterClientAt and now - R.menuAfterClientAt >= 90 then
-                rcheck(true, "MAPJOIN the missing-map client is back on the title menu (events seen: %s)", tostring(R.firstEvent ~= nil))
-                rcheck(not R.inMap, "MAPJOIN the missing-map client never loaded the fixture's level")
+            -- the outdated-map client's load is stopped before its level exists: it is judged by the second title menu
+            local back = R.label and (R.menus or 0) >= 2 and R.menuAt or (not R.label and R.menuAfterClientAt)
+            if back and now - back >= 90 then
+                rcheck(true, "MAPJOIN the %s client is back on the title menu (events seen: %s)", R.label or "missing-map", tostring(R.firstEvent ~= nil))
+                rcheck(not R.inMap, "MAPJOIN the %s client never loaded the fixture's level", R.label or "missing-map")
                 finish()
             end
-            if R.firstEvent and now - R.firstEvent >= 40 then rcheck(not R.inMap, "MAPJOIN the missing-map client never loaded the fixture's level") finish() end
-            if R.worlds and now - R.t0 >= 150 and not R.firstEvent then
+            -- the outdated-map client waits for the menu (its checks above); only the missing-map one ends on the events
+            if R.firstEvent and now - R.firstEvent >= 40 and not R.label then rcheck(not R.inMap, "MAPJOIN the missing-map client never loaded the fixture's level") finish() end
+            if R.label and now - R.t0 >= 600 then rcheck(false, "MAPJOIN the %s client never got back to the menu", R.label) finish("no-menu") end
+            if R.worlds and now - R.t0 >= 150 and not R.firstEvent and not R.label then
                 say("MAPJOIN no failure event within 150 s")
                 finish("no-event")
             end
@@ -205,6 +212,7 @@ return function(X)
             list = hostHooks()
         else
             local variant = scenario == "mapjoin-client" and "match" or (scenario == "mapjoin-client-old" and "old" or "missing")
+            if scenario == "mapjoin-client-outdated" then R.label = "outdated-map" end
             tickFn = function() clientTick(variant) end
             list = eventHooks()
         end
