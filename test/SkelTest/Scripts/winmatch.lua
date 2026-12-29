@@ -14,6 +14,11 @@
 --                              open and a second Escape closes it as stock (its input was left as the game set it);
 --                     WMPARENT a window open when the lobby ends and the match loads: closed once, reason parent, nothing left;
 --                   then the same in the match (WMOPEN, WMESC, WMGAME, WMRET, WMPAUSE).
+--                   Design language ticket 55, drop-downs in windows (real clicks and keys): at the title menu (WMDDTITLE);
+--                   in the lobby and in the match a window with a drop-down of its own and one in a panel: mouse choice
+--                   (WMDDMOUSE), keyboard choice (WMDDKEYS), Escape (WMDDESC), a click outside (WMDDOUT), the window closed
+--                   with the list open (WMDDGONE, then WMDDGAME); a window over the pause menu (WMDDPMWIN) and a drop-down
+--                   directly on it (WMDDPM); the map change with a list open (WMDDMAP).
 -- Never keeps a UObject across steps: each step finds what it needs again; only names and counts are kept.
 return function(X, GS)
     local WM = {}
@@ -174,6 +179,200 @@ return function(X, GS)
             step("wm: " .. tag .. " pause second check", function() check(pm() == nil, "WMPAUSE2 %s the second Escape closed the pause menu as stock", tag) end)
         end
 
+        -- ---------------------------------------------------------------- design language ticket 55: drop-downs in a window
+        local OPTS = { "ALPHA", "BRAVO", "CHARLIE" }
+        local DDS = { changes = {} }
+        local function C() return require(LOWER .. ".ui.common") end
+        local function widgetOf(id)
+            local e = C().els[id]
+            return e and try(function() return require(LOWER .. ".ui.text")._liveWidget(e) end) or nil
+        end
+        local function centreOf(w)
+            local r = w and X.absR(w)
+            if r and r.r > r.l and r.b > r.t then return math.floor((r.l + r.r) / 2 + 0.5), math.floor((r.t + r.b) / 2 + 0.5) end
+        end
+        local function listOpen() local rec = C().windows["#dd"] return rec ~= nil and rec.open == true end
+        local function ddOpenNow(id) return DDS[id] ~= nil and ui().dropdown.isOpen(DDS[id]) end
+        local function changes(id) return DDS.changes[id] or 0 end
+        local function value(id) return (ui().dropdown.get(DDS[id])) end
+        -- where focus is: the window element's id, or (an element directly on a game screen) whether its widget holds it
+        local function holds(id)
+            local w = widgetOf(id)
+            return w ~= nil and (try(function() return w:HasFocusedDescendants() end) == true or try(function() return w:HasKeyboardFocus() end) == true)
+        end
+        local function mkdd(id, place)
+            DDS.changes[id] = 0
+            DDS[id] = ui().dropdown.create{ id = id, options = OPTS, place = place, onChange = function(_, i)
+                DDS.changes[id] = DDS.changes[id] + 1
+                say("WMDDCHANGE %s %d (change %d)", id, i, DDS.changes[id])
+            end }
+        end
+        local function click(label, point)
+            step("wm: click " .. label, function()
+                local x, y = point()
+                if not check(x ~= nil, "WMDDPOINT %s has a point to click", label) then return end
+                return X.request(string.format("click %d %d", x, y)), 40, "click " .. label
+            end)
+        end
+        local function clickDD(label, id) click(label, function() return centreOf(widgetOf(id)) end) end
+        local function clickOption(label, i)
+            click(label, function()
+                local w = widgetOf("#dd:o" .. i)
+                return centreOf(w and try(function() return w.Btn end) or w)
+            end)
+        end
+        -- near the bottom right corner of the list's full-screen backdrop: far from every card and control
+        local function clickOutside(label)
+            click(label, function()
+                local rec = C().windows["#dd"]
+                local w = rec and rec.ref and try(function() return C().deref(rec.ref) end)
+                local r = w and X.absR(w)
+                if r and r.r > r.l then return math.floor(r.r - (r.r - r.l) * 0.08), math.floor(r.b - (r.b - r.t) * 0.12) end
+            end)
+        end
+        local function waitList(label, want)
+            step("wm: " .. label, function()
+                return function() return listOpen() == want end, 8, label .. (want and " list open" or " list closed")
+            end)
+            settle(label, 0.8)
+        end
+        local function openDDWindow(label, over)
+            step("wm: " .. label .. " window", function()
+                local ok, res = pcall(ui().screen.open, { id = "WMD", over = over, close = true, size = { w = 700, h = 420 } })
+                if not check(ok, "WMDDWINDOW %s the drop-down window opened (%s)", label, ok and "yes" or firstLine(res)) then return end
+                DDS.win = res
+                if not DDS["wm.d1"] then
+                    mkdd("wm.d1", { screen = res, absolute = { anchor = "top-left", x = 0, y = 0 } })
+                    DDS.panel = ui().panel.create{ id = "wm.pan", place = { screen = res, absolute = { anchor = "top-left", x = 0, y = 200 } } }
+                    mkdd("wm.d2", { panel = DDS.panel })
+                end
+            end)
+            step("wm: " .. label .. " controls", function()
+                return function() return centreOf(widgetOf("wm.d1")) ~= nil and centreOf(widgetOf("wm.d2")) ~= nil end, 8, label .. " the drop-downs are drawn"
+            end)
+            settle(label .. " window", 0.8)
+        end
+        local function removeDDs()
+            step("wm: drop-downs removed", function()
+                for _, id in ipairs({ "wm.d1", "wm.d2" }) do
+                    if DDS[id] then ui().dropdown.remove(DDS[id]) DDS[id] = nil end
+                end
+                if DDS.panel then ui().panel.remove(DDS.panel) DDS.panel = nil end
+            end)
+        end
+        -- the list closed with no choice: the window stays, focus on the control, the cursor on, no onChange
+        local function dismissed(tag, line, id, how)
+            step("wm: " .. tag .. " " .. line .. " check", function()
+                check(not listOpen() and not ddOpenNow(id) and ui().screen.isOpen(DDS.win) and stats().focus == id and changes(id) == DDS.n0 and cursor() == true,
+                    "%s %s %s closed only the list: the window is open (%s), focus on %s, onChange %d more, the cursor on (%s)", line, tag, how,
+                    tostring(ui().screen.isOpen(DDS.win)), tostring(stats().focus), changes(id) - DDS.n0, tostring(cursor()))
+            end)
+        end
+        local function ddSuite(tag)
+            openDDWindow(tag .. " dd", OVER)
+            -- mouse
+            clickDD(tag .. " d1", "wm.d1")
+            waitList(tag .. " mouse open", true)
+            shot("wm-dd-" .. tag)
+            step("wm: " .. tag .. " mouse open check", function()
+                DDS.n0 = changes("wm.d1")
+                check(ddOpenNow("wm.d1") and stats().focus == "#dd:o1", "WMDDOPEN %s a real click opened the list of the drop-down in the window over the match (focus %s)", tag, tostring(stats().focus))
+            end)
+            clickOption(tag .. " option 2", 2)
+            waitList(tag .. " mouse chosen", false)
+            step("wm: " .. tag .. " mouse check", function()
+                check(value("wm.d1") == 2 and changes("wm.d1") == DDS.n0 + 1 and stats().focus == "wm.d1" and ui().screen.isOpen(DDS.win) and cursor() == true,
+                    "WMDDMOUSE %s a click chose option %s: onChange %d time, focus on %s, the cursor on (%s)", tag, tostring(value("wm.d1")), changes("wm.d1") - DDS.n0,
+                    tostring(stats().focus), tostring(cursor()))
+            end)
+            -- keyboard, on the drop-down in the panel
+            step("wm: " .. tag .. " keys focus", function()
+                DDS.n0 = changes("wm.d2")
+                check(require(LOWER .. ".ui.focus").focusOn(C().els["wm.d2"]) == true, "WMDDFOCUS %s focus put on the drop-down in the panel", tag)
+                return msAfter(0.6), 3
+            end)
+            key(tag .. " Enter opens", "ENTER")
+            waitList(tag .. " keys open", true)
+            shot("wm-dd-panel-" .. tag)
+            key(tag .. " list Down", "DOWN")
+            settle(tag .. " down", 0.6)
+            key(tag .. " list Enter", "ENTER")
+            waitList(tag .. " keys chosen", false)
+            step("wm: " .. tag .. " keys check", function()
+                check(value("wm.d2") == 2 and changes("wm.d2") == DDS.n0 + 1 and stats().focus == "wm.d2" and ui().screen.isOpen(DDS.win) and cursor() == true,
+                    "WMDDKEYS %s Enter, Down, Enter chose option %s: onChange %d time, focus on %s, the cursor on (%s)", tag, tostring(value("wm.d2")),
+                    changes("wm.d2") - DDS.n0, tostring(stats().focus), tostring(cursor()))
+            end)
+            -- Escape
+            clickDD(tag .. " d1 for Escape", "wm.d1")
+            waitList(tag .. " escape open", true)
+            step("wm: " .. tag .. " escape before", function() DDS.n0 = changes("wm.d1") end)
+            key(tag .. " list Escape", "ESCAPE")
+            waitList(tag .. " escape closed", false)
+            dismissed(tag, "WMDDESC", "wm.d1", "Escape")
+            -- a click outside
+            clickDD(tag .. " d2 for outside", "wm.d2")
+            waitList(tag .. " outside open", true)
+            step("wm: " .. tag .. " outside before", function() DDS.n0 = changes("wm.d2") end)
+            clickOutside(tag .. " outside")
+            waitList(tag .. " outside closed", false)
+            dismissed(tag, "WMDDOUT", "wm.d2", "a click outside")
+            -- the window goes with the list open
+            clickDD(tag .. " d1 for close", "wm.d1")
+            waitList(tag .. " gone open", true)
+            step("wm: " .. tag .. " close the window", function()
+                DDS.n0 = changes("wm.d1")
+                ui().screen.close(DDS.win)
+                return msAfter(0.8), 4
+            end)
+            step("wm: " .. tag .. " gone check", function()
+                check(not listOpen() and not ddOpenNow("wm.d1") and not ui().screen.isOpen(DDS.win) and changes("wm.d1") == DDS.n0 and cursor() == false,
+                    "WMDDGONE %s closing the window closed its open list and itself: onChange %d more, the cursor off (%s)", tag, changes("wm.d1") - DDS.n0, tostring(cursor()))
+            end)
+            openPM(tag .. " dd game")
+            step("wm: " .. tag .. " dd game check", function() check(pm() ~= nil, "WMDDGAME %s Escape opens the pause menu afterwards (game input is back)", tag) end)
+            -- a window over the pause menu (opened while it is up)
+            openDDWindow(tag .. " pm dd", "pauseMenu")
+            clickDD(tag .. " pm window d1", "wm.d1")
+            waitList(tag .. " pm window open", true)
+            shot("wm-dd-pmwin-" .. tag)
+            step("wm: " .. tag .. " pm window before", function() DDS.n0 = changes("wm.d1") end)
+            key(tag .. " pm window list Escape", "ESCAPE")
+            waitList(tag .. " pm window closed", false)
+            step("wm: " .. tag .. " pm window check", function()
+                check(ui().screen.isOpen(DDS.win) and pm() ~= nil and stats().focus == "wm.d1" and changes("wm.d1") == DDS.n0,
+                    "WMDDPMWIN %s in a window over the pause menu the list opened and closed: the window and the pause menu stay (%s), focus on %s", tag,
+                    tostring(pm() ~= nil), tostring(stats().focus))
+                ui().screen.close(DDS.win)
+            end)
+            removeDDs()
+            settle(tag .. " pm window gone", 0.8)
+            -- directly on the pause menu (a game screen: as before)
+            step("wm: " .. tag .. " pm direct", function()
+                mkdd("wm.pm", { host = "pauseMenu", corner = "bottom-left" })
+                return function() return centreOf(widgetOf("wm.pm")) ~= nil end, 8, tag .. " the drop-down on the pause menu is drawn"
+            end)
+            settle(tag .. " pm direct", 0.8)
+            clickDD(tag .. " pm direct", "wm.pm")
+            waitList(tag .. " pm direct open", true)
+            shot("wm-dd-pm-" .. tag)
+            clickOption(tag .. " pm direct option 2", 2)
+            waitList(tag .. " pm direct chosen", false)
+            step("wm: " .. tag .. " pm direct check", function()
+                check(value("wm.pm") == 2 and changes("wm.pm") == 1 and holds("wm.pm") and pm() ~= nil,
+                    "WMDDPM %s directly on the pause menu: option %s chosen, onChange %d time, focus on the control (%s), the pause menu open", tag,
+                    tostring(value("wm.pm")), changes("wm.pm"), tostring(holds("wm.pm")))
+                ui().dropdown.remove(DDS["wm.pm"])
+                DDS["wm.pm"] = nil
+                local r = prop(pm(), "UI_Button_Master")
+                if v(r) then pcall(function() r:SetKeyboardFocus() end) end
+                return msAfter(0.6), 3
+            end)
+            key(tag .. " dd pm Escape", "ESCAPE")
+            step("wm: " .. tag .. " dd pm closed", function() return function() return pm() == nil end, 8, tag .. " pause menu closed" end)
+            settle(tag .. " dd done", 0.8)
+        end
+
         -- ---------------------------------------------------------------- the run
         X.waitWorld("menu1", "NewMainMenu", 120)
         step("menu1: startup screen", function()
@@ -199,6 +398,21 @@ return function(X, GS)
             check(not ok and tostring(err):find("the match is not open", 1, true) ~= nil and not wopen(),
                 "WMMENU a window over the match is refused at the title screen (%s)", ok and "it opened" or firstLine(err))
         end)
+        -- ticket 55: the title menu's list, the reference the in-match ones are judged against
+        openDDWindow("title", nil)
+        clickDD("title d1", "wm.d1")
+        waitList("title open", true)
+        shot("wm-dd-title")
+        step("wm: title before", function() DDS.n0 = changes("wm.d1") end)
+        key("title list Escape", "ESCAPE")
+        waitList("title closed", false)
+        step("wm: title check", function()
+            check(ui().screen.isOpen(DDS.win) and stats().focus == "wm.d1" and changes("wm.d1") == DDS.n0,
+                "WMDDTITLE in a window over the title menu the list opened and closed: the window stays, focus on %s", tostring(stats().focus))
+            ui().screen.close(DDS.win)
+        end)
+        removeDDs()
+        settle("title dd gone", 0.8)
         step("wm: watch", function()
             S.wtok = ui().screen.watch(function(_, info)
                 S.wev[#S.wev + 1] = { event = info.event, id = info.id, reason = info.reason }
@@ -214,16 +428,24 @@ return function(X, GS)
         WM.cases("lobby")
         WM.offThreadStep("lobby")
         suite("lobby")
+        ddSuite("lobby")
         -- the lobby ends and the match starts on the same map (no map change): the suite again, in the match
         X.lobbyOver("wm")
         step("match: settle", function() return msAfter(12), 16, "the match character" end)
         WM.cases("match")
         WM.offThreadStep("match")
         suite("match")
+        ddSuite("match")
         -- a map change with a window open: the map is opened again (travel); the window closes once, reason parent
         openWindow("parent", false)
         settle("parent open", 1)
         step("wm: parent open check", function() S.p0 = nClosed("WM") check(wopen() and cursor() == true, "WMPARENTOPEN a window over the match is open before the map change") end)
+        step("wm: parent drop-down", function()
+            mkdd("wm.p", { screen = S.wh, absolute = { anchor = "top-left", x = 0, y = 80 } })
+            return function() return centreOf(widgetOf("wm.p")) ~= nil end, 8, "the drop-down in the window is drawn"
+        end)
+        clickDD("parent dd", "wm.p")
+        waitList("parent dd open", true)
         X.travel("parent", X.MATCH_MAP, "listen")
         step("wm: closed by the map change", function() return function() return nClosed("WM") > S.p0 end, 90, "the window closed with the map change" end)
         settle("parent new map", 6)
@@ -234,7 +456,13 @@ return function(X, GS)
         step("wm: parent state", function()
             check(cursor() == false, "WMPARENTCURSOR the new map's cursor is as the game set it (off), core left it alone (%s)", tostring(cursor()))
         end)
+        step("wm: parent drop-down check", function()
+            -- the game takes this reopen through its warmup to the title menu, so there is no pause menu to open here
+            check(not listOpen() and not ddOpenNow("wm.p") and changes("wm.p") == 0 and cursor() == false,
+                "WMDDMAP the map change closed the open list with the window: onChange %d, the cursor as the game set it (%s)", changes("wm.p"), tostring(cursor()))
+        end)
         step("wm: done", function()
+            ui().dropdown.remove(DDS["wm.p"])
             ui().screen.unwatch(S.wtok)
             say("WMDONE lobby and match suites finished")
         end)
