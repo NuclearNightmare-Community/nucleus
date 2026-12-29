@@ -890,5 +890,185 @@ do
     C.found, GL._setFont, C.themeNameOfHost, C.TH.themes = realFound, realSet, realTheme, savedThemes
 end
 
+-- ---------------------------------------------------------------- release 15 polish story 20: focus follows the keys
+do
+    WT._reset()
+    present = true
+    local focused = nil
+    local BUTTON, CHECK = "/Script/UMG.Button", "/Script/UMG.CheckBox"
+    local savedIsA = C.isA
+    C.isA = function(o, path) return o.isa == path end
+    local function within(w)
+        local p = focused and focused.parent
+        while p do
+            if p == w then return true end
+            p = p.parent
+        end
+        return false
+    end
+    local function focusable(w)
+        function w:HasKeyboardFocus() return focused == self end
+        function w:HasFocusedDescendants() return within(self) end
+        function w:SetKeyboardFocus() if not self.deaf then focused = self end end
+        return w
+    end
+    local function ctl(name, isa, extra)
+        local w = focusable(W(name, "Button", extra))
+        w.isa = isa or BUTTON
+        return w
+    end
+    local function open(path)
+        focused = nil
+        buildScreen(path)
+        for i = 1, 4 do focusable(tabs[i]); focusable(groups[i]) end
+    end
+    open("f1")
+    local heard = {}
+    local hf = WT.create(base({ onSelect = function(id, how) heard[#heard + 1] = id .. ":" .. how end, theme = "polar-night" }))
+    local rec, vb = WT._recs.wt, T._virtual.wt
+    local tick = vb.gameTabs.onTick
+    WT._poll(rec)
+
+    -- F1: a focused tab: the shown tab's button at once, wrap included
+    focused = tabs[1]
+    T.stepKeys(vb, 1)
+    ok(focused == tabs[2], "focus F1: E from a focused tab focuses the shown tab's button at once", focused and focused.name)
+    tick()
+    T.stepKeys(vb, -1); tick()
+    T.stepKeys(vb, -1)
+    ok(focused == tabs[4], "focus F1: Q wraps and focuses the last tab's button", focused and focused.name)
+    tick()
+    focused = tabs[2] -- an unshown tab holds focus
+    T.stepKeys(vb, 1)
+    ok(focused == tabs[1], "focus F1: from an unshown tab's button too", focused and focused.name)
+    tick()
+
+    -- F2: a focused row: the new group's first drawn, enabled control, on the next key tick
+    local function fill(g)
+        local row = focusable(W("Row", "Overlay")); g:AddChild(row)
+        local dot = ctl("MarkBtn"); row:AddChild(dot)
+        local collapsed = focusable(W("MultipleSelectBox", "MultipleSelectBox_C", { vis = 1 })); row:AddChild(collapsed)
+        collapsed:AddChild(ctl("Arrow"))
+        local off = ctl("Off", BUTTON, { GetIsEnabled = function() return false end }); row:AddChild(off)
+        local noFocus = ctl("NoFocus", BUTTON, { IsFocusable = false }); row:AddChild(noFocus)
+        -- a user widget: its control sits in its own tree
+        local inner = ctl("Btn")
+        local tree = focusable(W("SizeBox", "SizeBox"))
+        tree:AddChild(inner)
+        local user = focusable(W("Dropdown", "WBP_NucleusDropdown_C", { WidgetTree = { RootWidget = tree } }))
+        user.GetChildrenCount = false
+        tree.parent = user
+        row:AddChild(user)
+        row:AddChild(ctl("Second", CHECK))
+        return inner
+    end
+    local old = ctl("OldRow"); groups[1]:AddChild(old)
+    local first = fill(groups[2])
+    groups[2].vis, groups[3].vis = 4, 4 -- the search reads visibility: as when shown
+    ok(WT._firstControl(groups[2]) == first, "focus search: MarkBtn, a collapsed picker, a disabled and a non-focusable button are passed over", WT._firstControl(groups[2]) and WT._firstControl(groups[2]).name)
+    ok(WT._firstControl(groups[3]) == nil, "focus search: a group with no control")
+    groups[2].vis, groups[3].vis = 1, 1
+    local scrolled = {}
+    local scroll = W("ScrollBox_54", "ScrollBox")
+    function scroll:ScrollWidgetIntoView(w) scrolled[#scrolled + 1] = w end
+    box.parent = scroll
+    focused = old
+    T.stepKeys(vb, 1)
+    ok(focused == old and rec.focusMove ~= nil, "focus F2: from a row nothing moves in the press's own tick")
+    tick()
+    ok(focused == first and rec.focusMove == nil, "focus F2: the next key tick focuses the new group's first setting", focused and focused.name)
+    ok(scrolled[1] == first, "focus F2: and scrolls it into view")
+    box.parent = root
+    -- F2: none found: the shown tab's button after 5 ticks
+    T.stepKeys(vb, 1) -- Crew -> Enemies, no control there
+    for _ = 1, 4 do tick() end
+    ok(focused == first and rec.focusMove ~= nil, "focus F2: an empty group is tried for 4 ticks")
+    tick()
+    ok(focused == tabs[3] and rec.focusMove == nil, "focus F2: then the shown tab's button takes focus", focused and focused.name)
+    -- a control that takes no focus ends the same way
+    T.stepKeys(vb, -1); tick() -- back to Crew (from the tab)
+    local deaf = ctl("Deaf", BUTTON, { deaf = true }); groups[3]:AddChild(deaf)
+    focused = first
+    T.stepKeys(vb, 1)
+    for _ = 1, 5 do tick() end
+    ok(focused == tabs[3], "focus F2: a setting that takes no focus: the tab button", focused and focused.name)
+    groups[3]:RemoveChild(deaf)
+
+    -- F3: focus elsewhere, or none
+    local confirm = ctl("Create_3"); box:AddChild(confirm)
+    focused = confirm
+    T.stepKeys(vb, 1); tick()
+    ok(focused == confirm and rec.focusMove == nil, "focus F3: focus outside the tabs and groups stays", focused and focused.name)
+    focused = nil
+    T.stepKeys(vb, 1); tick()
+    ok(focused == nil, "focus F3: no focus stays none")
+    -- the player moves focus out before the row move applies
+    open("f3")
+    WT._poll(rec)
+    old = ctl("OldRow"); groups[1]:AddChild(old)
+    first = fill(groups[2])
+    focused = old
+    T.stepKeys(vb, 1)
+    focused = confirm
+    tick()
+    ok(focused == confirm and rec.focusMove == nil, "focus: a move pending while focus left the groups is dropped")
+
+    -- F4: two presses before the move applies
+    open("f4")
+    WT._poll(rec)
+    old = ctl("OldRow"); groups[1]:AddChild(old)
+    fill(groups[2])
+    local third = ctl("Third"); groups[3]:AddChild(third)
+    focused = old
+    T.stepKeys(vb, 1)
+    T.stepKeys(vb, 1)
+    tick()
+    ok(focused == third, "focus F4: two presses at once end in the last shown group", focused and focused.name)
+
+    -- F5: Select() skipped (the bar not ready) or failed: focus untouched
+    open("f5")
+    WT._poll(rec)
+    focused = tabs[1]
+    local g4 = bar.Groups[4]
+    bar.Groups[4] = nil
+    T.stepKeys(vb, 1); tick()
+    ok(focused == tabs[1] and rec.focusMove == nil, "focus F5: a skipped Select() leaves focus")
+    bar.Groups[4] = g4
+    for _ = 1, 12 do WT._poll(rec) end
+    ok(focused == tabs[1], "focus F5: the retry moves no focus either")
+    local real = tabs[3].Select
+    tabs[3].Select = function() error("no") end
+    focused = tabs[2]
+    T.stepKeys(vb, 1); tick()
+    ok(focused == tabs[2], "focus F5: a failed Select() leaves focus")
+    tabs[3].Select = real
+
+    -- only the keys move focus
+    open("f7")
+    WT._poll(rec)
+    focused = tabs[1]
+    WT.select(hf, "crew"); tick()
+    ok(focused == tabs[1], "focus: select() moves no focus")
+
+    -- F6: the screen goes before the move applies
+    open("f6")
+    WT._poll(rec)
+    old = ctl("OldRow"); groups[1]:AddChild(old)
+    focused = old
+    T.stepKeys(vb, 1)
+    ok(rec.focusMove ~= nil, "focus F6: (setup) pending")
+    open("f6b")
+    fill(groups[2])
+    tick()
+    ok(focused == nil and rec.focusMove == nil, "focus F6: a new open drops the pending move", focused and focused.name)
+    old = ctl("OldRow"); groups[1]:AddChild(old)
+    focused = old
+    T.stepKeys(vb, 1)
+    watchFn(nil, { event = "closed" })
+    ok(rec.focusMove == nil, "focus F6: a closed screen drops it")
+    WT._unload()
+    C.isA = savedIsA
+end
+
 print(string.format("worldtabs_test: %d passed, %d failed", pass, failN))
 if failN > 0 then os.exit(1) end

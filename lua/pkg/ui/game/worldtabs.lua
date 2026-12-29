@@ -54,6 +54,10 @@
 -- overlay). create's onReset(handle, tabId) runs after RESET TAB; with no custom value shown on the tab, nothing opens. The count is
 -- the marker rows (row.create{ marker }) and game grid items whose dot shows and whose widget chain is drawn.
 --
+-- Focus follows the keys only (release 15 polish story 20; never a click or select): LB/RB or Q/E from a focused tab button
+-- focuses the shown tab's button; from a row, the new tab's first setting that can take focus, on the following key ticks
+-- (the shown tab's button when none does). Focus anywhere else stays.
+--
 -- Theme (feature ui.game.worldTabs.theme): theme = <theme name> | nil names the screen's theme once, as game.tabs.create's
 -- does (ui/game/look.lua: GL.own); core's own state restyles the game's widgets. No tab bar of core is drawn.
 local BASE = (...):gsub("%.ui%.game%.worldtabs$", "")
@@ -90,6 +94,11 @@ local POLL_MS = 100
 local MISS_FAST, MISS_EVERY, MISS_WARN = 5, 10, 20 -- bar not found: tried every call at first, then every 10th; one WARN at the 20th
 local EXPECT_POLLS = 8 -- a tab we asked the game for: polls to wait before following the game instead
 local LABEL_WALK = 24  -- widgets looked at for a tab's label
+local FOCUS_TICKS = 5  -- story 20: key ticks a new tab's first setting is tried before its tab button is focused
+local FOCUS_WALK = 256 -- story 20: widgets looked at for that setting
+-- story 20: the widget classes a setting is focused on (subclasses count: a CommonUI button's inner button is a Button)
+local CONTROL_CLASSES = { "/Script/UMG.Button", "/Script/UMG.CheckBox", "/Script/UMG.Slider", "/Script/UMG.EditableText",
+    "/Script/UMG.EditableTextBox", "/Script/UMG.SpinBox", "/Script/UMG.ComboBoxString" }
 
 local CREATE_KEYS = { id = true, onSelect = true, onReset = true, keys = true, theme = true, othersTab = true }
 local KEY_LIST = "id, keys, onReset, onSelect, othersTab, theme"
@@ -215,7 +224,7 @@ end
 local function newOpen(rec, sp)
     rec.openPath, rec.miss, rec.lastCount, rec.dirty = sp, 0, nil, true
     rec.retry, rec.retryN = nil, nil
-    rec.expect = nil
+    rec.expect, rec.focusMove = nil, nil
     if rec.items then
         for k, it in pairs(rec.items) do if k ~= "path" and it.ref then pcall(C.free, it.ref) end end
         rec.items = nil
@@ -330,6 +339,119 @@ local function fireSelect(rec, id, how)
     if not ok and not rec.warnedSelect then
         rec.warnedSelect = true
         C.log.warn("game world tab bar '%s' onSelect: %s", rec.id, firstLine(err))
+    end
+end
+
+-- ---------------------------------------------------------------- focus follows the keys (story 20)
+
+-- A flag of a widget; one that can't be read counts as false.
+local function flag(w, fn)
+    local ok, v = pcall(C.call0, w, fn)
+    return ok and v == true
+end
+
+local function isControl(w)
+    for _, path in ipairs(CONTROL_CLASSES) do
+        if C.isA(w, path) then
+            local ok, v = pcall(C.prop, w, "IsFocusable")
+            return not (ok and v == false)
+        end
+    end
+    return false
+end
+
+-- The first drawn, enabled control under w, in child order (a panel's children, a user widget's tree), or nil. A row's
+-- reset dot (MarkBtn) is never taken: A on it would reset the value.
+local function firstControl(w, left)
+    left[1] = left[1] - 1
+    if left[1] < 0 or nameOf(w) == "MarkBtn" then return nil end
+    local okV, vis = pcall(function() return tonumber(w:GetVisibility()) end)
+    if not (okV and vis and C.drawn(vis)) then return nil end
+    local okE, on = pcall(C.call0, w, "GetIsEnabled")
+    if okE and on == false then return nil end
+    if isControl(w) then return w end
+    local kids = childrenOf(w)
+    if #kids == 0 then
+        local okT, root = pcall(function() return w.WidgetTree.RootWidget end)
+        if okT and C.valid(root) then kids = { root } end
+    end
+    for _, c in ipairs(kids) do
+        local found = firstControl(c, left)
+        if found then return found end
+    end
+    return nil
+end
+WT._firstControl = function(w) return firstControl(w, { FOCUS_WALK }) end
+
+local function setFocus(rec, w)
+    local ok, err = pcall(function() C.count(); w:SetKeyboardFocus() end)
+    if not ok then C.warnOnce("worldtabs focus " .. rec.id, "game world tab bar '%s': moving focus with the tab failed: %s", rec.id, firstLine(err)) end
+end
+
+-- Where keyboard or pad focus is, as far as the keys care: "tab" (one of the bar's buttons), "row" (inside one of its
+-- groups) or nil.
+local function focusPlace(bar)
+    for i = 1, TAB_N do
+        local t = tabWidget(bar, i)
+        if t and flag(t, "HasKeyboardFocus") then return "tab" end
+    end
+    for _, g in pairs(groupsOf(bar)) do
+        if flag(g, "HasFocusedDescendants") then return "row" end
+    end
+    return nil
+end
+
+local function placeNow(rec)
+    local s = G._poll(HOST)
+    local bar = s and barOf(rec, s)
+    if not bar then return nil end
+    return focusPlace(bar)
+end
+
+-- The keys showed tab idx: from a tab button focus moves to the new one at once; from a row it is left to moveFocus
+-- (the new group has only just been made visible).
+local function followKeys(rec, from, idx)
+    rec.focusMove = nil
+    if from == "row" then
+        rec.focusMove = { idx = idx, path = rec.openPath, ticks = 0 }
+    elseif from == "tab" then
+        local s = G._poll(HOST)
+        local bar = s and barOf(rec, s)
+        local tab = bar and tabWidget(bar, idx)
+        if tab then setFocus(rec, tab) end
+    end
+end
+
+-- One key tick of a pending move from a row. Dropped when the screen went, or focus is no longer in a group (the player
+-- moved it). After FOCUS_TICKS ticks with no setting focused, the shown tab's button takes it.
+local function moveFocus(rec)
+    local m = rec.focusMove
+    if not m then return end
+    local s = G._poll(HOST)
+    local bar = s and m.path == C.pathOf(s) and barOf(rec, s)
+    if not bar or focusPlace(bar) ~= "row" then rec.focusMove = nil return end
+    local groups = groupsOf(bar)
+    local shown = WT._shownIndex(groups)
+    m.ticks = m.ticks + 1
+    local g = shown == m.idx and groups[shown]
+    if g then
+        if flag(g, "HasFocusedDescendants") then rec.focusMove = nil return end
+        local w = WT._firstControl(g)
+        if w then
+            setFocus(rec, w)
+            -- the tabs share one scroll box: the old tab's offset may leave this setting out of sight
+            local ok, err = pcall(function()
+                local scroll = X._gameBox(HOST, s, CONTAINER):GetParent()
+                if classNameOf(scroll) == "ScrollBox" then C.count(); scroll:ScrollWidgetIntoView(w, false, 0, 0) end
+            end)
+            if not ok then C.warnOnce("worldtabs focus scroll " .. rec.id, "game world tab bar '%s': scrolling the focused setting into view failed: %s", rec.id, firstLine(err)) end
+            if flag(g, "HasFocusedDescendants") then rec.focusMove = nil return end
+        end
+    end
+    if m.ticks >= FOCUS_TICKS then
+        rec.focusMove = nil
+        local tab = shown and tabWidget(bar, shown)
+        if tab then setFocus(rec, tab) end
     end
 end
 
@@ -952,12 +1074,6 @@ local function restoreFaces(rec, dropOnly)
 end
 WT._restoreFaces = restoreFaces
 
--- A flag of the tab's button; one that can't be read counts as false.
-local function flag(tab, fn)
-    local ok, v = pcall(C.call0, tab, fn)
-    return ok and v == true
-end
-
 local startFrameLoop -- defined below (the frame loop calls keepFaces)
 local function keepFaces(rec, bar)
     local th = C.TH.themes[C.themeNameOfHost(HOST)]
@@ -1217,6 +1333,11 @@ local function keyTick(rec)
     if rec.removed then return end
     local okP, errP = pcall(poll, rec)
     if not okP then C.warnOnce("worldtabs keypoll " .. rec.id, "game world tab bar '%s': reading the game's tab failed: %s", rec.id, firstLine(errP)) end
+    local okM, errM = pcall(moveFocus, rec)
+    if not okM then
+        rec.focusMove = nil
+        C.warnOnce("worldtabs focusmove " .. rec.id, "game world tab bar '%s': moving focus with the tab failed: %s", rec.id, firstLine(errM))
+    end
     local okF, errF = pcall(focusLook, rec)
     if not okF then C.warnOnce("worldtabs look " .. rec.id, "game world tab bar '%s': its focus look failed: %s", rec.id, firstLine(errF)) end
 end
@@ -1240,7 +1361,7 @@ local function ensureStarted()
                     pcall(restoreBadges, rec)
                     pcall(restoreEdges, rec)
                     pcall(restoreFaces, rec, true)
-                    rec.openPath, rec.synced = nil, nil
+                    rec.openPath, rec.synced, rec.focusMove = nil, nil, nil
                 end
             end
         end
@@ -1342,8 +1463,11 @@ local function virtualBar(rec)
         -- LB/RB, Q/E: the game's own tab is asked for first; the dependent hears "keys" only when that went through
         onSelect = function(id, how)
             rec.retry, rec.retryN = nil, nil
+            local okP, from = pcall(placeNow, rec) -- story 20: read before the game hides the old group
             local ok = selectGame(rec, id)
             if ok then
+                local okM, errM = pcall(followKeys, rec, okP and from or nil, INDEX[id])
+                if not okM then C.warnOnce("worldtabs follow " .. rec.id, "game world tab bar '%s': moving focus with the tab failed: %s", rec.id, firstLine(errM)) end
                 rec.expect = { id = id, from = rec.lastShown, polls = 0 }
                 S.keySelects = S.keySelects + 1
                 fireSelect(rec, id, how)
@@ -1494,7 +1618,7 @@ function WT.setKeys(h, ...)
     local rec = recOf(h, "setKeys")
     local on = (...)
     if type(on) ~= "boolean" then C.fail("%s: on must be a boolean, got %s", pre("setKeys"), C.describe(on)) end
-    rec.keys, rec.vbar.keys = on, on
+    rec.keys, rec.vbar.keys, rec.focusMove = on, on, nil
 end
 
 ---Opens core's reset confirm for the shown tab, as X does (core.ui.game.worldTabs.askReset); the bar needs onReset.

@@ -448,13 +448,6 @@ end
 
 -- ---------------------------------------------------------------- core story 46: the hand-back over a game screen
 
-local function isA(o, path)
-    local cls = C.found(path) -- a hash hit; never kept
-    if not cls then return false end
-    local ok, yes = pcall(function() return o:IsA(cls) end)
-    return ok and yes == true
-end
-
 -- Whether w or a widget inside it holds keyboard focus.
 local function focusedIn(w)
     local okK, k = pcall(C.call0, w, "HasKeyboardFocus")
@@ -481,7 +474,7 @@ local function firstFocusableButton(uw)
         local w = queue[head]
         queue[head] = nil
         head = head + 1
-        if isA(w, BUTTON_CLASS) and buttonFocusable(w) then return w end
+        if C.isA(w, BUTTON_CLASS) and buttonFocusable(w) then return w end
         local okN, n = pcall(C.call0, w, "GetChildrenCount")
         if okN and math.type(n) == "integer" then
             for i = 0, n - 1 do
@@ -592,7 +585,7 @@ local function handBack(closed, ret)
         if not s then return end
         if not target then tr[#tr + 1] = "returnTo gone" toScreen(s) return end
         if focusedIn(target) then tr[#tr + 1] = "it holds focus" done("returnTo") return end
-        local b = isA(target, USERWIDGET_CLASS) and firstFocusableButton(target) or nil
+        local b = C.isA(target, USERWIDGET_CLASS) and firstFocusableButton(target) or nil
         if not b then tr[#tr + 1] = "no focus, no focusable Button" toScreen(s) return end
         local okN, nm = pcall(function() return b:GetFName():ToString() end)
         tr[#tr + 1] = string.format("no focus; focus on its Button %s %s", okN and tostring(nm) or "?", tostring((pcall(C.call0, b, "SetKeyboardFocus"))))
@@ -1705,7 +1698,7 @@ local function checkReturnTo(v, over, pre)
     local ok, h = pcall(C.ref, v)
     if not ok or h == nil then C.fail("%s: returnTo is not a live object", pre) end
     pcall(C.free, h)
-    if not isA(v, WIDGET_CLASS) then C.fail("%s: returnTo is not a widget", pre) end
+    if not C.isA(v, WIDGET_CLASS) then C.fail("%s: returnTo is not a widget", pre) end
 end
 
 ---Opens a full-screen window over the title-screen menu, or over a game screen (core.ui.screen.open), or returns the handle of one already open.
