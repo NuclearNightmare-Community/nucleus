@@ -891,7 +891,13 @@ function C.themeNameOf(el)
     -- setting as of their open too, over a pinned style.theme
     local game = okH and (C.gameScreen(host) or C.lookOf(host) ~= nil)
     local ht = game and C.hostThemeOf(host) or nil
-    if ht and ht.forced then return ht.forced end
+    if ht then
+        -- Design language ticket 54: an element that asked for a shadow takes the setting as it is now, so a live change
+        -- adds and removes its shadow (text.lua draws it again); every other element keeps its screen's open.
+        local forced = ht.forced
+        if el.shadow or (type(el.style) == "table" and el.style.shadow) then forced = C.playerTheme() end
+        if forced then return forced end
+    end
     local e, n = el, 0
     while e and n < 6 do
         local s = e.style

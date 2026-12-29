@@ -421,6 +421,7 @@ function T.newImageW()
     function w:ClearImageTexture() self.tex = nil; self.clears = (self.clears or 0) + 1 end
     function w:SetImageSize(W, H) self.size = { W, H } end
     function w:SetImageTint(r, g, b, a) self.tint = { r, g, b, a } end
+    function w:SetImageShadow(a) self.shadow = a; self.shadowCalls = (self.shadowCalls or 0) + 1 end
     return w
 end
 do
@@ -577,7 +578,7 @@ raises(function() LS.setStyle(T.list, { overflow = "clip" }) end, "nucleus.ui.li
 raises(function() RS.setStyle(T.row, { overflow = "ellipsis" }) end, "nucleus.ui.row: style key overflow is available on text only", "overflow on a row")
 raises(function() X.setStyle(name, { overflow = "fade" }) end, "nucleus.ui.text: unknown overflow 'fade' (valid: ellipsis, clip)", "overflow: unknown value")
 raises(function() X.setStyle(name, { overflow = true }) end, "nucleus.ui.text: unknown overflow boolean (valid: ellipsis, clip)", "overflow: a boolean")
-raises(function() X.setStyle(name, { bg = 1 }) end, "nucleus.ui.text: unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)", "style: the new unknown-key list")
+raises(function() X.setStyle(name, { bg = 1 }) end, "nucleus.ui.text: unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, shadow, theme)", "style: the new unknown-key list")
 -- a HUD corner text: no overflow call (the 0.7.0 look)
 ok(X.resolveStyle(nil).overflow == nil, "overflow: none by default")
 
@@ -603,7 +604,7 @@ raises(img({ size = { 1 / 0, 4 } }), IC .. "size must be a number from 4 to 512"
 raises(img({ size = { w = 0 / 0, h = 4 } }), "(w is NaN)", "size: NaN")
 raises(img({ size = { x = 4 } }), IC .. "size must be a number from 4 to 512, or { w, h } with each from 4 to 512 (unknown key 'x'; valid: w, h)", "size: an unknown key")
 raises(img({ style = { tint = { r = 2, g = 0, b = 0 } } }), IC .. "style.tint.r must be a number from 0 to 1, got 2", "style: tint out of range")
-raises(img({ style = { background = "dim" } }), IC .. "unknown style key 'background' (valid: tint)", "style: an unknown key")
+raises(img({ style = { background = "dim" } }), IC .. "unknown style key 'background' (valid: shadow, tint)", "style: an unknown key")
 raises(img({ style = { tint = { 1, 1, 1 } } }), IC .. "unknown key 1 in style.tint (valid: r, g, b, a)", "style: a positional tint")
 raises(img({ dimmed = "yes" }), IC .. "dimmed must be a boolean or nil, got 'yes'", "dimmed: a string")
 raises(img({ colour = 1 }), IC .. "unknown key 'colour' (valid: dimmed, id, image, place, size, style, tooltip)", "create: an unknown key")
@@ -1102,6 +1103,102 @@ do
 end
 IM.remove(T.own); IM.remove(T.own2)
 ok(T.FT.count() == 0, "story 50: every file's entry dropped at the end")
+
+-- ---------------------------------------------------------------- design language ticket 54: style.shadow
+do
+    local near, IMC = T.near, "nucleus.ui.image.create: "
+    local hud = { host = "hud", corner = "top-left" }
+    local tl = { screen = T.W, corner = "top-left" }
+    local tx = X.create{ id = "sh.t", text = "a", place = tl, style = { shadow = true } }
+    X.create{ id = "sh.off", text = "b", place = tl, style = { shadow = false } }
+    X.create{ id = "sh.plain", text = "c", place = tl }
+    local tw, ow, pw = T.tagged("sh.t"), T.tagged("sh.off"), T.tagged("sh.plain")
+    ok(near(tw.color[5], 0.85), "shadow: a Nightmare text's shadow colour alpha is 0.85", tw.color[5])
+    ok(ow.color[5] == 0 and pw.color[5] == 0, "shadow: off and absent draw none")
+    X.setStyle(tx, nil)
+    ok(tw.color[5] == 0, "shadow: setStyle without it removes it", tw.color[5])
+    X.setStyle(tx, { shadow = true })
+    ok(near(tw.color[5], 0.85), "shadow: setStyle adds it again")
+    local n0 = T.calls()
+    X.setStyle(tx, { shadow = true })
+    ok(T.calls() == n0, "shadow: the same style again makes no UObject call")
+    X.create{ id = "sh.t", text = "a", place = tl }
+    ok(tw.color[5] == 0, "shadow: text.create with the same id and no shadow removes it", tw.color[5])
+    -- images
+    local im = IM.create{ id = "sh.i", place = tl, image = { icon = "gear" }, style = { shadow = true } }
+    local iw = T.tagged("sh.i")
+    ok(near(iw.shadow or -1, 0.85), "shadow: a Nightmare image's dark copy is at alpha 0.85", iw.shadow)
+    IM.create{ id = "sh.i", place = tl, image = { icon = "gear" }, style = { shadow = true, tint = { r = 1, g = 1, b = 1, a = 0.5 } } }
+    ok(near(iw.shadow, 0.425), "shadow: times the tint's alpha", iw.shadow)
+    IM.set(im, { image = false })
+    ok(iw.shadow == 0, "shadow: no texture, no shadow (no dark box)", iw.shadow)
+    IM.set(im, { image = { icon = "gear" } })
+    ok(near(iw.shadow, 0.425), "shadow: back with the texture", iw.shadow)
+    IM.create{ id = "sh.i", place = tl, image = { icon = "gear" } }
+    ok(iw.shadow == 0, "shadow: image.create with the same id and no shadow removes it", iw.shadow)
+    IM.create{ id = "sh.io", place = tl, image = { icon = "gear" } }
+    IM.create{ id = "sh.ie", place = tl, style = { shadow = true } }
+    ok(T.tagged("sh.io").shadowCalls == nil, "shadow: an image without the option never calls the shadow setter")
+    ok(T.tagged("sh.ie").shadowCalls == nil, "shadow: an image without a source draws nothing and calls no setter")
+    -- a flat theme draws none; the live theme change adds and removes it
+    local pn = PNm.create{ id = "sh.pn", place = tl, style = { theme = "polar-night" } }
+    X.create{ id = "sh.ft", text = "f", place = { panel = pn }, style = { shadow = true } }
+    IM.create{ id = "sh.fi", place = { panel = pn }, image = { icon = "gear" }, style = { shadow = true } }
+    local ft, fi = T.tagged("sh.ft"), T.tagged("sh.fi")
+    ok(ft.color[5] == 0 and fi.shadowCalls == nil, "shadow: Polar Night draws none", ft.color[5])
+    local function retheme(to)
+        C.els["sh.pn"].style.theme = to
+        X._rethemeEl(C.els["sh.ft"]); X._rethemeEl(C.els["sh.fi"])
+    end
+    retheme("nightmare")
+    ok(near(ft.color[5], 0.85) and near(fi.shadow or -1, 0.85), "shadow: a change to Nightmare adds it", fi.shadow)
+    retheme("polar-night")
+    ok(ft.color[5] == 0 and fi.shadow == 0, "shadow: a change back removes it", fi.shadow)
+    -- a game screen keeps the theme of its open, but a shadowed element follows the setting live, on the UI tick
+    local key = C.THEME_KEY
+    local was = shared[key]
+    local m = { host = "menu", corner = "top-right" }
+    X.create{ id = "sh.m", text = "m", place = m, style = { shadow = true } }
+    IM.create{ id = "sh.mi", place = m, image = { icon = "gear" }, style = { shadow = true } }
+    X.create{ id = "sh.mp", text = "p", place = m }
+    tick()
+    local mw, mi, mp = T.tagged("sh.m"), T.tagged("sh.mi"), T.tagged("sh.mp")
+    ok(near(mw.color[5], 0.85) and near(mi.shadow or -1, 0.85), "shadow: on the menu under Auto", mi.shadow)
+    local plainColor = mp.color
+    shared[key] = "polar-night"
+    tick()
+    ok(mw.color[5] == 0 and mi.shadow == 0, "shadow: a setting change to Polar Night removes it on a game screen", mi.shadow)
+    ok(mp.color == plainColor, "shadow: an element without it is not drawn again")
+    shared[key] = "auto"
+    tick()
+    ok(near(mw.color[5], 0.85) and near(mi.shadow, 0.85), "shadow: back on the change to Auto", mi.shadow)
+    local c1, n1 = mw.color, mi.shadowCalls
+    tick()
+    ok(mw.color == c1 and mi.shadowCalls == n1, "shadow: an unchanged setting draws nothing again")
+    shared[key] = was
+    X.remove(C.els["sh.m"].handle); X.remove(C.els["sh.mp"].handle); IM.remove(C.els["sh.mi"].handle)
+    -- bad values: a clean error, nothing created or changed
+    for _, bad in ipairs({ { "yes", "'yes'" }, { 1, "1" }, { {}, "table" } }) do
+        local msg = "style.shadow must be true or false, got " .. bad[2]
+        raises(img({ style = { shadow = bad[1] } }), IMC .. msg, "shadow: image refuses " .. bad[2])
+        raises(function() X.create{ id = "bad", text = "x", style = { shadow = bad[1] } } end, "nucleus.ui.text: " .. msg, "shadow: text refuses " .. bad[2])
+        raises(function() X.setStyle(tx, { shadow = bad[1] }) end, "nucleus.ui.text: " .. msg, "shadow: setStyle refuses " .. bad[2])
+    end
+    ok(C.els.bad == nil and tw.color[5] == 0, "shadow: bad values create and change nothing")
+    raises(function() PNm.create{ id = "po", place = hud, style = { shadow = true } } end, "nucleus.ui.panel: style key shadow is available on text and image only", "shadow: on a panel")
+    raises(function() B.create{ id = "bo", label = "x", place = tl, onClick = function() end, style = { shadow = true } } end, "nucleus.ui.button: style key shadow is available on text and image only", "shadow: on a button")
+    -- an old pak without SetImageShadow: one WARN, the images still show
+    local newImageW = T.newImageW
+    T.newImageW = function() local w = newImageW(); w.SetImageShadow = nil; return w end
+    IM.create{ id = "sh.old1", place = tl, image = { icon = "gear" }, style = { shadow = true } }
+    IM.create{ id = "sh.old2", place = tl, image = { icon = "gear" }, style = { shadow = true } }
+    T.newImageW = newImageW
+    ok(countLogs("no shadow (is Nucleus's pak current?)") == 1, "shadow: an old pak warns once", countLogs("no shadow"))
+    ok(T.tagged("sh.old1").tex ~= nil and T.tagged("sh.old2").tint[4] == 1, "shadow: an old pak's image shows without it")
+    for _, id in ipairs({ "sh.i", "sh.io", "sh.ie", "sh.old1", "sh.old2" }) do IM.remove(C.els[id].handle) end
+    for _, id in ipairs({ "sh.t", "sh.off", "sh.plain" }) do X.remove(C.els[id].handle) end
+    PNm.remove(pn)
+end
 
 -- off the game thread and before connect
 do

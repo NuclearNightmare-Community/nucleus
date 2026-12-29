@@ -689,6 +689,9 @@ local function build(d)
     t.textHover = copy(col.hot)
     t.textDisabled = copy(col.dim)
     t.shadowA = 0                   -- the game's texts and the mockups' have no shadow
+    -- Design language ticket 54: a text or image asked for style.shadow is drawn with a dark one (Nightmare only; a flat
+    -- theme draws none).
+    t.optShadowA = d.flat and 0 or 0.85
     t.buttonFont = ty.button
     t.buttonTint = rgba(1, 1, 1, d.stripAlpha)  -- M_NN_WornStrip on a button
     t.rowTint = rgba(1, 1, 1, d.stripAlpha)     -- M_NN_WornStrip behind a row

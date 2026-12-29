@@ -74,6 +74,7 @@ local S = require(BASE .. ".ui.strings")
 ---@field overflow "ellipsis"|"clip"? fit a text to its box (text only)
 ---@field minWidth integer? minimum width in canvas units, 0..1024 (text only)
 ---@field align "left"|"center"|"right"? justification (text only)
+---@field shadow boolean? a dark shadow behind the text, drawn in the Nightmare theme only (text and image; default off)
 
 ---@class Nucleus.Ui.TextOpts
 ---@field id string unique per mod: A-Z a-z 0-9 _ . - ; creating the same id again updates the element
@@ -567,7 +568,7 @@ end
 -- UI design system story 1: a text's role (style.font: a role name, or story 21's title / heading / body / small mapped
 -- to one; default body) in its theme: the role's Alumni Sans face, size, colour, case and tracking. A face that can't be
 -- loaded draws in the engine font (Roboto) at the role's size (assets.lua logged one WARN per asset). el.textKey: the
--- theme and role the widget shows now.
+-- theme, role and asked shadow (style.shadow, ticket 54) the widget shows now.
 function X._roleOf(el)
     local th = C.themeOf(el)
     -- UI design system story 9: core's own texts can take a role from a component table (el.roleOf(th): the confirm
@@ -584,7 +585,8 @@ function X._cased(el, s)
 end
 local function textLook(el, w, fresh)
     local r, th = X._roleOf(el)
-    local key = th.name .. "/" .. tostring(el.style.font or "body")
+    local key = th.name .. "/" .. tostring(el.style.font or "body") .. (el.style.shadow and "/shadow" or "")
+    local shadowA = el.style.shadow and th.optShadowA or th.shadowA
     if fresh or el.textKey ~= key then
         local font = gameAsset("font:" .. r.font)
         local face = font or gameAsset("font:Engine")
@@ -596,7 +598,7 @@ local function textLook(el, w, fresh)
                     C.count(); w.Text:SetFont({ FontObject = font, Size = r.size, TypefaceFontName = FName("Default"), LetterSpacing = r.tracking })
                 end
             end
-            C.count(); w:SetTextColor(c.r, c.g, c.b, c.a, th.shadowA)
+            C.count(); w:SetTextColor(c.r, c.g, c.b, c.a, shadowA)
         end)
         if ok then el.textKey, el.gameText = (font and key or nil), font ~= nil
         else warnFirst("look:" .. el.id, "text '%s': its theme's look failed (is %s's pak current?): %s", err, el.id, C.NAME) end
@@ -850,7 +852,8 @@ local LOOKS = { game = true, plain = true }
 local STYLE_KEYS = { background = true, padding = true, look = true, font = true, overflow = true,
     hover = true, -- design language story 38: a button's hover = "none" (no hover face)
     minWidth = true, align = true, -- UI-18 (Mod Manager v2 story 9): a text's minimum width and justification
-    theme = true } -- UI design system story 1
+    theme = true, -- UI design system story 1
+    shadow = true } -- design language ticket 54: a text's (and, in image.lua, an image's) dark shadow
 local OVERFLOWS = { ellipsis = true, clip = true }
 X.THEME_LIST = table.concat(theme.names, ", ")
 -- A theme name (screen.open's theme, style.theme) or a clean error "<pre>: theme must be one of nightmare, polar-night, got
@@ -876,7 +879,7 @@ function X.resolveStyle(style, kind)
     end
     if type(style) ~= "table" then C.fail("%s: style must be a table { background = ..., padding = ... }, got %s", pre, C.describe(style)) end
     for k in pairs(style) do
-        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)", pre, C.describe(k)) end
+        if not STYLE_KEYS[k] then C.fail("%s: unknown style key %s (valid: align, background, font, hover, look, minWidth, overflow, padding, shadow, theme)", pre, C.describe(k)) end
     end
     -- UI-18: minWidth (an integer 0..1024, canvas units) and align (left, center, right), on a text only.
     local minWidth, align = style.minWidth, style.align
@@ -889,6 +892,12 @@ function X.resolveStyle(style, kind)
     if align ~= nil then
         if kind ~= "text" then C.fail("%s: style key align is available on text only", pre) end
         if type(align) ~= "string" or U18.ALIGNS[align] == nil then C.fail("%s: unknown align %s (valid: left, center, right)", pre, C.describe(align)) end
+    end
+    -- Design language ticket 54: shadow = true, on a text only here (an image checks its own style).
+    local shadow = style.shadow
+    if shadow ~= nil then
+        if kind ~= "text" then C.fail("%s: style key shadow is available on text and image only", pre) end
+        if type(shadow) ~= "boolean" then C.fail("%s: style.shadow must be true or false, got %s", pre, C.describe(shadow)) end
     end
     -- Design language story 38: hover = "none", on a button only: the face does not light up under the pointer.
     local hover = style.hover
@@ -944,6 +953,7 @@ function X.resolveStyle(style, kind)
     col.look, col.font, col.explicitBg, col.overflow = look, font, style.background ~= nil, overflow
     col.theme = th
     col.minWidth, col.align = minWidth, align -- UI-18
+    col.shadow = shadow or nil -- ticket 54
     if kind == "button" then
         col.autoFace = style.background == nil -- the theme's face (X._respace)
         if col.autoFace then local b = units.button; col.r, col.g, col.b, col.a = b.r, b.g, b.b, b.a end
@@ -2145,6 +2155,27 @@ local function attachNow(el, reason)
 end
 X._attachNow = attachNow
 
+-- Design language ticket 54: the HUD, the menu and the Journal keep the theme of their open, but a shadow follows the
+-- Theme setting live: an element that asked for one (and is drawn on one of them) is drawn again when the setting is not
+-- the one it was last drawn for (common.lua's themeNameOf reads it live for such an element). Windows retheme every
+-- element themselves (screen.lua). One shared-variable read per tick, only while such an element exists.
+function X._followShadows()
+    local key
+    for _, el in ipairs(C.order) do
+        if not el.removed and (el.shadow or (el.style and el.style.shadow)) then
+            local host = C.hostOf(el)
+            if C.gameScreen(host) or C.lookOf(host) ~= nil then
+                key = key or C.playerTheme() or "auto"
+                if el.themeSeen ~= key and liveWidget(el) then
+                    el.themeSeen = key
+                    local ok, err = pcall(X._rethemeEl, el)
+                    if not ok then C.warnOnce("shadow theme " .. el.id, "%s '%s': drawing it in the new theme failed: %s", el.kind, el.id, tostring(err):match("^[^\n]*")) end
+                end
+            end
+        end
+    end
+end
+
 -- Core story 37: the UI tick (outside any hook) attaches the elements deferred from a dependent's callback (each one not
 -- removed and not live yet; the class loads normally here), registers a LoadMap hook asked for there, and reloads the
 -- window class (a weak handle) while this state has elements on the game's hosts, so a button's onClick can open a window.
@@ -2159,6 +2190,7 @@ local function flushDeferred()
         end
     end
     deferSync()
+    X._followShadows()
     for _, el in ipairs(C.order) do
         if not el.removed and C.gameHost(C.hostOf(el)) then classOf("screen") break end -- menu, windows, game screens
     end
@@ -3402,7 +3434,8 @@ function X._setStyle(el, s)
     el.style = prev
     if okT and th then X._respaceStyle(th, s) end
     if sameFull(s, el.style) and s.look == el.style.look and s.theme == el.style.theme and s.font == el.style.font and s.explicitBg == el.style.explicitBg
-        and s.overflow == el.style.overflow and s.minWidth == el.style.minWidth and s.align == el.style.align then return end
+        and s.overflow == el.style.overflow and s.minWidth == el.style.minWidth and s.align == el.style.align
+        and s.shadow == el.style.shadow then return end
     el.style = s
     X._respace(el) -- UI design system story 1: its theme's padding and face
     local w = liveWidget(el)

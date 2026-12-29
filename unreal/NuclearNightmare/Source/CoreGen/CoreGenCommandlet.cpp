@@ -2676,12 +2676,15 @@ namespace
 	}
 
 	/**
-	 * WBP_<Core>Image (core story 24): SizeBox "Box" (32 x 32, self-hit-test-invisible) -> Image "Img" (fills the box,
-	 * hit-test invisible, tint alpha 0: nothing drawn until Lua sets a texture and a tint). Lua sets Img visible only
-	 * while the image has a tooltip. Functions:
-	 *   SetImageTexture(Texture: Object)   Img's brush resource = Texture (one of core's icons, or an allow-listed game
-	 *                                      texture loaded by path at runtime; nothing of the game's is cooked in)
-	 *   ClearImageTexture()                Img's brush resource cleared
+	 * WBP_<Core>Image (core story 24): SizeBox "Box" (32 x 32, self-hit-test-invisible) -> Overlay "Layers"
+	 * (self-hit-test-invisible) -> [Image "Shadow" (design language ticket 54: fills, hit-test invisible, tint alpha 0,
+	 * drawn 1 unit right and down), Image "Img" (fills the box, hit-test invisible, tint alpha 0: nothing drawn until Lua
+	 * sets a texture and a tint)]. Lua sets Img visible only while the image has a tooltip. Functions:
+	 *   SetImageTexture(Texture: Object)   Img's and Shadow's brush resource = Texture (one of core's icons, or an
+	 *                                      allow-listed game texture loaded by path at runtime; nothing of the game's is
+	 *                                      cooked in)
+	 *   ClearImageTexture()                both brush resources cleared
+	 *   SetImageShadow(A: Float)           Shadow.SetColorAndOpacity((0, 0, 0, A))
 	 *   SetImageSize(W, H: Float)          Box width and height overrides
 	 *   SetImageTint(R, G, B, A: Float)    Img.SetColorAndOpacity((R, G, B, A))
 	 *   SetTag(NewTag: String)             CoreTag = NewTag
@@ -2690,7 +2693,7 @@ namespace
 	{
 		UWidgetBlueprint* WBP = CastChecked<UWidgetBlueprint>(NewBlueprint(Dir / FString::Printf(TEXT("WBP_%sImage"), *Core),
 			UUserWidget::StaticClass(), UWidgetBlueprint::StaticClass(), UWidgetBlueprintGeneratedClass::StaticClass()));
-		CheckNames({TEXT("SetImageTexture"), TEXT("ClearImageTexture"), TEXT("SetImageSize"), TEXT("SetImageTint"), TEXT("SetTag")});
+		CheckNames({TEXT("SetImageTexture"), TEXT("ClearImageTexture"), TEXT("SetImageSize"), TEXT("SetImageTint"), TEXT("SetImageShadow"), TEXT("SetTag")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
@@ -2699,20 +2702,36 @@ namespace
 		Box->SetHeightOverride(32.f);
 		Box->bIsVariable = true;
 		T->RootWidget = Box;
+		UOverlay* Layers = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Layers"));
+		Layers->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		USizeBoxSlot* LayersSlot = CastChecked<USizeBoxSlot>(Box->AddChild(Layers));
+		LayersSlot->SetHorizontalAlignment(HAlign_Fill);
+		LayersSlot->SetVerticalAlignment(VAlign_Fill);
+		UImage* Shadow = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Shadow"));
+		Shadow->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Shadow->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.f));
+		Shadow->SetRenderTranslation(FVector2D(1.f, 1.f));
+		Shadow->bIsVariable = true;
 		UImage* Img = T->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
 		Img->SetVisibility(ESlateVisibility::HitTestInvisible);
 		Img->SetColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.f));
 		Img->bIsVariable = true;
-		USizeBoxSlot* ImgSlot = CastChecked<USizeBoxSlot>(Box->AddChild(Img));
-		ImgSlot->SetHorizontalAlignment(HAlign_Fill);
-		ImgSlot->SetVerticalAlignment(VAlign_Fill);
+		for (UImage* Layer : {Shadow, Img})
+		{
+			UOverlaySlot* LayerSlot = CastChecked<UOverlaySlot>(Layers->AddChild(Layer));
+			LayerSlot->SetHorizontalAlignment(HAlign_Fill);
+			LayerSlot->SetVerticalAlignment(VAlign_Fill);
+		}
 		WBP->OnVariableAdded(TEXT("Box"));
+		WBP->OnVariableAdded(TEXT("Layers")); // every widget in the tree needs its GUID, variable or not
+		WBP->OnVariableAdded(TEXT("Shadow"));
 		WBP->OnVariableAdded(TEXT("Img"));
 
 		FFunc SetTex = AddFunction(WBP, TEXT("SetImageTexture"), {{TEXT("Texture"), ObjT(UObject::StaticClass())}}, {});
 		FFunc ClearTex = AddFunction(WBP, TEXT("ClearImageTexture"), {}, {});
 		FFunc SetSize = AddFunction(WBP, TEXT("SetImageSize"), {{TEXT("W"), RealT()}, {TEXT("H"), RealT()}}, {});
 		FFunc SetTint = AddFunction(WBP, TEXT("SetImageTint"), {{TEXT("R"), RealT()}, {TEXT("G"), RealT()}, {TEXT("B"), RealT()}, {TEXT("A"), RealT()}}, {});
+		FFunc SetShadow = AddFunction(WBP, TEXT("SetImageShadow"), {{TEXT("A"), RealT()}}, {});
 		FFunc SetTag = AddTag(WBP);
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
@@ -2722,14 +2741,30 @@ namespace
 			UK2Node_CallFunction* Set = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetBrushResourceObject));
 			G.Link(GetImg, TEXT("Img"), Set, PN_Self);
 			G.Link(SetTex.Entry, TEXT("Texture"), Set, TEXT("ResourceObject"));
-			G.Chain({SetTex.Entry, Set});
+			UK2Node_VariableGet* GetShadow = G.Get(TEXT("Shadow"));
+			UK2Node_CallFunction* SetS = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetBrushResourceObject));
+			G.Link(GetShadow, TEXT("Shadow"), SetS, PN_Self);
+			G.Link(SetTex.Entry, TEXT("Texture"), SetS, TEXT("ResourceObject"));
+			G.Chain({SetTex.Entry, Set, SetS});
 		}
 		{
 			FGraph G(WBP, ClearTex.G);
 			UK2Node_VariableGet* GetImg = G.Get(TEXT("Img"));
 			UK2Node_CallFunction* Set = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetBrushResourceObject));
 			G.Link(GetImg, TEXT("Img"), Set, PN_Self);
-			G.Chain({ClearTex.Entry, Set});
+			UK2Node_VariableGet* GetShadow = G.Get(TEXT("Shadow"));
+			UK2Node_CallFunction* SetS = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetBrushResourceObject));
+			G.Link(GetShadow, TEXT("Shadow"), SetS, PN_Self);
+			G.Chain({ClearTex.Entry, Set, SetS});
+		}
+		{
+			FGraph G(WBP, SetShadow.G);
+			UK2Node_VariableGet* GetShadow = G.Get(TEXT("Shadow"));
+			UK2Node_CallFunction* Make = ColorAlphaFrom(G, SetShadow.Entry, TEXT("A"), TEXT("0.0"), TEXT("0.0"), TEXT("0.0"));
+			UK2Node_CallFunction* Set = G.Call(UImage::StaticClass(), GET_FUNCTION_NAME_CHECKED(UImage, SetColorAndOpacity));
+			G.Link(GetShadow, TEXT("Shadow"), Set, PN_Self);
+			G.Link(Make, PN_Ret, Set, TEXT("InColorAndOpacity"));
+			G.Chain({SetShadow.Entry, Set});
 		}
 		{
 			FGraph G(WBP, SetSize.G);
