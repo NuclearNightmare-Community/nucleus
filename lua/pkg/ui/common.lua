@@ -502,6 +502,13 @@ function C.found(path)
     local o = StaticFindObject(path)
     return C.valid(o) and o or nil
 end
+-- Whether o is of the class at path (a subclass counts). The class is a hash hit, never kept.
+function C.isA(o, path)
+    local cls = C.found(path)
+    if not cls then return false end
+    local ok, yes = pcall(function() return o:IsA(cls) end)
+    return ok and yes == true
+end
 -- UI design system story 6: whether o is a live object, for an object re-found by path (StaticFindObject keeps returning
 -- an object the game destroyed until the next GC, and UE4SS's obj:IsValid() checks only the address). Map service
 -- story 17's gate first (a userdata whose UE4SS type() names a UObject wrapper and whose own IsValid() holds: a
