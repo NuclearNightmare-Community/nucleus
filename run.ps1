@@ -164,11 +164,12 @@ if ($Target -eq 'vm') {
             $vmMods += $d[1]
         }
     }
+    # dependents sends its keys to the foreground window: a UE4SS key bind (Dev Tools' F6) never reads a posted one.
     # Dev Tools' own LogicMods pak goes too (without it, its client mode is off).
     $vmPaks = @("$name.pak") + @(if ($Scenario -eq 'dependents') { 'DevTools.pak' })
     try {
         $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks $vmPaks -BasePaks $vmBase @imageArgs @switchArgs `
-            -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -Prepare {
+            -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -ForegroundKeys:($Scenario -eq 'dependents') -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm
                 if ($refusal) { throw $refusal }
