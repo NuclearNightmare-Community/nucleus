@@ -124,7 +124,7 @@ return function(X, GS)
             case(P .. "guard-nofolder", nG .. "({ '/Game/Mods/x' })", f(G, { "/Game/Mods/x" }), gerr("a level is not a package path"))
             case(P .. "guard-dotdot", nG .. "({ '/Game/Mods/a/../b' })", f(G, { "/Game/Mods/a/../b" }), gerr("a level is not a package path"))
             case(P .. "guard-option", nG .. "({ level?listen })", f(G, { L .. "?listen" }), gerr("a level is not a package path"))
-            case(P .. "guard-nul", nG .. "({ '' })", f(G, { "" }), gerr("a level is not a package path"))
+            case(P .. "guard-emptystr", nG .. "({ '' })", f(G, { "" }), gerr("a level is not a package path"))
             case(P .. "guard-second", nG .. "({ level, 'x' }) [nothing taken]", f(G, { L, "x" }), gerr("a level is not a package path"))
             case(P .. "guard-ok", nG .. "({ level, level })", f(G, { L, L }), E.ret("no result", function(r) return r.n == 0 end))
             case(P .. "guard-empty", nG .. "({}) [cleared]", f(G, {}), E.ret("no result", function(r) return r.n == 0 end))
@@ -755,14 +755,18 @@ return function(X, GS)
         say("MAPOLDFIXTURE map '%s' at %s, cooked on older marker classes", MAP_NAME, MAP_LEVEL)
         toMenu("mapold")
         notice("mapold", "start", "MONOTICE core's notice about the refused map is open on the title menu")
-        -- the level opened anyway, the way a hosted map (listen) and a plain OpenLevel do
-        for _, leg in ipairs({ { tag = "listen", options = "listen" }, { tag = "solo", options = "" } }) do
+        -- the level opened anyway, the way a hosted map (listen) and a plain OpenLevel do, and once spelled otherwise
+        -- (other case, an object suffix: the guard compares neither)
+        local spelled = MAP_LEVEL:gsub("DemoMap", "DEMOMAP") .. ".L_DemoMap"
+        for _, leg in ipairs({ { tag = "listen", options = "listen" }, { tag = "solo", options = "" },
+            { tag = "spelled", options = "", level = spelled } }) do
             local tag = leg.tag
             step("mapold: " .. tag .. " open", function()
                 local g = FindFirstOf("BP_GameInstance_C")
                 if not check(g ~= nil, "MOOPEN %s the game instance is there", tag) then S.abort = true return end
-                say("MAPOLD OpenLevel %s options='%s'", MAP_LEVEL, leg.options)
-                StaticFindObject("/Script/Engine.Default__GameplayStatics"):OpenLevel(g, FName(MAP_LEVEL), true, leg.options)
+                local level = leg.level or MAP_LEVEL
+                say("MAPOLD OpenLevel %s options='%s'", level, leg.options)
+                StaticFindObject("/Script/Engine.Default__GameplayStatics"):OpenLevel(g, FName(level), true, leg.options)
                 return U.msAfter(8), 20
             end)
             -- a stopped load goes on to the game's default map and from there to the title menu, which takes a moment

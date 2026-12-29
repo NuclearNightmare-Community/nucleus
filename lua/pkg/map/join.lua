@@ -209,6 +209,10 @@ local function cancel(h)
     if h ~= nil and h ~= true and ENV.cancel then pcall(ENV.cancel, h) end
 end
 
+-- The start notice about refused maps (M.notice), not the message after a stopped load: it says nothing about a join,
+-- so it never stands in for a join's message.
+local function isNotice(p) return p.kind == "refused" and not p.loading end
+
 -- ---------------------------------------------------------------- the message, shown on the menu
 local function stopShow() cancel(S.show) S.show = nil end
 
@@ -234,7 +238,8 @@ function M._showTick()
         S.showErr = firstLine(err)
         return false
     end
-    S.pending, S.shown, S.lastFail = nil, S.shown + 1, now()
+    S.pending, S.shown = nil, S.shown + 1
+    if not isNotice(p) then S.lastFail = now() end
     pcall(ENV.log.info, "JOIN message shown: %s%s", p.title, p.loading and " (its level was not loaded)" or "")
     return true
 end
@@ -349,7 +354,7 @@ function M.onLoadMap(fullName)
     -- none of the game's failure events fired). The same world with another role, or after another world, is not a join.
     if pkg == M.DEFAULT_MAP and role == "client" and cameFromMenu then
         -- the map was refused, not missing: that message is queued (or just shown) and stays
-        if (S.pending and S.pending.kind == "refused") or now() - S.lastRefused < M.FAIL_QUIET_S then return true end
+        if (S.pending and S.pending.kind == "refused" and not isNotice(S.pending)) or now() - S.lastRefused < M.FAIL_QUIET_S then return true end
         pcall(ENV.log.info, "JOIN a join from the title menu ended in the default map as a client: the lobby's map could not be loaded")
         queue("missing", {}, M.FAIL_KEEP_S)
         return true
@@ -380,7 +385,7 @@ end
 function M.note(info)
     if not S.started then return false end
     if not isMenu(ENV.worldName()) then return false end
-    if S.pending or now() - S.lastFail < M.FAIL_QUIET_S then return false end
+    if (S.pending and not isNotice(S.pending)) or now() - S.lastFail < M.FAIL_QUIET_S then return false end
     pcall(ENV.log.info, "JOIN the game reported a failed join on the title menu")
     return queue("missing", info, M.FAIL_KEEP_S)
 end

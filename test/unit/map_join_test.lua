@@ -418,6 +418,33 @@ do
     J.onLoadMap(MENU)
     h.run()
     eq(#h.shown, 1, "client: shown first, then the default map: nothing more")
+    -- later, another join fails on a map that isn't installed: that message comes back
+    h.clock = h.clock + J.FAIL_QUIET_S + 1
+    J.onLoadMap(WARM)
+    J.onLoadMap(MENU)
+    h.run()
+    ok(#h.shown == 2 and h.shown[2][1] == "Couldn't join", "client: long after a stopped load, 'Couldn't join' again", h.shown[2] and h.shown[2][1])
+    J.stop()
+    -- the start notice not yet shown says nothing about a join: a failed join's message replaces it
+    h = harness("client", MENU)
+    h.env.maps, h.env.refused = {}, refused(true)
+    J.start(h.env)
+    J.onLoadMap(MENU)
+    J.notice()
+    J.onLoadMap(WARM)
+    J.onLoadMap(MENU)
+    h.menuOpen = true
+    h.run()
+    ok(#h.shown == 1 and h.shown[1][1] == "Couldn't join", "a pending start notice doesn't hide a failed join", h.shown[1] and h.shown[1][1])
+    J.stop()
+    -- nor does one just shown
+    h = harness("standalone", MENU)
+    h.env.maps, h.env.refused = {}, refused(true)
+    J.start(h.env)
+    J.notice()
+    h.menuOpen = true
+    h.run()
+    eq(J.note({}), true, "a failed join right after the start notice still says why")
     J.stop()
 end
 

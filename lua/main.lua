@@ -786,8 +786,7 @@ local function start()
                 -- map is told why its join failed)
                 -- Map service story 29: a refused map's level is never loaded, whatever travels to it (armed before any travel;
                 -- the native guard), and the title menu says why
-                local levels = {}
-                for _, e in ipairs(r.refused) do levels[#levels + 1] = e.level end
+                local levels = MODS.guardLevels(r.refused)
                 local okG, errG = NATIVE.mapGuard(NAME, levels)
                 if not okG then log.error("MAPMODS the level guard could not be set: %s", tostring(errG))
                 elseif #levels > 0 then log.info("MAPMODS %d refused level(s) are guarded", #levels) end

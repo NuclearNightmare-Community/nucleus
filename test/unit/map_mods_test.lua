@@ -515,5 +515,11 @@ do
 end
 ok(logHas("MAPCHOICE.*added after the stock maps"), "the add is logged once with context")
 
+-- the guard gets every refused level, turned on or off
+do
+    local levels = MODS.guardLevels({ { level = "/Game/Mods/A/L", on = false }, { level = "/Game/Mods/B/L", on = true } })
+    ok(#levels == 2 and levels[1] == "/Game/Mods/A/L" and levels[2] == "/Game/Mods/B/L", "guardLevels keeps a refused map that is off")
+end
+
 print(("map_mods_test: %d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

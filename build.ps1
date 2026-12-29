@@ -392,7 +392,8 @@ Step 'blueprint' {
     $have = @(Get-ChildItem $mapSrc -File -ErrorAction SilentlyContinue | ForEach-Object Name | Sort-Object)
     if (($have -join '|') -cne ($want -join '|')) { throw "CoreGen wrote $($have -join ', ') under $mapSrc; want exactly $($want -join ', ')" }
     Assert-Layout $layoutGen "the generated markers (/Game/Mods/$name/Map/)" ("The markers' layout is frozen once released (map service story 4): restore it in CoreGenCommandlet.cpp BuildMarkers. " +
-        "Only before the first release, and only for an intended change, copy $layoutGen over the golden file, then rebuild with -RefreshTemplate.")
+        "Only before the first release, and only for an intended change, copy $layoutGen over the golden file, then rebuild with -RefreshTemplate. " +
+        "A changed layout also needs unreal/map-floor.ps1 -Raise <version>: maps built before it close the game.")
 
     # The author template's committed copies (never generated a second time there): rewritten only with -RefreshTemplate.
     $tplHint = "Rewrite them with: build.ps1 -Steps blueprint -RefreshTemplate -Template <the template project>, then commit them in the workspace."
