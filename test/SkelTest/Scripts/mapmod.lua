@@ -124,6 +124,8 @@ return function(X, GS)
             case(P .. "guard-nofolder", nG .. "({ '/Game/Mods/x' })", f(G, { "/Game/Mods/x" }), gerr("a level is not a package path"))
             case(P .. "guard-dotdot", nG .. "({ '/Game/Mods/a/../b' })", f(G, { "/Game/Mods/a/../b" }), gerr("a level is not a package path"))
             case(P .. "guard-option", nG .. "({ level?listen })", f(G, { L .. "?listen" }), gerr("a level is not a package path"))
+            -- UE4SS hands the native a string up to its first NUL: what follows can't make a bad path good
+            case(P .. "guard-nul", nG .. "({ '/Game/Mods/a\\0/b' })", f(G, { "/Game/Mods/a\0/b" }), gerr("a level is not a package path"))
             case(P .. "guard-emptystr", nG .. "({ '' })", f(G, { "" }), gerr("a level is not a package path"))
             case(P .. "guard-second", nG .. "({ level, 'x' }) [nothing taken]", f(G, { L, "x" }), gerr("a level is not a package path"))
             case(P .. "guard-ok", nG .. "({ level, level })", f(G, { L, L }), E.ret("no result", function(r) return r.n == 0 end))

@@ -1708,7 +1708,7 @@ foreach ($p in 'menu1', 'match1') {
                     'mt-start-nomaps',
                     # map service story 29: the guard natives, the judge and the refused-map messages
                     'guard-none', 'guard-two', 'guard-nil', 'guard-str', 'guard-num', 'guard-entrynum', 'guard-entrytable', 'guard-keyed',
-                    'guard-65', 'guard-long', 'guard-stock', 'guard-nofolder', 'guard-dotdot', 'guard-option', 'guard-nul', 'guard-second', 'guard-ok',
+                    'guard-65', 'guard-long', 'guard-stock', 'guard-nofolder', 'guard-dotdot', 'guard-option', 'guard-nul', 'guard-emptystr', 'guard-second', 'guard-ok',
                     'guard-empty', 'take-none', 'take-arg', 'judge-nil', 'judge-junk', 'judge-nocore', 'refused-text-ok', 'refused-text-junk',
                     'refused-text-nomaps', 'refused-unknown', 'notice-unstarted') {
         $badInput += "\[$T\] OK CASE $p\.mm-$id "
