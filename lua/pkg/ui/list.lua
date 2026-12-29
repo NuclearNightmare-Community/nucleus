@@ -222,8 +222,8 @@ end
 ---@since 0.52.0
 function L.setFrozen(h, frozen, ...)
     C.enter("list.setFrozen")
-    local el = C.element(h, "list.setFrozen", "list")
     if select("#", ...) > 0 then C.fail("%s.list.setFrozen: expected 2 arguments (handle, frozen), got %d", C.UI, 2 + select("#", ...)) end
+    local el = C.element(h, "list.setFrozen", "list")
     if type(frozen) ~= "boolean" then C.fail("%s.list.setFrozen: frozen must be a boolean, got %s", C.UI, C.describe(frozen)) end
     local was = el.frozen == true
     el.frozen = frozen
@@ -240,8 +240,8 @@ end
 ---@since 0.52.0
 function L.isFrozen(h, ...)
     C.enter("list.isFrozen")
-    local el = C.element(h, "list.isFrozen", "list")
     if select("#", ...) > 0 then C.fail("%s.list.isFrozen: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "list.isFrozen", "list")
     local F = require(BASE .. ".ui.focus")
     return F.listFrozen(el) == true
 end

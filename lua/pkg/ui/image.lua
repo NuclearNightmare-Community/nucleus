@@ -399,8 +399,8 @@ end
 function I.set(h, changes, ...)
     C.enter("image.set")
     local pre = C.UI .. ".image.set"
-    local el = C.element(h, "image.set", "image")
     if select("#", ...) > 0 then C.fail("%s: expected 2 arguments (handle, changes), got %d", pre, 2 + select("#", ...)) end
+    local el = C.element(h, "image.set", "image")
     if type(changes) ~= "table" then C.fail("%s: changes must be a table { image = <source> | false, dimmed = <boolean> }, got %s", pre, C.describe(changes)) end
     local any = false
     for k in pairs(changes) do
@@ -475,8 +475,8 @@ end
 ---@since 0.33.0
 function I.status(h, ...)
     C.enter("image.status")
-    local el = C.element(h, "image.status", "image")
     if select("#", ...) > 0 then C.fail("%s.image.status: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "image.status", "image")
     if not el.source then return "none" end
     if isFileSource(el.source) then
         local e = FT.entryOf(el)

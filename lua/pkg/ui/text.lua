@@ -3544,8 +3544,8 @@ end
 function X._setTooltipOf(kind, h, tip, nargs)
     local fn = kind .. ".setTooltip"
     C.enter(fn)
-    local el = C.element(h, fn, kind)
     if nargs > 2 then C.fail("%s.%s: expected 2 arguments (handle, tooltip), got %d", C.UI, fn, nargs) end
+    local el = C.element(h, fn, kind)
     local t = S.validateTooltip(tip, C.UI .. "." .. fn)
     X._checkTipHost(kind, C.hostOf(el), t ~= nil)
     el.tooltip = t

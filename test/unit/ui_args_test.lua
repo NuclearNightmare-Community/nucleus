@@ -50,6 +50,7 @@ local function guarded()
     local function raise() touched = true; error("touched an element", 0) end
     return setmetatable({}, { __index = raise, __newindex = raise, __len = raise, __pairs = raise })
 end
+local realElement = C.element
 C.element = function() return guarded() end
 
 local ui, missing = F.buildUi(U)
@@ -126,6 +127,23 @@ for _, e in ipairs(F.UI) do
     end
 end
 ok(calls == #F.UI, "every function in features.UI was called", calls .. " of " .. #F.UI)
+
+-- A bad handle and an extra argument: the count is reported, not the handle (the real C.element, a forged handle first).
+C.element = realElement
+for _, e in ipairs(F.UI) do
+    local path, f, raw = e[1], get(e[1]), U[e[2]] and U[e[2]][e[3]]
+    if f and raw then
+        local info = debug.getinfo(raw, "u")
+        local max = info.isvararg and (MORE[path] or info.nparams) or info.nparams
+        local first = debug.getlocal(raw, 1)
+        local args = {}
+        args[1] = (first == "fn" or first == "token" or first == "host") and argFor(first) or {}
+        if debug.getlocal(raw, 2) == "fn" then args[2] = argFor("fn") end
+        local okC, err = pcall(f, table.unpack(args, 1, max + 1))
+        ok(isCountError(path, okC, tostring(err), max + 1), path .. ": bad handle and an extra argument gets the count error", err)
+    end
+end
+C.element = function() return guarded() end
 
 -- ---------------------------------------------------------------- the story's matrix
 local function says(name, want, f, ...)

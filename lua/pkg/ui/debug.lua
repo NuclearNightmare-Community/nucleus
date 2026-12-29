@@ -317,8 +317,8 @@ end
 ---@since 0.2.0
 function D.overlaps(h, ...)
     C.enter("debug.overlaps")
-    local el = C.element(h, "debug.overlaps")
     if select("#", ...) > 0 then C.fail("%s.debug.overlaps: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "debug.overlaps")
     return guarded(el)
 end
 

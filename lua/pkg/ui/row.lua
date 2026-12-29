@@ -248,8 +248,8 @@ end
 -- Core story 33: a game-style row's label and help, applied at once when it is live (else at its next attach).
 local function likeRow(h, fn, nargs, want)
     C.enter("row." .. fn)
-    local el = C.element(h, "row." .. fn, "row")
     if nargs ~= want then C.fail("%s.row.%s: expected %d arguments (handle, %s), got %d", C.UI, fn, want, fn == "setLabel" and "label" or fn == "setLabelAlign" and "labelAlign" or "help", nargs) end
+    local el = C.element(h, "row." .. fn, "row")
     if not el.like and fn ~= "setHelp" then C.fail("%s.row.%s: row '%s' is not a game-style row (made without like)", C.UI, fn, el.id) end -- story 50: setHelp is any row's
     return el
 end
@@ -306,9 +306,9 @@ end
 ---@since 0.16.0
 function R.setLocked(h, ...)
     C.enter("row.setLocked")
-    local el = C.element(h, "row.setLocked", "row")
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s.row.setLocked: expected 2 arguments (handle, locked), got %d", C.UI, n) end
+    local el = C.element(h, "row.setLocked", "row")
     local locked = (...)
     if type(locked) ~= "boolean" then C.fail("%s.row.setLocked: locked must be a boolean, got %s", C.UI, C.describe(locked)) end
     if (el.locked == true) == locked then return end
@@ -441,8 +441,8 @@ end }
 
 local function markerRow(h, fn, nargs, want)
     C.enter("row." .. fn)
-    local el = C.element(h, "row." .. fn, "row")
     if nargs ~= want then C.fail("%s.row.%s: expected %d argument%s (%s), got %d", C.UI, fn, want, want == 1 and "" or "s", want == 1 and "handle" or "handle, shown", nargs) end
+    local el = C.element(h, "row." .. fn, "row")
     if el.kind ~= "row" then C.fail("%s.row.%s: not a row handle ('%s' is %s)", C.UI, fn, el.id, C.ARTICLE[el.kind]) end
     if not el.marker then C.fail("%s.row.%s: row '%s' has no marker (create it with marker = true)", C.UI, fn, el.id) end
     return el

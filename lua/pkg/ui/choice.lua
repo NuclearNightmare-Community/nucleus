@@ -677,8 +677,8 @@ end
 ---@since 0.10.0
 function CH.get(h, ...)
     C.enter("choice.get")
-    local el = C.element(h, "choice.get", "choice")
     if select("#", ...) > 0 then C.fail("%s.choice.get: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "choice.get", "choice")
     return el.index, el.sopts[el.index]
 end
 
@@ -689,8 +689,8 @@ end
 ---@since 0.10.0
 function CH.set(h, index, ...)
     C.enter("choice.set")
-    local el = C.element(h, "choice.set", "choice")
     if select("#", ...) > 0 then C.fail("%s.choice.set: expected 2 arguments (handle, index), got %d", C.UI, 2 + select("#", ...)) end
+    local el = C.element(h, "choice.set", "choice")
     validIndex(index, #el.sopts, C.UI .. ".choice.set", "index")
     if index == el.index then return end -- no UObject call
     el.index = index

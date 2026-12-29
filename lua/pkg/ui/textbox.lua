@@ -508,8 +508,8 @@ end
 ---@since 0.25.0
 function TB.get(h, ...)
     C.enter("textbox.get")
-    local el = C.element(h, "textbox.get", "textbox")
     if select("#", ...) > 0 then C.fail("%s.textbox.get: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "textbox.get", "textbox")
     return el.text
 end
 
@@ -520,9 +520,9 @@ end
 ---@since 0.25.0
 function TB.set(h, ...)
     C.enter("textbox.set")
-    local el = C.element(h, "textbox.set", "textbox")
     local n = select("#", ...)
     if n ~= 1 then C.fail("%s.textbox.set: expected 2 arguments (handle, text), got %d", C.UI, 1 + n) end
+    local el = C.element(h, "textbox.set", "textbox")
     local text = validText((...), el.maxChars, C.UI .. ".textbox.set")
     if text == el.text and text == el.shownText then return end -- no UObject call
     el.text = text

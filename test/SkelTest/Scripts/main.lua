@@ -777,7 +777,7 @@ panelCases = function(P, f, okRet)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        local function g(h) if key == "remove" or key == "isshown" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        local function g(h) if key == "remove" or key == "isshown" or key == "order" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
         pcase("panel-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected a panel handle, got nil"))
         pcase("panel-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected a panel handle, got 42"))
         pcase("panel-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bpa' }, ...) [forged]", g(forged), E.err(pre .. "not a panel handle"))
@@ -1296,7 +1296,7 @@ local function uiCases(phase)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        local function g(h) if key == "remove" or key == "isshown" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        local function g(h) if key == "remove" or key == "isshown" or key == "overlaps" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
         case(P .. key .. "-h-table", "ui." .. name .. "({}, ...)", g({}), E.err(pre .. "not an element handle"))
         case(P .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected an element handle, got nil"))
         case(P .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected an element handle, got 42"))

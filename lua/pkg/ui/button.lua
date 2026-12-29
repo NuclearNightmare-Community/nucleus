@@ -929,9 +929,9 @@ end
 ---@since 0.28.0
 function B.setSelected(h, ...)
     C.enter("button.setSelected")
-    local el = C.element(h, "button.setSelected", "button")
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s.button.setSelected: expected 2 arguments (handle, selected), got %d", C.UI, n) end
+    local el = C.element(h, "button.setSelected", "button")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s.button.setSelected: selected must be a boolean, got %s", C.UI, C.describe(v)) end
     if (el.selected == true) == v then return end

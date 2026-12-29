@@ -164,8 +164,10 @@ if ($Target -eq 'vm') {
             $vmMods += $d[1]
         }
     }
+    # Dev Tools' own LogicMods pak goes too (without it, its client mode is off).
+    $vmPaks = @("$name.pak") + @(if ($Scenario -eq 'dependents') { 'DevTools.pak' })
     try {
-        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks "$name.pak" -BasePaks $vmBase @imageArgs @switchArgs `
+        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks $vmPaks -BasePaks $vmBase @imageArgs @switchArgs `
             -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm
