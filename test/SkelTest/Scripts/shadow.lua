@@ -4,7 +4,7 @@
 --                 button and a list, and core.has. Run by bad-input (both worlds).
 --   build()       the shadow scenario (run.ps1 -Scenario shadow -Target vm): Tower Island as host, the sky at midday, the
 --                 camera pitched at it: on the HUD a text and an icon with a shadow beside the same without, under
---                 Nightmare (the shadow's colour alpha read from the widgets; shots sh-nightmare-sky and -horizon), then
+--                 Nightmare (the shadow's colour alpha read from the widgets; shots sh-nightmare-sky, -horizon, -sun and -overcast), then
 --                 the Theme setting polar-night (alpha 0; shot sh-polar-night), then auto again (shadow back; shot
 --                 sh-nightmare-back).
 return function(X)
@@ -136,7 +136,25 @@ return function(X)
         shot("sh-nightmare-sky")
         look("horizon", 8)
         shot("sh-nightmare-horizon")
-        look("sky again", 40)
+        -- a washed-out backdrop, the case the option is for: into the sun, then a white overcast
+        step("shadow: look into the sun", function()
+            local ok, err = pcall(function()
+                local r = FindFirstOf("Ultra_Dynamic_Sky_C").Sun:K2_GetComponentRotation()
+                X.pc():SetControlRotation({ Pitch = -r.Pitch, Yaw = r.Yaw + 180, Roll = 0 })
+                say("SHADOWSUN looking at the sun: pitch %.0f, yaw %.0f", -r.Pitch, r.Yaw + 180)
+            end)
+            check(ok, "SHADOWSUN the camera turned to the sun (%s)", ok and "ok" or tostring(err))
+            return msAfter(3), 6
+        end)
+        shot("sh-nightmare-sun")
+        step("shadow: overcast", function()
+            local ok, err = pcall(function() FindFirstOf("Ultra_Dynamic_Sky_C")["Cloud Coverage"] = 9.0 end)
+            check(ok, "SHADOWSKY cloud coverage 9 (%s)", ok and "ok" or tostring(err))
+            return msAfter(2), 5
+        end)
+        look("overcast", 40)
+        step("shadow: overcast settle", function() return msAfter(6), 9 end)
+        shot("sh-nightmare-overcast")
         setTheme("polar-night")
         readShadows("polar-night", 0)
         shot("sh-polar-night")
