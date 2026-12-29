@@ -358,7 +358,7 @@
 ---@field place table? placement intent (see core.ui.place); default top-right
 ---@field image table? source: `{ icon = key }`, `{ game = path }`, `{ file = path }` or `{ cache = sha256 }` (file and cache take optional maxBytes, minPx, maxPx)
 ---@field size (table|number[])? size `{ w, h }` in canvas units, each 4..512
----@field style { tint: { r: number, g: number, b: number, a: number? }? }? tint colour, each 0..1
+---@field style { tint: { r: number, g: number, b: number, a: number? }?, shadow: boolean? }? tint colour, each 0..1; shadow: a dark copy behind it, drawn in the Nightmare theme only
 ---@field dimmed boolean? draw dimmed
 ---@field tooltip (string|table<string,string>)? tooltip text or texts by language
 
@@ -536,6 +536,7 @@
 ---@field overflow "ellipsis"|"clip"? fit a text to its box (text only)
 ---@field minWidth integer? minimum width in canvas units, 0..1024 (text only)
 ---@field align "left"|"center"|"right"? justification (text only)
+---@field shadow boolean? a dark shadow behind the text, drawn in the Nightmare theme only (text and image; default off)
 
 ---@class Nucleus.Ui.TextOpts
 ---@field id string unique per mod: A-Z a-z 0-9 _ . - ; creating the same id again updates the element

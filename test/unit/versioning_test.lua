@@ -230,6 +230,7 @@ local want = {
     "ui.tabs", -- core story 55: a module, by the rule
     "ui.tabs.reset", -- core story 59
     "ui.text",
+    "ui.image.shadow", "ui.text.shadow", -- design language ticket 54: style.shadow, by hand
     "ui.text.align", "ui.text.minWidth", -- Mod Manager v2 story 9
     "ui.text.setTooltip",
     "ui.text.wrap", -- core story 47

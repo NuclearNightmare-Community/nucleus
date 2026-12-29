@@ -174,6 +174,8 @@ M.HAND = {
     -- a module, listed by the rule; its parts by hand: badges on the game's tab labels, the X reset confirm with its count, Q/E
     -- and LB/RB, an owner theme without a drawn bar)
     "ui.game.worldTabs.badge", "ui.game.worldTabs.marker", "ui.game.worldTabs.reset", "ui.game.worldTabs.keys", "ui.game.worldTabs.theme",
+    -- design language ticket 54: style.shadow on a text and an image (a dark shadow, drawn in the Nightmare theme only)
+    "ui.text.shadow", "ui.image.shadow",
 }
 
 -- The UI part of the api table: path -> { module, function } (client.lua builds api.ui from this).

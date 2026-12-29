@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'shadow', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -1855,6 +1855,12 @@ foreach ($p in 'menu1', 'match1') {
     foreach ($id in $imgCaseIds) { $badInput += "\[$T\] OK CASE $p\.img-$id " }
     foreach ($id in 'nat-path', 'nat-args', 'status') { $badInput += "\[$T\] OK CASE $p\.off-img-$id " }
 }
+# Design language ticket 54: style.shadow (shadow.lua), in both worlds.
+foreach ($p in 'menu1', 'match1') {
+    foreach ($id in 'text-str', 'text-num', 'text-table', 'image-str', 'image-num', 'image-table', 'none-made', 'setstyle', 'panel', 'button', 'list', 'has') {
+        $badInput += "\[$T\] OK CASE $p\.shadow-$id "
+    }
+}
 foreach ($id in 'dl-unverified', 'refresh', 'refresh-busy', 'dl-busy', 'wrap-refresh-busy', 'poll-gap', 'poll-done', 'wrap-poll-done', 'dl-after', 'poll-again',
                 'stage-unverified', 'stage-busy', 'stage-after', 'unstage-unverified', 'unstage-busy', 'unstage-after', 'icon-unverified', 'icon-busy') {
     $badInput += "\[$T\] OK CASE menu1\.cat-$id "
@@ -2888,7 +2894,20 @@ $worldHelpStock = $started + @(
     "\[$T\] OK WHHOVER own bar"
     "\[$T\] END result=PASS"
 )
+# Design language ticket 54: style.shadow on the HUD over the sky (shadow.lua's build): the alpha read from the widgets under
+# each theme. The shots are judged by eye.
+$shadow = $started + @(
+    "\[$T\] SCENARIO shadow "
+    "\[$T\] OK SHADOWSKY time of day frozen"
+    "#3|\[$T\] OK SHADOWTEXT "
+    "#3|\[$T\] OK SHADOWICON "
+    "#3|\[$T\] OK SHADOWLAYER "
+    "\[$T\] OK SHADOWTEXT polar-night "
+    "\[$T\] OK SHADOWTEXT nightmare back "
+    "\[$T\] END result=PASS"
+)
 $expect = @{
+    'shadow' = $shadow
     'orphan' = $orphan
     'modswitch' = $modswitch
     'mapmod' = $mapMod

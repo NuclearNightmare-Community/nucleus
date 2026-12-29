@@ -1234,7 +1234,7 @@ local function uiCases(phase)
     case(P .. "style-pad5", "create{ style = { padding = 5 } }", f(T.create, { id = "bi", style = { padding = 5 } }), E.err(ST .. "unknown padding 5 (valid: none, tight, normal, loose)"))
     case(P .. "style-padhuge", "create{ style = { padding = 'huge' } }", f(T.create, { id = "bi", style = { padding = "huge" } }), E.err(ST .. "unknown padding 'huge'"))
     case(P .. "text-style-hover", "ui.text.create{ style = { hover = 'none' } } [button only]", f(T.create, { id = "bi", style = { hover = "none" } }), E.err(ST .. "style key hover is available on button only"))
-    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)"))
+    case(P .. "style-bg", "create{ style = { bg = 'dim' } }", f(T.create, { id = "bi", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, shadow, theme)"))
     -- core story 47: wrap (bad widths, a changed width, overflow with wrap both ways)
     local WR = CR .. "wrap must be a number from 32 to 4096 (canvas units), got "
     for _, b in ipairs({ { "str", "'360'", "360", "'360'" }, { "0", "0", 0, "0" }, { "31", "31", 31, "31" }, { "4097", "4097", 4097, "4097" },
@@ -2275,6 +2275,7 @@ local function badInputCases(phase)
     SETS.ST.badInput(phase) -- core story 65: core.debug.stats
     SETS.DG.badInput(phase) -- release 15 polish story 17: <Core>_Keep
     SETS.IMG.cases(phase) -- core story 50
+    SETS.SH.cases(phase) -- design language ticket 54: style.shadow
     SETS.PC.cases(phase) -- core story 55
     SETS.EV.cases(phase) -- core story 57
     SETS.MN.cases(phase) -- game update V8.3.6 story 14
@@ -4911,7 +4912,7 @@ local function buildMenu()
             local function btn(o) o.id = o.id or "ic.badb"; o.place = o.place or rp; o.onClick = o.onClick or nop return f(B.create, o) end
             local TH = "tooltip needs a host with a cursor (journal, menu, screen), got 'hud'"
             -- text style: overflow
-            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, theme)"))
+            icase("style-key", "ui.text.create{ style = { bg = 'dim' } } [the new unknown-key list]", f(T.create, { id = "ic.bt", style = { bg = "dim" } }), E.err(ST .. "unknown style key 'bg' (valid: align, background, font, hover, look, minWidth, overflow, padding, shadow, theme)"))
             icase("overflow-bad", "ui.text.setStyle(t, { overflow = 'fade' })", f(T.setStyle, IC.ver, { overflow = "fade" }), E.err(ST .. "unknown overflow 'fade' (valid: ellipsis, clip)"))
             icase("overflow-num", "ui.text.setStyle(t, { overflow = 1 })", f(T.setStyle, IC.ver, { overflow = 1 }), E.err(ST .. "unknown overflow 1 (valid: ellipsis, clip)"))
             icase("overflow-button", "ui.button.create{ style = { overflow = 'clip' } }", btn({ label = "x", style = { overflow = "clip" } }), E.err(UIP .. ".button: style key overflow is available on text only"))
@@ -4939,7 +4940,7 @@ local function buildMenu()
             icase("img-size-inf", "ui.image.create{ size = { 1/0, 4 } }", img({ size = { 1 / 0, 4 } }), E.err(SZ .. "(w is "))
             icase("img-size-key", "ui.image.create{ size = { x = 4 } }", img({ size = { x = 4 } }), E.err(SZ .. "(unknown key 'x'; valid: w, h)"))
             icase("img-tint", "ui.image.create{ style = { tint = { r = 2, g = 0, b = 0 } } }", img({ style = { tint = { r = 2, g = 0, b = 0 } } }), E.err(IMC .. "style.tint.r must be a number from 0 to 1, got 2"))
-            icase("img-style-key", "ui.image.create{ style = { background = 'dim' } }", img({ style = { background = "dim" } }), E.err(IMC .. "unknown style key 'background' (valid: tint)"))
+            icase("img-style-key", "ui.image.create{ style = { background = 'dim' } }", img({ style = { background = "dim" } }), E.err(IMC .. "unknown style key 'background' (valid: shadow, tint)"))
             icase("img-dimmed", "ui.image.create{ dimmed = 'yes' }", img({ dimmed = "yes" }), E.err(IMC .. "dimmed must be a boolean or nil, got 'yes'"))
             icase("img-tip-hud", "ui.image.create{ (the HUD), tooltip = 'x' }", f(IM.create, { id = "ic.bad", image = { icon = "gear" }, tooltip = "x" }), E.err(UIP .. ".image: " .. TH))
             icase("img-hud-ok", "ui.image.create{ (the HUD), icon warning, size { 20, 24 } } then remove [control]", function()
@@ -6893,6 +6894,11 @@ SETS.DG = dofile(scriptDir .. "\\dropgc.lua")({ case = case, E = E, step = step,
 SETS.IMG = dofile(scriptDir .. "\\image.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld, after = after, WLL = WLL, scriptDir = scriptDir })
 
+-- Design language ticket 54: style.shadow (shadow.lua): the shadow-* bad-input cases and the shadow scenario.
+SETS.SH = dofile(scriptDir .. "\\shadow.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
+    core = function() return core end, request = request, waitWorld = waitWorld, travel = travel, touchdown = touchdown,
+    lobbyOver = lobbyOver, MATCH_MAP = MATCH_MAP, pc = pc })
+
 -- Core story 55: shared UI pieces (pieces.lua): the pc-* bad-input cases and the menu scenario's FIXSIZE ... NODISMISS steps.
 SETS.PC = dofile(scriptDir .. "\\pieces.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
     core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
@@ -7377,6 +7383,8 @@ client.connect{
             SETS.CT.build(SCENARIO) -- core story 44: mod controls in the game's Controls menu
         elseif SCENARIO == "image" then
             SETS.IMG.build() -- core story 50: images from files at the title screen
+        elseif SCENARIO == "shadow" then
+            SETS.SH.build() -- design language ticket 54: style.shadow on the HUD over the sky
         elseif SCENARIO == "orphan" then
             SETS.CAT.orphan() -- core story 73: uninstall of a mod the catalog lacks, from installed.txt (VM only)
         elseif SCENARIO == "modswitch" then
