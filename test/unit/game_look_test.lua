@@ -2306,5 +2306,88 @@ do
     GL._reset()
 end
 
+-- ---------------------------------------------------------------- design language ticket 46: the game's check boxes
+do
+    local BCDO_PATH = C.BUTTON_PKG .. ".Default__" .. C.BUTTON_SHORT
+    local BCDO = { ok = true }
+    function BCDO.StyleFlat(_, btn, ...) btn.flat = { ... } end
+    function BCDO.CopyButtonStyle() end
+    function BCDO.LabelUsesForeground() end
+    function BCDO.StyleCheckBox(_, box, off, on, ...) box.styled = { off = off, on = on, c = { ... } } end
+    function BCDO.CopyCheckBoxStyle(_, from, to) to.styled = nil to.copiedFrom = from end
+    local prev = OBJ[BCDO_PATH]
+    OBJ[BCDO_PATH] = BCDO
+    local A = require("nucleus.ui.assets")
+    local ARCH = { ok = true, name = "arch_CheckBox" }
+    local ARCH_PATH = C.CREATESERVER_CLASS .. ":WidgetTree.CheckBox"
+    local n = 0
+    local function boxScreen()
+        n = n + 1
+        local s, by = screen("/Engine/Transient.CreateServer_C_46" .. n)
+        local box = W("CheckBox", "CheckBox")
+        local row = W("Overlay_9", "Overlay", { TB("TextBlock_5", "Medium", 22, 0.82), IMG("Image", 0.72), box })
+        by.VerticalBox_202.kids[#by.VerticalBox_202.kids + 1] = row
+        return s, box
+    end
+    local function count(pat) local k = 0 for _, m in ipairs(warns) do if m:find(pat, 1, true) then k = k + 1 end end return k end
+    local function same(a, i, col) return math.abs(a[i] - col.r) < 1e-6 and math.abs(a[i + 1] - col.g) < 1e-6 and math.abs(a[i + 2] - col.b) < 1e-6 and math.abs(a[i + 3] - col.a) < 1e-6 end
+    local col = TH.themes["polar-night"].color
+
+    OBJ[ARCH_PATH] = ARCH
+    GL._reset() A._reset() warns = {}
+    local s, box = boxScreen()
+    GL.sync(HOST, s, "polar-night")
+    local st = box.styled
+    ok(st and st.off.name == "T_CheckboxOff" and st.on.name == "T_CheckboxOn", "ticket 46: a game check box takes core's checkbox-off and checkbox-on icons", table.concat(warns, " | "))
+    ok(st and #st.c == 12 and same(st.c, 1, col["control-frame"]) and same(st.c, 5, col.accent) and same(st.c, 9, col.accent),
+        "ticket 46: unticked control-frame; hovered, pressed and ticked the accent")
+    GL.sync(HOST, s, "nightmare")
+    ok(box.styled == nil and box.copiedFrom == ARCH, "ticket 46: Nightmare puts the archetype's style back")
+    GL.sync(HOST, s, "polar-night")
+    ok(box.styled ~= nil, "ticket 46: Polar Night again styles it again")
+    OBJ[ARCH_PATH] = nil
+    C.forgetWarning("game look restore " .. HOST .. "|CheckBox#checkbox")
+    warns = {}
+    GL.restore(HOST, s)
+    ok(count("putting 'CheckBox#checkbox' back failed") == 1, "ticket 46: the archetype gone at the restore: one WARN", table.concat(warns, " | "))
+
+    -- no archetype at styling: left alone
+    GL._reset() warns = {}
+    C.forgetWarning("game look archetype " .. HOST .. "|CheckBox")
+    local s2, box2 = boxScreen()
+    local r2 = GL.sync(HOST, s2, "polar-night")
+    ok(box2.styled == nil and r2.savedKey["CheckBox#checkbox"] == nil and count("'CheckBox' has no archetype") == 1, "ticket 46: no archetype: the game's box stays, one WARN")
+    GL.restore(HOST, s2)
+    OBJ[ARCH_PATH] = ARCH
+
+    -- a stale pak (no StyleCheckBox): one WARN, nothing recorded, the rest of the screen styled
+    local styleFn = BCDO.StyleCheckBox
+    BCDO.StyleCheckBox = nil
+    GL._reset() warns = {}
+    C.forgetWarning("game look " .. HOST .. "|styling the game's check boxes")
+    local s3, box3 = boxScreen()
+    local r3
+    local okS = pcall(function() r3 = GL.sync(HOST, s3, "polar-night") GL.sync(HOST, s3, "polar-night") end)
+    ok(okS and r3 and r3.savedKey["CheckBox#checkbox"] == nil and box3.styled == nil and count("styling the game's check boxes failed") == 1 and #r3.saved > 0,
+        "ticket 46: a pak without StyleCheckBox: one WARN, the game's box stays, the tick goes on", table.concat(warns, " | "))
+    warns = {}
+    GL.restore(HOST, s3)
+    ok(count("CheckBox#checkbox") == 0, "ticket 46: nothing to put back for it")
+    BCDO.StyleCheckBox = styleFn
+
+    -- an icon that can't be loaded: one WARN, the game's box stays
+    local fake = FONTS.T_CheckboxOff
+    FONTS.T_CheckboxOff = { ok = false }
+    GL._reset() A._reset() warns = {}
+    C.forgetWarning("asset:tex:checkbox-off")
+    local s4, box4 = boxScreen()
+    local r4 = GL.sync(HOST, s4, "polar-night")
+    ok(box4.styled == nil and r4.savedKey["CheckBox#checkbox"] == nil and count("could not be loaded") == 1, "ticket 46: no icon: the game's box stays, one WARN", table.concat(warns, " | "))
+    GL.restore(HOST, s4)
+    FONTS.T_CheckboxOff = fake
+    OBJ[BCDO_PATH] = prev
+    GL._reset() A._reset()
+end
+
 print(string.format("game_look_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

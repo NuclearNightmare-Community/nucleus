@@ -6,7 +6,9 @@
 --   Image    worn material -> flat (look.lua flatImage): gameScreen.rule when its smaller brush side is 6 or less, else panel;
 --   Button   (UMG) whose Normal brush is worn -> core's button style (StyleFlat on core's button class default object,
 --            theme buttonStyle.standard), recorded with its archetype and restored from it;
---   TextBlock in an AlumniSans face -> its colour only, the colour of the type role whose size is nearest.
+--   TextBlock in an AlumniSans face -> its colour only, the colour of the type role whose size is nearest;
+--   CheckBox (UMG) -> core's flat check box icons and tints (look.lua styleCheckBox, design language ticket 46), recorded
+--            with its archetype and restored from it. It alone doesn't make a widget a window (its texts keep their colours).
 -- Only core's Lua state runs it (look.lua's 100 ms tick calls RS.tick; RS.start and RS.stop come with startCore and
 -- stopCore) and only under a frame theme (Polar Night); nightmare and Auto change nothing. Every window it styled goes back
 -- when the setting changes, at unload, or never (a window the game destroyed took its widgets with it).
@@ -134,13 +136,13 @@ local function inWidgetComponent(w)
     return type(n) == "string" and n:find("WidgetComponent", 1, true) ~= nil
 end
 
-local KINDS = { Border = "border", Image = "image", Button = "button", TextBlock = "text" }
+local KINDS = { Border = "border", Image = "image", Button = "button", TextBlock = "text", CheckBox = "check" }
 
 -- The candidates under the user widget's root, depth-first in display order (bounded WALK_MAX widgets, WALK_DEPTH levels;
 -- nested user widgets are not entered: each is noticed by itself). { border, image, button, text } lists of { name, w }
--- (valid only in this call), and the signature: widgets seen plus every panel's child count.
+-- (valid only in this call; check = the check boxes), and the signature: widgets seen plus every panel's child count.
 local function walk(root)
-    local out = { border = {}, image = {}, button = {}, text = {} }
+    local out = { border = {}, image = {}, button = {}, text = {}, check = {} }
     local sig, seen = 0, 0
     local ws, ds = { root }, { 0 }
     while #ws > 0 and seen < WALK_MAX do
@@ -234,6 +236,18 @@ local function styleText(rec, nm, tb, th)
     return true
 end
 
+local function styleCheck(rec, nm, box, th, ownerClass)
+    if rec.savedKey[nm .. "#checkbox"] then return end
+    local path = ownerClass and (ownerClass .. ":WidgetTree." .. nm) or nil
+    local arch = path and C.found(path) or nil
+    if not (arch and C.alive(arch)) then
+        C.warnOnce("game restyle archetype " .. tostring(ownerClass) .. "|" .. nm, "game restyle: the check box '%s' of %s has no archetype; it is not styled", nm, tostring(ownerClass))
+        return
+    end
+    rec.refs[nm] = X.pathKey(box)
+    if X.styleCheckBox(rec, HOST, th, nm, box, path) then rec.checks = (rec.checks or 0) + 1 end
+end
+
 -- Styles what the walk found in rec's window. Returns the number of worn pieces styled this call (panels, rules,
 -- buttons); texts are styled only in a window (this call styled a piece, or an earlier one did).
 local function applyWalk(rec, found, th, ownerClass)
@@ -241,9 +255,10 @@ local function applyWalk(rec, found, th, ownerClass)
     for _, e in ipairs(found.border) do if styleBorder(rec, e[1], e[2], gs) then n = n + 1 end end
     for _, e in ipairs(found.image) do if styleImage(rec, e[1], e[2], gs) then n = n + 1 end end
     for _, e in ipairs(found.button) do if styleButton(rec, e[1], e[2], th, ownerClass) then n = n + 1 end end
-    if n > 0 or #rec.saved > 0 then
+    if n > 0 or #rec.saved > (rec.checks or 0) then
         for _, e in ipairs(found.text) do styleText(rec, e[1], e[2], th) end
     end
+    for _, e in ipairs(found.check) do styleCheck(rec, e[1], e[2], th, ownerClass) end
     return n
 end
 

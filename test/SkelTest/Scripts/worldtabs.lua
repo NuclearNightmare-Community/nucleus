@@ -234,6 +234,9 @@ return function(X)
     --              wt-tabhover-polar-night (a tab hovered) and, with the game's own look, wt-stock (WTTABLOOK: the worn strip stays)
     --   WTHOVERMOVE (story 18) the pointer moved in steps across the tabs, each tab's drawn plate judged every game tick; WTTABRESTORE
     --              Nightmare on the open screen puts BackgroundColor and the brushes back; the pixel check is test/tabhover-sweep.ps1
+    --   WTCHECK    (design language ticket 46) the game's check boxes in core's flat icons and tints under Polar Night (WTCHECKHOVER,
+    --              WTCHECKFOCUS: the ticked one hovered and key-focused; shots wt-check-hover, wt-check-focus), their archetype's
+    --              brushes again under Nightmare (WTCHECKSTOCK; shot wt-check-nightmare)
     --   WTREMOVE   remove puts a badge's label back and the elements back in VerticalBox_202; the owner is cleared
     --   (game update V8.3.3 story 15, one left edge: marker rows on Expedition, Crew and Enemies; after each tab's click)
     --   WTEDGE     per tab: the left of each game label read from the live geometry against the marker row's label (game rows that
@@ -560,6 +563,82 @@ return function(X)
             return n, bad
         end
 
+        -- design language ticket 46: the game's check boxes of the four tabs ({ name, w, tab }), and their nine state brushes
+        local CHECK_STATES = { "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage", "CheckedImage", "CheckedHoveredImage",
+            "CheckedPressedImage", "UndeterminedImage", "UndeterminedHoveredImage", "UndeterminedPressedImage" }
+        local function checkBoxes()
+            local rows, out = gameRowsByName(), {}
+            for i = 1, 4 do
+                local g = grp(i)
+                local okN, n = pcall(function() return g:GetChildrenCount() end)
+                for k = 0, (okN and n or 0) - 1 do
+                    local c = try(function() return g:GetChildAt(k) end)
+                    local r = c and rows[fname(c)]
+                    if r and r.control and tostring(r.control):find("^CheckBox") then
+                        local w = findIn(c, r.control)
+                        if w then out[#out + 1] = { name = r.control, w = w, tab = i } end
+                    end
+                end
+            end
+            return out
+        end
+        local function brushOf(box, state)
+            local br = try(function() return box.WidgetStyle[state] end)
+            local res = br and try(function() return br.ResourceObject end)
+            local c = br and try(function() return br.TintColor.SpecifiedColor end)
+            return { image = v(res) and fname(res) or "none", draw = br and tonumber(try(function() return br.DrawAs end)),
+                r = c and tonumber(c.R), g = c and tonumber(c.G), b = c and tonumber(c.B), a = c and tonumber(c.A),
+                w = br and tonumber(try(function() return br.ImageSize.X end)), h = br and tonumber(try(function() return br.ImageSize.Y end)) }
+        end
+        local function brushText(b)
+            return string.format("%s draw %s tint %s,%s,%s,%s size %sx%s", b.image, tostring(b.draw), tostring(b.r), tostring(b.g), tostring(b.b), tostring(b.a), tostring(b.w), tostring(b.h))
+        end
+        local function archetypeOf(name)
+            local o = StaticFindObject(mod("common").CREATESERVER_CLASS .. ":WidgetTree." .. name)
+            return v(o) and o or nil
+        end
+        -- every box in core's flat icons and tints, each brush at its archetype's size
+        local function checkFlat(label)
+            local col = mod("theme").themes["polar-night"].color
+            local list, bad, ticked = checkBoxes(), {}, 0
+            for _, b in ipairs(list) do
+                local arch = archetypeOf(b.name)
+                if try(function() return b.w:IsChecked() end) == true then ticked = ticked + 1 end
+                for _, state in ipairs(CHECK_STATES) do
+                    local on = state:find("^Checked") ~= nil
+                    local want = (on or state:find("Hovered") or state:find("Pressed")) and col.accent or col["control-frame"]
+                    local s = brushOf(b.w, state)
+                    local a = arch and brushOf(arch, state)
+                    if not (s.image == (on and "T_CheckboxOn" or "T_CheckboxOff") and near(s.r, want.r) and near(s.g, want.g) and near(s.b, want.b) and near(s.a, want.a)
+                        and a and near(s.w, a.w) and near(s.h, a.h)) then
+                        if #bad < 6 then bad[#bad + 1] = b.name .. " " .. state .. ": " .. brushText(s) end
+                    end
+                end
+            end
+            check(#list > 0 and ticked > 0 and #bad == 0, "WTCHECK %s: %d game check boxes (%d ticked) drawn with core's icons and tints at the game's size%s",
+                label, #list, ticked, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end
+        local function checkStock(label)
+            local list, bad = checkBoxes(), {}
+            for _, b in ipairs(list) do
+                local arch = archetypeOf(b.name)
+                for _, state in ipairs(CHECK_STATES) do
+                    local s = brushText(brushOf(b.w, state))
+                    local a = arch and brushText(brushOf(arch, state))
+                    if s ~= a and #bad < 6 then bad[#bad + 1] = b.name .. " " .. state .. ": " .. s .. " want " .. tostring(a) end
+                end
+            end
+            if list[1] then print("WTCHECKBRUSH " .. label .. " " .. list[1].name .. " CheckedImage: " .. brushText(brushOf(list[1].w, "CheckedImage"))) end
+            check(#list > 0 and #bad == 0, "WTCHECKSTOCK %s: %d game check boxes have their archetype's brushes%s", label, #list, #bad > 0 and (": " .. table.concat(bad, "; ")) or "")
+        end
+        -- the first ticked box of the tab shown, or nil
+        local function tickedShown()
+            for _, b in ipairs(checkBoxes()) do
+                if drawn(grp(b.tab)) and try(function() return b.w:IsChecked() end) == true then return b end
+            end
+            return nil
+        end
+
         step("wt: setup", function()
             local U = core().ui
             W.h = U.game.worldTabs.create{ id = "wtb", theme = "polar-night",
@@ -790,6 +869,32 @@ return function(X)
                 (res and try(function() return res:IsValid() end)) and "worn" or "flat", tostring(face), coreTabs)
         end)
         H.shot("wt-polar-night")
+        step("wt: check boxes", function() checkFlat("polar-night") end)
+        step("wt: check box hover", function()
+            local b = tickedShown()
+            local r = b and absRect(b.w)
+            if not r then check(false, "WTCHECKHOVER no ticked check box on the tab shown") return nil end
+            W.tick = b.name
+            return X.request(string.format("move %d %d", math.floor((r.l + r.r) / 2), math.floor((r.t + r.b) / 2))), 30, "hover the ticked box"
+        end)
+        step("wt: check box hover settle", function() return msAfter(0.6), 3 end)
+        step("wt: check box hover check", function()
+            local b = tickedShown()
+            check(b ~= nil and try(function() return b.w:IsHovered() end) == true, "WTCHECKHOVER the ticked box %s is hovered", tostring(W.tick))
+        end)
+        H.shot("wt-check-hover")
+        step("wt: check box focus", function()
+            local b = tickedShown()
+            W.focusAsked = b and focusOn(b.w)
+            return X.request("move 4 4"), 40, "move away"
+        end)
+        step("wt: check box focus settle", function() return msAfter(0.8), 3 end)
+        step("wt: check box focus check", function()
+            local b = tickedShown()
+            check(b ~= nil and try(function() return b.w:HasKeyboardFocus() end) == true and try(function() return b.w:IsChecked() end) == true,
+                "WTCHECKFOCUS the ticked box %s holds keyboard focus and stays ticked (asked %s)", tostring(W.tick), tostring(W.focusAsked))
+        end)
+        H.shot("wt-check-focus")
         -- release 15 polish story 9: the changed marker on Crew (the badge '7' is on it too): a dot left of the label in the theme's custom colour
         step("wt: marker on", function()
             core().ui.game.worldTabs.setMarker(W.h, "crew", true)
@@ -882,6 +987,8 @@ return function(X)
             ModRef:SetSharedVariable(LOW .. ".ui.theme", "nightmare")
             return msAfter(2.0), 6
         end)
+        step("wt: check box restore", function() checkStock("live nightmare") end)
+        H.shot("wt-check-nightmare")
         step("wt: tab restore check", function()
             local bad = {}
             local shown = shownIndex()
@@ -902,6 +1009,7 @@ return function(X)
             ModRef:SetSharedVariable(LOW .. ".ui.theme", W.themeOpen == nil and "auto" or W.themeOpen)
             return msAfter(2.0), 6
         end)
+        step("wt: check boxes back", function() checkFlat("polar-night again") end)
         -- story 18: the outside pixel sweep (test/tabhover-sweep.ps1) drops tabsweep-hold.txt next to this file; only then
         -- does the run stop here, once per theme, until the sweep has captured the tabs. A plain run goes straight on.
         local function fileThere(name) local f = io.open(DIR .. "\\" .. name, "r") if f then f:close() return true end return false end
@@ -1202,6 +1310,7 @@ return function(X)
         H.openOnce("wtl", H.n + 1)
         H.clickOn("wtl CONFIGURE", function() return prop(H.screen(), "Button_216") end)
         step("wt: stock settle", function() return msAfter(2.0), 6 end)
+        step("wt: stock check boxes", function() checkStock("stock open") end)
         step("wt: stock look", function()
             -- story 47: the game's own look (the Theme setting nightmare) keeps the worn strip on every tab face, and the Nucleus
             -- look read above does not: no worn image on any drawn tab brush there

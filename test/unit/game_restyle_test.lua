@@ -405,5 +405,52 @@ RS.tick()
 ok(pOk.border.res == nil, "story 35 class skip: another class is styled as before")
 RS.stop()
 RS._reset()
+
+-- ---------------------------------------------------------------- design language ticket 46: check boxes
+function BCDO.StyleCheckBox(_, box, off, on, ...) box.styled = { off = off, on = on, c = { ... } } end
+function BCDO.CopyCheckBoxStyle(_, from, to) to.copiedFrom = from to.styled = nil end
+local function checkWindow(opts)
+    local w, p, root = window(nil, opts)
+    p.check = W("CheckBox_0", "CheckBox")
+    root.kids[#root.kids + 1] = p.check
+    local arch = W("CheckBox_0_arch", "CheckBox")
+    OBJ["/Game/Graphics/Clothing/UI_Emote_Menu.UI_Emote_Menu_C:WidgetTree.CheckBox_0"] = arch
+    return w, p, arch
+end
+RS._reset() ALL = {} setting("polar-night") RS.start()
+local wx, px, ax = checkWindow()
+notifyCb(wx)
+RS.tick()
+ok(px.check.styled and px.check.styled.on.name == "T_CheckboxOn" and px.check.styled.off.name == "T_CheckboxOff", "ticket 46: a window's check box takes core's icons")
+setting("nightmare")
+RS.tick()
+ok(px.check.styled == nil and px.check.copiedFrom == ax, "ticket 46: Nightmare puts the archetype's style back")
+RS.stop()
+-- a row widget holding only a check box and a label: the box styled, the label's colour left
+RS._reset() ALL = {} setting("polar-night") RS.start()
+local wr, pr = checkWindow({ empty = true })
+local rowText = wr.WidgetTree.RootWidget.kids[1]
+notifyCb(wr)
+for _ = 1, 12 do RS.tick() end
+ok(pr.check.styled ~= nil and rowText.ColorAndOpacity.SpecifiedColor.R == 0.8, "ticket 46: a check box alone is styled; it doesn't make its widget's texts a window's")
+setting("auto")
+RS.tick()
+ok(pr.check.styled == nil, "ticket 46: and goes back")
+RS.stop()
+-- a stale pak: one WARN, the rest of the window styled
+local styleFn = BCDO.StyleCheckBox
+BCDO.StyleCheckBox = nil
+RS._reset() ALL = {} setting("polar-night") RS.start()
+C.forgetWarning("game look restyle|styling the game's check boxes")
+warns = {}
+local ws46, ps46 = checkWindow()
+notifyCb(ws46)
+local okT = pcall(RS.tick)
+local k = 0
+for _, m in ipairs(warns) do if m:find("styling the game's check boxes failed", 1, true) then k = k + 1 end end
+ok(okT and k == 1 and ps46.check.styled == nil and ps46.border.res == nil, "ticket 46: a pak without StyleCheckBox: one WARN, the rest styled", table.concat(warns, " | "))
+RS.stop()
+BCDO.StyleCheckBox = styleFn
+RS._reset()
 print(string.format("game_restyle_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

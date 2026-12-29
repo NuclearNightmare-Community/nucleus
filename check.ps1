@@ -2087,6 +2087,13 @@ $createServer = $started + @(
     "\[$T\] OK WTKEYSWRAP "
     "\[$T\] OK WTKEYSQ "
     # Release 15 polish story 20: focus follows LB/RB and Q/E (worldtabs.lua WTFOCUS..., once per theme)
+    # Design language ticket 46: the game's check boxes (worldtabs.lua WTCHECK...)
+    "\[$T\] OK WTCHECK polar-night: "
+    "\[$T\] OK WTCHECKHOVER "
+    "\[$T\] OK WTCHECKFOCUS "
+    "\[$T\] OK WTCHECKSTOCK live nightmare: "
+    "\[$T\] OK WTCHECK polar-night again: "
+    "\[$T\] OK WTCHECKSTOCK stock open: "
     "\[$T\] OK WTFOCUSTAB polar-night E: "
     "\[$T\] OK WTFOCUSTAB polar-night Q: "
     "\[$T\] OK WTFOCUSTAB polar-night Q wrap: "
