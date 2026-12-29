@@ -51,7 +51,7 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Instance,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'soak')]
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak')]
     [string] $Scenario = 'skeleton',
     [int] $TimeoutSec = 0, # 0: 420 s, 1150 s for modswitch (seven game sessions, x1.5 in the VM: 1725 s), 1800 s for menu (about 270 requests; the VM run took 23 minutes once it passed the tabs step, 2026-12), 900 s for ui (it travels four times and waits for layout), createserver (about 30 clicks, a hosted session, a minute in it), gameinsert (about 35 clicks, twelve opens) and nativerow (about 30 clicks, eleven opens, a hover), 1200 s for journal (24 key presses, a revive, a map change), 900 s for themes (two map loads, four Journal key presses), 1000 s for soak (10 min idle); x1.5 in the VM
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -63,7 +63,7 @@ param(
 $ErrorActionPreference = 'Stop'
 # Core story 43: intercept presses Ctrl+R, which only the VM run enables (Invoke-NNBSpRun -HotReload); never on the host.
 if ($Scenario -eq 'intercept' -and $Target -ne 'vm') { Write-Host 'refused: the intercept scenario runs only in the VM (-Target vm): it needs UE4SS''s hot reload, which only the VM run turns on.'; exit 1 }
-$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'mapold' { 600 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 1200 } 'worldhelp' { 1200 } 'worldhelp-stock' { 600 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } 'dropdown-gc' { 900 } default { 420 } }
+$hostTimeout = switch ($Scenario) { 'ui' { 900 } 'menu' { 1800 } 'createserver' { 900 } 'mapmod' { 1200 } 'mapold' { 600 } 'items' { 1200 } 'gameinsert' { 900 } 'pausemenu' { 1200 } 'winmatch' { 1200 } 'nativerow' { 1200 } 'worldhelp' { 1200 } 'worldhelp-stock' { 600 } 'intercept' { 900 } 'controls' { 900 } 'journal' { 1200 } 'themes' { 900 } 'modswitch' { 1150 } 'soak' { 1000 } 'dropdown-gc' { 900 } 'dependents' { 900 } default { 420 } }
 if ($TimeoutSec -le 0 -and $Target -eq 'host') { $TimeoutSec = $hostTimeout }
 $here     = $PSScriptRoot
 $name     = (Get-Content (Join-Path $here 'mod.json') -Raw | ConvertFrom-Json).name
@@ -95,6 +95,7 @@ $controlsSav = {
 
 if ($Scenario -eq 'worldhelp' -and $Target -ne 'vm') { Write-Host 'refused: the worldhelp scenario stages Custom Game Settings; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'dropdown-gc' -and $Target -ne 'vm') { Write-Host 'refused: the dropdown-gc scenario clicks and takes screenshots; it is run only in the VM (-Target vm)'; exit 1 }
+if ($Scenario -eq 'dependents' -and $Target -ne 'vm') { Write-Host 'refused: the dependents scenario stages the five released mods that use core.ui; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'orphan' -and $Target -ne 'vm') { Write-Host 'refused: the orphan scenario seeds fixture mods and an installed.txt record and stages a plan; it is run only in the VM (-Target vm)'; exit 1 }
 if ($Scenario -eq 'modswitch' -and $Target -ne 'vm') { Write-Host 'refused: the modswitch scenario closes the game seven times and is run only in the VM (-Target vm)'; exit 1 }
 if ($Target -eq 'vm') {
@@ -141,27 +142,41 @@ if ($Target -eq 'vm') {
     }
     $mmDir = $null
     # Release 15 polish story 17: dropdown-gc opens one of Mod Manager's own lists too.
-    if ($Scenario -in 'themes', 'dropdown-gc') {
+    if ($Scenario -in 'themes', 'dropdown-gc', 'dependents') {
         $mmDir = if ($ModManager) { (Resolve-Path $ModManager).Path } else { Join-Path $root 'mods\mod-manager' }
         if (-not (Test-Path (Join-Path $mmDir 'deploy.ps1'))) { Write-Host "refused: no Mod Manager checkout at $mmDir (-ModManager)"; exit 1 }
         $vmMods += 'ModManager'
     }
     # Release 15 polish story 14: the worldhelp run also stages Custom Game Settings (its bar has the help line).
     $cgsDir = $null
-    if ($Scenario -eq 'worldhelp') {
+    if ($Scenario -in 'worldhelp', 'dependents') {
         $cgsDir = if ($CustomGameSettings) { (Resolve-Path $CustomGameSettings).Path } else { Join-Path $root 'mods\custom-game-settings' }
         if (-not (Test-Path (Join-Path $cgsDir 'deploy.ps1'))) { Write-Host "refused: no Custom Game Settings checkout at $cgsDir (-CustomGameSettings)"; exit 1 }
         $vmMods += 'CustomGameSettings'
     }
+    # Core story 83: the other released mods that use core.ui (Mod Manager and Custom Game Settings are above).
+    $depDirs = @()
+    if ($Scenario -eq 'dependents') {
+        foreach ($d in @(@('waypoints', 'Waypoints'), @('hud-clock', 'HudClock'), @('dev-tools', 'DevTools'))) {
+            $dir = Join-Path $root "mods\$($d[0])"
+            if (-not (Test-Path (Join-Path $dir 'deploy.ps1'))) { Write-Host "refused: no $($d[1]) checkout at $dir"; exit 1 }
+            $depDirs += $dir
+            $vmMods += $d[1]
+        }
+    }
+    # dependents sends its keys to the foreground window: a UE4SS key bind (Dev Tools' F6) never reads a posted one.
+    # Dev Tools' own LogicMods pak goes too (without it, its client mode is off).
+    $vmPaks = @("$name.pak") + @(if ($Scenario -eq 'dependents') { 'DevTools.pak' })
     try {
-        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks "$name.pak" -BasePaks $vmBase @imageArgs @switchArgs `
-            -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -Prepare {
+        $run = Invoke-NNBSpRun -Instance $inst -TestMod $testName -Mods $vmMods -Paks $vmPaks -BasePaks $vmBase @imageArgs @switchArgs `
+            -EndPattern "\[$testName\] END result=" -TimeoutSec (Get-NNBSpTimeout $hostTimeout $TimeoutSec) -LogOut $kept -HotReload:($Scenario -eq 'intercept') -ForegroundKeys:($Scenario -eq 'dependents') -Prepare {
                 param($stage)
                 $refusal = Get-RunGuardRefusal -Workspace $root -Instance $stage -Owner $name -Bypass:$AllowOtherDrivers -Vm
                 if ($refusal) { throw $refusal }
                 & (Join-Path $here 'deploy.ps1') -Instance $stage -Test -Scenario $Scenario -Staged -NoRegion:$NoRegion
                 if ($mmDir) { & (Join-Path $mmDir 'deploy.ps1') -Instance $stage -Staged }
                 if ($cgsDir) { & (Join-Path $cgsDir 'deploy.ps1') -Instance $stage -Staged }
+                foreach ($dir in $depDirs) { & (Join-Path $dir 'deploy.ps1') -Instance $stage -Staged }
                 # core story 44: the VM is up and its game closed here; the copy's .sav goes aside before controls
                 if ($Scenario -eq 'controls') { Invoke-NNB -ScriptBlock $controlsSav -ArgumentList $vmUserDir, 'before', $stamp | Write-Host }
             }

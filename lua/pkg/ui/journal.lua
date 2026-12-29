@@ -360,6 +360,7 @@ function J.unwatch(token, ...)
 end
 
 ---Diagnostic counters of the Journal host.
+---Unsupported: internal counters. It may change in any release.
 ---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
 ---@since 0.3.0
 function J.stats()

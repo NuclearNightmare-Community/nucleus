@@ -20,6 +20,8 @@
 -- with UninstallMod.
 -- scope-host (distribution story 14): deploy.ps1 sets this peer's installed mod.json scope to "host", so core holds
 -- back its onReady until the machine hosts; onReady counts itself in <core>.test.scope.ready and logs PEERSCOPE.
+-- dependents (core story 83): a world watcher that makes this state's first core.ui call during the match's map load
+-- (a HUD text "peer.load"), logged as PEERLOAD lines.
 -- It never travels, presses keys or logs FAIL.
 local scriptDir = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)[/\\]")
 local ME = scriptDir:match("([^/\\]+)[/\\][Ss]cripts$")
@@ -130,6 +132,27 @@ client.connect{
             ModRef:SetSharedVariable(key, n)
             local okR, role = pcall(core.net.role)
             say("PEERSCOPE ready %d role=%s", n, okR and tostring(role) or ("? " .. tostring(role)))
+            return
+        end
+        if SCENARIO == "dependents" then
+            -- Core story 83: this state's first core.ui call is made by a world watcher, during the match's map load.
+            local h, told
+            local okW, err = pcall(core.world.watch, function(_, map)
+                if h or not (map and map:find("SmallMap", 1, true)) then return end
+                local ok, r = pcall(core.ui.text.create, { id = "peer.load", text = "PEER LOAD", place = { host = "hud", corner = "top-left" } })
+                if ok then h = r end
+                -- hook=true: the call was made inside the LoadMap post-hook, not by the watch's poll afterwards.
+                local okC, C = pcall(require, CORE:lower() .. ".ui.common")
+                say("PEERLOAD create ok=%s hook=%s %s", tostring(ok), tostring(okC and C.inDispatch > 0), ok and "" or tostring(r))
+            end)
+            if not okW then say("PEERLOAD failed: %s", tostring(err)) return end
+            -- Registered here, not in the watcher (which runs from the LoadMap hook).
+            local okL = pcall(LoopInGameThreadWithDelay, 500, function()
+                if told or not h then return end
+                local ok, up = pcall(core.ui.text.isShown, h)
+                if ok and up then told = true say("PEERLOAD shown") end
+            end)
+            say("PEERLOAD watching (poll %s)", tostring(okL))
             return
         end
         if SCENARIO == "intercept" then

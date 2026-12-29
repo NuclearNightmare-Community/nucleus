@@ -739,8 +739,8 @@ end
 ---@since 0.41.0
 function DD.get(h, ...)
     C.enter("dropdown.get")
-    local el = dd(h, "get")
     argc("get", 1, 1 + select("#", ...), "handle")
+    local el = dd(h, "get")
     local o = el.options[el.index]
     return el.index, o.text, o.count
 end
@@ -752,8 +752,8 @@ end
 ---@since 0.41.0
 function DD.set(h, ...)
     C.enter("dropdown.set")
-    local el = dd(h, "set")
     argc("set", 2, 1 + select("#", ...), "handle, index")
+    local el = dd(h, "set")
     local index = DD._validIndex((...), #el.options, pre("set"), "index")
     if index == el.index then return end
     el.index = index
@@ -769,9 +769,9 @@ end
 ---@since 0.41.0
 function DD.setOptions(h, ...)
     C.enter("dropdown.setOptions")
-    local el = dd(h, "setOptions")
     local n = 1 + select("#", ...)
     if n ~= 2 and n ~= 3 then C.fail("%s: expected 2 or 3 arguments (handle, options[, selected]), got %d", pre("setOptions"), n) end
+    local el = dd(h, "setOptions")
     local options = DD._validOptions((...), pre("setOptions"))
     local sel = select(2, ...)
     local index
@@ -795,8 +795,8 @@ end
 ---@since 0.41.0
 function DD.setEnabled(h, ...)
     C.enter("dropdown.setEnabled")
-    local el = dd(h, "setEnabled")
     argc("setEnabled", 2, 1 + select("#", ...), "handle, enabled")
+    local el = dd(h, "setEnabled")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s: enabled must be a boolean, got %s", pre("setEnabled"), C.describe(v)) end
     if v == el.enabled then return end
@@ -813,8 +813,8 @@ end
 ---@since 0.41.0
 function DD.setVisible(h, ...)
     C.enter("dropdown.setVisible")
-    local el = dd(h, "setVisible")
     argc("setVisible", 2, 1 + select("#", ...), "handle, visible")
+    local el = dd(h, "setVisible")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s: visible must be a boolean, got %s", pre("setVisible"), C.describe(v)) end
     if not v and el.open then DD._closeList("api") end
@@ -840,8 +840,8 @@ end
 ---@since 0.41.0
 function DD.isShown(h, ...)
     C.enter("dropdown.isShown")
-    local el = dd(h, "isShown")
     argc("isShown", 1, 1 + select("#", ...), "handle")
+    local el = dd(h, "isShown")
     return X._shown(el)
 end
 
@@ -852,8 +852,8 @@ end
 ---@since 0.41.0
 function DD.isOpen(h, ...)
     C.enter("dropdown.isOpen")
-    local el = dd(h, "isOpen")
     argc("isOpen", 1, 1 + select("#", ...), "handle")
+    local el = dd(h, "isOpen")
     local _, open = openOf()
     return open == el and el.open == true
 end
@@ -864,8 +864,8 @@ end
 ---@since 0.41.0
 function DD.close(h, ...)
     C.enter("dropdown.close")
-    local el = dd(h, "close")
     argc("close", 1, 1 + select("#", ...), "handle")
+    local el = dd(h, "close")
     local _, open = openOf()
     if open == el then DD._closeList("api") end
 end

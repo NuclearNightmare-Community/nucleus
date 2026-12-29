@@ -1887,8 +1887,8 @@ end
 ---@since 0.7.0
 function SC.close(h, ...)
     C.enter("screen.close")
-    local rec = windowArg(h, "close")
     if select("#", ...) > 0 then C.fail("%s.screen.close: expected 1 argument (window), got %d", C.UI, 1 + select("#", ...)) end
+    local rec = windowArg(h, "close")
     if rec.open then closeRec(rec, "api") end
 end
 
@@ -1899,8 +1899,8 @@ end
 ---@since 0.7.0
 function SC.isOpen(h, ...)
     C.enter("screen.isOpen")
-    local rec = windowArg(h, "isOpen")
     if select("#", ...) > 0 then C.fail("%s.screen.isOpen: expected 1 argument (window), got %d", C.UI, 1 + select("#", ...)) end
+    local rec = windowArg(h, "isOpen")
     return rec.open == true and widgetOf(rec) ~= nil
 end
 
@@ -1960,6 +1960,7 @@ end
 -- swap their glyphs at once. Returns the device now. Core story 58: "gamepad:<family>" (a family of F.FAMILIES) sets the
 -- pad family too; plain "gamepad" overrides it to none (Kenney's glyphs).
 ---Overrides device() for tests (core.ui.debug.device); key hints swap their glyphs at once.
+---Unsupported: overrides the last-used input device so a test can act as a gamepad without one. It may change in any release.
 ---@param device? string nil (off), "gamepad", "keyboard" or "gamepad:<family>"
 ---@param ... any ignored; extra arguments raise
 ---@return "gamepad"|"keyboard" device the device now

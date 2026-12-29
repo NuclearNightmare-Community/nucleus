@@ -777,10 +777,11 @@ panelCases = function(P, f, okRet)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        pcase("panel-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", f(fn, nil, arg), E.err(pre .. "expected a panel handle, got nil"))
-        pcase("panel-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", f(fn, 42, arg), E.err(pre .. "expected a panel handle, got 42"))
-        pcase("panel-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bpa' }, ...) [forged]", f(fn, forged, arg), E.err(pre .. "not a panel handle"))
-        pcase("panel-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", f(fn, k[1], arg), E.err(pre .. "not a panel handle ('bk1' is a text element)"))
+        local function g(h) if key == "remove" or key == "isshown" or key == "order" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        pcase("panel-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected a panel handle, got nil"))
+        pcase("panel-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected a panel handle, got 42"))
+        pcase("panel-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bpa' }, ...) [forged]", g(forged), E.err(pre .. "not a panel handle"))
+        pcase("panel-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", g(k[1]), E.err(pre .. "not a panel handle ('bk1' is a text element)"))
     end
     pcase("panel-setvis-yes", "ui.panel.setVisible(p, 'yes')", f(PN.setVisible, pa, "yes"), E.err(UI .. ".panel.setVisible: visible must be a boolean, got string"))
     pcase("panel-setstyle-str", "ui.panel.setStyle(p, 'dim')", f(PN.setStyle, pa, "dim"), E.err(UI .. ".panel: style must be a table"))
@@ -886,10 +887,11 @@ buttonCases = function(P, f)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        case(P .. "button-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", f(fn, nil, arg), E.err(pre .. "expected a button handle, got nil"))
-        case(P .. "button-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", f(fn, 42, arg), E.err(pre .. "expected a button handle, got 42"))
-        case(P .. "button-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bb' }, ...) [forged]", f(fn, { id = "bb" }, arg), E.err(pre .. "not a button handle"))
-        case(P .. "button-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", f(fn, th, arg), E.err(pre .. "not a button handle ('btx' is a text element)"))
+        local function g(h) if key == "remove" or key == "isshown" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        case(P .. "button-" .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected a button handle, got nil"))
+        case(P .. "button-" .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected a button handle, got 42"))
+        case(P .. "button-" .. key .. "-h-forged", "ui." .. name .. "({ id = 'bb' }, ...) [forged]", g({ id = "bb" }), E.err(pre .. "not a button handle"))
+        case(P .. "button-" .. key .. "-h-text", "ui." .. name .. "(<text handle>, ...)", g(th), E.err(pre .. "not a button handle ('btx' is a text element)"))
     end
     T.remove(th)
     case(P .. "button-remove-ok", "ui.button.remove(b) [control]", f(B.remove, bb), E.none)
@@ -1294,11 +1296,12 @@ local function uiCases(phase)
     for _, d in ipairs(fns) do
         local key, name, fn, arg = d[1], d[2], d[3], d[4]
         local pre = UI .. "." .. name .. ": "
-        case(P .. key .. "-h-table", "ui." .. name .. "({}, ...)", f(fn, {}, arg), E.err(pre .. "not an element handle"))
-        case(P .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", f(fn, nil, arg), E.err(pre .. "expected an element handle, got nil"))
-        case(P .. key .. "-h-num", "ui." .. name .. "(42, ...)", f(fn, 42, arg), E.err(pre .. "expected an element handle, got 42"))
-        case(P .. key .. "-h-str", "ui." .. name .. "('bi', ...)", f(fn, "bi", arg), E.err(pre .. "expected an element handle, got 'bi'"))
-        case(P .. key .. "-h-forged", "ui." .. name .. "({ id = 'bi' }, ...) [forged]", f(fn, forged, arg), E.err(pre .. "not an element handle"))
+        local function g(h) if key == "remove" or key == "isshown" or key == "overlaps" then return f(fn, h) end return f(fn, h, arg) end -- core story 83: these take the handle only
+        case(P .. key .. "-h-table", "ui." .. name .. "({}, ...)", g({}), E.err(pre .. "not an element handle"))
+        case(P .. key .. "-h-nil", "ui." .. name .. "(nil, ...)", g(nil), E.err(pre .. "expected an element handle, got nil"))
+        case(P .. key .. "-h-num", "ui." .. name .. "(42, ...)", g(42), E.err(pre .. "expected an element handle, got 42"))
+        case(P .. key .. "-h-str", "ui." .. name .. "('bi', ...)", g("bi"), E.err(pre .. "expected an element handle, got 'bi'"))
+        case(P .. key .. "-h-forged", "ui." .. name .. "({ id = 'bi' }, ...) [forged]", g(forged), E.err(pre .. "not an element handle"))
     end
 
     -- UI-3 intents (story 9 AC 6), through place(h, intent).
@@ -2287,6 +2290,7 @@ local function badInputCases(phase)
     SETS.TH.cases(phase) -- UI design system story 1: themes
     SETS.PN.cases(phase) -- UI design system story 3: the panel, areas, named tabs, the audit
     SETS.KD.cases(phase) -- UI design system story 9: the new kinds
+    SETS.EX.cases(phase) -- core story 83: every core.ui function refuses extra arguments
     offThreadCases(phase)
 end
 
@@ -6917,6 +6921,8 @@ SETS.MK = dofile(scriptDir .. "\\marks.lua")({ case = case, E = E, step = step, 
 -- UI design system story 50: the help line (help.lua): the menu scenario's window steps and nativerow's Create World steps.
 SETS.HP = dofile(scriptDir .. "\\help.lua")({ step = step, check = check, CORE = CORE, core = function() return core end, absR = absR, request = request, waitWorld = waitWorld })
 
+-- Core story 83: every core.ui function refuses extra arguments (extraargs.lua): the extra-<path> cases.
+SETS.EX = dofile(scriptDir .. "\\extraargs.lua")({ case = case, E = E, step = step, check = check, CORE = CORE, core = function() return core end })
 -- Core story 60: tabs over a game screen's own rows (gametabs.lua): the gt-* bad-input cases.
 SETS.GT = dofile(scriptDir .. "\\gametabs.lua")({ case = case, E = E, step = step, CORE = CORE, core = function() return core end })
 -- CGS story 22: a game screen's HorizontalBox laid out as rows (gamegrid.lua): the gg-* bad-input cases.
@@ -6939,6 +6945,11 @@ SETS.KD = dofile(scriptDir .. "\\kinds.lua")({ case = case, E = E, step = step, 
 SETS.TS = dofile(scriptDir .. "\\thscreens.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
     request = request, absR = absR, waitWorld = waitWorld, travel = travel, touchdown = touchdown, lobbyOver = lobbyOver, readMapKey = readMapKey,
     mapKey = function() return JS.key end, MENU_MAP = MENU_MAP, MATCH_MAP = MATCH_MAP })
+
+-- Core story 83 (dependents, VM only): the released dependents' UI after every core.ui function refuses extra arguments.
+SETS.DP = dofile(scriptDir .. "\\dependents.lua")({ step = step, check = check, say = say, CORE = CORE, request = request, absR = absR,
+    waitWorld = waitWorld, travel = travel, touchdown = touchdown, readMapKey = readMapKey, mapKey = function() return JS.key end,
+    MATCH_MAP = MATCH_MAP })
 
 -- Distribution story 14 (scope-host): the host gate, seen from outside. deploy.ps1 installs <Core>SkelPeer with its
 -- mod.json scope set to "host"; the peer counts its onReady calls in <core>.test.scope.ready (and logs PEERSCOPE).
@@ -7378,6 +7389,8 @@ client.connect{
             SETS.SCOPE() -- distribution story 14: the host gate on SkelPeer
         elseif SCENARIO == "unverified" then
             SETS.UV() -- game update V8.3.3 story 44: the unverified-version policy
+        elseif SCENARIO == "dependents" then
+            SETS.DP.build() -- core story 83: the released dependents' UI (VM only)
         elseif SCENARIO == "themes" then
             SETS.TS.build() -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal
         elseif SCENARIO == "journal" then

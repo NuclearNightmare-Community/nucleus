@@ -929,9 +929,9 @@ end
 ---@since 0.28.0
 function B.setSelected(h, ...)
     C.enter("button.setSelected")
-    local el = C.element(h, "button.setSelected", "button")
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s.button.setSelected: expected 2 arguments (handle, selected), got %d", C.UI, n) end
+    local el = C.element(h, "button.setSelected", "button")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s.button.setSelected: selected must be a boolean, got %s", C.UI, C.describe(v)) end
     if (el.selected == true) == v then return end
@@ -983,6 +983,7 @@ end
 function B.setTooltip(h, ...) return X._setTooltipOf("button", h, (...), 1 + select("#", ...)) end
 
 ---Diagnostic counters of the button hook.
+---Unsupported: internal counters. It may change in any release.
 ---@return table<string, any> stats diagnostic counters (a copy; not part of the semver API)
 ---@since 0.3.0
 function B.stats()

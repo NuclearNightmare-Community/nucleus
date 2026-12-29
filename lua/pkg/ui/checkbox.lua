@@ -235,8 +235,8 @@ end
 ---@since 0.10.0
 function K.get(h, ...)
     C.enter("checkbox.get")
-    local el = C.element(h, "checkbox.get", "checkbox")
     if select("#", ...) > 0 then C.fail("%s.checkbox.get: expected 1 argument (handle), got %d", C.UI, 1 + select("#", ...)) end
+    local el = C.element(h, "checkbox.get", "checkbox")
     return el.checked
 end
 
@@ -247,8 +247,8 @@ end
 ---@since 0.10.0
 function K.set(h, checked, ...)
     C.enter("checkbox.set")
-    local el = C.element(h, "checkbox.set", "checkbox")
     if select("#", ...) > 0 then C.fail("%s.checkbox.set: expected 2 arguments (handle, checked), got %d", C.UI, 2 + select("#", ...)) end
+    local el = C.element(h, "checkbox.set", "checkbox")
     if type(checked) ~= "boolean" then C.fail("%s.checkbox.set: checked must be a boolean, got %s", C.UI, C.describe(checked)) end
     if checked == el.checked then return end -- no UObject call
     el.checked = checked

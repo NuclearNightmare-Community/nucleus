@@ -128,9 +128,9 @@ end
 ---@since 0.41.0
 function BG.set(h, ...)
     C.enter("badge.set")
-    local el = badge(h, "set")
     local n = 1 + select("#", ...)
     if n ~= 2 and n ~= 3 then C.fail("%s: expected 2 or 3 arguments (handle, text[, level]), got %d", pre("set"), n) end
+    local el = badge(h, "set")
     local text = BG._validText((...), pre("set"))
     local level = select(2, ...) ~= nil and BG._validLevel(select(2, ...), pre("set")) or el.level
     if text == el.text and level == el.level then return end
@@ -146,9 +146,9 @@ end
 ---@since 0.41.0
 function BG.setVisible(h, ...)
     C.enter("badge.setVisible")
-    local el = badge(h, "setVisible")
     local n = 1 + select("#", ...)
     if n ~= 2 then C.fail("%s: expected 2 arguments (handle, visible), got %d", pre("setVisible"), n) end
+    local el = badge(h, "setVisible")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s: visible must be a boolean, got %s", pre("setVisible"), C.describe(v)) end
     X._setVisible(el, v)
@@ -172,8 +172,8 @@ end
 ---@since 0.41.0
 function BG.isShown(h, ...)
     C.enter("badge.isShown")
-    local el = badge(h, "isShown")
     if select("#", ...) > 0 then C.fail("%s: expected 1 argument (handle), got %d", pre("isShown"), 1 + select("#", ...)) end
+    local el = badge(h, "isShown")
     return X._shown(el)
 end
 

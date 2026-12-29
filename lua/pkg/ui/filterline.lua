@@ -313,8 +313,8 @@ end
 ---@since 0.41.0
 function FL.set(h, ...)
     C.enter("filterline.set")
-    local el = line(h, "set")
     argc("set", 2, 1 + select("#", ...), "handle, changes")
+    local el = line(h, "set")
     local ch = (...)
     local p = pre("set")
     if type(ch) ~= "table" then C.fail("%s: changes must be a table { shown, total, filters }, got %s", p, C.describe(ch)) end
@@ -339,8 +339,8 @@ end
 ---@since 0.41.0
 function FL.setVisible(h, ...)
     C.enter("filterline.setVisible")
-    local el = line(h, "setVisible")
     argc("setVisible", 2, 1 + select("#", ...), "handle, visible")
+    local el = line(h, "setVisible")
     local v = (...)
     if type(v) ~= "boolean" then C.fail("%s: visible must be a boolean, got %s", pre("setVisible"), C.describe(v)) end
     X._setVisible(el, v)
@@ -365,8 +365,8 @@ end
 ---@since 0.41.0
 function FL.isShown(h, ...)
     C.enter("filterline.isShown")
-    local el = line(h, "isShown")
     argc("isShown", 1, 1 + select("#", ...), "handle")
+    local el = line(h, "isShown")
     return X._shown(el)
 end
 
