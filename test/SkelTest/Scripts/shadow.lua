@@ -133,22 +133,34 @@ return function(X)
         step("shadow: shaders settle", function() return msAfter(12), 16 end)
         look("sky", 40)
         readShadows("nightmare", 0.85)
+        step("shadow: view settle", function() return msAfter(8), 12 end)
         shot("sh-nightmare-sky")
         look("horizon", 8)
         shot("sh-nightmare-horizon")
         -- a washed-out backdrop, the case the option is for: into the sun, then a white overcast
         step("shadow: look into the sun", function()
+            -- a mid-morning sun is low enough to sit behind the HUD pairs without the parachute covering it
+            local ok, err = pcall(function() FindFirstOf("Ultra_Dynamic_Sky_C")["Time of Day"] = 1000.0 end)
+            check(ok, "SHADOWSUN time of day 10:00 (%s)", ok and "ok" or tostring(err))
+            return msAfter(3), 6
+        end)
+        step("shadow: aim at the sun", function()
             local ok, err = pcall(function()
                 local r = FindFirstOf("Ultra_Dynamic_Sky_C").Sun:K2_GetComponentRotation()
-                X.pc():SetControlRotation({ Pitch = -r.Pitch, Yaw = r.Yaw + 180, Roll = 0 })
-                say("SHADOWSUN looking at the sun: pitch %.0f, yaw %.0f", -r.Pitch, r.Yaw + 180)
+                -- 13 degrees under the sun: the sun then sits at the pairs' height, above the screen's centre
+                X.pc():SetControlRotation({ Pitch = -r.Pitch - 13, Yaw = r.Yaw + 180, Roll = 0 })
+                say("SHADOWSUN the sun is at pitch %.0f, yaw %.0f", -r.Pitch, r.Yaw + 180)
             end)
             check(ok, "SHADOWSUN the camera turned to the sun (%s)", ok and "ok" or tostring(err))
-            return msAfter(3), 6
+            return msAfter(4), 7
         end)
         shot("sh-nightmare-sun")
         step("shadow: overcast", function()
-            local ok, err = pcall(function() FindFirstOf("Ultra_Dynamic_Sky_C")["Cloud Coverage"] = 9.0 end)
+            local ok, err = pcall(function()
+                local u = FindFirstOf("Ultra_Dynamic_Sky_C")
+                u["Time of Day"] = 1200.0
+                u["Cloud Coverage"] = 9.0
+            end)
             check(ok, "SHADOWSKY cloud coverage 9 (%s)", ok and "ok" or tostring(err))
             return msAfter(2), 5
         end)
