@@ -466,7 +466,7 @@ local function cdoOf(kind)
         return cls:GetCDO()
     end)
     if ok and C.valid(o) then return o end
-    C.warnOnce("game look class " .. kind, "game look: %s's %s class could not be loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons and text boxes keep their look", C.NAME, kind, C.NAME)
+    C.warnOnce("game look class " .. kind, "game look: %s's %s class could not be loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons, text boxes and check boxes keep their look", C.NAME, kind, C.NAME)
     return nil
 end
 GL._cdoOf = cdoOf

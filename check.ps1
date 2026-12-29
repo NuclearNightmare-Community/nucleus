@@ -2086,7 +2086,6 @@ $createServer = $started + @(
     "\[$T\] OK WTKEYS E "
     "\[$T\] OK WTKEYSWRAP "
     "\[$T\] OK WTKEYSQ "
-    # Release 15 polish story 20: focus follows LB/RB and Q/E (worldtabs.lua WTFOCUS..., once per theme)
     # Design language ticket 46: the game's check boxes (worldtabs.lua WTCHECK...)
     "\[$T\] OK WTCHECK polar-night: "
     "\[$T\] OK WTCHECKHOVER "
@@ -2094,6 +2093,7 @@ $createServer = $started + @(
     "\[$T\] OK WTCHECKSTOCK live nightmare: "
     "\[$T\] OK WTCHECK polar-night again: "
     "\[$T\] OK WTCHECKSTOCK stock open: "
+    # Release 15 polish story 20: focus follows LB/RB and Q/E (worldtabs.lua WTFOCUS..., once per theme)
     "\[$T\] OK WTFOCUSTAB polar-night E: "
     "\[$T\] OK WTFOCUSTAB polar-night Q: "
     "\[$T\] OK WTFOCUSTAB polar-night Q wrap: "
@@ -2578,6 +2578,9 @@ $themes = $started + @(
     "#10|\[$T\] OK HVSTILL menu1 nightmare [a-z ]+: the game's own (hover|focus look), reported only "
     "!\[$T\] FAIL HVSTILL"
     "!\] WARN game look"
+    # Design language ticket 46: the OPTIONS tabs' check boxes (thscreens.lua P37CHECK)
+    "#5|\[$T\] OK P37CHECK menu1 tab \d polar-night: "
+    "\[$T\] OK P37CHECK menu1 live nightmare: "
     "\[$T\] END result=PASS"
 )
 # UI design system story 30: the user's crash path by real clicks in both themes (thscreens.lua lobbyMM): a live theme

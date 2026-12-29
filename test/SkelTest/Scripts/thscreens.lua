@@ -516,13 +516,14 @@ return function(X)
         -- user widgets entered, a MultipleSelectBox_C only when withPickers): count, total, the first names, and a histogram
         -- of the classes seen (controls: CheckBox, Slider, MultipleSelectBox_C)
         local function worn37(root, withPickers)
-            local n, tot, names, hist, seen = 0, 0, {}, {}, 0
+            local n, tot, names, hist, seen, boxes = 0, 0, {}, {}, 0, {}
             local st = v(root) and { root } or {}
             while #st > 0 and seen < 6000 do
                 local w = table.remove(st)
                 seen = seen + 1
                 local cls = try(function() return w:GetClass():GetFName():ToString() end) or "?"
                 hist[cls] = (hist[cls] or 0) + 1
+                if cls == "CheckBox" then boxes[#boxes + 1] = w end
                 local res
                 if cls == "Border" then res = try(function() return w.Background.ResourceObject end)
                 elseif cls == "Image" then res = try(function() return w.Brush.ResourceObject end)
@@ -550,7 +551,7 @@ return function(X)
                     end
                 end
             end
-            return n, tot, names, hist
+            return n, tot, names, hist, boxes
         end
         local function clickWidget37(label, getter)
             step("p37: click " .. label, function()
@@ -1006,7 +1007,7 @@ return function(X)
             end)
             local function report(label, wantNucleus)
                 local s = liveOf("SettingsMenu_draggable_C")
-                local n, tot, names, hist = worn37(s and rootOf(s), true)
+                local n, tot, names, hist, boxes = worn37(s and rootOf(s), true)
                 local parts = {}
                 for _, k in ipairs({ "CheckBox", "Slider", "MultipleSelectBox_C", "ScrollBox", "UI_Button_Master_C", "TextBlock" }) do parts[#parts + 1] = k .. "=" .. tostring(hist[k] or 0) end
                 say("P37OPT %s: worn %s of %s (%s); %s", label, tostring(n), tostring(tot), table.concat(names, ","), table.concat(parts, " "))
@@ -1017,6 +1018,18 @@ return function(X)
                 if wantNucleus ~= nil then
                     check(s ~= nil and (wantNucleus and others == 0 or (not wantNucleus) and n > 0), "P37OPT %s: %s worn piece(s) on the visible tab (%s of %s; %s besides the microphone test buttons)", label,
                         wantNucleus and "no" or "the game's", tostring(n), tostring(tot), tostring(others))
+                    -- design language ticket 46: every check box draws core's icons under polar-night, none under nightmare
+                    local core46, other = 0, nil
+                    for _, b in ipairs(boxes) do
+                        local function res(state) return fname(try(function() return b.WidgetStyle[state].ResourceObject end)) end
+                        local on, off = res("CheckedImage"), res("UncheckedImage")
+                        local ok
+                        if wantNucleus then ok = on == "T_CheckboxOn" and off == "T_CheckboxOff"
+                        else ok = on ~= "T_CheckboxOn" and on ~= "?" and off ~= "T_CheckboxOff" and off ~= "?" end
+                        if ok then core46 = core46 + 1 else other = other or (fname(b) .. " ticked " .. on .. ", unticked " .. off) end
+                    end
+                    check(#boxes > 0 and core46 == #boxes, "P37CHECK %s: %d of %d check boxes draw %s%s", label, core46, #boxes,
+                        wantNucleus and "core's icons" or "the game's images", other and (" (first other: " .. other .. ")") or "")
                 end
             end
             for i = 0, (nTabs or 5) - 1 do
