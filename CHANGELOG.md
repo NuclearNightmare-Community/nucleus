@@ -4,6 +4,51 @@ All notable changes to Nucleus are recorded here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-12-30
+
+### Added
+
+- `core.world`: `get()` tells a mod its role and the level it is in (the level's package path), and `watch(fn)` calls `fn(role, map)` once for every loaded world, the current one included; `unwatch(id)` stops it (features `world`, `world.get`, `world.watch`, `world.unwatch`).
+- `core.alive(value)`: tells whether a value is a live game object (feature `alive`).
+
+For players: nothing changes. This is for mod authors only.
+- `style.shadow = true` on `core.ui.text` and `core.ui.image`: a dark shadow behind the text or icon, off by default and drawn only in the Nightmare theme (features `ui.text.shadow`, `ui.image.shadow`).
+
+For players: mods that ask for it get HUD text and icons that stay readable over a bright sky or snow.
+
+### Changed
+
+- Every `core.ui` function refuses more arguments than it documents, with one error naming the function and the count; before, most ignored them. An explicit `nil` counts. For mod authors: a call that passed too much used to work and now raises. Look for a last argument that returns two values (`text.set(h, s:gsub(a, b))`: put it in parentheses), a parameter passed on as `nil`, and a `core.ui` function handed over as a callback that gets more arguments. The API reference and `types/nucleus.d.lua` mark the functions that exist for tests and diagnostics `Unsupported:`.
+  For players: nothing changes.
+
+### Fixed
+
+- The first drop-down list, game choice list or confirm of a session is ready for a click outside from the click that opens it: the `Nucleus_OnBackdrop` hook is registered and the confirm card's material loaded on a UI tick, outside any hook, as soon as a drop-down or another element with a callback exists (button, checkbox, choice, row, slider, text box, notice, filter line; `ui/screen.lua`). The registration is now logged at info level. Before, the hook waited for the next UI tick after the open (60 to 450 ms), and a Nightmare confirm could show the flat card first.
+  For players: the first list of a session closes at once on a click outside it.
+- Map setup: a Generator marker with an empty `Equipment` list is no longer refused. It spawns, can be run, and drives whatever `Lights` and `Doors` it lists, or nothing. One whose `Equipment` named only levers the lever pick left out now also spawns when it has lights or doors.
+
+For players: a map's generator that only powers lights or doors now appears, so those lights start off and those doors locked until you run it.
+- Polar Night draws an unticked check box's frame in `dim` instead of `control-frame`, in Nucleus windows and on the game's own check boxes: 3:1 or more on every face, the focused row's band included (design language ticket 56).
+
+For players: in Polar Night, empty check boxes are easier to see, also on the highlighted row.
+- Under Polar Night and Midnight Sun, the game's own check boxes (Create World's World Settings, and those in other game
+  windows Nucleus restyles) are drawn with Nucleus's flat check box icons and accent, not with the game's red fill. Nightmare
+  and Auto keep the game's boxes.
+
+For players: the game's ticked check boxes no longer show red in Polar Night and Midnight Sun; they use the accent colour.
+- The help line's text is drawn in the theme's text colour, on game screens and in mod windows. It used to be dim grey and hard to read under Polar Night (design language ticket 47).
+- A game screen's help line now takes the new theme's font and colour when the Theme setting is changed while the screen is open.
+
+For players: the help line at the bottom of a screen or window is easier to read in the Polar Night theme, and on game screens it now follows a theme change.
+- Polar Night, keys mode: a labelled dimmed or selected button in a row now shows the accent frame (accent-ink on a selected one) instead of its old focus look, and a labelled faceless button (background and hover "none") in a row no longer gets the solid cyan chip: nothing extra in a list row, whose band and bar mark it, or the frame elsewhere. For players: moving with the keyboard or a controller no longer paints a solid cyan block behind a mod's name in the list.
+- A drop-down in a window opened during a match (or in the lobby, or over the pause menu) now opens its list: the list opens over whatever its window is over. It used to log `its list could not open: ... the title-screen menu is not open` (design language ticket 55).
+
+For players: drop-downs in mod windows opened during a match now open.
+- A map built for marker classes older than the ones Nucleus ships no longer closes the game while its level loads. Nucleus has a map floor (`mod.json` `compat.mapFloor`, 0.56.0): a map mod whose `dependsOn` minimum for Nucleus is below it, or above the running version, or missing or unreadable, is not offered in Create World or Next Location, the title menu says why, and its level is stopped from loading (new natives `Nucleus_MapGuard` / `Nucleus_MapGuardTake`). `unreal/map-floor.ps1` fails the tests when a marker class layout changes without the floor raised.
+  The start notice about such a map no longer hides or delays the message of a join that failed for another reason.
+  For players: a map that was made for an older Nucleus no longer crashes the game. It isn't listed, and the title menu tells you to install a newer version of the map. Maps made before this version need an update.
+- `core.ui.game.worldTabs`: LB/RB and Q/E on Create World's World Settings now move keyboard and controller focus with the tab: from a tab button to the shown tab's button, from a setting to the new tab's first setting. For players: the highlight follows the tab you switch to, instead of staying on the old tab or on a setting you can no longer see.
+
 ## [0.57.1] - 2026-12-27
 
 ### Fixed
