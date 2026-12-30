@@ -5,6 +5,7 @@
 --                  (each refused with its exact message, nothing created); with phase "pieces" (the menu scenario) also
 --                  the ones that need a window (a second confirm)
 --   offThread(P)   every new entry point off the game thread
+--   build()        the kinds scenario: past the startup screen, then steps() (ticket 56)
 --   steps()        the menu scenario's story 9 steps, in each theme (polar-night, then nightmare): window kd9 with a drop-down
 --                  (15 options with counts), a filter line, a button with a tooltip; DDMOUSE (a real click opens the list
 --                  under the control, a real click on option 6 chooses it: onChange once), DDPAD (Enter, Down twice,
@@ -261,6 +262,123 @@ return function(X)
         S.W, S.D, S.F, S.B = nil, nil, nil, nil
     end
 
+    -- Design language ticket 56: which button draws the focus frame in a confirm, per input mode. What is drawn is read
+    -- from the button's own Normal brush (Polar Night's focused state: a 2-unit accent outline; unfocused 1 unit).
+    local function drawn(id)
+        local e, w = el(id), live(id)
+        local o = w and try(function() return w.Btn.WidgetStyle.Normal.OutlineSettings end)
+        local width = o and try(function() return tonumber(o.Width) end)
+        local col = o and try(function() local c = o.Color.SpecifiedColor return string.format("%.3f,%.3f,%.3f", c.R, c.G, c.B) end)
+        return { flat = e ~= nil and e.flatOn == true, frame = e ~= nil and e.frameOn == true, w = width, c = col }
+    end
+    local function focusLog(theme, label)
+        local c, o = drawn("#confirm:cancel"), drawn("#confirm:ok")
+        local st = { mode = mod("focus")._mode(), focus = focusId(), cancel = c, ok = o, open = core().ui.confirm.isOpen() }
+        say("KDFOCUSLOG %s %s mode=%s focus=%s cancel flatOn=%s frameOn=%s outline=%s (%s) ok flatOn=%s frameOn=%s outline=%s (%s)", theme, label,
+            tostring(st.mode), tostring(st.focus), tostring(c.flat), tostring(c.frame), tostring(c.w), tostring(c.c),
+            tostring(o.flat), tostring(o.frame), tostring(o.w), tostring(o.c))
+        return st
+    end
+    -- want: { mode, focus ("cancel" | "ok"), marked ("cancel" | "ok" | nil: none) }. The frame is judged in Polar Night
+    -- only (Nightmare's focus look is the game's selection material: the shot shows it).
+    local function focusCheck(theme, label, st, want)
+        local ok = st.open and st.mode == want.mode and st.focus == "#confirm:" .. want.focus
+        if theme == "polar-night" then
+            for _, b in ipairs({ "cancel", "ok" }) do
+                -- the one-button form hides CANCEL: not judged
+                if not (want.single and b == "cancel") then
+                    local d = st[b]
+                    ok = ok and d.frame == (want.marked == b) and d.w == (want.marked == b and 2 or 1)
+                end
+            end
+        end
+        check(ok, "KDFOCUS %s %s: mode %s, focus %s, frame on %s", theme, label, tostring(st.mode), tostring(st.focus),
+            theme == "polar-night" and (st.cancel.frame and "cancel" or st.ok.frame and "ok" or "none") or "(not judged)")
+    end
+    local function openTwo()
+        core().ui.confirm.open{ title = "DELETE THIS PRESET?", text = "THE PRESET AND ITS VALUES GO FOR GOOD. THIS CAN'T BE UNDONE.",
+            confirm = "DELETE", screen = S.W, onConfirm = function() end }
+    end
+    local function openSingle()
+        core().ui.confirm.open{ title = "ABOUT THIS MOD", text = "A DIALOG THAT ONLY INFORMS.", confirm = "CLOSE", cancel = false, screen = S.W }
+    end
+    local function away()
+        step("kinds: focus pointer away", function()
+            local w = screenW("kd9")
+            local r = w and absR(w)
+            if not check(r ~= nil, "KDPOINT the window has a corner to rest the pointer on") then return end
+            return request(string.format("move %d %d", math.floor(r.r - 40), math.floor(r.b - 40))), 30, "move the pointer away"
+        end)
+        step("kinds: focus pointer settle", function() return msAfter(0.6), 3 end)
+    end
+    -- One open by keys (pad: with the gamepad device override; the key press sets the keys mode), read at once and after
+    -- a second; a two-button form then steps right to the action button.
+    local function keyCase(theme, label, open, pad, single)
+        local first = single and "ok" or "cancel"
+        away()
+        if pad then step("kinds: focus pad override " .. theme, function() core().ui.debug.device("gamepad") end) end
+        key("DOWN", "focus " .. label .. " mode " .. theme)
+        step("kinds: focus open " .. label .. " " .. theme, function()
+            open()
+            focusCheck(theme, label .. " at the open", focusLog(theme, label .. " at the open"), { mode = "keys", focus = first, marked = first, single = single })
+            return msAfter(1.2), 3
+        end)
+        step("kinds: focus read " .. label .. " " .. theme, function()
+            focusCheck(theme, label .. " after a second", focusLog(theme, label .. " after a second"), { mode = "keys", focus = first, marked = first, single = single })
+        end)
+        shot("kd-focus-" .. label .. "-" .. theme)
+        if not single then
+            key("RIGHT", "focus " .. label .. " right " .. theme)
+            step("kinds: focus right " .. label .. " " .. theme, function()
+                focusCheck(theme, label .. " after RIGHT", focusLog(theme, label .. " after RIGHT"), { mode = "keys", focus = "ok", marked = "ok" })
+            end)
+            shot("kd-focus-" .. label .. "-right-" .. theme)
+        end
+        key("ESCAPE", "focus " .. label .. " close " .. theme)
+        if pad then step("kinds: focus pad override off " .. theme, function() core().ui.debug.device(nil) end) end
+    end
+    -- Mod Manager's catalog trust prompt, as it builds it (catdialog.lua): its own window, DECLINE (standard) then ACCEPT AND
+    -- ADD (primary), focus on DECLINE. Core's part: DECLINE draws the frame beside the primary button's light face.
+    local function trustCase(theme)
+        away()
+        key("DOWN", "focus trust mode " .. theme)
+        step("kinds: focus trust open " .. theme, function()
+            local ui = core().ui
+            S.T = ui.screen.open{ id = "kdtrust", theme = theme, title = "Add Catalog", size = { w = 900, h = 420 } }
+            local acts = ui.row.create{ id = "kdtrust.acts", place = { screen = S.T, corner = "top-left" } }
+            S.decline = ui.button.create{ id = "kdtrust.decline", label = "DECLINE", place = { row = acts }, onClick = function() end }
+            ui.button.create{ id = "kdtrust.accept", label = "ACCEPT AND ADD", place = { row = acts }, variant = "primary", onClick = function() end }
+            ui.focus(S.decline)
+            return msAfter(1.2), 3
+        end)
+        step("kinds: focus trust read " .. theme, function()
+            local d, a = drawn("kdtrust.decline"), drawn("kdtrust.accept")
+            check(mod("focus")._mode() == "keys" and focusId() == "kdtrust.decline" and d.frame and d.w == 2 and not a.frame,
+                "KDFOCUS %s trust: mode %s, focus %s, DECLINE frame %s (%s), ACCEPT AND ADD frame %s (%s)", theme, tostring(mod("focus")._mode()),
+                tostring(focusId()), tostring(d.frame), tostring(d.w), tostring(a.frame), tostring(a.w))
+        end)
+        shot("kd-focus-trust-" .. theme)
+        step("kinds: focus trust close " .. theme, function() core().ui.screen.close(S.T) return msAfter(0.8), 3 end)
+    end
+    local function focusProbe(theme)
+        if theme == "polar-night" then trustCase(theme) end
+        keyCase(theme, "keys", openTwo)
+        keyCase(theme, "pad", openTwo, true)
+        keyCase(theme, "one", openSingle, false, true)
+        step("kinds: focus mouse button " .. theme, function()
+            S.M = core().ui.button.create{ id = "kd9.open", label = "OPEN CONFIRM", onClick = openTwo,
+                place = { screen = S.W, absolute = { anchor = "top-left", x = 0, y = 200 } } }
+            return msAfter(0.8), 3
+        end)
+        click("focus mouse open " .. theme, at("kd9.open", "Btn"))
+        step("kinds: focus mouse read " .. theme, function()
+            focusCheck(theme, "mouse", focusLog(theme, "mouse"), { mode = "mouse", focus = "cancel" })
+        end)
+        shot("kd-focus-mouse-" .. theme)
+        key("ESCAPE", "focus mouse close " .. theme)
+        step("kinds: focus mouse button off " .. theme, function() core().ui.button.remove(S.M) end)
+    end
+
     -- ---------------------------------------------------------------- the perk menu step (story 16)
     local PERK_BTNS = { "UI_Button_Master", "UI_Button_Master_1", "UI_Button_Master_2", "UI_Button_Master_3", "UI_Button_Master_4",
         "UI_Button_Master_5", "UI_Button_Master_6", "UI_Button_Master_7", "UI_Button_Master_8", "UI_Button_Master_89", "UI_Button_Master_104" }
@@ -367,6 +485,35 @@ return function(X)
         end)
     end
 
+    -- Design language ticket 56: the kinds scenario, KD.steps alone (the menu scenario runs the same steps after its own):
+    -- windows open only over the title-screen menu, so past the press-any-key screen first.
+    function KD.build()
+        local UI = core().ui
+        X.waitWorld("menu1", "NewMainMenu", 120)
+        local function inViewportAny(short) return #inViewport(short) > 0 end
+        step("kinds: startup screen", function()
+            local deadline = os.clock() + 60
+            return function() return inViewportAny("UI_Startup_C") or inViewportAny("MainMenu_C") or os.clock() > deadline end, 65, "startup screen"
+        end)
+        step("kinds: startup settle", function() return msAfter(2), 4 end)
+        step("kinds: startup", function()
+            if UI.menu.isOpen() then return end
+            local done = request("key ENTER")
+            local deadline, tries = os.clock() + 15, 1
+            return function()
+                if UI.menu.isOpen() then return true end
+                if os.clock() > deadline and done() and tries < 4 then
+                    tries, deadline = tries + 1, os.clock() + 15
+                    say("STARTUP no menu yet; Enter again (%d)", tries)
+                    done = request("key ENTER")
+                end
+                return false
+            end, 70, "menu after Enter"
+        end)
+        step("kinds: menu settle", function() return msAfter(3), 6 end)
+        KD.steps()
+    end
+
     function KD.steps()
         KD.cases("pieces")
         for _, theme in ipairs({ "polar-night", "nightmare" }) do
@@ -459,6 +606,7 @@ return function(X)
                     "FILTERLINE %s '%s' %d plate, CLEAR %s, R onClear %d; none: '%s' %d plates, CLEAR %s, R %d", theme, tostring(S.flText), S.flPlates,
                     tostring(S.flClear), S.flClears, tostring(txt), plates, noClear and "hidden" or "shown", S.clears)
             end)
+            focusProbe(theme)
             -- CONFIRM: in the window's theme, CANCEL focused, Enter: onCancel once after the close
             step("kinds: confirm open " .. theme, function()
                 core().ui.confirm.open{ title = "DELETE THIS PRESET?", text = "THE PRESET AND ITS VALUES GO FOR GOOD. THIS CAN'T BE UNDONE.",
@@ -471,6 +619,7 @@ return function(X)
                 S.cfTheme = rec and mod("common").themeOfWindow(rec).name
                 S.cfFocus = focusId()
                 S.cfOpen = core().ui.confirm.isOpen()
+                focusLog(theme, "CONFIRM")
             end)
             shot("th-confirm-" .. theme)
             key("ENTER", "confirm cancel " .. theme)
@@ -500,6 +649,7 @@ return function(X)
                 S.c1 = { focus = focusId(), okVis = okEl and okEl.visible, cVis = cEl and cEl.visible,
                     wOk = wOk and try(function() return wOk:GetVisibility() end), wC = wC and try(function() return wC:GetVisibility() end),
                     items = bar and #bar.items, back = bar and bar.backKey }
+                focusLog(theme, "CONFIRM1")
             end)
             shot("th-confirm1-" .. theme)
             key("LEFT", "confirm1 left " .. theme) -- the hidden CANCEL is no focus target

@@ -182,6 +182,12 @@ do
     ok(math.abs(ob.r - c.strong.r) < 1e-6 and math.abs(ob.g - c.strong.g) < 1e-6 and math.abs(ob.b - c.strong.b) < 1e-6, "polar-night: the text box's frame on a plate or the focus band is strong")
     local fr = th.textboxStyle.frame.outline
     ok(math.abs(fr.r - c["control-frame"].r) < 1e-6 and th.buttonStyle.standard.normal.outline.r == fr.r, "polar-night: the text box and standard button frames are control-frame")
+    -- design language ticket 56: an unticked check box's frame (its icon tint) reads 3:1 on every face it sits on
+    local off = th.checkboxTints.off
+    ok(off.r == c.dim.r and off.g == c.dim.g and off.b == c.dim.b and off.a == c.dim.a, "polar-night: an unticked box is drawn in `dim`")
+    for _, face in ipairs({ "panel", "surface", "plate", "rowFocus" }) do
+        atLeast("polar-night: the unticked box on " .. face, off, c[face], 3.0)
+    end
     -- the error banner stays red
     local e = c.banner.error
     ok(e.border.r > e.border.g and e.border.r > e.border.b and e.ink.r > e.ink.b, "polar-night: the error banner is still red")

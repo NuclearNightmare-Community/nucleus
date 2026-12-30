@@ -2339,8 +2339,8 @@ do
     GL.sync(HOST, s, "polar-night")
     local st = box.styled
     ok(st and st.off.name == "T_CheckboxOff" and st.on.name == "T_CheckboxOn", "ticket 46: a game check box takes core's checkbox-off and checkbox-on icons", table.concat(warns, " | "))
-    ok(st and #st.c == 12 and same(st.c, 1, col["control-frame"]) and same(st.c, 5, col.accent) and same(st.c, 9, col.accent),
-        "ticket 46: unticked control-frame; hovered, pressed and ticked the accent")
+    ok(st and #st.c == 12 and same(st.c, 1, col.dim) and same(st.c, 5, col.accent) and same(st.c, 9, col.accent),
+        "ticket 46: unticked dim (ticket 56); hovered, pressed and ticked the accent")
     GL.sync(HOST, s, "nightmare")
     ok(box.styled == nil and box.copiedFrom == ARCH, "ticket 46: Nightmare puts the archetype's style back")
     GL.sync(HOST, s, "polar-night")

@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'shadow', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'kinds', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'shadow', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -1283,25 +1283,37 @@ foreach ($id in 'title-num', 'title-empty', 'title-long', 'title-noen', 'eyebrow
 # click outside, the filter line and CLEAR on R, the confirm dialog, the themed tooltip; the kd-* cases with the window
 # ones; shots th-dd-open-<theme>, th-confirm-<theme>, th-tip-<theme> (and themes.lua's th-kinds-<theme>); no WARN of
 # the new paths.
+$kindsChecks = @()
 foreach ($th in 'polar-night', 'nightmare') {
-    $menuChecks += @(
+    $kindsChecks += @(
         "\[$T\] OK DDMOUSE $th opened true under true, option 6 chosen \(6 OPTION 6\), closed shows 'OPTION 6', onChange 1 "
         "\[$T\] OK DDPAD $th Enter opened \(focus #dd:o6\), Down x2, Enter chose 8 \(onChange 2\); Enter, Escape: no change \(8\), focus back on kd9\.dd"
         "\[$T\] OK DDOUTSIDE $th closed, no change \(8\), onChange 2"
         "\[$T\] OK FILTERLINE $th 'Showing 2 of 6' 1 plate, CLEAR true, R onClear 0; none: 'Showing 6 of 6' 0 plates, CLEAR hidden, R 0"
         "\[$T\] OK CONFIRM $th opened in $th, CANCEL focused \(#confirm:cancel\), Enter: onCancel 1 after the close, onConfirm 0"
         "\[$T\] OK TIPLOOK $th "
+        "\[$T\] OK KDFOCUS $th keys at the open: "
+        "\[$T\] OK KDFOCUS $th keys after a second: "
+        "\[$T\] OK KDFOCUS $th keys after RIGHT: "
+        "\[$T\] OK KDFOCUS $th pad at the open: "
+        "\[$T\] OK KDFOCUS $th pad after a second: "
+        "\[$T\] OK KDFOCUS $th pad after RIGHT: "
+        "\[$T\] OK KDFOCUS $th one at the open: "
+        "\[$T\] OK KDFOCUS $th one after a second: "
+        "\[$T\] OK KDFOCUS $th mouse: "
     )
 }
-$menuChecks += @(
+$kindsChecks += @(
     "\[$T\] OK KDSTATS drop-down opens \d+, chooses \d+, changes 4, placed \d+, flipped \d+, throws 0"
     "!\[$T\] FAIL (KDWIN|KDPOINT)"
     "!\[$T\] WARN .*(drop-down|filter line|badge '|progress '|spinner '|tooltip widget|confirm on|card place|close callback|theme setter (StyleBox|SetOutline|SetPlates|SetBadgeLook|SetBarLook|SetThrobberLook|SetTipLook|SetCardFlat|ViewportBox))"
 )
 foreach ($id in 'dd-notable', 'dd-65', 'fl-gt', 'fl-nine', 'bg-level', 'pg-nan', 'cf-text401', 'none-made', 'has',
                 'cf-twice', 'cf-first-kept', 'fl-inlist', 'dd-set-range', 'dd-setopt-sel', 'dd-place-in') {
-    $menuChecks += "\[$T\] OK CASE pieces\.kd-$id "
+    $kindsChecks += "\[$T\] OK CASE pieces\.kd-$id "
 }
+$kindsChecks += "\[$T\] OK KDFOCUS polar-night trust: "
+$menuChecks += $kindsChecks
 # Core story 24: the ic-* group, on window IC (menu3), and every new function off the game thread.
 foreach ($id in 'style-key', 'overflow-bad', 'overflow-num', 'overflow-button', 'overflow-panel', 'overflow-list', 'overflow-row', 'overflow-clip-ok',
                 'img-none', 'img-args', 'img-unknown', 'img-id', 'img-kindid', 'img-src-path', 'img-src-long', 'img-src-icon', 'img-src-two',
@@ -2964,6 +2976,7 @@ $expect = @{
     'themes'    = $themes
     'dependents' = $dependents
     'menu'      = $menuChecks
+    'kinds'     = $started + @("\[$T\] SCENARIO kinds ") + $kindsChecks + @("\[$T\] END result=PASS")
     'createserver' = $createServer
     'gameinsert' = $gameInsert
     'pausemenu' = $pauseMenu
