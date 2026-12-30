@@ -606,7 +606,7 @@ return function(X)
                 if try(function() return b.w:IsChecked() end) == true then ticked = ticked + 1 end
                 for _, state in ipairs(CHECK_STATES) do
                     local on = state:find("^Checked") ~= nil
-                    local want = (on or state:find("Hovered") or state:find("Pressed")) and col.accent or col["control-frame"]
+                    local want = (on or state:find("Hovered") or state:find("Pressed")) and col.accent or col.dim
                     local s = brushOf(b.w, state)
                     local a = arch and brushOf(arch, state)
                     if not (s.image == (on and "T_CheckboxOn" or "T_CheckboxOff") and near(s.r, want.r) and near(s.g, want.g) and near(s.b, want.b) and near(s.a, want.a)

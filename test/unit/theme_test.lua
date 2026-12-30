@@ -142,8 +142,8 @@ do
     ok(hexIs(NU.focusChipInk, "#101418"), "polar-night: what is drawn on the accent is #101418")
     ok(hexIs(NU.checkboxTints.on, "#6dd5ed") and hexIs(NU.checkboxTints.onHover, "#6dd5ed") and NU.checkboxTints.on ~= NU.color.accent,
         "polar-night: a ticked checkbox (an on state) is the accent (its own copy)")
-    ok(hexIs(NU.checkboxTints.off, "#666d74") and hexIs(NU.checkboxTints.onPressed, "#101418") and hexIs(NU.checkboxTints.offHover, "#101418") and hexIs(NU.checkboxTints.offPressed, "#101418"),
-        "polar-night: an unticked box is the control frame, its hover and pressed icons the accent's ink")
+    ok(hexIs(NU.checkboxTints.off, "#9aa3ab") and hexIs(NU.checkboxTints.onPressed, "#101418") and hexIs(NU.checkboxTints.offHover, "#101418") and hexIs(NU.checkboxTints.offPressed, "#101418"),
+        "polar-night: an unticked box is dim, its hover and pressed icons the accent's ink")
     ok(near(NU.arrowPressed.r, NU.color.accent.r) and NU.arrowPressed.a == 0.6 and NU.arrowHover.a == 0.35, "polar-night: the choice arrows' hover 0.35 and pressed 0.6 accent")
     ok(NU.window.background.a == 1 and hexIs(NU.window.background, "#17191b"), "polar-night window: a flat opaque #17191b panel")
 end

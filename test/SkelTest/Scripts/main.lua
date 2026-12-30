@@ -6945,7 +6945,7 @@ SETS.PN = dofile(scriptDir .. "\\panel.lua")({ case = case, E = E, step = step, 
     core = function() return core end, request = request, absR = absR })
 -- UI design system story 9: the new kinds (kinds.lua): the kd-* bad-input cases and the menu scenario's DDMOUSE ... TIPLOOK.
 SETS.KD = dofile(scriptDir .. "\\kinds.lua")({ case = case, E = E, step = step, check = check, say = say, CORE = CORE,
-    core = function() return core end, request = request, absR = absR })
+    core = function() return core end, request = request, absR = absR, waitWorld = waitWorld })
 -- UI design system story 7: the Theme setting on the title menu, the HUD and the Journal (thscreens.lua): the themes
 -- scenario (MENUTHEME, HUDTHEME, JTHEME, JAUTO, the th-* shots and audits).
 SETS.TS = dofile(scriptDir .. "\\thscreens.lua")({ step = step, check = check, say = say, CORE = CORE, core = function() return core end,
@@ -7391,6 +7391,8 @@ client.connect{
             SETS.MSW.build() -- core story 68: one mod's switch, seven sessions (VM only)
         elseif SCENARIO == "dropdown-gc" then
             SETS.DG.build() -- release 15 polish story 17: a drop-down's list after a garbage collection
+        elseif SCENARIO == "kinds" then
+            SETS.KD.build() -- design language ticket 56: the new kinds' steps alone (the confirm's focus mark)
         elseif SCENARIO == "listsel" then
             SETS.LSEL.build() -- design language story 33: one selection for a list with a side panel
         elseif SCENARIO == "scope-host" then

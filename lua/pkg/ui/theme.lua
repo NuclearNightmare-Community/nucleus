@@ -522,8 +522,10 @@ local POLAR_NIGHT = {
     checkboxOn = { icon = "checkbox-on" }, checkboxOff = { icon = "checkbox-off" }, -- story 16: core's flat icons, tinted by checkboxTints
     -- on and onHover: "accent" (an on state; build() puts the accent in, so a swap recolours them)
     -- design language CAP-2: hover and pressed faces are the accent, so the icon there is the accent's ink (white on cyan is 1.69:1)
+    -- design language ticket 56: an unticked box is `dim` (DESIGN C16), 3:1 or more on every face, the focused row's band too
+    -- (control-frame is 2.9:1 there)
     checkboxTints = { on = "accent", onHover = "accent", onPressed = "accentInk",
-        off = "control-frame", offHover = "accentInk", offPressed = "accentInk" },
+        off = "dim", offHover = "accentInk", offPressed = "accentInk" },
     buttonPad = { l = 18, t = 6, r = 18, b = 6 }, buttonMinHeight = 44,
     -- story 15's plain face (a dimmed, selected or explicitly styled button), the accent on hover and press
     plainButton = { face = "surface", hover = "accent", pressed = "accent" },
