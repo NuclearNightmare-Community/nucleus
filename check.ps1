@@ -22,7 +22,7 @@
 param(
     [string] $Instance,
     [string] $Log,
-    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'kinds', 'createserver', 'mapmod', 'mapold', 'items', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'shadow', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
+    [ValidateSet('skeleton', 'no-native', 'no-pak', 'bad-input', 'ui', 'journal', 'themes', 'menu', 'kinds', 'createserver', 'mapmod', 'mapold', 'items', 'generators', 'gameinsert', 'pausemenu', 'winmatch', 'nativerow', 'worldhelp', 'worldhelp-stock', 'intercept', 'scope-host', 'unverified', 'controls', 'controls-restart', 'image', 'shadow', 'listsel', 'dropdown-gc', 'modswitch', 'orphan', 'dependents', 'soak', 'manual', 'net-host', 'net-client', 'net-vanilla-host',
                  'presence-host', 'presence-client', 'presence-vanilla-host', 'mapjoin-host', 'mapjoin-client', 'mapjoin-client-old', 'mapjoin-client-missing', 'mapjoin-client-outdated')]
     [string] $Scenario = 'skeleton',
     [ValidateSet('host', 'vm')] [string] $Target = 'host',
@@ -2766,6 +2766,31 @@ $items = $started + @(
     "!\[$N\] (WARN|ERROR) MAPSETUP"
     "\[$T\] END result=PASS"
 )
+# Core story 89: a map's generator can power anything, or nothing. One launch written for the VM (run.ps1 -Scenario generators
+# -Target vm): four Generator markers spawned at run time (lights only, a door only, nothing, a computer), core's sections run
+# on them, then each generator run with a real interaction.
+$generators = $started + @(
+    "\[$T\] SCENARIO generators "
+    "\[$T\] OK GEN-MARKERS "
+    "\[$T\] OK GEN-RUN "
+    "\[$T\] OK GEN-SPAWN 4 of 4 "
+    "\[$T\] OK GEN-EQUIPMENT "
+    "\[$T\] OK GEN-DARK "
+    "\[$T\] OK GEN-LOCKED "
+    "\[$T\] OK GEN-OFF "
+    "#4|\[$T\] OK GEN-POWERED "
+    "\[$T\] OK GEN-LIT "
+    "\[$T\] OK GEN-OTHERS "
+    "\[$T\] OK GEN-UNLOCKED "
+    "\[$T\] OK GEN-EMPTY "
+    "\[$T\] OK GEN-RADIO "
+    "\[$T\] OK GENDONE "
+    "#4|\[$T\] MAPLOG OK WIRE BP_GeneratorGameplayNew_C `"Story89 "
+    "!\[$T\] MAPLOG FAIL "
+    "!\[$T\] FAIL "
+    "!\[$N\] (WARN|ERROR) MAPSETUP"
+    "\[$T\] END result=PASS"
+)
 if ($NoRegion) { # game-update V8.3.3 story 78: the fixture without map.region gives the plain "<name> (<date>)" line
     $mapMod = @($mapMod | ForEach-Object { if ($_ -like "*Test Region*") { "\[$N\] MAPTITLE touchdown text '.*' -> 'Demo Map \(test\) \(.*\)'"; "!\[$N\] MAPTITLE touchdown text '.*' -> '.*, Test Region" } else { $_ } })
 }
@@ -2956,6 +2981,7 @@ $expect = @{
     'modswitch' = $modswitch
     'mapmod' = $mapMod
     'items' = $items
+    'generators' = $generators
     'unverified' = $unverified
     'scope-host' = $scopeHost
     'presence-host' = $presenceHost

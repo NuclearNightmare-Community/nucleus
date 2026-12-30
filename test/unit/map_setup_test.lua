@@ -671,8 +671,10 @@ do
     ok(why and why:find("no spawned object", 1, true), "equipment: a marker that spawns nothing refused", why)
     _, why = MS.checkEquipment({ good, good }, "/L.L:PersistentLevel.G", sp)
     ok(why and why:find("twice", 1, true), "equipment: a duplicate refused", why)
-    _, why = MS.checkEquipment({}, "/L.L:PersistentLevel.G", sp)
-    ok(why and why:find("empty", 1, true), "equipment: no entries refused", why)
+    local none, w0, d0, sk0 = MS.checkEquipment({}, "/L.L:PersistentLevel.G", sp)
+    ok(none and #none == 0 and w0 == nil and #d0 == 0 and not sk0, "equipment: no entries are fine (an empty list)", w0)
+    none, w0, d0, sk0 = MS.checkEquipment({ good }, "/L.L:PersistentLevel.G", sp, { ["/L.L:PersistentLevel.C"] = true })
+    ok(none == nil and w0 == "Equipment only names unpicked levers" and #d0 == 1 and sk0 == true, "equipment: every entry unpicked: flagged to skip", w0)
     local many = {}
     local capEq = MS.LIMIT.equipment
     MS.LIMIT.equipment = 64
@@ -3615,6 +3617,78 @@ do
     ok(count("LIGHTS") == 0 and count("^FAIL") == 0, "generator client: no Lights or Doors, nothing logged")
 end
 NET.server, NET.standalone = true, false
+
+-- ================================================================ core story 89: a generator may power anything, or nothing
+do
+    local savedPick = MS.pick
+    NET.server, NET.standalone = true, false
+    local EMPTY = '^OK WIRE BP_GeneratorGameplayNew_C "Demo Generator" Equipment=0 %(%) PoweredOn%?='
+    local function emptied(P) P.gen.Equipment = arr({}) end
+    local function genLine() return table.concat(lines("Generator"), " | ") end
+    -- lights only
+    GL.toggles = {}
+    local wp = "/Game/Mods/DemoMap/Maps/L_Gen89Lights.L_Gen89Lights"
+    local w, s, P = glLevel(wp, { extra = function(_, P) emptied(P) P.gen.Doors = arr({}) end })
+    load(w, s)
+    local g = spawnedOf(w, "DM_Generator")
+    ok(g and g.Equipment:GetArrayNum() == 0 and count(EMPTY) == 1 and count("^FAIL") == 0, "89 lights only: spawned with Equipment=0, no FAIL", genLine())
+    ok(count("Spotlights=1 Pointlights=1 RecLights=1 Actors=1 Doors=0 locked=0 light components hidden=5$") == 1
+        and visibles(P.spot) + visibles(P.point) + visibles(P.rect) + visibles(P.other) == 0 and #GL.toggles == 1, "89 lights only: wired and dark", genLine())
+    ok(MS.signal() == "done " .. wp, "89 lights only: signal done", MS.signal())
+    -- door only
+    GL.toggles = {}
+    w, s = glLevel("/Game/Mods/DemoMap/Maps/L_Gen89Door.L_Gen89Door", { extra = function(_, P) emptied(P) P.gen.Lights = arr({}) end })
+    load(w, s)
+    local d = spawnedOf(w, "DM_Door_G")
+    ok(spawnedOf(w, "DM_Generator") and d and d["Locked?"] == true and count(EMPTY) == 1 and count("^FAIL") == 0, "89 door only: spawned, the door locked, no FAIL", genLine())
+    -- nothing at all
+    GL.toggles = {}
+    wp = "/Game/Mods/DemoMap/Maps/L_Gen89None.L_Gen89None"
+    w, s = demoLevel(wp)
+    objects[wp .. ":PersistentLevel.DM_Generator"].Equipment = arr({})
+    load(w, s)
+    ok(spawnedOf(w, "DM_Generator") and count(EMPTY) == 1 and count("^OK WIRE BP_GeneratorGameplayNew_C marker=") == 0 and count("^FAIL") == 0
+        and #GL.toggles == 0 and MS.signal() == "done " .. wp, "89 nothing: spawned, no lights/doors line, OnRep_PoweredOn? not called", genLine())
+    -- every Equipment entry an unpicked lever, with lights or doors: spawned with Equipment=0 and wired
+    for _, c in ipairs({ { "lights", "Spotlights=1 Pointlights=0 RecLights=0 Actors=0 Doors=0 locked=0 light components hidden=1$" },
+        { "doors", "Spotlights=0 Pointlights=0 RecLights=0 Actors=0 Doors=1 locked=1 light components hidden=0$" } }) do
+        GL.toggles = {}
+        wp = "/Game/Mods/DemoMap/Maps/L_Gen89Pick" .. c[1] .. ".L_Gen89Pick" .. c[1]
+        w, s = pickLevel(wp, { 1, 1, 1 })
+        local gm = objects[wp .. ":PersistentLevel.DM_Generator"]
+        gm.Equipment = arr({ objects[wp .. ":PersistentLevel.DM_Lever"] })
+        if c[1] == "lights" then gm.Lights = arr({ light(w, "DM_L_Spot", "/Script/Engine.SpotLight", 1) })
+        else gm.Doors = arr({ marker(w, "Door", "DM_Door_G", { -1000, -1500, 0 }, 45) }) end
+        load(w, s)
+        ok(count("^OK PICK BP_GeneratorGameplayNew_C marker=DM_Generator: Equipment%[1%] %(Lever marker DM_Lever%) left out, not picked$") == 1
+            and spawnedOf(w, "DM_Generator") and count(EMPTY) == 1 and count(c[2]) == 1 and count("^FAIL") == 0
+            and count("^OK SKIP BP_GeneratorGameplayNew_C") == 0, "89 unpicked levers + " .. c[1] .. ": spawned and wired, no FAIL, no SKIP", genLine())
+    end
+    -- empty Equipment and a bad Lights list: the generator spawns, the lights' FAIL line only
+    GL.toggles = {}
+    w, s, P = glLevel("/Game/Mods/DemoMap/Maps/L_Gen89Bad.L_Gen89Bad", { extra = function(_, P) emptied(P) P.gen.Lights = arr({ P.spot, P.spot }) end })
+    load(w, s)
+    ok(spawnedOf(w, "DM_Generator") and count(EMPTY) == 1 and count("^FAIL") == 1
+        and count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator: Lights%[2%] %(DM_L_Spot%) is listed twice; skipped$") == 1
+        and #GL.toggles == 0 and visibles(P.spot) == 1, "89 empty Equipment, bad Lights: the lights' FAIL line only", table.concat(lines("^FAIL"), " | "))
+    -- a bad Equipment entry still skips the generator, lights or not
+    w, s = glLevel("/Game/Mods/DemoMap/Maps/L_Gen89Self.L_Gen89Self", { extra = function(_, P) P.gen.Equipment = arr({ P.gen }) end })
+    load(w, s)
+    ok(spawnedOf(w, "DM_Generator") == nil and count("^FAIL WIRE BP_GeneratorGameplayNew_C marker=DM_Generator: Equipment%[1%] names the generator itself; skipped$") == 1
+        and count("^FAIL") == 1, "89 bad entry: one FAIL line, skipped with its lights", table.concat(lines("^FAIL"), " | "))
+    -- the test seam: a list of sections runs after one world reset
+    GL.toggles = {}
+    wp = "/Game/Mods/DemoMap/Maps/L_Gen89Seam.L_Gen89Seam"
+    w, s = glLevel(wp, { extra = function(_, P) emptied(P) end })
+    local nOk, nFail = MS.runSection(w, { "door", "generator" })
+    g, d = spawnedOf(w, "DM_Generator"), spawnedOf(w, "DM_Door_G")
+    ok(nFail == 0 and nOk and nOk >= 2 and g and d and g.Doors[1] == d, "89 runSection list: the generator sees the door the earlier section spawned", nFail)
+    local none, why = MS.runSection(w, { "door", "nope" })
+    ok(none == nil and why == "no section nope", "89 runSection: an unknown name in a list", why)
+    none, why = MS.runSection(w, "nope")
+    ok(none == nil and why == "no section nope", "89 runSection: an unknown name", why)
+    MS.pick = savedPick
+end
 
 -- ================================================================ map service story 20: one-way emergency exit doors
 do

@@ -81,14 +81,16 @@
 -- (GetAllActorsOfClass) then counts only the spawned levers, on clients too (they replicate): nothing is destroyed, no
 -- RPC is added. Off while LeversMax is 0 (every lever spawns, the log unchanged). A rule that can't be met is one FAIL
 -- PICK line and every lever spawns. A generator's Equipment entry naming an unpicked lever is left out (OK line); a
--- generator whose Equipment only names unpicked levers is skipped with an OK SKIP line.
+-- generator whose Equipment only names unpicked levers, with no Lights and no Doors entries, is skipped with an OK SKIP line.
+-- Core story 89: a generator may power any mix of computers, levers, doors and lights, or nothing: an empty Equipment
+-- list is fine (it spawns with Equipment=0 and runs like any other).
 -- Map service story 22: generator-powered lights and doors. The Generator marker's Lights (level actors: the map's
 -- SpotLight, PointLight and RectLight actors, or any actor with light components) and Doors (Door markers) lists. On the
 -- host the generator section sorts each light by class into the generator's Spotlights (ASpotLight), Pointlights
 -- (APointLight), RecLights (ARectLight) and Actors (anything else), sets its Doors to the spawned doors, then starts the
 -- unpowered state with ONE call of the generator's own OnRep_PoweredOn? (PoweredOn? is false at spawn): it locks every listed
 -- door (Locked? true, dirty + flushed, so it replicates) and hides every listed light; it also calls ToggleEquipment(false)
--- on Equipment (the unpowered start; nothing changes for a generator with empty Lights and Doors). The door has no
+-- on Equipment (the unpowered start). It isn't called for a generator with no Lights and no Doors entries. The door has no
 -- ToggleEquipment of its own (VM run). The arrays don't replicate, so each client fills the same light arrays from its own
 -- level's markers (part LIGHTS, 1 s loop): it finds the generator by position (distance 0 from its Generator marker), never
 -- from replicated values, then calls the same OnRep_PoweredOn? locally (it loops the client's empty Doors and Equipment).
@@ -334,10 +336,10 @@ end
 -- world: whether it is in this level) against its own path and the spawned objects (marker path -> actor path).
 -- Core story 56: unpicked (marker path -> true, optional) are the Lever markers the lever pick left out this match: such
 -- an entry is checked like the others, then left out and listed in dropped ({ { index, path } }).
--- Returns the actor paths, nil (no failure) and dropped; or nil and why (the first bad entry); or, when every entry was left out, nil,
--- "Equipment only names unpicked levers", dropped, true (the generator is skipped without a failure).
+-- Returns the actor paths (none for an empty list: a generator may power nothing), nil (no failure) and dropped; or nil and why
+-- (the first bad entry); or, when the pick left out every entry of a list that had some, nil, "Equipment only names unpicked
+-- levers", dropped, true (without Lights or Doors the generator is then skipped without a failure).
 function M.checkEquipment(entries, selfPath, spawned, unpicked)
-    if #entries == 0 then return nil, "Equipment is empty" end
     if #entries > M.LIMIT.equipment then return nil, string.format("Equipment has %d entries, cap %d", #entries, M.LIMIT.equipment) end
     local out, seen, dropped = {}, {}, {}
     for i, e in ipairs(entries) do
@@ -354,7 +356,7 @@ function M.checkEquipment(entries, selfPath, spawned, unpicked)
             out[#out + 1] = a
         end
     end
-    if #out == 0 then return nil, "Equipment only names unpicked levers", dropped, true end
+    if #out == 0 and #dropped > 0 then return nil, "Equipment only names unpicked levers", dropped, true end
     return out, nil, dropped
 end
 -- Map service story 22: a Generator marker's Lights and Doors lists (pure; unit-tested). Entries are { path, world } for a
@@ -1908,7 +1910,7 @@ local function wireLights(gen, gm, p, listedBy)
     if #doors > 0 and setArray(gen, "Doors", doors) ~= #doors then bad[#bad + 1] = "Doors" end
     -- the unpowered start: ONE call of the game's own OnRep_PoweredOn? (PoweredOn? is false at spawn) locks every listed door
     -- (Locked? true, marked dirty and flushed so it replicates) and hides every listed light; it also calls ToggleEquipment(false)
-    -- on Equipment, which is the unpowered start of a generator that has lights or doors
+    -- on Equipment (if any), which is the unpowered start of a generator that has lights or doors
     local okR, errR = callOnRep(gen)
     if not okR then bad[#bad + 1] = "OnRep_PoweredOn?: " .. firstLine(errR) end
     local locked = 0
@@ -1970,6 +1972,8 @@ SECTIONS[#SECTIONS + 1] = { "generator", { "generator" }, function(world, cls, p
             local okN, whyN = M.checkText(name, M.LIMIT.location, true)
             -- Core story 56: Equipment entries naming a Lever marker the pick left out are dropped (an OK line each).
             local eq, why, dropped, skip = M.checkEquipment(p.entries, pathOf(gm), W.spawned, W.levers and W.levers.unpicked)
+            -- Core story 89: with Lights or Doors the generator still has something to power when the pick left no Equipment.
+            if skip and (p.lightsN > 0 or p.doorsN > 0) then eq, skip = {}, false end
             if okN and (eq or skip) then
                 for _, d in ipairs(dropped or {}) do
                     log.info("OK PICK BP_GeneratorGameplayNew_C marker=%s: Equipment[%d] (Lever marker %s) left out, not picked", fname(gm), d.index, quote(d.path:match("[%.:]([^%.:]+)$") or d.path))
@@ -2268,25 +2272,29 @@ end
 -- is a stock map: no Start marker, nothing else to set up). Returns the OK count and the FAIL count of the section.
 function M.runItems(world) return M.runSection(world, "items") end
 -- Story 69 (the items scenario's waypoint cost measure): the same seam for another section, "waypoints" (it needs the
--- waypoint class, loaded here the way the map load does).
+-- waypoint class, loaded here the way the map load does). Core story 89: name may also be a list of section names, run in
+-- that order after ONE world reset, so a later one sees what an earlier one spawned (the generators scenario).
 function M.runSection(world, name)
     if not M.alive(world) then return nil, "no live world" end
+    local names = type(name) == "table" and name or { name }
     newWorld(pathOf(world))
-    W.started, W.host, W.startName = true, true, name .. "-test"
-    local known = false
-    for _, s in ipairs(SECTIONS) do
-        if s[1] == name then
-            known = true
-            local cls = {}
-            for _, k in ipairs(s[2]) do
-                cls[k] = loadClass(k, true)
-                if not cls[k] then fail("WIRE %s: class %s did not load", name, k) end
+    W.started, W.host, W.startName = true, true, tostring(names[1]) .. "-test"
+    for _, wanted in ipairs(names) do
+        local known = false
+        for _, s in ipairs(SECTIONS) do
+            if s[1] == wanted then
+                known = true
+                local cls = {}
+                for _, k in ipairs(s[2]) do
+                    cls[k] = loadClass(k, true)
+                    if not cls[k] then fail("WIRE %s: class %s did not load", wanted, k) end
+                end
+                local okF, err = pcall(s[3], world, wanted == "items" and {} or cls, "loadmap")
+                if not okF then fail("WIRE %s threw: %s", wanted, firstLine(err)) end
             end
-            local okF, err = pcall(s[3], world, name == "items" and {} or cls, "loadmap")
-            if not okF then fail("WIRE %s threw: %s", name, firstLine(err)) end
         end
+        if not known then return nil, "no section " .. tostring(wanted) end
     end
-    if not known then return nil, "no section " .. tostring(name) end
     return W.objects or 0, W.fails or 0
 end
 
