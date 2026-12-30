@@ -405,5 +405,82 @@ RS.tick()
 ok(pOk.border.res == nil, "story 35 class skip: another class is styled as before")
 RS.stop()
 RS._reset()
+
+-- ---------------------------------------------------------------- design language ticket 46: check boxes
+function BCDO.StyleCheckBox(_, box, off, on, ...) box.styled = { off = off, on = on, c = { ... } } end
+function BCDO.CopyCheckBoxStyle(_, from, to) to.copiedFrom = from to.styled = nil end
+local function checkWindow(opts)
+    local w, p, root = window(nil, opts)
+    p.check = W("CheckBox_0", "CheckBox")
+    root.kids[#root.kids + 1] = p.check
+    local arch = W("CheckBox_0_arch", "CheckBox")
+    OBJ["/Game/Graphics/Clothing/UI_Emote_Menu.UI_Emote_Menu_C:WidgetTree.CheckBox_0"] = arch
+    return w, p, arch
+end
+RS._reset() ALL = {} setting("polar-night") RS.start()
+local wx, px, ax = checkWindow()
+notifyCb(wx)
+RS.tick()
+ok(px.check.styled and px.check.styled.on.name == "T_CheckboxOn" and px.check.styled.off.name == "T_CheckboxOff", "ticket 46: a window's check box takes core's icons")
+setting("nightmare")
+RS.tick()
+ok(px.check.styled == nil and px.check.copiedFrom == ax, "ticket 46: Nightmare puts the archetype's style back")
+RS.stop()
+-- a row widget holding only a check box and a label: the box styled, the label's colour left
+RS._reset() ALL = {} setting("polar-night") RS.start()
+local wr, pr = checkWindow({ empty = true })
+local rowText = wr.WidgetTree.RootWidget.kids[1]
+notifyCb(wr)
+for _ = 1, 12 do RS.tick() end
+ok(pr.check.styled ~= nil and rowText.ColorAndOpacity.SpecifiedColor.R == 0.8, "ticket 46: a check box alone is styled; it doesn't make its widget's texts a window's")
+setting("auto")
+RS.tick()
+ok(pr.check.styled == nil, "ticket 46: and goes back")
+RS.stop()
+-- a stale pak: one WARN, the rest of the window styled
+local styleFn = BCDO.StyleCheckBox
+BCDO.StyleCheckBox = nil
+RS._reset() ALL = {} setting("polar-night") RS.start()
+C.forgetWarning("game look restyle|styling the game's check boxes")
+warns = {}
+local ws46, ps46 = checkWindow()
+notifyCb(ws46)
+local okT = pcall(RS.tick)
+local k = 0
+for _, m in ipairs(warns) do if m:find("styling the game's check boxes failed", 1, true) then k = k + 1 end end
+ok(okT and k == 1 and ps46.check.styled == nil and ps46.border.res == nil, "ticket 46: a pak without StyleCheckBox: one WARN, the rest styled", table.concat(warns, " | "))
+RS.stop()
+BCDO.StyleCheckBox = styleFn
+-- check boxes the game adds at runtime (no archetype): another box's archetype stands in only when the nine brushes equal
+local function checkStyle(tex, size)
+    local ws = {}
+    for _, k in ipairs({ "UncheckedImage", "UncheckedHoveredImage", "UncheckedPressedImage", "CheckedImage", "CheckedHoveredImage",
+        "CheckedPressedImage", "UndeterminedImage", "UndeterminedHoveredImage", "UndeterminedPressedImage" }) do
+        ws[k] = { ResourceObject = tex, TintColor = { SpecifiedColor = { R = 1, G = 1, B = 1, A = 1 } }, ImageSize = { X = size, Y = size } }
+    end
+    return ws
+end
+RS._reset() ALL = {} setting("polar-night") RS.start()
+warns = {}
+local wa, pa, aa = checkWindow()
+local tex = mat("checkbox_ticked")
+pa.check.WidgetStyle, aa.WidgetStyle = checkStyle(tex, 25), checkStyle(tex, 25)
+local same, differs = W("NN_Same", "CheckBox"), W("NN_Differs", "CheckBox")
+same.WidgetStyle, differs.WidgetStyle = checkStyle(tex, 25), checkStyle(tex, 25)
+differs.WidgetStyle.CheckedPressedImage.ImageSize.X = 30
+local kids = wa.WidgetTree.RootWidget.kids
+kids[#kids + 1] = same
+kids[#kids + 1] = differs
+notifyCb(wa)
+RS.tick()
+ok(same.styled and same.styled.on.name == "T_CheckboxOn", "ticket 46: a box without an archetype, brushes equal another box's: styled")
+local na = 0
+for _, m in ipairs(warns) do if m:find("has no archetype", 1, true) then na = na + 1 end end
+ok(differs.styled == nil and na == 1 and table.concat(warns, " "):find("NN_Differs", 1, true) ~= nil, "ticket 46: brushes unlike every archetype: left alone, one WARN", table.concat(warns, " | "))
+setting("nightmare")
+RS.tick()
+ok(same.styled == nil and same.copiedFrom == aa and differs.copiedFrom == nil, "ticket 46: the runtime box is restored from the stand-in archetype")
+RS.stop()
+RS._reset()
 print(string.format("game_restyle_test: %d passed, %d failed", pass, failN))
 os.exit(failN == 0 and 0 or 1)

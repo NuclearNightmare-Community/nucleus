@@ -14,6 +14,7 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
+#include "Components/CheckBox.h"
 #include "Components/BorderSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CircularThrobber.h"
@@ -1070,6 +1071,84 @@ namespace
 		G.Link(G.Pin(GetBg, TEXT("BackgroundColor")), G.Pin(SetBg, TEXT("InBackgroundColor")));
 		G.Chain({F.Entry, SetS, SetBg});
 	}
+	/**
+	 * Design language ticket 46: StyleCheckBox(Target: CheckBox, OffTexture, OnTexture: Texture2D, F (unticked), L (unticked
+	 * hovered or pressed) and C (ticked) RGBA). Target's current style with each of the nine state brushes a new Image brush of
+	 * that state's texture and tint, keeping that brush's image size (unticked: Off texture, F then L, L; ticked: On texture,
+	 * C in all three; undetermined as unticked); the other style members kept. Written to WidgetStyle (Slate holds a pointer
+	 * to it; a new brush has no cached handle), then Target redrawn. Called on the class default object for a game check box.
+	 */
+	FFunc AddStyleCheckBox(UBlueprint* BP)
+	{
+		FParams In = {{TEXT("Target"), ObjT(UCheckBox::StaticClass())}, {TEXT("OffTexture"), ObjT(UTexture2D::StaticClass())},
+			{TEXT("OnTexture"), ObjT(UTexture2D::StaticClass())}};
+		for (const TCHAR* P : {TEXT("F"), TEXT("L"), TEXT("C")})
+		{
+			for (const TCHAR* Ch : {TEXT("R"), TEXT("G"), TEXT("B"), TEXT("A")}) In.Add({FName(FString(P) + Ch), RealT()});
+		}
+		return AddFunction(BP, TEXT("StyleCheckBox"), In, {});
+	}
+	/** A Get of Target's WidgetStyle (UCheckBox); its output pin. */
+	UEdGraphPin* CheckStyleOf(FGraph& G, UEdGraphPin* Target)
+	{
+		FGraphNodeCreator<UK2Node_VariableGet> GC(*G.G);
+		UK2Node_VariableGet* GetStyle = GC.CreateNode(false);
+		GetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UCheckBox::StaticClass());
+		G.Place(GetStyle);
+		GC.Finalize();
+		G.Link(Target, G.Pin(GetStyle, PN_Self));
+		return G.Pin(GetStyle, TEXT("WidgetStyle"));
+	}
+	/** Target.WidgetStyle = Style, then Target.InvalidateLayoutAndVolatility(), chained from Entry. */
+	void SetCheckStyle(FGraph& G, UK2Node_FunctionEntry* Entry, UEdGraphPin* Target, UEdGraphPin* Style)
+	{
+		FGraphNodeCreator<UK2Node_VariableSet> SC(*G.G);
+		UK2Node_VariableSet* SetStyle = SC.CreateNode(false);
+		SetStyle->VariableReference.SetExternalMember(TEXT("WidgetStyle"), UCheckBox::StaticClass());
+		G.Place(SetStyle);
+		SC.Finalize();
+		G.Link(Target, G.Pin(SetStyle, PN_Self));
+		G.Link(Style, G.Pin(SetStyle, TEXT("WidgetStyle")));
+		UK2Node_CallFunction* Redraw = G.Call(UWidget::StaticClass(), GET_FUNCTION_NAME_CHECKED(UWidget, InvalidateLayoutAndVolatility));
+		G.Link(Target, G.Pin(Redraw, PN_Self));
+		G.Chain({Entry, SetStyle, Redraw});
+	}
+	void FillStyleCheckBox(UBlueprint* BP, const FFunc& F)
+	{
+		FGraph G(BP, F.G);
+		UEdGraphPin* Target = G.Pin(F.Entry, TEXT("Target"));
+		UK2Node_BreakStruct* Br = BreakOf(G, FCheckBoxStyle::StaticStruct(), CheckStyleOf(G, Target));
+		struct FState { FName Member; const TCHAR* Texture; const TCHAR* Tint; };
+		const FState States[] = {
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, UncheckedImage), TEXT("OffTexture"), TEXT("F")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, UncheckedHoveredImage), TEXT("OffTexture"), TEXT("L")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, UncheckedPressedImage), TEXT("OffTexture"), TEXT("L")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, CheckedImage), TEXT("OnTexture"), TEXT("C")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, CheckedHoveredImage), TEXT("OnTexture"), TEXT("C")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, CheckedPressedImage), TEXT("OnTexture"), TEXT("C")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, UndeterminedImage), TEXT("OffTexture"), TEXT("F")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, UndeterminedHoveredImage), TEXT("OffTexture"), TEXT("L")},
+			{GET_MEMBER_NAME_CHECKED(FCheckBoxStyle, UndeterminedPressedImage), TEXT("OffTexture"), TEXT("L")}};
+		TMap<FName, UEdGraphPin*> Set;
+		for (const FState& S : States)
+		{
+			UK2Node_BreakStruct* Old = BreakOf(G, FSlateBrush::StaticStruct(), Br->FindPinChecked(S.Member, EGPD_Output));
+			Set.Add(S.Member, BrushOf(G, {{FName(TEXT("ResourceObject")), G.Pin(F.Entry, FName(S.Texture))},
+				{GET_MEMBER_NAME_CHECKED(FSlateBrush, TintColor), SlateColorOf(G, ColorPin(G, F.Entry, S.Tint))},
+				{GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), Old->FindPinChecked(GET_MEMBER_NAME_CHECKED(FSlateBrush, ImageSize), EGPD_Output)}}, {}));
+		}
+		SetCheckStyle(G, F.Entry, Target, MakeFromBreak(G, FCheckBoxStyle::StaticStruct(), Br, Set));
+	}
+	/** CopyCheckBoxStyle(From, To: CheckBox): To.WidgetStyle = From.WidgetStyle (a restore from an archetype). */
+	FFunc AddCopyCheckBoxStyle(UBlueprint* BP)
+	{
+		return AddFunction(BP, TEXT("CopyCheckBoxStyle"), {{TEXT("From"), ObjT(UCheckBox::StaticClass())}, {TEXT("To"), ObjT(UCheckBox::StaticClass())}}, {});
+	}
+	void FillCopyCheckBoxStyle(UBlueprint* BP, const FFunc& F)
+	{
+		FGraph G(BP, F.G);
+		SetCheckStyle(G, F.Entry, G.Pin(F.Entry, TEXT("To")), CheckStyleOf(G, G.Pin(F.Entry, TEXT("From"))));
+	}
 	/** A Make SlateColor that uses the widget's foreground colour (ColorUseRule UseColor_Foreground); its output pin. */
 	UEdGraphPin* ForegroundColorOf(FGraph& G)
 	{
@@ -1379,6 +1458,8 @@ namespace
 	 *                                       kept, the four foregrounds, PressedPadding = NormalPadding moved Shift down,
 	 *                                       padding and sounds kept; Target.SetBackgroundColor(white)
 	 *   CopyButtonStyle(From, To: Button)   To's style and background colour from From's (a restore from an archetype)
+	 *   StyleCheckBox(Target: CheckBox, OffTexture, OnTexture, F, L, C colours)   a game check box in core's flat icons
+	 *   CopyCheckBoxStyle(From, To: CheckBox)   To's style from From's (a restore from an archetype)
 	 *   LabelUsesForeground(Label: TextBlock)   Label's colour is the foreground rule (its button's style colours it)
 	 *   SetLabelForeground(On: Bool)        LabelForeground = On, FocusLook off; On: LabelUsesForeground(Label). While it is
 	 *                                       on, the hover, press and focus events and SetContentColors, SetLabelLook and
@@ -1394,7 +1475,8 @@ namespace
 		CheckNames({TEXT("SetLabel"), TEXT("SetEnabledState"), TEXT("SetColors"), TEXT("SetTag"), *ClickFn,
 			TEXT("SetMaterials"), TEXT("SetLabelLook"), TEXT("SetIcon"), TEXT("ClearIcon"), TEXT("SetContentColors"), TEXT("SetFocusLook"), TEXT("SetIconBack"),
 			TEXT("SetFaceTints"), TEXT("SetPressedColor"), TEXT("SetMaterialsBox"), TEXT("SetSounds"),
-			TEXT("StyleFlat"), TEXT("CopyButtonStyle"), TEXT("LabelUsesForeground"), TEXT("SetLabelForeground")});
+			TEXT("StyleFlat"), TEXT("CopyButtonStyle"), TEXT("LabelUsesForeground"), TEXT("SetLabelForeground"),
+			TEXT("StyleCheckBox"), TEXT("CopyCheckBoxStyle")});
 
 		UWidgetTree* T = WBP->WidgetTree;
 		USizeBox* Box = T->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("Box"));
@@ -1546,12 +1628,16 @@ namespace
 		// UI design system story 8: the flat state styles, the archetype copy, the foreground label.
 		FFunc StyleFlat = AddStyleFlat(WBP);
 		FFunc CopyStyle = AddCopyButtonStyle(WBP);
+		FFunc StyleCheck = AddStyleCheckBox(WBP);
+		FFunc CopyCheck = AddCopyCheckBoxStyle(WBP);
 		FFunc UsesFg = AddLabelUsesForeground(WBP);
 		FFunc SetFg = AddFunction(WBP, TEXT("SetLabelForeground"), {{TEXT("On"), BoolT()}}, {});
 		if (!Compile(WBP)) return nullptr;
 		FillTag(WBP, SetTag);
 		FillStyleFlat(WBP, StyleFlat);
 		FillCopyButtonStyle(WBP, CopyStyle);
+		FillStyleCheckBox(WBP, StyleCheck);
+		FillCopyCheckBoxStyle(WBP, CopyCheck);
 		FillLabelUsesForeground(WBP, UsesFg);
 		{
 			// SetLabelForeground(On): LabelForeground = On, FocusLook = false (a fresh style, as SetColors), then with On
@@ -6162,7 +6248,7 @@ int32 UCoreGenCommandlet::Main(const FString& Params)
 	if (!LogStory2Setters(BuildPanel(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	// UI design system story 8: its flat state styles are checked and logged like story 2's setters
 	if (!LogStory2Setters(BuildButton(Dir, Core), {TEXT("SetMaterialsBox"), TEXT("SetSounds"), TEXT("StyleFlat"), TEXT("CopyButtonStyle"),
-		TEXT("LabelUsesForeground"), TEXT("SetLabelForeground")})) return 1;
+		TEXT("LabelUsesForeground"), TEXT("SetLabelForeground"), TEXT("StyleCheckBox"), TEXT("CopyCheckBoxStyle")})) return 1;
 	if (!LogStory2Setters(BuildList(Dir, Core), {TEXT("SetBackgroundBox"), TEXT("SetScrollLook")})) return 1;
 	if (!LogStory2Setters(BuildRow(Dir, Core), {TEXT("SetBackgroundBox")})) return 1;
 	if (!LogStory2Setters(BuildLift(Dir, Core), {TEXT("SetBackgroundBox")})) return 1; // core story 38: the lifted copy of a dragged row

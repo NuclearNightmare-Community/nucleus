@@ -466,7 +466,7 @@ local function cdoOf(kind)
         return cls:GetCDO()
     end)
     if ok and C.valid(o) then return o end
-    C.warnOnce("game look class " .. kind, "game look: %s's %s class could not be loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons and text boxes keep their look", C.NAME, kind, C.NAME)
+    C.warnOnce("game look class " .. kind, "game look: %s's %s class could not be loaded (is Content/Paks/LogicMods/%s.pak installed?); the game's buttons, text boxes and check boxes keep their look", C.NAME, kind, C.NAME)
     return nil
 end
 GL._cdoOf = cdoOf
@@ -510,6 +510,35 @@ local function styleBoxText(host, cdo, tx, ts, empty)
 end
 local function flatOn(host, what, cdo, btn, args)
     return try(host, what, function() C.count(); cdo:StyleFlat(btn, table.unpack(args)) end)
+end
+
+-- Design language ticket 46: a game check box (UCheckBox) drawn with core's flat icons and checkbox tints (unticked the
+-- off tint, hovered and pressed the ticked one, the accent; ticked the accent in every state), by StyleCheckBox on core's
+-- button class default object. Recorded first with its archetype's path (the class's untouched template) and restored from
+-- it (CopyCheckBoxStyle). A missing class, icon or function leaves the game's box. Also used by the restyler. True when
+-- styled.
+local function styleCheckBox(r, host, th, nm, box, archPath)
+    if type(th.checkboxOn) ~= "table" or not (th.checkboxOn.icon and th.checkboxOff.icon) then return false end
+    local cdo = cdoOf("button")
+    if not cdo then return false end
+    local off, why = A.get("tex:" .. th.checkboxOff.icon)
+    local on
+    if off then on, why = A.get("tex:" .. th.checkboxOn.icon) end
+    if not (off and on) then -- assets.lua warned once for a missing one; a load held back (inside a hook) is tried again
+        if why == "uncached" then r.partial = true end
+        return false
+    end
+    local key = nm .. "#checkbox"
+    local new = GL._record(r, { key = key, kind = "cbstyle", name = nm, archetype = archPath })
+    local u, c = th.checkboxTints.off, th.checkboxTints.on
+    local ok = try(host, "styling the game's check boxes", function()
+        C.count(); cdo:StyleCheckBox(box, off, on, u.r, u.g, u.b, u.a, c.r, c.g, c.b, c.a, c.r, c.g, c.b, c.a)
+    end)
+    if not ok and new then -- nothing was changed (a stale pak without the function): nothing to put back
+        r.saved[#r.saved] = nil
+        r.savedKey[key] = nil
+    end
+    return ok
 end
 
 -- Release 15 polish story 10: the game's own thin border around a text box (a Border whose brush is a RoundedBox with an
@@ -1197,6 +1226,10 @@ local function applyFrame(r, host, s, th)
         local ch = row.choice and widget(r, row.choice)
         if ch then flatChoice(r, host, row.choice, ch) end
         local ctl = row.control and widget(r, row.control)
+        if ctl and classNameOf(ctl) == "CheckBox" then -- design language ticket 46
+            local arch, path = archetypeOf(host, row.control)
+            if arch then styleCheckBox(r, host, th, row.control, ctl, path) end
+        end
         if ctl and classNameOf(ctl) == pk.class then
             local v = part(r, host, row.control, pk.value)
             if v then styleText(r, host, row.control .. "/" .. pk.value, v, ty.value) end
@@ -1357,6 +1390,12 @@ local function restoreOp(r, host, op)
             local okP, errP = pcall(writePads, w, op.padN, op.padP)
             if not okP and not first then first = errP end
             if first then error(firstLine(first), 0) end
+        elseif op.kind == "cbstyle" then
+            -- design language ticket 46: the check box's style back from its archetype
+            local from = op.archetype and C.found(op.archetype) or nil
+            local cdo = cdoOf("button")
+            if not (from and cdo) then error("its archetype or " .. C.NAME .. "'s widget class is gone; it keeps the restyled look", 0) end
+            C.count(); cdo:CopyCheckBoxStyle(from, w)
         elseif op.kind == "bstyle" or op.kind == "tstyle" then
             -- story 8: the style back from the widget's archetype (the screen class's untouched template)
             local from = op.archetype and C.found(op.archetype) or nil
@@ -2381,7 +2420,7 @@ GL._R = R
 -- Story 13: the helpers the general restyler (restyle.lua) reuses, so the rule is written once.
 GL._x = { find = find, pathKey = pathKey, nameOf = nameOf, classNameOf = classNameOf, childCountOf = childCountOf, childAt = childAt,
     rootOf = rootOf, try = try, readFont = readFont, readTextColor = readTextColor, flatImage = flatImage, restoreOp = restoreOp,
-    cdoOf = cdoOf, styleMenuButtons = styleMenuButtons, menuFocusTick = menuFocusTick, lin = lin, slate = slate, newRecord = GL._newRecord, record = GL._record }
+    cdoOf = cdoOf, styleCheckBox = styleCheckBox, styleMenuButtons = styleMenuButtons, menuFocusTick = menuFocusTick, lin = lin, slate = slate, newRecord = GL._newRecord, record = GL._record }
 RS.bind(GL._x)
 function GL._reset() for k in pairs(R) do R[k] = nil end for k in pairs(OWN) do OWN[k] = nil end for k in pairs(AUD) do AUD[k] = nil end end
 return GL
