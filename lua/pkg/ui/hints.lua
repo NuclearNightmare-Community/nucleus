@@ -616,7 +616,7 @@ local function hasBack(bar) return type(bar.back) == "function" or bar.gameButto
 local function pressGameButton(bar)
     local okS, screen = pcall(G._poll, bar.host)
     if not okS or screen == nil then return false, "the screen is not open" end
-    local gb, w = bar.gameButton, nil
+    local gb, w = bar.gameButton
     if type(gb) == "string" then
         local okR, r = pcall(function() return screen[gb] end)
         if not okR then return false, "reading " .. gb .. " raised: " .. firstLine(r) end

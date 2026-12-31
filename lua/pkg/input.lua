@@ -20,7 +20,7 @@ local json = require(BASE .. ".json")
 local modid = require(BASE .. ".modid")
 local U = require(BASE .. ".util")
 
-local NAME, LOWER = V.name, V.name:lower()
+local LOWER = V.name:lower()
 local I = {}
 ---@class Nucleus.Input
 local API = {}

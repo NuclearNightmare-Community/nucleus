@@ -68,7 +68,7 @@ local G = require(BASE .. ".ui.game")
 local GL = require(BASE .. ".ui.game.look")
 local HL = require(BASE .. ".ui.help") -- UI design system story 50
 local GT = require(BASE .. ".ui.game.tabs")
-local A = require(BASE .. ".ui.assets")
+require(BASE .. ".ui.assets") -- loaded with this module
 
 ---@class Nucleus.Ui.WorldTabsCreateOpts
 ---@field id string the bar's id (one per Lua state)
@@ -506,7 +506,7 @@ local function applyBadges(rec, bar, verify)
             if a then restoreBadge(rec, t.id) end
         else
             local ok, err = pcall(function()
-                local label = nil
+                local label
                 if not a or a.badge ~= want then
                     local tab = tabWidget(bar, i)
                     label = tab and labelOf(tab)
@@ -1155,7 +1155,6 @@ local function poll(rec)
         pcall(applyBadges, rec, bar, false)
         return
     end
-    local from = rec.lastShown
     rec.lastShown = id
     if rec.retry then -- a Select() the guard skipped (story 40): asked again once the bar is ready, at most RETRY_MAX polls
         local id0 = rec.retry

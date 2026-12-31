@@ -58,7 +58,6 @@ M.SPAWN_EVERY_US = 1000000
 M.MAX_VERSION = 64 -- a longer replicated CoreVersion is never copied into Lua
 M.MAX_CONNECTIONS = 256 -- NetDriver.ClientConnections entries looked at per poll
 
-local KSL_CDO = "/Script/Engine.Default__KismetSystemLibrary"
 local GSL_CDO = "/Script/Engine.Default__GameplayStatics"
 local HELPERS = "/Script/AssetRegistry.Default__AssetRegistryHelpers"
 

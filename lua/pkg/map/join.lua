@@ -278,7 +278,7 @@ function M._checkTick(gen, pkg, deadline)
     if gen ~= S.gen then return true end
     local raw = ENV.getShared(ENV.key)
     local dec, why = HM.decodeShared(type(raw) == "string" and raw or "")
-    local status, list = "no-world", nil
+    local status, list
     if dec then status, list = dec.status, dec.list
     else once("unreadable" .. gen, "JOIN the host's mod list is unreadable (%s); no map check", q(why)) return true end
     if status == "waiting" or status == "no-world" then
