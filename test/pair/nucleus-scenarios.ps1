@@ -384,8 +384,14 @@ function Get-NucleusMapJoinPlayers {
 function Start-NucleusMenuKeyJob([switch] $ClickNotice, [switch] $Outdated) {
     $ws = $Workspace
     $label = "$Label-keyjob"
-    $script:NucleusKeyJob = Start-Job -ArgumentList $ws, $label, [bool]$ClickNotice, [bool]$Outdated, $Label, $NucleusName -ScriptBlock {
-        param($ws, $label, $click, $outdated, $runLabel, $core)
+    $script:NucleusKeyJob = Start-Job -ScriptBlock {
+        $ws = $using:ws
+        $label = $using:label
+        # Strings, so both are always true: what the argument list this replaces passed ([bool]$x is text in argument mode).
+        $click = "[bool]$using:ClickNotice"
+        $outdated = "[bool]$using:Outdated"
+        $runLabel = $using:Label # this function's $label (names ignore case)
+        $core = $using:NucleusName
         $deadline = (Get-Date).AddMinutes(8)
         while ((Get-Date) -lt $deadline) {
             Start-Sleep 4

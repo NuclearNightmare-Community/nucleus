@@ -34,6 +34,7 @@ foreach ($m in $manifest.modules) { $manifestClasses[$m.class] = $true }
 $primary = @{}
 foreach ($m in ($manifest.modules | Sort-Object module)) { if ($m.core -ne $false -and $m.path -and -not $primary.ContainsKey($m.path)) { $primary[$m.path] = $m } }
 function LVar([string] $class) { '_' + ($class -replace '\.', '_') }
+$stubs = [System.Collections.Generic.List[string]]::new()   # the module classes' locals, returned at the end
 function Doc([string] $text) { foreach ($l in ($text -split "`r?`n")) { if ($l -ne '') { "--- $l" } else { '---' } } }
 
 $out = [System.Collections.Generic.List[string]]::new()
@@ -70,6 +71,7 @@ foreach ($m in ($manifest.modules | Sort-Object module)) {
     if ($target.module -eq $m.module) {
         $out.Add("---@class $($m.class)")
         $out.Add("local $(LVar $m.class) = {}")
+        $stubs.Add((LVar $m.class))
         $out.Add('')
     }
     foreach ($fn in $mod.functions) {
@@ -120,7 +122,10 @@ foreach ($c in ($fields.Keys | Sort-Object)) {
     $out.AddRange([string[]]$fields[$c])
     $out.Add('')
 }
-$out.Add('return {}')
+# The stubs are returned so that each local is read (luacheck: a local only given functions is "never accessed").
+$out.Add('return {')
+foreach ($s in $stubs) { $out.Add("    $s,") }
+$out.Add('}')
 $text = ($out -join "`n") + "`n"
 $dest = Join-Path $PSScriptRoot 'nucleus.d.lua'
 if ($Check) {

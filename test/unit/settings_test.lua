@@ -45,6 +45,28 @@ local function modDir(folder, manifest)
 end
 local function file(folder, name) return MODS .. "\\" .. folder .. "\\" .. (name or "settings.json") end
 
+-- Windows paths ignore case, and the store relies on it ("hudclock" and "HudClock" are one file). On a file system that
+-- doesn't (CI's Linux job), the file functions fold the case below MODS as Windows would; on Windows nothing stands in,
+-- so the cases below check the real file system.
+do
+    mkdir(MODS)
+    local probe = MODS .. "\\CaseProbe"
+    assert(io.open(probe, "wb")):close()
+    local other = io.open(MODS .. "\\caseprobe", "rb")
+    if other then other:close() end
+    os.remove(probe)
+    if not other then
+        local function fold(p)
+            if type(p) == "string" and p:sub(1, #MODS) == MODS then return MODS .. p:sub(#MODS + 1):lower() end
+            return p
+        end
+        local open, rename, remove = io.open, os.rename, os.remove
+        io.open = function(p, ...) return open(fold(p), ...) end
+        os.rename = function(a, b) return rename(fold(a), fold(b)) end
+        os.remove = function(p) return remove(fold(p)) end
+    end
+end
+
 local CLOCK = [[{
   "id": "nuclearnightmare-community.hud-clock", "name": "HudClock", "version": "0.2.0", "scope": "client",
   "settings": {

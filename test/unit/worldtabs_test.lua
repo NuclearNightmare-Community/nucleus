@@ -374,7 +374,7 @@ do
     WT._arrange(WT._recs.wt, screen, box)
     ok(wC.parent == groups[3] and wD.parent == groups[3], "othersTab: the elements naming no tab, or an unknown one, join Enemies")
     -- remove: everything of core's goes back into the container
-    C.els.a, C.els.b, C.els.c, C.els.d = nil
+    C.els.a, C.els.b, C.els.c, C.els.d = nil, nil, nil, nil
     for i = #C.order, 1, -1 do if C.order[i].id == "a" or C.order[i].id == "b" or C.order[i].id == "c" or C.order[i].id == "d" then table.remove(C.order, i) end end
     X._boxManagers[HOST .. "|" .. BOX] = WT._manager(WT._recs.wt)
     WT.create(base({ onSelect = function(id, how) sel[#sel + 1] = id .. ":" .. how end, onReset = function(hh, id) resets[#resets + 1] = { hh = hh, id = id } end, theme = "polar-night" }))
